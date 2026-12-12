@@ -4,7 +4,3 @@ import {
   "OJII3/ros2-mbt/ros/introspection",
   "OJII3/ros2-mbt/rosidl",
 }
-
-options(
-  "is-main": false,
-)

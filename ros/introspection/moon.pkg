@@ -6,5 +6,4 @@ import {
 
 options(
   "allow-experimental-packages": [ "moonbitlang/core/async/fs" ],
-  "is-main": false,
 )

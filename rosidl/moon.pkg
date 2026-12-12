@@ -1,7 +1,3 @@
 import {
   "OJII3/ros2-mbt/rosidl/compiler",
 }
-
-options(
-  "is-main": false,
-)

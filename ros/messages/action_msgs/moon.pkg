@@ -2,7 +2,3 @@ import {
   "moonbitlang/core/debug",
   "OJII3/ros2-mbt/cdr",
 }
-
-options(
-  "is-main": false,
-)

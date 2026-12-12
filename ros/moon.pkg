@@ -10,7 +10,3 @@ import {
   "OJII3/ros2-mbt/ros/messages/std_msgs",
   "OJII3/ros2-mbt/ros/names",
 }
-
-options(
-  "is-main": false,
-)

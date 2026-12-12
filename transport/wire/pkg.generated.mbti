@@ -170,7 +170,7 @@ pub async fn Udp::ddsi_spdp_multicast(UInt32, interface_addr? : @socket.IpAddr) 
 pub async fn Udp::ddsi_spdp_unicast(UInt32, UInt32, UInt32) -> Result[Self, String]
 pub async fn Udp::ddsi_user_multicast(UInt32, interface_addr? : @socket.IpAddr) -> Result[Self, String]
 pub async fn Udp::ddsi_user_unicast(UInt32, UInt32, UInt32) -> Result[Self, String]
-pub fn Udp::join_multicast_group(Self, @socket.Addr) -> Unit raise
+pub fn Udp::join_multicast_group(Self, @socket.IpAddr) -> Unit raise
 pub fn Udp::local_addr(Self) -> @socket.Addr
 pub fn Udp::local_unicast_locator(Self) -> Result[@core.Locator, String]
 pub async fn Udp::multicast(@socket.Addr, interface_addr? : @socket.IpAddr) -> Result[Self, String]

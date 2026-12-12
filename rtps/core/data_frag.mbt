@@ -197,8 +197,8 @@ pub fn DataFragSubmessage::to_payload(self : DataFragSubmessage) -> Bytes {
   buffer.write_uint16_le(self.fragments_in_submessage)
   buffer.write_uint16_le(self.fragment_size)
   buffer.write_uint_le(self.sample_size)
-  buffer.write_bytes(self.inline_qos)
-  buffer.write_bytes(self.serialized_payload)
+  buffer.write_bytesview(self.inline_qos)
+  buffer.write_bytesview(self.serialized_payload)
   buffer.to_bytes()
 }
 

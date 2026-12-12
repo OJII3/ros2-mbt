@@ -66,7 +66,7 @@ pub fn EntityId::to_bytes(self : EntityId) -> Bytes {
 // Perf: append directly into an existing buffer so DATA serialization does not
 // allocate a temporary entity-id array per submessage.
 fn EntityId::write_to(self : EntityId, buffer : @buffer.Buffer) -> Unit {
-  buffer.write_bytes(self.key)
+  buffer.write_bytesview(self.key)
   buffer.write_byte(self.kind)
 }
 
@@ -101,7 +101,7 @@ pub fn Guid::entity_id(self : Guid) -> EntityId {
 /// Serialize a GUID as prefix followed by entity identifier.
 pub fn Guid::to_bytes(self : Guid) -> Bytes {
   let buffer = @buffer.Buffer(capacity=16)
-  buffer.write_bytes(self.prefix.as_bytes())
+  buffer.write_bytesview(self.prefix.as_bytes())
   self.entity_id.write_to(buffer)
   buffer.to_bytes()
 }

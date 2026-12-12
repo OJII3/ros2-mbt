@@ -56,7 +56,7 @@ pub fn SampleIdentity::sequence_number(self : SampleIdentity) -> Int64 {
 /// inline-QoS parameter PID_RELATED_SAMPLE_IDENTITY.
 pub fn SampleIdentity::to_bytes(self : SampleIdentity) -> Bytes {
   let buffer = @buffer.Buffer(capacity=24)
-  buffer.write_bytes(self.writer_guid.prefix.as_bytes())
+  buffer.write_bytesview(self.writer_guid.prefix.as_bytes())
   self.writer_guid.entity_id.write_to(buffer)
   let value = self.sequence_number.reinterpret_as_uint64()
   buffer.write_uint_le((value >> 32).to_uint())

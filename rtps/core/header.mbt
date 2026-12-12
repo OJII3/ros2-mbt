@@ -117,7 +117,7 @@ pub fn Header::to_bytes(self : Header) -> Bytes {
   buffer.write_byte(self.protocol_version.minor)
   buffer.write_byte(self.vendor_id.major)
   buffer.write_byte(self.vendor_id.minor)
-  buffer.write_bytes(self.guid_prefix.as_bytes())
+  buffer.write_bytesview(self.guid_prefix.as_bytes())
   buffer.to_bytes()
 }
 
@@ -289,7 +289,7 @@ pub fn Submessage::to_bytes(self : Submessage) -> Result[Bytes, String] {
   } else {
     buffer.write_uint16_be(self.payload.length().to_uint16())
   }
-  buffer.write_bytes(self.payload)
+  buffer.write_bytesview(self.payload)
   Ok(buffer.to_bytes())
 }
 

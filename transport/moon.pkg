@@ -3,7 +3,3 @@ import {
   "OJII3/ros2-mbt/transport/ros" @ros_transport,
   "OJII3/ros2-mbt/transport/wire",
 }
-
-options(
-  "is-main": false,
-)

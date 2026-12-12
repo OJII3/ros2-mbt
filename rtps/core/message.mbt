@@ -92,7 +92,7 @@ pub fn Message::to_bytes(self : Message) -> Result[Bytes, String] {
     }
   }
   let buffer = @buffer.Buffer(capacity~)
-  buffer.write_bytes(self.header.to_bytes())
+  buffer.write_bytesview(self.header.to_bytes())
   for index in 0..<self.submessages.length() {
     let submessage = self.submessages[index]
     buffer.write_byte(submessage.id.to_byte())
@@ -102,7 +102,7 @@ pub fn Message::to_bytes(self : Message) -> Result[Bytes, String] {
     } else {
       buffer.write_uint16_be(submessage.payload.length().to_uint16())
     }
-    buffer.write_bytes(submessage.payload)
+    buffer.write_bytesview(submessage.payload)
     if index + 1 < self.submessages.length() {
       let remainder = (SUBMESSAGE_HEADER_LENGTH + submessage.payload.length()) %
         4

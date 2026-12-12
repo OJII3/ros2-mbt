@@ -4,7 +4,3 @@ import {
 }
 
 supported_targets = "native"
-
-options(
-  "is-main": false,
-)
