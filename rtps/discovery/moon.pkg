@@ -3,7 +3,3 @@ import {
   "OJII3/ros2-mbt/rtps/core",
   "moonbitlang/core/encoding/utf8",
 }
-
-options(
-  "is-main": false,
-)

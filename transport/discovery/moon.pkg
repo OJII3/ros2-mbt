@@ -15,5 +15,4 @@ options(
     "moonbitlang/core/async",
     "moonbitlang/core/async/socket",
   ],
-  "is-main": false,
 )

@@ -158,7 +158,7 @@ pub async fn Udp::ddsi_user_unicast(
 ///|
 /// Return the address selected by the operating system.
 pub fn Udp::local_addr(self : Udp) -> @socket.Addr {
-  self.server.addr
+  self.server.local_addr()
 }
 
 ///|
@@ -171,7 +171,7 @@ pub fn Udp::local_unicast_locator(self : Udp) -> Result[@rtps.Locator, String] {
 /// Join a multicast group on a regular UDP server.
 pub fn Udp::join_multicast_group(
   self : Udp,
-  group : @socket.Addr,
+  group : @socket.IpAddr,
 ) -> Unit raise {
   self.server.join_multicast_group(group)
 }
@@ -292,10 +292,7 @@ pub async fn Udp::send_spdp(
 ///|
 /// Receive one complete UDP datagram and its source address.
 pub async fn Udp::receive(self : Udp) -> (Bytes, @socket.Addr) {
-  let (length, source) = self.server.recv_into(
-    self.receive_buffer,
-    max_len=MAX_DATAGRAM_SIZE,
-  )
+  let (length, source) = self.server.recv_into(self.receive_buffer.mut_view())
   (Bytes::from_array(self.receive_buffer[:length]), source)
 }
 

@@ -9,7 +9,3 @@ import {
 import {
   "moonbitlang/core/bench",
 } for "test"
-
-options(
-  "is-main": false,
-)

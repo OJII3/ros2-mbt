@@ -4,7 +4,3 @@ import {
   "OJII3/ros2-mbt/ros/names",
   "OJII3/ros2-mbt/rtps",
 }
-
-options(
-  "is-main": false,
-)

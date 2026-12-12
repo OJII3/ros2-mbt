@@ -296,8 +296,8 @@ pub fn DataSubmessage::to_payload(self : DataSubmessage) -> Bytes {
   let sequence_number = self.writer_sequence_number.reinterpret_as_uint64()
   buffer.write_uint_le((sequence_number >> 32).to_uint())
   buffer.write_uint_le(sequence_number.to_uint())
-  buffer.write_bytes(self.inline_qos)
-  buffer.write_bytes(self.serialized_payload)
+  buffer.write_bytesview(self.inline_qos)
+  buffer.write_bytesview(self.serialized_payload)
   buffer.to_bytes()
 }
 

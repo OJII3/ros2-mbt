@@ -8,14 +8,14 @@ fn write_test_u16_le(buffer : Buffer, value : UInt32) -> Unit {
 fn write_test_string(buffer : Buffer, value : StringView) -> Unit {
   let bytes = @utf8.encode(value)
   buffer.write_uint_le(bytes.length().reinterpret_as_uint())
-  buffer.write_bytes(bytes)
+  buffer.write_bytesview(bytes)
 }
 
 ///|
 fn write_test_record(buffer : Buffer, opcode : Byte, payload : Bytes) -> Unit {
   buffer.write_byte(opcode)
   buffer.write_uint64_le(payload.length().reinterpret_as_uint().to_uint64())
-  buffer.write_bytes(payload)
+  buffer.write_bytesview(payload)
 }
 
 ///|
@@ -25,7 +25,7 @@ async fn write_test_mcap(
   log_time_ns : UInt64,
 ) -> Unit {
   let out = Buffer()
-  out.write_bytes(b"\x89MCAP0\r\n")
+  out.write_bytesview(b"\x89MCAP0\r\n")
   let header = Buffer()
   write_test_string(header, "ros2")
   write_test_string(header, "")
@@ -48,7 +48,7 @@ async fn write_test_mcap(
   message.write_uint_le(0U)
   message.write_uint64_le(log_time_ns)
   message.write_uint64_le(log_time_ns)
-  message.write_bytes(b"\x00\x01\x00\x00")
+  message.write_bytesview(b"\x00\x01\x00\x00")
   write_test_record(out, 0x05, message.to_bytes())
   write_test_record(out, 0x0F, b"\x00\x00\x00\x00")
   @fs.write_binary(path, out.to_bytes())
