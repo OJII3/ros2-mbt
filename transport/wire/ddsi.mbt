@@ -32,7 +32,9 @@ pub const DDSI_USER_UNICAST_OFFSET : Int32 = 11
 
 ///|
 /// Convert a UDP address into an RTPS UDP locator.
-fn ddsi_udp_locator(address : @socket.Addr) -> Result[@rtps.Locator, String] {
+pub fn ddsi_udp_locator(
+  address : @socket.Addr,
+) -> Result[@rtps.Locator, String] {
   let ip = match address.ip {
     Ipv4(ip) => ip
     Ipv6(_, ..) => return Err("only UDP/IPv4 RTPS locators are supported")

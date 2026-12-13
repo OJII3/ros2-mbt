@@ -26,17 +26,23 @@ pub fn[T] RosMessageType::new(
 }
 
 ///|
-/// Create a topic identity for this message type.
-pub fn[T] RosMessageType::topic(
+/// Return this message type's ROS package name.
+pub fn[T] RosMessageType::package_name(self : RosMessageType[T]) -> String {
+  self.package_name
+}
+
+///|
+/// Return this message type's interface namespace (for example `msg`).
+pub fn[T] RosMessageType::interface_namespace(
   self : RosMessageType[T],
-  ros_name : String,
-) -> Result[RosTopic, String] {
-  RosTopic::new(
-    ros_name,
-    self.package_name,
-    self.interface_namespace,
-    self.type_name,
-  )
+) -> String {
+  self.interface_namespace
+}
+
+///|
+/// Return this message type's ROS type name.
+pub fn[T] RosMessageType::type_name(self : RosMessageType[T]) -> String {
+  self.type_name
 }
 
 ///|

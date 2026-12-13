@@ -3,7 +3,7 @@ package "OJII3/ros2-mbt/ros/messages/builtin_interfaces"
 
 import {
   "OJII3/ros2-mbt/cdr",
-  "OJII3/ros2-mbt/ros/endpoints",
+  "OJII3/ros2-mbt/ros/message_type",
   "moonbitlang/core/debug",
 }
 
@@ -30,7 +30,7 @@ pub fn Duration::read_cdr(@cdr.Reader) -> Result[Self, String]
 pub fn Duration::sec(Self) -> Int32
 pub fn Duration::to_cdr_bytes(Self) -> Result[Bytes, String]
 pub fn Duration::to_repr(Self) -> @debug.Repr
-pub fn Duration::type_support() -> @endpoints.RosMessageType[Self]
+pub fn Duration::type_support() -> @message_type.RosMessageType[Self]
 pub fn Duration::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
 
 #derive(Eq, @debug.Debug)
@@ -48,7 +48,7 @@ pub fn Time::read_cdr(@cdr.Reader) -> Result[Self, String]
 pub fn Time::sec(Self) -> Int32
 pub fn Time::to_cdr_bytes(Self) -> Result[Bytes, String]
 pub fn Time::to_repr(Self) -> @debug.Repr
-pub fn Time::type_support() -> @endpoints.RosMessageType[Self]
+pub fn Time::type_support() -> @message_type.RosMessageType[Self]
 pub fn Time::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
 
 // Type aliases

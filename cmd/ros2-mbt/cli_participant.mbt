@@ -51,24 +51,7 @@ async fn new_cli_participant(
     Err(message) => return Err(message)
   }
   if register_graph {
-    let publication_id = match
-      @rtps.EntityId::new(b"gph", @ros.ROS_GRAPH_PUBLICATION_ENTITY_KIND) {
-      Ok(value) => value
-      Err(message) => {
-        participant.close()
-        return Err(message)
-      }
-    }
-    let subscription_id = match
-      @rtps.EntityId::new(b"gph", @ros.ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND) {
-      Ok(value) => value
-      Err(message) => {
-        participant.close()
-        return Err(message)
-      }
-    }
-    match
-      participant.register_ros_discovery_info(publication_id, subscription_id) {
+    match participant.register_default_ros_discovery_info() {
       Ok(_) => ()
       Err(message) => {
         participant.close()

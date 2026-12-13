@@ -159,22 +159,6 @@ async fn main {
       return
     }
   }
-  let graph_publication_id = match
-    @rtps.EntityId::new(b"gph", @ros.ROS_GRAPH_PUBLICATION_ENTITY_KIND) {
-    Ok(value) => value
-    Err(message) => {
-      println(message)
-      return
-    }
-  }
-  let graph_subscription_id = match
-    @rtps.EntityId::new(b"gph", @ros.ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND) {
-    Ok(value) => value
-    Err(message) => {
-      println(message)
-      return
-    }
-  }
   let participant = match
     @transport.RosParticipant::new_ddsi(
       prefix,
@@ -206,10 +190,7 @@ async fn main {
     @rtps.HISTORY_KEEP_LAST,
     10,
   )
-  match
-    participant.register_ros_discovery_info(
-      graph_publication_id, graph_subscription_id,
-    ) {
+  match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
       println(message)

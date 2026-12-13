@@ -55,7 +55,11 @@ pub fn MessageWorkspace::generate_moonbit(
   }
   let mut output = rosidl_workspace_import_block(imports)
   for definition in definitions {
-    output += definition.generate_moonbit()
+    let generated = match definition.generate_moonbit() {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    output += generated
     match definition.type_hash() {
       Ok(_) => ()
       Err(_) =>
@@ -109,8 +113,11 @@ pub fn MessageWorkspace::generate_message_moonbit(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let mut output = rosidl_workspace_import_block(imports) +
-    definition.generate_moonbit()
+  let generated = match definition.generate_moonbit() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let mut output = rosidl_workspace_import_block(imports) + generated
   match definition.type_hash() {
     Ok(_) => ()
     Err(_) =>

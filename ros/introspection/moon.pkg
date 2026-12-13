@@ -4,6 +4,13 @@ import {
   "OJII3/ros2-mbt/rosidl",
 }
 
+import {
+  "moonbitlang/core/async",
+} for "test"
+
 options(
-  "allow-experimental-packages": [ "moonbitlang/core/async/fs" ],
+  "allow-experimental-packages": [
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/fs",
+  ],
 )

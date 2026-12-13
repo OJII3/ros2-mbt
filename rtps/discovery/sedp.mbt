@@ -766,16 +766,6 @@ pub fn SedpEndpointData::add_parameter(
 }
 
 ///|
-fn sedp_u32_le(value : UInt32) -> Bytes {
-  Bytes::from_array([
-    value.to_byte(),
-    (value >> 8).to_byte(),
-    (value >> 16).to_byte(),
-    (value >> 24).to_byte(),
-  ])
-}
-
-///|
 fn sedp_string(value : String) -> Result[Bytes, String] {
   let encoded = @utf8.encode(value)
   let length = encoded.length() + 1
@@ -783,7 +773,7 @@ fn sedp_string(value : String) -> Result[Bytes, String] {
     return Err("an SEDP string parameter is too long")
   }
   let bytes : Array[Byte] = []
-  let length_bytes = sedp_u32_le(length.reinterpret_as_uint())
+  let length_bytes = qos_u32_le(length.reinterpret_as_uint())
   bytes.push_iter(length_bytes[:4].iter())
   for byte in encoded {
     bytes.push(byte)
@@ -796,7 +786,7 @@ fn sedp_string(value : String) -> Result[Bytes, String] {
 /// Encode a DDS octet sequence used by PID_USER_DATA.
 fn sedp_octet_sequence(value : Bytes) -> Bytes {
   let bytes : Array[Byte] = []
-  let length = sedp_u32_le(value.length().reinterpret_as_uint())
+  let length = qos_u32_le(value.length().reinterpret_as_uint())
   for byte in length {
     bytes.push(byte)
   }

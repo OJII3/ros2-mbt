@@ -1,25 +1,37 @@
 ///|
 /// Generate request and response MoonBit CDR codecs for a ROS service.
-pub fn ServiceDefinition::generate_moonbit(self : ServiceDefinition) -> String {
-  let output = self.request.generate_moonbit() +
-    "\n" +
-    self.response.generate_moonbit()
+pub fn ServiceDefinition::generate_moonbit(
+  self : ServiceDefinition,
+) -> Result[String, String] {
+  let request = match self.request.generate_moonbit() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response = match self.response.generate_moonbit() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let output = request + "\n" + response
   match self.type_hash() {
     Ok(type_hash) =>
-      output +
-      "\n///|\n" +
-      "pub const " +
-      self.service_name +
-      "_TYPE_HASH : String = \"" +
-      type_hash +
-      "\"\n"
-    Err(_) => output
+      Ok(
+        output +
+        "\n///|\n" +
+        "pub const " +
+        self.service_name +
+        "_TYPE_HASH : String = \"" +
+        type_hash +
+        "\"\n",
+      )
+    Err(_) => Ok(output)
   }
 }
 
 ///|
 /// Generate a MoonBit struct and CDR codec for a parsed message definition.
-pub fn MessageDefinition::generate_moonbit(self : MessageDefinition) -> String {
+pub fn MessageDefinition::generate_moonbit(
+  self : MessageDefinition,
+) -> Result[String, String] {
   let mut output = "///|\n" +
     "/// Generated from " +
     self.package_name +
@@ -32,11 +44,11 @@ pub fn MessageDefinition::generate_moonbit(self : MessageDefinition) -> String {
     self.type_name +
     " {\n"
   for field in self.fields {
-    output += "  " +
-      field.name +
-      " : " +
-      rosidl_field_moon_type(field, self.nested_types) +
-      "\n"
+    let field_type = match rosidl_field_moon_type(field, self.nested_types) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    output += "  " + field.name + " : " + field_type + "\n"
   }
   output += "} derive(Eq, Debug)\n\n"
   match self.type_hash() {
@@ -52,23 +64,32 @@ pub fn MessageDefinition::generate_moonbit(self : MessageDefinition) -> String {
     Err(_) => ()
   }
   for constant in self.constants {
+    let constant_type = match rosidl_moon_type(constant.type_name) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    let literal = match
+      rosidl_constant_literal(constant.type_name, constant.value) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
     output += "///|\n"
     output += "pub const " +
       constant.name +
       " : " +
-      rosidl_moon_type(constant.type_name).unwrap() +
+      constant_type +
       " = " +
-      rosidl_constant_literal(constant.type_name, constant.value).unwrap() +
+      literal +
       "\n\n"
   }
   output += "///|\n"
   output += "pub fn " + self.type_name + "::new(\n"
   for field in self.fields {
-    output += "  " +
-      field.name +
-      " : " +
-      rosidl_field_moon_type(field, self.nested_types) +
-      ",\n"
+    let field_type = match rosidl_field_moon_type(field, self.nested_types) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    output += "  " + field.name + " : " + field_type + ",\n"
   }
   output += ") -> " + self.type_name + " {\n  {\n"
   for field in self.fields {
@@ -82,7 +103,12 @@ pub fn MessageDefinition::generate_moonbit(self : MessageDefinition) -> String {
     self.type_name +
     " {\n"
   for field in self.fields {
-    output += rosidl_generate_default_field(field, self.nested_types)
+    let default_field = match
+      rosidl_generate_default_field(field, self.nested_types) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    output += default_field
   }
   output += "  " + self.type_name + "::new(\n"
   for field in self.fields {
@@ -90,6 +116,10 @@ pub fn MessageDefinition::generate_moonbit(self : MessageDefinition) -> String {
   }
   output += "  )\n}\n\n"
   for field in self.fields {
+    let field_type = match rosidl_field_moon_type(field, self.nested_types) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
     output += "///|\n"
     output += "pub fn " +
       self.type_name +
@@ -98,7 +128,7 @@ pub fn MessageDefinition::generate_moonbit(self : MessageDefinition) -> String {
       "(self : " +
       self.type_name +
       ") -> " +
-      rosidl_field_moon_type(field, self.nested_types) +
+      field_type +
       " {\n"
     output += "  self." + field.name + "\n}\n\n"
   }
@@ -119,7 +149,11 @@ pub fn MessageDefinition::generate_moonbit(self : MessageDefinition) -> String {
     self.type_name +
     ", String] {\n"
   for field in self.fields {
-    output += rosidl_generate_reader(field, self.nested_types)
+    let reader_code = match rosidl_generate_reader(field, self.nested_types) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    output += reader_code
   }
   output += "  Ok(" + self.type_name + "::new(\n"
   for field in self.fields {
@@ -155,7 +189,7 @@ pub fn MessageDefinition::generate_moonbit(self : MessageDefinition) -> String {
   output += "    return Err(\"trailing bytes after generated ROS message\")\n"
   output += "  }\n"
   output += "  Ok(value)\n}\n"
-  output
+  Ok(output)
 }
 
 ///|
@@ -199,13 +233,16 @@ fn MessageDefinition::generate_type_support(
 fn rosidl_field_moon_type(
   field : MessageField,
   nested_types : Array[MessageTypeReference],
-) -> String {
-  let base = rosidl_moon_type_for_field(field.type_name, nested_types).unwrap()
+) -> Result[String, String] {
+  let base = match rosidl_moon_type_for_field(field.type_name, nested_types) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   match field.collection {
-    Scalar => base
-    FixedArray(_) => "Array[" + base + "]"
-    Sequence => "Array[" + base + "]"
-    BoundedSequence(_) => "Array[" + base + "]"
+    Scalar => Ok(base)
+    FixedArray(_) => Ok("Array[" + base + "]")
+    Sequence => Ok("Array[" + base + "]")
+    BoundedSequence(_) => Ok("Array[" + base + "]")
   }
 }
 
@@ -213,23 +250,30 @@ fn rosidl_field_moon_type(
 fn rosidl_generate_default_field(
   field : MessageField,
   nested_types : Array[MessageTypeReference],
-) -> String {
-  let field_type = rosidl_field_moon_type(field, nested_types)
+) -> Result[String, String] {
+  let field_type = match rosidl_field_moon_type(field, nested_types) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   match field.default_value {
     Some(value) =>
-      "  let " + field.name + " : " + field_type + " = " + value + "\n"
+      Ok("  let " + field.name + " : " + field_type + " = " + value + "\n")
     None =>
       match field.collection {
-        Scalar =>
-          "  let " +
-          field.name +
-          " : " +
-          field_type +
-          " = " +
-          rosidl_default_scalar(field, nested_types) +
-          "\n"
+        Scalar => {
+          let default = match rosidl_default_scalar(field, nested_types) {
+            Ok(value) => value
+            Err(message) => return Err(message)
+          }
+          Ok(
+            "  let " + field.name + " : " + field_type + " = " + default + "\n",
+          )
+        }
         FixedArray(length) => {
-          let default = rosidl_default_scalar(field, nested_types)
+          let default = match rosidl_default_scalar(field, nested_types) {
+            Ok(value) => value
+            Err(message) => return Err(message)
+          }
           let initializer = if rosidl_moon_type(field.type_name) is Ok(_) {
             "Array::make(" + length.to_string() + ", " + default + ")"
           } else {
@@ -239,16 +283,18 @@ fn rosidl_generate_default_field(
             default +
             " })"
           }
-          "  let " +
-          field.name +
-          " : " +
-          field_type +
-          " = " +
-          initializer +
-          "\n"
+          Ok(
+            "  let " +
+            field.name +
+            " : " +
+            field_type +
+            " = " +
+            initializer +
+            "\n",
+          )
         }
         Sequence | BoundedSequence(_) =>
-          "  let " + field.name + " : " + field_type + " = []\n"
+          Ok("  let " + field.name + " : " + field_type + " = []\n")
       }
   }
 }
@@ -257,9 +303,9 @@ fn rosidl_generate_default_field(
 fn rosidl_default_scalar(
   field : MessageField,
   nested_types : Array[MessageTypeReference],
-) -> String {
+) -> Result[String, String] {
   match field.type_name {
-    "bool" => "false"
+    "bool" => Ok("false")
     "byte"
     | "char"
     | "int8"
@@ -267,15 +313,17 @@ fn rosidl_default_scalar(
     | "int16"
     | "uint16"
     | "int32"
-    | "uint32" => "0"
-    "int64" => "0L"
-    "uint64" => "0UL"
-    "float32" => "0.0F"
-    "float64" => "0.0"
-    "string" | "wstring" => "\"\""
+    | "uint32" => Ok("0")
+    "int64" => Ok("0L")
+    "uint64" => Ok("0UL")
+    "float32" => Ok("0.0F")
+    "float64" => Ok("0.0")
+    "string" | "wstring" => Ok("\"\"")
     _ =>
-      rosidl_moon_type_for_field(field.type_name, nested_types).unwrap() +
-      "::default()"
+      match rosidl_moon_type_for_field(field.type_name, nested_types) {
+        Ok(base) => Ok(base + "::default()")
+        Err(message) => Err(message)
+      }
   }
 }
 
@@ -442,6 +490,18 @@ fn rosidl_generate_writer_range_check(
 fn rosidl_generate_reader(
   field : MessageField,
   nested_types : Array[MessageTypeReference],
+) -> Result[String, String] {
+  let base = match rosidl_moon_type_for_field(field.type_name, nested_types) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok(rosidl_generate_reader_with_base(field, base))
+}
+
+///|
+fn rosidl_generate_reader_with_base(
+  field : MessageField,
+  base : String,
 ) -> String {
   let codec_method = rosidl_reader_method(field.type_name)
   let codec_call = match field.string_upper_bound {
@@ -455,7 +515,6 @@ fn rosidl_generate_reader(
     }
     None => "reader." + codec_method + "()"
   }
-  let base = rosidl_moon_type_for_field(field.type_name, nested_types).unwrap()
   if rosidl_moon_type(field.type_name) is Err(_) {
     return rosidl_generate_nested_reader(field, base)
   }

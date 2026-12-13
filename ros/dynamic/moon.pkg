@@ -4,3 +4,12 @@ import {
   "OJII3/ros2-mbt/ros/introspection",
   "OJII3/ros2-mbt/rosidl",
 }
+
+import {
+  "moonbitlang/core/async",
+  "OJII3/ros2-mbt/ros/messages/std_msgs",
+} for "wbtest"
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/async" ],
+)

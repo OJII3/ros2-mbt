@@ -53,6 +53,7 @@ pub fn Reader::remaining_is_zero_padding(Self, Int32) -> Bool
 pub struct Writer {
   buffer : @buffer.Buffer
 }
+pub fn Writer::align_to(Self, Int32) -> Unit
 pub fn Writer::length(Self) -> Int32
 pub fn Writer::new() -> Self
 pub fn Writer::to_bytes(Self) -> Bytes

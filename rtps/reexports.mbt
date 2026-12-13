@@ -75,6 +75,7 @@ pub using @core {
   STATUS_INFO_UNREGISTERED,
   SUBMESSAGE_FLAG_LITTLE_ENDIAN,
   SUBMESSAGE_HEADER_LENGTH,
+  bitmap_contains,
   type AckNackSubmessage,
   type DataFragSubmessage,
   type DataSubmessage,

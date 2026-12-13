@@ -136,12 +136,12 @@ async test "UDP sends and receives one DATA sample" {
 
 ///|
 async test "UDP sends and receives ROS graph-discovery info" {
-  let gid = match @ros.Gid::new(b"0123456789abcdef") {
+  let gid = match @rmw_dds_common.Gid::new(b"0123456789abcdef") {
     Ok(value) => value
     Err(message) => fail(message)
   }
-  let info = @ros.ParticipantEntitiesInfo::new(gid)
-  let node = match @ros.NodeEntitiesInfo::new("/demo", "talker") {
+  let info = @rmw_dds_common.ParticipantEntitiesInfo::new(gid)
+  let node = match @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker") {
     Ok(value) => value
     Err(message) => fail(message)
   }

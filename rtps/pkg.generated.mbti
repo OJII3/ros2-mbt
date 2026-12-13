@@ -213,6 +213,8 @@ pub const SUBMESSAGE_FLAG_LITTLE_ENDIAN : Byte = 0x01
 
 pub const SUBMESSAGE_HEADER_LENGTH : Int32 = 4
 
+pub fn bitmap_contains(Array[UInt32], Int32) -> Bool
+
 pub fn qos_data_representation(Array[UInt16]) -> @core.Parameter
 
 pub fn qos_deadline(Int32, UInt32) -> @core.Parameter

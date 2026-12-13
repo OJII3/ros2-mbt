@@ -4,7 +4,7 @@ pub struct DiscoveryGraph {
   mut participants : Array[@rtps.SpdpParticipantData]
   mut publications : Array[@rtps.SedpEndpointData]
   mut subscriptions : Array[@rtps.SedpEndpointData]
-  mut ros_participants : Array[@ros.ParticipantEntitiesInfo]
+  mut ros_participants : Array[@rmw_dds_common.ParticipantEntitiesInfo]
 }
 
 ///|
@@ -13,12 +13,12 @@ fn DiscoveryGraph::remove_ros_endpoint(
   self : DiscoveryGraph,
   endpoint_guid : @rtps.Guid,
 ) -> Unit {
-  let endpoint_gid = @ros.Gid::from_guid(endpoint_guid)
-  let remaining : Array[@ros.ParticipantEntitiesInfo] = []
+  let endpoint_gid = @rmw_dds_common.Gid::from_guid(endpoint_guid)
+  let remaining : Array[@rmw_dds_common.ParticipantEntitiesInfo] = []
   for info in self.ros_participants {
-    let updated = @ros.ParticipantEntitiesInfo::new(info.gid())
+    let updated = @rmw_dds_common.ParticipantEntitiesInfo::new(info.gid())
     for node in info.node_entities_info_seq() {
-      let updated_node = @ros.NodeEntitiesInfo::new(
+      let updated_node = @rmw_dds_common.NodeEntitiesInfo::new(
         node.node_namespace(),
         node.node_name(),
       ).unwrap()
@@ -104,7 +104,7 @@ pub fn DiscoveryGraph::ingest(
       self.subscriptions = self.subscriptions.filter(fn(subscription) {
         subscription.endpoint_guid().prefix() != participant_guid.prefix()
       })
-      let participant_gid = @ros.Gid::from_guid(participant_guid)
+      let participant_gid = @rmw_dds_common.Gid::from_guid(participant_guid)
       self.ros_participants = self.ros_participants.filter(fn(info) {
         info.gid() != participant_gid
       })
@@ -134,7 +134,7 @@ pub fn DiscoveryGraph::subscription_count(self : DiscoveryGraph) -> Int32 {
 /// Insert or replace one ROS graph-discovery sample by participant GID.
 pub fn DiscoveryGraph::ingest_ros_discovery_info(
   self : DiscoveryGraph,
-  info : @ros.ParticipantEntitiesInfo,
+  info : @rmw_dds_common.ParticipantEntitiesInfo,
 ) -> Unit {
   match
     self.ros_participants.search_by(fn(existing) {
@@ -155,7 +155,7 @@ pub fn DiscoveryGraph::ros_participant_count(self : DiscoveryGraph) -> Int32 {
 /// Return the retained ROS graph participant information.
 pub fn DiscoveryGraph::ros_participants(
   self : DiscoveryGraph,
-) -> Array[@ros.ParticipantEntitiesInfo] {
+) -> Array[@rmw_dds_common.ParticipantEntitiesInfo] {
   self.ros_participants
 }
 

@@ -1,0 +1,27 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "OJII3/ros2-mbt/ros/message_type"
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct RosMessageType[T] {
+  package_name : String
+  interface_namespace : String
+  type_name : String
+  type_hash : String
+  encoder : (T) -> Result[Bytes, String]
+  decoder : (Bytes) -> Result[T, String]
+}
+pub fn[T] RosMessageType::decode(Self[T], Bytes) -> Result[T, String]
+pub fn[T] RosMessageType::encode(Self[T], T) -> Result[Bytes, String]
+pub fn[T] RosMessageType::interface_namespace(Self[T]) -> String
+pub fn[T] RosMessageType::new(String, String, String, String, (T) -> Result[Bytes, String], (Bytes) -> Result[T, String]) -> Self[T]
+pub fn[T] RosMessageType::package_name(Self[T]) -> String
+pub fn[T] RosMessageType::type_hash(Self[T]) -> String
+pub fn[T] RosMessageType::type_name(Self[T]) -> String
+
+// Type aliases
+
+// Traits

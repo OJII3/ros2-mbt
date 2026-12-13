@@ -53,24 +53,7 @@ pub async fn RosNode::new(
       return Err(message)
     }
   }
-  let publication_id = match
-    @rtps.EntityId::new(b"gph", @ros_types.ROS_GRAPH_PUBLICATION_ENTITY_KIND) {
-    Ok(value) => value
-    Err(message) => {
-      middleware.close()
-      return Err(message)
-    }
-  }
-  let subscription_id = match
-    @rtps.EntityId::new(b"gph", @ros_types.ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND) {
-    Ok(value) => value
-    Err(message) => {
-      middleware.close()
-      return Err(message)
-    }
-  }
-  match
-    middleware.register_ros_discovery_info(publication_id, subscription_id) {
+  match middleware.backend.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
       middleware.close()

@@ -349,7 +349,7 @@ pub async fn Udp::receive_data(
 /// Serialize and send one ROS graph-discovery sample as RTPS DATA.
 pub async fn Udp::send_ros_discovery_info(
   self : Udp,
-  info : @ros.ParticipantEntitiesInfo,
+  info : @rmw_dds_common.ParticipantEntitiesInfo,
   guid_prefix : @rtps.GuidPrefix,
   vendor_id : @rtps.VendorId,
   reader_id : @rtps.EntityId,
@@ -370,13 +370,15 @@ pub async fn Udp::send_ros_discovery_info(
 /// Receive and decode one ROS graph-discovery DATA sample.
 pub async fn Udp::receive_ros_discovery_info(
   self : Udp,
-) -> Result[(@ros.ParticipantEntitiesInfo, @socket.Addr), String] {
+) -> Result[(@rmw_dds_common.ParticipantEntitiesInfo, @socket.Addr), String] {
   let (data, source) = match self.receive_data() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let info = match
-    @ros.ParticipantEntitiesInfo::from_cdr_bytes(data.serialized_payload()) {
+    @rmw_dds_common.ParticipantEntitiesInfo::from_cdr_bytes(
+      data.serialized_payload(),
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -466,9 +468,18 @@ pub async fn Udp::send_sedp(
 }
 
 ///|
-fn udp_locator_to_addr(locator : @rtps.Locator) -> Result[@socket.Addr, String] {
+/// Convert an RTPS UDP/IPv4 locator into a UDP address.
+///
+/// Locators of other transport kinds and locators with an invalid port
+/// (zero or above 65535) are rejected.
+pub fn udp_locator_to_addr(
+  locator : @rtps.Locator,
+) -> Result[@socket.Addr, String] {
   if locator.kind() != @rtps.LOCATOR_KIND_UDP_V4 {
     return Err("only UDP/IPv4 RTPS locators are supported")
+  }
+  if locator.port() == 0U || locator.port() > 65535U {
+    return Err("invalid UDP destination port")
   }
   let address = locator.address()
   let ip : UInt32 = (address[12].to_int().reinterpret_as_uint() << 24) |

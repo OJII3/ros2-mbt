@@ -39,6 +39,8 @@ pub fn ddsi_spdp_multicast_port(UInt32) -> Result[Int32, String]
 
 pub fn ddsi_spdp_unicast_port(UInt32, UInt32) -> Result[Int32, String]
 
+pub fn ddsi_udp_locator(@socket.Addr) -> Result[@core.Locator, String]
+
 pub fn ddsi_user_multicast_port(UInt32) -> Result[Int32, String]
 
 pub fn ddsi_user_unicast_port(UInt32, UInt32) -> Result[Int32, String]
@@ -46,6 +48,8 @@ pub fn ddsi_user_unicast_port(UInt32, UInt32) -> Result[Int32, String]
 pub fn new_ddsi_participant(@core.GuidPrefix, @core.VendorId, UInt32, UInt32, UInt32, Int32) -> Result[@discovery.SpdpParticipantData, String]
 
 pub fn udp_ipv4_addr(UInt32, Int32) -> @socket.Addr
+
+pub fn udp_locator_to_addr(@core.Locator) -> Result[@socket.Addr, String]
 
 // Errors
 

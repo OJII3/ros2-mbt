@@ -1,7 +1,7 @@
 ///|
 /// Return the `std_msgs/msg/Header` wire identity and codecs.
-pub fn Header::type_support() -> @endpoints.RosMessageType[Header] {
-  @endpoints.RosMessageType::new(
+pub fn Header::type_support() -> @message_type.RosMessageType[Header] {
+  @message_type.RosMessageType::new(
     "std_msgs",
     "msg",
     "Header",
@@ -13,8 +13,10 @@ pub fn Header::type_support() -> @endpoints.RosMessageType[Header] {
 
 ///|
 /// Return the `std_msgs/msg/StringMessage` wire identity and codecs.
-pub fn StringMessage::type_support() -> @endpoints.RosMessageType[StringMessage] {
-  @endpoints.RosMessageType::new(
+pub fn StringMessage::type_support() -> @message_type.RosMessageType[
+  StringMessage,
+] {
+  @message_type.RosMessageType::new(
     "std_msgs",
     "msg",
     "String",

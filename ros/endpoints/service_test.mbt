@@ -40,16 +40,16 @@ test "ROS service descriptor maps request and response endpoints" {
     "example_interfaces::srv::dds_::AddTwoInts_Response_",
   )
   let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
     Err(message) => fail(message)
   }
-  let endpoint_id = match @rtps.EntityId::new(b"svc", 0xC2) {
+  let endpoint_id = match @core.EntityId::new(b"svc", 0xC2) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   let request = match
-    service.request_to_sedp(Publication, @rtps.Guid::new(prefix, endpoint_id)) {
+    service.request_to_sedp(Publication, @core.Guid::new(prefix, endpoint_id)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -62,10 +62,10 @@ test "ROS service descriptor maps request and response endpoints" {
     Ok(value) => value
     Err(message) => fail(message)
   }
-  assert_eq(request_qos.reliability(), @rtps.RELIABILITY_RELIABLE)
+  assert_eq(request_qos.reliability(), @discovery.RELIABILITY_RELIABLE)
   assert_eq(request_qos.depth(), 10)
   let response = match
-    service.response_to_sedp(Subscription, @rtps.Guid::new(prefix, endpoint_id)) {
+    service.response_to_sedp(Subscription, @core.Guid::new(prefix, endpoint_id)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -83,22 +83,22 @@ test "ROS service rejects incompatible QoS" {
     Err(message) => fail(message)
   }
   let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
     Err(message) => fail(message)
   }
-  let endpoint_id = match @rtps.EntityId::new(b"svc", 0xC2) {
+  let endpoint_id = match @core.EntityId::new(b"svc", 0xC2) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   assert_true(
     service.request_to_sedp_with_qos(
       Publication,
-      @rtps.Guid::new(prefix, endpoint_id),
-      @rtps.SedpQos::new(
-        @rtps.RELIABILITY_BEST_EFFORT,
-        @rtps.DURABILITY_VOLATILE,
-        @rtps.HISTORY_KEEP_LAST,
+      @core.Guid::new(prefix, endpoint_id),
+      @discovery.SedpQos::new(
+        @discovery.RELIABILITY_BEST_EFFORT,
+        @discovery.DURABILITY_VOLATILE,
+        @discovery.HISTORY_KEEP_LAST,
         10,
       ),
     )
@@ -111,13 +111,13 @@ test "ROS service SEDP links request and response endpoints" {
   let service = @endpoints.RosService::new(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let request_id = @rtps.EntityId::new(b"req", 0xC2).unwrap()
-  let response_id = @rtps.EntityId::new(b"res", 0xC7).unwrap()
-  let request_guid = @rtps.Guid::new(prefix, request_id)
-  let response_guid = @rtps.Guid::new(prefix, response_id)
+  let request_id = @core.EntityId::new(b"req", 0xC2).unwrap()
+  let response_id = @core.EntityId::new(b"res", 0xC7).unwrap()
+  let request_guid = @core.Guid::new(prefix, request_id)
+  let response_guid = @core.Guid::new(prefix, response_id)
   let request = service
     .request_to_sedp_with_related_endpoint(
       Publication,
@@ -132,11 +132,11 @@ test "ROS service SEDP links request and response endpoints" {
       request_guid,
     )
     .unwrap()
-  let decoded_request = @rtps.SedpEndpointData::from_cdr_bytes(
+  let decoded_request = @discovery.SedpEndpointData::from_cdr_bytes(
     Publication,
     request.to_cdr_bytes().unwrap(),
   ).unwrap()
-  let decoded_response = @rtps.SedpEndpointData::from_cdr_bytes(
+  let decoded_response = @discovery.SedpEndpointData::from_cdr_bytes(
     Subscription,
     response.to_cdr_bytes().unwrap(),
   ).unwrap()
@@ -148,12 +148,12 @@ test "ROS service SEDP links request and response endpoints" {
   let mut request_related : Bytes? = None
   let mut response_related : Bytes? = None
   for parameter in request_parameters {
-    if parameter.id() == @rtps.PID_RELATED_ENTITY_GUID {
+    if parameter.id() == @core.PID_RELATED_ENTITY_GUID {
       request_related = Some(parameter.value())
     }
   }
   for parameter in response_parameters {
-    if parameter.id() == @rtps.PID_RELATED_ENTITY_GUID {
+    if parameter.id() == @core.PID_RELATED_ENTITY_GUID {
       response_related = Some(parameter.value())
     }
   }
@@ -166,16 +166,16 @@ test "ROS service SEDP can advertise request and response type hashes" {
   let service = @endpoints.RosService::new(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let request_guid = @rtps.Guid::new(
+  let request_guid = @core.Guid::new(
     prefix,
-    @rtps.EntityId::new(b"req", 0xC7).unwrap(),
+    @core.EntityId::new(b"req", 0xC7).unwrap(),
   )
-  let response_guid = @rtps.Guid::new(
+  let response_guid = @core.Guid::new(
     prefix,
-    @rtps.EntityId::new(b"res", 0xC2).unwrap(),
+    @core.EntityId::new(b"res", 0xC2).unwrap(),
   )
   let request_hash = "RIHS01_request_hash"
   let response_hash = "RIHS01_response_hash"
@@ -183,10 +183,10 @@ test "ROS service SEDP can advertise request and response type hashes" {
     .request_to_sedp_with_qos_and_type_hash(
       Subscription,
       request_guid,
-      @rtps.SedpQos::new(
-        @rtps.RELIABILITY_RELIABLE,
-        @rtps.DURABILITY_VOLATILE,
-        @rtps.HISTORY_KEEP_LAST,
+      @discovery.SedpQos::new(
+        @discovery.RELIABILITY_RELIABLE,
+        @discovery.DURABILITY_VOLATILE,
+        @discovery.HISTORY_KEEP_LAST,
         10,
       ),
       request_hash,
@@ -196,10 +196,10 @@ test "ROS service SEDP can advertise request and response type hashes" {
     .response_to_sedp_with_qos_and_type_hash(
       Publication,
       response_guid,
-      @rtps.SedpQos::new(
-        @rtps.RELIABILITY_RELIABLE,
-        @rtps.DURABILITY_VOLATILE,
-        @rtps.HISTORY_KEEP_LAST,
+      @discovery.SedpQos::new(
+        @discovery.RELIABILITY_RELIABLE,
+        @discovery.DURABILITY_VOLATILE,
+        @discovery.HISTORY_KEEP_LAST,
         10,
       ),
       response_hash,

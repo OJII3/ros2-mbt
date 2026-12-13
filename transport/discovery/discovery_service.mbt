@@ -252,7 +252,7 @@ fn DiscoveryService::endpoint_with_participant_locator(
 /// Receive one `ros_discovery_info` sample and upsert its participant graph.
 pub async fn DiscoveryService::receive_ros_discovery_info(
   self : DiscoveryService,
-) -> Result[(@socket.Addr, @ros.ParticipantEntitiesInfo), String] {
+) -> Result[(@socket.Addr, @rmw_dds_common.ParticipantEntitiesInfo), String] {
   self.receive_ros_discovery_info_from(self.session.socket)
 }
 
@@ -264,7 +264,7 @@ pub async fn DiscoveryService::receive_ros_discovery_info(
 pub async fn DiscoveryService::receive_ros_discovery_info_from(
   self : DiscoveryService,
   socket : @wire.Udp,
-) -> Result[(@socket.Addr, @ros.ParticipantEntitiesInfo), String] {
+) -> Result[(@socket.Addr, @rmw_dds_common.ParticipantEntitiesInfo), String] {
   let (info, source) = match socket.receive_ros_discovery_info() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -278,13 +278,15 @@ pub async fn DiscoveryService::receive_ros_discovery_info_from(
 pub async fn DiscoveryService::receive_ros_discovery_info_reliable(
   self : DiscoveryService,
   reader : @wire.ReliableDataReaderSession,
-) -> Result[(@socket.Addr, @ros.ParticipantEntitiesInfo), String] {
+) -> Result[(@socket.Addr, @rmw_dds_common.ParticipantEntitiesInfo), String] {
   let (data, source) = match reader.receive_data() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let info = match
-    @ros.ParticipantEntitiesInfo::from_cdr_bytes(data.serialized_payload()) {
+    @rmw_dds_common.ParticipantEntitiesInfo::from_cdr_bytes(
+      data.serialized_payload(),
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -296,7 +298,7 @@ pub async fn DiscoveryService::receive_ros_discovery_info_reliable(
 /// Insert one decoded ROS graph sample into the discovery graph.
 pub fn DiscoveryService::ingest_ros_discovery_info(
   self : DiscoveryService,
-  info : @ros.ParticipantEntitiesInfo,
+  info : @rmw_dds_common.ParticipantEntitiesInfo,
 ) -> Unit {
   self.graph.ingest_ros_discovery_info(info)
 }

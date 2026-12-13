@@ -3,6 +3,7 @@ package "OJII3/ros2-mbt/ros"
 
 import {
   "OJII3/ros2-mbt/ros/endpoints",
+  "OJII3/ros2-mbt/ros/message_type",
   "OJII3/ros2-mbt/ros/messages/action_msgs",
   "OJII3/ros2-mbt/ros/messages/builtin_interfaces",
   "OJII3/ros2-mbt/ros/messages/geometry_msgs",
@@ -185,7 +186,7 @@ pub using @action_msgs {type RosCancelGoalRequest}
 
 pub using @action_msgs {type RosCancelGoalResponse}
 
-pub using @endpoints {type RosMessageType}
+pub using @message_type {type RosMessageType}
 
 pub using @endpoints {type RosService}
 

@@ -2,6 +2,7 @@
 package "OJII3/ros2-mbt/ros/endpoints"
 
 import {
+  "OJII3/ros2-mbt/ros/message_type",
   "OJII3/ros2-mbt/rtps/core",
   "OJII3/ros2-mbt/rtps/discovery",
   "moonbitlang/core/debug",
@@ -28,20 +29,6 @@ pub fn RosAction::new(String, String, String) -> Result[Self, String]
 pub fn RosAction::ros_name(Self) -> String
 pub fn RosAction::send_goal_service(Self) -> RosService
 pub fn RosAction::status_topic(Self) -> RosTopic
-
-pub struct RosMessageType[T] {
-  package_name : String
-  interface_namespace : String
-  type_name : String
-  type_hash : String
-  encoder : (T) -> Result[Bytes, String]
-  decoder : (Bytes) -> Result[T, String]
-}
-pub fn[T] RosMessageType::decode(Self[T], Bytes) -> Result[T, String]
-pub fn[T] RosMessageType::encode(Self[T], T) -> Result[Bytes, String]
-pub fn[T] RosMessageType::new(String, String, String, String, (T) -> Result[Bytes, String], (Bytes) -> Result[T, String]) -> Self[T]
-pub fn[T] RosMessageType::topic(Self[T], String) -> Result[RosTopic, String]
-pub fn[T] RosMessageType::type_hash(Self[T]) -> String
 
 #derive(Eq, @debug.Debug)
 pub struct RosService {
@@ -98,5 +85,6 @@ pub fn RosTopic::to_sedp_with_qos(Self, @discovery.SedpEndpointKind, @core.Guid,
 pub fn RosTopic::to_sedp_with_qos_and_type_hash(Self, @discovery.SedpEndpointKind, @core.Guid, @discovery.SedpQos, String) -> Result[@discovery.SedpEndpointData, String]
 
 // Type aliases
+pub using @message_type {type RosMessageType}
 
 // Traits

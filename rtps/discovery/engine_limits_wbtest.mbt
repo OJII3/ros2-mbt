@@ -351,7 +351,7 @@ test "repeated fragmented SPDP completions use bounded best effort sequence trac
       engine.writer_id,
       (sequence * 2).to_int64(),
     )
-    let fragments = discovery_fragment_data(data).unwrap()
+    let fragments = data.fragment_data(DISCOVERY_FRAGMENT_SIZE).unwrap()
     assert_true(fragments.length() > 1)
     for fragment in fragments {
       ignore(engine_test_receive(engine, remote, fragment.to_submessage(), 0L))

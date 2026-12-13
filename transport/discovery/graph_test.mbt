@@ -87,11 +87,13 @@ test "discovery graph removes a participant and its endpoints" {
   graph.ingest(Participant(participant))
   graph.ingest(Publication(publication))
   graph.ingest(Subscription(subscription))
-  let info = @ros.ParticipantEntitiesInfo::new(
-    @ros.Gid::from_guid(participant_guid),
+  let info = @rmw_dds_common.ParticipantEntitiesInfo::new(
+    @rmw_dds_common.Gid::from_guid(participant_guid),
   )
-  let info_node = @ros.NodeEntitiesInfo::new("/demo", "talker").unwrap()
-  info_node.add_writer_gid(@ros.Gid::from_guid(publication.endpoint_guid()))
+  let info_node = @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker").unwrap()
+  info_node.add_writer_gid(
+    @rmw_dds_common.Gid::from_guid(publication.endpoint_guid()),
+  )
   info.add_node(info_node)
   graph.ingest_ros_discovery_info(info)
   assert_eq(
@@ -117,18 +119,20 @@ test "discovery graph removes a participant and its endpoints" {
 
 ///|
 test "discovery graph upserts ROS participant entities" {
-  let gid = match @ros.Gid::new(b"0123456789abcdef") {
+  let gid = match @rmw_dds_common.Gid::new(b"0123456789abcdef") {
     Ok(value) => value
     Err(message) => fail(message)
   }
-  let first = @ros.ParticipantEntitiesInfo::new(gid)
-  let first_node = match @ros.NodeEntitiesInfo::new("/demo", "talker") {
+  let first = @rmw_dds_common.ParticipantEntitiesInfo::new(gid)
+  let first_node = match
+    @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker") {
     Ok(value) => value
     Err(message) => fail(message)
   }
   first.add_node(first_node)
-  let second = @ros.ParticipantEntitiesInfo::new(gid)
-  let second_node = match @ros.NodeEntitiesInfo::new("/demo", "listener") {
+  let second = @rmw_dds_common.ParticipantEntitiesInfo::new(gid)
+  let second_node = match
+    @rmw_dds_common.NodeEntitiesInfo::new("/demo", "listener") {
     Ok(value) => value
     Err(message) => fail(message)
   }

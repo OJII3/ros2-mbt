@@ -86,13 +86,21 @@ pub using @ros {type RosActionEndpoints}
 
 pub using @ros {type RosActionGoalHandle}
 
+pub using @ros {type RosActionSendGoalRequest}
+
+pub using @ros {type RosActionServer}
+
+pub using @ros {type RosActionServerEndpoints}
+
 pub using @ros {type RosNode}
 
 pub using @ros {type RosNodePublisher}
 
-pub using @ros {type RosParticipant}
+pub using @ros {type RosParameterClient}
 
-pub using @ros {type RosPublisher}
+pub using @ros {type RosParameterEndpoints}
+
+pub using @ros {type RosParticipant}
 
 pub using @ros {type RosServiceClient}
 

@@ -38,12 +38,12 @@ async test "discovery service ingests ros_discovery_info samples" {
     Err(message) => fail(message)
   }
   let service = @discovery.DiscoveryService::new(session)
-  let gid = match @ros.Gid::new(b"0123456789abcdef") {
+  let gid = match @rmw_dds_common.Gid::new(b"0123456789abcdef") {
     Ok(value) => value
     Err(message) => fail(message)
   }
-  let info = @ros.ParticipantEntitiesInfo::new(gid)
-  let node = match @ros.NodeEntitiesInfo::new("/demo", "talker") {
+  let info = @rmw_dds_common.ParticipantEntitiesInfo::new(gid)
+  let node = match @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker") {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -114,7 +114,7 @@ async test "reliable ros_discovery_info reaches a discovered reader" {
     Err(message) => fail(message)
   }
   let publication = match
-    @ros.ros_discovery_info_to_sedp(
+    @ros_discovery.ros_discovery_info_to_sedp(
       Publication,
       @rtps.Guid::new(publisher_prefix, publisher_id),
     ) {
@@ -122,7 +122,7 @@ async test "reliable ros_discovery_info reaches a discovered reader" {
     Err(message) => fail(message)
   }
   let subscription = match
-    @ros.ros_discovery_info_to_sedp(
+    @ros_discovery.ros_discovery_info_to_sedp(
       Subscription,
       @rtps.Guid::new(subscriber_prefix, subscriber_id),
     ) {
@@ -194,16 +194,16 @@ async test "reliable ros_discovery_info reaches a discovered reader" {
     Ok(value) => value
     Err(message) => fail(message)
   }
-  let gid = match @ros.Gid::new(b"0123456789abcdef") {
+  let gid = match @rmw_dds_common.Gid::new(b"0123456789abcdef") {
     Ok(value) => value
     Err(message) => fail(message)
   }
-  let info = @ros.ParticipantEntitiesInfo::new(gid)
-  let node = match @ros.NodeEntitiesInfo::new("/demo", "talker") {
+  let info = @rmw_dds_common.ParticipantEntitiesInfo::new(gid)
+  let node = match @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker") {
     Ok(value) => value
     Err(message) => fail(message)
   }
-  let writer_gid = @ros.Gid::from_guid(
+  let writer_gid = @rmw_dds_common.Gid::from_guid(
     @rtps.Guid::new(publisher_prefix, publisher_id),
   )
   node.add_writer_gid(writer_gid)

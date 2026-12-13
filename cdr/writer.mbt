@@ -39,6 +39,16 @@ pub fn Writer::with_capacity(size_hint : Int32) -> Writer {
 }
 
 ///|
+/// Pad with zero bytes until the next field is aligned to `alignment`
+/// bytes from the start of the CDR stream (after the encapsulation).
+///
+/// Needed when transplanting a separately serialized CDR body into the
+/// middle of another message; generated field writers align implicitly.
+pub fn Writer::align_to(self : Writer, alignment : Int32) -> Unit {
+  self.align(alignment)
+}
+
+///|
 fn Writer::align(self : Writer, alignment : Int32) -> Unit {
   // The encapsulation header is not part of the CDR stream used for
   // alignment. XCDR1 therefore aligns from the first byte after the header.

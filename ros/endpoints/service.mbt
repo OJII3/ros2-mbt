@@ -194,18 +194,18 @@ pub fn RosService::dds_response_type_name(self : RosService) -> String {
 /// Build the SEDP endpoint identity for a service request endpoint.
 pub fn RosService::request_to_sedp(
   self : RosService,
-  kind : @rtps.SedpEndpointKind,
-  endpoint_guid : @rtps.Guid,
-) -> Result[@rtps.SedpEndpointData, String] {
+  kind : @discovery.SedpEndpointKind,
+  endpoint_guid : @core.Guid,
+) -> Result[@discovery.SedpEndpointData, String] {
   service_endpoint_to_sedp(
     kind,
     endpoint_guid,
     self.dds_request_name,
     self.dds_request_type_name,
-    @rtps.SedpQos::new(
-      @rtps.RELIABILITY_RELIABLE,
-      @rtps.DURABILITY_VOLATILE,
-      @rtps.HISTORY_KEEP_LAST,
+    @discovery.SedpQos::new(
+      @discovery.RELIABILITY_RELIABLE,
+      @discovery.DURABILITY_VOLATILE,
+      @discovery.HISTORY_KEEP_LAST,
       10,
     ),
     None,
@@ -216,10 +216,10 @@ pub fn RosService::request_to_sedp(
 /// Build a service request SEDP endpoint with explicit DDS QoS.
 pub fn RosService::request_to_sedp_with_qos(
   self : RosService,
-  kind : @rtps.SedpEndpointKind,
-  endpoint_guid : @rtps.Guid,
-  qos : @rtps.SedpQos,
-) -> Result[@rtps.SedpEndpointData, String] {
+  kind : @discovery.SedpEndpointKind,
+  endpoint_guid : @core.Guid,
+  qos : @discovery.SedpQos,
+) -> Result[@discovery.SedpEndpointData, String] {
   service_endpoint_to_sedp(
     kind,
     endpoint_guid,
@@ -234,15 +234,15 @@ pub fn RosService::request_to_sedp_with_qos(
 /// Build a service request SEDP endpoint and advertise its ROS type hash.
 pub fn RosService::request_to_sedp_with_qos_and_type_hash(
   self : RosService,
-  kind : @rtps.SedpEndpointKind,
-  endpoint_guid : @rtps.Guid,
-  qos : @rtps.SedpQos,
+  kind : @discovery.SedpEndpointKind,
+  endpoint_guid : @core.Guid,
+  qos : @discovery.SedpQos,
   type_hash : String,
-) -> Result[@rtps.SedpEndpointData, String] {
+) -> Result[@discovery.SedpEndpointData, String] {
   self
   .request_to_sedp_with_qos(kind, endpoint_guid, qos)
   .map(fn(endpoint) {
-    endpoint.add_parameter(@rtps.qos_user_data_type_hash(type_hash))
+    endpoint.add_parameter(@discovery.qos_user_data_type_hash(type_hash))
     endpoint
   })
 }
@@ -251,19 +251,19 @@ pub fn RosService::request_to_sedp_with_qos_and_type_hash(
 /// Build a service request SEDP endpoint linked to its response endpoint.
 pub fn RosService::request_to_sedp_with_related_endpoint(
   self : RosService,
-  kind : @rtps.SedpEndpointKind,
-  endpoint_guid : @rtps.Guid,
-  related_endpoint_guid : @rtps.Guid,
-) -> Result[@rtps.SedpEndpointData, String] {
+  kind : @discovery.SedpEndpointKind,
+  endpoint_guid : @core.Guid,
+  related_endpoint_guid : @core.Guid,
+) -> Result[@discovery.SedpEndpointData, String] {
   service_endpoint_to_sedp(
     kind,
     endpoint_guid,
     self.dds_request_name,
     self.dds_request_type_name,
-    @rtps.SedpQos::new(
-      @rtps.RELIABILITY_RELIABLE,
-      @rtps.DURABILITY_VOLATILE,
-      @rtps.HISTORY_KEEP_LAST,
+    @discovery.SedpQos::new(
+      @discovery.RELIABILITY_RELIABLE,
+      @discovery.DURABILITY_VOLATILE,
+      @discovery.HISTORY_KEEP_LAST,
       10,
     ),
     Some(related_endpoint_guid),
@@ -274,18 +274,18 @@ pub fn RosService::request_to_sedp_with_related_endpoint(
 /// Build the SEDP endpoint identity for a service response endpoint.
 pub fn RosService::response_to_sedp(
   self : RosService,
-  kind : @rtps.SedpEndpointKind,
-  endpoint_guid : @rtps.Guid,
-) -> Result[@rtps.SedpEndpointData, String] {
+  kind : @discovery.SedpEndpointKind,
+  endpoint_guid : @core.Guid,
+) -> Result[@discovery.SedpEndpointData, String] {
   service_endpoint_to_sedp(
     kind,
     endpoint_guid,
     self.dds_response_name,
     self.dds_response_type_name,
-    @rtps.SedpQos::new(
-      @rtps.RELIABILITY_RELIABLE,
-      @rtps.DURABILITY_VOLATILE,
-      @rtps.HISTORY_KEEP_LAST,
+    @discovery.SedpQos::new(
+      @discovery.RELIABILITY_RELIABLE,
+      @discovery.DURABILITY_VOLATILE,
+      @discovery.HISTORY_KEEP_LAST,
       10,
     ),
     None,
@@ -296,10 +296,10 @@ pub fn RosService::response_to_sedp(
 /// Build a service response SEDP endpoint with explicit DDS QoS.
 pub fn RosService::response_to_sedp_with_qos(
   self : RosService,
-  kind : @rtps.SedpEndpointKind,
-  endpoint_guid : @rtps.Guid,
-  qos : @rtps.SedpQos,
-) -> Result[@rtps.SedpEndpointData, String] {
+  kind : @discovery.SedpEndpointKind,
+  endpoint_guid : @core.Guid,
+  qos : @discovery.SedpQos,
+) -> Result[@discovery.SedpEndpointData, String] {
   service_endpoint_to_sedp(
     kind,
     endpoint_guid,
@@ -314,15 +314,15 @@ pub fn RosService::response_to_sedp_with_qos(
 /// Build a service response SEDP endpoint and advertise its ROS type hash.
 pub fn RosService::response_to_sedp_with_qos_and_type_hash(
   self : RosService,
-  kind : @rtps.SedpEndpointKind,
-  endpoint_guid : @rtps.Guid,
-  qos : @rtps.SedpQos,
+  kind : @discovery.SedpEndpointKind,
+  endpoint_guid : @core.Guid,
+  qos : @discovery.SedpQos,
   type_hash : String,
-) -> Result[@rtps.SedpEndpointData, String] {
+) -> Result[@discovery.SedpEndpointData, String] {
   self
   .response_to_sedp_with_qos(kind, endpoint_guid, qos)
   .map(fn(endpoint) {
-    endpoint.add_parameter(@rtps.qos_user_data_type_hash(type_hash))
+    endpoint.add_parameter(@discovery.qos_user_data_type_hash(type_hash))
     endpoint
   })
 }
@@ -331,19 +331,19 @@ pub fn RosService::response_to_sedp_with_qos_and_type_hash(
 /// Build a service response SEDP endpoint linked to its request endpoint.
 pub fn RosService::response_to_sedp_with_related_endpoint(
   self : RosService,
-  kind : @rtps.SedpEndpointKind,
-  endpoint_guid : @rtps.Guid,
-  related_endpoint_guid : @rtps.Guid,
-) -> Result[@rtps.SedpEndpointData, String] {
+  kind : @discovery.SedpEndpointKind,
+  endpoint_guid : @core.Guid,
+  related_endpoint_guid : @core.Guid,
+) -> Result[@discovery.SedpEndpointData, String] {
   service_endpoint_to_sedp(
     kind,
     endpoint_guid,
     self.dds_response_name,
     self.dds_response_type_name,
-    @rtps.SedpQos::new(
-      @rtps.RELIABILITY_RELIABLE,
-      @rtps.DURABILITY_VOLATILE,
-      @rtps.HISTORY_KEEP_LAST,
+    @discovery.SedpQos::new(
+      @discovery.RELIABILITY_RELIABLE,
+      @discovery.DURABILITY_VOLATILE,
+      @discovery.HISTORY_KEEP_LAST,
       10,
     ),
     Some(related_endpoint_guid),
@@ -352,40 +352,43 @@ pub fn RosService::response_to_sedp_with_related_endpoint(
 
 ///|
 fn service_endpoint_to_sedp(
-  kind : @rtps.SedpEndpointKind,
-  endpoint_guid : @rtps.Guid,
+  kind : @discovery.SedpEndpointKind,
+  endpoint_guid : @core.Guid,
   topic_name : String,
   type_name : String,
-  qos : @rtps.SedpQos,
-  related_endpoint_guid : @rtps.Guid?,
-) -> Result[@rtps.SedpEndpointData, String] {
-  if qos.reliability() != @rtps.RELIABILITY_RELIABLE {
+  qos : @discovery.SedpQos,
+  related_endpoint_guid : @core.Guid?,
+) -> Result[@discovery.SedpEndpointData, String] {
+  if qos.reliability() != @discovery.RELIABILITY_RELIABLE {
     return Err("ROS service reliability QoS must be reliable")
   }
-  if qos.durability() != @rtps.DURABILITY_VOLATILE {
+  if qos.durability() != @discovery.DURABILITY_VOLATILE {
     return Err("ROS service durability QoS must be volatile")
   }
-  if qos.history() != @rtps.HISTORY_KEEP_LAST || qos.depth() <= 0 {
+  if qos.history() != @discovery.HISTORY_KEEP_LAST || qos.depth() <= 0 {
     return Err("ROS service history must be positive KEEP_LAST")
   }
-  @rtps.SedpEndpointData::new(kind, endpoint_guid, topic_name, type_name).map(fn(
-    endpoint,
-  ) {
-    endpoint.add_parameter(@rtps.qos_reliability(qos.reliability(), 0, 0))
-    endpoint.add_parameter(@rtps.qos_durability(qos.durability()))
-    endpoint.add_parameter(@rtps.qos_history(qos.history(), qos.depth()))
-    endpoint.add_parameter(
-      @rtps.qos_data_representation(qos.data_representation()),
-    )
-    endpoint.add_parameter(qos.deadline_parameter())
-    endpoint.add_parameter(qos.liveliness_parameter())
-    match related_endpoint_guid {
-      Some(guid) =>
-        endpoint.add_parameter(
-          @rtps.Parameter::new(@rtps.PID_RELATED_ENTITY_GUID, guid.to_bytes()),
-        )
-      None => ()
-    }
-    endpoint
-  })
+  @discovery.SedpEndpointData::new(kind, endpoint_guid, topic_name, type_name).map(fn(
+      endpoint,
+    ) {
+      endpoint.add_parameter(
+        @discovery.qos_reliability(qos.reliability(), 0, 0),
+      )
+      endpoint.add_parameter(@discovery.qos_durability(qos.durability()))
+      endpoint.add_parameter(@discovery.qos_history(qos.history(), qos.depth()))
+      endpoint.add_parameter(
+        @discovery.qos_data_representation(qos.data_representation()),
+      )
+      endpoint.add_parameter(qos.deadline_parameter())
+      endpoint.add_parameter(qos.liveliness_parameter())
+      match related_endpoint_guid {
+        Some(guid) =>
+          endpoint.add_parameter(
+            @core.Parameter::new(@core.PID_RELATED_ENTITY_GUID, guid.to_bytes()),
+          )
+        None => ()
+      }
+      endpoint
+    },
+  )
 }

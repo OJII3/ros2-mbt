@@ -4,5 +4,14 @@ import {
 }
 
 options(
-  "allow-experimental-packages": [ "moonbitlang/core/async/io" ],
+  "allow-experimental-packages": [
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/fs",
+    "moonbitlang/core/async/io",
+  ],
 )
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+} for "wbtest"

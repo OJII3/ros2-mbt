@@ -14,56 +14,8 @@ struct ReliableFragmentedWrite {
 }
 
 ///|
-fn reliable_writer_bytes_from(
-  input : Bytes,
-  start : Int32,
-  length : Int32,
-) -> Bytes {
-  input[start:start + length].to_owned()
-}
-
-///|
 fn reliable_writer_data_fits_datagram(data : @rtps.DataSubmessage) -> Bool {
   data.to_payload().length() + 4 + 20 <= RELIABLE_WRITER_FRAGMENT_SIZE
-}
-
-///|
-fn reliable_writer_fragment_data(
-  data : @rtps.DataSubmessage,
-) -> Result[Array[@rtps.DataFragSubmessage], String] {
-  let payload = data.serialized_payload()
-  if payload.length() == 0 {
-    return Err("cannot fragment an empty RTPS DATA payload")
-  }
-  let fragment_count = (payload.length() + RELIABLE_WRITER_FRAGMENT_SIZE - 1) /
-    RELIABLE_WRITER_FRAGMENT_SIZE
-  let fragments : Array[@rtps.DataFragSubmessage] = []
-  for index in 0..<fragment_count {
-    let offset = index * RELIABLE_WRITER_FRAGMENT_SIZE
-    let length = (payload.length() - offset).min(RELIABLE_WRITER_FRAGMENT_SIZE)
-    let fragment = match
-      @rtps.DataFragSubmessage::new(
-        data.reader_id(),
-        data.writer_id(),
-        data.writer_sequence_number(),
-        (index + 1).reinterpret_as_uint(),
-        (1 : Int32).to_uint16(),
-        RELIABLE_WRITER_FRAGMENT_SIZE.to_uint16(),
-        payload.length().reinterpret_as_uint(),
-        reliable_writer_bytes_from(payload, offset, length),
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    fragments.push(
-      if index == 0 && data.inline_qos().length() > 0 {
-        fragment.with_inline_qos(data.inline_qos())
-      } else {
-        fragment
-      },
-    )
-  }
-  Ok(fragments)
 }
 
 ///|
@@ -314,7 +266,7 @@ async fn ReliableDataWriter::write_data(
   data : @rtps.DataSubmessage,
 ) -> Result[@rtps.SampleIdentity, String] {
   if !reliable_writer_data_fits_datagram(data) {
-    let fragments = match reliable_writer_fragment_data(data) {
+    let fragments = match data.fragment_data(RELIABLE_WRITER_FRAGMENT_SIZE) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -423,14 +375,6 @@ pub async fn ReliableDataWriter::send_heartbeat(
 }
 
 ///|
-fn reliable_bitmap_contains(bitmap : Array[UInt32], offset : Int32) -> Bool {
-  let word_index = offset / 32
-  let bit_index = offset % 32
-  let mask : UInt32 = 0x80000000U >> bit_index
-  (bitmap[word_index] & mask) != 0U
-}
-
-///|
 /// Retransmit the sequence numbers selected by an ACKNACK bitmap.
 pub async fn ReliableDataWriter::handle_acknack(
   self : ReliableDataWriter,
@@ -445,7 +389,7 @@ pub async fn ReliableDataWriter::handle_acknack(
   let bitmap = acknack.bitmap()
   let num_bits = acknack.num_bits().reinterpret_as_int()
   for offset in 0..<num_bits {
-    if !reliable_bitmap_contains(bitmap, offset) {
+    if !@rtps.bitmap_contains(bitmap, offset) {
       continue
     }
     let requested_sequence = acknack.bitmap_base() + offset.to_int64()
@@ -510,7 +454,7 @@ pub async fn ReliableDataWriter::handle_nackfrag(
       continue
     }
     for offset in 0..<num_bits {
-      if !reliable_bitmap_contains(bitmap, offset) {
+      if !@rtps.bitmap_contains(bitmap, offset) {
         continue
       }
       let fragment_number = nackfrag.bitmap_base().reinterpret_as_int() + offset

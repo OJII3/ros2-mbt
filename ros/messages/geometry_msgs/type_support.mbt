@@ -2,8 +2,8 @@
 
 ///|
 /// Return the `geometry_msgs/msg/Vector3` wire identity and codecs.
-pub fn Vector3::type_support() -> @endpoints.RosMessageType[Vector3] {
-  @endpoints.RosMessageType::new(
+pub fn Vector3::type_support() -> @message_type.RosMessageType[Vector3] {
+  @message_type.RosMessageType::new(
     "geometry_msgs",
     "msg",
     "Vector3",
@@ -15,8 +15,8 @@ pub fn Vector3::type_support() -> @endpoints.RosMessageType[Vector3] {
 
 ///|
 /// Return the `geometry_msgs/msg/Twist` wire identity and codecs.
-pub fn Twist::type_support() -> @endpoints.RosMessageType[Twist] {
-  @endpoints.RosMessageType::new(
+pub fn Twist::type_support() -> @message_type.RosMessageType[Twist] {
+  @message_type.RosMessageType::new(
     "geometry_msgs",
     "msg",
     "Twist",
@@ -28,8 +28,8 @@ pub fn Twist::type_support() -> @endpoints.RosMessageType[Twist] {
 
 ///|
 /// Return the `geometry_msgs/msg/Point` wire identity and codecs.
-pub fn Point::type_support() -> @endpoints.RosMessageType[Point] {
-  @endpoints.RosMessageType::new(
+pub fn Point::type_support() -> @message_type.RosMessageType[Point] {
+  @message_type.RosMessageType::new(
     "geometry_msgs",
     "msg",
     "Point",
@@ -41,8 +41,8 @@ pub fn Point::type_support() -> @endpoints.RosMessageType[Point] {
 
 ///|
 /// Return the `geometry_msgs/msg/Quaternion` wire identity and codecs.
-pub fn Quaternion::type_support() -> @endpoints.RosMessageType[Quaternion] {
-  @endpoints.RosMessageType::new(
+pub fn Quaternion::type_support() -> @message_type.RosMessageType[Quaternion] {
+  @message_type.RosMessageType::new(
     "geometry_msgs",
     "msg",
     "Quaternion",
@@ -54,8 +54,8 @@ pub fn Quaternion::type_support() -> @endpoints.RosMessageType[Quaternion] {
 
 ///|
 /// Return the `geometry_msgs/msg/Pose` wire identity and codecs.
-pub fn Pose::type_support() -> @endpoints.RosMessageType[Pose] {
-  @endpoints.RosMessageType::new(
+pub fn Pose::type_support() -> @message_type.RosMessageType[Pose] {
+  @message_type.RosMessageType::new(
     "geometry_msgs",
     "msg",
     "Pose",
@@ -67,8 +67,8 @@ pub fn Pose::type_support() -> @endpoints.RosMessageType[Pose] {
 
 ///|
 /// Return the `geometry_msgs/msg/Transform` wire identity and codecs.
-pub fn Transform::type_support() -> @endpoints.RosMessageType[Transform] {
-  @endpoints.RosMessageType::new(
+pub fn Transform::type_support() -> @message_type.RosMessageType[Transform] {
+  @message_type.RosMessageType::new(
     "geometry_msgs",
     "msg",
     "Transform",
@@ -80,10 +80,10 @@ pub fn Transform::type_support() -> @endpoints.RosMessageType[Transform] {
 
 ///|
 /// Return the `geometry_msgs/msg/TransformStamped` wire identity and codecs.
-pub fn TransformStamped::type_support() -> @endpoints.RosMessageType[
+pub fn TransformStamped::type_support() -> @message_type.RosMessageType[
   TransformStamped,
 ] {
-  @endpoints.RosMessageType::new(
+  @message_type.RosMessageType::new(
     "geometry_msgs",
     "msg",
     "TransformStamped",
@@ -95,8 +95,8 @@ pub fn TransformStamped::type_support() -> @endpoints.RosMessageType[
 
 ///|
 /// Return the `geometry_msgs/msg/PoseStamped` wire identity and codecs.
-pub fn PoseStamped::type_support() -> @endpoints.RosMessageType[PoseStamped] {
-  @endpoints.RosMessageType::new(
+pub fn PoseStamped::type_support() -> @message_type.RosMessageType[PoseStamped] {
+  @message_type.RosMessageType::new(
     "geometry_msgs",
     "msg",
     "PoseStamped",
@@ -108,10 +108,10 @@ pub fn PoseStamped::type_support() -> @endpoints.RosMessageType[PoseStamped] {
 
 ///|
 /// Return the `geometry_msgs/msg/PoseWithCovariance` wire identity and codecs.
-pub fn PoseWithCovariance::type_support() -> @endpoints.RosMessageType[
+pub fn PoseWithCovariance::type_support() -> @message_type.RosMessageType[
   PoseWithCovariance,
 ] {
-  @endpoints.RosMessageType::new(
+  @message_type.RosMessageType::new(
     "geometry_msgs",
     "msg",
     "PoseWithCovariance",
@@ -123,10 +123,10 @@ pub fn PoseWithCovariance::type_support() -> @endpoints.RosMessageType[
 
 ///|
 /// Return the `geometry_msgs/msg/TwistWithCovariance` wire identity and codecs.
-pub fn TwistWithCovariance::type_support() -> @endpoints.RosMessageType[
+pub fn TwistWithCovariance::type_support() -> @message_type.RosMessageType[
   TwistWithCovariance,
 ] {
-  @endpoints.RosMessageType::new(
+  @message_type.RosMessageType::new(
     "geometry_msgs",
     "msg",
     "TwistWithCovariance",

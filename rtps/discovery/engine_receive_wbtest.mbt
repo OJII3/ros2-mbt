@@ -180,7 +180,7 @@ test "completed SEDP fragments deliver exactly once and preserve endpoint order"
     qos_user_data(Bytes::from_array(Array::make(4000, 0x41))),
   )
   let data = engine_test_data(endpoint, 2L)
-  let fragments = discovery_fragment_data(data).unwrap()
+  let fragments = data.fragment_data(DISCOVERY_FRAGMENT_SIZE).unwrap()
   assert_true(fragments.length() > 1)
   for index in 0..<fragments.length() {
     let effects = engine_test_receive(

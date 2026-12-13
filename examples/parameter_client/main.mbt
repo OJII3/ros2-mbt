@@ -1,434 +1,4 @@
 ///|
-async fn discover_parameter_services(
-  participant : @transport.RosParticipant,
-  get_service : @ros.RosService,
-  get_parameter_types_service : @ros.RosService,
-  set_service : @ros.RosService,
-  set_atomically_service : @ros.RosService,
-  list_service : @ros.RosService,
-  describe_service : @ros.RosService,
-) -> Result[
-  (
-    @rtps.SedpEndpointData,
-    @rtps.SedpEndpointData,
-    @rtps.SedpEndpointData,
-    @rtps.SedpEndpointData,
-    @rtps.SedpEndpointData,
-    @rtps.SedpEndpointData,
-    @rtps.SedpEndpointData,
-    @rtps.SedpEndpointData,
-    @rtps.SedpEndpointData,
-    @rtps.SedpEndpointData,
-    @rtps.SedpEndpointData,
-    @rtps.SedpEndpointData,
-  ),
-  String,
-] {
-  let mut get_request_subscription : @rtps.SedpEndpointData? = None
-  let mut get_response_publication : @rtps.SedpEndpointData? = None
-  let mut get_parameter_types_request_subscription : @rtps.SedpEndpointData? = None
-  let mut get_parameter_types_response_publication : @rtps.SedpEndpointData? = None
-  let mut set_request_subscription : @rtps.SedpEndpointData? = None
-  let mut set_response_publication : @rtps.SedpEndpointData? = None
-  let mut set_atomically_request_subscription : @rtps.SedpEndpointData? = None
-  let mut set_atomically_response_publication : @rtps.SedpEndpointData? = None
-  let mut list_request_subscription : @rtps.SedpEndpointData? = None
-  let mut list_response_publication : @rtps.SedpEndpointData? = None
-  let mut describe_request_subscription : @rtps.SedpEndpointData? = None
-  let mut describe_response_publication : @rtps.SedpEndpointData? = None
-  while get_request_subscription is None ||
-        get_response_publication is None ||
-        get_parameter_types_request_subscription is None ||
-        get_parameter_types_response_publication is None ||
-        set_request_subscription is None ||
-        set_response_publication is None ||
-        set_atomically_request_subscription is None ||
-        set_atomically_response_publication is None ||
-        list_request_subscription is None ||
-        list_response_publication is None ||
-        describe_request_subscription is None ||
-        describe_response_publication is None {
-    match participant.receive_discovery_once() {
-      Ok((_, Publication(publication))) =>
-        if publication.topic_name() == get_service.dds_response_name() &&
-          publication.type_name() == get_service.dds_response_type_name() {
-          get_response_publication = Some(publication)
-        } else if publication.topic_name() ==
-          get_parameter_types_service.dds_response_name() &&
-          publication.type_name() ==
-          get_parameter_types_service.dds_response_type_name() {
-          get_parameter_types_response_publication = Some(publication)
-        } else if publication.topic_name() == set_service.dds_response_name() &&
-          publication.type_name() == set_service.dds_response_type_name() {
-          set_response_publication = Some(publication)
-        } else if publication.topic_name() ==
-          set_atomically_service.dds_response_name() &&
-          publication.type_name() ==
-          set_atomically_service.dds_response_type_name() {
-          set_atomically_response_publication = Some(publication)
-        } else if publication.topic_name() == list_service.dds_response_name() &&
-          publication.type_name() == list_service.dds_response_type_name() {
-          list_response_publication = Some(publication)
-        } else if publication.topic_name() ==
-          describe_service.dds_response_name() &&
-          publication.type_name() == describe_service.dds_response_type_name() {
-          describe_response_publication = Some(publication)
-        }
-      Ok((_, Subscription(subscription))) =>
-        if subscription.topic_name() == get_service.dds_request_name() &&
-          subscription.type_name() == get_service.dds_request_type_name() {
-          get_request_subscription = Some(subscription)
-        } else if subscription.topic_name() ==
-          get_parameter_types_service.dds_request_name() &&
-          subscription.type_name() ==
-          get_parameter_types_service.dds_request_type_name() {
-          get_parameter_types_request_subscription = Some(subscription)
-        } else if subscription.topic_name() == set_service.dds_request_name() &&
-          subscription.type_name() == set_service.dds_request_type_name() {
-          set_request_subscription = Some(subscription)
-        } else if subscription.topic_name() ==
-          set_atomically_service.dds_request_name() &&
-          subscription.type_name() ==
-          set_atomically_service.dds_request_type_name() {
-          set_atomically_request_subscription = Some(subscription)
-        } else if subscription.topic_name() == list_service.dds_request_name() &&
-          subscription.type_name() == list_service.dds_request_type_name() {
-          list_request_subscription = Some(subscription)
-        } else if subscription.topic_name() ==
-          describe_service.dds_request_name() &&
-          subscription.type_name() == describe_service.dds_request_type_name() {
-          describe_request_subscription = Some(subscription)
-        }
-      Ok(_) => ()
-      Err(message) => return Err(message)
-    }
-  }
-  match
-    (
-      get_request_subscription, get_response_publication, set_request_subscription,
-      set_response_publication, list_request_subscription, list_response_publication,
-      get_parameter_types_request_subscription, get_parameter_types_response_publication,
-      set_atomically_request_subscription, set_atomically_response_publication, describe_request_subscription,
-      describe_response_publication,
-    ) {
-    (
-      Some(get_request_subscription),
-      Some(get_response_publication),
-      Some(set_request_subscription),
-      Some(set_response_publication),
-      Some(list_request_subscription),
-      Some(list_response_publication),
-      Some(get_parameter_types_request_subscription),
-      Some(get_parameter_types_response_publication),
-      Some(set_atomically_request_subscription),
-      Some(set_atomically_response_publication),
-      Some(describe_request_subscription),
-      Some(describe_response_publication),
-    ) =>
-      Ok(
-        (
-          get_request_subscription, get_response_publication, set_request_subscription,
-          set_response_publication, list_request_subscription, list_response_publication,
-          get_parameter_types_request_subscription, get_parameter_types_response_publication,
-          set_atomically_request_subscription, set_atomically_response_publication,
-          describe_request_subscription, describe_response_publication,
-        ),
-      )
-    _ => Err("discovery ended without matching parameter service endpoints")
-  }
-}
-
-///|
-async fn set_integer_parameter(
-  client : @transport.RosServiceClient,
-  name : String,
-  value : Int64,
-) -> Result[Bool, String] {
-  let writer = @cdr.Writer::new()
-  writer.write_u32(1U)
-  write_integer_parameter(writer, name, value)
-  let identity = match client.request(writer.to_bytes()) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let (payload, _) = match client.receive_response(identity) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let reader = match @cdr.Reader::from_bytes(payload) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let result_count = match reader.read_u32() {
-    Ok(value) => value.reinterpret_as_int()
-    Err(message) => return Err(message)
-  }
-  if result_count != 1 {
-    return Err("SetParameters returned an unexpected number of results")
-  }
-  let successful = match reader.read_bool() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  match reader.read_string() {
-    Ok(_) => Ok(successful)
-    Err(message) => Err(message)
-  }
-}
-
-///|
-async fn set_integer_parameter_atomically(
-  client : @transport.RosServiceClient,
-  name : String,
-  value : Int64,
-) -> Result[(Bool, String), String] {
-  let writer = @cdr.Writer::new()
-  writer.write_u32(1U)
-  write_integer_parameter(writer, name, value)
-  let identity = match client.request(writer.to_bytes()) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let (payload, _) = match client.receive_response(identity) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let reader = match @cdr.Reader::from_bytes(payload) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let successful = match reader.read_bool() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  match reader.read_string() {
-    Ok(reason) => Ok((successful, reason))
-    Err(message) => Err(message)
-  }
-}
-
-///|
-fn write_integer_parameter(
-  writer : @cdr.Writer,
-  name : String,
-  value : Int64,
-) -> Unit {
-  writer.write_string(name)
-  writer.write_u8(2)
-  writer.write_bool(false)
-  writer.write_i64(value)
-  writer.write_f64(0.0)
-  writer.write_string("")
-  writer.write_u32(0U)
-  writer.write_u32(0U)
-  writer.write_u32(0U)
-  writer.write_u32(0U)
-  writer.write_u32(0U)
-}
-
-///|
-async fn get_integer_parameter(
-  client : @transport.RosServiceClient,
-  name : String,
-) -> Result[Int64, String] {
-  let writer = @cdr.Writer::new()
-  writer.write_u32(1U)
-  writer.write_string(name)
-  let identity = match client.request(writer.to_bytes()) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let (payload, _) = match client.receive_response(identity) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let reader = match @cdr.Reader::from_bytes(payload) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let value_count = match reader.read_u32() {
-    Ok(value) => value.reinterpret_as_int()
-    Err(message) => return Err(message)
-  }
-  if value_count != 1 {
-    return Err("GetParameters returned an unexpected number of values")
-  }
-  let parameter_type = match reader.read_u8() {
-    Ok(value) => value.to_int()
-    Err(message) => return Err(message)
-  }
-  if reader.read_bool() is Err(message) {
-    return Err(message)
-  }
-  let parameter_value = match reader.read_i64() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  if parameter_type != 2 {
-    return Err("GetParameters returned a non-integer parameter")
-  }
-  Ok(parameter_value)
-}
-
-///|
-async fn get_parameter_type(
-  client : @transport.RosServiceClient,
-  name : String,
-) -> Result[Int32, String] {
-  let writer = @cdr.Writer::new()
-  writer.write_u32(1U)
-  writer.write_string(name)
-  let identity = match client.request(writer.to_bytes()) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let (payload, _) = match client.receive_response(identity) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let reader = match @cdr.Reader::from_bytes(payload) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let type_count = match reader.read_u32() {
-    Ok(value) => value.reinterpret_as_int()
-    Err(message) => return Err(message)
-  }
-  if type_count != 1 {
-    return Err("GetParameterTypes returned an unexpected number of types")
-  }
-  match reader.read_u8() {
-    Ok(value) => Ok(value.to_int())
-    Err(message) => Err(message)
-  }
-}
-
-///|
-async fn parameter_name_is_listed(
-  client : @transport.RosServiceClient,
-  expected_name : String,
-) -> Result[Bool, String] {
-  let writer = @cdr.Writer::new()
-  writer.write_u32(0U)
-  writer.write_u64(0UL)
-  let identity = match client.request(writer.to_bytes()) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let (payload, _) = match client.receive_response(identity) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let reader = match @cdr.Reader::from_bytes(payload) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let name_count = match reader.read_u32() {
-    Ok(value) => value.reinterpret_as_int()
-    Err(message) => return Err(message)
-  }
-  if name_count < 0 || name_count > reader.remaining() / 4 {
-    return Err("invalid ListParameters names sequence length")
-  }
-  let mut found = false
-  for _ in 0..<name_count {
-    let name = match reader.read_string() {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    if name == expected_name {
-      found = true
-    }
-  }
-  let prefix_count = match reader.read_u32() {
-    Ok(value) => value.reinterpret_as_int()
-    Err(message) => return Err(message)
-  }
-  if prefix_count < 0 || prefix_count > reader.remaining() / 4 {
-    return Err("invalid ListParameters prefixes sequence length")
-  }
-  for _ in 0..<prefix_count {
-    if reader.read_string() is Err(message) {
-      return Err(message)
-    }
-  }
-  Ok(found)
-}
-
-///|
-async fn describes_integer_parameter(
-  client : @transport.RosServiceClient,
-  expected_name : String,
-) -> Result[Bool, String] {
-  let writer = @cdr.Writer::new()
-  writer.write_u32(1U)
-  writer.write_string(expected_name)
-  let identity = match client.request(writer.to_bytes()) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let (payload, _) = match client.receive_response(identity) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let reader = match @cdr.Reader::from_bytes(payload) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let descriptor_count = match reader.read_u32() {
-    Ok(value) => value.reinterpret_as_int()
-    Err(message) => return Err(message)
-  }
-  if descriptor_count != 1 {
-    return Err(
-      "DescribeParameters returned an unexpected number of descriptors",
-    )
-  }
-  let name = match reader.read_string() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let parameter_type = match reader.read_u8() {
-    Ok(value) => value.to_int()
-    Err(message) => return Err(message)
-  }
-  let description = match reader.read_string() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let constraints = match reader.read_string() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let read_only = match reader.read_bool() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let dynamic_typing = match reader.read_bool() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let floating_range_count = match reader.read_u32() {
-    Ok(value) => value.reinterpret_as_int()
-    Err(message) => return Err(message)
-  }
-  let integer_range_count = match reader.read_u32() {
-    Ok(value) => value.reinterpret_as_int()
-    Err(message) => return Err(message)
-  }
-  Ok(
-    name == expected_name &&
-    parameter_type == 2 &&
-    description == "" &&
-    constraints == "" &&
-    !read_only &&
-    !dynamic_typing &&
-    floating_range_count == 0 &&
-    integer_range_count == 0,
-  )
-}
-
-///|
 async fn main {
   let config = match @config.load() {
     Ok(value) => value
@@ -529,14 +99,6 @@ async fn main {
   let list_response_reader_id = @rtps.EntityId::new(b"\x00\x00\x3B", 0x04).unwrap()
   let describe_request_writer_id = @rtps.EntityId::new(b"\x00\x00\x42", 0x03).unwrap()
   let describe_response_reader_id = @rtps.EntityId::new(b"\x00\x00\x43", 0x04).unwrap()
-  let graph_publication_id = @rtps.EntityId::new(
-    b"gph",
-    @ros.ROS_GRAPH_PUBLICATION_ENTITY_KIND,
-  ).unwrap()
-  let graph_subscription_id = @rtps.EntityId::new(
-    b"gph",
-    @ros.ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND,
-  ).unwrap()
   let participant = match
     @transport.RosParticipant::new_ddsi(
       prefix,
@@ -562,10 +124,7 @@ async fn main {
       return
     }
   }
-  match
-    participant.register_ros_discovery_info(
-      graph_publication_id, graph_subscription_id,
-    ) {
+  match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
       println(message)
@@ -648,23 +207,9 @@ async fn main {
       return
     }
   }
-  let mut endpoints : Result[
-    (
-      @rtps.SedpEndpointData,
-      @rtps.SedpEndpointData,
-      @rtps.SedpEndpointData,
-      @rtps.SedpEndpointData,
-      @rtps.SedpEndpointData,
-      @rtps.SedpEndpointData,
-      @rtps.SedpEndpointData,
-      @rtps.SedpEndpointData,
-      @rtps.SedpEndpointData,
-      @rtps.SedpEndpointData,
-      @rtps.SedpEndpointData,
-      @rtps.SedpEndpointData,
-    ),
-    String,
-  ] = Err("parameter service discovery did not run")
+  let mut endpoints : Result[@transport.RosParameterEndpoints, String] = Err(
+    "parameter service discovery did not run",
+  )
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match participant.announce_spdp_forever(1000) {
@@ -672,25 +217,12 @@ async fn main {
         Err(message) => fail(message)
       }
     }
-    endpoints = discover_parameter_services(
+    endpoints = @transport.RosParameterEndpoints::discover(
       participant, get_service, get_parameter_types_service, set_service, set_atomically_service,
       list_service, describe_service,
     )
   }
-  let (
-    get_request_subscription,
-    get_response_publication,
-    set_request_subscription,
-    set_response_publication,
-    list_request_subscription,
-    list_response_publication,
-    get_parameter_types_request_subscription,
-    get_parameter_types_response_publication,
-    set_atomically_request_subscription,
-    set_atomically_response_publication,
-    describe_request_subscription,
-    describe_response_publication,
-  ) = match endpoints {
+  let endpoints = match endpoints {
     Ok(value) => value
     Err(message) => {
       println(message)
@@ -698,6 +230,18 @@ async fn main {
       return
     }
   }
+  let get_request_subscription = endpoints.get_request_subscription()
+  let get_response_publication = endpoints.get_response_publication()
+  let set_request_subscription = endpoints.set_request_subscription()
+  let set_response_publication = endpoints.set_response_publication()
+  let list_request_subscription = endpoints.list_request_subscription()
+  let list_response_publication = endpoints.list_response_publication()
+  let get_parameter_types_request_subscription = endpoints.get_parameter_types_request_subscription()
+  let get_parameter_types_response_publication = endpoints.get_parameter_types_response_publication()
+  let set_atomically_request_subscription = endpoints.set_atomically_request_subscription()
+  let set_atomically_response_publication = endpoints.set_atomically_response_publication()
+  let describe_request_subscription = endpoints.describe_request_subscription()
+  let describe_response_publication = endpoints.describe_response_publication()
   let service_wire_format = match
     participant
     .graph()
@@ -760,26 +304,6 @@ async fn main {
       return
     }
   }
-  let set_succeeded = match set_integer_parameter(set_client, "answer", 99L) {
-    Ok(value) => value
-    Err(message) => {
-      println(message)
-      set_client.close()
-      get_client.close()
-      list_client.close()
-      get_parameter_types_client.close()
-      return
-    }
-  }
-  if !set_succeeded {
-    println("SetParameters rejected the integer parameter")
-    set_client.close()
-    get_client.close()
-    list_client.close()
-    get_parameter_types_client.close()
-    return
-  }
-  println("SetParameters answer: true")
   let set_atomically_client = match
     @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
       set_atomically_service, user_socket, prefix, vendor_id, set_atomically_request_writer_id,
@@ -796,99 +320,6 @@ async fn main {
       return
     }
   }
-  let (atomically_succeeded, atomically_reason) = match
-    set_integer_parameter_atomically(set_atomically_client, "answer", 123L) {
-    Ok(value) => value
-    Err(message) => {
-      println(message)
-      set_client.close()
-      get_client.close()
-      list_client.close()
-      get_parameter_types_client.close()
-      set_atomically_client.close()
-      return
-    }
-  }
-  if !atomically_succeeded {
-    println(
-      "SetParametersAtomically rejected the integer parameter: " +
-      atomically_reason,
-    )
-    set_client.close()
-    get_client.close()
-    list_client.close()
-    get_parameter_types_client.close()
-    set_atomically_client.close()
-    return
-  }
-  println("SetParametersAtomically answer: true")
-  let parameter_type = match
-    get_parameter_type(get_parameter_types_client, "answer") {
-    Ok(value) => value
-    Err(message) => {
-      println(message)
-      set_client.close()
-      get_client.close()
-      list_client.close()
-      get_parameter_types_client.close()
-      set_atomically_client.close()
-      return
-    }
-  }
-  if parameter_type != 2 {
-    println("GetParameterTypes did not return the integer parameter type")
-    set_client.close()
-    get_client.close()
-    list_client.close()
-    get_parameter_types_client.close()
-    set_atomically_client.close()
-    return
-  }
-  println("GetParameterTypes answer: " + parameter_type.to_string())
-  let parameter_value = match get_integer_parameter(get_client, "answer") {
-    Ok(value) => value
-    Err(message) => {
-      println(message)
-      set_client.close()
-      get_client.close()
-      list_client.close()
-      get_parameter_types_client.close()
-      set_atomically_client.close()
-      return
-    }
-  }
-  if parameter_value != 123L {
-    println("GetParameters did not return the updated parameter value")
-    set_client.close()
-    get_client.close()
-    list_client.close()
-    get_parameter_types_client.close()
-    set_atomically_client.close()
-    return
-  }
-  println("GetParameters answer: " + parameter_value.to_string())
-  let answer_is_listed = match parameter_name_is_listed(list_client, "answer") {
-    Ok(value) => value
-    Err(message) => {
-      println(message)
-      set_client.close()
-      get_client.close()
-      list_client.close()
-      get_parameter_types_client.close()
-      set_atomically_client.close()
-      return
-    }
-  }
-  if !answer_is_listed {
-    println("ListParameters did not include answer")
-    set_client.close()
-    get_client.close()
-    list_client.close()
-    get_parameter_types_client.close()
-    set_atomically_client.close()
-    return
-  }
-  println("ListParameters contains: answer")
   let describe_client = match
     @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
       describe_service, user_socket, prefix, vendor_id, describe_request_writer_id,
@@ -906,35 +337,108 @@ async fn main {
       return
     }
   }
-  let answer_is_described = match
-    describes_integer_parameter(describe_client, "answer") {
+  let parameter_client = match
+    @transport.RosParameterClient::new(
+      get_client, get_parameter_types_client, set_client, set_atomically_client,
+      list_client, describe_client,
+    ) {
     Ok(value) => value
     Err(message) => {
       println(message)
       set_client.close()
-      get_client.close()
-      list_client.close()
-      get_parameter_types_client.close()
-      set_atomically_client.close()
-      describe_client.close()
+      return
+    }
+  }
+  let set_succeeded = match
+    parameter_client.set_integer_parameter("answer", 99L) {
+    Ok(value) => value
+    Err(message) => {
+      println(message)
+      parameter_client.close()
+      return
+    }
+  }
+  if !set_succeeded {
+    println("SetParameters rejected the integer parameter")
+    parameter_client.close()
+    return
+  }
+  println("SetParameters answer: true")
+  let (atomically_succeeded, atomically_reason) = match
+    parameter_client.set_integer_parameter_atomically("answer", 123L) {
+    Ok(value) => value
+    Err(message) => {
+      println(message)
+      parameter_client.close()
+      return
+    }
+  }
+  if !atomically_succeeded {
+    println(
+      "SetParametersAtomically rejected the integer parameter: " +
+      atomically_reason,
+    )
+    parameter_client.close()
+    return
+  }
+  println("SetParametersAtomically answer: true")
+  let parameter_type = match parameter_client.get_parameter_type("answer") {
+    Ok(value) => value
+    Err(message) => {
+      println(message)
+      parameter_client.close()
+      return
+    }
+  }
+  if parameter_type != 2 {
+    println("GetParameterTypes did not return the integer parameter type")
+    parameter_client.close()
+    return
+  }
+  println("GetParameterTypes answer: " + parameter_type.to_string())
+  let parameter_value = match parameter_client.get_integer_parameter("answer") {
+    Ok(value) => value
+    Err(message) => {
+      println(message)
+      parameter_client.close()
+      return
+    }
+  }
+  if parameter_value != 123L {
+    println("GetParameters did not return the updated parameter value")
+    parameter_client.close()
+    return
+  }
+  println("GetParameters answer: " + parameter_value.to_string())
+  let answer_is_listed = match
+    parameter_client.parameter_name_is_listed("answer") {
+    Ok(value) => value
+    Err(message) => {
+      println(message)
+      parameter_client.close()
+      return
+    }
+  }
+  if !answer_is_listed {
+    println("ListParameters did not include answer")
+    parameter_client.close()
+    return
+  }
+  println("ListParameters contains: answer")
+  let answer_is_described = match
+    parameter_client.describes_integer_parameter("answer") {
+    Ok(value) => value
+    Err(message) => {
+      println(message)
+      parameter_client.close()
       return
     }
   }
   if !answer_is_described {
     println("DescribeParameters returned an unexpected answer descriptor")
-    set_client.close()
-    get_client.close()
-    list_client.close()
-    get_parameter_types_client.close()
-    set_atomically_client.close()
-    describe_client.close()
+    parameter_client.close()
     return
   }
   println("DescribeParameters answer: integer")
-  set_client.close()
-  get_client.close()
-  list_client.close()
-  get_parameter_types_client.close()
-  set_atomically_client.close()
-  describe_client.close()
+  parameter_client.close()
 }

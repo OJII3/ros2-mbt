@@ -2,7 +2,7 @@ import {
   "moonbitlang/core/bench",
   "moonbitlang/core/async",
   "moonbitlang/core/async/socket",
-  "OJII3/ros2-mbt/ros",
+  "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
   "OJII3/ros2-mbt/rtps",
   "OJII3/ros2-mbt/rtps/discovery" @participant_discovery,
   "OJII3/ros2-mbt/transport/wire",
@@ -16,3 +16,7 @@ options(
     "moonbitlang/core/async/socket",
   ],
 )
+
+import {
+  "OJII3/ros2-mbt/ros/discovery" @ros_discovery,
+} for "test"
