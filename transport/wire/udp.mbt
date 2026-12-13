@@ -468,9 +468,18 @@ pub async fn Udp::send_sedp(
 }
 
 ///|
-fn udp_locator_to_addr(locator : @rtps.Locator) -> Result[@socket.Addr, String] {
+/// Convert an RTPS UDP/IPv4 locator into a UDP address.
+///
+/// Locators of other transport kinds and locators with an invalid port
+/// (zero or above 65535) are rejected.
+pub fn udp_locator_to_addr(
+  locator : @rtps.Locator,
+) -> Result[@socket.Addr, String] {
   if locator.kind() != @rtps.LOCATOR_KIND_UDP_V4 {
     return Err("only UDP/IPv4 RTPS locators are supported")
+  }
+  if locator.port() == 0U || locator.port() > 65535U {
+    return Err("invalid UDP destination port")
   }
   let address = locator.address()
   let ip : UInt32 = (address[12].to_int().reinterpret_as_uint() << 24) |

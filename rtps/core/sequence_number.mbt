@@ -2,16 +2,8 @@
 /// Serialize an RTPS SequenceNumber_t as high int32 followed by low uint32.
 fn append_sequence_number_le(bytes : Array[Byte], value : Int64) -> Unit {
   let encoded = value.reinterpret_as_uint64()
-  let high = encoded >> 32
-  let low = encoded
-  bytes.push(high.to_byte())
-  bytes.push((high >> 8).to_byte())
-  bytes.push((high >> 16).to_byte())
-  bytes.push((high >> 24).to_byte())
-  bytes.push(low.to_byte())
-  bytes.push((low >> 8).to_byte())
-  bytes.push((low >> 16).to_byte())
-  bytes.push((low >> 24).to_byte())
+  append_u32_le(bytes, (encoded >> 32).to_uint())
+  append_u32_le(bytes, encoded.to_uint())
 }
 
 ///|

@@ -50,43 +50,6 @@ fn discovery_lease_timer_segment(remaining_ms : Int64) -> Int32 {
 }
 
 ///|
-fn discovery_addr_to_locator(
-  address : @socket.Addr,
-) -> Result[@rtps.Locator, String] {
-  let ip = match address.ip {
-    Ipv4(ip) => ip
-    Ipv6(_, ..) => return Err("discovery sockets require IPv4 addresses")
-  }
-  @rtps.Locator::udp_v4(
-    Bytes::from_array([
-      (ip >> 24).to_byte(),
-      (ip >> 16).to_byte(),
-      (ip >> 8).to_byte(),
-      ip.to_byte(),
-    ]),
-    address.port.to_uint(),
-  )
-}
-
-///|
-fn discovery_locator_to_addr(
-  locator : @rtps.Locator,
-) -> Result[@socket.Addr, String] {
-  if locator.kind() != @rtps.LOCATOR_KIND_UDP_V4 {
-    return Err("unsupported discovery locator transport")
-  }
-  if locator.port() == 0U || locator.port() > 65535U {
-    return Err("invalid discovery UDP destination port")
-  }
-  let address = locator.address()
-  let ip = (address[12].to_int().reinterpret_as_uint() << 24) |
-    (address[13].to_int().reinterpret_as_uint() << 16) |
-    (address[14].to_int().reinterpret_as_uint() << 8) |
-    address[15].to_int().reinterpret_as_uint()
-  Ok(@wire.udp_ipv4_addr(ip, locator.port().reinterpret_as_int()))
-}
-
-///|
 fn DiscoverySession::enqueue_outgoing(
   self : DiscoverySession,
   outgoing : Array[@participant_discovery.DiscoveryOutput],
@@ -114,7 +77,7 @@ async fn DiscoverySession::flush_outgoing_on(
   while remaining > 0 {
     remaining -= 1
     let output = self.outgoing[index]
-    let destination = match discovery_locator_to_addr(output.destination) {
+    let destination = match @wire.udp_locator_to_addr(output.destination) {
       Ok(value) => value
       Err(message) => {
         self.rejected_outgoing.push(output)

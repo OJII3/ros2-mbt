@@ -85,27 +85,8 @@ fn SampleIdentity::from_bytes_with_endianness(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let high = sample_identity_read_u32(input, 16, little_endian)
-  let low = sample_identity_read_u32(input, 20, little_endian)
+  let high = read_u32_with_endianness(input, 16, little_endian)
+  let low = read_u32_with_endianness(input, 20, little_endian)
   let sequence_number = ((high.to_uint64() << 32) | low.to_uint64()).reinterpret_as_int64()
   SampleIdentity::new(writer_guid, sequence_number)
-}
-
-///|
-fn sample_identity_read_u32(
-  input : Bytes,
-  offset : Int32,
-  little_endian : Bool,
-) -> UInt32 {
-  if little_endian {
-    input[offset].to_int().reinterpret_as_uint() |
-    (input[offset + 1].to_int().reinterpret_as_uint() << 8) |
-    (input[offset + 2].to_int().reinterpret_as_uint() << 16) |
-    (input[offset + 3].to_int().reinterpret_as_uint() << 24)
-  } else {
-    (input[offset].to_int().reinterpret_as_uint() << 24) |
-    (input[offset + 1].to_int().reinterpret_as_uint() << 16) |
-    (input[offset + 2].to_int().reinterpret_as_uint() << 8) |
-    input[offset + 3].to_int().reinterpret_as_uint()
-  }
 }

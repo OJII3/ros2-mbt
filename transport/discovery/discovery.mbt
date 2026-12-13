@@ -37,7 +37,7 @@ pub fn DiscoverySession::new(
   if first_sequence_number < 1L {
     return Err("an SPDP sequence number must be positive")
   }
-  let destination_locator = match discovery_addr_to_locator(destination) {
+  let destination_locator = match @wire.ddsi_udp_locator(destination) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -81,7 +81,7 @@ pub fn DiscoverySession::new_with_receive_sockets(
   if first_sequence_number < 1L {
     return Err("an SPDP sequence number must be positive")
   }
-  let destination_locator = match discovery_addr_to_locator(destination) {
+  let destination_locator = match @wire.ddsi_udp_locator(destination) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -305,7 +305,7 @@ pub async fn DiscoverySession::receive_once(
           self.engine.advance(now_ms),
           @wire.udp_ipv4_addr(0, 0),
         )
-        let source_locator = match discovery_addr_to_locator(source) {
+        let source_locator = match @wire.ddsi_udp_locator(source) {
           Ok(value) => value
           Err(message) => return Err(message)
         }

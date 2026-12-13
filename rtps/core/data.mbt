@@ -138,7 +138,7 @@ pub fn DataSubmessage::with_status_info(
   status : UInt32,
 ) -> DataSubmessage {
   self.with_inline_parameter(
-    Parameter::new(PID_STATUS_INFO, data_u32_le(status)),
+    Parameter::new(PID_STATUS_INFO, u32_le_bytes(status)),
   )
 }
 
@@ -228,7 +228,7 @@ pub fn DataSubmessage::status_info(
       if value.length() != 4 {
         Err("RTPS PID_STATUS_INFO must contain 4 bytes")
       } else {
-        Ok(Some(data_read_u32_le(value, 0)))
+        Ok(Some(read_u32_le(value, 0)))
       }
     None => Ok(None)
   }
@@ -244,39 +244,6 @@ pub fn DataSubmessage::sample_identity(
     Guid::new(guid_prefix, self.writer_id),
     self.writer_sequence_number,
   )
-}
-
-///|
-fn data_append_u32_le(bytes : Array[Byte], value : UInt32) -> Unit {
-  bytes.push(value.to_byte())
-  bytes.push((value >> 8).to_byte())
-  bytes.push((value >> 16).to_byte())
-  bytes.push((value >> 24).to_byte())
-}
-
-///|
-fn data_u32_le(value : UInt32) -> Bytes {
-  let bytes : Array[Byte] = []
-  data_append_u32_le(bytes, value)
-  Bytes::from_array(bytes)
-}
-
-///|
-fn data_read_u16(input : Bytes, offset : Int32, little_endian : Bool) -> UInt16 {
-  let value = if little_endian {
-    input[offset].to_int() | (input[offset + 1].to_int() << 8)
-  } else {
-    (input[offset].to_int() << 8) | input[offset + 1].to_int()
-  }
-  value.to_uint16()
-}
-
-///|
-fn data_read_u32_le(input : Bytes, offset : Int32) -> UInt32 {
-  input[offset].to_int().reinterpret_as_uint() |
-  (input[offset + 1].to_int().reinterpret_as_uint() << 8) |
-  (input[offset + 2].to_int().reinterpret_as_uint() << 16) |
-  (input[offset + 3].to_int().reinterpret_as_uint() << 24)
 }
 
 ///|
@@ -320,18 +287,6 @@ pub fn DataSubmessage::to_message(
 }
 
 ///|
-fn data_read_u32(input : Bytes, offset : Int32, little_endian : Bool) -> UInt32 {
-  if little_endian {
-    data_read_u32_le(input, offset)
-  } else {
-    (input[offset].to_int().reinterpret_as_uint() << 24) |
-    (input[offset + 1].to_int().reinterpret_as_uint() << 16) |
-    (input[offset + 2].to_int().reinterpret_as_uint() << 8) |
-    input[offset + 3].to_int().reinterpret_as_uint()
-  }
-}
-
-///|
 fn data_inline_qos_from_bytes(
   input : Bytes,
   little_endian : Bool,
@@ -359,8 +314,16 @@ pub fn DataSubmessage::from_submessage(
     return Err("an RTPS DATA body is shorter than its fixed fields")
   }
   let little_endian = (submessage.flags & DATA_FLAG_LITTLE_ENDIAN) != 0
-  let extra_flags = data_read_u16(submessage.payload, 0, little_endian)
-  let octets_to_inline_qos = data_read_u16(submessage.payload, 2, little_endian)
+  let extra_flags = read_u16_with_endianness(
+    submessage.payload,
+    0,
+    little_endian,
+  )
+  let octets_to_inline_qos = read_u16_with_endianness(
+    submessage.payload,
+    2,
+    little_endian,
+  )
   let reader_id = match
     EntityId::from_bytes(bytes_from(submessage.payload, 4, 4)) {
     Ok(value) => value

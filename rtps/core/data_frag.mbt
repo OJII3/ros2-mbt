@@ -234,8 +234,16 @@ pub fn DataFragSubmessage::from_submessage(
     return Err("an RTPS DATA_FRAG body is shorter than its fixed fields")
   }
   let little_endian = (submessage.flags() & DATA_FLAG_LITTLE_ENDIAN) != 0
-  let extra_flags = data_read_u16(submessage.payload, 0, little_endian)
-  let octets_to_inline_qos = data_read_u16(submessage.payload, 2, little_endian)
+  let extra_flags = read_u16_with_endianness(
+    submessage.payload,
+    0,
+    little_endian,
+  )
+  let octets_to_inline_qos = read_u16_with_endianness(
+    submessage.payload,
+    2,
+    little_endian,
+  )
   let reader_id = match
     EntityId::from_bytes(bytes_from(submessage.payload, 4, 4)) {
     Ok(value) => value
@@ -251,18 +259,26 @@ pub fn DataFragSubmessage::from_submessage(
     12,
     little_endian,
   )
-  let fragment_starting_number = data_read_u32(
+  let fragment_starting_number = read_u32_with_endianness(
     submessage.payload,
     20,
     little_endian,
   )
-  let fragments_in_submessage = data_read_u16(
+  let fragments_in_submessage = read_u16_with_endianness(
     submessage.payload,
     24,
     little_endian,
   )
-  let fragment_size = data_read_u16(submessage.payload, 26, little_endian)
-  let sample_size = data_read_u32(submessage.payload, 28, little_endian)
+  let fragment_size = read_u16_with_endianness(
+    submessage.payload,
+    26,
+    little_endian,
+  )
+  let sample_size = read_u32_with_endianness(
+    submessage.payload,
+    28,
+    little_endian,
+  )
   if octets_to_inline_qos.to_int() < DATA_FRAG_INLINE_QOS_OFFSET {
     return Err("RTPS DATA_FRAG octetsToInlineQos is too small")
   }

@@ -154,6 +154,8 @@ pub const SUBMESSAGE_FLAG_LITTLE_ENDIAN : Byte = 0x01
 
 pub const SUBMESSAGE_HEADER_LENGTH : Int32 = 4
 
+pub fn bitmap_contains(Array[UInt32], Int32) -> Bool
+
 // Errors
 
 // Types and methods
@@ -232,6 +234,7 @@ pub struct DataSubmessage {
 }
 pub fn DataSubmessage::equal(Self, Self) -> Bool
 pub fn DataSubmessage::flags(Self) -> Byte
+pub fn DataSubmessage::fragment_data(Self, Int32) -> Result[Array[DataFragSubmessage], String]
 pub fn DataSubmessage::from_submessage(Submessage) -> Result[Self, String]
 pub fn DataSubmessage::inline_qos(Self) -> Bytes
 pub fn DataSubmessage::new(EntityId, EntityId, Int64, Bytes) -> Self

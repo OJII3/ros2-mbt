@@ -162,7 +162,7 @@ pub fn DataWriterState::messages_for_write(
       self.message_for_reader(data.to_message(self.guid_prefix, self.vendor_id)),
     )
   } else {
-    let fragments = match reliable_writer_fragment_data(data) {
+    let fragments = match data.fragment_data(RELIABLE_WRITER_FRAGMENT_SIZE) {
       Ok(value) => value
       Err(message) => return Err(message)
     }

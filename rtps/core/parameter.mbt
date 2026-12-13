@@ -203,46 +203,6 @@ pub fn ParameterList::values(self : ParameterList) -> Array[Parameter] {
 }
 
 ///|
-fn append_u16_le(bytes : Array[Byte], value : UInt16) -> Unit {
-  let int_value = value.to_int()
-  bytes.push((int_value & 0xFF).to_byte())
-  bytes.push(((int_value >> 8) & 0xFF).to_byte())
-}
-
-///|
-fn read_u16_with_endianness(
-  input : Bytes,
-  offset : Int32,
-  little_endian : Bool,
-) -> UInt16 {
-  let value = if little_endian {
-    input[offset].to_int() | (input[offset + 1].to_int() << 8)
-  } else {
-    (input[offset].to_int() << 8) | input[offset + 1].to_int()
-  }
-  value.to_uint16()
-}
-
-///|
-fn read_u32_with_endianness(
-  input : Bytes,
-  offset : Int32,
-  little_endian : Bool,
-) -> UInt32 {
-  if little_endian {
-    input[offset].to_int().reinterpret_as_uint() |
-    (input[offset + 1].to_int().reinterpret_as_uint() << 8) |
-    (input[offset + 2].to_int().reinterpret_as_uint() << 16) |
-    (input[offset + 3].to_int().reinterpret_as_uint() << 24)
-  } else {
-    (input[offset].to_int().reinterpret_as_uint() << 24) |
-    (input[offset + 1].to_int().reinterpret_as_uint() << 16) |
-    (input[offset + 2].to_int().reinterpret_as_uint() << 8) |
-    input[offset + 3].to_int().reinterpret_as_uint()
-  }
-}
-
-///|
 fn parameter_normalize_u32_words(
   value : Bytes,
   offset : Int32,

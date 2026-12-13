@@ -322,17 +322,17 @@ pub fn AckNackSubmessage::bitmap(self : AckNackSubmessage) -> Array[UInt32] {
 }
 
 ///|
-/// Return the ACKNACK count.
-pub fn AckNackSubmessage::count(self : AckNackSubmessage) -> UInt32 {
-  self.count
+/// Check whether `offset` is set in an RTPS sequence-number bitmap.
+///
+/// Bit zero is the most significant bit of the first bitmap word.
+pub fn bitmap_contains(bitmap : Array[UInt32], offset : Int32) -> Bool {
+  (bitmap[offset / 32] & (0x80000000U >> (offset % 32))) != 0U
 }
 
 ///|
-fn reliability_append_u32(bytes : Array[Byte], value : UInt32) -> Unit {
-  bytes.push(value.to_byte())
-  bytes.push((value >> 8).to_byte())
-  bytes.push((value >> 16).to_byte())
-  bytes.push((value >> 24).to_byte())
+/// Return the ACKNACK count.
+pub fn AckNackSubmessage::count(self : AckNackSubmessage) -> UInt32 {
+  self.count
 }
 
 ///|
@@ -341,32 +341,13 @@ fn reliability_append_i64(bytes : Array[Byte], value : Int64) -> Unit {
 }
 
 ///|
-fn reliability_read_u32(
-  input : Bytes,
-  offset : Int32,
-  little_endian : Bool,
-) -> UInt32 {
-  if little_endian {
-    input[offset].to_int().reinterpret_as_uint() |
-    (input[offset + 1].to_int().reinterpret_as_uint() << 8) |
-    (input[offset + 2].to_int().reinterpret_as_uint() << 16) |
-    (input[offset + 3].to_int().reinterpret_as_uint() << 24)
-  } else {
-    (input[offset].to_int().reinterpret_as_uint() << 24) |
-    (input[offset + 1].to_int().reinterpret_as_uint() << 16) |
-    (input[offset + 2].to_int().reinterpret_as_uint() << 8) |
-    input[offset + 3].to_int().reinterpret_as_uint()
-  }
-}
-
-///|
 fn reliability_read_i64(
   input : Bytes,
   offset : Int32,
   little_endian : Bool,
 ) -> Int64 {
-  let high = reliability_read_u32(input, offset, little_endian).to_uint64()
-  let low = reliability_read_u32(input, offset + 4, little_endian).to_uint64()
+  let high = read_u32_with_endianness(input, offset, little_endian).to_uint64()
+  let low = read_u32_with_endianness(input, offset + 4, little_endian).to_uint64()
   ((high << 32) | low).reinterpret_as_int64()
 }
 
@@ -380,7 +361,7 @@ pub fn HeartbeatSubmessage::to_payload(self : HeartbeatSubmessage) -> Bytes {
   bytes.push_iter(writer_id[:4].iter())
   reliability_append_i64(bytes, self.first_sequence_number)
   reliability_append_i64(bytes, self.last_sequence_number)
-  reliability_append_u32(bytes, self.count)
+  append_u32_le(bytes, self.count)
   Bytes::from_array(bytes)
 }
 
@@ -436,7 +417,7 @@ pub fn HeartbeatSubmessage::from_submessage(
     16,
     little_endian,
   )
-  let count = reliability_read_u32(submessage.payload, 24, little_endian)
+  let count = read_u32_with_endianness(submessage.payload, 24, little_endian)
   let result = match
     HeartbeatSubmessage::new(
       reader_id, writer_id, first_sequence_number, last_sequence_number, count,
@@ -456,11 +437,11 @@ pub fn AckNackSubmessage::to_payload(self : AckNackSubmessage) -> Bytes {
   bytes.push_iter(reader_id[:4].iter())
   bytes.push_iter(writer_id[:4].iter())
   reliability_append_i64(bytes, self.bitmap_base)
-  reliability_append_u32(bytes, self.num_bits)
+  append_u32_le(bytes, self.num_bits)
   for word in self.bitmap {
-    reliability_append_u32(bytes, word)
+    append_u32_le(bytes, word)
   }
-  reliability_append_u32(bytes, self.count)
+  append_u32_le(bytes, self.count)
   Bytes::from_array(bytes)
 }
 
@@ -505,7 +486,7 @@ pub fn AckNackSubmessage::from_submessage(
   }
   let little_endian = (submessage.flags() & ACKNACK_FLAG_LITTLE_ENDIAN) != 0
   let bitmap_base = reliability_read_i64(submessage.payload, 8, little_endian)
-  let num_bits = reliability_read_u32(submessage.payload, 16, little_endian)
+  let num_bits = read_u32_with_endianness(submessage.payload, 16, little_endian)
   if num_bits > 256U {
     return Err("an RTPS ACKNACK bitmap cannot exceed 256 bits")
   }
@@ -517,10 +498,10 @@ pub fn AckNackSubmessage::from_submessage(
   let bitmap : Array[UInt32] = []
   for i in 0..<word_count {
     bitmap.push(
-      reliability_read_u32(submessage.payload, 20 + i * 4, little_endian),
+      read_u32_with_endianness(submessage.payload, 20 + i * 4, little_endian),
     )
   }
-  let count = reliability_read_u32(
+  let count = read_u32_with_endianness(
     submessage.payload,
     20 + word_count * 4,
     little_endian,
@@ -545,9 +526,9 @@ pub fn GapSubmessage::to_payload(self : GapSubmessage) -> Bytes {
   bytes.push_iter(writer_id[:4].iter())
   reliability_append_i64(bytes, self.gap_start)
   reliability_append_i64(bytes, self.gap_list_base)
-  reliability_append_u32(bytes, self.gap_list_num_bits)
+  append_u32_le(bytes, self.gap_list_num_bits)
   for word in self.gap_list_bitmap {
-    reliability_append_u32(bytes, word)
+    append_u32_le(bytes, word)
   }
   Bytes::from_array(bytes)
 }
@@ -598,7 +579,7 @@ pub fn GapSubmessage::from_submessage(
     16,
     little_endian,
   )
-  let gap_list_num_bits = reliability_read_u32(
+  let gap_list_num_bits = read_u32_with_endianness(
     submessage.payload,
     24,
     little_endian,
@@ -614,7 +595,7 @@ pub fn GapSubmessage::from_submessage(
   let gap_list_bitmap : Array[UInt32] = []
   for i in 0..<word_count {
     gap_list_bitmap.push(
-      reliability_read_u32(submessage.payload, 28 + i * 4, little_endian),
+      read_u32_with_endianness(submessage.payload, 28 + i * 4, little_endian),
     )
   }
   let result = match

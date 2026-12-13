@@ -85,71 +85,6 @@ pub fn DiscoverySender::next_sequence_number(self : DiscoverySender) -> Int64 {
 }
 
 ///|
-fn discovery_fragment_data(
-  data : @core.DataSubmessage,
-) -> Result[Array[@core.DataFragSubmessage], String] {
-  if data.to_payload().length() + 40 <= DISCOVERY_FRAGMENT_SIZE {
-    return Ok([])
-  }
-  let payload = data.serialized_payload()
-  if payload.length() == 0 {
-    return Err("cannot fragment an empty discovery DATA payload")
-  }
-  let fragments : Array[@core.DataFragSubmessage] = []
-  let count = (payload.length() + DISCOVERY_FRAGMENT_SIZE - 1) /
-    DISCOVERY_FRAGMENT_SIZE
-  for index in 0..<count {
-    let offset = index * DISCOVERY_FRAGMENT_SIZE
-    let length = if payload.length() - offset > DISCOVERY_FRAGMENT_SIZE {
-      DISCOVERY_FRAGMENT_SIZE
-    } else {
-      payload.length() - offset
-    }
-    let bytes : Array[Byte] = []
-    for i in 0..<length {
-      bytes.push(payload[offset + i])
-    }
-    let fragment = match
-      @core.DataFragSubmessage::new(
-        data.reader_id(),
-        data.writer_id(),
-        data.writer_sequence_number(),
-        (index + 1).reinterpret_as_uint(),
-        (1 : Int32).to_uint16(),
-        DISCOVERY_FRAGMENT_SIZE.to_uint16(),
-        payload.length().reinterpret_as_uint(),
-        Bytes::from_array(bytes),
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    let fragment = if (data.flags() & @core.DATA_FLAG_KEY) != 0 {
-      match
-        @core.DataFragSubmessage::from_submessage(
-          @core.Submessage::new(
-            DataFrag,
-            fragment.flags() | @core.DATA_FRAG_FLAG_KEY,
-            fragment.to_payload(),
-          ),
-        ) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-    } else {
-      fragment
-    }
-    fragments.push(
-      if index == 0 && data.inline_qos().length() > 0 {
-        fragment.with_inline_qos(data.inline_qos())
-      } else {
-        fragment
-      },
-    )
-  }
-  Ok(fragments)
-}
-
-///|
 fn DiscoverySender::data_messages(
   self : DiscoverySender,
   write : DiscoveryWrite,
@@ -199,9 +134,17 @@ pub fn DiscoverySender::announce_spdp(
       self.next_sequence,
     )
   }
-  let fragments = match discovery_fragment_data(data) {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  let fragments : Array[@core.DataFragSubmessage] = if data
+    .to_payload()
+    .length() +
+    40 <=
+    DISCOVERY_FRAGMENT_SIZE {
+    []
+  } else {
+    match data.fragment_data(DISCOVERY_FRAGMENT_SIZE) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
   }
   let write = DiscoveryWrite::{
     endpoint_guid: self.participant.participant_guid(),
@@ -295,9 +238,17 @@ pub fn DiscoverySender::announce_sedp(
       Err(message) => return Err(message)
     }
   }
-  let fragments = match discovery_fragment_data(data) {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  let fragments : Array[@core.DataFragSubmessage] = if data
+    .to_payload()
+    .length() +
+    40 <=
+    DISCOVERY_FRAGMENT_SIZE {
+    []
+  } else {
+    match data.fragment_data(DISCOVERY_FRAGMENT_SIZE) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
   }
   let write = DiscoveryWrite::{
     endpoint_guid: endpoint.endpoint_guid(),
@@ -383,14 +334,6 @@ fn discovery_control_count_is_new(previous : UInt32?, count : UInt32) -> Bool {
 }
 
 ///|
-fn discovery_sender_bitmap_contains(
-  bitmap : Array[UInt32],
-  offset : Int32,
-) -> Bool {
-  (bitmap[offset / 32] & (0x80000000U >> (offset % 32))) != 0U
-}
-
-///|
 /// Retransmit the SEDP samples requested by an ACKNACK and emit GAPs for
 /// sequence numbers no longer retained.
 pub fn DiscoverySender::retransmit_acknack(
@@ -421,7 +364,7 @@ pub fn DiscoverySender::retransmit_acknack(
   }
   let mut requested = false
   for offset in 0..<acknack.num_bits().reinterpret_as_int() {
-    if discovery_sender_bitmap_contains(acknack.bitmap(), offset) &&
+    if @core.bitmap_contains(acknack.bitmap(), offset) &&
       acknack.bitmap_base() <= 0x7FFFFFFFFFFFFFFFL - offset.to_int64() {
       let sequence = acknack.bitmap_base() + offset.to_int64()
       if sequence < writer.next_sequence || writer.sequence_exhausted {
@@ -443,7 +386,7 @@ pub fn DiscoverySender::retransmit_acknack(
   control.acknack_count = Some(acknack.count())
   let outputs : Array[DiscoveryOutput] = []
   for offset in 0..<acknack.num_bits().reinterpret_as_int() {
-    if !discovery_sender_bitmap_contains(acknack.bitmap(), offset) {
+    if !@core.bitmap_contains(acknack.bitmap(), offset) {
       continue
     }
     if acknack.bitmap_base() > 0x7FFFFFFFFFFFFFFFL - offset.to_int64() {
@@ -522,7 +465,7 @@ pub fn DiscoverySender::retransmit_nackfrag(
     }
     found = true
     for offset in 0..<nackfrag.num_bits().reinterpret_as_int() {
-      if !discovery_sender_bitmap_contains(nackfrag.bitmap(), offset) {
+      if !@core.bitmap_contains(nackfrag.bitmap(), offset) {
         continue
       }
       let number = nackfrag.bitmap_base().to_uint64() + offset.to_uint64()
