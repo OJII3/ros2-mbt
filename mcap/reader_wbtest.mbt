@@ -51,14 +51,27 @@ fn test_mcap_bytes() -> Bytes {
 }
 
 ///|
+fn join_test_path(directory : String, name : String) -> String {
+  if directory.has_suffix("/") {
+    directory + name
+  } else {
+    directory + "/" + name
+  }
+}
+
+///|
 async test "reader yields schema, channel, message, and data end records" {
-  let path = "/tmp/opencode/mcap_reader_wbtest.mcap"
+  let directory = @fs.tmpdir(prefix="ros2-mbt-mcap")
+  let path = join_test_path(directory, "reader_wbtest.mcap")
   @fs.write_binary(path, test_mcap_bytes())
   let handle = @fs.open(path, mode=ReadOnly) catch {
     _ => fail("could not open test MCAP file")
   }
   defer handle.close()
-  defer @fs.remove(path, allow_missing=true)
+  defer {
+    @fs.remove(path, allow_missing=true)
+    @fs.remove(directory, allow_missing=true)
+  }
   let reader = match Reader::new(handle) {
     Ok(value) => value
     Err(message) => fail(message)
@@ -105,12 +118,16 @@ async test "reader yields schema, channel, message, and data end records" {
 
 ///|
 async test "reader rejects a stream without the MCAP magic" {
-  let path = "/tmp/opencode/mcap_reader_wbtest_bad.mcap"
+  let directory = @fs.tmpdir(prefix="ros2-mbt-mcap")
+  let path = join_test_path(directory, "reader_wbtest_bad.mcap")
   @fs.write_binary(path, b"not an mcap stream at all")
   let handle = @fs.open(path, mode=ReadOnly) catch {
     _ => fail("could not open test MCAP file")
   }
   defer handle.close()
-  defer @fs.remove(path, allow_missing=true)
+  defer {
+    @fs.remove(path, allow_missing=true)
+    @fs.remove(directory, allow_missing=true)
+  }
   assert_true(Reader::new(handle) is Err(_))
 }
