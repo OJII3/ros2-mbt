@@ -529,14 +529,6 @@ async fn main {
   let list_response_reader_id = @rtps.EntityId::new(b"\x00\x00\x3B", 0x04).unwrap()
   let describe_request_writer_id = @rtps.EntityId::new(b"\x00\x00\x42", 0x03).unwrap()
   let describe_response_reader_id = @rtps.EntityId::new(b"\x00\x00\x43", 0x04).unwrap()
-  let graph_publication_id = @rtps.EntityId::new(
-    b"gph",
-    @ros.ROS_GRAPH_PUBLICATION_ENTITY_KIND,
-  ).unwrap()
-  let graph_subscription_id = @rtps.EntityId::new(
-    b"gph",
-    @ros.ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND,
-  ).unwrap()
   let participant = match
     @transport.RosParticipant::new_ddsi(
       prefix,
@@ -562,10 +554,7 @@ async fn main {
       return
     }
   }
-  match
-    participant.register_ros_discovery_info(
-      graph_publication_id, graph_subscription_id,
-    ) {
+  match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
       println(message)

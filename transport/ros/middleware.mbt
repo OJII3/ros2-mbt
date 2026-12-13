@@ -298,15 +298,6 @@ async fn RosMiddleware::register_topic(
 }
 
 ///|
-async fn RosMiddleware::register_ros_discovery_info(
-  self : RosMiddleware,
-  publication_id : @rtps.EntityId,
-  subscription_id : @rtps.EntityId,
-) -> Result[Unit, String] {
-  self.backend.register_ros_discovery_info(publication_id, subscription_id)
-}
-
-///|
 async fn RosMiddleware::create_publisher(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,

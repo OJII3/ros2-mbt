@@ -71,6 +71,14 @@ pub fn RosParticipant::from_discovery_session(
 }
 
 ///|
+/// Close every socket in `sockets`.
+fn close_sockets(sockets : Array[@wire.Udp]) -> Unit {
+  for socket in sockets {
+    socket.close()
+  }
+}
+
+///|
 /// Build a participant using the standard DDSI-RTPS IPv4 ports.
 pub async fn RosParticipant::new_ddsi(
   guid_prefix : @rtps.GuidPrefix,
@@ -90,43 +98,46 @@ pub async fn RosParticipant::new_ddsi(
     Err(message) => return Err(message)
   }
   let interface_addr = multicast_interface.map(fn(ip) { @socket.IpAddr::v4(ip) })
+  // Sockets created so far that no successful constructor has taken over
+  // yet. Every failure path below closes exactly this set; once the
+  // discovery session exists it owns its sockets, so the set is cleared
+  // and only the SPDP send socket (kept separately) is closed on failure.
+  let owned : Array[@wire.Udp] = []
   let discovery_receive_socket = match
     @wire.Udp::ddsi_spdp_multicast(domain_id, interface_addr?) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  owned.push(discovery_receive_socket)
   let discovery_send_socket = match @wire.Udp::bind(@wire.udp_ipv4_addr(0, 0)) {
     Ok(value) => value
     Err(message) => {
-      discovery_receive_socket.close()
+      close_sockets(owned)
       return Err(message)
     }
   }
+  owned.push(discovery_send_socket)
   let spdp_send_socket = match @wire.Udp::bind(@wire.udp_ipv4_addr(0, 0)) {
     Ok(value) => value
     Err(message) => {
-      discovery_receive_socket.close()
-      discovery_send_socket.close()
+      close_sockets(owned)
       return Err(message)
     }
   }
+  owned.push(spdp_send_socket)
   match interface_addr {
     Some(address) => {
       match discovery_send_socket.set_multicast_interface(address) {
         Ok(_) => ()
         Err(message) => {
-          discovery_receive_socket.close()
-          discovery_send_socket.close()
-          spdp_send_socket.close()
+          close_sockets(owned)
           return Err(message)
         }
       }
       match spdp_send_socket.set_multicast_interface(address) {
         Ok(_) => ()
         Err(message) => {
-          discovery_receive_socket.close()
-          discovery_send_socket.close()
-          spdp_send_socket.close()
+          close_sockets(owned)
           return Err(message)
         }
       }
@@ -137,23 +148,20 @@ pub async fn RosParticipant::new_ddsi(
     @wire.Udp::ddsi_spdp_unicast(domain_id, participant_id, ip) {
     Ok(value) => value
     Err(message) => {
-      discovery_receive_socket.close()
-      discovery_send_socket.close()
-      spdp_send_socket.close()
+      close_sockets(owned)
       return Err(message)
     }
   }
+  owned.push(metatraffic_socket)
   let user_socket = match
     @wire.Udp::ddsi_user_unicast(domain_id, participant_id, ip) {
     Ok(value) => value
     Err(message) => {
-      discovery_receive_socket.close()
-      discovery_send_socket.close()
-      spdp_send_socket.close()
-      metatraffic_socket.close()
+      close_sockets(owned)
       return Err(message)
     }
   }
+  owned.push(user_socket)
   let session = match
     @discovery.DiscoverySession::new_default_with_receive_sockets(
       discovery_send_socket,
@@ -164,14 +172,11 @@ pub async fn RosParticipant::new_ddsi(
     ) {
     Ok(value) => value
     Err(message) => {
-      discovery_receive_socket.close()
-      discovery_send_socket.close()
-      spdp_send_socket.close()
-      metatraffic_socket.close()
-      user_socket.close()
+      close_sockets(owned)
       return Err(message)
     }
   }
+  owned.clear()
   let result = match
     RosParticipant::from_discovery_session(session, user_socket) {
     Ok(value) => value
@@ -586,6 +591,28 @@ pub async fn RosParticipant::register_ros_discovery_info(
     }
     Err(message) => Err(message)
   }
+}
+
+///|
+/// Register the default ROS graph endpoints (`b"gph"` publication and
+/// subscription) and enable `ros_discovery_info` exchange.
+///
+/// This replaces the boilerplate of building both graph entity ids at every
+/// call site before calling `register_ros_discovery_info`.
+pub async fn RosParticipant::register_default_ros_discovery_info(
+  self : RosParticipant,
+) -> Result[Unit, String] {
+  let publication_id = match
+    @rtps.EntityId::new(b"gph", @ros_types.ROS_GRAPH_PUBLICATION_ENTITY_KIND) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let subscription_id = match
+    @rtps.EntityId::new(b"gph", @ros_types.ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.register_ros_discovery_info(publication_id, subscription_id)
 }
 
 ///|

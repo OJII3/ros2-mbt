@@ -174,14 +174,6 @@ async fn main {
   let get_result_response_id = @rtps.EntityId::new(b"\x00\x00\x33", 0x04).unwrap()
   let cancel_goal_request_id = @rtps.EntityId::new(b"\x00\x00\x34", 0x03).unwrap()
   let cancel_goal_response_id = @rtps.EntityId::new(b"\x00\x00\x35", 0x04).unwrap()
-  let graph_publication_id = @rtps.EntityId::new(
-    b"gph",
-    @ros.ROS_GRAPH_PUBLICATION_ENTITY_KIND,
-  ).unwrap()
-  let graph_subscription_id = @rtps.EntityId::new(
-    b"gph",
-    @ros.ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND,
-  ).unwrap()
   let participant = match
     @transport.RosParticipant::new_ddsi(
       prefix,
@@ -208,10 +200,7 @@ async fn main {
       return
     }
   }
-  match
-    participant.register_ros_discovery_info(
-      graph_publication_id, graph_subscription_id,
-    ) {
+  match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
       println(message)

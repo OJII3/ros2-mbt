@@ -206,6 +206,7 @@ pub async fn RosParticipant::receive_ros_discovery_control(Self, Int32) -> Resul
 pub async fn RosParticipant::receive_ros_discovery_heartbeat(Self, Int32) -> Result[(@core.HeartbeatSubmessage, @socket.Addr), String]
 pub async fn RosParticipant::receive_ros_discovery_info(Self, Int32) -> Result[(@rmw_dds_common.ParticipantEntitiesInfo, @socket.Addr), String]
 pub async fn RosParticipant::receive_ros_discovery_nackfrag(Self, Int32) -> Result[(@core.NackFragSubmessage, @socket.Addr), String]
+pub async fn RosParticipant::register_default_ros_discovery_info(Self) -> Result[Unit, String]
 pub async fn RosParticipant::register_endpoint(Self, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[Unit, String]
 pub async fn RosParticipant::register_ros_discovery_info(Self, @core.EntityId, @core.EntityId) -> Result[Unit, String]
 pub async fn RosParticipant::register_service_client(Self, @endpoints.RosService, @core.EntityId, @core.EntityId) -> Result[Unit, String]
