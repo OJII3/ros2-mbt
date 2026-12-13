@@ -411,6 +411,11 @@ pub fn RosServiceServer::service(
 }
 
 ///|
+fn RosServiceServer::uses_shared_socket(self : RosServiceServer) -> Bool {
+  self.middleware.uses_shared_socket()
+}
+
+///|
 /// Receive a request and its RTPS sample identity.
 pub async fn RosServiceServer::receive_request(
   self : RosServiceServer,

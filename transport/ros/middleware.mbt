@@ -792,6 +792,13 @@ fn MiddlewareServiceServer::service(
 }
 
 ///|
+fn MiddlewareServiceServer::uses_shared_socket(
+  self : MiddlewareServiceServer,
+) -> Bool {
+  self.shared_socket
+}
+
+///|
 /// Receive a request and its RTPS sample identity.
 async fn MiddlewareServiceServer::receive_request(
   self : MiddlewareServiceServer,

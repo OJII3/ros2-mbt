@@ -18,7 +18,12 @@ fn reliable_ros_target_new(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if qos.durability() != @rtps.DURABILITY_VOLATILE {
+  // A transient-local subscriber (for example an action status reader)
+  // is served by the reliable writer's retained history: samples published
+  // after matching are delivered reliably, and retained samples are
+  // retransmitted when the reader acknowledges with a gap.
+  if qos.durability() != @rtps.DURABILITY_VOLATILE &&
+    qos.durability() != @rtps.DURABILITY_TRANSIENT_LOCAL {
     return Err("the discovered subscription has incompatible durability")
   }
   if qos.reliability() == @rtps.RELIABILITY_RELIABLE {

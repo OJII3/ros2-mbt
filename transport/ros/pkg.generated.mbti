@@ -141,6 +141,52 @@ pub struct RosActionGoalHandle {
 pub fn RosActionGoalHandle::accepted(Self) -> Bool
 pub fn RosActionGoalHandle::goal_id(Self) -> Bytes
 
+pub struct RosActionSendGoalRequest {
+  goal_id : Bytes
+  goal_payload : Bytes
+}
+pub fn RosActionSendGoalRequest::goal_id(Self) -> Bytes
+pub fn RosActionSendGoalRequest::goal_payload(Self) -> Bytes
+
+pub struct RosActionServer {
+  send_goal_server : RosServiceServer
+  get_result_server : RosServiceServer
+  cancel_goal_server : RosServiceServer
+  feedback_publisher : ReliableRosPublisher
+  status_publisher : ReliableRosPublisher
+}
+pub fn RosActionServer::close(Self) -> Unit
+pub async fn RosActionServer::handle_message(Self, @core.Message, @socket.Addr) -> Result[Unit, String]
+pub fn RosActionServer::new(@endpoints.RosAction, RosServiceServer, RosServiceServer, RosServiceServer, ReliableRosPublisher, ReliableRosPublisher) -> Result[Self, String]
+pub async fn RosActionServer::publish_feedback(Self, Bytes, Bytes) -> Result[Unit, String]
+pub async fn RosActionServer::publish_goal_status(Self, Bytes, Int32, Int32, UInt32) -> Result[Unit, String]
+pub async fn RosActionServer::respond_cancel_goal(Self, @core.SampleIdentity, @action_msgs.RosCancelGoalResponse) -> Result[Unit, String]
+pub async fn RosActionServer::respond_get_result(Self, @core.SampleIdentity, Int32, Bytes) -> Result[Unit, String]
+pub async fn RosActionServer::respond_send_goal(Self, @core.SampleIdentity, Bool, Int32, UInt32) -> Result[Unit, String]
+pub fn RosActionServer::take_cancel_goal_request(Self) -> Result[(@action_msgs.RosCancelGoalRequest, @core.SampleIdentity)?, String]
+pub fn RosActionServer::take_get_result_request(Self) -> Result[(Bytes, @core.SampleIdentity)?, String]
+pub fn RosActionServer::take_send_goal_request(Self) -> Result[(RosActionSendGoalRequest, @core.SampleIdentity)?, String]
+
+pub struct RosActionServerEndpoints {
+  send_goal_request_publication : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  send_goal_response_subscription : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  get_result_request_publication : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  get_result_response_subscription : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  cancel_goal_request_publication : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  cancel_goal_response_subscription : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  feedback_subscription : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  status_subscription : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+}
+pub fn RosActionServerEndpoints::cancel_goal_request_publication(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosActionServerEndpoints::cancel_goal_response_subscription(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub async fn RosActionServerEndpoints::discover(RosParticipant, @endpoints.RosAction) -> Result[Self, String]
+pub fn RosActionServerEndpoints::feedback_subscription(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosActionServerEndpoints::get_result_request_publication(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosActionServerEndpoints::get_result_response_subscription(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosActionServerEndpoints::send_goal_request_publication(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosActionServerEndpoints::send_goal_response_subscription(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosActionServerEndpoints::status_subscription(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+
 pub struct RosGraph {
   mut graph_publication_id : @core.EntityId?
   mut graph_subscription_id : @core.EntityId?
