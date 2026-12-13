@@ -83,12 +83,22 @@ pub fn ActionDefinition::feedback(self : ActionDefinition) -> MessageDefinition 
 ///|
 /// Generate MoonBit codecs for an action's goal, result, and feedback
 /// messages. ROS action service wrappers and transport are separate layers.
-pub fn ActionDefinition::generate_moonbit(self : ActionDefinition) -> String {
-  self.goal.generate_moonbit() +
-  "\n\n" +
-  self.result.generate_moonbit() +
-  "\n\n" +
-  self.feedback.generate_moonbit()
+pub fn ActionDefinition::generate_moonbit(
+  self : ActionDefinition,
+) -> Result[String, String] {
+  let goal = match self.goal.generate_moonbit() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let result = match self.result.generate_moonbit() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let feedback = match self.feedback.generate_moonbit() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok(goal + "\n\n" + result + "\n\n" + feedback)
 }
 
 ///|

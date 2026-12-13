@@ -27,7 +27,7 @@ async test "discovery commits only accepted sends and retries the same sequence"
   ).unwrap()
   let first = session.engine.announce_spdp(false).unwrap()[0]
   let second = session.engine.announce_spdp(false).unwrap()[0]
-  let good = discovery_addr_to_locator(receiver.local_addr())
+  let good = discovery_addr_to_locator(receiver.local_addr()).unwrap()
   session.enqueue_outgoing([{ message: first.message, destination: good, }])
   session.flush_outgoing().unwrap()
   let (message, _) = @async.with_timeout(1000, async fn() {
@@ -113,7 +113,11 @@ async test "a failed heartbeat response does not discard later discovery events"
   }
   // Feed one whole packet before attempting its effects, as the socket adapter does.
   let effects = session.engine
-    .receive(message, discovery_addr_to_locator(input.local_addr()), 0L)
+    .receive(
+      message,
+      discovery_addr_to_locator(input.local_addr()).unwrap(),
+      0L,
+    )
     .unwrap()
   assert_eq(effects.events.length(), 2)
   session.enqueue_effects(effects, input.local_addr())
@@ -146,7 +150,7 @@ async test "concurrent discovery flushes send each queued SPDP refresh once" {
     session.enqueue_outgoing([
       {
         message: output.message,
-        destination: discovery_addr_to_locator(receiver.local_addr()),
+        destination: discovery_addr_to_locator(receiver.local_addr()).unwrap(),
       },
     ])
   }
@@ -181,7 +185,7 @@ async test "permanently invalid destinations are retained separately without blo
     1L,
   ).unwrap()
   defer session.close()
-  let good = discovery_addr_to_locator(receiver.local_addr())
+  let good = discovery_addr_to_locator(receiver.local_addr()).unwrap()
   let ipv6 = @rtps.Locator::new(
     @rtps.LOCATOR_KIND_UDP_V6,
     7450U,
@@ -247,7 +251,7 @@ async test "SEDP announcement wakes a receive sleeping on a long participant lea
   let service = DiscoveryService::new(session)
   let remote = effects_test_participant(1)
   remote.add_metatraffic_unicast(
-    discovery_addr_to_locator(remote_socket.local_addr()),
+    discovery_addr_to_locator(remote_socket.local_addr()).unwrap(),
   )
   // Seed through the engine's actual builtin IDs, independent of participant entity ID.
   let remote_message = remote
@@ -267,7 +271,7 @@ async test "SEDP announcement wakes a receive sleeping on a long participant lea
     session.engine
     .receive(
       remote_message,
-      discovery_addr_to_locator(remote_socket.local_addr()),
+      discovery_addr_to_locator(remote_socket.local_addr()).unwrap(),
       session.clock.now_ms(),
     )
     .unwrap(),
@@ -340,7 +344,7 @@ async test "a receive with no deadline wakes when a concurrent announcement star
   let service = DiscoveryService::new(session)
   let remote = effects_test_participant(1)
   remote.add_metatraffic_unicast(
-    discovery_addr_to_locator(remote_socket.local_addr()),
+    discovery_addr_to_locator(remote_socket.local_addr()).unwrap(),
   )
   let endpoint = @rtps.SedpEndpointData::new(
     Publication,

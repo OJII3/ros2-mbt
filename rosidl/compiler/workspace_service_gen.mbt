@@ -68,8 +68,11 @@ pub fn MessageWorkspace::generate_service_moonbit(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let mut output = rosidl_workspace_import_block(imports) +
-    service.generate_moonbit()
+  let generated = match service.generate_moonbit() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let mut output = rosidl_workspace_import_block(imports) + generated
   for definition in [service.request(), service.response()] {
     match definition.type_hash() {
       Ok(_) => ()

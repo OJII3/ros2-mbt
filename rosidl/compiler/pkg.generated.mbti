@@ -36,7 +36,7 @@ pub struct ActionDefinition {
 pub fn ActionDefinition::action_name(Self) -> String
 pub fn ActionDefinition::equal(Self, Self) -> Bool
 pub fn ActionDefinition::feedback(Self) -> MessageDefinition
-pub fn ActionDefinition::generate_moonbit(Self) -> String
+pub fn ActionDefinition::generate_moonbit(Self) -> Result[String, String]
 pub fn ActionDefinition::goal(Self) -> MessageDefinition
 pub fn ActionDefinition::new(String, String, MessageDefinition, MessageDefinition, MessageDefinition) -> Result[Self, String]
 pub fn ActionDefinition::not_equal(Self, Self) -> Bool
@@ -70,7 +70,7 @@ pub struct MessageDefinition {
 pub fn MessageDefinition::constants(Self) -> Array[MessageConstant]
 pub fn MessageDefinition::equal(Self, Self) -> Bool
 pub fn MessageDefinition::fields(Self) -> Array[MessageField]
-pub fn MessageDefinition::generate_moonbit(Self) -> String
+pub fn MessageDefinition::generate_moonbit(Self) -> Result[String, String]
 pub fn MessageDefinition::interface_namespace(Self) -> String
 pub fn MessageDefinition::nested_types(Self) -> Array[MessageTypeReference]
 pub fn MessageDefinition::new(String, String, String, Array[MessageField]) -> Result[Self, String]
@@ -185,7 +185,7 @@ pub struct ServiceDefinition {
   response : MessageDefinition
 }
 pub fn ServiceDefinition::equal(Self, Self) -> Bool
-pub fn ServiceDefinition::generate_moonbit(Self) -> String
+pub fn ServiceDefinition::generate_moonbit(Self) -> Result[String, String]
 pub fn ServiceDefinition::new(String, String, MessageDefinition, MessageDefinition) -> Result[Self, String]
 pub fn ServiceDefinition::not_equal(Self, Self) -> Bool
 pub fn ServiceDefinition::package_name(Self) -> String

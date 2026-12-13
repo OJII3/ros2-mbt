@@ -146,10 +146,17 @@ pub fn MessageWorkspace::generate_action_moonbit(
       }
     }
   }
-  let mut output = rosidl_workspace_import_block(imports) +
-    action.generate_moonbit()
+  let generated = match action.generate_moonbit() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let mut output = rosidl_workspace_import_block(imports) + generated
   for definition in protocol_messages {
-    output += "\n\n" + definition.generate_moonbit()
+    let generated = match definition.generate_moonbit() {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    output += "\n\n" + generated
   }
   for definition in [action.goal(), action.result(), action.feedback()] {
     match definition.type_hash() {

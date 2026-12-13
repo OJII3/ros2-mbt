@@ -13,7 +13,7 @@ test "ROS message parser ignores comments and generates a primitive CDR codec" {
   assert_eq(definition.fields().length(), 13)
   assert_eq(definition.fields()[0].name(), "valid")
   assert_eq(definition.fields()[12].type_name(), "string")
-  let generated = definition.generate_moonbit()
+  let generated = definition.generate_moonbit().unwrap()
   assert_true(generated.length() > 500)
   assert_true(generated.contains("pub struct Pose"))
   assert_true(generated.contains("sign : Byte"))
@@ -49,7 +49,7 @@ test "ROS service parser generates request and response codecs" {
   assert_eq(definition.request().fields().length(), 2)
   assert_eq(definition.response().type_name(), "AddTwoInts_Response")
   assert_eq(definition.response().fields().length(), 1)
-  let generated = definition.generate_moonbit()
+  let generated = definition.generate_moonbit().unwrap()
   assert_true(generated.contains("pub struct AddTwoInts_Request"))
   assert_true(generated.contains("pub struct AddTwoInts_Response"))
   assert_true(generated.contains("writer.write_i64(self.a)"))
@@ -133,7 +133,7 @@ test "ROS message parser generates validated primitive field defaults" {
   assert_eq(definition.fields()[3].default_value(), Some("[1, 2, 3]"))
   assert_eq(definition.fields()[4].default_value(), Some("[]"))
   assert_eq(definition.fields()[5].default_value(), None)
-  let generated = definition.generate_moonbit()
+  let generated = definition.generate_moonbit().unwrap()
   assert_true(generated.contains("pub fn Defaulted::default() -> Defaulted"))
   assert_true(generated.contains("let enabled : Bool = true"))
   assert_true(generated.contains("let count : Int = 42"))
@@ -160,6 +160,7 @@ test "ROS message parser validates float and string-array defaults" {
   assert_true(
     definition
     .generate_moonbit()
+    .unwrap()
     .contains("let names : Array[String] = [\"alpha, beta\", \"gamma\"]"),
   )
 }
@@ -184,7 +185,7 @@ test "ROS message parser generates CDR codecs for wide strings" {
   assert_eq(definition.fields()[1].string_upper_bound(), Some(4))
   assert_eq(definition.fields()[2].default_value(), Some("\"🙂\""))
   assert_eq(definition.fields()[3].default_value(), Some("[\"猫\", \"🙂\"]"))
-  let generated = definition.generate_moonbit()
+  let generated = definition.generate_moonbit().unwrap()
   assert_true(generated.contains("data : String"))
   assert_true(generated.contains("writer.write_wstring(self.data)"))
   assert_true(generated.contains("reader.read_wstring()"))
@@ -234,7 +235,7 @@ test "ROS message parser and generator handle scalar constants" {
   assert_eq(definition.constants()[0].name(), "ENABLED")
   assert_eq(definition.constants()[2].name(), "MAX")
   assert_eq(definition.constants()[4].value(), "\"demo\"")
-  let generated = definition.generate_moonbit()
+  let generated = definition.generate_moonbit().unwrap()
   assert_true(generated.contains("pub const ENABLED : Bool = true"))
   assert_true(generated.contains("pub const DISABLED : Bool = false"))
   assert_true(generated.contains("pub const MAX : Int = 42"))
@@ -252,6 +253,7 @@ test "ROS string constants preserve assignment characters in values" {
   assert_true(
     definition
     .generate_moonbit()
+    .unwrap()
     .contains("pub const COMPARISON : String = \"a<=b=c\""),
   )
 }
@@ -261,7 +263,7 @@ test "ROS float constants accept exponent notation" {
   let definition = @compiler.parse_message(
     "demo", "msg", "FloatConstants", "float32 SMALL=1.25e-3\nfloat32 WHOLE=1\nfloat64 LARGE=-2E+9\nfloat64 POSITIVE=+2E3\nfloat64 LEADING=.5\nfloat64 TRAILING=1.\nfloat64 GROUPED=1_000.5e+2",
   ).unwrap()
-  let generated = definition.generate_moonbit()
+  let generated = definition.generate_moonbit().unwrap()
   assert_true(generated.contains("pub const SMALL : Float = 1.25e-3F"))
   assert_true(generated.contains("pub const WHOLE : Float = 1.0F"))
   assert_true(generated.contains("pub const LARGE : Double = -2.0e+9"))
@@ -288,7 +290,7 @@ test "ROS string constants accept quoted and unquoted values" {
   let definition = @compiler.parse_message(
     "demo", "msg", "StringConstants", "string SINGLE='single quoted'\nstring RAW=unquoted value\nstring ESCAPED=\"say \\\"hi\\\"\"\nstring UNICODE=\"猫\"",
   ).unwrap()
-  let generated = definition.generate_moonbit()
+  let generated = definition.generate_moonbit().unwrap()
   assert_true(
     generated.contains("pub const SINGLE : String = \"single quoted\""),
   )
@@ -311,6 +313,7 @@ test "ROS string constants escape backslashes in generated literals" {
   let generated = @compiler.parse_message("demo", "msg", "StringPath", source)
     .unwrap()
     .generate_moonbit()
+    .unwrap()
   let four_backslashes = "\\" + "\\" + "\\" + "\\"
   assert_true(
     generated.contains(
@@ -324,7 +327,7 @@ test "ROS integer constants accept base prefixes and normalize literals" {
   let definition = @compiler.parse_message(
     "demo", "msg", "IntegerConstants", "int8 MIN=-0x80\nuint8 BYTE=0xFF\nint16 OCTAL=0o77_777\nuint32 BINARY=0b11111111111111111111111111111111\nint64 WIDE=-0x8000000000000000\nuint64 UNSIGNED=0xFFFF_FFFF_FFFF_FFFF",
   ).unwrap()
-  let generated = definition.generate_moonbit()
+  let generated = definition.generate_moonbit().unwrap()
   assert_true(generated.contains("pub const MIN : Int = -128"))
   assert_true(generated.contains("pub const BYTE : Byte = 255"))
   assert_true(generated.contains("pub const OCTAL : Int = 32767"))
@@ -395,7 +398,7 @@ test "ROS message generator handles fixed arrays and sequences" {
   }
   assert_eq(definition.fields()[0].collection(), FixedArray(3))
   assert_eq(definition.fields()[1].collection(), Sequence)
-  let generated = definition.generate_moonbit()
+  let generated = definition.generate_moonbit().unwrap()
   assert_true(generated.contains("writer.write_i32_array(self.values)"))
   assert_true(generated.contains("reader.read_i32_array(3)"))
   assert_true(generated.contains("writer.write_f64_sequence(self.samples)"))
@@ -407,7 +410,7 @@ test "ROS message generator bulk-copies byte collections" {
   let definition = @compiler.parse_message(
     "demo", "msg", "Blob", "uint8[] data\nbyte[4] id\nchar[<=8] text",
   ).unwrap()
-  let generated = definition.generate_moonbit()
+  let generated = definition.generate_moonbit().unwrap()
   assert_true(
     generated.contains(
       "writer.write_byte_sequence(Bytes::from_array(self.data))",
@@ -429,7 +432,7 @@ test "ROS message writer checks narrow integer field ranges" {
   let definition = @compiler.parse_message(
     "demo", "msg", "IntegerWidths", "int8 small\nint16 medium\nuint16 count\nint8[] samples",
   ).unwrap()
-  let generated = definition.generate_moonbit()
+  let generated = definition.generate_moonbit().unwrap()
   assert_true(generated.contains("if self.small < -128 || self.small > 127"))
   assert_true(
     generated.contains("if self.medium < -32768 || self.medium > 32767"),
@@ -447,7 +450,7 @@ test "ROS message generator handles bounded sequences" {
     Err(message) => fail(message)
   }
   assert_eq(definition.fields()[0].collection(), BoundedSequence(3))
-  let generated = definition.generate_moonbit()
+  let generated = definition.generate_moonbit().unwrap()
   assert_true(generated.contains("writer.write_i32_sequence(self.values)"))
   assert_true(generated.contains("if self.values.length() > 3"))
   assert_true(
@@ -467,7 +470,7 @@ test "ROS message parser preserves bounded string metadata and array shapes" {
   assert_eq(definition.fields()[1].collection(), FixedArray(2))
   assert_eq(definition.fields()[2].collection(), Sequence)
   assert_eq(definition.fields()[3].collection(), BoundedSequence(3))
-  let generated = definition.generate_moonbit()
+  let generated = definition.generate_moonbit().unwrap()
   assert_true(generated.contains("text : String"))
   assert_true(generated.contains("labels : Array[String]"))
   assert_true(generated.contains("writer.write_bounded_string(self.text, 12)"))
@@ -520,7 +523,7 @@ test "ROS message generator handles nested message fields" {
   }
   assert_eq(definition.nested_types().length(), 1)
   assert_eq(definition.fields()[0].type_name(), "geometry_msgs/msg/Vector3")
-  let generated = definition.generate_moonbit()
+  let generated = definition.generate_moonbit().unwrap()
   assert_true(generated.contains("position : Vector3"))
   assert_true(generated.contains("self.position.write_cdr(writer)"))
   assert_true(generated.contains("Vector3::read_cdr(reader)"))

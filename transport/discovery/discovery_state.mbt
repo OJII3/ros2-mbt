@@ -50,10 +50,12 @@ fn discovery_lease_timer_segment(remaining_ms : Int64) -> Int32 {
 }
 
 ///|
-fn discovery_addr_to_locator(address : @socket.Addr) -> @rtps.Locator {
+fn discovery_addr_to_locator(
+  address : @socket.Addr,
+) -> Result[@rtps.Locator, String] {
   let ip = match address.ip {
     Ipv4(ip) => ip
-    Ipv6(_, ..) => abort("discovery sockets require IPv4 addresses")
+    Ipv6(_, ..) => return Err("discovery sockets require IPv4 addresses")
   }
   @rtps.Locator::udp_v4(
     Bytes::from_array([
@@ -63,7 +65,7 @@ fn discovery_addr_to_locator(address : @socket.Addr) -> @rtps.Locator {
       ip.to_byte(),
     ]),
     address.port.to_uint(),
-  ).unwrap()
+  )
 }
 
 ///|
