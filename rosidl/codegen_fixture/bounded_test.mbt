@@ -27,7 +27,12 @@ test "generated message type support keeps identity and codecs together" {
   let support = @codegen_fixture.Bounded::type_support()
   let encoded = support.encode(message).unwrap()
   assert_eq(support.decode(encoded).unwrap(), message)
-  let topic = support.topic("/bounded").unwrap()
+  let topic = @endpoints.RosTopic::new(
+    "/bounded",
+    support.package_name(),
+    support.interface_namespace(),
+    support.type_name(),
+  ).unwrap()
   assert_eq(topic.dds_type_name(), "demo::msg::dds_::Bounded_")
   assert_eq(topic.dds_name(), "rt/bounded")
   assert_eq(support.type_hash(), @codegen_fixture.Bounded_TYPE_HASH)
