@@ -1,5 +1,5 @@
 ///|
-async test "ROS publisher and subscription validate the topic identity" {
+async test "ROS subscription validates the topic identity" {
   let topic = match
     @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
@@ -33,10 +33,6 @@ async test "ROS publisher and subscription validate the topic identity" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let receiver_locator = match receiver.local_unicast_locator() {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
   let sender_locator = match sender.local_unicast_locator() {
     Ok(value) => value
     Err(message) => fail(message)
@@ -51,52 +47,9 @@ async test "ROS publisher and subscription validate the topic identity" {
     Err(message) => fail(message)
   }
   publication.add_unicast_locator(sender_locator)
-  let subscription = match
-    topic.to_sedp_with_qos(
-      Subscription,
-      @rtps.Guid::new(prefix, reader_id),
-      best_effort_qos,
-    ) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  subscription.add_unicast_locator(receiver_locator)
   assert_true(
-    @ros.RosPublisher::new_for_subscription(
-      other_topic,
-      sender,
-      prefix,
-      @rtps.VendorId::new(1, 15),
-      writer_id,
-      subscription,
-      1L,
-    )
-    is Err(_),
-  )
-  let reliable_subscription = match
-    topic.to_sedp_with_qos(
-      Subscription,
-      @rtps.Guid::new(prefix, reader_id),
-      @rtps.SedpQos::new(
-        @rtps.RELIABILITY_RELIABLE,
-        @rtps.DURABILITY_VOLATILE,
-        @rtps.HISTORY_KEEP_LAST,
-        1,
-      ),
-    ) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  reliable_subscription.add_unicast_locator(receiver_locator)
-  assert_true(
-    @ros.RosPublisher::new_for_subscription(
-      topic,
-      sender,
-      prefix,
-      @rtps.VendorId::new(1, 15),
-      writer_id,
-      reliable_subscription,
-      1L,
+    @ros.RosSubscription::new_for_publication(
+      other_topic, receiver, reader_id, publication,
     )
     is Err(_),
   )
@@ -105,7 +58,7 @@ async test "ROS publisher and subscription validate the topic identity" {
 }
 
 ///|
-async test "ROS publisher and subscription exchange a CDR payload" {
+async test "ROS subscription receives a payload from the reliable publisher" {
   let topic = match
     @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
@@ -163,7 +116,7 @@ async test "ROS publisher and subscription exchange a CDR payload" {
   }
   subscription.add_unicast_locator(receiver_locator)
   let publisher = match
-    @ros.RosPublisher::new_for_subscription(
+    @ros.ReliableRosPublisher::new_for_subscription(
       topic,
       sender,
       prefix,

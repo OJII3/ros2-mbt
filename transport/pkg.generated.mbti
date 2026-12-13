@@ -92,8 +92,6 @@ pub using @ros {type RosNodePublisher}
 
 pub using @ros {type RosParticipant}
 
-pub using @ros {type RosPublisher}
-
 pub using @ros {type RosServiceClient}
 
 pub using @ros {type RosServiceServer}

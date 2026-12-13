@@ -221,25 +221,6 @@ pub async fn RosParticipant::unregister_endpoint(Self, @core.Guid) -> Result[Uni
 pub fn RosParticipant::user_locator(Self) -> @core.Locator
 pub fn RosParticipant::user_socket(Self) -> @wire.Udp
 
-pub struct RosPublisher {
-  topic : @endpoints.RosTopic
-  socket : @wire.Udp
-  guid_prefix : @core.GuidPrefix
-  vendor_id : @core.VendorId
-  writer_id : @core.EntityId
-  mut writers : Array[(@core.Guid, @wire.DataWriter)]
-  mut next_sequence_number : Int64
-}
-pub fn RosPublisher::add_subscription(Self, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[Unit, String]
-pub fn RosPublisher::close(Self) -> Unit
-pub fn RosPublisher::new(@endpoints.RosTopic, @wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, Int64) -> Result[Self, String]
-pub fn RosPublisher::new_for_subscription(@endpoints.RosTopic, @wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, Int64) -> Result[Self, String]
-pub fn RosPublisher::next_sequence_number(Self) -> Int64
-pub async fn RosPublisher::publish(Self, Bytes) -> Result[Unit, String]
-pub fn RosPublisher::remove_subscription(Self, @core.Guid) -> Unit
-pub fn RosPublisher::remove_subscriptions_from_participant(Self, @core.GuidPrefix) -> Unit
-pub fn RosPublisher::topic(Self) -> @endpoints.RosTopic
-
 pub struct RosServiceClient {
   service : @endpoints.RosService
   // private fields
@@ -255,14 +236,7 @@ pub async fn RosServiceClient::request(Self, Bytes) -> Result[@core.SampleIdenti
 pub fn RosServiceClient::service(Self) -> @endpoints.RosService
 
 pub struct RosServiceServer {
-  service : @endpoints.RosService
-  request_reader : @wire.ReliableDataReaderSession
-  response_writer : @wire.ReliableDataWriter
-  wire_format : RosServiceWireFormat
-  mut pending_payload_header : @endpoints.RosServicePayloadHeader?
-  shared_socket : Bool
-  pending_requests : Array[(@core.DataSubmessage, @core.SampleIdentity, @socket.Addr)]
-  mut pending_request_index : Int32
+  // private fields
 }
 pub fn RosServiceServer::close(Self) -> Unit
 pub async fn RosServiceServer::handle_message(Self, @core.Message, @socket.Addr) -> Result[Unit, String]

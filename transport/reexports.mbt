@@ -48,7 +48,6 @@ pub using @ros_transport {
   type RosParticipant,
   type RosNode,
   type RosNodePublisher,
-  type RosPublisher,
   type Executor,
   type RosServiceClient,
   type RosServiceServer,

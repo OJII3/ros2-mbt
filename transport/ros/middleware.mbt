@@ -680,3 +680,275 @@ async fn MiddlewarePublisher::handle_incoming(
 ) -> Result[Unit, String] {
   self.writer.handle_message(incoming.message)
 }
+
+///|
+/// Reliable request/reply service server.
+
+///|
+/// A ROS service server using reliable request/reply DATA endpoints.
+priv struct MiddlewareServiceServer {
+  service : @ros_types.RosService
+  request_reader : @wire.ReliableDataReaderSession
+  response_writer : @wire.ReliableDataWriter
+  wire_format : RosServiceWireFormat
+  mut pending_payload_header : @ros_types.RosServicePayloadHeader?
+  shared_socket : Bool
+  pending_requests : Array[
+    (@rtps.DataSubmessage, @rtps.SampleIdentity, @socket.Addr),
+  ]
+  mut pending_request_index : Int32
+}
+
+///|
+/// Create a server with an explicit service payload wire format.
+fn MiddlewareServiceServer::new_with_wire_format(
+  service : @ros_types.RosService,
+  request_socket : @wire.Udp,
+  response_socket : @wire.Udp,
+  guid_prefix : @rtps.GuidPrefix,
+  vendor_id : @rtps.VendorId,
+  request_reader_id : @rtps.EntityId,
+  request_publication : @rtps.SedpEndpointData,
+  response_writer_id : @rtps.EntityId,
+  response_subscription : @rtps.SedpEndpointData,
+  first_response_sequence_number : Int64,
+  wire_format : RosServiceWireFormat,
+) -> Result[MiddlewareServiceServer, String] {
+  match
+    validate_service_endpoint(
+      request_publication,
+      Publication,
+      service.dds_request_name(),
+      service.dds_request_type_name(),
+    ) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  match
+    validate_service_endpoint(
+      response_subscription,
+      Subscription,
+      service.dds_response_name(),
+      service.dds_response_type_name(),
+    ) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  match
+    validate_service_endpoint_pair(request_publication, response_subscription) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let request_reader = match
+    @wire.ReliableDataReaderSession::new_for_publication(
+      request_socket, guid_prefix, vendor_id, request_reader_id, request_publication,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response_writer = match
+    @wire.ReliableDataWriter::new_for_subscription(
+      response_socket, guid_prefix, vendor_id, response_writer_id, response_subscription,
+      first_response_sequence_number,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok({
+    service,
+    request_reader,
+    response_writer,
+    wire_format,
+    pending_payload_header: None,
+    shared_socket: false,
+    pending_requests: [],
+    pending_request_index: 0,
+  })
+}
+
+///|
+/// Create a server on one shared socket with an explicit wire format.
+fn MiddlewareServiceServer::new_with_shared_socket_and_wire_format(
+  service : @ros_types.RosService,
+  socket : @wire.Udp,
+  guid_prefix : @rtps.GuidPrefix,
+  vendor_id : @rtps.VendorId,
+  request_reader_id : @rtps.EntityId,
+  request_publication : @rtps.SedpEndpointData,
+  response_writer_id : @rtps.EntityId,
+  response_subscription : @rtps.SedpEndpointData,
+  first_response_sequence_number : Int64,
+  wire_format : RosServiceWireFormat,
+) -> Result[MiddlewareServiceServer, String] {
+  let server = match
+    MiddlewareServiceServer::new_with_wire_format(
+      service, socket, socket, guid_prefix, vendor_id, request_reader_id, request_publication,
+      response_writer_id, response_subscription, first_response_sequence_number,
+      wire_format,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok({ ..server, shared_socket: true, })
+}
+
+///|
+/// Return the server service descriptor.
+fn MiddlewareServiceServer::service(
+  self : MiddlewareServiceServer,
+) -> @ros_types.RosService {
+  self.service
+}
+
+///|
+/// Receive a request and its RTPS sample identity.
+async fn MiddlewareServiceServer::receive_request(
+  self : MiddlewareServiceServer,
+) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), String] {
+  match self.take_request() {
+    Ok(Some(request)) => return Ok(request)
+    Ok(None) => ()
+    Err(message) => return Err(message)
+  }
+  let (data, identity, source) = match
+    (if self.shared_socket {
+      self.request_reader.receive_data_with_writer(self.response_writer)
+    } else {
+      self.request_reader.receive_data_with_identity()
+    }) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.decode_request(data, identity, source)
+}
+
+///|
+fn MiddlewareServiceServer::decode_request(
+  self : MiddlewareServiceServer,
+  data : @rtps.DataSubmessage,
+  identity : @rtps.SampleIdentity,
+  source : @socket.Addr,
+) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), String] {
+  let response_identity = match data.related_sample_identity() {
+    Ok(Some(related)) =>
+      match
+        @rtps.SampleIdentity::new(
+          related.writer_guid(),
+          identity.sequence_number(),
+        ) {
+        Ok(value) => value
+        Err(_) => identity
+      }
+    Ok(None) =>
+      match self.wire_format {
+        DdsRpcInline => identity
+        CycloneDdsPayload => {
+          let (header, payload) = match
+            @ros_types.ros_service_payload_from_cdr(data.serialized_payload()) {
+            Ok(value) => value
+            Err(message) => return Err(message)
+          }
+          self.pending_payload_header = Some(header)
+          return Ok((payload, identity, source))
+        }
+      }
+    Err(_) => identity
+  }
+  Ok((data.serialized_payload(), response_identity, source))
+}
+
+///|
+/// Send a response correlated with the received request.
+async fn MiddlewareServiceServer::respond(
+  self : MiddlewareServiceServer,
+  request_identity : @rtps.SampleIdentity,
+  serialized_response : Bytes,
+) -> Result[Unit, String] {
+  match self.pending_payload_header {
+    Some(header) => {
+      let payload = match header.to_cdr_payload(serialized_response) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      if self.response_writer.write(payload) is Err(message) {
+        return Err(message)
+      }
+      self.pending_payload_header = None
+    }
+    None =>
+      match
+        self.response_writer.write_with_related_sample_identity(
+          serialized_response, request_identity,
+        ) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+  }
+  self.response_writer.send_heartbeat()
+}
+
+///|
+/// Receive response-writer control traffic when request and response use
+/// separate sockets.
+async fn MiddlewareServiceServer::receive_response_control(
+  self : MiddlewareServiceServer,
+) -> Result[Unit, String] {
+  if self.shared_socket {
+    return Err(
+      "shared service sockets handle response controls in receive_request",
+    )
+  }
+  self.response_writer.receive_control()
+}
+
+///|
+/// Close the service server sockets.
+fn MiddlewareServiceServer::close(self : MiddlewareServiceServer) -> Unit {
+  self.request_reader.close()
+  if !self.shared_socket {
+    self.response_writer.close()
+  }
+}
+
+///|
+/// Dispatch a datagram received by the owner of a shared service socket.
+/// Requests are retained until take_request or receive_request consumes them.
+async fn MiddlewareServiceServer::handle_message(
+  self : MiddlewareServiceServer,
+  message : @rtps.Message,
+  source : @socket.Addr,
+) -> Result[Unit, String] {
+  if self.response_writer.handle_control_message(message) is Err(message) {
+    return Err(message)
+  }
+  let samples = match self.request_reader.handle_message(message, source) {
+    Ok(samples) => samples
+    Err(message) => return Err(message)
+  }
+  for (data, source) in samples {
+    let identity = match data.sample_identity(message.header().guid_prefix()) {
+      Ok(identity) => identity
+      Err(message) => return Err(message)
+    }
+    self.pending_requests.push((data, identity, source))
+  }
+  Ok(())
+}
+
+///|
+/// Consume one request retained by the shared-socket dispatcher, if available.
+fn MiddlewareServiceServer::take_request(
+  self : MiddlewareServiceServer,
+) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr)?, String] {
+  if self.pending_request_index >= self.pending_requests.length() {
+    self.pending_requests.clear()
+    self.pending_request_index = 0
+    return Ok(None)
+  }
+  let (data, identity, source) = self.pending_requests[self.pending_request_index]
+  self.pending_request_index += 1
+  match self.decode_request(data, identity, source) {
+    Ok(request) => Ok(Some(request))
+    Err(message) => Err(message)
+  }
+}

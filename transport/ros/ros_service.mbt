@@ -289,16 +289,7 @@ pub fn RosServiceClient::close(self : RosServiceClient) -> Unit {
 ///|
 /// A ROS service server using reliable request/reply DATA endpoints.
 pub struct RosServiceServer {
-  service : @ros_types.RosService
-  request_reader : @wire.ReliableDataReaderSession
-  response_writer : @wire.ReliableDataWriter
-  wire_format : RosServiceWireFormat
-  mut pending_payload_header : @ros_types.RosServicePayloadHeader?
-  shared_socket : Bool
-  pending_requests : Array[
-    (@rtps.DataSubmessage, @rtps.SampleIdentity, @socket.Addr),
-  ]
-  mut pending_request_index : Int32
+  priv middleware : MiddlewareServiceServer
 }
 
 ///|
@@ -346,56 +337,16 @@ pub fn RosServiceServer::new_with_wire_format(
   first_response_sequence_number : Int64,
   wire_format : RosServiceWireFormat,
 ) -> Result[RosServiceServer, String] {
-  match
-    validate_service_endpoint(
-      request_publication,
-      Publication,
-      service.dds_request_name(),
-      service.dds_request_type_name(),
-    ) {
-    Ok(_) => ()
-    Err(message) => return Err(message)
-  }
-  match
-    validate_service_endpoint(
-      response_subscription,
-      Subscription,
-      service.dds_response_name(),
-      service.dds_response_type_name(),
-    ) {
-    Ok(_) => ()
-    Err(message) => return Err(message)
-  }
-  match
-    validate_service_endpoint_pair(request_publication, response_subscription) {
-    Ok(_) => ()
-    Err(message) => return Err(message)
-  }
-  let request_reader = match
-    @wire.ReliableDataReaderSession::new_for_publication(
-      request_socket, guid_prefix, vendor_id, request_reader_id, request_publication,
+  let middleware = match
+    MiddlewareServiceServer::new_with_wire_format(
+      service, request_socket, response_socket, guid_prefix, vendor_id, request_reader_id,
+      request_publication, response_writer_id, response_subscription, first_response_sequence_number,
+      wire_format,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let response_writer = match
-    @wire.ReliableDataWriter::new_for_subscription(
-      response_socket, guid_prefix, vendor_id, response_writer_id, response_subscription,
-      first_response_sequence_number,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok({
-    service,
-    request_reader,
-    response_writer,
-    wire_format,
-    pending_payload_header: None,
-    shared_socket: false,
-    pending_requests: [],
-    pending_request_index: 0,
-  })
+  Ok({ middleware, })
 }
 
 ///|
@@ -439,16 +390,16 @@ pub fn RosServiceServer::new_with_shared_socket_and_wire_format(
   first_response_sequence_number : Int64,
   wire_format : RosServiceWireFormat,
 ) -> Result[RosServiceServer, String] {
-  let server = match
-    RosServiceServer::new_with_wire_format(
-      service, socket, socket, guid_prefix, vendor_id, request_reader_id, request_publication,
+  let middleware = match
+    MiddlewareServiceServer::new_with_shared_socket_and_wire_format(
+      service, socket, guid_prefix, vendor_id, request_reader_id, request_publication,
       response_writer_id, response_subscription, first_response_sequence_number,
       wire_format,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok({ ..server, shared_socket: true, })
+  Ok({ middleware, })
 }
 
 ///|
@@ -456,7 +407,7 @@ pub fn RosServiceServer::new_with_shared_socket_and_wire_format(
 pub fn RosServiceServer::service(
   self : RosServiceServer,
 ) -> @ros_types.RosService {
-  self.service
+  self.middleware.service()
 }
 
 ///|
@@ -464,56 +415,7 @@ pub fn RosServiceServer::service(
 pub async fn RosServiceServer::receive_request(
   self : RosServiceServer,
 ) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), String] {
-  match self.take_request() {
-    Ok(Some(request)) => return Ok(request)
-    Ok(None) => ()
-    Err(message) => return Err(message)
-  }
-  let (data, identity, source) = match
-    (if self.shared_socket {
-      self.request_reader.receive_data_with_writer(self.response_writer)
-    } else {
-      self.request_reader.receive_data_with_identity()
-    }) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  self.decode_request(data, identity, source)
-}
-
-///|
-fn RosServiceServer::decode_request(
-  self : RosServiceServer,
-  data : @rtps.DataSubmessage,
-  identity : @rtps.SampleIdentity,
-  source : @socket.Addr,
-) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), String] {
-  let response_identity = match data.related_sample_identity() {
-    Ok(Some(related)) =>
-      match
-        @rtps.SampleIdentity::new(
-          related.writer_guid(),
-          identity.sequence_number(),
-        ) {
-        Ok(value) => value
-        Err(_) => identity
-      }
-    Ok(None) =>
-      match self.wire_format {
-        DdsRpcInline => identity
-        CycloneDdsPayload => {
-          let (header, payload) = match
-            @ros_types.ros_service_payload_from_cdr(data.serialized_payload()) {
-            Ok(value) => value
-            Err(message) => return Err(message)
-          }
-          self.pending_payload_header = Some(header)
-          return Ok((payload, identity, source))
-        }
-      }
-    Err(_) => identity
-  }
-  Ok((data.serialized_payload(), response_identity, source))
+  self.middleware.receive_request()
 }
 
 ///|
@@ -523,27 +425,7 @@ pub async fn RosServiceServer::respond(
   request_identity : @rtps.SampleIdentity,
   serialized_response : Bytes,
 ) -> Result[Unit, String] {
-  match self.pending_payload_header {
-    Some(header) => {
-      let payload = match header.to_cdr_payload(serialized_response) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      if self.response_writer.write(payload) is Err(message) {
-        return Err(message)
-      }
-      self.pending_payload_header = None
-    }
-    None =>
-      match
-        self.response_writer.write_with_related_sample_identity(
-          serialized_response, request_identity,
-        ) {
-        Ok(_) => ()
-        Err(message) => return Err(message)
-      }
-  }
-  self.response_writer.send_heartbeat()
+  self.middleware.respond(request_identity, serialized_response)
 }
 
 ///|
@@ -552,21 +434,13 @@ pub async fn RosServiceServer::respond(
 pub async fn RosServiceServer::receive_response_control(
   self : RosServiceServer,
 ) -> Result[Unit, String] {
-  if self.shared_socket {
-    return Err(
-      "shared service sockets handle response controls in receive_request",
-    )
-  }
-  self.response_writer.receive_control()
+  self.middleware.receive_response_control()
 }
 
 ///|
 /// Close the service server sockets.
 pub fn RosServiceServer::close(self : RosServiceServer) -> Unit {
-  self.request_reader.close()
-  if !self.shared_socket {
-    self.response_writer.close()
-  }
+  self.middleware.close()
 }
 
 ///|
@@ -577,21 +451,7 @@ pub async fn RosServiceServer::handle_message(
   message : @rtps.Message,
   source : @socket.Addr,
 ) -> Result[Unit, String] {
-  if self.response_writer.handle_control_message(message) is Err(message) {
-    return Err(message)
-  }
-  let samples = match self.request_reader.handle_message(message, source) {
-    Ok(samples) => samples
-    Err(message) => return Err(message)
-  }
-  for (data, source) in samples {
-    let identity = match data.sample_identity(message.header().guid_prefix()) {
-      Ok(identity) => identity
-      Err(message) => return Err(message)
-    }
-    self.pending_requests.push((data, identity, source))
-  }
-  Ok(())
+  self.middleware.handle_message(message, source)
 }
 
 ///|
@@ -599,15 +459,5 @@ pub async fn RosServiceServer::handle_message(
 pub fn RosServiceServer::take_request(
   self : RosServiceServer,
 ) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr)?, String] {
-  if self.pending_request_index >= self.pending_requests.length() {
-    self.pending_requests.clear()
-    self.pending_request_index = 0
-    return Ok(None)
-  }
-  let (data, identity, source) = self.pending_requests[self.pending_request_index]
-  self.pending_request_index += 1
-  match self.decode_request(data, identity, source) {
-    Ok(request) => Ok(Some(request))
-    Err(message) => Err(message)
-  }
+  self.middleware.take_request()
 }
