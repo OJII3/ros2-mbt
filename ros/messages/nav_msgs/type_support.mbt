@@ -1,7 +1,7 @@
 ///|
 /// Return the `nav_msgs/msg/Odometry` wire identity and codecs.
-pub fn Odometry::type_support() -> @endpoints.RosMessageType[Odometry] {
-  @endpoints.RosMessageType::new(
+pub fn Odometry::type_support() -> @message_type.RosMessageType[Odometry] {
+  @message_type.RosMessageType::new(
     "nav_msgs",
     "msg",
     "Odometry",
@@ -13,8 +13,8 @@ pub fn Odometry::type_support() -> @endpoints.RosMessageType[Odometry] {
 
 ///|
 /// Return the `nav_msgs/msg/Path` wire identity and codecs.
-pub fn Path::type_support() -> @endpoints.RosMessageType[Path] {
-  @endpoints.RosMessageType::new(
+pub fn Path::type_support() -> @message_type.RosMessageType[Path] {
+  @message_type.RosMessageType::new(
     "nav_msgs",
     "msg",
     "Path",
@@ -26,8 +26,8 @@ pub fn Path::type_support() -> @endpoints.RosMessageType[Path] {
 
 ///|
 /// Return the `nav_msgs/msg/MapMetaData` wire identity and codecs.
-pub fn MapMetaData::type_support() -> @endpoints.RosMessageType[MapMetaData] {
-  @endpoints.RosMessageType::new(
+pub fn MapMetaData::type_support() -> @message_type.RosMessageType[MapMetaData] {
+  @message_type.RosMessageType::new(
     "nav_msgs",
     "msg",
     "MapMetaData",
@@ -39,8 +39,10 @@ pub fn MapMetaData::type_support() -> @endpoints.RosMessageType[MapMetaData] {
 
 ///|
 /// Return the `nav_msgs/msg/OccupancyGrid` wire identity and codecs.
-pub fn OccupancyGrid::type_support() -> @endpoints.RosMessageType[OccupancyGrid] {
-  @endpoints.RosMessageType::new(
+pub fn OccupancyGrid::type_support() -> @message_type.RosMessageType[
+  OccupancyGrid,
+] {
+  @message_type.RosMessageType::new(
     "nav_msgs",
     "msg",
     "OccupancyGrid",

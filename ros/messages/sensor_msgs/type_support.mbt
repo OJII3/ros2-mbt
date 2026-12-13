@@ -1,7 +1,7 @@
 ///|
 /// Return the `sensor_msgs/msg/Imu` wire identity and codecs.
-pub fn Imu::type_support() -> @endpoints.RosMessageType[Imu] {
-  @endpoints.RosMessageType::new(
+pub fn Imu::type_support() -> @message_type.RosMessageType[Imu] {
+  @message_type.RosMessageType::new(
     "sensor_msgs",
     "msg",
     "Imu",
@@ -13,8 +13,8 @@ pub fn Imu::type_support() -> @endpoints.RosMessageType[Imu] {
 
 ///|
 /// Return the `sensor_msgs/msg/LaserScan` wire identity and codecs.
-pub fn LaserScan::type_support() -> @endpoints.RosMessageType[LaserScan] {
-  @endpoints.RosMessageType::new(
+pub fn LaserScan::type_support() -> @message_type.RosMessageType[LaserScan] {
+  @message_type.RosMessageType::new(
     "sensor_msgs",
     "msg",
     "LaserScan",
@@ -26,8 +26,8 @@ pub fn LaserScan::type_support() -> @endpoints.RosMessageType[LaserScan] {
 
 ///|
 /// Return the `sensor_msgs/msg/Image` wire identity and codecs.
-pub fn Image::type_support() -> @endpoints.RosMessageType[Image] {
-  @endpoints.RosMessageType::new(
+pub fn Image::type_support() -> @message_type.RosMessageType[Image] {
+  @message_type.RosMessageType::new(
     "sensor_msgs",
     "msg",
     "Image",
@@ -39,10 +39,10 @@ pub fn Image::type_support() -> @endpoints.RosMessageType[Image] {
 
 ///|
 /// Return the `sensor_msgs/msg/CompressedImage` wire identity and codecs.
-pub fn CompressedImage::type_support() -> @endpoints.RosMessageType[
+pub fn CompressedImage::type_support() -> @message_type.RosMessageType[
   CompressedImage,
 ] {
-  @endpoints.RosMessageType::new(
+  @message_type.RosMessageType::new(
     "sensor_msgs",
     "msg",
     "CompressedImage",
@@ -54,8 +54,8 @@ pub fn CompressedImage::type_support() -> @endpoints.RosMessageType[
 
 ///|
 /// Return the `sensor_msgs/msg/JointState` wire identity and codecs.
-pub fn JointState::type_support() -> @endpoints.RosMessageType[JointState] {
-  @endpoints.RosMessageType::new(
+pub fn JointState::type_support() -> @message_type.RosMessageType[JointState] {
+  @message_type.RosMessageType::new(
     "sensor_msgs",
     "msg",
     "JointState",
@@ -67,8 +67,8 @@ pub fn JointState::type_support() -> @endpoints.RosMessageType[JointState] {
 
 ///|
 /// Return the `sensor_msgs/msg/PointField` wire identity and codecs.
-pub fn PointField::type_support() -> @endpoints.RosMessageType[PointField] {
-  @endpoints.RosMessageType::new(
+pub fn PointField::type_support() -> @message_type.RosMessageType[PointField] {
+  @message_type.RosMessageType::new(
     "sensor_msgs",
     "msg",
     "PointField",
@@ -80,8 +80,10 @@ pub fn PointField::type_support() -> @endpoints.RosMessageType[PointField] {
 
 ///|
 /// Return the `sensor_msgs/msg/NavSatStatus` wire identity and codecs.
-pub fn NavSatStatus::type_support() -> @endpoints.RosMessageType[NavSatStatus] {
-  @endpoints.RosMessageType::new(
+pub fn NavSatStatus::type_support() -> @message_type.RosMessageType[
+  NavSatStatus,
+] {
+  @message_type.RosMessageType::new(
     "sensor_msgs",
     "msg",
     "NavSatStatus",
@@ -93,10 +95,10 @@ pub fn NavSatStatus::type_support() -> @endpoints.RosMessageType[NavSatStatus] {
 
 ///|
 /// Return the `sensor_msgs/msg/RegionOfInterest` wire identity and codecs.
-pub fn RegionOfInterest::type_support() -> @endpoints.RosMessageType[
+pub fn RegionOfInterest::type_support() -> @message_type.RosMessageType[
   RegionOfInterest,
 ] {
-  @endpoints.RosMessageType::new(
+  @message_type.RosMessageType::new(
     "sensor_msgs",
     "msg",
     "RegionOfInterest",
@@ -108,8 +110,8 @@ pub fn RegionOfInterest::type_support() -> @endpoints.RosMessageType[
 
 ///|
 /// Return the `sensor_msgs/msg/CameraInfo` wire identity and codecs.
-pub fn CameraInfo::type_support() -> @endpoints.RosMessageType[CameraInfo] {
-  @endpoints.RosMessageType::new(
+pub fn CameraInfo::type_support() -> @message_type.RosMessageType[CameraInfo] {
+  @message_type.RosMessageType::new(
     "sensor_msgs",
     "msg",
     "CameraInfo",
@@ -121,8 +123,8 @@ pub fn CameraInfo::type_support() -> @endpoints.RosMessageType[CameraInfo] {
 
 ///|
 /// Return the `sensor_msgs/msg/PointCloud2` wire identity and codecs.
-pub fn PointCloud2::type_support() -> @endpoints.RosMessageType[PointCloud2] {
-  @endpoints.RosMessageType::new(
+pub fn PointCloud2::type_support() -> @message_type.RosMessageType[PointCloud2] {
+  @message_type.RosMessageType::new(
     "sensor_msgs",
     "msg",
     "PointCloud2",
@@ -134,8 +136,8 @@ pub fn PointCloud2::type_support() -> @endpoints.RosMessageType[PointCloud2] {
 
 ///|
 /// Return the `sensor_msgs/msg/NavSatFix` wire identity and codecs.
-pub fn NavSatFix::type_support() -> @endpoints.RosMessageType[NavSatFix] {
-  @endpoints.RosMessageType::new(
+pub fn NavSatFix::type_support() -> @message_type.RosMessageType[NavSatFix] {
+  @message_type.RosMessageType::new(
     "sensor_msgs",
     "msg",
     "NavSatFix",

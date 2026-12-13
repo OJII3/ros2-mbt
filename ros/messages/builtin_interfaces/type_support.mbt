@@ -1,7 +1,7 @@
 ///|
 /// Return the `builtin_interfaces/msg/Time` wire identity and codecs.
-pub fn Time::type_support() -> @endpoints.RosMessageType[Time] {
-  @endpoints.RosMessageType::new(
+pub fn Time::type_support() -> @message_type.RosMessageType[Time] {
+  @message_type.RosMessageType::new(
     "builtin_interfaces",
     "msg",
     "Time",
@@ -13,8 +13,8 @@ pub fn Time::type_support() -> @endpoints.RosMessageType[Time] {
 
 ///|
 /// Return the `builtin_interfaces/msg/Duration` wire identity and codecs.
-pub fn Duration::type_support() -> @endpoints.RosMessageType[Duration] {
-  @endpoints.RosMessageType::new(
+pub fn Duration::type_support() -> @message_type.RosMessageType[Duration] {
+  @message_type.RosMessageType::new(
     "builtin_interfaces",
     "msg",
     "Duration",

@@ -64,16 +64,16 @@ pub fn RosTopic::dds_type_name(self : RosTopic) -> String {
 /// Build an SEDP endpoint with the ROS 2 default topic QoS.
 pub fn RosTopic::to_sedp(
   self : RosTopic,
-  kind : @rtps.SedpEndpointKind,
-  endpoint_guid : @rtps.Guid,
-) -> Result[@rtps.SedpEndpointData, String] {
+  kind : @discovery.SedpEndpointKind,
+  endpoint_guid : @core.Guid,
+) -> Result[@discovery.SedpEndpointData, String] {
   self.to_sedp_with_qos(
     kind,
     endpoint_guid,
-    @rtps.SedpQos::new(
-      @rtps.RELIABILITY_RELIABLE,
-      @rtps.DURABILITY_VOLATILE,
-      @rtps.HISTORY_KEEP_LAST,
+    @discovery.SedpQos::new(
+      @discovery.RELIABILITY_RELIABLE,
+      @discovery.DURABILITY_VOLATILE,
+      @discovery.HISTORY_KEEP_LAST,
       10,
     ),
   )
@@ -83,19 +83,19 @@ pub fn RosTopic::to_sedp(
 /// Build an SEDP endpoint identity with explicit basic DDS QoS.
 pub fn RosTopic::to_sedp_with_qos(
   self : RosTopic,
-  kind : @rtps.SedpEndpointKind,
-  endpoint_guid : @rtps.Guid,
-  qos : @rtps.SedpQos,
-) -> Result[@rtps.SedpEndpointData, String] {
-  if qos.reliability() != @rtps.RELIABILITY_BEST_EFFORT &&
-    qos.reliability() != @rtps.RELIABILITY_RELIABLE {
+  kind : @discovery.SedpEndpointKind,
+  endpoint_guid : @core.Guid,
+  qos : @discovery.SedpQos,
+) -> Result[@discovery.SedpEndpointData, String] {
+  if qos.reliability() != @discovery.RELIABILITY_BEST_EFFORT &&
+    qos.reliability() != @discovery.RELIABILITY_RELIABLE {
     return Err("ROS topic reliability QoS is invalid")
   }
-  if qos.durability() > @rtps.DURABILITY_PERSISTENT {
+  if qos.durability() > @discovery.DURABILITY_PERSISTENT {
     return Err("ROS topic durability QoS is invalid")
   }
-  if qos.history() != @rtps.HISTORY_KEEP_LAST &&
-    qos.history() != @rtps.HISTORY_KEEP_ALL {
+  if qos.history() != @discovery.HISTORY_KEEP_LAST &&
+    qos.history() != @discovery.HISTORY_KEEP_ALL {
     return Err("ROS topic history QoS is invalid")
   }
   if qos.depth() <= 0 {
@@ -106,21 +106,21 @@ pub fn RosTopic::to_sedp_with_qos(
     return Err("ROS topic data representation must not be empty")
   }
   for representation in data_representations {
-    if representation != @rtps.DATA_REPRESENTATION_XCDR1 {
+    if representation != @discovery.DATA_REPRESENTATION_XCDR1 {
       return Err("ROS topic CDR serialization currently supports only XCDR1")
     }
   }
-  @rtps.SedpEndpointData::new(
+  @discovery.SedpEndpointData::new(
     kind,
     endpoint_guid,
     self.dds_name,
     self.dds_type_name,
   ).map(fn(endpoint) {
-    endpoint.add_parameter(@rtps.qos_reliability(qos.reliability(), 0, 0))
-    endpoint.add_parameter(@rtps.qos_durability(qos.durability()))
-    endpoint.add_parameter(@rtps.qos_history(qos.history(), qos.depth()))
+    endpoint.add_parameter(@discovery.qos_reliability(qos.reliability(), 0, 0))
+    endpoint.add_parameter(@discovery.qos_durability(qos.durability()))
+    endpoint.add_parameter(@discovery.qos_history(qos.history(), qos.depth()))
     endpoint.add_parameter(
-      @rtps.qos_data_representation(qos.data_representation()),
+      @discovery.qos_data_representation(qos.data_representation()),
     )
     endpoint.add_parameter(qos.deadline_parameter())
     endpoint.add_parameter(qos.liveliness_parameter())
@@ -132,15 +132,15 @@ pub fn RosTopic::to_sedp_with_qos(
 /// Build an SEDP endpoint and advertise its ROS 2 RIHS01 type hash.
 pub fn RosTopic::to_sedp_with_qos_and_type_hash(
   self : RosTopic,
-  kind : @rtps.SedpEndpointKind,
-  endpoint_guid : @rtps.Guid,
-  qos : @rtps.SedpQos,
+  kind : @discovery.SedpEndpointKind,
+  endpoint_guid : @core.Guid,
+  qos : @discovery.SedpQos,
   type_hash : String,
-) -> Result[@rtps.SedpEndpointData, String] {
+) -> Result[@discovery.SedpEndpointData, String] {
   self
   .to_sedp_with_qos(kind, endpoint_guid, qos)
   .map(fn(endpoint) {
-    endpoint.add_parameter(@rtps.qos_user_data_type_hash(type_hash))
+    endpoint.add_parameter(@discovery.qos_user_data_type_hash(type_hash))
     endpoint
   })
 }
