@@ -90,6 +90,10 @@ pub using @ros {type RosNode}
 
 pub using @ros {type RosNodePublisher}
 
+pub using @ros {type RosParameterClient}
+
+pub using @ros {type RosParameterEndpoints}
+
 pub using @ros {type RosParticipant}
 
 pub using @ros {type RosServiceClient}

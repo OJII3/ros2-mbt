@@ -1,5 +1,4 @@
 import {
-  "OJII3/ros2-mbt/cdr",
   "OJII3/ros2-mbt/config",
   "OJII3/ros2-mbt/ros",
   "OJII3/ros2-mbt/rtps",

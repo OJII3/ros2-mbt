@@ -175,6 +175,51 @@ pub async fn[T] RosNodePublisher::publish(Self[T], T) -> Result[Unit, String]
 pub async fn[T] RosNodePublisher::publish_without_heartbeat(Self[T], T) -> Result[Unit, String]
 pub fn[T] RosNodePublisher::subscriber_count(Self[T]) -> Int32
 
+pub struct RosParameterClient {
+  get_client : RosServiceClient
+  get_parameter_types_client : RosServiceClient
+  set_client : RosServiceClient
+  set_atomically_client : RosServiceClient
+  list_client : RosServiceClient
+  describe_client : RosServiceClient
+}
+pub fn RosParameterClient::close(Self) -> Unit
+pub async fn RosParameterClient::describes_integer_parameter(Self, String) -> Result[Bool, String]
+pub async fn RosParameterClient::get_integer_parameter(Self, String) -> Result[Int64, String]
+pub async fn RosParameterClient::get_parameter_type(Self, String) -> Result[Int32, String]
+pub fn RosParameterClient::new(RosServiceClient, RosServiceClient, RosServiceClient, RosServiceClient, RosServiceClient, RosServiceClient) -> Result[Self, String]
+pub async fn RosParameterClient::parameter_name_is_listed(Self, String) -> Result[Bool, String]
+pub async fn RosParameterClient::set_integer_parameter(Self, String, Int64) -> Result[Bool, String]
+pub async fn RosParameterClient::set_integer_parameter_atomically(Self, String, Int64) -> Result[(Bool, String), String]
+
+pub struct RosParameterEndpoints {
+  get_request_subscription : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  get_response_publication : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  get_parameter_types_request_subscription : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  get_parameter_types_response_publication : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  set_request_subscription : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  set_response_publication : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  set_atomically_request_subscription : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  set_atomically_response_publication : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  list_request_subscription : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  list_response_publication : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  describe_request_subscription : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  describe_response_publication : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+}
+pub fn RosParameterEndpoints::describe_request_subscription(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosParameterEndpoints::describe_response_publication(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub async fn RosParameterEndpoints::discover(RosParticipant, @endpoints.RosService, @endpoints.RosService, @endpoints.RosService, @endpoints.RosService, @endpoints.RosService, @endpoints.RosService) -> Result[Self, String]
+pub fn RosParameterEndpoints::get_parameter_types_request_subscription(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosParameterEndpoints::get_parameter_types_response_publication(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosParameterEndpoints::get_request_subscription(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosParameterEndpoints::get_response_publication(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosParameterEndpoints::list_request_subscription(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosParameterEndpoints::list_response_publication(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosParameterEndpoints::set_atomically_request_subscription(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosParameterEndpoints::set_atomically_response_publication(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosParameterEndpoints::set_request_subscription(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+pub fn RosParameterEndpoints::set_response_publication(Self) -> @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+
 pub struct RosParticipant {
   participant : @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData
   discovery : @OJII3/ros2-mbt/transport/discovery.DiscoveryService
