@@ -49,7 +49,7 @@ async test "discovery service ingests received participant events" {
   }
   let service = @discovery.DiscoveryService::new(session)
   match
-    sender.send_spdp(participant, reader_id, writer_id, 1L, receiver_address) {
+    send_spdp(sender, participant, reader_id, writer_id, 1L, receiver_address) {
     Ok(_) => ()
     Err(message) => fail(message)
   }
@@ -112,11 +112,9 @@ async test "discovery service resolves unspecified SEDP endpoint locators" {
   let service = @discovery.DiscoveryService::new(session)
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  sender
-  .send_spdp(
-    remote_participant, reader_id, participant_id, 1L, receiver_address,
-  )
-  .unwrap()
+  send_spdp(
+    sender, remote_participant, reader_id, participant_id, 1L, receiver_address,
+  ).unwrap()
   let (_, participant_event) = test_receive(() => service.receive_once()).unwrap()
   assert_true(participant_event is Participant(_))
   let endpoint = @rtps.SedpEndpointData::new(
@@ -131,16 +129,15 @@ async test "discovery service resolves unspecified SEDP endpoint locators" {
   endpoint.add_unicast_locator(
     @rtps.Locator::udp_v4(Bytes::from_array([0, 0, 0, 0]), 7002U).unwrap(),
   )
-  sender
-  .send_sedp(
+  send_sedp(
+    sender,
     endpoint,
     @rtps.VendorId::new(1, 15),
     @rtps.SedpEndpointKind::Subscription.builtin_reader_id(),
     @rtps.SedpEndpointKind::Subscription.builtin_writer_id(),
     1L,
     receiver_address,
-  )
-  .unwrap()
+  ).unwrap()
   let (_, endpoint_event) = test_receive(() => service.receive_once()).unwrap()
   let normalized = match endpoint_event {
     Subscription(endpoint) => endpoint
@@ -196,9 +193,9 @@ async test "discovery service expires participants after the SPDP lease" {
   let service = @discovery.DiscoveryService::new(session)
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  sender
-  .send_spdp(remote_participant, reader_id, writer_id, 1L, receiver_address)
-  .unwrap()
+  send_spdp(
+    sender, remote_participant, reader_id, writer_id, 1L, receiver_address,
+  ).unwrap()
   let (_, first_event) = test_receive(() => service.receive_once()).unwrap()
   assert_true(first_event is Participant(_))
   assert_eq(service.graph().participant_count(), 1)
@@ -208,23 +205,22 @@ async test "discovery service expires participants after the SPDP lease" {
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
-  sender
-  .send_sedp(
+  send_sedp(
+    sender,
     publication,
     @rtps.VendorId::new(1, 15),
     @rtps.SedpEndpointKind::Publication.builtin_reader_id(),
     @rtps.SedpEndpointKind::Publication.builtin_writer_id(),
     1L,
     receiver_address,
-  )
-  .unwrap()
+  ).unwrap()
   let (_, publication_event) = test_receive(() => service.receive_once()).unwrap()
   assert_true(publication_event is Publication(_))
   assert_eq(service.graph().publication_count(), 1)
 
-  sender
-  .send_spdp(remote_participant, reader_id, writer_id, 2L, receiver_address)
-  .unwrap()
+  send_spdp(
+    sender, remote_participant, reader_id, writer_id, 2L, receiver_address,
+  ).unwrap()
   let (_, refresh_event) = test_receive(() => service.receive_once()).unwrap()
   assert_true(refresh_event is Participant(_))
   let before_expiry = @async.with_timeout_opt(300, async fn() {

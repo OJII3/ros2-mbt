@@ -257,7 +257,9 @@ async fn main {
     }
     group.spawn_bg(no_wait=true) <| () => {
       while true {
-        let incoming = participant.user_socket().receive_message()
+        let incoming = @transport.receive_rtps_message(
+          participant.user_socket(),
+        )
         events.put(Incoming(incoming))
         if incoming is Err(_) {
           break

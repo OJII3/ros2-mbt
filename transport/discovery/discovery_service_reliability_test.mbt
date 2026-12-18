@@ -57,9 +57,9 @@ async test "discovery service retransmits SEDP samples requested by ACKNACK" {
     "std_msgs::msg::dds_::String_",
   ).unwrap()
   service.announce_sedp_once(endpoint, remote_participant).unwrap()
-  let (initial_data, _) = test_receive(() => receiver.receive_sedp(Publication)).unwrap()
+  let (initial_data, _) = test_receive(() => receive_sedp(receiver, Publication)).unwrap()
   assert_eq(initial_data.topic_name(), "rt/chatter")
-  ignore(test_receive(() => receiver.receive_heartbeat()).unwrap())
+  ignore(test_receive(() => receive_heartbeat(receiver)).unwrap())
   let acknack = @rtps.AckNackSubmessage::new(
     @rtps.SedpEndpointKind::Publication.builtin_reader_id(),
     @rtps.SedpEndpointKind::Publication.builtin_writer_id(),
@@ -68,23 +68,21 @@ async test "discovery service retransmits SEDP samples requested by ACKNACK" {
     [0x80000000U],
     1U,
   ).unwrap()
-  receiver
-  .send_acknack(
+  send_acknack(
+    receiver,
     acknack,
     remote_prefix,
     @rtps.VendorId::new(1, 15),
     service.session.socket.local_addr(),
-  )
-  .unwrap()
-  receiver
-  .send_spdp(
+  ).unwrap()
+  send_spdp(
+    receiver,
     remote_participant,
     spdp_reader,
     spdp_writer,
     1L,
     service.session.socket.local_addr(),
-  )
-  .unwrap()
+  ).unwrap()
   match test_receive(() => service.receive_once()).unwrap().1 {
     Participant(participant) =>
       assert_eq(participant.participant_guid().prefix(), remote_prefix)
@@ -93,7 +91,7 @@ async test "discovery service retransmits SEDP samples requested by ACKNACK" {
     EndpointRemoved(_, _) => fail("expected the follow-up SPDP event")
     ParticipantRemoved(_) => fail("expected the follow-up SPDP event")
   }
-  let (retransmitted_message, _) = test_receive(() => receiver.receive_message()).unwrap()
+  let (retransmitted_message, _) = test_receive(() => receive_message(receiver)).unwrap()
   assert_eq(
     retransmitted_message.destination_contexts().unwrap()[0],
     Some(remote_prefix),

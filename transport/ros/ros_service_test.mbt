@@ -135,8 +135,8 @@ async test "reliable ROS service client and server correlate a response" {
     1U,
   ).unwrap()
   match
-    ack_sender.send_acknack(
-      request_acknack, server_prefix, vendor_id, client_address,
+    send_acknack(
+      ack_sender, request_acknack, server_prefix, vendor_id, client_address,
     ) {
     Ok(_) => ()
     Err(message) => fail(message)
@@ -271,9 +271,9 @@ async test "ROS action SendGoal endpoint uses service request reply transport" {
     [0x80000000U],
     1U,
   ).unwrap()
-  ack_sender
-  .send_acknack(request_acknack, server_prefix, vendor_id, client_address)
-  .unwrap()
+  send_acknack(
+    ack_sender, request_acknack, server_prefix, vendor_id, client_address,
+  ).unwrap()
   test_receive(() => client.receive_request_control()).unwrap()
   server.respond(request_identity, b"accepted goal response").unwrap()
   let (response, _) = test_receive(() => {

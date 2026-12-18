@@ -89,14 +89,14 @@ async test "discovery service announces SEDP endpoints to a participant" {
   }
   service.announce_sedp_once(endpoint, remote_participant).unwrap()
   let (decoded, source) = match
-    test_receive(() => receiver.receive_sedp(Publication)) {
+    test_receive(() => receive_sedp(receiver, Publication)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   assert_eq(decoded.topic_name(), "rt/chatter")
   assert_eq(decoded.type_name(), "std_msgs::msg::dds_::String_")
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  let (heartbeat, _) = match test_receive(() => receiver.receive_heartbeat()) {
+  let (heartbeat, _) = match test_receive(() => receive_heartbeat(receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -231,7 +231,7 @@ async test "discovery service announces SEDP to all discovered participants" {
     Err(message) => fail(message)
   }
   let (decoded_data, _) = match
-    test_receive(() => remote_receiver.receive_data()) {
+    test_receive(() => receive_data(remote_receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -241,12 +241,12 @@ async test "discovery service announces SEDP to all discovered participants" {
     Err(message) => fail(message)
   }
   let (first_heartbeat, _) = match
-    test_receive(() => remote_receiver.receive_heartbeat()) {
+    test_receive(() => receive_heartbeat(remote_receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   let (second_remote_decoded_data, _) = match
-    test_receive(() => second_remote_receiver.receive_data()) {
+    test_receive(() => receive_data(second_remote_receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -259,12 +259,12 @@ async test "discovery service announces SEDP to all discovered participants" {
     Err(message) => fail(message)
   }
   let (second_remote_first_heartbeat, _) = match
-    test_receive(() => second_remote_receiver.receive_heartbeat()) {
+    test_receive(() => receive_heartbeat(second_remote_receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   let (second_data, _) = match
-    test_receive(() => remote_receiver.receive_data()) {
+    test_receive(() => receive_data(remote_receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -274,12 +274,12 @@ async test "discovery service announces SEDP to all discovered participants" {
     Err(message) => fail(message)
   }
   let (second_heartbeat, _) = match
-    test_receive(() => remote_receiver.receive_heartbeat()) {
+    test_receive(() => receive_heartbeat(remote_receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   let (second_remote_second_data, _) = match
-    test_receive(() => second_remote_receiver.receive_data()) {
+    test_receive(() => receive_data(second_remote_receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -292,7 +292,7 @@ async test "discovery service announces SEDP to all discovered participants" {
     Err(message) => fail(message)
   }
   let (second_remote_second_heartbeat, _) = match
-    test_receive(() => second_remote_receiver.receive_heartbeat()) {
+    test_receive(() => receive_heartbeat(second_remote_receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -314,7 +314,7 @@ async test "discovery service announces SEDP to all discovered participants" {
     Err(message) => fail(message)
   }
   let (disposed_data, _) = match
-    test_receive(() => remote_receiver.receive_data()) {
+    test_receive(() => receive_data(remote_receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -328,18 +328,18 @@ async test "discovery service announces SEDP to all discovered participants" {
     Ok(Some(@rtps.STATUS_INFO_DISPOSED | @rtps.STATUS_INFO_UNREGISTERED)),
   )
   let (dispose_heartbeat, _) = match
-    test_receive(() => remote_receiver.receive_heartbeat()) {
+    test_receive(() => receive_heartbeat(remote_receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   let (second_disposed_data, _) = match
-    test_receive(() => second_remote_receiver.receive_data()) {
+    test_receive(() => receive_data(second_remote_receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   assert_eq(second_disposed_data.writer_sequence_number(), 3L)
   let (second_dispose_heartbeat, _) = match
-    test_receive(() => second_remote_receiver.receive_heartbeat()) {
+    test_receive(() => receive_heartbeat(second_remote_receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }

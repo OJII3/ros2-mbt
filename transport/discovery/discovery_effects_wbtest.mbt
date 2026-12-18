@@ -1,4 +1,27 @@
 ///|
+async fn wbtest_receive_data(
+  socket : @wire.Udp,
+) -> Result[(@rtps.DataSubmessage, @socket.Addr), String] {
+  let (message, source) = match @wire.receive_rtps_message(socket) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  for submessage in message.submessages() {
+    if submessage.id() != Data {
+      continue
+    }
+    let data = match @rtps.DataSubmessage::from_submessage(submessage) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    return Ok((data, source))
+  }
+  Err("RTPS datagram does not contain a DATA submessage")
+}
+
+///|
+
+///|
 fn effects_test_participant(id : Byte) -> @rtps.SpdpParticipantData {
   @rtps.SpdpParticipantData::new(
     @rtps.Guid::new(
@@ -31,7 +54,7 @@ async test "discovery commits only accepted sends and retries the same sequence"
   session.enqueue_outgoing([{ message: first.message, destination: good, }])
   session.flush_outgoing().unwrap()
   let (message, _) = @async.with_timeout(1000, async fn() {
-    receiver.receive_message().unwrap()
+    @wire.receive_rtps_message(receiver).unwrap()
   })
   assert_eq(
     @rtps.DataSubmessage::from_submessage(message.submessages()[0])
@@ -47,7 +70,7 @@ async test "discovery commits only accepted sends and retries the same sequence"
   // A retry changes only delivery, never protocol production or sequence state.
   session.flush_outgoing().unwrap()
   let (message, _) = @async.with_timeout(1000, async fn() {
-    receiver.receive_message().unwrap()
+    @wire.receive_rtps_message(receiver).unwrap()
   })
   assert_eq(
     @rtps.DataSubmessage::from_submessage(message.submessages()[0])
@@ -157,7 +180,7 @@ async test "concurrent discovery flushes send each queued SPDP refresh once" {
   |> ignore
   for index in 0..<20 {
     let (message, _) = @async.with_timeout(1000, async fn() {
-      receiver.receive_message().unwrap()
+      @wire.receive_rtps_message(receiver).unwrap()
     })
     assert_eq(
       @rtps.DataSubmessage::from_submessage(message.submessages()[0])
@@ -208,7 +231,7 @@ async test "permanently invalid destinations are retained separately without blo
   let mut delivered_sequence = 2L
   for _ in 0..<2 {
     let (message, _) = @async.with_timeout(1000, async fn() {
-      receiver.receive_message().unwrap()
+      @wire.receive_rtps_message(receiver).unwrap()
     })
     assert_eq(
       @rtps.DataSubmessage::from_submessage(message.submessages()[0])
@@ -289,7 +312,7 @@ async test "SEDP announcement wakes a receive sleeping on a long participant lea
       service.announce_sedp_once(endpoint, remote).unwrap()
       let mut repaired = false
       while !repaired {
-        let (message, _) = remote_socket.receive_message().unwrap()
+        let (message, _) = @wire.receive_rtps_message(remote_socket).unwrap()
         for submessage in message.submessages() {
           if submessage.id() != Heartbeat {
             continue
@@ -300,8 +323,8 @@ async test "SEDP announcement wakes a receive sleeping on a long participant lea
             continue
           }
           let kind = endpoint.kind()
-          remote_socket
-          .send_message(
+          @wire.send_rtps_message(
+            remote_socket,
             @rtps.AckNackSubmessage::new(
               kind.builtin_reader_id(),
               kind.builtin_writer_id(),
@@ -313,9 +336,8 @@ async test "SEDP announcement wakes a receive sleeping on a long participant lea
             .unwrap()
             .to_message(remote.participant_guid().prefix(), remote.vendor_id()),
             socket.local_addr(),
-          )
-          .unwrap()
-          let (data, _) = remote_socket.receive_data().unwrap()
+          ).unwrap()
+          let (data, _) = wbtest_receive_data(remote_socket).unwrap()
           assert_eq(data.writer_sequence_number(), 1L)
           repaired = true
         }

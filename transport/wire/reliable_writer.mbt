@@ -273,7 +273,8 @@ async fn ReliableDataWriter::write_data(
     for fragment in fragments {
       for destination in self.destinations {
         match
-          self.socket.send_message(
+          send_rtps_message(
+            self.socket,
             self.message_for_reader(
               fragment.to_message(self.guid_prefix, self.vendor_id),
             ),
@@ -294,7 +295,8 @@ async fn ReliableDataWriter::write_data(
   }
   for destination in self.destinations {
     match
-      self.socket.send_message(
+      send_rtps_message(
+        self.socket,
         self.message_for_reader(
           data.to_message(self.guid_prefix, self.vendor_id),
         ),
@@ -335,7 +337,8 @@ pub async fn ReliableDataWriter::send_heartbeat(
   }
   for destination in self.destinations {
     match
-      self.socket.send_message(
+      send_rtps_message(
+        self.socket,
         self.message_for_reader(
           heartbeat.to_message(self.guid_prefix, self.vendor_id),
         ),
@@ -359,7 +362,8 @@ pub async fn ReliableDataWriter::send_heartbeat(
     }
     for destination in self.destinations {
       match
-        self.socket.send_message(
+        send_rtps_message(
+          self.socket,
           self.message_for_reader(
             heartbeat_frag.to_message(self.guid_prefix, self.vendor_id),
           ),
@@ -400,7 +404,8 @@ pub async fn ReliableDataWriter::handle_acknack(
       for fragment in self.fragmented_history[index].fragments {
         for destination in self.destinations {
           match
-            self.socket.send_message(
+            send_rtps_message(
+              self.socket,
               self.message_for_reader(
                 fragment.to_message(self.guid_prefix, self.vendor_id),
               ),
@@ -419,7 +424,8 @@ pub async fn ReliableDataWriter::handle_acknack(
       }
       for destination in self.destinations {
         match
-          self.socket.send_message(
+          send_rtps_message(
+            self.socket,
             self.message_for_reader(
               sample.to_message(self.guid_prefix, self.vendor_id),
             ),
@@ -464,7 +470,8 @@ pub async fn ReliableDataWriter::handle_nackfrag(
       let fragment = fragmented.fragments[fragment_number - 1]
       for destination in self.destinations {
         match
-          self.socket.send_message(
+          send_rtps_message(
+            self.socket,
             self.message_for_reader(
               fragment.to_message(self.guid_prefix, self.vendor_id),
             ),
@@ -485,7 +492,7 @@ pub async fn ReliableDataWriter::receive_acknack(
   self : ReliableDataWriter,
 ) -> Result[(@rtps.AckNackSubmessage, @socket.Addr), String] {
   while true {
-    let (message, source) = match self.socket.receive_message() {
+    let (message, source) = match receive_rtps_message(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -535,7 +542,7 @@ pub async fn ReliableDataWriter::receive_nackfrag(
   self : ReliableDataWriter,
 ) -> Result[(@rtps.NackFragSubmessage, @socket.Addr), String] {
   while true {
-    let (message, source) = match self.socket.receive_message() {
+    let (message, source) = match receive_rtps_message(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -588,7 +595,7 @@ pub async fn ReliableDataWriter::receive_control(
   self : ReliableDataWriter,
 ) -> Result[Unit, String] {
   while true {
-    let (message, _) = match self.socket.receive_message() {
+    let (message, _) = match receive_rtps_message(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }

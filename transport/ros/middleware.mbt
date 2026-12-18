@@ -32,7 +32,7 @@ priv struct MiddlewareIncoming {
 ///|
 /// Discovery input kept opaque to the executor.
 priv struct MiddlewareDiscovery {
-  event : @wire.DiscoveryEvent
+  event : @rtps.DiscoveryEvent
 }
 
 ///|
@@ -448,7 +448,8 @@ async fn RosMiddleware::receive_discovery_once(
 async fn RosMiddleware::wait_datagram(
   self : RosMiddleware,
 ) -> Result[MiddlewareIncoming, String] {
-  let (message, source) = match self.backend.user_socket().receive_message() {
+  let (message, source) = match
+    @wire.receive_rtps_message(self.backend.user_socket()) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

@@ -41,7 +41,8 @@ async test "best-effort reader accepts its discovered publication" {
   }
   let data = @rtps.DataSubmessage::new(reader_id, writer_id, 1L, b"payload")
   match
-    sender.send_heartbeat(
+    send_heartbeat(
+      sender,
       match @rtps.HeartbeatSubmessage::new(reader_id, writer_id, 1L, 1L, 1U) {
         Ok(value) => value
         Err(message) => fail(message)
@@ -54,7 +55,8 @@ async test "best-effort reader accepts its discovered publication" {
     Err(message) => fail(message)
   }
   match
-    sender.send_data(
+    send_data(
+      sender,
       @rtps.DataSubmessage::new(
         reader_id,
         match @rtps.EntityId::new(b"oth", 0xC2) {
@@ -72,7 +74,8 @@ async test "best-effort reader accepts its discovered publication" {
     Err(message) => fail(message)
   }
   match
-    sender.send_data(
+    send_data(
+      sender,
       @rtps.DataSubmessage::new(reader_id, writer_id, 1L, b"other participant"),
       other_prefix,
       @rtps.VendorId::new(1, 15),
@@ -91,7 +94,8 @@ async test "best-effort reader accepts its discovered publication" {
     @rtps.DataSubmessage::new(reader_id, writer_id, 1L, b"wrong destination").to_submessage(),
   )
   match
-    sender.send_message(
+    send_message(
+      sender,
       wrong_destination,
       @wire.udp_ipv4_addr(0x7F000001U, reader.socket.local_addr().port.to_int()),
     ) {
@@ -99,7 +103,8 @@ async test "best-effort reader accepts its discovered publication" {
     Err(message) => fail(message)
   }
   match
-    sender.send_data(
+    send_data(
+      sender,
       data,
       prefix,
       @rtps.VendorId::new(1, 15),
@@ -138,8 +143,8 @@ async test "best-effort reader accepts DATA with an unknown reader ID" {
   let reader = @wire.DataReader::new_for_publication(
     receiver, reader_id, publication,
   ).unwrap()
-  sender
-  .send_data(
+  send_data(
+    sender,
     @rtps.DataSubmessage::new(
       @rtps.EntityId::unknown(),
       writer_id,
@@ -149,8 +154,7 @@ async test "best-effort reader accepts DATA with an unknown reader ID" {
     prefix,
     @rtps.VendorId::new(1, 15),
     reader.socket.local_addr(),
-  )
-  .unwrap()
+  ).unwrap()
   let (decoded, _) = test_receive(() => reader.receive()).unwrap()
   assert_eq(decoded.serialized_payload(), b"multicast payload")
   sender.close()
@@ -211,7 +215,8 @@ async test "best-effort reader reassembles DATA_FRAG over UDP" {
   ]
   for fragment in fragments {
     match
-      sender.send_message(
+      send_message(
+        sender,
         fragment.to_message(prefix, @rtps.VendorId::new(1, 15)),
         reader.socket.local_addr(),
       ) {

@@ -20,7 +20,7 @@ pub struct DiscoverySession {
   deadline_changes : @async.Queue[Unit]
   mut rejected_outgoing : Array[@participant_discovery.DiscoveryOutput]
   clock : DiscoveryClock
-  mut pending_events : Array[(@wire.DiscoveryEvent, @socket.Addr)]
+  mut pending_events : Array[(@rtps.DiscoveryEvent, @socket.Addr)]
   mut pending_event_index : Int32
 }
 
@@ -280,7 +280,7 @@ pub async fn DiscoverySession::announce_forever(
 /// A participant-lease expiry has no packet source and uses `0.0.0.0:0`.
 pub async fn DiscoverySession::receive_once(
   self : DiscoverySession,
-) -> Result[(@wire.DiscoveryEvent, @socket.Addr), String] {
+) -> Result[(@rtps.DiscoveryEvent, @socket.Addr), String] {
   while true {
     if self.pending_event_index < self.pending_events.length() {
       let event = self.pending_events[self.pending_event_index]

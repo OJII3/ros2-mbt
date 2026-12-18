@@ -113,7 +113,8 @@ async test "reliable reader session receives discovered publication data" {
   }
   let data = @rtps.DataSubmessage::new(reader_id, writer_id, 1L, b"payload")
   match
-    sender.send_data(
+    send_data(
+      sender,
       @rtps.DataSubmessage::new(reader_id, writer_id, 1L, b"other participant"),
       other_prefix,
       @rtps.VendorId::new(1, 15),
@@ -123,7 +124,8 @@ async test "reliable reader session receives discovered publication data" {
     Err(message) => fail(message)
   }
   match
-    sender.send_data(
+    send_data(
+      sender,
       @rtps.DataSubmessage::new(other_reader_id, writer_id, 1L, b"other reader"),
       prefix,
       @rtps.VendorId::new(1, 15),
@@ -133,7 +135,8 @@ async test "reliable reader session receives discovered publication data" {
     Err(message) => fail(message)
   }
   match
-    sender.send_data(
+    send_data(
+      sender,
       data,
       prefix,
       @rtps.VendorId::new(1, 15),
@@ -143,7 +146,8 @@ async test "reliable reader session receives discovered publication data" {
     Err(message) => fail(message)
   }
   match
-    sender.send_heartbeat(
+    send_heartbeat(
+      sender,
       match @rtps.HeartbeatSubmessage::new(reader_id, writer_id, 1L, 1L, 99U) {
         Ok(value) => value
         Err(message) => fail(message)
@@ -156,7 +160,8 @@ async test "reliable reader session receives discovered publication data" {
     Err(message) => fail(message)
   }
   match
-    sender.send_heartbeat(
+    send_heartbeat(
+      sender,
       match
         @rtps.HeartbeatSubmessage::new(
           @rtps.EntityId::unknown(),
@@ -183,7 +188,7 @@ async test "reliable reader session receives discovered publication data" {
     Ok(value) => value
     Err(message) => fail(message)
   }
-  let (ack_message, _) = match test_receive(() => sender.receive_message()) {
+  let (ack_message, _) = match test_receive(() => receive_message(sender)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -239,7 +244,8 @@ async test "reliable reader session applies GAP before acknowledging HEARTBEAT" 
     0x90000000U,
   ]).unwrap()
   match
-    sender.send_message(
+    send_message(
+      sender,
       gap.to_message(prefix, @rtps.VendorId::new(1, 15)),
       receiver.local_addr(),
     ) {
@@ -250,7 +256,8 @@ async test "reliable reader session applies GAP before acknowledging HEARTBEAT" 
     reader_id, writer_id, 1L, 5L, 1U,
   ).unwrap()
   match
-    sender.send_heartbeat(
+    send_heartbeat(
+      sender,
       heartbeat,
       prefix,
       @rtps.VendorId::new(1, 15),
@@ -260,7 +267,7 @@ async test "reliable reader session applies GAP before acknowledging HEARTBEAT" 
     Err(message) => fail(message)
   }
   let (received, _) = test_receive(() => reader.receive_heartbeat()).unwrap()
-  let (acknack, _) = test_receive(() => sender.receive_acknack()).unwrap()
+  let (acknack, _) = test_receive(() => receive_acknack(sender)).unwrap()
   assert_eq(received.last_sequence_number(), 5L)
   assert_eq(acknack.bitmap_base(), 1L)
   assert_eq(acknack.num_bits(), 5U)
@@ -301,16 +308,15 @@ async test "reliable reader session limits ACKNACK to the first missing window" 
   let heartbeat = @rtps.HeartbeatSubmessage::new(
     reader_id, writer_id, 1L, 300L, 1U,
   ).unwrap()
-  sender
-  .send_heartbeat(
+  send_heartbeat(
+    sender,
     heartbeat,
     prefix,
     @rtps.VendorId::new(1, 15),
     receiver.local_addr(),
-  )
-  .unwrap()
+  ).unwrap()
   let (received, _) = test_receive(() => reader.receive_heartbeat()).unwrap()
-  let (first, _) = test_receive(() => sender.receive_acknack()).unwrap()
+  let (first, _) = test_receive(() => receive_acknack(sender)).unwrap()
   assert_eq(received.last_sequence_number(), 300L)
   assert_eq(first.bitmap_base(), 1L)
   assert_eq(first.num_bits(), 256U)
@@ -351,26 +357,24 @@ async test "reliable reader session sends NACK_FRAG windows for a large sample" 
     reader_id,
     publication,
   ).unwrap()
-  sender
-  .send_heartbeat_frag(
+  send_heartbeat_frag(
+    sender,
     @rtps.HeartbeatFragSubmessage::new(reader_id, writer_id, 10L, 300U, 1U).unwrap(),
     prefix,
     @rtps.VendorId::new(1, 15),
     receiver.local_addr(),
-  )
-  .unwrap()
-  sender
-  .send_heartbeat(
+  ).unwrap()
+  send_heartbeat(
+    sender,
     @rtps.HeartbeatSubmessage::new(reader_id, writer_id, 1L, 1L, 1U).unwrap(),
     prefix,
     @rtps.VendorId::new(1, 15),
     receiver.local_addr(),
-  )
-  .unwrap()
+  ).unwrap()
   let (_, _) = test_receive(() => reader.receive_heartbeat()).unwrap()
-  let (first, _) = test_receive(() => sender.receive_nack_frag()).unwrap()
-  let (second, _) = test_receive(() => sender.receive_nack_frag()).unwrap()
-  let (_, _) = test_receive(() => sender.receive_acknack()).unwrap()
+  let (first, _) = test_receive(() => receive_nack_frag(sender)).unwrap()
+  let (second, _) = test_receive(() => receive_nack_frag(sender)).unwrap()
+  let (_, _) = test_receive(() => receive_acknack(sender)).unwrap()
   assert_eq(first.bitmap_base(), 1U)
   assert_eq(first.num_bits(), 256U)
   assert_eq(second.bitmap_base(), 257U)
@@ -419,7 +423,8 @@ async test "reliable reader session reassembles DATA_FRAG over UDP" {
     b"abcd",
   ).unwrap()
   match
-    sender.send_message(
+    send_message(
+      sender,
       first_fragment.to_message(prefix, @rtps.VendorId::new(1, 15)),
       receiver.local_addr(),
     ) {
@@ -430,7 +435,8 @@ async test "reliable reader session reassembles DATA_FRAG over UDP" {
     reader_id, writer_id, 4L, 3U, 1U,
   ).unwrap()
   match
-    sender.send_heartbeat_frag(
+    send_heartbeat_frag(
+      sender,
       heartbeat,
       prefix,
       @rtps.VendorId::new(1, 15),
@@ -463,7 +469,8 @@ async test "reliable reader session reassembles DATA_FRAG over UDP" {
   ]
   for fragment in remaining_fragments {
     match
-      sender.send_message(
+      send_message(
+        sender,
         fragment.to_message(prefix, @rtps.VendorId::new(1, 15)),
         receiver.local_addr(),
       ) {
@@ -477,7 +484,7 @@ async test "reliable reader session reassembles DATA_FRAG over UDP" {
   assert_eq(data.writer_sequence_number(), 4L)
   assert_eq(data.serialized_payload(), b"abcdefghij")
   assert_eq(identity.sequence_number(), 4L)
-  let (nackfrag, _) = test_receive(() => sender.receive_nack_frag()).unwrap()
+  let (nackfrag, _) = test_receive(() => receive_nack_frag(sender)).unwrap()
   assert_eq(nackfrag.writer_sequence_number(), 4L)
   assert_eq(nackfrag.bitmap_base(), 1U)
   assert_eq(nackfrag.num_bits(), 3U)

@@ -195,7 +195,7 @@ pub async fn DataWriter::write(
   }
   for message in messages {
     for destination in self.destinations {
-      if self.socket.send_message(message, destination) is Err(message) {
+      if send_rtps_message(self.socket, message, destination) is Err(message) {
         return Err(message)
       }
     }

@@ -54,7 +54,7 @@ pub fn DiscoveryGraph::new() -> DiscoveryGraph {
 /// Insert or replace one participant or endpoint discovery event.
 pub fn DiscoveryGraph::ingest(
   self : DiscoveryGraph,
-  event : @wire.DiscoveryEvent,
+  event : @rtps.DiscoveryEvent,
 ) -> Unit {
   match event {
     Participant(participant) =>

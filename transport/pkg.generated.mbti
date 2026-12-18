@@ -45,6 +45,10 @@ pub fn ddsi_user_unicast_port(UInt32, UInt32) -> Result[Int32, String]
 
 pub fn new_ddsi_participant(@core.GuidPrefix, @core.VendorId, UInt32, UInt32, UInt32, Int32) -> Result[@OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, String]
 
+pub async fn receive_rtps_message(@wire.Udp) -> Result[(@core.Message, @socket.Addr), String]
+
+pub async fn send_rtps_message(@wire.Udp, @core.Message, @socket.Addr) -> Result[Unit, String]
+
 pub fn udp_ipv4_addr(UInt32, Int32) -> @socket.Addr
 
 // Errors
@@ -56,7 +60,7 @@ pub using @wire {type DataReader}
 
 pub using @wire {type DataWriter}
 
-pub using @wire {type DiscoveryEvent}
+pub using @OJII3/ros2-mbt/rtps/discovery {type DiscoveryEvent}
 
 pub using @OJII3/ros2-mbt/transport/discovery {type DiscoveryGraph}
 

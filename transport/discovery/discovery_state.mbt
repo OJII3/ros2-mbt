@@ -4,12 +4,12 @@ async fn DiscoverySession::receive_message(
   self : DiscoverySession,
 ) -> Result[(@rtps.Message, @socket.Addr), String] {
   if self.receive_sockets.length() == 0 {
-    return self.socket.receive_message()
+    return @wire.receive_rtps_message(self.socket)
   }
   let tasks : Array[async () -> Result[(@rtps.Message, @socket.Addr), String]] = []
-  tasks.push(async fn() { self.socket.receive_message() })
+  tasks.push(async fn() { @wire.receive_rtps_message(self.socket) })
   for receive_socket in self.receive_sockets {
-    tasks.push(async fn() { receive_socket.receive_message() })
+    tasks.push(async fn() { @wire.receive_rtps_message(receive_socket) })
   }
   @async.any(tasks, allow_failure=true)
 }
@@ -88,7 +88,7 @@ async fn DiscoverySession::flush_outgoing_on(
         continue
       }
     }
-    let sent = socket.send_message(output.message, destination) catch {
+    let sent = @wire.send_rtps_message(socket, output.message, destination) catch {
       _ => Err("could not send discovery datagram")
     }
     match sent {
@@ -123,20 +123,7 @@ fn DiscoverySession::enqueue_effects(
 ) -> Unit {
   self.enqueue_outgoing(effects.outgoing)
   for event in effects.events {
-    self.pending_events.push((discovery_wire_event(event), source))
-  }
-}
-
-///|
-fn discovery_wire_event(
-  event : @participant_discovery.DiscoveryEvent,
-) -> @wire.DiscoveryEvent {
-  match event {
-    Participant(value) => Participant(value)
-    Publication(value) => Publication(value)
-    Subscription(value) => Subscription(value)
-    EndpointRemoved(kind, guid) => EndpointRemoved(kind, guid)
-    ParticipantRemoved(guid) => ParticipantRemoved(guid)
+    self.pending_events.push((event, source))
   }
 }
 

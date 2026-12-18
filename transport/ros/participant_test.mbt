@@ -93,14 +93,13 @@ async test "ROS participant disposal removes its SEDP endpoints and SPDP partici
     1L,
   ).unwrap()
   let node = @ros.RosParticipant::from_discovery_session(session, user_socket).unwrap()
-  remote_sender
-  .send_data(
+  send_data(
+    remote_sender,
     remote_participant.to_data_submessage(spdp_reader, participant_id, 1L),
     remote_prefix,
     vendor_id,
     node.discovery.session.socket.local_addr(),
-  )
-  .unwrap()
+  ).unwrap()
   match test_receive(() => node.receive_discovery_once()).unwrap().1 {
     Participant(_) => ()
     _ => fail("expected the remote SPDP participant")
@@ -116,22 +115,22 @@ async test "ROS participant disposal removes its SEDP endpoints and SPDP partici
   ).unwrap()
   endpoint.add_unicast_locator(node.user_locator())
   node.register_endpoint(endpoint).unwrap()
-  match test_receive(() => remote_receiver.receive_discovery()).unwrap().0 {
+  match test_receive(() => receive_discovery(remote_receiver)).unwrap().0 {
     Publication(publication) =>
       assert_eq(publication.topic_name(), "rt/chatter")
     _ => fail("expected the SEDP publication announcement")
   }
-  ignore(test_receive(() => remote_receiver.receive_heartbeat()).unwrap())
+  ignore(test_receive(() => receive_heartbeat(remote_receiver)).unwrap())
   node.dispose_and_close().unwrap()
-  match test_receive(() => remote_receiver.receive_discovery()).unwrap().0 {
+  match test_receive(() => receive_discovery(remote_receiver)).unwrap().0 {
     EndpointRemoved(kind, endpoint_guid) => {
       assert_eq(kind, Publication)
       assert_eq(endpoint_guid, endpoint.endpoint_guid())
     }
     _ => fail("expected the SEDP endpoint removal")
   }
-  ignore(test_receive(() => remote_receiver.receive_heartbeat()).unwrap())
-  match test_receive(() => remote_sender.receive_discovery()).unwrap().0 {
+  ignore(test_receive(() => receive_heartbeat(remote_receiver)).unwrap())
+  match test_receive(() => receive_discovery(remote_sender)).unwrap().0 {
     ParticipantRemoved(participant_guid) =>
       assert_eq(participant_guid, local_participant.participant_guid())
     _ => fail("expected the SPDP participant removal")
@@ -231,9 +230,7 @@ async test "ROS participant drops graph sessions for removed endpoints" {
       1L,
     )
     .unwrap()
-  sender
-  .send_data(publication_data, remote_prefix, vendor_id, destination)
-  .unwrap()
+  send_data(sender, publication_data, remote_prefix, vendor_id, destination).unwrap()
   ignore(test_receive(() => node.receive_discovery_once()).unwrap())
   let subscription_data = remote_subscription
     .to_data_submessage_with_vendor(
@@ -243,9 +240,7 @@ async test "ROS participant drops graph sessions for removed endpoints" {
       1L,
     )
     .unwrap()
-  sender
-  .send_data(subscription_data, remote_prefix, vendor_id, destination)
-  .unwrap()
+  send_data(sender, subscription_data, remote_prefix, vendor_id, destination).unwrap()
   ignore(test_receive(() => node.receive_discovery_once()).unwrap())
   assert_eq(node.ros_graph.graph_publishers.length(), 1)
   assert_eq(node.ros_graph.graph_subscriptions.length(), 1)
@@ -257,9 +252,7 @@ async test "ROS participant drops graph sessions for removed endpoints" {
     )
     .with_key(remote_publication.endpoint_guid().to_bytes())
     .with_status_info(@rtps.STATUS_INFO_DISPOSED)
-  sender
-  .send_data(publication_dispose, remote_prefix, vendor_id, destination)
-  .unwrap()
+  send_data(sender, publication_dispose, remote_prefix, vendor_id, destination).unwrap()
   ignore(test_receive(() => node.receive_discovery_once()).unwrap())
   let subscription_dispose = @rtps.DataSubmessage::new(
       @rtps.SedpEndpointKind::Subscription.builtin_reader_id(),
@@ -269,9 +262,7 @@ async test "ROS participant drops graph sessions for removed endpoints" {
     )
     .with_key(remote_subscription.endpoint_guid().to_bytes())
     .with_status_info(@rtps.STATUS_INFO_DISPOSED)
-  sender
-  .send_data(subscription_dispose, remote_prefix, vendor_id, destination)
-  .unwrap()
+  send_data(sender, subscription_dispose, remote_prefix, vendor_id, destination).unwrap()
   ignore(test_receive(() => node.receive_discovery_once()).unwrap())
   assert_eq(node.ros_graph.graph_publishers.length(), 0)
   assert_eq(node.ros_graph.graph_subscriptions.length(), 0)
@@ -283,9 +274,9 @@ async test "ROS participant drops graph sessions for removed endpoints" {
       3L,
     )
     .unwrap()
-  sender
-  .send_data(reappeared_publication, remote_prefix, vendor_id, destination)
-  .unwrap()
+  send_data(
+    sender, reappeared_publication, remote_prefix, vendor_id, destination,
+  ).unwrap()
   ignore(test_receive(() => node.receive_discovery_once()).unwrap())
   assert_eq(node.ros_graph.graph_subscriptions.length(), 1)
   node.close()
@@ -652,7 +643,7 @@ async test "ROS participants discover service endpoints before request reply" {
   ).unwrap()
   let request_identity = client_facade.request(b"discovered request").unwrap()
   // The socket owner dispatches the request before the server consumes it.
-  let (message, source) = test_receive(() => server_socket.receive_message()).unwrap()
+  let (message, source) = test_receive(() => receive_message(server_socket)).unwrap()
   server_facade.handle_message(message, source).unwrap()
   let (request, received_identity, _) = server_facade
     .take_request()
@@ -952,7 +943,7 @@ async fn participant_history_sequences(socket : @wire.Udp) -> Array[Int64] {
   let sequences : Array[Int64] = []
   while sequences.length() < 2 {
     let (message, _) = @async.with_timeout(1000, async fn() {
-      socket.receive_message().unwrap()
+      receive_message(socket).unwrap()
     })
     for submessage in message.submessages() {
       if submessage.id() == Data {
@@ -1046,14 +1037,13 @@ async test "SPDP refresh reuses registered history and new or rediscovered peers
   assert_eq(node.discovery.next_sedp_sequence_number(Publication), 3L)
   for (peer_index, socket) in [(1, remote1_socket), (2, remote2_socket)] {
     let remote = participants[peer_index]
-    socket
-    .send_data(
+    send_data(
+      socket,
       remote.to_data_submessage(reader_id, participant_id, 1L),
       remote.participant_guid().prefix(),
       remote.vendor_id(),
       discovery_socket.local_addr(),
-    )
-    .unwrap()
+    ).unwrap()
     assert_true(
       test_receive(() => node.receive_discovery_once()).unwrap().1
       is Participant(_),
@@ -1063,40 +1053,37 @@ async test "SPDP refresh reuses registered history and new or rediscovered peers
   }
   let remote = participants[1]
   for sequence in 2..<12 {
-    remote1_socket
-    .send_data(
+    send_data(
+      remote1_socket,
       remote.to_data_submessage(reader_id, participant_id, sequence.to_int64()),
       remote.participant_guid().prefix(),
       remote.vendor_id(),
       discovery_socket.local_addr(),
-    )
-    .unwrap()
+    ).unwrap()
     assert_true(
       test_receive(() => node.receive_discovery_once()).unwrap().1
       is Participant(_),
     )
     assert_eq(node.discovery.next_sedp_sequence_number(Publication), 3L)
   }
-  remote1_socket
-  .send_data(
+  send_data(
+    remote1_socket,
     remote.to_dispose_data_submessage(reader_id, participant_id, 12L),
     remote.participant_guid().prefix(),
     remote.vendor_id(),
     discovery_socket.local_addr(),
-  )
-  .unwrap()
+  ).unwrap()
   assert_true(
     test_receive(() => node.receive_discovery_once()).unwrap().1
     is ParticipantRemoved(_),
   )
-  remote1_socket
-  .send_data(
+  send_data(
+    remote1_socket,
     remote.to_data_submessage(reader_id, participant_id, 13L),
     remote.participant_guid().prefix(),
     remote.vendor_id(),
     discovery_socket.local_addr(),
-  )
-  .unwrap()
+  ).unwrap()
   assert_true(
     test_receive(() => node.receive_discovery_once()).unwrap().1
     is Participant(_),

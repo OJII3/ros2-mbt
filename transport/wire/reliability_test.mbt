@@ -47,7 +47,8 @@ async test "UDP sends and receives HEARTBEAT and ACKNACK" {
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   match
-    sender.send_heartbeat(
+    send_heartbeat(
+      sender,
       heartbeat,
       prefix,
       @rtps.VendorId::new(1, 15),
@@ -57,7 +58,8 @@ async test "UDP sends and receives HEARTBEAT and ACKNACK" {
     Err(message) => fail(message)
   }
   match
-    sender.send_acknack(
+    send_acknack(
+      sender,
       acknack,
       prefix,
       @rtps.VendorId::new(1, 15),
@@ -67,12 +69,12 @@ async test "UDP sends and receives HEARTBEAT and ACKNACK" {
     Err(message) => fail(message)
   }
   let (received_heartbeat, source) = match
-    test_receive(() => receiver.receive_heartbeat()) {
+    test_receive(() => receive_heartbeat(receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   let (received_acknack, _) = match
-    test_receive(() => receiver.receive_acknack()) {
+    test_receive(() => receive_acknack(receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }

@@ -291,7 +291,7 @@ pub async fn RosParticipant::new_ddsi(@core.GuidPrefix, @core.VendorId, UInt32, 
 pub fn RosParticipant::participant(Self) -> @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData
 pub fn RosParticipant::participant_entities_info(Self, String, String) -> Result[@rmw_dds_common.ParticipantEntitiesInfo, String]
 pub async fn RosParticipant::publish_ros_discovery_info(Self, @rmw_dds_common.ParticipantEntitiesInfo) -> Result[Unit, String]
-pub async fn RosParticipant::receive_discovery_once(Self) -> Result[(@socket.Addr, @wire.DiscoveryEvent), String]
+pub async fn RosParticipant::receive_discovery_once(Self) -> Result[(@socket.Addr, @OJII3/ros2-mbt/rtps/discovery.DiscoveryEvent), String]
 pub async fn RosParticipant::receive_ros_discovery_acknack(Self, Int32) -> Result[(@core.AckNackSubmessage, @socket.Addr), String]
 pub async fn RosParticipant::receive_ros_discovery_control(Self, Int32) -> Result[Unit, String]
 pub async fn RosParticipant::receive_ros_discovery_heartbeat(Self, Int32) -> Result[(@core.HeartbeatSubmessage, @socket.Addr), String]

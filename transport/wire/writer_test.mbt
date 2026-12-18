@@ -39,11 +39,11 @@ async test "best-effort data writer increments sequence numbers" {
     Err(message) => fail(message)
   }
   assert_eq(writer.next_sequence_number(), 3L)
-  let (first, _) = match test_receive(() => receiver.receive_data()) {
+  let (first, _) = match test_receive(() => receive_data(receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
-  let (second, _) = match test_receive(() => receiver.receive_data()) {
+  let (second, _) = match test_receive(() => receive_data(receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -102,11 +102,11 @@ async test "best-effort data writer uses all supported endpoint locators" {
     1L,
   ).unwrap()
   writer.write(b"payload").unwrap()
-  let (message, _) = test_receive(() => receiver.receive_message()).unwrap()
+  let (message, _) = test_receive(() => receive_message(receiver)).unwrap()
   assert_eq(message.destination_contexts().unwrap()[0], Some(prefix))
   let data = @rtps.DataSubmessage::from_submessage(message.submessages()[1]).unwrap()
   assert_eq(data.serialized_payload(), b"payload")
-  let (second_data, _) = test_receive(() => second_receiver.receive_data()).unwrap()
+  let (second_data, _) = test_receive(() => receive_data(second_receiver)).unwrap()
   assert_eq(second_data.serialized_payload(), b"payload")
   writer.close()
   receiver.close()

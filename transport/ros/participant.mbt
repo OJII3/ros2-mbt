@@ -831,7 +831,7 @@ async fn RosParticipant::reconcile_ros_discovery_endpoints(
 /// Receive one SPDP or SEDP event and ingest it into the graph.
 pub async fn RosParticipant::receive_discovery_once(
   self : RosParticipant,
-) -> Result[(@socket.Addr, @wire.DiscoveryEvent), String] {
+) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), String] {
   let (source, event) = match self.discovery.receive_once() {
     Ok(value) => value
     Err(message) => return Err(message)

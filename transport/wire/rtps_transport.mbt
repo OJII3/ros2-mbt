@@ -1,0 +1,65 @@
+///|
+/// Serialize one RTPS message and send it as a complete UDP datagram.
+pub async fn send_rtps_message(
+  socket : Udp,
+  message : @rtps.Message,
+  destination : @socket.Addr,
+) -> Result[Unit, String] {
+  let payload = match message.to_bytes() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  socket.send_to(payload, destination)
+  Ok(())
+}
+
+///|
+/// Receive one RTPS message and its source address from a UDP datagram.
+pub async fn receive_rtps_message(
+  socket : Udp,
+) -> Result[(@rtps.Message, @socket.Addr), String] {
+  let (payload, source) = socket.receive()
+  let message = match @rtps.Message::from_bytes(payload) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok((message, source))
+}
+
+///|
+fn transport_guid_prefix_is_unknown(prefix : @rtps.GuidPrefix) -> Bool {
+  for byte in prefix.as_bytes() {
+    if byte != 0 {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn transport_destination_matches(
+  destination : @rtps.GuidPrefix?,
+  participant_prefix : @rtps.GuidPrefix?,
+) -> Bool {
+  match (destination, participant_prefix) {
+    (Some(destination), Some(participant_prefix)) if destination !=
+      participant_prefix &&
+      !transport_guid_prefix_is_unknown(destination) => false
+    _ => true
+  }
+}
+
+///|
+/// Return per-submessage destination contexts, or an empty array when the
+/// message has no INFO_DST. Most user-data datagrams take the empty path, so
+/// callers avoid allocating one array entry per fragment.
+fn transport_destination_contexts(
+  message : @rtps.Message,
+) -> Result[Array[@rtps.GuidPrefix?], String] {
+  let submessages = message.submessages()
+  if submessages.any(fn(submessage) { submessage.id() == InfoDestination }) {
+    message.destination_contexts()
+  } else {
+    Ok([])
+  }
+}

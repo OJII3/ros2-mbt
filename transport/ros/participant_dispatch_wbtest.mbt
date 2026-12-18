@@ -50,14 +50,14 @@ async test "participant dispatcher recovers a dropped graph announcement" {
   graph_node.add_writer_gid(gid)
   info.add_node(graph_node)
   participant.ros_graph.graph_publishers[0].announce_once(info).unwrap()
-  ignore(remote_receiver.receive_message().unwrap())
-  ignore(remote_receiver.receive_message().unwrap())
+  ignore(@wire.receive_rtps_message(remote_receiver).unwrap())
+  ignore(@wire.receive_rtps_message(remote_receiver).unwrap())
   participant.send_ros_discovery_heartbeats().unwrap()
   ignore(
     @async.with_timeout(3000, () => remote_reader.receive_heartbeat()).unwrap(),
   )
   let (message, source) = @async.with_timeout(3000, () => {
-    user_socket.receive_message()
+    @wire.receive_rtps_message(user_socket)
   }).unwrap()
   participant.handle_user_message(message, source).unwrap()
   let (recovered, _) = @async.with_timeout(3000, () => remote_reader.receive()).unwrap()

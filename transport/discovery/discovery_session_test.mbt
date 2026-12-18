@@ -58,20 +58,18 @@ async test "discovery accepts GUIDPREFIX_UNKNOWN as an all-participants destinat
       1L,
     )
     .unwrap()
-  sender
-  .send_message(
+  send_message(
+    sender,
     publication_message.with_destination_guid_prefix(other_prefix),
     session.socket.local_addr(),
-  )
-  .unwrap()
-  sender
-  .send_message(
+  ).unwrap()
+  send_message(
+    sender,
     publication_message.with_destination_guid_prefix(
       @rtps.GuidPrefix::from_array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap(),
     ),
     session.socket.local_addr(),
-  )
-  .unwrap()
+  ).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {
     Publication(decoded) => {
@@ -143,11 +141,11 @@ async test "discovery session writes a new sample for each SPDP refresh" {
     Err(message) => fail(message)
   }
   assert_eq(session.next_sequence_number(), 3L)
-  let (first, source) = match test_receive(() => receiver.receive_discovery()) {
+  let (first, source) = match test_receive(() => receive_discovery(receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
-  let (second, _) = match test_receive(() => receiver.receive_discovery()) {
+  let (second, _) = match test_receive(() => receive_discovery(receiver)) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -168,16 +166,15 @@ async test "discovery session writes a new sample for each SPDP refresh" {
     ParticipantRemoved(_) => fail("expected an SPDP participant event")
   }
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  receiver
-  .send_data(
+  send_data(
+    receiver,
     @rtps.DataSubmessage::new(reader_id, writer_id, 3L, b"")
     .with_key(participant_guid.to_bytes())
     .with_status_info(@rtps.STATUS_INFO_DISPOSED),
     prefix,
     @rtps.VendorId::new(1, 15),
     session.socket.local_addr(),
-  )
-  .unwrap()
+  ).unwrap()
   let (removed, _) = test_receive(() => session.receive_once()).unwrap()
   match removed {
     ParticipantRemoved(removed_guid) =>
@@ -191,7 +188,7 @@ async test "discovery session writes a new sample for each SPDP refresh" {
     Ok(_) => ()
     Err(message) => fail(message)
   }
-  let (outgoing_removed, _) = test_receive(() => receiver.receive_discovery()).unwrap()
+  let (outgoing_removed, _) = test_receive(() => receive_discovery(receiver)).unwrap()
   match outgoing_removed {
     ParticipantRemoved(removed_guid) =>
       assert_eq(removed_guid, participant_guid)
@@ -265,7 +262,7 @@ async test "discovery session ignores DATA without payload or key" {
     .to_data_submessage(reader_id, writer_id, 1L)
     .to_submessage(),
   )
-  sender.send_message(message, session.socket.local_addr()).unwrap()
+  send_message(sender, message, session.socket.local_addr()).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {
     Participant(decoded) =>
@@ -326,24 +323,22 @@ async test "discovery session ignores SPDP from another domain" {
     @wire.udp_ipv4_addr(0x7F000001U, 0),
     1L,
   ).unwrap()
-  sender
-  .send_spdp(
+  send_spdp(
+    sender,
     other_domain,
     reader_id,
     writer_id,
     1L,
     session.socket.local_addr(),
-  )
-  .unwrap()
-  sender
-  .send_spdp(
+  ).unwrap()
+  send_spdp(
+    sender,
     local_participant,
     reader_id,
     writer_id,
     2L,
     session.socket.local_addr(),
-  )
-  .unwrap()
+  ).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {
     Participant(participant) => assert_eq(participant.domain_id(), 0U)
@@ -419,7 +414,7 @@ async test "discovery session uses its domain when SPDP omits PID_DOMAIN_ID" {
     sender.local_addr(),
     1L,
   ).unwrap()
-  sender.send_message(message, session.socket.local_addr()).unwrap()
+  send_message(sender, message, session.socket.local_addr()).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {
     Participant(participant) => assert_eq(participant.domain_id(), 49U)
@@ -489,7 +484,8 @@ async test "discovery session receives from an additional metatraffic socket" {
     Err(message) => fail(message)
   }
   match
-    sender.send_spdp(
+    send_spdp(
+      sender,
       participant,
       reader_id,
       writer_id,

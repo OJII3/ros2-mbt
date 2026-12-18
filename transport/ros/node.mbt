@@ -598,7 +598,7 @@ async fn Executor::spin_loop(self : Executor) -> Result[Unit, String] {
 ///|
 fn RosNode::handle_discovery_event(
   self : RosNode,
-  event : @wire.DiscoveryEvent,
+  event : @rtps.DiscoveryEvent,
 ) -> Result[Unit, String] {
   match event {
     Publication(publication) => self.add_publication(publication)

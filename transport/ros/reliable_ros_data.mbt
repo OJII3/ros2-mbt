@@ -271,7 +271,7 @@ async fn[T] ReliableRosPublisher::receive_control_submessage(
   parse : (@rtps.Submessage) -> Result[T, String],
 ) -> Result[(T, @socket.Addr), String] {
   while true {
-    let (message, source) = match self.socket.receive_message() {
+    let (message, source) = match @wire.receive_rtps_message(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -345,7 +345,7 @@ pub async fn ReliableRosPublisher::receive_control(
   self : ReliableRosPublisher,
 ) -> Result[Unit, String] {
   while true {
-    let (message, _) = match self.socket.receive_message() {
+    let (message, _) = match @wire.receive_rtps_message(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }

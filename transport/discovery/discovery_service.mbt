@@ -153,14 +153,14 @@ pub fn DiscoveryService::next_sedp_sequence_number(
 /// Receive one SPDP or SEDP event and upsert it into the graph.
 pub async fn DiscoveryService::receive_once(
   self : DiscoveryService,
-) -> Result[(@socket.Addr, @wire.DiscoveryEvent), String] {
+) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), String] {
   let (received_event, source) = match self.session.receive_once() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let event = match received_event {
     Publication(endpoint) =>
-      @wire.DiscoveryEvent::Publication(
+      @rtps.DiscoveryEvent::Publication(
         self.endpoint_with_participant_locator(endpoint),
       )
     Subscription(endpoint) =>
@@ -265,7 +265,7 @@ pub async fn DiscoveryService::receive_ros_discovery_info_from(
   self : DiscoveryService,
   socket : @wire.Udp,
 ) -> Result[(@socket.Addr, @rmw_dds_common.ParticipantEntitiesInfo), String] {
-  let (info, source) = match socket.receive_ros_discovery_info() {
+  let (info, source) = match @ros_discovery.receive_ros_discovery_info(socket) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

@@ -147,6 +147,7 @@ pub using @discovery {
   qos_type_max_size_serialized,
   qos_user_data,
   qos_user_data_type_hash,
+  type DiscoveryEvent,
   type SedpEndpointData,
   type SedpEndpointKind,
   type SedpQos,

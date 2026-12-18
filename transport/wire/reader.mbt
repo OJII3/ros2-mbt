@@ -109,7 +109,7 @@ pub async fn DataReader::receive(
   self : DataReader,
 ) -> Result[(@rtps.DataSubmessage, @socket.Addr), String] {
   while true {
-    let (message, source) = match self.socket.receive_message() {
+    let (message, source) = match receive_rtps_message(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }

@@ -112,8 +112,8 @@ async test "executor skips malformed RTPS and decoder failures before valid data
   node.handle_discovery_event(Subscription(unsupported_reader)).unwrap()
   assert_eq(node_publisher.publisher.writer.writers.length(), 0)
   sender.send_to(b"malformed RTPS", user_socket.local_addr())
-  sender
-  .send_message(
+  @wire.send_rtps_message(
+    sender,
     @rtps.DataSubmessage::new(
       @rtps.EntityId::new([0, 0, 1], 0x04).unwrap(),
       writer_id,
@@ -121,10 +121,9 @@ async test "executor skips malformed RTPS and decoder failures before valid data
       b"bad CDR",
     ).to_message(remote_prefix, vendor_id),
     user_socket.local_addr(),
-  )
-  .unwrap()
-  sender
-  .send_message(
+  ).unwrap()
+  @wire.send_rtps_message(
+    sender,
     @rtps.DataSubmessage::new(
       @rtps.EntityId::new([0, 0, 1], 0x04).unwrap(),
       writer_id,
@@ -132,8 +131,7 @@ async test "executor skips malformed RTPS and decoder failures before valid data
       b"valid",
     ).to_message(remote_prefix, vendor_id),
     user_socket.local_addr(),
-  )
-  .unwrap()
+  ).unwrap()
   @async.with_timeout(2000, () => executor.spin()).unwrap()
   assert_eq(received, 1)
 }
@@ -235,15 +233,15 @@ async test "shared user socket dispatches reliable ROS graph DATA and ACKNACK" {
   info.add_node(graph_node)
   participant.ros_graph.graph_publishers[0].announce_once(info).unwrap()
   let (data_message, data_source) = @async.with_timeout(2000, () => {
-    user_socket.receive_message()
+    @wire.receive_rtps_message(user_socket)
   }).unwrap()
   participant.handle_user_message(data_message, data_source).unwrap()
   let (heartbeat_message, heartbeat_source) = @async.with_timeout(2000, () => {
-    user_socket.receive_message()
+    @wire.receive_rtps_message(user_socket)
   }).unwrap()
   participant.handle_user_message(heartbeat_message, heartbeat_source).unwrap()
   let (acknack_message, acknack_source) = @async.with_timeout(2000, () => {
-    sender.receive_message()
+    @wire.receive_rtps_message(sender)
   }).unwrap()
   participant.handle_user_message(acknack_message, acknack_source).unwrap()
   assert_eq(participant.graph().ros_participant_count(), 1)
@@ -306,8 +304,8 @@ async test "periodic graph HEARTBEAT recovers a missed initial DATA sample" {
   node.middleware.backend.ros_graph.graph_publishers[0]
   .announce_once(info)
   .unwrap()
-  ignore(remote_receiver.receive_message().unwrap())
-  ignore(remote_receiver.receive_message().unwrap())
+  ignore(@wire.receive_rtps_message(remote_receiver).unwrap())
+  ignore(@wire.receive_rtps_message(remote_receiver).unwrap())
   let executor = Executor::new()
   executor.add_node(node).unwrap()
   @async.with_task_group() <| group => {
@@ -537,10 +535,10 @@ async test "reliable RosNode publisher recovers dropped DATA sample via HEARTBEA
   publisher.publish(b"reliable_message").unwrap()
 
   let (datagram1, source1) = @async.with_timeout(2000, () => {
-    remote_receiver.receive_message()
+    @wire.receive_rtps_message(remote_receiver)
   }).unwrap()
   let (datagram2, source2) = @async.with_timeout(2000, () => {
-    remote_receiver.receive_message()
+    @wire.receive_rtps_message(remote_receiver)
   }).unwrap()
 
   let (_dropped_data, hb_msg, hb_source) = if wbtest_message_has_submessage(
@@ -570,7 +568,7 @@ async test "reliable RosNode publisher recovers dropped DATA sample via HEARTBEA
     }
 
     let (retransmitted_msg, retransmitted_source) = @async.with_timeout(3000, () => {
-      remote_receiver.receive_message()
+      @wire.receive_rtps_message(remote_receiver)
     }).unwrap()
 
     let recovered_samples = remote_subscription

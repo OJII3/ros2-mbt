@@ -19,15 +19,19 @@ pub using @wire {
   ddsi_user_multicast_port,
   ddsi_user_unicast_port,
   new_ddsi_participant,
+  receive_rtps_message,
+  send_rtps_message,
   udp_ipv4_addr,
   type DataReader,
   type DataWriter,
-  type DiscoveryEvent,
   type ReliableDataReader,
   type ReliableDataReaderSession,
   type ReliableDataWriter,
   type Udp,
 }
+
+///|
+pub using @rtps {type DiscoveryEvent}
 
 ///|
 pub using @discovery {

@@ -160,6 +160,62 @@ pub fn ddsi_default_user_unicast_addr(
 }
 
 ///|
+/// Bind to the DDSI-RTPS SPDP multicast port for a domain.
+pub async fn Udp::ddsi_spdp_multicast(
+  domain_id : UInt32,
+  interface_addr? : @socket.IpAddr,
+) -> Result[Udp, String] {
+  let address = match ddsi_default_spdp_multicast_addr(domain_id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Udp::multicast(address, interface_addr?)
+}
+
+///|
+/// Bind to a DDSI-RTPS SPDP unicast port.
+pub async fn Udp::ddsi_spdp_unicast(
+  domain_id : UInt32,
+  participant_id : UInt32,
+  ip : UInt32,
+) -> Result[Udp, String] {
+  let address = match
+    ddsi_default_spdp_unicast_addr(domain_id, participant_id, ip) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Udp::bind(address)
+}
+
+///|
+/// Bind to the DDSI-RTPS user-data multicast port for a domain.
+pub async fn Udp::ddsi_user_multicast(
+  domain_id : UInt32,
+  interface_addr? : @socket.IpAddr,
+) -> Result[Udp, String] {
+  let address = match ddsi_default_user_multicast_addr(domain_id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Udp::multicast(address, interface_addr?)
+}
+
+///|
+/// Bind to a DDSI-RTPS user-data unicast port.
+pub async fn Udp::ddsi_user_unicast(
+  domain_id : UInt32,
+  participant_id : UInt32,
+  ip : UInt32,
+) -> Result[Udp, String] {
+  let address = match
+    ddsi_default_user_unicast_addr(domain_id, participant_id, ip) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Udp::bind(address)
+}
+
+///|
 /// Create a participant with the standard DDSI-RTPS locators for IPv4.
 ///
 /// The returned participant advertises both unicast and domain multicast

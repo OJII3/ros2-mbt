@@ -214,7 +214,7 @@ async fn ReliableDataReaderSession::receive_data_with_optional_writer(
       }
       None => ()
     }
-    let (message, source) = match self.socket.receive_message() {
+    let (message, source) = match receive_rtps_message(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -422,7 +422,7 @@ pub async fn ReliableDataReaderSession::receive_heartbeat(
   self : ReliableDataReaderSession,
 ) -> Result[(@rtps.HeartbeatSubmessage, @socket.Addr), String] {
   while true {
-    let (message, source) = match self.socket.receive_message() {
+    let (message, source) = match receive_rtps_message(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -565,7 +565,8 @@ async fn ReliableDataReaderSession::acknowledge_heartbeat(
   for acknack in acknacks {
     for destination in self.destinations {
       match
-        self.socket.send_message(
+        send_rtps_message(
+          self.socket,
           acknack
           .to_message(self.guid_prefix, self.vendor_id)
           .with_destination_guid_prefix(self.writer_prefix),
@@ -591,7 +592,8 @@ async fn ReliableDataReaderSession::acknowledge_heartbeat_frag(
   for nackfrag in nackfrags {
     for destination in self.destinations {
       match
-        self.socket.send_message(
+        send_rtps_message(
+          self.socket,
           nackfrag
           .to_message(self.guid_prefix, self.vendor_id)
           .with_destination_guid_prefix(self.writer_prefix),
