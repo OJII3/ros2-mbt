@@ -61,14 +61,14 @@ async test "discovery accepts GUIDPREFIX_UNKNOWN as an all-participants destinat
   send_message(
     sender,
     publication_message.with_destination_guid_prefix(other_prefix),
-    session.socket.local_addr(),
+    session.local_addr(),
   ).unwrap()
   send_message(
     sender,
     publication_message.with_destination_guid_prefix(
       @rtps.GuidPrefix::from_array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap(),
     ),
-    session.socket.local_addr(),
+    session.local_addr(),
   ).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {
@@ -173,7 +173,7 @@ async test "discovery session writes a new sample for each SPDP refresh" {
     .with_status_info(@rtps.STATUS_INFO_DISPOSED),
     prefix,
     @rtps.VendorId::new(1, 15),
-    session.socket.local_addr(),
+    session.local_addr(),
   ).unwrap()
   let (removed, _) = test_receive(() => session.receive_once()).unwrap()
   match removed {
@@ -262,7 +262,7 @@ async test "discovery session ignores DATA without payload or key" {
     .to_data_submessage(reader_id, writer_id, 1L)
     .to_submessage(),
   )
-  send_message(sender, message, session.socket.local_addr()).unwrap()
+  send_message(sender, message, session.local_addr()).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {
     Participant(decoded) =>
@@ -329,7 +329,7 @@ async test "discovery session ignores SPDP from another domain" {
     reader_id,
     writer_id,
     1L,
-    session.socket.local_addr(),
+    session.local_addr(),
   ).unwrap()
   send_spdp(
     sender,
@@ -337,7 +337,7 @@ async test "discovery session ignores SPDP from another domain" {
     reader_id,
     writer_id,
     2L,
-    session.socket.local_addr(),
+    session.local_addr(),
   ).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {
@@ -414,7 +414,7 @@ async test "discovery session uses its domain when SPDP omits PID_DOMAIN_ID" {
     sender.local_addr(),
     1L,
   ).unwrap()
-  send_message(sender, message, session.socket.local_addr()).unwrap()
+  send_message(sender, message, session.local_addr()).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {
     Participant(participant) => assert_eq(participant.domain_id(), 49U)

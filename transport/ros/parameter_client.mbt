@@ -2,18 +2,18 @@
 /// The matching remote endpoints for the six ROS 2 parameter services of
 /// one node.
 pub struct RosParameterEndpoints {
-  get_request_subscription : @rtps.SedpEndpointData
-  get_response_publication : @rtps.SedpEndpointData
-  get_parameter_types_request_subscription : @rtps.SedpEndpointData
-  get_parameter_types_response_publication : @rtps.SedpEndpointData
-  set_request_subscription : @rtps.SedpEndpointData
-  set_response_publication : @rtps.SedpEndpointData
-  set_atomically_request_subscription : @rtps.SedpEndpointData
-  set_atomically_response_publication : @rtps.SedpEndpointData
-  list_request_subscription : @rtps.SedpEndpointData
-  list_response_publication : @rtps.SedpEndpointData
-  describe_request_subscription : @rtps.SedpEndpointData
-  describe_response_publication : @rtps.SedpEndpointData
+  priv get_request_subscription : @rtps.SedpEndpointData
+  priv get_response_publication : @rtps.SedpEndpointData
+  priv get_parameter_types_request_subscription : @rtps.SedpEndpointData
+  priv get_parameter_types_response_publication : @rtps.SedpEndpointData
+  priv set_request_subscription : @rtps.SedpEndpointData
+  priv set_response_publication : @rtps.SedpEndpointData
+  priv set_atomically_request_subscription : @rtps.SedpEndpointData
+  priv set_atomically_response_publication : @rtps.SedpEndpointData
+  priv list_request_subscription : @rtps.SedpEndpointData
+  priv list_response_publication : @rtps.SedpEndpointData
+  priv describe_request_subscription : @rtps.SedpEndpointData
+  priv describe_response_publication : @rtps.SedpEndpointData
 }
 
 ///|
@@ -453,12 +453,12 @@ pub async fn RosParameterClient::describes_integer_parameter(
 /// `RosActionClient`: integer parameters are covered directly, other
 /// parameter value types are not yet exposed.
 pub struct RosParameterClient {
-  get_client : RosServiceClient
-  get_parameter_types_client : RosServiceClient
-  set_client : RosServiceClient
-  set_atomically_client : RosServiceClient
-  list_client : RosServiceClient
-  describe_client : RosServiceClient
+  priv get_client : RosServiceClient
+  priv get_parameter_types_client : RosServiceClient
+  priv set_client : RosServiceClient
+  priv set_atomically_client : RosServiceClient
+  priv list_client : RosServiceClient
+  priv describe_client : RosServiceClient
 }
 
 ///|

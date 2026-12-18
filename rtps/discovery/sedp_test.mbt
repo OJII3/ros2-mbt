@@ -769,3 +769,39 @@ test "SEDP DATA accepts an unencapsulated ParameterList" {
   assert_eq(decoded.endpoint_guid(), endpoint_guid)
   assert_eq(decoded.topic_name(), "rt/chatter")
 }
+
+///|
+test "SEDP array getters return snapshots" {
+  let endpoint_guid = sedp_test_guid(0xC2).unwrap()
+  let endpoint = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  let locator = @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 9000).unwrap()
+  endpoint.add_unicast_locator(locator)
+  endpoint.add_multicast_locator(locator)
+  endpoint.add_parameter(
+    @core.Parameter::new(@core.PID_DOMAIN_ID, b"\x00\x00\x00\x00"),
+  )
+  let unicast = endpoint.unicast_locators()
+  unicast.clear()
+  assert_eq(endpoint.unicast_locators().length(), 1)
+  let multicast = endpoint.multicast_locators()
+  multicast.clear()
+  assert_eq(endpoint.multicast_locators().length(), 1)
+  let parameters = endpoint.extra_parameters()
+  parameters.clear()
+  assert_eq(endpoint.extra_parameters().length(), 1)
+
+  let qos = @discovery.SedpQos::new(
+    @discovery.RELIABILITY_RELIABLE,
+    @discovery.DURABILITY_VOLATILE,
+    @discovery.HISTORY_KEEP_LAST,
+    10,
+  )
+  let representations = qos.data_representation()
+  representations.clear()
+  assert_eq(qos.data_representation().length(), 1)
+}

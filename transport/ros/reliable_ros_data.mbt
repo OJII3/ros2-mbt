@@ -58,13 +58,13 @@ fn reliable_ros_target_new(
 ///|
 /// A reliable ROS topic publisher that can add discovered subscriptions.
 pub struct ReliableRosPublisher {
-  topic : @ros_types.RosTopic
-  socket : @wire.Udp
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  writer_id : @rtps.EntityId
-  mut writers : Array[ReliableRosTarget]
-  mut next_sequence_number : Int64
+  priv topic : @ros_types.RosTopic
+  priv socket : @wire.Udp
+  priv guid_prefix : @rtps.GuidPrefix
+  priv vendor_id : @rtps.VendorId
+  priv writer_id : @rtps.EntityId
+  priv mut writers : Array[ReliableRosTarget]
+  priv mut next_sequence_number : Int64
 }
 
 ///|
@@ -415,8 +415,8 @@ pub fn ReliableRosPublisher::close(self : ReliableRosPublisher) -> Unit {
 ///|
 /// A reliable ROS topic subscription backed by a discovered publication.
 pub struct ReliableRosSubscription {
-  topic : @ros_types.RosTopic
-  reader : @wire.ReliableDataReaderSession
+  priv topic : @ros_types.RosTopic
+  priv reader : @wire.ReliableDataReaderSession
 }
 
 ///|

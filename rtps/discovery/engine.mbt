@@ -50,14 +50,14 @@ priv enum DiscoverySpdpAnnouncement {
 /// Sans-I/O discovery. Callers supply nondecreasing milliseconds and decoded
 /// messages; no socket, clock, or async task is retained here.
 pub struct DiscoveryEngine {
-  participant : SpdpParticipantData
-  reader_id : @core.EntityId
-  writer_id : @core.EntityId
-  sender : DiscoverySender
-  spdp : SpdpState
-  mut heartbeat_deadline : Int64?
-  mut sedp_readers : Array[DiscoveryRemoteDataReader]
-  mut spdp_fragment_readers : Array[DiscoveryRemoteDataReader]
+  priv participant : SpdpParticipantData
+  priv reader_id : @core.EntityId
+  priv writer_id : @core.EntityId
+  priv sender : DiscoverySender
+  priv spdp : SpdpState
+  priv mut heartbeat_deadline : Int64?
+  priv mut sedp_readers : Array[DiscoveryRemoteDataReader]
+  priv mut spdp_fragment_readers : Array[DiscoveryRemoteDataReader]
   priv mut spdp_writer_sequences : Array[DiscoverySpdpWriterSequence]
 }
 

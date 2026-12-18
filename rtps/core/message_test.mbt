@@ -75,3 +75,18 @@ test "RTPS message rejects truncated submessage" {
     is Err(_),
   )
 }
+
+///|
+test "RTPS Message::submessages returns a snapshot" {
+  let prefix = @core.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let message = @core.Message::new(
+    @core.Header::new(prefix, @core.VendorId::new(1, 15)),
+  )
+  message.add(@core.Submessage::new(Data, 0x05, b"payload"))
+  let submessages = message.submessages()
+  submessages.clear()
+  assert_eq(message.submessages().length(), 1)
+  assert_eq(message.submessages()[0].id(), Data)
+}

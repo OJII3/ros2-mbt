@@ -1,18 +1,28 @@
 ///|
+priv struct RosGraphPublisherEntry {
+  guid : @rtps.Guid
+  publisher : ReliableRosDiscoveryPublisher
+}
+
+///|
+priv struct RosGraphSubscriptionEntry {
+  guid : @rtps.Guid
+  subscription : ReliableRosDiscoverySubscription
+}
+
+///|
 /// State for local ROS graph publication and remote graph readers.
 ///
 /// Kept separate from `RosParticipant` so graph discovery can evolve without
 /// expanding the participant's socket and DDSI lifecycle state.
 pub struct RosGraph {
-  mut graph_publication_id : @rtps.EntityId?
-  mut graph_subscription_id : @rtps.EntityId?
-  mut ros_node_namespace : String?
-  mut ros_node_name : String?
-  mut latest_graph_info : @ros_types.ParticipantEntitiesInfo?
-  mut graph_publishers : Array[ReliableRosDiscoveryPublisher]
-  mut graph_publisher_guids : Array[@rtps.Guid]
-  mut graph_subscriptions : Array[ReliableRosDiscoverySubscription]
-  mut graph_subscription_guids : Array[@rtps.Guid]
+  priv mut graph_publication_id : @rtps.EntityId?
+  priv mut graph_subscription_id : @rtps.EntityId?
+  priv mut ros_node_namespace : String?
+  priv mut ros_node_name : String?
+  priv mut latest_graph_info : @ros_types.ParticipantEntitiesInfo?
+  priv mut graph_publishers : Array[RosGraphPublisherEntry]
+  priv mut graph_subscriptions : Array[RosGraphSubscriptionEntry]
 }
 
 ///|
@@ -25,9 +35,7 @@ fn RosGraph::new() -> RosGraph {
     ros_node_name: None,
     latest_graph_info: None,
     graph_publishers: [],
-    graph_publisher_guids: [],
     graph_subscriptions: [],
-    graph_subscription_guids: [],
   }
 }
 
@@ -83,8 +91,8 @@ async fn RosGraph::publish(
   info : @ros_types.ParticipantEntitiesInfo,
 ) -> Result[Unit, String] {
   self.latest_graph_info = Some(info)
-  for publisher in self.graph_publishers {
-    if publisher.announce_once(info) is Err(message) {
+  for entry in self.graph_publishers {
+    if entry.publisher.announce_once(info) is Err(message) {
       return Err(message)
     }
   }
@@ -121,22 +129,14 @@ fn RosGraph::forget_endpoint(
   endpoint_guid : @rtps.Guid,
 ) -> Unit {
   match kind {
-    Publication => {
-      let (guids, subscriptions) = self.graph_subscription_guids
-        .zip(self.graph_subscriptions)
-        .filter(fn(pair) { pair.0 != endpoint_guid })
-        .unzip()
-      self.graph_subscription_guids = guids
-      self.graph_subscriptions = subscriptions
-    }
-    Subscription => {
-      let (guids, publishers) = self.graph_publisher_guids
-        .zip(self.graph_publishers)
-        .filter(fn(pair) { pair.0 != endpoint_guid })
-        .unzip()
-      self.graph_publisher_guids = guids
-      self.graph_publishers = publishers
-    }
+    Publication =>
+      self.graph_subscriptions = self.graph_subscriptions.filter(fn(entry) {
+        entry.guid != endpoint_guid
+      })
+    Subscription =>
+      self.graph_publishers = self.graph_publishers.filter(fn(entry) {
+        entry.guid != endpoint_guid
+      })
   }
 }
 
@@ -171,7 +171,7 @@ fn RosGraph::match_publication(
     None => return Ok(())
   }
   let endpoint_guid = publication.endpoint_guid()
-  if self.graph_subscription_guids.contains(endpoint_guid) {
+  if self.graph_subscriptions.any(fn(entry) { entry.guid == endpoint_guid }) {
     return Ok(())
   }
   let reader = match
@@ -185,8 +185,7 @@ fn RosGraph::match_publication(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.graph_subscriptions.push(reader)
-  self.graph_subscription_guids.push(endpoint_guid)
+  self.graph_subscriptions.push({ guid: endpoint_guid, subscription: reader, })
   Ok(())
 }
 
@@ -218,7 +217,7 @@ async fn RosGraph::match_subscription(
     None => return Ok(())
   }
   let endpoint_guid = subscription.endpoint_guid()
-  if self.graph_publisher_guids.contains(endpoint_guid) {
+  if self.graph_publishers.any(fn(entry) { entry.guid == endpoint_guid }) {
     return Ok(())
   }
   let publisher = match
@@ -248,8 +247,7 @@ async fn RosGraph::match_subscription(
       None => ()
     }
   }
-  self.graph_publishers.push(publisher)
-  self.graph_publisher_guids.push(endpoint_guid)
+  self.graph_publishers.push({ guid: endpoint_guid, publisher, })
   Ok(())
 }
 
@@ -293,16 +291,10 @@ fn RosGraph::forget_participant(
   self : RosGraph,
   participant_prefix : @rtps.GuidPrefix,
 ) -> Unit {
-  let (subscription_guids, subscriptions) = self.graph_subscription_guids
-    .zip(self.graph_subscriptions)
-    .filter(fn(pair) { pair.0.prefix() != participant_prefix })
-    .unzip()
-  self.graph_subscription_guids = subscription_guids
-  self.graph_subscriptions = subscriptions
-  let (publisher_guids, publishers) = self.graph_publisher_guids
-    .zip(self.graph_publishers)
-    .filter(fn(pair) { pair.0.prefix() != participant_prefix })
-    .unzip()
-  self.graph_publisher_guids = publisher_guids
-  self.graph_publishers = publishers
+  self.graph_subscriptions = self.graph_subscriptions.filter(fn(entry) {
+    entry.guid.prefix() != participant_prefix
+  })
+  self.graph_publishers = self.graph_publishers.filter(fn(entry) {
+    entry.guid.prefix() != participant_prefix
+  })
 }

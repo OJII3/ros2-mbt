@@ -5,9 +5,9 @@ pub const CDR_BE : UInt16 = 0x0000
 ///|
 /// A cursor for reading a ROS 2 CDR payload.
 pub struct Reader {
-  bytes : Bytes
-  mut offset : Int32
-  little_endian : Bool
+  priv bytes : Bytes
+  priv mut offset : Int32
+  priv little_endian : Bool
 }
 
 ///|

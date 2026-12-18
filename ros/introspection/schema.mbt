@@ -7,8 +7,8 @@ priv struct PendingMessageType {
 ///|
 /// A message definition and all nested definitions needed to decode it.
 pub struct MessageSchema {
-  root : @rosidl.MessageDefinition
-  definitions : Array[@rosidl.MessageDefinition]
+  priv root : @rosidl.MessageDefinition
+  priv definitions : Array[@rosidl.MessageDefinition]
 }
 
 ///|

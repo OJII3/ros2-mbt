@@ -15,7 +15,7 @@ pub fn udp_ipv4_addr(ip : UInt32, port : Int32) -> @socket.Addr {
 /// The wrapper exposes only socket lifecycle, addressing, and raw datagram I/O.
 /// RTPS serialization and protocol policy live in the layers above it.
 pub struct Udp {
-  server : @socket.UdpServer
+  priv server : @socket.UdpServer
   priv receive_buffer : FixedArray[Byte]
 }
 

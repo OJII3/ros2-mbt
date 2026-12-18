@@ -441,8 +441,7 @@ pub fn Locator::udp_v4(Bytes, UInt32) -> Result[Self, String]
 
 #derive(Eq, @debug.Debug)
 pub struct Message {
-  header : Header
-  submessages : Array[Submessage]
+  // private fields
 }
 pub fn Message::add(Self, Submessage) -> Unit
 pub fn Message::destination_contexts(Self) -> Result[Array[GuidPrefix?], String]
@@ -497,7 +496,7 @@ pub fn Parameter::to_repr(Self) -> @debug.Repr
 pub fn Parameter::value(Self) -> Bytes
 
 pub struct ParameterList {
-  values : Array[Parameter]
+  // private fields
 }
 pub fn ParameterList::add(Self, Parameter) -> Unit
 pub fn ParameterList::from_bytes(Bytes) -> Result[(Self, Int32), String]
@@ -519,17 +518,7 @@ pub fn ProtocolVersion::not_equal(Self, Self) -> Bool
 pub fn ProtocolVersion::to_repr(Self) -> @debug.Repr
 
 pub struct ReliableDataReader {
-  reader_id : EntityId
-  writer_id : EntityId
-  mut next_acknack_count : UInt32
-  mut next_nackfrag_count : UInt32
-  mut samples : Array[Int64]
-  mut gaps : Array[GapSubmessage]
-  mut fragments : Array[ReliableFragmentedSample]
-  mut abandoned_fragments : Array[Int64]
-  mut acknowledged_through : Int64
-  mut max_received_sequence : Int64
-  mut accepted_sample_count : Int32
+  // private fields
 }
 pub fn ReliableDataReader::accept_best_effort_fragment(Self, DataFragSubmessage) -> Result[DataSubmessage?, String]
 pub fn ReliableDataReader::accept_data(Self, DataSubmessage) -> Result[Unit, String]
@@ -537,28 +526,26 @@ pub fn ReliableDataReader::accept_data_frag(Self, DataFragSubmessage) -> Result[
 pub fn ReliableDataReader::accept_gap(Self, GapSubmessage) -> Result[Unit, String]
 pub fn ReliableDataReader::acknack_for_heartbeat(Self, HeartbeatSubmessage) -> Result[AckNackSubmessage, String]
 pub fn ReliableDataReader::acknacks_for_heartbeat(Self, HeartbeatSubmessage) -> Result[Array[AckNackSubmessage], String]
+pub fn ReliableDataReader::acknowledged_through(Self) -> Int64
 pub fn ReliableDataReader::fragment_receive_usage(Self) -> (Int32, Int32)
 pub fn ReliableDataReader::has_incomplete_fragment(Self, Int64) -> Bool
 pub fn ReliableDataReader::has_received_sequence(Self, Int64) -> Bool
+pub fn ReliableDataReader::incomplete_fragment_payload_bytes(Self) -> Int32
+pub fn ReliableDataReader::incomplete_fragment_sequences(Self) -> Array[Int64]
 pub fn ReliableDataReader::nackfrag_for_heartbeat_frag(Self, HeartbeatFragSubmessage) -> Result[NackFragSubmessage, String]
 pub fn ReliableDataReader::nackfrags_for_heartbeat_frag(Self, HeartbeatFragSubmessage) -> Result[Array[NackFragSubmessage], String]
 pub fn ReliableDataReader::new(EntityId, EntityId) -> Self
 pub fn ReliableDataReader::next_acknack_count(Self) -> UInt32
 pub fn ReliableDataReader::next_nackfrag_count(Self) -> UInt32
 pub fn ReliableDataReader::prune_best_effort_receive_state(Self, Int64) -> Unit
+pub fn ReliableDataReader::reader_id(Self) -> EntityId
+pub fn ReliableDataReader::retained_gap_count(Self) -> Int32
+pub fn ReliableDataReader::retained_sample_count(Self) -> Int32
 pub fn ReliableDataReader::sample_count(Self) -> Int32
+pub fn ReliableDataReader::writer_id(Self) -> EntityId
 
 pub struct ReliableFragmentedSample {
-  reader_id : EntityId
-  writer_id : EntityId
-  sequence_number : Int64
-  data_flags : Byte
-  fragment_size : Int32
-  sample_size : Int32
-  mut inline_qos : Bytes
-  payload : FixedArray[Byte]
-  received : Array[Bool]
-  mut received_count : Int32
+  // private fields
 }
 
 #derive(Eq, @debug.Debug)

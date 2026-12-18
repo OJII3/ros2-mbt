@@ -1,8 +1,8 @@
 ///|
 /// A ROS topic subscription backed by a discovered best-effort RTPS publication.
 pub struct RosSubscription {
-  topic : @ros_types.RosTopic
-  reader : @wire.DataReader
+  priv topic : @ros_types.RosTopic
+  priv reader : @wire.DataReader
 }
 
 ///|

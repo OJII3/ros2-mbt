@@ -105,7 +105,7 @@ async test "discovery session reassembles fragmented SPDP participant data" {
     .unwrap()
     .to_submessage(),
   )
-  send_message(sender, message, session.socket.local_addr()).unwrap()
+  send_message(sender, message, session.local_addr()).unwrap()
   match test_receive(() => session.receive_once()).unwrap().0 {
     Participant(discovered) =>
       assert_eq(
@@ -167,7 +167,7 @@ async test "discovery session reassembles fragmented SPDP participant data" {
       first_key_fragment.to_payload(),
     ),
   )
-  send_message(sender, fragmented_dispose, session.socket.local_addr()).unwrap()
+  send_message(sender, fragmented_dispose, session.local_addr()).unwrap()
   match test_receive(() => session.receive_once()).unwrap().0 {
     ParticipantRemoved(participant_guid) =>
       assert_eq(participant_guid, remote_participant.participant_guid())
@@ -231,7 +231,7 @@ async test "discovery session filters SEDP data for another builtin reader" {
     .unwrap(),
     remote_prefix,
     @rtps.VendorId::new(1, 15),
-    session.socket.local_addr(),
+    session.local_addr(),
   ).unwrap()
   send_data(
     sender,
@@ -244,7 +244,7 @@ async test "discovery session filters SEDP data for another builtin reader" {
     .unwrap(),
     remote_prefix,
     @rtps.VendorId::new(1, 15),
-    session.socket.local_addr(),
+    session.local_addr(),
   ).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {

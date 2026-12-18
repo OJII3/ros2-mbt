@@ -43,14 +43,14 @@ struct DiscoveryReaderControl {
 /// SEDP history is transient-local: acknowledgements from one remote reader
 /// never discard samples needed by other readers or late joiners.
 pub struct DiscoverySender {
-  participant : SpdpParticipantData
-  reader_id : @core.EntityId
-  writer_id : @core.EntityId
-  destination : @core.Locator
-  mut next_sequence : Int64
-  mut sequence_exhausted : Bool
-  writers : Array[DiscoveryWriter]
-  mut controls : Array[DiscoveryReaderControl]
+  priv participant : SpdpParticipantData
+  priv reader_id : @core.EntityId
+  priv writer_id : @core.EntityId
+  priv destination : @core.Locator
+  priv mut next_sequence : Int64
+  priv mut sequence_exhausted : Bool
+  priv writers : Array[DiscoveryWriter]
+  priv mut controls : Array[DiscoveryReaderControl]
 }
 
 ///|

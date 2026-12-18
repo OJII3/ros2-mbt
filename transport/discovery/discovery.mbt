@@ -11,17 +11,17 @@ const DISCOVERY_MAX_TIMER_MILLISECONDS : Int32 = 0x7FFFFFFF
 ///|
 /// State for periodically announcing one local participant through SPDP.
 pub struct DiscoverySession {
-  socket : @wire.Udp
-  receive_sockets : Array[@wire.Udp]
-  participant : @rtps.SpdpParticipantData
-  engine : @participant_discovery.DiscoveryEngine
-  outgoing : Array[@participant_discovery.DiscoveryOutput]
-  send_lock : @async.Mutex
-  deadline_changes : @async.Queue[Unit]
-  mut rejected_outgoing : Array[@participant_discovery.DiscoveryOutput]
-  clock : DiscoveryClock
-  mut pending_events : Array[(@rtps.DiscoveryEvent, @socket.Addr)]
-  mut pending_event_index : Int32
+  priv socket : @wire.Udp
+  priv receive_sockets : Array[@wire.Udp]
+  priv participant : @rtps.SpdpParticipantData
+  priv engine : @participant_discovery.DiscoveryEngine
+  priv outgoing : Array[@participant_discovery.DiscoveryOutput]
+  priv send_lock : @async.Mutex
+  priv deadline_changes : @async.Queue[Unit]
+  priv mut rejected_outgoing : Array[@participant_discovery.DiscoveryOutput]
+  priv clock : DiscoveryClock
+  priv mut pending_events : Array[(@rtps.DiscoveryEvent, @socket.Addr)]
+  priv mut pending_event_index : Int32
 }
 
 ///|
@@ -169,6 +169,12 @@ pub fn DiscoverySession::new_default(
   DiscoverySession::new(
     socket, participant, reader_id, writer_id, destination, first_sequence_number,
   )
+}
+
+///|
+/// Return the local address bound to the session's primary socket.
+pub fn DiscoverySession::local_addr(self : DiscoverySession) -> @socket.Addr {
+  self.socket.local_addr()
 }
 
 ///|

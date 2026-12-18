@@ -1,14 +1,14 @@
 ///|
 /// The matching remote endpoints for one ROS 2 action client.
 pub struct RosActionEndpoints {
-  send_goal_request_subscription : @rtps.SedpEndpointData
-  send_goal_response_publication : @rtps.SedpEndpointData
-  get_result_request_subscription : @rtps.SedpEndpointData
-  get_result_response_publication : @rtps.SedpEndpointData
-  cancel_goal_request_subscription : @rtps.SedpEndpointData
-  cancel_goal_response_publication : @rtps.SedpEndpointData
-  feedback_publication : @rtps.SedpEndpointData
-  status_publication : @rtps.SedpEndpointData
+  priv send_goal_request_subscription : @rtps.SedpEndpointData
+  priv send_goal_response_publication : @rtps.SedpEndpointData
+  priv get_result_request_subscription : @rtps.SedpEndpointData
+  priv get_result_response_publication : @rtps.SedpEndpointData
+  priv cancel_goal_request_subscription : @rtps.SedpEndpointData
+  priv cancel_goal_response_publication : @rtps.SedpEndpointData
+  priv feedback_publication : @rtps.SedpEndpointData
+  priv status_publication : @rtps.SedpEndpointData
 }
 
 ///|

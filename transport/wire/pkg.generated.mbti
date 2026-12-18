@@ -58,31 +58,25 @@ pub fn udp_locator_to_addr(@core.Locator) -> Result[@socket.Addr, String]
 
 // Types and methods
 pub struct DataReader {
-  socket : Udp
-  state : DataReaderState
+  // private fields
 }
 pub fn DataReader::close(Self) -> Unit
 pub fn DataReader::handle_message(Self, @core.Message, @socket.Addr) -> Result[(@core.DataSubmessage, @socket.Addr)?, String]
+pub fn DataReader::local_addr(Self) -> @socket.Addr
 pub fn DataReader::new(Udp, @core.EntityId, @core.EntityId) -> Self
 pub fn DataReader::new_for_publication(Udp, @core.EntityId, @discovery.SedpEndpointData) -> Result[Self, String]
 pub fn DataReader::new_for_publication_with_prefix(Udp, @core.GuidPrefix, @core.EntityId, @discovery.SedpEndpointData) -> Result[Self, String]
 pub async fn DataReader::receive(Self) -> Result[(@core.DataSubmessage, @socket.Addr), String]
 
 pub struct DataReaderState {
-  reader_id : @core.EntityId
-  writer_id : @core.EntityId
-  writer_prefix : @core.GuidPrefix?
-  participant_prefix : @core.GuidPrefix?
-  state : @core.ReliableDataReader
+  // private fields
 }
 pub fn DataReaderState::handle_message(Self, @core.Message) -> Result[@core.DataSubmessage?, String]
 pub fn DataReaderState::new(@core.EntityId, @core.EntityId) -> Self
 pub fn DataReaderState::new_for_publication(@core.EntityId, @discovery.SedpEndpointData, @core.GuidPrefix?) -> Result[Self, String]
 
 pub struct DataWriter {
-  socket : Udp
-  destinations : Array[@socket.Addr]
-  state : DataWriterState
+  // private fields
 }
 pub fn DataWriter::close(Self) -> Unit
 pub fn DataWriter::new(Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @core.EntityId, @socket.Addr, Int64) -> Result[Self, String]
@@ -91,12 +85,7 @@ pub fn DataWriter::next_sequence_number(Self) -> Int64
 pub async fn DataWriter::write(Self, Bytes) -> Result[Unit, String]
 
 pub struct DataWriterState {
-  guid_prefix : @core.GuidPrefix
-  vendor_id : @core.VendorId
-  reader_id : @core.EntityId
-  writer_id : @core.EntityId
-  reader_prefix : @core.GuidPrefix?
-  mut next_sequence_number : Int64
+  // private fields
 }
 pub fn DataWriterState::commit_write(Self) -> Unit
 pub fn DataWriterState::messages_for_write(Self, Bytes) -> Result[Array[@core.Message], String]
@@ -105,14 +94,7 @@ pub fn DataWriterState::next_sequence_number(Self) -> Int64
 pub fn DataWriterState::with_reader_prefix(Self, @core.GuidPrefix) -> Self
 
 pub struct ReliableDataReaderSession {
-  socket : Udp
-  guid_prefix : @core.GuidPrefix
-  vendor_id : @core.VendorId
-  destinations : Array[@socket.Addr]
-  writer_prefix : @core.GuidPrefix
-  state : @core.ReliableDataReader
-  mut pending_samples : Array[(@core.DataSubmessage, @socket.Addr)]
-  mut pending_sample_index : Int32
+  // private fields
 }
 pub fn ReliableDataReaderSession::close(Self) -> Unit
 pub async fn ReliableDataReaderSession::handle_message(Self, @core.Message, @socket.Addr) -> Result[Array[(@core.DataSubmessage, @socket.Addr)], String]
@@ -123,20 +105,11 @@ pub async fn ReliableDataReaderSession::receive_data_with_writer(Self, ReliableD
 pub async fn ReliableDataReaderSession::receive_heartbeat(Self) -> Result[(@core.HeartbeatSubmessage, @socket.Addr), String]
 pub async fn ReliableDataReaderSession::receive_related_data(Self, @core.SampleIdentity) -> Result[(@core.DataSubmessage, @socket.Addr), String]
 pub async fn ReliableDataReaderSession::receive_related_data_with_writer(Self, @core.SampleIdentity, ReliableDataWriter) -> Result[(@core.DataSubmessage, @socket.Addr), String]
+pub fn ReliableDataReaderSession::retained_sample_count(Self) -> Int32
 pub fn ReliableDataReaderSession::sample_count(Self) -> Int32
 
 pub struct ReliableDataWriter {
-  socket : Udp
-  guid_prefix : @core.GuidPrefix
-  vendor_id : @core.VendorId
-  reader_id : @core.EntityId
-  writer_id : @core.EntityId
-  destinations : Array[@socket.Addr]
-  reader_prefix : @core.GuidPrefix?
-  mut next_sequence_number : Int64
-  mut next_heartbeat_count : UInt32
-  mut history : Array[@core.DataSubmessage]
-  mut fragmented_history : Array[ReliableFragmentedWrite]
+  // private fields
 }
 pub fn ReliableDataWriter::close(Self) -> Unit
 pub async fn ReliableDataWriter::handle_acknack(Self, @core.AckNackSubmessage) -> Result[Unit, String]
@@ -160,7 +133,6 @@ pub async fn ReliableDataWriter::write_with_related_sample_identity_and_return_i
 type ReliableFragmentedWrite
 
 pub struct Udp {
-  server : @socket.UdpServer
   // private fields
 }
 pub async fn Udp::bind(@socket.Addr) -> Result[Self, String]

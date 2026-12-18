@@ -66,7 +66,7 @@ async test "discovery session acknowledges reliable SEDP heartbeats from receive
     remote_participant.to_data_submessage(spdp_reader, spdp_writer, 1L),
     remote_prefix,
     @rtps.VendorId::new(1, 15),
-    session.socket.local_addr(),
+    session.local_addr(),
   ).unwrap()
   let (participant_event, _) = test_receive(() => session.receive_once()).unwrap()
   match participant_event {
@@ -262,7 +262,7 @@ async test "discovery session dispatches every SEDP endpoint in one RTPS message
     .unwrap()
     .to_submessage(),
   )
-  send_message(sender, message, session.socket.local_addr()).unwrap()
+  send_message(sender, message, session.local_addr()).unwrap()
   let (first_event, _) = test_receive(() => session.receive_once()).unwrap()
   match first_event {
     Publication(publication) => assert_eq(publication.topic_name(), "rt/first")
@@ -275,7 +275,7 @@ async test "discovery session dispatches every SEDP endpoint in one RTPS message
     .unwrap(),
     remote_prefix,
     vendor_id,
-    session.socket.local_addr(),
+    session.local_addr(),
   ).unwrap()
   let (second_event, _) = test_receive(() => session.receive_once()).unwrap()
   match second_event {
@@ -395,7 +395,7 @@ async test "discovery session reassembles out-of-order SEDP DATA_FRAG" {
     .to_data_submessage(reader_id, participant_id, 1L)
     .to_submessage(),
   )
-  send_message(sender, message, session.socket.local_addr()).unwrap()
+  send_message(sender, message, session.local_addr()).unwrap()
   let (publication_event, _) = test_receive(() => session.receive_once()).unwrap()
   match publication_event {
     Publication(publication) =>
@@ -459,7 +459,7 @@ async test "discovery session reassembles out-of-order SEDP DATA_FRAG" {
       first_key_fragment.to_payload(),
     ),
   )
-  send_message(sender, fragmented_dispose, session.socket.local_addr()).unwrap()
+  send_message(sender, fragmented_dispose, session.local_addr()).unwrap()
   match test_receive(() => session.receive_once()).unwrap().0 {
     EndpointRemoved(kind, endpoint_guid) => {
       assert_eq(kind, Publication)
@@ -562,7 +562,7 @@ async test "discovery session requests missing SEDP fragments" {
     .to_data_submessage(reader_id, participant_id, 1L)
     .to_submessage(),
   )
-  send_message(sender, message, session.socket.local_addr()).unwrap()
+  send_message(sender, message, session.local_addr()).unwrap()
   match test_receive(() => session.receive_once()).unwrap().0 {
     Participant(_) => ()
     _ => fail("expected the coalesced SPDP participant")

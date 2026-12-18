@@ -72,30 +72,30 @@ pub fn SedpEndpointKind::from_builtin_writer_id(
 /// A common SEDP publication/subscription endpoint sample.
 #derive(Eq, Debug)
 pub struct SedpEndpointData {
-  kind : SedpEndpointKind
-  endpoint_guid : @core.Guid
-  participant_guid : @core.Guid
-  topic_name : String
-  type_name : String
-  unicast_locators : Array[@core.Locator]
-  multicast_locators : Array[@core.Locator]
-  extra_parameters : Array[@core.Parameter]
+  priv kind : SedpEndpointKind
+  priv endpoint_guid : @core.Guid
+  priv participant_guid : @core.Guid
+  priv topic_name : String
+  priv type_name : String
+  priv unicast_locators : Array[@core.Locator]
+  priv multicast_locators : Array[@core.Locator]
+  priv extra_parameters : Array[@core.Parameter]
 }
 
 ///|
 /// DDS QoS policies needed for endpoint compatibility checks.
 #derive(Eq, Debug)
 pub struct SedpQos {
-  reliability : UInt32
-  durability : UInt32
-  history : UInt32
-  depth : Int32
-  data_representation : Array[UInt16]
-  deadline_seconds : Int32
-  deadline_fraction : UInt32
-  liveliness : UInt32
-  liveliness_lease_seconds : Int32
-  liveliness_lease_fraction : UInt32
+  priv reliability : UInt32
+  priv durability : UInt32
+  priv history : UInt32
+  priv depth : Int32
+  priv data_representation : Array[UInt16]
+  priv deadline_seconds : Int32
+  priv deadline_fraction : UInt32
+  priv liveliness : UInt32
+  priv liveliness_lease_seconds : Int32
+  priv liveliness_lease_fraction : UInt32
 }
 
 ///|
@@ -150,7 +150,7 @@ pub fn SedpQos::with_data_representation(
   self : SedpQos,
   representations : Array[UInt16],
 ) -> SedpQos {
-  { ..self, data_representation: representations, }
+  { ..self, data_representation: representations.copy(), }
 }
 
 ///|
@@ -231,7 +231,7 @@ pub fn SedpQos::depth(self : SedpQos) -> Int32 {
 ///|
 /// Return the CDR data representations supported by this endpoint.
 pub fn SedpQos::data_representation(self : SedpQos) -> Array[UInt16] {
-  self.data_representation
+  self.data_representation.copy()
 }
 
 ///|
@@ -354,7 +354,7 @@ pub fn SedpEndpointData::with_unicast_locators(
   self : SedpEndpointData,
   unicast_locators : Array[@core.Locator],
 ) -> SedpEndpointData {
-  { ..self, unicast_locators, }
+  { ..self, unicast_locators: unicast_locators.copy(), }
 }
 
 ///|
@@ -394,7 +394,7 @@ pub fn SedpEndpointData::type_name(self : SedpEndpointData) -> String {
 pub fn SedpEndpointData::unicast_locators(
   self : SedpEndpointData,
 ) -> Array[@core.Locator] {
-  self.unicast_locators
+  self.unicast_locators.copy()
 }
 
 ///|
@@ -402,7 +402,7 @@ pub fn SedpEndpointData::unicast_locators(
 pub fn SedpEndpointData::multicast_locators(
   self : SedpEndpointData,
 ) -> Array[@core.Locator] {
-  self.multicast_locators
+  self.multicast_locators.copy()
 }
 
 ///|
@@ -410,7 +410,7 @@ pub fn SedpEndpointData::multicast_locators(
 pub fn SedpEndpointData::extra_parameters(
   self : SedpEndpointData,
 ) -> Array[@core.Parameter] {
-  self.extra_parameters
+  self.extra_parameters.copy()
 }
 
 ///|

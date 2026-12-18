@@ -45,7 +45,7 @@ test "reliable reader creates an ACKNACK for missing samples" {
   assert_eq(complete_acknack.bitmap_base(), 4L)
   assert_eq(complete_acknack.num_bits(), 0U)
   assert_eq(complete_acknack.bitmap(), [])
-  assert_eq(reader.samples.length(), 0)
+  assert_eq(reader.retained_sample_count(), 0)
   assert_eq(reader.sample_count(), 3)
 }
 
@@ -85,7 +85,7 @@ test "reliable reader limits ACKNACK to the first missing window" {
   assert_eq(next_acknack.bitmap(), [0xFFFFFFFFU, 0xFFF00000U])
   assert_eq(next_acknack.count(), 2U)
   assert_eq(reader.next_acknack_count(), 3U)
-  assert_eq(reader.samples.length(), 0)
+  assert_eq(reader.retained_sample_count(), 0)
   assert_eq(reader.sample_count(), 256)
 }
 
@@ -185,7 +185,7 @@ test "reliable reader reassembles DATA_FRAG samples out of order" {
   assert_eq(data.writer_sequence_number(), 9L)
   assert_eq(data.serialized_payload(), b"abcdefghij")
   assert_eq(reader.sample_count(), 1)
-  assert_eq(reader.fragments.length(), 0)
+  assert_eq(reader.incomplete_fragment_sequences().length(), 0)
 }
 
 ///|
@@ -223,7 +223,7 @@ test "reliable reader reassembles a large sample received in reverse order" {
     None => fail("the reverse-ordered DATA_FRAGs did not complete the sample")
   }
   assert_eq(data.serialized_payload(), payload)
-  assert_eq(reader.fragments.length(), 0)
+  assert_eq(reader.incomplete_fragment_sequences().length(), 0)
 }
 
 ///|
@@ -309,8 +309,8 @@ test "reliable reader requests missing DATA_FRAGs" {
   let acknack = reader.acknack_for_heartbeat(heartbeat).unwrap()
   assert_eq(acknack.bitmap_base(), 11L)
   assert_eq(acknack.num_bits(), 0U)
-  assert_eq(reader.fragments.length(), 0)
-  assert_eq(reader.gaps.length(), 0)
+  assert_eq(reader.incomplete_fragment_sequences().length(), 0)
+  assert_eq(reader.retained_gap_count(), 0)
 }
 
 ///|

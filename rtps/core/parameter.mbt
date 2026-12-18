@@ -181,7 +181,7 @@ pub fn Parameter::value(self : Parameter) -> Bytes {
 ///|
 /// A CDR parameter list used by RTPS builtin discovery data.
 pub struct ParameterList {
-  values : Array[Parameter]
+  priv values : Array[Parameter]
 }
 
 ///|
@@ -199,7 +199,7 @@ pub fn ParameterList::add(self : ParameterList, parameter : Parameter) -> Unit {
 ///|
 /// Return the parameters in insertion order.
 pub fn ParameterList::values(self : ParameterList) -> Array[Parameter] {
-  self.values
+  self.values.copy()
 }
 
 ///|

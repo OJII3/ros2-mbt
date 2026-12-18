@@ -221,7 +221,7 @@ pub fn GapSubmessage::gap_list_num_bits(self : GapSubmessage) -> UInt32 {
 ///|
 /// Return the words of the GAP bitmap.
 pub fn GapSubmessage::gap_list_bitmap(self : GapSubmessage) -> Array[UInt32] {
-  self.gap_list_bitmap
+  self.gap_list_bitmap.copy()
 }
 
 ///|
@@ -318,7 +318,7 @@ pub fn AckNackSubmessage::num_bits(self : AckNackSubmessage) -> UInt32 {
 ///|
 /// Return the words of the ACKNACK bitmap.
 pub fn AckNackSubmessage::bitmap(self : AckNackSubmessage) -> Array[UInt32] {
-  self.bitmap
+  self.bitmap.copy()
 }
 
 ///|

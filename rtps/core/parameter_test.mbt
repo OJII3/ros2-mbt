@@ -108,3 +108,13 @@ test "DDS-RPC service discovery parameter identifiers match the wire standard" {
   assert_eq(@core.PID_TOPIC_ALIASES, 0x0082)
   assert_eq(@core.PID_RELATED_SAMPLE_IDENTITY, 0x0083)
 }
+
+///|
+test "RTPS ParameterList::values returns a snapshot" {
+  let parameters = @core.ParameterList::new()
+  parameters.add(@core.Parameter::new(@core.PID_DOMAIN_ID, b"\x00\x00\x00\x00"))
+  let values = parameters.values()
+  values.clear()
+  assert_eq(parameters.values().length(), 1)
+  assert_eq(parameters.values()[0].id(), @core.PID_DOMAIN_ID)
+}

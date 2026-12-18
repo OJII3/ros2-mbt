@@ -12,8 +12,7 @@ pub async fn load_message_schema(String) -> Result[MessageSchema, String]
 
 // Types and methods
 pub struct MessageSchema {
-  root : @compiler.MessageDefinition
-  definitions : Array[@compiler.MessageDefinition]
+  // private fields
 }
 pub fn MessageSchema::find(Self, String, String) -> @compiler.MessageDefinition?
 pub fn MessageSchema::root(Self) -> @compiler.MessageDefinition

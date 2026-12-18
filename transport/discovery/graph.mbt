@@ -1,10 +1,10 @@
 ///|
 /// In-memory view of participants and SEDP endpoints seen during discovery.
 pub struct DiscoveryGraph {
-  mut participants : Array[@rtps.SpdpParticipantData]
-  mut publications : Array[@rtps.SedpEndpointData]
-  mut subscriptions : Array[@rtps.SedpEndpointData]
-  mut ros_participants : Array[@rmw_dds_common.ParticipantEntitiesInfo]
+  priv mut participants : Array[@rtps.SpdpParticipantData]
+  priv mut publications : Array[@rtps.SedpEndpointData]
+  priv mut subscriptions : Array[@rtps.SedpEndpointData]
+  priv mut ros_participants : Array[@rmw_dds_common.ParticipantEntitiesInfo]
 }
 
 ///|
@@ -37,6 +37,17 @@ fn DiscoveryGraph::remove_ros_endpoint(
     remaining.push(updated)
   }
   self.ros_participants = remaining
+}
+
+///|
+/// Return a snapshot that shares no mutable arrays with this graph.
+pub fn DiscoveryGraph::snapshot(self : DiscoveryGraph) -> DiscoveryGraph {
+  {
+    participants: self.participants.copy(),
+    publications: self.publications.copy(),
+    subscriptions: self.subscriptions.copy(),
+    ros_participants: self.ros_participants.copy(),
+  }
 }
 
 ///|
@@ -156,7 +167,7 @@ pub fn DiscoveryGraph::ros_participant_count(self : DiscoveryGraph) -> Int32 {
 pub fn DiscoveryGraph::ros_participants(
   self : DiscoveryGraph,
 ) -> Array[@rmw_dds_common.ParticipantEntitiesInfo] {
-  self.ros_participants
+  self.ros_participants.copy()
 }
 
 ///|
@@ -164,7 +175,7 @@ pub fn DiscoveryGraph::ros_participants(
 pub fn DiscoveryGraph::participants(
   self : DiscoveryGraph,
 ) -> Array[@rtps.SpdpParticipantData] {
-  self.participants
+  self.participants.copy()
 }
 
 ///|
@@ -186,7 +197,7 @@ pub fn DiscoveryGraph::participant_vendor_id(
 pub fn DiscoveryGraph::publications(
   self : DiscoveryGraph,
 ) -> Array[@rtps.SedpEndpointData] {
-  self.publications
+  self.publications.copy()
 }
 
 ///|
@@ -194,7 +205,7 @@ pub fn DiscoveryGraph::publications(
 pub fn DiscoveryGraph::subscriptions(
   self : DiscoveryGraph,
 ) -> Array[@rtps.SedpEndpointData] {
-  self.subscriptions
+  self.subscriptions.copy()
 }
 
 ///|

@@ -1,7 +1,7 @@
 ///|
 /// A reliable publisher for `rmw_dds_common/msg/ParticipantEntitiesInfo`.
 pub struct ReliableRosDiscoveryPublisher {
-  writer : @wire.ReliableDataWriter
+  priv writer : @wire.ReliableDataWriter
 }
 
 ///|
@@ -122,7 +122,7 @@ pub fn ReliableRosDiscoveryPublisher::close(
 ///|
 /// A reliable subscription for `rmw_dds_common/msg/ParticipantEntitiesInfo`.
 pub struct ReliableRosDiscoverySubscription {
-  reader : @wire.ReliableDataReaderSession
+  priv reader : @wire.ReliableDataReaderSession
 }
 
 ///|

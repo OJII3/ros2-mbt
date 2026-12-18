@@ -73,7 +73,7 @@ async test "discovery service retransmits SEDP samples requested by ACKNACK" {
     acknack,
     remote_prefix,
     @rtps.VendorId::new(1, 15),
-    service.session.socket.local_addr(),
+    service.local_addr(),
   ).unwrap()
   send_spdp(
     receiver,
@@ -81,7 +81,7 @@ async test "discovery service retransmits SEDP samples requested by ACKNACK" {
     spdp_reader,
     spdp_writer,
     1L,
-    service.session.socket.local_addr(),
+    service.local_addr(),
   ).unwrap()
   match test_receive(() => service.receive_once()).unwrap().1 {
     Participant(participant) =>

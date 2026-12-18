@@ -349,3 +349,43 @@ test "RTPS fragment reliability codecs round trip" {
   assert_eq(decoded_nack.bitmap(), [0xA0000000U])
   assert_eq(decoded_nack.count(), 4U)
 }
+
+///|
+test "RTPS sequence bitmap getters return snapshots" {
+  let acknack = @core.AckNackSubmessage::new(
+    @core.EntityId::new(b"rdr", 0xC7).unwrap(),
+    @core.EntityId::new(b"wrt", 0xC2).unwrap(),
+    1L,
+    1U,
+    [0x80000000U],
+    1U,
+  ).unwrap()
+  let bitmap = acknack.bitmap()
+  bitmap[0] = 0U
+  assert_eq(acknack.bitmap(), [0x80000000U])
+
+  let gap = @core.GapSubmessage::new(
+    @core.EntityId::new(b"rdr", 0xC7).unwrap(),
+    @core.EntityId::new(b"wrt", 0xC2).unwrap(),
+    1L,
+    1L,
+    1U,
+    [0x80000000U],
+  ).unwrap()
+  let gap_bitmap = gap.gap_list_bitmap()
+  gap_bitmap[0] = 0U
+  assert_eq(gap.gap_list_bitmap(), [0x80000000U])
+
+  let nackfrag = @core.NackFragSubmessage::new(
+    @core.EntityId::new(b"rdr", 0xC7).unwrap(),
+    @core.EntityId::new(b"wrt", 0xC2).unwrap(),
+    1L,
+    1U,
+    1U,
+    [0x80000000U],
+    1U,
+  ).unwrap()
+  let frag_bitmap = nackfrag.bitmap()
+  frag_bitmap[0] = 0U
+  assert_eq(nackfrag.bitmap(), [0x80000000U])
+}

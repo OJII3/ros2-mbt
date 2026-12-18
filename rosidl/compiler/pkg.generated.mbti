@@ -27,11 +27,7 @@ pub fn parse_service_with_types(String, String, String, Array[MessageTypeReferen
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub struct ActionDefinition {
-  package_name : String
-  action_name : String
-  goal : MessageDefinition
-  result : MessageDefinition
-  feedback : MessageDefinition
+  // private fields
 }
 pub fn ActionDefinition::action_name(Self) -> String
 pub fn ActionDefinition::equal(Self, Self) -> Bool
@@ -46,9 +42,7 @@ pub fn ActionDefinition::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct MessageConstant {
-  type_name : String
-  name : String
-  value : String
+  // private fields
 }
 pub fn MessageConstant::equal(Self, Self) -> Bool
 pub fn MessageConstant::name(Self) -> String
@@ -60,12 +54,7 @@ pub fn MessageConstant::value(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub struct MessageDefinition {
-  package_name : String
-  interface_namespace : String
-  type_name : String
-  fields : Array[MessageField]
-  constants : Array[MessageConstant]
-  nested_types : Array[MessageTypeReference]
+  // private fields
 }
 pub fn MessageDefinition::constants(Self) -> Array[MessageConstant]
 pub fn MessageDefinition::equal(Self, Self) -> Bool
@@ -84,11 +73,7 @@ pub fn MessageDefinition::with_constants(Self, Array[MessageConstant]) -> Result
 
 #derive(Eq, @debug.Debug)
 pub struct MessageField {
-  type_name : String
-  name : String
-  collection : MessageFieldCollection
-  string_upper_bound : Int32?
-  default_value : String?
+  // private fields
 }
 pub fn MessageField::collection(Self) -> MessageFieldCollection
 pub fn MessageField::default_value(Self) -> String?
@@ -118,9 +103,7 @@ pub fn MessageFieldCollection::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct MessageImport {
-  ros_package_name : String
-  moon_package_path : String
-  moon_alias : String
+  // private fields
 }
 pub fn MessageImport::equal(Self, Self) -> Bool
 pub fn MessageImport::moon_alias(Self) -> String
@@ -132,10 +115,7 @@ pub fn MessageImport::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct MessageSource {
-  package_name : String
-  interface_namespace : String
-  type_name : String
-  source : String
+  // private fields
 }
 pub fn MessageSource::equal(Self, Self) -> Bool
 pub fn MessageSource::interface_namespace(Self) -> String
@@ -148,8 +128,7 @@ pub fn MessageSource::type_name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub struct MessageTypeReference {
-  ros_name : String
-  moon_name : String
+  // private fields
 }
 pub fn MessageTypeReference::equal(Self, Self) -> Bool
 pub fn MessageTypeReference::moon_name(Self) -> String
@@ -159,8 +138,7 @@ pub fn MessageTypeReference::ros_name(Self) -> String
 pub fn MessageTypeReference::to_repr(Self) -> @debug.Repr
 
 pub struct MessageWorkspace {
-  sources : Array[MessageSource]
-  imports : Array[MessageImport]
+  // private fields
 }
 pub fn MessageWorkspace::add_import(Self, MessageImport) -> Result[Unit, String]
 pub fn MessageWorkspace::add_source(Self, MessageSource) -> Result[Unit, String]
@@ -179,10 +157,7 @@ pub fn MessageWorkspace::type_hash_for_definition(Self, MessageDefinition) -> Re
 
 #derive(Eq, @debug.Debug)
 pub struct ServiceDefinition {
-  package_name : String
-  service_name : String
-  request : MessageDefinition
-  response : MessageDefinition
+  // private fields
 }
 pub fn ServiceDefinition::equal(Self, Self) -> Bool
 pub fn ServiceDefinition::generate_moonbit(Self) -> Result[String, String]

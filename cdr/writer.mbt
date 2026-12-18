@@ -12,7 +12,7 @@ pub const ENCAPSULATION_LENGTH : Int32 = 4
 /// The writer starts with a CDR encapsulation header, so `to_bytes()` returns
 /// a complete ROS 2 serialized payload rather than only the serialized body.
 pub struct Writer {
-  buffer : @buffer.Buffer
+  priv buffer : @buffer.Buffer
 }
 
 ///|

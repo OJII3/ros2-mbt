@@ -45,50 +45,50 @@ pub fn MessageFieldCollection::sequence_bound(
 /// A field in a ROS `.msg` definition.
 #derive(Eq, Debug)
 pub struct MessageField {
-  type_name : String
-  name : String
-  collection : MessageFieldCollection
-  string_upper_bound : Int32?
-  default_value : String?
+  priv type_name : String
+  priv name : String
+  priv collection : MessageFieldCollection
+  priv string_upper_bound : Int32?
+  priv default_value : String?
 }
 
 ///|
 /// A nested message type available to the code generator.
 #derive(Eq, Debug)
 pub struct MessageTypeReference {
-  ros_name : String
-  moon_name : String
+  priv ros_name : String
+  priv moon_name : String
 }
 
 ///|
 /// A scalar constant declared in a ROS `.msg` definition.
 #derive(Eq, Debug)
 pub struct MessageConstant {
-  type_name : String
-  name : String
-  value : String
+  priv type_name : String
+  priv name : String
+  priv value : String
 }
 
 ///|
 /// A parsed ROS message definition containing supported primitive fields.
 #derive(Eq, Debug)
 pub struct MessageDefinition {
-  package_name : String
-  interface_namespace : String
-  type_name : String
-  fields : Array[MessageField]
-  constants : Array[MessageConstant]
-  nested_types : Array[MessageTypeReference]
+  priv package_name : String
+  priv interface_namespace : String
+  priv type_name : String
+  priv fields : Array[MessageField]
+  priv constants : Array[MessageConstant]
+  priv nested_types : Array[MessageTypeReference]
 }
 
 ///|
 /// A parsed ROS service definition containing request and response messages.
 #derive(Eq, Debug)
 pub struct ServiceDefinition {
-  package_name : String
-  service_name : String
-  request : MessageDefinition
-  response : MessageDefinition
+  priv package_name : String
+  priv service_name : String
+  priv request : MessageDefinition
+  priv response : MessageDefinition
 }
 
 ///|
@@ -316,9 +316,9 @@ pub fn MessageDefinition::new_with_types(
     package_name,
     interface_namespace,
     type_name,
-    fields,
+    fields: fields.copy(),
     constants: [],
-    nested_types,
+    nested_types: nested_types.copy(),
   })
 }
 
@@ -340,7 +340,7 @@ pub fn MessageDefinition::with_constants(
       return Err(message)
     }
   }
-  Ok({ ..self, constants, })
+  Ok({ ..self, constants: constants.copy(), })
 }
 
 ///|
@@ -348,7 +348,7 @@ pub fn MessageDefinition::with_constants(
 pub fn MessageDefinition::nested_types(
   self : MessageDefinition,
 ) -> Array[MessageTypeReference] {
-  self.nested_types
+  self.nested_types.copy()
 }
 
 ///|
@@ -376,7 +376,7 @@ pub fn MessageDefinition::type_name(self : MessageDefinition) -> String {
 pub fn MessageDefinition::fields(
   self : MessageDefinition,
 ) -> Array[MessageField] {
-  self.fields
+  self.fields.copy()
 }
 
 ///|
@@ -384,7 +384,7 @@ pub fn MessageDefinition::fields(
 pub fn MessageDefinition::constants(
   self : MessageDefinition,
 ) -> Array[MessageConstant] {
-  self.constants
+  self.constants.copy()
 }
 
 ///|

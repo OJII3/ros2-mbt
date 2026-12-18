@@ -5,18 +5,18 @@
 /// retains at most four incomplete samples with 16 MiB of payload in total.
 /// Older samples are discarded in favor of newer ones when these limits apply.
 pub struct DataReader {
-  socket : Udp
-  state : DataReaderState
+  priv socket : Udp
+  priv state : DataReaderState
 }
 
 ///|
 /// Sans-I/O best-effort RTPS reader state for one remote writer.
 pub struct DataReaderState {
-  reader_id : @rtps.EntityId
-  writer_id : @rtps.EntityId
-  writer_prefix : @rtps.GuidPrefix?
-  participant_prefix : @rtps.GuidPrefix?
-  state : ReliableDataReader
+  priv reader_id : @rtps.EntityId
+  priv writer_id : @rtps.EntityId
+  priv writer_prefix : @rtps.GuidPrefix?
+  priv participant_prefix : @rtps.GuidPrefix?
+  priv state : ReliableDataReader
 }
 
 ///|
@@ -101,6 +101,12 @@ pub fn DataReaderState::new_for_publication(
     writer_prefix: Some(publication.endpoint_guid().prefix()),
     participant_prefix,
   })
+}
+
+///|
+/// Return the local address bound to the reader's socket.
+pub fn DataReader::local_addr(self : DataReader) -> @socket.Addr {
+  self.socket.local_addr()
 }
 
 ///|

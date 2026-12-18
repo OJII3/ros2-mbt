@@ -27,16 +27,16 @@ pub const RELIABLE_READER_MAX_FRAGMENTS_PER_SAMPLE : Int32 = 65536
 /// decoded DATA samples to `accept_data` and a decoded HEARTBEAT to
 /// `acknack_for_heartbeat`.
 pub struct ReliableFragmentedSample {
-  reader_id : EntityId
-  writer_id : EntityId
-  sequence_number : Int64
-  data_flags : Byte
-  fragment_size : Int32
-  sample_size : Int32
-  mut inline_qos : Bytes
-  payload : FixedArray[Byte]
-  received : Array[Bool]
-  mut received_count : Int32
+  priv reader_id : EntityId
+  priv writer_id : EntityId
+  priv sequence_number : Int64
+  priv data_flags : Byte
+  priv fragment_size : Int32
+  priv sample_size : Int32
+  priv mut inline_qos : Bytes
+  priv payload : FixedArray[Byte]
+  priv received : Array[Bool]
+  priv mut received_count : Int32
 }
 
 ///|
@@ -139,19 +139,19 @@ fn ReliableFragmentedSample::to_data(
 ///|
 /// Reliable RTPS reader state for one remote writer.
 pub struct ReliableDataReader {
-  reader_id : EntityId
-  writer_id : EntityId
-  mut next_acknack_count : UInt32
-  mut next_nackfrag_count : UInt32
-  mut samples : Array[Int64]
-  mut gaps : Array[GapSubmessage]
-  mut fragments : Array[ReliableFragmentedSample]
+  priv reader_id : EntityId
+  priv writer_id : EntityId
+  priv mut next_acknack_count : UInt32
+  priv mut next_nackfrag_count : UInt32
+  priv mut samples : Array[Int64]
+  priv mut gaps : Array[GapSubmessage]
+  priv mut fragments : Array[ReliableFragmentedSample]
   // Sequences abandoned by best-effort eviction. Ignoring their remaining
   // fragments avoids allocating the same incomplete sample again.
-  mut abandoned_fragments : Array[Int64]
-  mut acknowledged_through : Int64
-  mut max_received_sequence : Int64
-  mut accepted_sample_count : Int32
+  priv mut abandoned_fragments : Array[Int64]
+  priv mut acknowledged_through : Int64
+  priv mut max_received_sequence : Int64
+  priv mut accepted_sample_count : Int32
 }
 
 ///|
@@ -176,6 +176,18 @@ pub fn ReliableDataReader::new(
 }
 
 ///|
+/// Return the local reader entity ID.
+pub fn ReliableDataReader::reader_id(self : ReliableDataReader) -> EntityId {
+  self.reader_id
+}
+
+///|
+/// Return the remote writer entity ID.
+pub fn ReliableDataReader::writer_id(self : ReliableDataReader) -> EntityId {
+  self.writer_id
+}
+
+///|
 /// Return the next ACKNACK count value.
 pub fn ReliableDataReader::next_acknack_count(
   self : ReliableDataReader,
@@ -195,6 +207,38 @@ pub fn ReliableDataReader::next_nackfrag_count(
 /// Return the number of DATA samples accepted so far.
 pub fn ReliableDataReader::sample_count(self : ReliableDataReader) -> Int32 {
   self.accepted_sample_count
+}
+
+///|
+/// Return the number of sequence numbers still retained for duplicate checks.
+pub fn ReliableDataReader::retained_sample_count(
+  self : ReliableDataReader,
+) -> Int32 {
+  self.samples.length()
+}
+
+///|
+/// Return the number of gap ranges still retained.
+pub fn ReliableDataReader::retained_gap_count(
+  self : ReliableDataReader,
+) -> Int32 {
+  self.gaps.length()
+}
+
+///|
+/// Return the highest sequence number cumulatively acknowledged or pruned.
+pub fn ReliableDataReader::acknowledged_through(
+  self : ReliableDataReader,
+) -> Int64 {
+  self.acknowledged_through
+}
+
+///|
+/// Return sequence numbers of incomplete fragmented samples in retained order.
+pub fn ReliableDataReader::incomplete_fragment_sequences(
+  self : ReliableDataReader,
+) -> Array[Int64] {
+  self.fragments.map(fn(sample) { sample.sequence_number })
 }
 
 ///|
@@ -623,7 +667,7 @@ fn ReliableDataReader::remember_abandoned_fragment(
 
 ///|
 /// Return the payload bytes reserved by incomplete fragmented samples.
-fn ReliableDataReader::incomplete_fragment_payload_bytes(
+pub fn ReliableDataReader::incomplete_fragment_payload_bytes(
   self : ReliableDataReader,
 ) -> Int32 {
   let mut bytes = 0

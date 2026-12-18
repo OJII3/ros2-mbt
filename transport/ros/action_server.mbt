@@ -10,18 +10,18 @@
 /// receive a user-socket datagram, call `participant.handle_user_message`
 /// and `server.handle_message`, then take and answer any pending request.
 pub struct RosActionServer {
-  send_goal_server : RosServiceServer
-  get_result_server : RosServiceServer
-  cancel_goal_server : RosServiceServer
-  feedback_publisher : ReliableRosPublisher
-  status_publisher : ReliableRosPublisher
+  priv send_goal_server : RosServiceServer
+  priv get_result_server : RosServiceServer
+  priv cancel_goal_server : RosServiceServer
+  priv feedback_publisher : ReliableRosPublisher
+  priv status_publisher : ReliableRosPublisher
 }
 
 ///|
 /// A SendGoal request received by a `RosActionServer`.
 pub struct RosActionSendGoalRequest {
-  goal_id : Bytes
-  goal_payload : Bytes
+  priv goal_id : Bytes
+  priv goal_payload : Bytes
 }
 
 ///|
@@ -375,14 +375,14 @@ test "action feedback payload prefixes the goal id" {
 /// publications, response subscriptions, and the feedback/status
 /// subscriptions.
 pub struct RosActionServerEndpoints {
-  send_goal_request_publication : @rtps.SedpEndpointData
-  send_goal_response_subscription : @rtps.SedpEndpointData
-  get_result_request_publication : @rtps.SedpEndpointData
-  get_result_response_subscription : @rtps.SedpEndpointData
-  cancel_goal_request_publication : @rtps.SedpEndpointData
-  cancel_goal_response_subscription : @rtps.SedpEndpointData
-  feedback_subscription : @rtps.SedpEndpointData
-  status_subscription : @rtps.SedpEndpointData
+  priv send_goal_request_publication : @rtps.SedpEndpointData
+  priv send_goal_response_subscription : @rtps.SedpEndpointData
+  priv get_result_request_publication : @rtps.SedpEndpointData
+  priv get_result_response_subscription : @rtps.SedpEndpointData
+  priv cancel_goal_request_publication : @rtps.SedpEndpointData
+  priv cancel_goal_response_subscription : @rtps.SedpEndpointData
+  priv feedback_subscription : @rtps.SedpEndpointData
+  priv status_subscription : @rtps.SedpEndpointData
 }
 
 ///|

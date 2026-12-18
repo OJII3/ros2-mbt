@@ -1,10 +1,6 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "OJII3/ros2-mbt/cdr"
 
-import {
-  "moonbitlang/core/buffer",
-}
-
 // Values
 pub const CDR_BE : UInt16 = 0x0000
 
@@ -16,9 +12,7 @@ pub const ENCAPSULATION_LENGTH : Int32 = 4
 
 // Types and methods
 pub struct Reader {
-  bytes : Bytes
-  mut offset : Int32
-  little_endian : Bool
+  // private fields
 }
 pub fn Reader::from_bytes(Bytes) -> Result[Self, String]
 pub fn Reader::read_bool(Self) -> Result[Bool, String]
@@ -51,7 +45,7 @@ pub fn Reader::remaining(Self) -> Int32
 pub fn Reader::remaining_is_zero_padding(Self, Int32) -> Bool
 
 pub struct Writer {
-  buffer : @buffer.Buffer
+  // private fields
 }
 pub fn Writer::align_to(Self, Int32) -> Unit
 pub fn Writer::length(Self) -> Int32

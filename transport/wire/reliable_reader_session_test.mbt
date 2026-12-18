@@ -204,7 +204,7 @@ async test "reliable reader session receives discovered publication data" {
   assert_eq(acknack.bitmap_base(), 2L)
   assert_eq(acknack.num_bits(), 0U)
   assert_eq(acknack.bitmap(), [])
-  assert_eq(reader.state.samples.length(), 0)
+  assert_eq(reader.retained_sample_count(), 0)
   assert_eq(reader.sample_count(), 1)
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
   sender.close()

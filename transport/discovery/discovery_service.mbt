@@ -1,8 +1,8 @@
 ///|
 /// Coordinates a discovery session with an in-memory discovery graph.
 pub struct DiscoveryService {
-  session : DiscoverySession
-  graph : DiscoveryGraph
+  priv session : DiscoverySession
+  priv graph : DiscoveryGraph
 }
 
 ///|
@@ -26,6 +26,14 @@ pub async fn DiscoveryService::announce_once_on(
   socket : @wire.Udp,
 ) -> Result[Unit, String] {
   self.session.announce_once_on(socket)
+}
+
+///|
+/// Send the local participant dispose through the underlying session.
+pub async fn DiscoveryService::dispose_once(
+  self : DiscoveryService,
+) -> Result[Unit, String] {
+  self.session.dispose_once()
 }
 
 ///|
@@ -304,9 +312,15 @@ pub fn DiscoveryService::ingest_ros_discovery_info(
 }
 
 ///|
-/// Return the current discovery graph.
+/// Return the local address bound to the service's primary discovery socket.
+pub fn DiscoveryService::local_addr(self : DiscoveryService) -> @socket.Addr {
+  self.session.local_addr()
+}
+
+///|
+/// Return a snapshot of the current discovery graph.
 pub fn DiscoveryService::graph(self : DiscoveryService) -> DiscoveryGraph {
-  self.graph
+  self.graph.snapshot()
 }
 
 ///|

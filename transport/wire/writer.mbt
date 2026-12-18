@@ -4,20 +4,20 @@
 /// Reliable delivery, history, and discovery matching are intentionally kept
 /// outside this helper. The writer only owns RTPS DATA sequence numbering.
 pub struct DataWriter {
-  socket : Udp
-  destinations : Array[@socket.Addr]
-  state : DataWriterState
+  priv socket : Udp
+  priv destinations : Array[@socket.Addr]
+  priv state : DataWriterState
 }
 
 ///|
 /// Sans-I/O best-effort RTPS writer state.
 pub struct DataWriterState {
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  reader_id : @rtps.EntityId
-  writer_id : @rtps.EntityId
-  reader_prefix : @rtps.GuidPrefix?
-  mut next_sequence_number : Int64
+  priv guid_prefix : @rtps.GuidPrefix
+  priv vendor_id : @rtps.VendorId
+  priv reader_id : @rtps.EntityId
+  priv writer_id : @rtps.EntityId
+  priv reader_prefix : @rtps.GuidPrefix?
+  priv mut next_sequence_number : Int64
 }
 
 ///|

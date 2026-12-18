@@ -21,17 +21,17 @@ fn reliable_writer_data_fits_datagram(data : @rtps.DataSubmessage) -> Bool {
 ///|
 /// Reliable RTPS writer state with retransmission history.
 pub struct ReliableDataWriter {
-  socket : Udp
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  reader_id : @rtps.EntityId
-  writer_id : @rtps.EntityId
-  destinations : Array[@socket.Addr]
-  reader_prefix : @rtps.GuidPrefix?
-  mut next_sequence_number : Int64
-  mut next_heartbeat_count : UInt32
-  mut history : Array[@rtps.DataSubmessage]
-  mut fragmented_history : Array[ReliableFragmentedWrite]
+  priv socket : Udp
+  priv guid_prefix : @rtps.GuidPrefix
+  priv vendor_id : @rtps.VendorId
+  priv reader_id : @rtps.EntityId
+  priv writer_id : @rtps.EntityId
+  priv destinations : Array[@socket.Addr]
+  priv reader_prefix : @rtps.GuidPrefix?
+  priv mut next_sequence_number : Int64
+  priv mut next_heartbeat_count : UInt32
+  priv mut history : Array[@rtps.DataSubmessage]
+  priv mut fragmented_history : Array[ReliableFragmentedWrite]
 }
 
 ///|

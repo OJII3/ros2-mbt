@@ -33,17 +33,17 @@ pub const ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER : Byte = 0xC7
 ///|
 /// The participant discovery data needed to construct an SPDP announcement.
 pub struct SpdpParticipantData {
-  protocol_version : @core.ProtocolVersion
-  vendor_id : @core.VendorId
-  participant_guid : @core.Guid
-  domain_id : UInt32
-  lease_seconds : Int32
-  lease_nanoseconds : UInt32
-  builtin_endpoint_set : UInt32
-  metatraffic_unicast_locators : Array[@core.Locator]
-  metatraffic_multicast_locators : Array[@core.Locator]
-  default_unicast_locators : Array[@core.Locator]
-  default_multicast_locators : Array[@core.Locator]
+  priv protocol_version : @core.ProtocolVersion
+  priv vendor_id : @core.VendorId
+  priv participant_guid : @core.Guid
+  priv domain_id : UInt32
+  priv lease_seconds : Int32
+  priv lease_nanoseconds : UInt32
+  priv builtin_endpoint_set : UInt32
+  priv metatraffic_unicast_locators : Array[@core.Locator]
+  priv metatraffic_multicast_locators : Array[@core.Locator]
+  priv default_unicast_locators : Array[@core.Locator]
+  priv default_multicast_locators : Array[@core.Locator]
 }
 
 ///|
@@ -159,7 +159,7 @@ pub fn SpdpParticipantData::builtin_endpoint_set(
 pub fn SpdpParticipantData::metatraffic_unicast_locators(
   self : SpdpParticipantData,
 ) -> Array[@core.Locator] {
-  self.metatraffic_unicast_locators
+  self.metatraffic_unicast_locators.copy()
 }
 
 ///|
@@ -167,7 +167,7 @@ pub fn SpdpParticipantData::metatraffic_unicast_locators(
 pub fn SpdpParticipantData::metatraffic_multicast_locators(
   self : SpdpParticipantData,
 ) -> Array[@core.Locator] {
-  self.metatraffic_multicast_locators
+  self.metatraffic_multicast_locators.copy()
 }
 
 ///|
@@ -175,7 +175,7 @@ pub fn SpdpParticipantData::metatraffic_multicast_locators(
 pub fn SpdpParticipantData::default_unicast_locators(
   self : SpdpParticipantData,
 ) -> Array[@core.Locator] {
-  self.default_unicast_locators
+  self.default_unicast_locators.copy()
 }
 
 ///|
@@ -183,7 +183,7 @@ pub fn SpdpParticipantData::default_unicast_locators(
 pub fn SpdpParticipantData::default_multicast_locators(
   self : SpdpParticipantData,
 ) -> Array[@core.Locator] {
-  self.default_multicast_locators
+  self.default_multicast_locators.copy()
 }
 
 ///|

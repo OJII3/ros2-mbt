@@ -224,14 +224,22 @@ async test "shared user socket dispatches reliable ROS graph DATA and ACKNACK" {
   let graph_writer = ReliableRosDiscoveryPublisher::new_for_subscription(
     sender, remote_prefix, vendor_id, writer_id, subscription, 1L,
   ).unwrap()
-  participant.ros_graph.graph_subscriptions.push(graph_reader)
-  participant.ros_graph.graph_publishers.push(graph_writer)
+  participant.ros_graph.graph_subscriptions.push({
+    guid: publication.endpoint_guid(),
+    subscription: graph_reader,
+  })
+  participant.ros_graph.graph_publishers.push({
+    guid: subscription.endpoint_guid(),
+    publisher: graph_writer,
+  })
   let gid = @ros_types.Gid::from_guid(@rtps.Guid::new(remote_prefix, writer_id))
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
   let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker").unwrap()
   graph_node.add_writer_gid(gid)
   info.add_node(graph_node)
-  participant.ros_graph.graph_publishers[0].announce_once(info).unwrap()
+  participant.ros_graph.graph_publishers[0].publisher
+  .announce_once(info)
+  .unwrap()
   let (data_message, data_source) = @async.with_timeout(2000, () => {
     @wire.receive_rtps_message(user_socket)
   }).unwrap()
@@ -245,8 +253,14 @@ async test "shared user socket dispatches reliable ROS graph DATA and ACKNACK" {
   }).unwrap()
   participant.handle_user_message(acknack_message, acknack_source).unwrap()
   assert_eq(participant.graph().ros_participant_count(), 1)
-  assert_eq(participant.ros_graph.graph_subscriptions[0].sample_count(), 1)
-  assert_eq(participant.ros_graph.graph_publishers[0].history_length(), 0)
+  assert_eq(
+    participant.ros_graph.graph_subscriptions[0].subscription.sample_count(),
+    1,
+  )
+  assert_eq(
+    participant.ros_graph.graph_publishers[0].publisher.history_length(),
+    0,
+  )
 }
 
 ///|
@@ -293,7 +307,10 @@ async test "periodic graph HEARTBEAT recovers a missed initial DATA sample" {
   let local_writer = ReliableRosDiscoveryPublisher::new_for_subscription(
     user_socket, local_prefix, vendor_id, publication_id, remote_subscription, 1L,
   ).unwrap()
-  node.middleware.backend.ros_graph.graph_publishers.push(local_writer)
+  node.middleware.backend.ros_graph.graph_publishers.push({
+    guid: remote_subscription.endpoint_guid(),
+    publisher: local_writer,
+  })
   let gid = @ros_types.Gid::from_guid(
     @rtps.Guid::new(local_prefix, publication_id),
   )
@@ -301,7 +318,7 @@ async test "periodic graph HEARTBEAT recovers a missed initial DATA sample" {
   let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker").unwrap()
   graph_node.add_writer_gid(gid)
   info.add_node(graph_node)
-  node.middleware.backend.ros_graph.graph_publishers[0]
+  node.middleware.backend.ros_graph.graph_publishers[0].publisher
   .announce_once(info)
   .unwrap()
   ignore(@wire.receive_rtps_message(remote_receiver).unwrap())

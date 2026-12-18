@@ -108,7 +108,6 @@ fn service_payload_client_id(guid : @rtps.Guid) -> UInt64 {
 ///|
 /// A ROS service client using reliable request/reply DATA endpoints.
 pub struct RosServiceClient {
-  service : @ros_types.RosService
   priv middleware : MiddlewareServiceClient
 }
 
@@ -166,7 +165,7 @@ pub fn RosServiceClient::new_with_wire_format(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok({ service, middleware, })
+  Ok({ middleware, })
 }
 
 ///|
@@ -218,7 +217,7 @@ pub fn RosServiceClient::new_with_shared_socket_and_wire_format(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok({ service, middleware, })
+  Ok({ middleware, })
 }
 
 ///|

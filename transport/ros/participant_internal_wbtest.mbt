@@ -1,0 +1,320 @@
+///|
+const WBTEST_RECEIVE_TIMEOUT_MS : Int32 = 5_000
+
+///|
+async fn[T] wbtest_receive(receive : async () -> T) -> T {
+  @async.with_timeout(WBTEST_RECEIVE_TIMEOUT_MS, receive)
+}
+
+///|
+async fn wbtest_receive_message(
+  socket : @wire.Udp,
+) -> Result[(@rtps.Message, @socket.Addr), String] {
+  @wire.receive_rtps_message(socket)
+}
+
+///|
+async fn wbtest_send_data(
+  socket : @wire.Udp,
+  data : @rtps.DataSubmessage,
+  guid_prefix : @rtps.GuidPrefix,
+  vendor_id : @rtps.VendorId,
+  destination : @socket.Addr,
+) -> Result[Unit, String] {
+  @wire.send_rtps_message(
+    socket,
+    data.to_message(guid_prefix, vendor_id),
+    destination,
+  )
+}
+
+///|
+async fn wbtest_participant_history_sequences(
+  socket : @wire.Udp,
+) -> Array[Int64] {
+  let sequences : Array[Int64] = []
+  while sequences.length() < 2 {
+    let (message, _) = @async.with_timeout(1000, async fn() {
+      wbtest_receive_message(socket).unwrap()
+    })
+    for submessage in message.submessages() {
+      if submessage.id() == Data {
+        sequences.push(
+          @rtps.DataSubmessage::from_submessage(submessage)
+          .unwrap()
+          .writer_sequence_number(),
+        )
+      }
+    }
+  }
+  sequences
+}
+
+///|
+async test "SPDP refresh reuses registered history and new or rediscovered peers receive all endpoints" {
+  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let remote1_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer remote1_socket.close()
+  let remote2_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer remote2_socket.close()
+  let participant_id = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+  ).unwrap()
+  let reader_id = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+  ).unwrap()
+  let participants : Array[@rtps.SpdpParticipantData] = []
+  for id in 0..<3 {
+    participants.push(
+      @rtps.SpdpParticipantData::new(
+        @rtps.Guid::new(
+          @rtps.GuidPrefix::from_array([
+            id.to_byte(),
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+          ]).unwrap(),
+          participant_id,
+        ),
+        @rtps.VendorId::new(1, 15),
+        0,
+        60,
+        0U,
+        3U,
+      ),
+    )
+  }
+  participants[1].add_metatraffic_unicast(
+    remote1_socket.local_unicast_locator().unwrap(),
+  )
+  participants[2].add_metatraffic_unicast(
+    remote2_socket.local_unicast_locator().unwrap(),
+  )
+  let session = @discovery.DiscoverySession::new(
+    discovery_socket,
+    participants[0],
+    reader_id,
+    participant_id,
+    remote1_socket.local_addr(),
+    1L,
+  ).unwrap()
+  let node = RosParticipant::from_discovery_session(session, user_socket).unwrap()
+  defer node.close()
+  for id in 1..<3 {
+    node
+    .register_endpoint(
+      @rtps.SedpEndpointData::new(
+        Publication,
+        @rtps.Guid::new(
+          participants[0].participant_guid().prefix(),
+          @rtps.EntityId::new(Bytes::from_array([id.to_byte(), 0, 0]), 0x02).unwrap(),
+        ),
+        "rt/chatter",
+        "std_msgs::msg::dds_::String_",
+      ).unwrap(),
+    )
+    .unwrap()
+  }
+  assert_eq(node.discovery.next_sedp_sequence_number(Publication), 3L)
+  for (peer_index, socket) in [(1, remote1_socket), (2, remote2_socket)] {
+    let remote = participants[peer_index]
+    wbtest_send_data(
+      socket,
+      remote.to_data_submessage(reader_id, participant_id, 1L),
+      remote.participant_guid().prefix(),
+      remote.vendor_id(),
+      discovery_socket.local_addr(),
+    ).unwrap()
+    assert_true(
+      wbtest_receive(() => node.receive_discovery_once()).unwrap().1
+      is Participant(_),
+    )
+    assert_eq(wbtest_participant_history_sequences(socket), [1L, 2L])
+    assert_eq(node.discovery.next_sedp_sequence_number(Publication), 3L)
+  }
+  let remote = participants[1]
+  for sequence in 2..<12 {
+    wbtest_send_data(
+      remote1_socket,
+      remote.to_data_submessage(reader_id, participant_id, sequence.to_int64()),
+      remote.participant_guid().prefix(),
+      remote.vendor_id(),
+      discovery_socket.local_addr(),
+    ).unwrap()
+    assert_true(
+      wbtest_receive(() => node.receive_discovery_once()).unwrap().1
+      is Participant(_),
+    )
+    assert_eq(node.discovery.next_sedp_sequence_number(Publication), 3L)
+  }
+  wbtest_send_data(
+    remote1_socket,
+    remote.to_dispose_data_submessage(reader_id, participant_id, 12L),
+    remote.participant_guid().prefix(),
+    remote.vendor_id(),
+    discovery_socket.local_addr(),
+  ).unwrap()
+  assert_true(
+    wbtest_receive(() => node.receive_discovery_once()).unwrap().1
+    is ParticipantRemoved(_),
+  )
+  wbtest_send_data(
+    remote1_socket,
+    remote.to_data_submessage(reader_id, participant_id, 13L),
+    remote.participant_guid().prefix(),
+    remote.vendor_id(),
+    discovery_socket.local_addr(),
+  ).unwrap()
+  let received = match wbtest_receive(() => node.receive_discovery_once()) {
+    Ok(value) => value
+    Err(message) => fail(message)
+  }
+  assert_true(received.1 is Participant(_))
+  assert_eq(wbtest_participant_history_sequences(remote1_socket), [1L, 2L])
+  assert_eq(node.discovery.next_sedp_sequence_number(Publication), 3L)
+}
+
+///|
+async test "automatic ROS graph information cache follows endpoint changes" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let participant = @wire.new_ddsi_participant(
+    prefix,
+    @rtps.VendorId::new(1, 15),
+    0,
+    0,
+    0x7F000001U,
+    60,
+  ).unwrap()
+  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer discovery_socket.close()
+  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer user_socket.close()
+  let node = RosParticipant::from_sockets(
+    discovery_socket, user_socket, participant, 0, 1L,
+  ).unwrap()
+  node.set_ros_node_identity("/demo", "talker").unwrap()
+  assert_true(node.ros_graph.latest_graph_info is Some(_))
+  let writer_id = @rtps.EntityId::new(b"pub", 0xC2).unwrap()
+  let topic = @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String").unwrap()
+  node
+  .register_topic_endpoint(
+    topic,
+    Publication,
+    writer_id,
+    @rtps.SedpQos::default(),
+  )
+  .unwrap()
+  let cached = match node.ros_graph.latest_graph_info {
+    Some(value) => value
+    None => fail("automatic ROS graph information was not cached")
+  }
+  assert_eq(cached.node_entities_info_seq()[0].writer_gid_seq().length(), 1)
+  node.unregister_endpoint(@rtps.Guid::new(prefix, writer_id)).unwrap()
+  let cleared = match node.ros_graph.latest_graph_info {
+    Some(value) => value
+    None => fail("automatic ROS graph information was not refreshed")
+  }
+  assert_eq(cleared.node_entities_info_seq()[0].writer_gid_seq().length(), 0)
+  node.close()
+}
+
+///|
+async test "endpoint registration separates admission from send failures" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let data = @wire.new_ddsi_participant(
+    prefix,
+    @rtps.VendorId::new(1, 15),
+    0U,
+    0U,
+    0x7F000001U,
+    60,
+  ).unwrap()
+  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let node = RosParticipant::from_sockets(
+    discovery_socket, user_socket, data, 0U, 1L,
+  ).unwrap()
+  let endpoint = @rtps.SedpEndpointData::new(
+    Publication,
+    @rtps.Guid::new(prefix, @rtps.EntityId::new(b"pub", 0x02).unwrap()),
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  node.register_endpoint(endpoint).unwrap()
+  assert_eq(node.local_endpoints().length(), 1)
+  assert_eq(node.discovery.next_sedp_sequence_number(Publication), 2L)
+  assert_true(node.register_endpoint(endpoint) is Err(_))
+  assert_eq(node.local_endpoints().length(), 1)
+
+  let remote_prefix = @rtps.GuidPrefix::from_array([
+    1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let spdp_writer_id = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+  ).unwrap()
+  let spdp_reader_id = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+  ).unwrap()
+  let remote_sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer remote_sender.close()
+  let remote = @rtps.SpdpParticipantData::new(
+    @rtps.Guid::new(remote_prefix, spdp_writer_id),
+    data.vendor_id(),
+    0U,
+    60,
+    0U,
+    3U,
+  )
+  remote.add_metatraffic_unicast(remote_sender.local_unicast_locator().unwrap())
+  wbtest_send_data(
+    remote_sender,
+    remote.to_data_submessage(spdp_reader_id, spdp_writer_id, 1L),
+    remote_prefix,
+    remote.vendor_id(),
+    discovery_socket.local_addr(),
+  ).unwrap()
+  let received = match wbtest_receive(() => node.receive_discovery_once()) {
+    Ok(value) => value
+    Err(message) => fail(message)
+  }
+  assert_true(received.1 is Participant(_))
+  let second = @rtps.SedpEndpointData::new(
+    Publication,
+    @rtps.Guid::new(prefix, @rtps.EntityId::new(b"two", 0x02).unwrap()),
+    "rt/second",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  assert_true(node.register_endpoint(second) is Ok(_))
+  assert_eq(node.local_endpoints().length(), 2)
+  assert_eq(node.discovery.next_sedp_sequence_number(Publication), 3L)
+  discovery_socket.close()
+  // Once admitted, a send failure preserves both registration and queued effects.
+  let third = @rtps.SedpEndpointData::new(
+    Publication,
+    @rtps.Guid::new(prefix, @rtps.EntityId::new(b"tri", 0x02).unwrap()),
+    "rt/third",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  assert_true(node.register_endpoint(third) is Err(_))
+  assert_eq(node.local_endpoints().length(), 3)
+  assert_eq(node.discovery.next_sedp_sequence_number(Publication), 4L)
+  assert_true(node.discovery.flush_outgoing() is Err(_))
+  node.close()
+}

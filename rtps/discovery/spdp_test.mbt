@@ -315,3 +315,32 @@ test "SPDP builds a participant dispose DATA sample" {
     guid,
   )
 }
+
+///|
+test "SPDP locator getters return snapshots" {
+  let participant = @discovery.SpdpParticipantData::new(
+    spdp_test_guid().unwrap(),
+    @core.VendorId::new(1, 15),
+    0,
+    60,
+    0,
+    @discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
+  )
+  let locator = @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7410).unwrap()
+  participant.add_metatraffic_unicast(locator)
+  participant.add_metatraffic_multicast(locator)
+  participant.add_default_unicast(locator)
+  participant.add_default_multicast(locator)
+  let metatraffic_unicast = participant.metatraffic_unicast_locators()
+  metatraffic_unicast.clear()
+  assert_eq(participant.metatraffic_unicast_locators().length(), 1)
+  let metatraffic_multicast = participant.metatraffic_multicast_locators()
+  metatraffic_multicast.clear()
+  assert_eq(participant.metatraffic_multicast_locators().length(), 1)
+  let default_unicast = participant.default_unicast_locators()
+  default_unicast.clear()
+  assert_eq(participant.default_unicast_locators().length(), 1)
+  let default_multicast = participant.default_multicast_locators()
+  default_multicast.clear()
+  assert_eq(participant.default_multicast_locators().length(), 1)
+}

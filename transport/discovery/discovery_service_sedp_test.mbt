@@ -210,8 +210,30 @@ async test "discovery service announces SEDP to all discovered participants" {
     Err(message) => fail(message)
   }
   let service = @discovery.DiscoveryService::new(session)
-  service.graph().ingest(Participant(remote_participant))
-  service.graph().ingest(Participant(second_remote_participant))
+  send_spdp(
+    remote_receiver,
+    remote_participant,
+    reader_id,
+    writer_id,
+    1L,
+    service_socket.local_addr(),
+  ).unwrap()
+  match test_receive(() => service.receive_once()) {
+    Ok(_) => ()
+    Err(message) => fail(message)
+  }
+  send_spdp(
+    second_remote_receiver,
+    second_remote_participant,
+    reader_id,
+    writer_id,
+    1L,
+    service_socket.local_addr(),
+  ).unwrap()
+  match test_receive(() => service.receive_once()) {
+    Ok(_) => ()
+    Err(message) => fail(message)
+  }
   let endpoint_id = match @rtps.EntityId::new(b"def", 0xC2) {
     Ok(value) => value
     Err(message) => fail(message)

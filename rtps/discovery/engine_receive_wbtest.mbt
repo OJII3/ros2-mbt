@@ -785,7 +785,7 @@ test "restarted SPDP announcement allows a peer to restart its SEDP writer" {
     0L,
   )
   assert_true(effects.outgoing.length() > 0)
-  assert_eq(engine.sedp_readers[0].reader.acknowledged_through, 10L)
+  assert_eq(engine.sedp_readers[0].reader.acknowledged_through(), 10L)
   // A retransmitted announcement only recreates the peer's EDP readers; the
   // peer's SEDP writers keep their sequence numbers.
   ignore(engine_test_receive(engine, remote, spdp, 1L))

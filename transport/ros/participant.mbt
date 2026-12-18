@@ -4,14 +4,14 @@
 /// This type owns the socket lifecycle, while endpoint matching and message
 /// serialization remain explicit in the existing topic facades.
 pub struct RosParticipant {
-  participant : @rtps.SpdpParticipantData
-  discovery : @discovery.DiscoveryService
-  user_socket : @wire.Udp
-  user_locator : @rtps.Locator
-  local_endpoints : Array[@rtps.SedpEndpointData]
-  mut announced_participants : Array[@rtps.SpdpParticipantData]
-  mut spdp_socket : @wire.Udp?
-  ros_graph : RosGraph
+  priv participant : @rtps.SpdpParticipantData
+  priv discovery : @discovery.DiscoveryService
+  priv user_socket : @wire.Udp
+  priv user_locator : @rtps.Locator
+  priv local_endpoints : Array[@rtps.SedpEndpointData]
+  priv mut announced_participants : Array[@rtps.SpdpParticipantData]
+  priv mut spdp_socket : @wire.Udp?
+  priv ros_graph : RosGraph
 }
 
 ///|
@@ -210,7 +210,7 @@ pub fn RosParticipant::user_socket(self : RosParticipant) -> @wire.Udp {
 }
 
 ///|
-/// Return the current discovery graph.
+/// Return a snapshot of the current discovery graph.
 pub fn RosParticipant::graph(
   self : RosParticipant,
 ) -> @discovery.DiscoveryGraph {
@@ -222,7 +222,7 @@ pub fn RosParticipant::graph(
 pub fn RosParticipant::local_endpoints(
   self : RosParticipant,
 ) -> Array[@rtps.SedpEndpointData] {
-  self.local_endpoints
+  self.local_endpoints.copy()
 }
 
 ///|
@@ -321,7 +321,6 @@ pub async fn RosParticipant::unregister_endpoint(
     Some(id) if endpoint_guid == @rtps.Guid::new(prefix, id) => {
       self.ros_graph.graph_publication_id = None
       self.ros_graph.graph_publishers = []
-      self.ros_graph.graph_publisher_guids = []
       self.ros_graph.latest_graph_info = None
     }
     _ => ()
@@ -330,7 +329,6 @@ pub async fn RosParticipant::unregister_endpoint(
     Some(id) if endpoint_guid == @rtps.Guid::new(prefix, id) => {
       self.ros_graph.graph_subscription_id = None
       self.ros_graph.graph_subscriptions = []
-      self.ros_graph.graph_subscription_guids = []
     }
     _ => ()
   }
@@ -654,7 +652,7 @@ pub async fn RosParticipant::receive_ros_discovery_info(
     return Err("ROS graph subscription index is out of range")
   }
   let (info, source) = match
-    self.ros_graph.graph_subscriptions[index].receive() {
+    self.ros_graph.graph_subscriptions[index].subscription.receive() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -671,7 +669,7 @@ pub async fn RosParticipant::receive_ros_discovery_heartbeat(
   if index < 0 || index >= self.ros_graph.graph_subscriptions.length() {
     return Err("ROS graph subscription index is out of range")
   }
-  self.ros_graph.graph_subscriptions[index].receive_heartbeat()
+  self.ros_graph.graph_subscriptions[index].subscription.receive_heartbeat()
 }
 
 ///|
@@ -683,7 +681,7 @@ pub async fn RosParticipant::receive_ros_discovery_acknack(
   if index < 0 || index >= self.ros_graph.graph_publishers.length() {
     return Err("ROS graph publisher index is out of range")
   }
-  self.ros_graph.graph_publishers[index].receive_acknack()
+  self.ros_graph.graph_publishers[index].publisher.receive_acknack()
 }
 
 ///|
@@ -695,7 +693,7 @@ pub async fn RosParticipant::receive_ros_discovery_nackfrag(
   if index < 0 || index >= self.ros_graph.graph_publishers.length() {
     return Err("ROS graph publisher index is out of range")
   }
-  self.ros_graph.graph_publishers[index].receive_nackfrag()
+  self.ros_graph.graph_publishers[index].publisher.receive_nackfrag()
 }
 
 ///|
@@ -705,8 +703,8 @@ pub async fn RosParticipant::handle_user_message(
   message : @rtps.Message,
   source : @socket.Addr,
 ) -> Result[Unit, String] {
-  for subscription in self.ros_graph.graph_subscriptions {
-    match subscription.handle_message(message, source) {
+  for entry in self.ros_graph.graph_subscriptions {
+    match entry.subscription.handle_message(message, source) {
       Ok(infos) =>
         for info in infos {
           self.discovery.ingest_ros_discovery_info(info)
@@ -714,8 +712,8 @@ pub async fn RosParticipant::handle_user_message(
       Err(message) => return Err(message)
     }
   }
-  for publisher in self.ros_graph.graph_publishers {
-    if publisher.handle_message(message) is Err(message) {
+  for entry in self.ros_graph.graph_publishers {
+    if entry.publisher.handle_message(message) is Err(message) {
       return Err(message)
     }
   }
@@ -727,8 +725,8 @@ pub async fn RosParticipant::handle_user_message(
 pub async fn RosParticipant::send_ros_discovery_heartbeats(
   self : RosParticipant,
 ) -> Result[Unit, String] {
-  for publisher in self.ros_graph.graph_publishers {
-    if publisher.writer.send_heartbeat() is Err(message) {
+  for entry in self.ros_graph.graph_publishers {
+    if entry.publisher.writer.send_heartbeat() is Err(message) {
       return Err(message)
     }
   }
@@ -744,7 +742,7 @@ pub async fn RosParticipant::receive_ros_discovery_control(
   if index < 0 || index >= self.ros_graph.graph_publishers.length() {
     return Err("ROS graph publisher index is out of range")
   }
-  self.ros_graph.graph_publishers[index].receive_control()
+  self.ros_graph.graph_publishers[index].publisher.receive_control()
 }
 
 ///|
@@ -793,7 +791,7 @@ pub async fn RosParticipant::dispose_and_close(
   }
   let spdp_result = match self.spdp_socket {
     Some(socket) => self.discovery.dispose_once_on(socket)
-    None => self.discovery.session.dispose_once()
+    None => self.discovery.dispose_once()
   }
   match spdp_result {
     Ok(_) => {

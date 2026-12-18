@@ -5,8 +5,6 @@ import {
   "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
   "OJII3/ros2-mbt/rtps/core",
   "OJII3/ros2-mbt/transport/wire",
-  "moonbitlang/core/async",
-  "moonbitlang/core/async/aqueue",
   "moonbitlang/core/async/socket",
 }
 
@@ -21,10 +19,7 @@ pub async fn send_ros_discovery_info(@wire.Udp, @rmw_dds_common.ParticipantEntit
 type DiscoveryClock
 
 pub struct DiscoveryGraph {
-  mut participants : Array[@OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData]
-  mut publications : Array[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData]
-  mut subscriptions : Array[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData]
-  mut ros_participants : Array[@rmw_dds_common.ParticipantEntitiesInfo]
+  // private fields
 }
 pub fn DiscoveryGraph::find_compatible_publications(Self, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[Array[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData], String]
 pub fn DiscoveryGraph::find_publications(Self, String, String) -> Array[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData]
@@ -39,12 +34,12 @@ pub fn DiscoveryGraph::publication_count(Self) -> Int32
 pub fn DiscoveryGraph::publications(Self) -> Array[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData]
 pub fn DiscoveryGraph::ros_participant_count(Self) -> Int32
 pub fn DiscoveryGraph::ros_participants(Self) -> Array[@rmw_dds_common.ParticipantEntitiesInfo]
+pub fn DiscoveryGraph::snapshot(Self) -> Self
 pub fn DiscoveryGraph::subscription_count(Self) -> Int32
 pub fn DiscoveryGraph::subscriptions(Self) -> Array[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData]
 
 pub struct DiscoveryService {
-  session : DiscoverySession
-  graph : DiscoveryGraph
+  // private fields
 }
 pub async fn DiscoveryService::announce_once(Self) -> Result[Unit, String]
 pub async fn DiscoveryService::announce_once_on(Self, @wire.Udp) -> Result[Unit, String]
@@ -53,11 +48,13 @@ pub async fn DiscoveryService::announce_sedp_n(Self, @OJII3/ros2-mbt/rtps/discov
 pub async fn DiscoveryService::announce_sedp_once(Self, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData) -> Result[Unit, String]
 pub async fn DiscoveryService::announce_sedp_to_all(Self, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[Unit, String]
 pub fn DiscoveryService::close(Self) -> Unit
+pub async fn DiscoveryService::dispose_once(Self) -> Result[Unit, String]
 pub async fn DiscoveryService::dispose_once_on(Self, @wire.Udp) -> Result[Unit, String]
 pub async fn DiscoveryService::dispose_sedp_to_all(Self, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[Unit, String]
 pub async fn DiscoveryService::flush_outgoing(Self) -> Result[Unit, String]
 pub fn DiscoveryService::graph(Self) -> DiscoveryGraph
 pub fn DiscoveryService::ingest_ros_discovery_info(Self, @rmw_dds_common.ParticipantEntitiesInfo) -> Unit
+pub fn DiscoveryService::local_addr(Self) -> @socket.Addr
 pub fn DiscoveryService::new(DiscoverySession) -> Self
 pub fn DiscoveryService::next_sedp_sequence_number(Self, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind) -> Int64
 pub fn DiscoveryService::queue_sedp_to_all(Self, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[Unit, String]
@@ -68,17 +65,7 @@ pub async fn DiscoveryService::receive_ros_discovery_info_reliable(Self, @wire.R
 pub async fn DiscoveryService::replay_sedp(Self, @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData) -> Result[Unit, String]
 
 pub struct DiscoverySession {
-  socket : @wire.Udp
-  receive_sockets : Array[@wire.Udp]
-  participant : @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData
-  engine : @OJII3/ros2-mbt/rtps/discovery.DiscoveryEngine
-  outgoing : Array[@OJII3/ros2-mbt/rtps/discovery.DiscoveryOutput]
-  send_lock : @async.Mutex
-  deadline_changes : @aqueue.Queue[Unit]
-  mut rejected_outgoing : Array[@OJII3/ros2-mbt/rtps/discovery.DiscoveryOutput]
-  clock : DiscoveryClock
-  mut pending_events : Array[(@OJII3/ros2-mbt/rtps/discovery.DiscoveryEvent, @socket.Addr)]
-  mut pending_event_index : Int32
+  // private fields
 }
 pub async fn DiscoverySession::announce_forever(Self, Int32) -> Result[Unit, String]
 pub async fn DiscoverySession::announce_n(Self, Int32, Int32) -> Result[Unit, String]
@@ -86,6 +73,7 @@ pub async fn DiscoverySession::announce_once(Self) -> Result[Unit, String]
 pub fn DiscoverySession::close(Self) -> Unit
 pub async fn DiscoverySession::dispose_once(Self) -> Result[Unit, String]
 pub async fn DiscoverySession::flush_outgoing(Self) -> Result[Unit, String]
+pub fn DiscoverySession::local_addr(Self) -> @socket.Addr
 pub fn DiscoverySession::new(@wire.Udp, @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, @core.EntityId, @core.EntityId, @socket.Addr, Int64) -> Result[Self, String]
 pub fn DiscoverySession::new_default(@wire.Udp, @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, UInt32, Int64) -> Result[Self, String]
 pub fn DiscoverySession::new_default_with_receive_sockets(@wire.Udp, Array[@wire.Udp], @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, UInt32, Int64) -> Result[Self, String]

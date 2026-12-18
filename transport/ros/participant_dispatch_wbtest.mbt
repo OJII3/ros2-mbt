@@ -41,7 +41,10 @@ async test "participant dispatcher recovers a dropped graph announcement" {
   let local_writer = ReliableRosDiscoveryPublisher::new_for_subscription(
     user_socket, local_prefix, vendor_id, publication_id, remote_subscription, 1L,
   ).unwrap()
-  participant.ros_graph.graph_publishers.push(local_writer)
+  participant.ros_graph.graph_publishers.push({
+    guid: remote_subscription.endpoint_guid(),
+    publisher: local_writer,
+  })
   let gid = @ros_types.Gid::from_guid(
     @rtps.Guid::new(local_prefix, publication_id),
   )
@@ -49,7 +52,9 @@ async test "participant dispatcher recovers a dropped graph announcement" {
   let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker").unwrap()
   graph_node.add_writer_gid(gid)
   info.add_node(graph_node)
-  participant.ros_graph.graph_publishers[0].announce_once(info).unwrap()
+  participant.ros_graph.graph_publishers[0].publisher
+  .announce_once(info)
+  .unwrap()
   ignore(@wire.receive_rtps_message(remote_receiver).unwrap())
   ignore(@wire.receive_rtps_message(remote_receiver).unwrap())
   participant.send_ros_discovery_heartbeats().unwrap()

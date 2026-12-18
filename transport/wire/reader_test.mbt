@@ -49,7 +49,7 @@ async test "best-effort reader accepts its discovered publication" {
       },
       prefix,
       @rtps.VendorId::new(1, 15),
-      @wire.udp_ipv4_addr(0x7F000001U, reader.socket.local_addr().port.to_int()),
+      @wire.udp_ipv4_addr(0x7F000001U, reader.local_addr().port.to_int()),
     ) {
     Ok(_) => ()
     Err(message) => fail(message)
@@ -68,7 +68,7 @@ async test "best-effort reader accepts its discovered publication" {
       ),
       prefix,
       @rtps.VendorId::new(1, 15),
-      @wire.udp_ipv4_addr(0x7F000001U, reader.socket.local_addr().port.to_int()),
+      @wire.udp_ipv4_addr(0x7F000001U, reader.local_addr().port.to_int()),
     ) {
     Ok(_) => ()
     Err(message) => fail(message)
@@ -79,7 +79,7 @@ async test "best-effort reader accepts its discovered publication" {
       @rtps.DataSubmessage::new(reader_id, writer_id, 1L, b"other participant"),
       other_prefix,
       @rtps.VendorId::new(1, 15),
-      @wire.udp_ipv4_addr(0x7F000001U, reader.socket.local_addr().port.to_int()),
+      @wire.udp_ipv4_addr(0x7F000001U, reader.local_addr().port.to_int()),
     ) {
     Ok(_) => ()
     Err(message) => fail(message)
@@ -97,7 +97,7 @@ async test "best-effort reader accepts its discovered publication" {
     send_message(
       sender,
       wrong_destination,
-      @wire.udp_ipv4_addr(0x7F000001U, reader.socket.local_addr().port.to_int()),
+      @wire.udp_ipv4_addr(0x7F000001U, reader.local_addr().port.to_int()),
     ) {
     Ok(_) => ()
     Err(message) => fail(message)
@@ -108,7 +108,7 @@ async test "best-effort reader accepts its discovered publication" {
       data,
       prefix,
       @rtps.VendorId::new(1, 15),
-      @wire.udp_ipv4_addr(0x7F000001U, reader.socket.local_addr().port.to_int()),
+      @wire.udp_ipv4_addr(0x7F000001U, reader.local_addr().port.to_int()),
     ) {
     Ok(_) => ()
     Err(message) => fail(message)
@@ -153,7 +153,7 @@ async test "best-effort reader accepts DATA with an unknown reader ID" {
     ),
     prefix,
     @rtps.VendorId::new(1, 15),
-    reader.socket.local_addr(),
+    reader.local_addr(),
   ).unwrap()
   let (decoded, _) = test_receive(() => reader.receive()).unwrap()
   assert_eq(decoded.serialized_payload(), b"multicast payload")
@@ -218,7 +218,7 @@ async test "best-effort reader reassembles DATA_FRAG over UDP" {
       send_message(
         sender,
         fragment.to_message(prefix, @rtps.VendorId::new(1, 15)),
-        reader.socket.local_addr(),
+        reader.local_addr(),
       ) {
       Ok(_) => ()
       Err(message) => fail(message)

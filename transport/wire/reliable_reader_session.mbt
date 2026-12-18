@@ -4,14 +4,14 @@
 /// HEARTBEAT submessages are acknowledged internally. The caller receives
 /// only DATA samples, so unrelated RTPS traffic can share the same socket.
 pub struct ReliableDataReaderSession {
-  socket : Udp
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  destinations : Array[@socket.Addr]
-  writer_prefix : @rtps.GuidPrefix
-  state : ReliableDataReader
-  mut pending_samples : Array[(@rtps.DataSubmessage, @socket.Addr)]
-  mut pending_sample_index : Int32
+  priv socket : Udp
+  priv guid_prefix : @rtps.GuidPrefix
+  priv vendor_id : @rtps.VendorId
+  priv destinations : Array[@socket.Addr]
+  priv writer_prefix : @rtps.GuidPrefix
+  priv state : ReliableDataReader
+  priv mut pending_samples : Array[(@rtps.DataSubmessage, @socket.Addr)]
+  priv mut pending_sample_index : Int32
 }
 
 ///|
@@ -83,11 +83,11 @@ pub async fn ReliableDataReaderSession::handle_message(
           Ok(value) => value
           Err(_) => continue
         }
-        if data.reader_id() != self.state.reader_id &&
+        if data.reader_id() != self.state.reader_id() &&
           data.reader_id() != @rtps.EntityId::unknown() {
           continue
         }
-        if data.writer_id() != self.state.writer_id ||
+        if data.writer_id() != self.state.writer_id() ||
           self.state.has_received_sequence(data.writer_sequence_number()) {
           continue
         }
@@ -105,7 +105,7 @@ pub async fn ReliableDataReaderSession::handle_message(
           Ok(value) => value
           Err(_) => continue
         }
-        if fragment.writer_id() != self.state.writer_id {
+        if fragment.writer_id() != self.state.writer_id() {
           continue
         }
         match self.state.accept_data_frag(fragment) {
@@ -133,10 +133,10 @@ pub async fn ReliableDataReaderSession::handle_message(
           Err(_) => continue
         }
         if (
-            heartbeat.reader_id() != self.state.reader_id &&
+            heartbeat.reader_id() != self.state.reader_id() &&
             heartbeat.reader_id() != @rtps.EntityId::unknown()
           ) ||
-          heartbeat.writer_id() != self.state.writer_id {
+          heartbeat.writer_id() != self.state.writer_id() {
           continue
         }
         if self.acknowledge_heartbeat(heartbeat) is Err(message) {
@@ -153,10 +153,10 @@ pub async fn ReliableDataReaderSession::handle_message(
           Err(_) => continue
         }
         if (
-            heartbeat.reader_id() != self.state.reader_id &&
+            heartbeat.reader_id() != self.state.reader_id() &&
             heartbeat.reader_id() != @rtps.EntityId::unknown()
           ) ||
-          heartbeat.writer_id() != self.state.writer_id {
+          heartbeat.writer_id() != self.state.writer_id() {
           continue
         }
         if self.acknowledge_heartbeat_frag(heartbeat) is Err(message) {
@@ -283,7 +283,7 @@ async fn ReliableDataReaderSession::receive_data_with_optional_writer(
             Ok(value) => value
             Err(_) => continue
           }
-          if data.reader_id() != self.state.reader_id &&
+          if data.reader_id() != self.state.reader_id() &&
             data.reader_id() != @rtps.EntityId::unknown() {
             continue
           }
@@ -308,7 +308,7 @@ async fn ReliableDataReaderSession::receive_data_with_optional_writer(
             Ok(value) => value
             Err(_) => continue
           }
-          if fragment.reader_id() != self.state.reader_id &&
+          if fragment.reader_id() != self.state.reader_id() &&
             fragment.reader_id() != @rtps.EntityId::unknown() {
             continue
           }
@@ -449,7 +449,7 @@ pub async fn ReliableDataReaderSession::receive_heartbeat(
             Ok(value) => value
             Err(_) => continue
           }
-          if data.reader_id() != self.state.reader_id &&
+          if data.reader_id() != self.state.reader_id() &&
             data.reader_id() != @rtps.EntityId::unknown() {
             continue
           }
@@ -473,7 +473,7 @@ pub async fn ReliableDataReaderSession::receive_heartbeat(
             Ok(value) => value
             Err(_) => continue
           }
-          if fragment.reader_id() != self.state.reader_id &&
+          if fragment.reader_id() != self.state.reader_id() &&
             fragment.reader_id() != @rtps.EntityId::unknown() {
             continue
           }
@@ -493,10 +493,10 @@ pub async fn ReliableDataReaderSession::receive_heartbeat(
             Err(_) => continue
           }
           if (
-              heartbeat.reader_id() != self.state.reader_id &&
+              heartbeat.reader_id() != self.state.reader_id() &&
               heartbeat.reader_id() != @rtps.EntityId::unknown()
             ) ||
-            heartbeat.writer_id() != self.state.writer_id {
+            heartbeat.writer_id() != self.state.writer_id() {
             continue
           }
           match self.acknowledge_heartbeat(heartbeat) {
@@ -613,6 +613,14 @@ pub fn ReliableDataReaderSession::sample_count(
   self : ReliableDataReaderSession,
 ) -> Int32 {
   self.state.sample_count()
+}
+
+///|
+/// Return the number of sequence numbers still retained for duplicate checks.
+pub fn ReliableDataReaderSession::retained_sample_count(
+  self : ReliableDataReaderSession,
+) -> Int32 {
+  self.state.retained_sample_count()
 }
 
 ///|

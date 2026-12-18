@@ -264,7 +264,7 @@ pub fn NackFragSubmessage::num_bits(self : NackFragSubmessage) -> UInt32 {
 ///|
 /// Return the fragment bitmap words.
 pub fn NackFragSubmessage::bitmap(self : NackFragSubmessage) -> Array[UInt32] {
-  self.bitmap
+  self.bitmap.copy()
 }
 
 ///|

@@ -2,8 +2,8 @@
 /// An RTPS message containing one fixed header and zero or more submessages.
 #derive(Eq, Debug)
 pub struct Message {
-  header : Header
-  submessages : Array[Submessage]
+  priv header : Header
+  priv submessages : Array[Submessage]
 }
 
 ///|
@@ -33,7 +33,7 @@ pub fn Message::header(self : Message) -> Header {
 ///|
 /// Return the RTPS message submessages.
 pub fn Message::submessages(self : Message) -> Array[Submessage] {
-  self.submessages
+  self.submessages.copy()
 }
 
 ///|
