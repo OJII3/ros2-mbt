@@ -75,6 +75,20 @@ pub fn SpdpParticipantData::new(
 }
 
 ///|
+/// Return a deep copy that shares no mutable locator arrays.
+pub fn SpdpParticipantData::copy(
+  self : SpdpParticipantData,
+) -> SpdpParticipantData {
+  {
+    ..self,
+    metatraffic_unicast_locators: self.metatraffic_unicast_locators.copy(),
+    metatraffic_multicast_locators: self.metatraffic_multicast_locators.copy(),
+    default_unicast_locators: self.default_unicast_locators.copy(),
+    default_multicast_locators: self.default_multicast_locators.copy(),
+  }
+}
+
+///|
 /// Add a metatraffic unicast locator.
 pub fn SpdpParticipantData::add_metatraffic_unicast(
   self : SpdpParticipantData,

@@ -70,7 +70,7 @@ pub fn DiscoveryEngine::new(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let participant = config.participant
+  let participant = config.participant.copy()
   Ok({
     participant,
     reader_id: config.reader_id,
@@ -122,7 +122,7 @@ pub fn DiscoveryEngine::advance(
   let outgoing = match self.heartbeat_deadline {
     Some(deadline) if now_ms >= deadline => {
       self.heartbeat_deadline = Some(now_ms + 1000L)
-      self.sender.heartbeats(self.spdp.participants())
+      self.sender.heartbeats(self.spdp.participants_for_read())
     }
     _ => []
   }

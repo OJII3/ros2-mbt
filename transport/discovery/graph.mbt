@@ -43,11 +43,21 @@ fn DiscoveryGraph::remove_ros_endpoint(
 /// Return a snapshot that shares no mutable arrays with this graph.
 pub fn DiscoveryGraph::snapshot(self : DiscoveryGraph) -> DiscoveryGraph {
   {
-    participants: self.participants.copy(),
-    publications: self.publications.copy(),
-    subscriptions: self.subscriptions.copy(),
-    ros_participants: self.ros_participants.copy(),
+    participants: self.participants.map(fn(participant) { participant.copy() }),
+    publications: self.publications.map(fn(publication) { publication.copy() }),
+    subscriptions: self.subscriptions.map(fn(subscription) {
+      subscription.copy()
+    }),
+    ros_participants: self.ros_participants.map(fn(info) { info.copy() }),
   }
+}
+
+///|
+/// Borrow participants for read-only internal processing without deep copies.
+fn DiscoveryGraph::participants_for_read(
+  self : DiscoveryGraph,
+) -> Array[@rtps.SpdpParticipantData] {
+  self.participants
 }
 
 ///|
@@ -73,24 +83,24 @@ pub fn DiscoveryGraph::ingest(
         self.participants.search_by(fn(existing) {
           existing.participant_guid() == participant.participant_guid()
         }) {
-        Some(index) => self.participants[index] = participant
-        None => self.participants.push(participant)
+        Some(index) => self.participants[index] = participant.copy()
+        None => self.participants.push(participant.copy())
       }
     Publication(publication) =>
       match
         self.publications.search_by(fn(existing) {
           existing.endpoint_guid() == publication.endpoint_guid()
         }) {
-        Some(index) => self.publications[index] = publication
-        None => self.publications.push(publication)
+        Some(index) => self.publications[index] = publication.copy()
+        None => self.publications.push(publication.copy())
       }
     Subscription(subscription) =>
       match
         self.subscriptions.search_by(fn(existing) {
           existing.endpoint_guid() == subscription.endpoint_guid()
         }) {
-        Some(index) => self.subscriptions[index] = subscription
-        None => self.subscriptions.push(subscription)
+        Some(index) => self.subscriptions[index] = subscription.copy()
+        None => self.subscriptions.push(subscription.copy())
       }
     EndpointRemoved(kind, endpoint_guid) => {
       match kind {
@@ -151,8 +161,8 @@ pub fn DiscoveryGraph::ingest_ros_discovery_info(
     self.ros_participants.search_by(fn(existing) {
       existing.gid() == info.gid()
     }) {
-    Some(index) => self.ros_participants[index] = info
-    None => self.ros_participants.push(info)
+    Some(index) => self.ros_participants[index] = info.copy()
+    None => self.ros_participants.push(info.copy())
   }
 }
 
@@ -167,7 +177,7 @@ pub fn DiscoveryGraph::ros_participant_count(self : DiscoveryGraph) -> Int32 {
 pub fn DiscoveryGraph::ros_participants(
   self : DiscoveryGraph,
 ) -> Array[@rmw_dds_common.ParticipantEntitiesInfo] {
-  self.ros_participants.copy()
+  self.ros_participants.map(fn(info) { info.copy() })
 }
 
 ///|
@@ -175,7 +185,7 @@ pub fn DiscoveryGraph::ros_participants(
 pub fn DiscoveryGraph::participants(
   self : DiscoveryGraph,
 ) -> Array[@rtps.SpdpParticipantData] {
-  self.participants.copy()
+  self.participants.map(fn(participant) { participant.copy() })
 }
 
 ///|
@@ -197,7 +207,7 @@ pub fn DiscoveryGraph::participant_vendor_id(
 pub fn DiscoveryGraph::publications(
   self : DiscoveryGraph,
 ) -> Array[@rtps.SedpEndpointData] {
-  self.publications.copy()
+  self.publications.map(fn(publication) { publication.copy() })
 }
 
 ///|
@@ -205,7 +215,7 @@ pub fn DiscoveryGraph::publications(
 pub fn DiscoveryGraph::subscriptions(
   self : DiscoveryGraph,
 ) -> Array[@rtps.SedpEndpointData] {
-  self.subscriptions.copy()
+  self.subscriptions.map(fn(subscription) { subscription.copy() })
 }
 
 ///|
@@ -219,7 +229,7 @@ pub fn DiscoveryGraph::find_publications(
   for publication in self.publications {
     if publication.topic_name() == topic_name &&
       publication.type_name() == type_name {
-      result.push(publication)
+      result.push(publication.copy())
     }
   }
   result
@@ -236,7 +246,7 @@ pub fn DiscoveryGraph::find_subscriptions(
   for subscription in self.subscriptions {
     if subscription.topic_name() == topic_name &&
       subscription.type_name() == type_name {
-      result.push(subscription)
+      result.push(subscription.copy())
     }
   }
   result
@@ -259,7 +269,7 @@ pub fn DiscoveryGraph::find_compatible_publications(
       Err(message) => return Err(message)
     }
     if compatible {
-      result.push(publication)
+      result.push(publication.copy())
     }
   }
   Ok(result)

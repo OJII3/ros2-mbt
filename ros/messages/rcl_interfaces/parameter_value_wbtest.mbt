@@ -168,6 +168,34 @@ test "Parameter descriptor and result messages round trip" {
 }
 
 ///|
+test "parameter list result snapshots and copy helper isolate arrays" {
+  let names = ["alpha", "beta"]
+  let prefixes = ["/demo"]
+  let result = RosParameterListResult::new(names, prefixes)
+  names.push("gamma")
+  prefixes.clear()
+  assert_eq(result.names(), ["alpha", "beta"])
+  assert_eq(result.prefixes(), ["/demo"])
+  let returned_names = result.names()
+  returned_names.clear()
+  let returned_prefixes = result.prefixes()
+  returned_prefixes.push("/other")
+  assert_eq(result.names(), ["alpha", "beta"])
+  assert_eq(result.prefixes(), ["/demo"])
+  let copied = result.copy()
+  copied.names().push("ignored")
+  assert_eq(result.names(), ["alpha", "beta"])
+  let original = IntegerArrayValue([1L, 2L])
+  match original.copy() {
+    IntegerArrayValue(values) => {
+      values.clear()
+      assert_eq(original, IntegerArrayValue([1L, 2L]))
+    }
+    _ => fail("expected an integer array parameter value")
+  }
+}
+
+///|
 test "Parameter descriptor rejects malformed bounded ranges" {
   let writer = @cdr.Writer::new()
   writer.write_string("bad")

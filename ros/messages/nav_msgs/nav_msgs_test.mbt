@@ -47,3 +47,24 @@ test "nav_msgs message types CDR round trip" {
     grid_with_data,
   )
 }
+
+///|
+test "nav_msgs sequence getters return snapshots" {
+  let path = @nav_msgs.Path::new(@std_msgs.Header::default(), [
+    @geometry_msgs.PoseStamped::new(
+      @std_msgs.Header::default(),
+      @geometry_msgs.Pose::default(),
+    ),
+  ])
+  let poses = path.poses()
+  poses.clear()
+  assert_eq(path.poses().length(), 1)
+  let grid = @nav_msgs.OccupancyGrid::new(
+    @std_msgs.Header::default(),
+    @nav_msgs.MapMetaData::default(),
+    [-1, 0, 100],
+  )
+  let data = grid.data()
+  data.clear()
+  assert_eq(grid.data(), [-1, 0, 100])
+}

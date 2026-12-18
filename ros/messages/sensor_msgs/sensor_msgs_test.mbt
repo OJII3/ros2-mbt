@@ -179,3 +179,27 @@ test "sensor_msgs sequence fields CDR round trip" {
     point_cloud,
   )
 }
+
+///|
+test "sensor_msgs sequence getters return snapshots" {
+  let imu = @sensor_msgs.Imu::default()
+  let covariance = imu.orientation_covariance()
+  covariance.clear()
+  assert_eq(imu.orientation_covariance().length(), 9)
+  let image = @sensor_msgs.Image::new(
+    @std.Header::default(),
+    1U,
+    1U,
+    "rgb8",
+    0,
+    3U,
+    [1, 2, 3],
+  )
+  let data = image.data()
+  data.push(4)
+  assert_eq(image.data(), [1, 2, 3])
+  let joint = @sensor_msgs.JointState::default()
+  let names = joint.name()
+  names.push("joint")
+  assert_eq(joint.name().length(), 0)
+}

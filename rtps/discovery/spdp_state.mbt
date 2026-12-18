@@ -15,7 +15,7 @@ struct SpdpRemoteParticipant {
 ///|
 /// Create discovery state for a local participant.
 pub fn SpdpState::new(local_participant : SpdpParticipantData) -> SpdpState {
-  { local_participant, participants: [], }
+  { local_participant: local_participant.copy(), participants: [], }
 }
 
 ///|
@@ -113,12 +113,12 @@ fn SpdpState::receive_sample(
           if self.participants[index].participant.participant_guid() ==
             participant.participant_guid() {
             self.participants[index] = remote
-            return [Participant(participant)]
+            return [Participant(participant.copy())]
           }
         }
         self.participants.push(remote)
       }
-      [Participant(participant)]
+      [Participant(participant.copy())]
     }
   }
 }
@@ -152,6 +152,14 @@ pub(all) enum ParticipantEvent {
 ///|
 /// Return a snapshot of remote participants for locator lookup.
 pub fn SpdpState::participants(self : SpdpState) -> Array[SpdpParticipantData] {
+  self.participants.map(fn(remote) { remote.participant.copy() })
+}
+
+///|
+/// Borrow remote participants for read-only internal processing without copies.
+fn SpdpState::participants_for_read(
+  self : SpdpState,
+) -> Array[SpdpParticipantData] {
   self.participants.map(fn(remote) { remote.participant })
 }
 

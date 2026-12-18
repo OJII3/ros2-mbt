@@ -72,6 +72,16 @@ pub fn NodeEntitiesInfo::new(
 }
 
 ///|
+/// Return a deep copy that shares no mutable GID arrays.
+pub fn NodeEntitiesInfo::copy(self : NodeEntitiesInfo) -> NodeEntitiesInfo {
+  {
+    ..self,
+    reader_gid_seq: self.reader_gid_seq.copy(),
+    writer_gid_seq: self.writer_gid_seq.copy(),
+  }
+}
+
+///|
 /// Return the node namespace.
 pub fn NodeEntitiesInfo::node_namespace(self : NodeEntitiesInfo) -> String {
   self.node_namespace
@@ -86,13 +96,13 @@ pub fn NodeEntitiesInfo::node_name(self : NodeEntitiesInfo) -> String {
 ///|
 /// Return the reader GIDs.
 pub fn NodeEntitiesInfo::reader_gid_seq(self : NodeEntitiesInfo) -> Array[Gid] {
-  self.reader_gid_seq
+  self.reader_gid_seq.copy()
 }
 
 ///|
 /// Return the writer GIDs.
 pub fn NodeEntitiesInfo::writer_gid_seq(self : NodeEntitiesInfo) -> Array[Gid] {
-  self.writer_gid_seq
+  self.writer_gid_seq.copy()
 }
 
 ///|
@@ -146,6 +156,19 @@ pub fn ParticipantEntitiesInfo::new(gid : Gid) -> ParticipantEntitiesInfo {
 }
 
 ///|
+/// Return a deep copy that shares no mutable GID or node arrays.
+pub fn ParticipantEntitiesInfo::copy(
+  self : ParticipantEntitiesInfo,
+) -> ParticipantEntitiesInfo {
+  {
+    ..self,
+    node_entities_info_seq: self.node_entities_info_seq.map(fn(node) {
+      node.copy()
+    }),
+  }
+}
+
+///|
 /// Return the participant GID.
 pub fn ParticipantEntitiesInfo::gid(self : ParticipantEntitiesInfo) -> Gid {
   self.gid
@@ -156,7 +179,7 @@ pub fn ParticipantEntitiesInfo::gid(self : ParticipantEntitiesInfo) -> Gid {
 pub fn ParticipantEntitiesInfo::node_entities_info_seq(
   self : ParticipantEntitiesInfo,
 ) -> Array[NodeEntitiesInfo] {
-  self.node_entities_info_seq
+  self.node_entities_info_seq.map(fn(node) { node.copy() })
 }
 
 ///|
@@ -165,7 +188,7 @@ pub fn ParticipantEntitiesInfo::add_node(
   self : ParticipantEntitiesInfo,
   node : NodeEntitiesInfo,
 ) -> Unit {
-  self.node_entities_info_seq.push(node)
+  self.node_entities_info_seq.push(node.copy())
 }
 
 ///|

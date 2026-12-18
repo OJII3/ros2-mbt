@@ -45,6 +45,18 @@ pub fn RosParameterValue::is_unset(self : RosParameterValue) -> Bool {
 }
 
 ///|
+/// Return a deep copy that shares no mutable array payloads.
+pub fn RosParameterValue::copy(self : RosParameterValue) -> RosParameterValue {
+  match self {
+    BoolArrayValue(values) => BoolArrayValue(values.copy())
+    IntegerArrayValue(values) => IntegerArrayValue(values.copy())
+    DoubleArrayValue(values) => DoubleArrayValue(values.copy())
+    StringArrayValue(values) => StringArrayValue(values.copy())
+    other => other
+  }
+}
+
+///|
 /// Write this parameter value's `ParameterValue` fields into a CDR stream.
 pub fn RosParameterValue::write_cdr(
   self : RosParameterValue,

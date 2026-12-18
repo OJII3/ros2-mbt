@@ -92,6 +92,7 @@ pub struct RosParameterListResult {
   names : Array[String]
   prefixes : Array[String]
 }
+pub fn RosParameterListResult::copy(Self) -> Self
 pub fn RosParameterListResult::equal(Self, Self) -> Bool
 pub fn RosParameterListResult::names(Self) -> Array[String]
 pub fn RosParameterListResult::new(Array[String], Array[String]) -> Self
@@ -128,6 +129,7 @@ pub(all) enum RosParameterValue {
   DoubleArrayValue(Array[Double])
   StringArrayValue(Array[String])
 }
+pub fn RosParameterValue::copy(Self) -> Self
 pub fn RosParameterValue::equal(Self, Self) -> Bool
 pub fn RosParameterValue::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn RosParameterValue::is_unset(Self) -> Bool

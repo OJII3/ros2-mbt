@@ -40,6 +40,40 @@ test "ROS discovery info round trips participant and node entities" {
 }
 
 ///|
+test "ROS discovery info getters and copies isolate nested arrays" {
+  let gid = @rmw_dds_common.Gid::new(b"0123456789abcdef").unwrap()
+  let reader_gid = @rmw_dds_common.Gid::new(b"reader-entity-01").unwrap()
+  let writer_gid = @rmw_dds_common.Gid::new(b"writer-entity-01").unwrap()
+  let node = @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker").unwrap()
+  node.add_reader_gid(reader_gid)
+  node.add_writer_gid(writer_gid)
+  let readers = node.reader_gid_seq()
+  readers.clear()
+  assert_eq(node.reader_gid_seq(), [reader_gid])
+  let writers = node.writer_gid_seq()
+  writers.push(reader_gid)
+  assert_eq(node.writer_gid_seq(), [writer_gid])
+  let node_copy = node.copy()
+  node_copy.add_reader_gid(writer_gid)
+  assert_eq(node.reader_gid_seq(), [reader_gid])
+
+  let participant = @rmw_dds_common.ParticipantEntitiesInfo::new(gid)
+  participant.add_node(node)
+  let nodes = participant.node_entities_info_seq()
+  nodes[0].add_reader_gid(writer_gid)
+  nodes.clear()
+  assert_eq(participant.node_entities_info_seq().length(), 1)
+  assert_eq(participant.node_entities_info_seq()[0].reader_gid_seq(), [
+    reader_gid,
+  ])
+  let participant_copy = participant.copy()
+  participant_copy.node_entities_info_seq()[0].add_writer_gid(reader_gid)
+  assert_eq(participant.node_entities_info_seq()[0].writer_gid_seq(), [
+    writer_gid,
+  ])
+}
+
+///|
 test "ROS discovery info rejects oversized names and GIDs" {
   assert_true(@rmw_dds_common.Gid::new(b"short") is Err(_))
   assert_true(

@@ -160,6 +160,12 @@ pub fn SedpQos::with_data_representation(
 }
 
 ///|
+/// Return a deep copy that shares no mutable data representation array.
+pub fn SedpQos::copy(self : SedpQos) -> SedpQos {
+  { ..self, data_representation: self.data_representation.copy(), }
+}
+
+///|
 /// Set the offered/requested deadline in seconds and nanoseconds.
 pub fn SedpQos::with_deadline(
   self : SedpQos,
@@ -170,7 +176,7 @@ pub fn SedpQos::with_deadline(
     return Err(@errors.RosError::protocol("SEDP deadline duration is invalid"))
   }
   Ok({
-    ..self,
+    ..self.copy(),
     deadline_seconds: seconds,
     deadline_fraction: qos_nanoseconds_to_fraction(nanoseconds),
   })
@@ -193,7 +199,7 @@ pub fn SedpQos::with_liveliness(
     )
   }
   Ok({
-    ..self,
+    ..self.copy(),
     liveliness: kind,
     liveliness_lease_seconds: lease_seconds,
     liveliness_lease_fraction: qos_nanoseconds_to_fraction(lease_nanoseconds),
@@ -352,12 +358,23 @@ pub fn SedpEndpointData::new(
 }
 
 ///|
-/// Create an SEDP endpoint sample with an explicit participant GUID.
+/// Return a deep copy that shares no mutable locator or parameter arrays.
+pub fn SedpEndpointData::copy(self : SedpEndpointData) -> SedpEndpointData {
+  {
+    ..self,
+    unicast_locators: self.unicast_locators.copy(),
+    multicast_locators: self.multicast_locators.copy(),
+    extra_parameters: self.extra_parameters.copy(),
+  }
+}
+
+///|
+/// Return an endpoint with a replacement participant GUID.
 pub fn SedpEndpointData::with_participant_guid(
   self : SedpEndpointData,
   participant_guid : @core.Guid,
 ) -> SedpEndpointData {
-  { ..self, participant_guid, }
+  { ..self.copy(), participant_guid, }
 }
 
 ///|
@@ -366,7 +383,7 @@ pub fn SedpEndpointData::with_unicast_locators(
   self : SedpEndpointData,
   unicast_locators : Array[@core.Locator],
 ) -> SedpEndpointData {
-  { ..self, unicast_locators: unicast_locators.copy(), }
+  { ..self.copy(), unicast_locators: unicast_locators.copy(), }
 }
 
 ///|

@@ -136,7 +136,7 @@ pub fn RosActionGoalStatusArray::new(
 pub fn RosActionGoalStatusArray::status_list(
   self : RosActionGoalStatusArray,
 ) -> Array[RosActionGoalStatus] {
-  self.status_list
+  self.status_list.copy()
 }
 
 ///|
@@ -314,7 +314,7 @@ pub fn RosCancelGoalResponse::return_code(
 pub fn RosCancelGoalResponse::goals_canceling(
   self : RosCancelGoalResponse,
 ) -> Array[RosActionGoalInfo] {
-  self.goals_canceling
+  self.goals_canceling.copy()
 }
 
 ///|

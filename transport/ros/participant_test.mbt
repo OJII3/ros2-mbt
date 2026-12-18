@@ -234,6 +234,102 @@ async test "participant constructor failure leaves borrowed sockets open" {
 }
 
 ///|
+async test "participant constructor failure closes discovery socket and keeps borrowed user socket open" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let participant_data = @wire.new_ddsi_participant({
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    domain_id: 0,
+    participant_id: 0,
+    ip: 0x7F000001U,
+    lease_seconds: 60,
+  }).unwrap()
+  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let discovery_addr = discovery_socket.local_addr()
+  let ipv6_loopback = @socket.IpAddr::v6(
+    Bytes::from_array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]),
+  )
+  let user_socket = @wire.Udp::bind(Addr(ipv6_loopback, 0)).unwrap()
+  assert_true(
+    @ros.RosParticipant::from_sockets({
+      discovery_socket,
+      user_socket,
+      participant: participant_data,
+      domain_id: 0,
+      first_sequence_number: 1L,
+    })
+    is Err(_),
+  )
+  let rebound_discovery = @wire.Udp::bind(discovery_addr).unwrap()
+  rebound_discovery.close()
+  let receiver = @wire.Udp::bind(Addr(ipv6_loopback, 0)).unwrap()
+  defer receiver.close()
+  user_socket.send_to(b"user open", receiver.local_addr()).unwrap()
+  let (payload, _) = test_receive(() => receiver.receive())
+  assert_eq(payload, b"user open")
+  user_socket.close()
+}
+
+///|
+async test "from_discovery_session failure closes session sockets and keeps borrowed user socket open" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let participant_data = @wire.new_ddsi_participant({
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    domain_id: 0,
+    participant_id: 0,
+    ip: 0x7F000001U,
+    lease_seconds: 60,
+  }).unwrap()
+  let reader_id = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+  ).unwrap()
+  let writer_id = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+  ).unwrap()
+  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let discovery_addr = discovery_socket.local_addr()
+  let receive_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let receive_addr = receive_socket.local_addr()
+  let destination = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer destination.close()
+  let session = @discovery.DiscoverySession::new(
+    {
+      socket: discovery_socket,
+      participant: participant_data,
+      reader_id,
+      writer_id,
+      destination: destination.local_addr(),
+      first_sequence_number: 1L,
+    },
+    receive_sockets=[receive_socket],
+  ).unwrap()
+  let ipv6_loopback = @socket.IpAddr::v6(
+    Bytes::from_array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]),
+  )
+  let user_socket = @wire.Udp::bind(Addr(ipv6_loopback, 0)).unwrap()
+  assert_true(
+    @ros.RosParticipant::from_discovery_session(session, user_socket) is Err(_),
+  )
+  let rebound_discovery = @wire.Udp::bind(discovery_addr).unwrap()
+  rebound_discovery.close()
+  let rebound_receive = @wire.Udp::bind(receive_addr).unwrap()
+  rebound_receive.close()
+  let receiver = @wire.Udp::bind(Addr(ipv6_loopback, 0)).unwrap()
+  defer receiver.close()
+  user_socket.send_to(b"user open", receiver.local_addr()).unwrap()
+  let (payload, _) = test_receive(() => receiver.receive())
+  assert_eq(payload, b"user open")
+  user_socket.close()
+}
+
+///|
 async test "ROS participant can send SPDP with DDSI multicast discovery" {
   let prefix = @rtps.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
@@ -431,6 +527,22 @@ async test "ROS participant registers and retains local SEDP endpoints" {
   let local_endpoints = node.local_endpoints()
   local_endpoints.clear()
   assert_eq(node.local_endpoints().length(), 1)
+  let endpoint_snapshot = node.local_endpoints()[0]
+  endpoint_snapshot.add_unicast_locator(
+    @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 9001).unwrap(),
+  )
+  assert_eq(node.local_endpoints()[0].unicast_locators().length(), 1)
+  let participant_snapshot = node.participant()
+  let default_locator_count = participant_snapshot
+    .default_unicast_locators()
+    .length()
+  participant_snapshot.add_default_unicast(
+    @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 9002).unwrap(),
+  )
+  assert_eq(
+    node.participant().default_unicast_locators().length(),
+    default_locator_count,
+  )
   assert_eq(
     node.local_endpoints()[0].participant_guid(),
     participant.participant_guid(),

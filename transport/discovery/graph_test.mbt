@@ -261,3 +261,105 @@ test "discovery graph getters and snapshots are isolated from internal state" {
   assert_eq(graph.subscription_count(), 1)
   assert_eq(graph.ros_participant_count(), 1)
 }
+
+///|
+test "discovery graph deep-copies nested arrays and ingest inputs" {
+  let graph = @discovery.DiscoveryGraph::new()
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let participant_guid = @rtps.Guid::new(
+    prefix,
+    @rtps.EntityId::new(b"prt", 0xC1).unwrap(),
+  )
+  let locator = @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 9000).unwrap()
+  let extra_locator = @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 9001).unwrap()
+  let participant = @rtps.SpdpParticipantData::new(
+    participant_guid,
+    @rtps.VendorId::new(1, 15),
+    0,
+    60,
+    0,
+    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
+  )
+  participant.add_default_unicast(locator)
+  let publication = @rtps.SedpEndpointData::new(
+    Publication,
+    @rtps.Guid::new(prefix, @rtps.EntityId::new(b"pub", 0xC2).unwrap()),
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  publication.add_unicast_locator(locator)
+  let subscription = @rtps.SedpEndpointData::new(
+    Subscription,
+    @rtps.Guid::new(prefix, @rtps.EntityId::new(b"sub", 0xC7).unwrap()),
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  let info = @rmw_dds_common.ParticipantEntitiesInfo::new(
+    @rmw_dds_common.Gid::from_guid(participant_guid),
+  )
+  let node = @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker").unwrap()
+  let reader_gid = @rmw_dds_common.Gid::from_guid(publication.endpoint_guid())
+  node.add_reader_gid(reader_gid)
+  info.add_node(node)
+  assert_eq(info.node_entities_info_seq()[0].reader_gid_seq().length(), 1)
+  // Mutating the source objects after adding the node must not affect `info`.
+  node.add_reader_gid(
+    @rmw_dds_common.Gid::from_guid(subscription.endpoint_guid()),
+  )
+  assert_eq(info.node_entities_info_seq()[0].reader_gid_seq().length(), 1)
+
+  graph.ingest(Participant(participant))
+  graph.ingest(Publication(publication))
+  graph.ingest(Subscription(subscription))
+  graph.ingest_ros_discovery_info(info)
+  participant.add_default_unicast(extra_locator)
+  publication.add_unicast_locator(extra_locator)
+  publication.add_parameter(
+    @rtps.Parameter::new(@rtps.PID_DOMAIN_ID, b"\x00\x00\x00\x00"),
+  )
+  info.node_entities_info_seq()[0].add_writer_gid(
+    @rmw_dds_common.Gid::from_guid(subscription.endpoint_guid()),
+  )
+  assert_eq(graph.participants()[0].default_unicast_locators().length(), 1)
+  assert_eq(graph.publications()[0].unicast_locators().length(), 1)
+  assert_eq(graph.publications()[0].extra_parameters().length(), 0)
+  assert_eq(
+    graph.ros_participants()[0].node_entities_info_seq()[0]
+    .writer_gid_seq()
+    .length(),
+    0,
+  )
+
+  graph.participants()[0].add_default_unicast(extra_locator)
+  assert_eq(graph.participants()[0].default_unicast_locators().length(), 1)
+  graph.publications()[0].add_unicast_locator(extra_locator)
+  assert_eq(graph.publications()[0].unicast_locators().length(), 1)
+  graph.ros_participants()[0].node_entities_info_seq()[0].add_reader_gid(
+    @rmw_dds_common.Gid::from_guid(subscription.endpoint_guid()),
+  )
+  assert_eq(
+    graph.ros_participants()[0].node_entities_info_seq()[0]
+    .reader_gid_seq()
+    .length(),
+    1,
+  )
+  let found = graph.find_publications(
+    "rt/chatter", "std_msgs::msg::dds_::String_",
+  )
+  found[0].add_unicast_locator(extra_locator)
+  assert_eq(graph.publications()[0].unicast_locators().length(), 1)
+  let snapshot = graph.snapshot()
+  snapshot.participants()[0].add_default_unicast(extra_locator)
+  snapshot.ros_participants()[0].node_entities_info_seq()[0].add_reader_gid(
+    @rmw_dds_common.Gid::from_guid(subscription.endpoint_guid()),
+  )
+  assert_eq(graph.participants()[0].default_unicast_locators().length(), 1)
+  assert_eq(
+    graph.ros_participants()[0].node_entities_info_seq()[0]
+    .reader_gid_seq()
+    .length(),
+    1,
+  )
+}

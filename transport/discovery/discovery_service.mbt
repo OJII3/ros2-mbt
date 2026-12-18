@@ -317,7 +317,7 @@ fn DiscoveryService::endpoint_with_participant_locator(
   self : DiscoveryService,
   endpoint : @rtps.SedpEndpointData,
 ) -> @rtps.SedpEndpointData {
-  for participant in self.graph.participants() {
+  for participant in self.graph.participants_for_read() {
     if participant.participant_guid().prefix() !=
       endpoint.endpoint_guid().prefix() {
       continue

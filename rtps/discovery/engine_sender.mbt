@@ -77,7 +77,7 @@ pub fn DiscoverySender::new(
     )
   }
   Ok({
-    participant: config.participant,
+    participant: config.participant.copy(),
     reader_id: config.reader_id,
     writer_id: config.writer_id,
     destination: config.destination,

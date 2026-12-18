@@ -169,7 +169,7 @@ pub fn Path::header(self : Path) -> @std_msgs.Header {
 ///|
 /// Return the stamped poses in the path.
 pub fn Path::poses(self : Path) -> Array[@geometry_msgs.PoseStamped] {
-  self.poses
+  self.poses.copy()
 }
 
 ///|
@@ -476,7 +476,7 @@ pub fn OccupancyGrid::info(self : OccupancyGrid) -> MapMetaData {
 ///|
 /// Return the occupancy values.
 pub fn OccupancyGrid::data(self : OccupancyGrid) -> Array[Int32] {
-  self.data
+  self.data.copy()
 }
 
 ///|

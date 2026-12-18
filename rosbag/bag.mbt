@@ -267,7 +267,7 @@ fn merge_bag_topics(
 ///|
 /// Return the topics contained in this recording.
 pub fn BagRecording::topics(self : BagRecording) -> Array[BagTopic] {
-  self.topics.copy()
+  self.topics.map(fn(topic) { topic.copy() })
 }
 
 ///|

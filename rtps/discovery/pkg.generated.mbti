@@ -175,6 +175,7 @@ pub struct SedpEndpointData {
 pub fn SedpEndpointData::add_multicast_locator(Self, @core.Locator) -> Unit
 pub fn SedpEndpointData::add_parameter(Self, @core.Parameter) -> Unit
 pub fn SedpEndpointData::add_unicast_locator(Self, @core.Locator) -> Unit
+pub fn SedpEndpointData::copy(Self) -> Self
 pub fn SedpEndpointData::endpoint_guid(Self) -> @core.Guid
 pub fn SedpEndpointData::endpoint_guid_from_key_data(@core.DataSubmessage) -> Result[@core.Guid, @errors.RosError]
 pub fn SedpEndpointData::equal(Self, Self) -> Bool
@@ -220,6 +221,7 @@ pub struct SedpQos {
 }
 pub fn SedpQos::best_effort(depth? : Int32) -> Self
 pub fn SedpQos::compatible_with(Self, Self) -> Bool
+pub fn SedpQos::copy(Self) -> Self
 pub fn SedpQos::data_representation(Self) -> Array[UInt16]
 pub fn SedpQos::deadline_fraction(Self) -> UInt32
 pub fn SedpQos::deadline_parameter(Self) -> @core.Parameter
@@ -250,6 +252,7 @@ pub fn SpdpParticipantData::add_default_unicast(Self, @core.Locator) -> Unit
 pub fn SpdpParticipantData::add_metatraffic_multicast(Self, @core.Locator) -> Unit
 pub fn SpdpParticipantData::add_metatraffic_unicast(Self, @core.Locator) -> Unit
 pub fn SpdpParticipantData::builtin_endpoint_set(Self) -> UInt32
+pub fn SpdpParticipantData::copy(Self) -> Self
 pub fn SpdpParticipantData::default_multicast_locators(Self) -> Array[@core.Locator]
 pub fn SpdpParticipantData::default_unicast_locators(Self) -> Array[@core.Locator]
 pub fn SpdpParticipantData::domain_id(Self) -> UInt32

@@ -64,7 +64,7 @@ pub fn Imu::orientation(self : Imu) -> @geometry.Quaternion {
 ///|
 /// Return the orientation covariance.
 pub fn Imu::orientation_covariance(self : Imu) -> Array[Double] {
-  self.orientation_covariance
+  self.orientation_covariance.copy()
 }
 
 ///|
@@ -76,7 +76,7 @@ pub fn Imu::angular_velocity(self : Imu) -> @geometry.Vector3 {
 ///|
 /// Return the angular velocity covariance.
 pub fn Imu::angular_velocity_covariance(self : Imu) -> Array[Double] {
-  self.angular_velocity_covariance
+  self.angular_velocity_covariance.copy()
 }
 
 ///|
@@ -88,7 +88,7 @@ pub fn Imu::linear_acceleration(self : Imu) -> @geometry.Vector3 {
 ///|
 /// Return the linear acceleration covariance.
 pub fn Imu::linear_acceleration_covariance(self : Imu) -> Array[Double] {
-  self.linear_acceleration_covariance
+  self.linear_acceleration_covariance.copy()
 }
 
 ///|
@@ -322,13 +322,13 @@ pub fn LaserScan::range_max(self : LaserScan) -> Float {
 ///|
 /// Return the range measurements.
 pub fn LaserScan::ranges(self : LaserScan) -> Array[Float] {
-  self.ranges
+  self.ranges.copy()
 }
 
 ///|
 /// Return the intensity measurements.
 pub fn LaserScan::intensities(self : LaserScan) -> Array[Float] {
-  self.intensities
+  self.intensities.copy()
 }
 
 ///|
@@ -521,7 +521,7 @@ pub fn Image::step(self : Image) -> UInt32 {
 ///|
 /// Return the image data bytes.
 pub fn Image::data(self : Image) -> Array[Byte] {
-  self.data
+  self.data.copy()
 }
 
 ///|
@@ -661,7 +661,7 @@ pub fn CompressedImage::format(self : CompressedImage) -> String {
 ///|
 /// Return the compressed image data bytes.
 pub fn CompressedImage::data(self : CompressedImage) -> Array[Byte] {
-  self.data
+  self.data.copy()
 }
 
 ///|
@@ -787,25 +787,25 @@ pub fn JointState::header(self : JointState) -> @std.Header {
 ///|
 /// Return the joint names.
 pub fn JointState::name(self : JointState) -> Array[String] {
-  self.name
+  self.name.copy()
 }
 
 ///|
 /// Return the joint positions.
 pub fn JointState::position(self : JointState) -> Array[Double] {
-  self.position
+  self.position.copy()
 }
 
 ///|
 /// Return the joint velocities.
 pub fn JointState::velocity(self : JointState) -> Array[Double] {
-  self.velocity
+  self.velocity.copy()
 }
 
 ///|
 /// Return the joint efforts.
 pub fn JointState::effort(self : JointState) -> Array[Double] {
-  self.effort
+  self.effort.copy()
 }
 
 ///|
@@ -1455,25 +1455,25 @@ pub fn CameraInfo::distortion_model(self : CameraInfo) -> String {
 ///|
 /// Return the distortion coefficients.
 pub fn CameraInfo::d(self : CameraInfo) -> Array[Double] {
-  self.d
+  self.d.copy()
 }
 
 ///|
 /// Return the intrinsic camera matrix.
 pub fn CameraInfo::k(self : CameraInfo) -> Array[Double] {
-  self.k
+  self.k.copy()
 }
 
 ///|
 /// Return the rectification matrix.
 pub fn CameraInfo::r(self : CameraInfo) -> Array[Double] {
-  self.r
+  self.r.copy()
 }
 
 ///|
 /// Return the projection matrix.
 pub fn CameraInfo::p(self : CameraInfo) -> Array[Double] {
-  self.p
+  self.p.copy()
 }
 
 ///|
@@ -1712,7 +1712,7 @@ pub fn PointCloud2::width(self : PointCloud2) -> UInt32 {
 ///|
 /// Return the point field descriptors.
 pub fn PointCloud2::fields(self : PointCloud2) -> Array[PointField] {
-  self.fields
+  self.fields.copy()
 }
 
 ///|
@@ -1736,7 +1736,7 @@ pub fn PointCloud2::row_step(self : PointCloud2) -> UInt32 {
 ///|
 /// Return the point cloud data bytes.
 pub fn PointCloud2::data(self : PointCloud2) -> Array[Byte] {
-  self.data
+  self.data.copy()
 }
 
 ///|
@@ -2048,7 +2048,7 @@ pub fn NavSatFix::altitude(self : NavSatFix) -> Double {
 ///|
 /// Return the position covariance values.
 pub fn NavSatFix::position_covariance(self : NavSatFix) -> Array[Double] {
-  self.position_covariance
+  self.position_covariance.copy()
 }
 
 ///|

@@ -12,3 +12,15 @@ test "geometry_msgs Twist CDR round trip" {
   }
   assert_eq(decoded, message)
 }
+
+///|
+test "geometry_msgs covariance getters return snapshots" {
+  let message = @geometry_msgs.PoseWithCovariance::default()
+  let covariance = message.covariance()
+  covariance.clear()
+  assert_eq(message.covariance().length(), 36)
+  let twist = @geometry_msgs.TwistWithCovariance::default()
+  let twist_covariance = twist.covariance()
+  twist_covariance.push(1.0)
+  assert_eq(twist.covariance().length(), 36)
+}

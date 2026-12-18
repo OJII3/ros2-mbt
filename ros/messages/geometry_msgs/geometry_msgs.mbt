@@ -899,7 +899,7 @@ pub fn PoseWithCovariance::pose(self : PoseWithCovariance) -> Pose {
 pub fn PoseWithCovariance::covariance(
   self : PoseWithCovariance,
 ) -> Array[Double] {
-  self.covariance
+  self.covariance.copy()
 }
 
 ///|
@@ -1073,7 +1073,7 @@ pub fn TwistWithCovariance::twist(self : TwistWithCovariance) -> Twist {
 pub fn TwistWithCovariance::covariance(
   self : TwistWithCovariance,
 ) -> Array[Double] {
-  self.covariance
+  self.covariance.copy()
 }
 
 ///|

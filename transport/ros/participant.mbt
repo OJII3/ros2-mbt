@@ -39,6 +39,10 @@ pub struct RosParticipant {
   priv state_lock : @async.Mutex
   priv mut spdp_socket : @wire.Udp?
   priv ros_graph : RosGraph
+  /// Last successfully replayed SPDP metadata per remote participant.
+  priv mut replayed_sedp : Array[(@rtps.Guid, Bytes)]
+  /// Test-only hook: fail the next SEDP replay without altering metadata.
+  priv mut inject_sedp_replay_failure : Bool
 }
 
 ///|
@@ -57,8 +61,10 @@ pub(all) struct RosParticipantSocketConfig {
 /// This constructor is useful when an application needs custom socket
 /// binding. The discovery session takes responsibility for the discovery
 /// socket, while `user_socket` remains owned by the caller and is only
-/// borrowed by the participant. The discovery session still announces to the
-/// DDSI multicast address for `domain_id`.
+/// borrowed by the participant. If constructing the participant fails after
+/// the session was created, the session and its discovery socket are closed
+/// while `user_socket` stays open. The discovery session still announces to
+/// the DDSI multicast address for `domain_id`.
 pub fn RosParticipant::from_sockets(
   config : RosParticipantSocketConfig,
 ) -> Result[RosParticipant, @errors.RosError] {
@@ -81,7 +87,8 @@ pub fn RosParticipant::from_sockets(
 /// This is useful for custom discovery destinations and deterministic unicast
 /// tests. The session's participant data is used as the local identity. The
 /// participant borrows `user_socket`; the caller retains ownership and closes
-/// it explicitly.
+/// it explicitly. If construction fails, the session and its discovery
+/// sockets are closed while `user_socket` stays open.
 pub fn RosParticipant::from_discovery_session(
   session : @discovery.DiscoverySession,
   user_socket : @wire.Udp,
@@ -99,7 +106,10 @@ fn RosParticipant::from_discovery_session_with_socket(
 ) -> Result[RosParticipant, @errors.RosError] {
   let user_locator = match user_socket.socket().local_unicast_locator() {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      session.close()
+      return Err(message)
+    }
   }
   let participant = session.participant()
   Ok({
@@ -113,6 +123,8 @@ fn RosParticipant::from_discovery_session_with_socket(
     state_lock: Mutex(),
     spdp_socket: None,
     ros_graph: RosGraph::new(),
+    replayed_sedp: [],
+    inject_sedp_replay_failure: false,
   })
 }
 
@@ -167,8 +179,9 @@ pub async fn RosParticipant::new_ddsi(
   let interface_addr = multicast_interface.map(fn(ip) { @socket.IpAddr::v4(ip) })
   // Sockets created so far that no successful constructor has taken over yet.
   // Every failure path before session creation closes exactly this set. Once
-  // the discovery session exists, it owns its sockets; failure after that
-  // closes the session plus the separately created user and SPDP sockets.
+  // the discovery session exists, it owns its sockets and the participant
+  // constructor closes it on failure; `new_ddsi` then closes only the
+  // separately created user and SPDP sockets.
   let owned : Array[@wire.Udp] = []
   let discovery_receive_socket = match
     @wire.Udp::ddsi_spdp_multicast(domain_id, interface_addr?) {
@@ -253,7 +266,6 @@ pub async fn RosParticipant::new_ddsi(
     ) {
     Ok(value) => value
     Err(message) => {
-      session.close()
       user_socket.close()
       spdp_send_socket.close()
       return Err(message)
@@ -268,7 +280,7 @@ pub async fn RosParticipant::new_ddsi(
 pub fn RosParticipant::participant(
   self : RosParticipant,
 ) -> @rtps.SpdpParticipantData {
-  self.participant
+  self.participant.copy()
 }
 
 ///|
@@ -295,11 +307,11 @@ pub fn RosParticipant::graph(
 }
 
 ///|
-/// Return the local SEDP endpoints registered with this participant.
+/// Return a snapshot of the local SEDP endpoints registered with this participant.
 pub fn RosParticipant::local_endpoints(
   self : RosParticipant,
 ) -> Array[@rtps.SedpEndpointData] {
-  self.local_endpoints.copy()
+  self.local_endpoints.map(fn(endpoint) { endpoint.copy() })
 }
 
 ///|
@@ -926,7 +938,6 @@ pub async fn RosParticipant::receive_discovery_once(
 async fn RosParticipant::receive_discovery_once_unlocked(
   self : RosParticipant,
 ) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), @errors.RosError] {
-  let previous_participants = self.discovery.graph().participants()
   let (source, event) = match self.discovery.receive_once() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -935,7 +946,7 @@ async fn RosParticipant::receive_discovery_once_unlocked(
     @async.protect_from_cancel(async fn() {
       self.state_lock.acquire()
       defer self.state_lock.release()
-      self.process_discovery_event(event, previous_participants)
+      self.process_discovery_event(event)
     }) {
     Ok(_) => Ok((source, event))
     Err(message) => Err(message)
@@ -943,28 +954,54 @@ async fn RosParticipant::receive_discovery_once_unlocked(
 }
 
 ///|
+/// Record that local SEDP endpoints were successfully replayed to a peer.
+fn RosParticipant::mark_sedp_replayed(
+  self : RosParticipant,
+  participant_guid : @rtps.Guid,
+  metadata : Bytes,
+) -> Unit {
+  match
+    self.replayed_sedp.search_by(fn(entry) { entry.0 == participant_guid }) {
+    Some(index) => self.replayed_sedp[index] = (participant_guid, metadata)
+    None => self.replayed_sedp.push((participant_guid, metadata))
+  }
+}
+
+///|
+/// Forget the replay delivery state for a departed remote participant.
+fn RosParticipant::forget_replayed_sedp(
+  self : RosParticipant,
+  participant_guid : @rtps.Guid,
+) -> Unit {
+  self.replayed_sedp = self.replayed_sedp.filter(fn(entry) {
+    entry.0 != participant_guid
+  })
+}
+
+///|
 /// Apply one ingested discovery event to the ROS graph state.
 async fn RosParticipant::process_discovery_event(
   self : RosParticipant,
   event : @rtps.DiscoveryEvent,
-  previous_participants : Array[@rtps.SpdpParticipantData],
 ) -> Result[Unit, @errors.RosError] {
   match event {
     Participant(remote_participant) =>
       if remote_participant.participant_guid() !=
         self.participant.participant_guid() {
-        let changed = previous_participants
-          .search_by(fn(remote) {
-            remote.participant_guid() == remote_participant.participant_guid()
-          })
-          .map_or(true, fn(index) {
-            previous_participants[index].to_cdr_bytes() !=
-            remote_participant.to_cdr_bytes()
-          })
-        if changed {
+        let participant_guid = remote_participant.participant_guid()
+        let metadata = remote_participant.to_cdr_bytes()
+        let replayed = self.replayed_sedp.any(fn(entry) {
+          entry.0 == participant_guid && entry.1 == metadata
+        })
+        if !replayed {
+          if self.inject_sedp_replay_failure {
+            self.inject_sedp_replay_failure = false
+            return Err(@errors.RosError::io("injected SEDP replay failure"))
+          }
           if self.discovery.replay_sedp(remote_participant) is Err(message) {
             return Err(message)
           }
+          self.mark_sedp_replayed(participant_guid, metadata)
         }
       }
     Publication(publication) =>
@@ -1005,8 +1042,10 @@ async fn RosParticipant::process_discovery_event(
         Subscription =>
           self.ros_graph.forget_endpoint(Subscription, endpoint_guid)
       }
-    ParticipantRemoved(participant_guid) =>
+    ParticipantRemoved(participant_guid) => {
+      self.forget_replayed_sedp(participant_guid)
       self.ros_graph.forget_participant(participant_guid.prefix())
+    }
   }
   Ok(())
 }

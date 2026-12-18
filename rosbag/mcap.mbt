@@ -325,9 +325,15 @@ pub async fn McapMessageSource::next(
 }
 
 ///|
+/// Return a deep copy of the topic metadata.
+fn BagTopic::copy(self : BagTopic) -> BagTopic {
+  { ..self, qos_profiles: self.qos_profiles.copy(), }
+}
+
+///|
 /// Return the topics contained in this catalog.
 pub fn BagCatalog::topics(self : BagCatalog) -> Array[BagTopic] {
-  self.topics.copy()
+  self.topics.map(fn(topic) { topic.copy() })
 }
 
 ///|

@@ -39,7 +39,7 @@ pub fn Bounded::new(values : Array[Int32]) -> Bounded {
 ///|
 /// Return the bounded integer sequence.
 pub fn Bounded::values(self : Bounded) -> Array[Int32] {
-  self.values
+  self.values.copy()
 }
 
 ///|

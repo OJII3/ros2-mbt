@@ -62,17 +62,17 @@ pub fn Defaulted::label(self : Defaulted) -> String {
 ///|
 /// Return the message samples.
 pub fn Defaulted::samples(self : Defaulted) -> Array[Int32] {
-  self.samples
+  self.samples.copy()
 }
 
 ///|
 /// Return the message history.
 pub fn Defaulted::history(self : Defaulted) -> Array[Int32] {
-  self.history
+  self.history.copy()
 }
 
 ///|
 /// Return the message zero values.
 pub fn Defaulted::zeros(self : Defaulted) -> Array[Int32] {
-  self.zeros
+  self.zeros.copy()
 }

@@ -74,28 +74,36 @@ pub extend RosParameterListResult with Eq::{not_equal, equal}
 pub extend RosParameterListResult with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create a parameter list result.
+/// Create a parameter list result with isolated copies of its sequences.
 pub fn RosParameterListResult::new(
   names : Array[String],
   prefixes : Array[String],
 ) -> RosParameterListResult {
-  { names, prefixes, }
+  { names: names.copy(), prefixes: prefixes.copy(), }
 }
 
 ///|
-/// Return the parameter names in the list result.
+/// Return a deep copy of the list result.
+pub fn RosParameterListResult::copy(
+  self : RosParameterListResult,
+) -> RosParameterListResult {
+  { names: self.names.copy(), prefixes: self.prefixes.copy(), }
+}
+
+///|
+/// Return a snapshot of the parameter names in the list result.
 pub fn RosParameterListResult::names(
   self : RosParameterListResult,
 ) -> Array[String] {
-  self.names
+  self.names.copy()
 }
 
 ///|
-/// Return the parameter prefixes in the list result.
+/// Return a snapshot of the parameter prefixes in the list result.
 pub fn RosParameterListResult::prefixes(
   self : RosParameterListResult,
 ) -> Array[String] {
-  self.prefixes
+  self.prefixes.copy()
 }
 
 ///|

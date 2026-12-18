@@ -127,7 +127,7 @@ fn DiscoveryEngine::acknowledgement_destination(
   prefix : @core.GuidPrefix,
   source : @core.Locator,
 ) -> @core.Locator {
-  for participant in self.spdp.participants() {
+  for participant in self.spdp.participants_for_read() {
     if participant.participant_guid().prefix() == prefix {
       for locator in participant.metatraffic_unicast_locators() {
         if locator.kind() == self.sender.destination.kind() {
