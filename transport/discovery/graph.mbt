@@ -61,6 +61,22 @@ fn DiscoveryGraph::participants_for_read(
 }
 
 ///|
+/// Borrow publications for read-only internal processing without deep copies.
+fn DiscoveryGraph::publications_for_read(
+  self : DiscoveryGraph,
+) -> Array[@rtps.SedpEndpointData] {
+  self.publications
+}
+
+///|
+/// Borrow subscriptions for read-only internal processing without deep copies.
+fn DiscoveryGraph::subscriptions_for_read(
+  self : DiscoveryGraph,
+) -> Array[@rtps.SedpEndpointData] {
+  self.subscriptions
+}
+
+///|
 /// Create an empty discovery graph.
 pub fn DiscoveryGraph::new() -> DiscoveryGraph {
   {
@@ -226,7 +242,7 @@ pub fn DiscoveryGraph::find_publications(
   type_name : String,
 ) -> Array[@rtps.SedpEndpointData] {
   let result : Array[@rtps.SedpEndpointData] = []
-  for publication in self.publications {
+  for publication in self.publications_for_read() {
     if publication.topic_name() == topic_name &&
       publication.type_name() == type_name {
       result.push(publication.copy())
@@ -243,7 +259,7 @@ pub fn DiscoveryGraph::find_subscriptions(
   type_name : String,
 ) -> Array[@rtps.SedpEndpointData] {
   let result : Array[@rtps.SedpEndpointData] = []
-  for subscription in self.subscriptions {
+  for subscription in self.subscriptions_for_read() {
     if subscription.topic_name() == topic_name &&
       subscription.type_name() == type_name {
       result.push(subscription.copy())
@@ -259,7 +275,7 @@ pub fn DiscoveryGraph::find_compatible_publications(
   subscription : @rtps.SedpEndpointData,
 ) -> Result[Array[@rtps.SedpEndpointData], @errors.RosError] {
   let result : Array[@rtps.SedpEndpointData] = []
-  for publication in self.publications {
+  for publication in self.publications_for_read() {
     if publication.topic_name() != subscription.topic_name() ||
       publication.type_name() != subscription.type_name() {
       continue

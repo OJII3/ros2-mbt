@@ -238,7 +238,7 @@ pub fn NackFragSubmessage::new(
     writer_sequence_number,
     bitmap_base,
     num_bits,
-    bitmap,
+    bitmap: bitmap.copy(),
     count,
   })
 }

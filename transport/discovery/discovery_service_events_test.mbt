@@ -232,6 +232,25 @@ async test "discovery service expires participants after the SPDP lease" {
   let (_, publication_event) = test_receive(() => service.receive_once()).unwrap()
   assert_true(publication_event is Publication(_))
   assert_eq(service.graph().publication_count(), 1)
+  let found = service.find_publications(
+    "rt/chatter", "std_msgs::msg::dds_::String_",
+  )
+  assert_eq(found.length(), 1)
+  found[0].add_unicast_locator(
+    @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 9000U).unwrap(),
+  )
+  assert_eq(
+    service.find_publications("rt/chatter", "std_msgs::msg::dds_::String_")[0]
+    .unicast_locators()
+    .length(),
+    0,
+  )
+  assert_eq(
+    service
+    .find_subscriptions("rt/chatter", "std_msgs::msg::dds_::String_")
+    .length(),
+    0,
+  )
 
   send_spdp(
     sender, remote_participant, reader_id, writer_id, 2L, receiver_address,

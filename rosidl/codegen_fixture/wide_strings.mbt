@@ -20,7 +20,7 @@ pub fn WideStrings::new(
   bounded : String,
   values : Array[String],
 ) -> WideStrings {
-  { data, bounded, values, }
+  { data, bounded, values: values.copy(), }
 }
 
 ///|

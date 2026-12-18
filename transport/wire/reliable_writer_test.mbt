@@ -426,3 +426,111 @@ async test "reliable writer returns written identity and optional related identi
   assert_eq(second.serialized_payload(), b"second")
   assert_eq(second.related_sample_identity(), Ok(Some(related_identity)))
 }
+
+///|
+async test "reliable writer advances sequence and retains history after failed sends" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let reader_id = @rtps.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @rtps.EntityId::new(b"wrt", 0xC2).unwrap()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let writer = @wire.ReliableDataWriter::new({
+    socket: sender,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    reader_id,
+    writer_id,
+    destination: @wire.udp_ipv4_addr(0x7F000001U, 54321),
+    first_sequence_number: 1L,
+  }).unwrap()
+  sender.close()
+  assert_true(writer.write(b"first") is Err(_))
+  assert_eq(writer.next_sequence_number(), 2L)
+  assert_eq(writer.history_length(), 1)
+  assert_true(writer.write(b"second") is Err(_))
+  assert_eq(writer.next_sequence_number(), 3L)
+  assert_eq(writer.history_length(), 2)
+}
+
+///|
+async test "reliable writer keeps fragment history and fresh sequences after partial send" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let reader_id = @rtps.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @rtps.EntityId::new(b"wrt", 0xC2).unwrap()
+  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer receiver.close()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let subscription = @rtps.SedpEndpointData::new(
+    Subscription,
+    @rtps.Guid::new(prefix, reader_id),
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  subscription.add_unicast_locator(
+    @rtps.Locator::udp_v4(
+      b"\x7F\x00\x00\x01",
+      receiver.local_addr().port.to_uint(),
+    ).unwrap(),
+  )
+  // Broadcast sends without SO_BROADCAST fail after the good destination.
+  subscription.add_unicast_locator(
+    @rtps.Locator::udp_v4(b"\xFF\xFF\xFF\xFF", 9000U).unwrap(),
+  )
+  let writer = @wire.ReliableDataWriter::new_for_subscription({
+    socket: sender,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    writer_id,
+    subscription,
+    first_sequence_number: 1L,
+  }).unwrap()
+  let payload : Array[Byte] = Array::makei(3010, fn(index) {
+    (index % 251).to_byte()
+  })
+  assert_true(writer.write(Bytes::from_array(payload)) is Err(_))
+  assert_eq(writer.next_sequence_number(), 2L)
+  assert_eq(writer.history_length(), 1)
+  let (first_fragment, _) = test_receive(() => {
+    receive_submessage(
+      receiver,
+      DataFrag,
+      @rtps.DataFragSubmessage::from_submessage,
+      "RTPS datagram does not contain a DATA_FRAG submessage",
+    )
+  }).unwrap()
+  assert_eq(first_fragment.writer_sequence_number(), 1L)
+  assert_eq(first_fragment.fragment_starting_number(), 1U)
+
+  let nackfrag = @rtps.NackFragSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    2U,
+    1U,
+    [0x80000000U],
+    1U,
+  ).unwrap()
+  assert_true(writer.handle_nackfrag(nackfrag) is Err(_))
+  let (retransmitted, _) = test_receive(() => {
+    receive_submessage(
+      receiver,
+      DataFrag,
+      @rtps.DataFragSubmessage::from_submessage,
+      "RTPS datagram does not contain a DATA_FRAG submessage",
+    )
+  }).unwrap()
+  assert_eq(retransmitted.writer_sequence_number(), 1L)
+  assert_eq(retransmitted.fragment_starting_number(), 2U)
+  assert_eq(retransmitted.serialized_payload().length(), 1200)
+
+  assert_true(writer.write(b"fresh") is Err(_))
+  assert_eq(writer.next_sequence_number(), 3L)
+  assert_eq(writer.history_length(), 2)
+  let (fresh, _) = test_receive(() => receive_data(receiver)).unwrap()
+  assert_eq(fresh.writer_sequence_number(), 2L)
+  assert_eq(fresh.serialized_payload(), b"fresh")
+}

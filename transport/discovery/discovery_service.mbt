@@ -94,12 +94,26 @@ fn DiscoveryService::queue_sedp(
 }
 
 ///|
+/// Queue one local SEDP endpoint sample to every discovered participant,
+/// borrowing participants only for the synchronous admission call.
+fn DiscoveryService::queue_sedp_to_discovered(
+  self : DiscoveryService,
+  endpoint : @rtps.SedpEndpointData,
+  dispose : Bool,
+) -> Result[Unit, @errors.RosError] {
+  self.queue_sedp(endpoint, self.graph.participants_for_read(), dispose)
+}
+
+///|
 /// Send one local SEDP endpoint announcement to every discovered participant.
 pub async fn DiscoveryService::announce_sedp_to_all(
   self : DiscoveryService,
   endpoint : @rtps.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
-  self.send_sedp(endpoint, self.graph.participants(), false)
+  match self.queue_sedp_to_discovered(endpoint, false) {
+    Ok(_) => self.flush_outgoing()
+    Err(message) => Err(message)
+  }
 }
 
 ///|
@@ -108,7 +122,10 @@ pub async fn DiscoveryService::dispose_sedp_to_all(
   self : DiscoveryService,
   endpoint : @rtps.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
-  self.send_sedp(endpoint, self.graph.participants(), true)
+  match self.queue_sedp_to_discovered(endpoint, true) {
+    Ok(_) => self.flush_outgoing()
+    Err(message) => Err(message)
+  }
 }
 
 ///|
@@ -445,6 +462,28 @@ pub fn DiscoveryService::graph(self : DiscoveryService) -> DiscoveryGraph {
 }
 
 ///|
+/// Return isolated copies of discovered publications matching a DDS topic and
+/// type without snapshotting the rest of the graph.
+pub fn DiscoveryService::find_publications(
+  self : DiscoveryService,
+  topic_name : String,
+  type_name : String,
+) -> Array[@rtps.SedpEndpointData] {
+  self.graph.find_publications(topic_name, type_name)
+}
+
+///|
+/// Return isolated copies of discovered subscriptions matching a DDS topic and
+/// type without snapshotting the rest of the graph.
+pub fn DiscoveryService::find_subscriptions(
+  self : DiscoveryService,
+  topic_name : String,
+  type_name : String,
+) -> Array[@rtps.SedpEndpointData] {
+  self.graph.find_subscriptions(topic_name, type_name)
+}
+
+///|
 /// Close the underlying discovery session.
 pub fn DiscoveryService::close(self : DiscoveryService) -> Unit {
   self.session.close()
@@ -471,7 +510,7 @@ pub fn DiscoveryService::queue_sedp_to_all(
   self : DiscoveryService,
   endpoint : @rtps.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
-  self.queue_sedp(endpoint, self.graph.participants(), false)
+  self.queue_sedp(endpoint, self.graph.participants_for_read(), false)
 }
 
 ///|

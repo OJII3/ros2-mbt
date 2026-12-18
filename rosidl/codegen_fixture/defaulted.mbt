@@ -26,7 +26,14 @@ pub fn Defaulted::new(
   history : Array[Int32],
   zeros : Array[Int32],
 ) -> Defaulted {
-  { enabled, count, label, samples, history, zeros, }
+  {
+    enabled,
+    count,
+    label,
+    samples: samples.copy(),
+    history: history.copy(),
+    zeros: zeros.copy(),
+  }
 }
 
 ///|

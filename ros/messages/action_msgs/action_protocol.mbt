@@ -128,7 +128,7 @@ pub struct RosActionGoalStatusArray {
 pub fn RosActionGoalStatusArray::new(
   status_list : Array[RosActionGoalStatus],
 ) -> RosActionGoalStatusArray {
-  { status_list, }
+  { status_list: status_list.copy(), }
 }
 
 ///|
@@ -298,7 +298,7 @@ pub fn RosCancelGoalResponse::new(
       ),
     )
   }
-  Ok({ return_code, goals_canceling, })
+  Ok({ return_code, goals_canceling: goals_canceling.copy(), })
 }
 
 ///|

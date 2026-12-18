@@ -277,8 +277,8 @@ fn RosMiddleware::prepare_publisher(
     ReliableRosPublisher::new({
       topic,
       socket: self.backend.user_socket(),
-      guid_prefix: self.backend.participant().participant_guid().prefix(),
-      vendor_id: self.backend.participant().vendor_id(),
+      guid_prefix: self.backend.local_participant_guid().prefix(),
+      vendor_id: self.backend.local_vendor_id(),
       writer_id,
       first_sequence_number: 1L,
     }) {
@@ -329,13 +329,11 @@ fn RosMiddleware::has_local_endpoint(
   self : RosMiddleware,
   endpoint_id : @rtps.EntityId,
 ) -> Bool {
-  let guid = @rtps.Guid::new(self.participant_guid().prefix(), endpoint_id)
-  for endpoint in self.backend.local_endpoints() {
-    if endpoint.endpoint_guid() == guid {
-      return true
-    }
-  }
-  false
+  let guid = @rtps.Guid::new(
+    self.backend.local_participant_guid().prefix(),
+    endpoint_id,
+  )
+  self.backend.has_local_endpoint_registered(guid)
 }
 
 ///|
@@ -403,8 +401,8 @@ fn RosMiddleware::create_reader(
   MiddlewareReader::new(
     topic,
     self.backend.user_socket(),
-    self.backend.participant().participant_guid().prefix(),
-    self.backend.participant().vendor_id(),
+    self.backend.local_participant_guid().prefix(),
+    self.backend.local_vendor_id(),
     reader_id,
     publication,
     qos.is_reliable(),
@@ -429,13 +427,24 @@ fn middleware_matches_reader(
 }
 
 ///|
-fn RosMiddleware::graph(self : RosMiddleware) -> @discovery.DiscoveryGraph {
-  self.backend.graph()
+fn RosMiddleware::publications_for_topic(
+  self : RosMiddleware,
+  topic : @ros_types.RosTopic,
+) -> Array[@rtps.SedpEndpointData] {
+  self.backend.discovered_publications_for_topic(topic)
+}
+
+///|
+fn RosMiddleware::subscriptions_for_topic(
+  self : RosMiddleware,
+  topic : @ros_types.RosTopic,
+) -> Array[@rtps.SedpEndpointData] {
+  self.backend.discovered_subscriptions_for_topic(topic)
 }
 
 ///|
 fn RosMiddleware::participant_guid(self : RosMiddleware) -> @rtps.Guid {
-  self.backend.participant().participant_guid()
+  self.backend.local_participant_guid()
 }
 
 ///|

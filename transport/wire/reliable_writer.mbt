@@ -199,6 +199,13 @@ fn ReliableDataWriter::discard_acknowledged(
 ///
 /// When `related_sample_identity` is supplied, the DATA submessage carries it
 /// as the DDS-RPC related request identity.
+///
+/// Once transmission is attempted, the sequence number is consumed and the
+/// complete sample (including all fragments) is retained in history before any
+/// socket I/O. If a send fails midway, `Err` reports the first send failure,
+/// partial delivery may already have happened, and the retained sample remains
+/// available for retransmission. The next write always uses a fresh sequence
+/// number.
 pub async fn ReliableDataWriter::write(
   self : ReliableDataWriter,
   serialized_payload : Bytes,
@@ -224,11 +231,24 @@ async fn ReliableDataWriter::write_data(
   self : ReliableDataWriter,
   data : @rtps.DataSubmessage,
 ) -> Result[@rtps.SampleIdentity, @errors.RosError] {
+  let identity = match data.sample_identity(self.guid_prefix) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   if !reliable_writer_data_fits_datagram(data) {
     let fragments = match data.fragment_data(RELIABLE_WRITER_FRAGMENT_SIZE) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    // Commit the complete sample before the first send attempt. A failure
+    // midway still leaves every fragment retransmittable and consumes the
+    // sequence number instead of reusing it for a different payload.
+    self.history.push(data)
+    self.fragmented_history.push({
+      sequence_number: data.writer_sequence_number(),
+      fragments,
+    })
+    self.next_sequence_number = data.writer_sequence_number() + 1L
     for fragment in fragments {
       for destination in self.destinations {
         match
@@ -244,14 +264,13 @@ async fn ReliableDataWriter::write_data(
         }
       }
     }
-    self.history.push(data)
-    self.fragmented_history.push({
-      sequence_number: data.writer_sequence_number(),
-      fragments,
-    })
-    self.next_sequence_number = data.writer_sequence_number() + 1L
-    return data.sample_identity(self.guid_prefix)
+    return Ok(identity)
   }
+  // Record the sample and advance the sequence before sending so a partial
+  // send failure cannot reuse this sequence number or lose retransmission
+  // state.
+  self.history.push(data)
+  self.next_sequence_number = data.writer_sequence_number() + 1L
   for destination in self.destinations {
     match
       send_rtps_message(
@@ -265,12 +284,7 @@ async fn ReliableDataWriter::write_data(
       Err(message) => return Err(message)
     }
   }
-  self.history.push(data)
-  self.next_sequence_number = data.writer_sequence_number() + 1L
-  match data.sample_identity(self.guid_prefix) {
-    Ok(identity) => Ok(identity)
-    Err(message) => Err(message)
-  }
+  Ok(identity)
 }
 
 ///|

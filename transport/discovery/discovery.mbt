@@ -86,7 +86,7 @@ pub fn DiscoverySession::new(
   }
   Ok({
     socket: config.socket,
-    receive_sockets,
+    receive_sockets: receive_sockets.copy(),
     participant,
     engine,
     outgoing: [],

@@ -194,7 +194,7 @@ pub fn GapSubmessage::new(
     gap_start,
     gap_list_base,
     gap_list_num_bits,
-    gap_list_bitmap,
+    gap_list_bitmap: gap_list_bitmap.copy(),
   })
 }
 
@@ -300,7 +300,7 @@ pub fn AckNackSubmessage::new(
     writer_id,
     bitmap_base,
     num_bits,
-    bitmap,
+    bitmap: bitmap.copy(),
     count,
   })
 }

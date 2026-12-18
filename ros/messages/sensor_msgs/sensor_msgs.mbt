@@ -25,11 +25,11 @@ pub fn Imu::new(
   {
     header,
     orientation,
-    orientation_covariance,
+    orientation_covariance: orientation_covariance.copy(),
     angular_velocity,
-    angular_velocity_covariance,
+    angular_velocity_covariance: angular_velocity_covariance.copy(),
     linear_acceleration,
-    linear_acceleration_covariance,
+    linear_acceleration_covariance: linear_acceleration_covariance.copy(),
   }
 }
 
@@ -247,8 +247,8 @@ pub fn LaserScan::new(
     scan_time,
     range_min,
     range_max,
-    ranges,
-    intensities,
+    ranges: ranges.copy(),
+    intensities: intensities.copy(),
   }
 }
 
@@ -466,7 +466,7 @@ pub fn Image::new(
   step : UInt32,
   data : Array[Byte],
 ) -> Image {
-  { header, height, width, encoding, is_bigendian, step, data, }
+  { header, height, width, encoding, is_bigendian, step, data: data.copy(), }
 }
 
 ///|
@@ -634,7 +634,7 @@ pub fn CompressedImage::new(
   format : String,
   data : Array[Byte],
 ) -> CompressedImage {
-  { header, format, data, }
+  { header, format, data: data.copy(), }
 }
 
 ///|
@@ -764,7 +764,13 @@ pub fn JointState::new(
   velocity : Array[Double],
   effort : Array[Double],
 ) -> JointState {
-  { header, name, position, velocity, effort, }
+  {
+    header,
+    name: name.copy(),
+    position: position.copy(),
+    velocity: velocity.copy(),
+    effort: effort.copy(),
+  }
 }
 
 ///|
@@ -1399,10 +1405,10 @@ pub fn CameraInfo::new(
     height,
     width,
     distortion_model,
-    d,
-    k,
-    r,
-    p,
+    d: d.copy(),
+    k: k.copy(),
+    r: r.copy(),
+    p: p.copy(),
     binning_x,
     binning_y,
     roi,
@@ -1665,11 +1671,11 @@ pub fn PointCloud2::new(
     header,
     height,
     width,
-    fields,
+    fields: fields.copy(),
     is_bigendian,
     point_step,
     row_step,
-    data,
+    data: data.copy(),
     is_dense,
   }
 }
@@ -1995,7 +2001,7 @@ pub fn NavSatFix::new(
     latitude,
     longitude,
     altitude,
-    position_covariance,
+    position_covariance: position_covariance.copy(),
     position_covariance_type,
   }
 }

@@ -93,7 +93,7 @@ pub fn MessageDefinition::generate_moonbit(
   }
   output += ") -> " + self.type_name + " {\n  {\n"
   for field in self.fields {
-    output += "    " + field.name + ",\n"
+    output += "    " + rosidl_generated_field_initializer(field) + ",\n"
   }
   output += "  }\n}\n\n"
   output += "///|\n"
@@ -130,7 +130,7 @@ pub fn MessageDefinition::generate_moonbit(
       ") -> " +
       field_type +
       " {\n"
-    output += "  self." + field.name + "\n}\n\n"
+    output += "  " + rosidl_generated_field_getter_value(field) + "\n}\n\n"
   }
   output += "///|\n"
   output += "pub fn " +
@@ -249,6 +249,36 @@ fn rosidl_field_moon_type(
     FixedArray(_) => Ok("Array[" + base + "]")
     Sequence => Ok("Array[" + base + "]")
     BoundedSequence(_) => Ok("Array[" + base + "]")
+  }
+}
+
+///|
+/// Return whether a generated field is backed by a mutable Array.
+fn rosidl_field_is_array(field : MessageField) -> Bool {
+  match field.collection {
+    Scalar => false
+    FixedArray(_) | Sequence | BoundedSequence(_) => true
+  }
+}
+
+///|
+/// Build the constructor field entry, copying caller-owned arrays.
+fn rosidl_generated_field_initializer(field : MessageField) -> String {
+  if rosidl_field_is_array(field) {
+    field.name + ": " + field.name + ".copy()"
+  } else {
+    field.name
+  }
+}
+
+///|
+/// Build the getter expression, isolating array fields from internal storage.
+fn rosidl_generated_field_getter_value(field : MessageField) -> String {
+  let value = "self." + field.name
+  if rosidl_field_is_array(field) {
+    value + ".copy()"
+  } else {
+    value
   }
 }
 

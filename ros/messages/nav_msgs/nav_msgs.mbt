@@ -149,7 +149,7 @@ pub fn Path::new(
   header : @std_msgs.Header,
   poses : Array[@geometry_msgs.PoseStamped],
 ) -> Path {
-  { header, poses, }
+  { header, poses: poses.copy(), }
 }
 
 ///|
@@ -449,7 +449,7 @@ pub fn OccupancyGrid::new(
   info : MapMetaData,
   data : Array[Int32],
 ) -> OccupancyGrid {
-  { header, info, data, }
+  { header, info, data: data.copy(), }
 }
 
 ///|

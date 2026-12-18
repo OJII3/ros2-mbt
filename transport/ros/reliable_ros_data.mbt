@@ -249,24 +249,47 @@ pub fn ReliableRosPublisher::history_length(
 /// If no matching subscriptions have been added, this advances the writer
 /// sequence number without sending the sample. Later subscriptions receive
 /// only subsequent samples.
+///
+/// Every attached target is attempted even if an earlier target fails, and the
+/// shared sequence number advances exactly once per call, including failed
+/// calls. A send failure returns the first error; partial delivery may have
+/// happened, reliable targets retain the sample for retransmission, and the
+/// next publish (and subscriptions added later) use a fresh sequence number.
+/// Retrying the payload publishes a new sample rather than reusing the failed
+/// sequence number.
 pub async fn ReliableRosPublisher::publish(
   self : ReliableRosPublisher,
   serialized_payload : Bytes,
 ) -> Result[Unit, @errors.RosError] {
   let writers = self.writers.copy()
   self.next_sequence_number += 1L
+  let mut first_error : @errors.RosError? = None
   for target in writers {
-    if target.reliable_writer is Some(writer) {
-      if writer.write(serialized_payload) is Err(message) {
-        return Err(message)
-      }
-    } else if target.best_effort_writer is Some(writer) {
-      if writer.write(serialized_payload) is Err(message) {
-        return Err(message)
-      }
+    let error = match target.reliable_writer {
+      Some(writer) =>
+        match writer.write(serialized_payload) {
+          Ok(_) => None
+          Err(message) => Some(message)
+        }
+      None =>
+        match target.best_effort_writer {
+          Some(writer) =>
+            match writer.write(serialized_payload) {
+              Ok(_) => None
+              Err(message) => Some(message)
+            }
+          None => None
+        }
+    }
+    match (first_error, error) {
+      (None, Some(message)) => first_error = Some(message)
+      _ => ()
     }
   }
-  Ok(())
+  match first_error {
+    Some(message) => Err(message)
+    None => Ok(())
+  }
 }
 
 ///|

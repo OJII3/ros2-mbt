@@ -24,3 +24,24 @@ test "geometry_msgs covariance getters return snapshots" {
   twist_covariance.push(1.0)
   assert_eq(twist.covariance().length(), 36)
 }
+
+///|
+test "geometry_msgs covariance constructors isolate input arrays" {
+  let pose_covariance = Array::make(36, 1.0)
+  let pose = @geometry_msgs.PoseWithCovariance::new(
+    @geometry_msgs.Pose::default(),
+    pose_covariance,
+  )
+  pose_covariance.clear()
+  assert_eq(pose.covariance().length(), 36)
+  assert_eq(pose.covariance()[0], 1.0)
+
+  let twist_covariance = Array::make(36, 2.0)
+  let twist = @geometry_msgs.TwistWithCovariance::new(
+    @geometry_msgs.Twist::default(),
+    twist_covariance,
+  )
+  twist_covariance.push(3.0)
+  assert_eq(twist.covariance().length(), 36)
+  assert_eq(twist.covariance()[0], 2.0)
+}

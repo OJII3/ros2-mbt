@@ -33,7 +33,7 @@ pub fn Bounded::type_support() -> @endpoints.RosMessageType[Bounded] {
 ///|
 /// Create a bounded integer sequence message.
 pub fn Bounded::new(values : Array[Int32]) -> Bounded {
-  { values, }
+  { values: values.copy(), }
 }
 
 ///|

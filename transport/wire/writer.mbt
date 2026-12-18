@@ -225,6 +225,11 @@ pub fn DataWriterState::commit_write(self : DataWriterState) -> Unit {
 
 ///|
 /// Send one best-effort serialized payload and advance its sequence number.
+///
+/// The sequence number is consumed before the first send attempt. If a send
+/// fails, `Err` reports the failure and some destinations or fragments may
+/// already have received the payload; a retry uses a fresh sequence number.
+/// Preparation failures before any send attempt leave the sequence unchanged.
 pub async fn DataWriter::write(
   self : DataWriter,
   serialized_payload : Bytes,
@@ -233,6 +238,7 @@ pub async fn DataWriter::write(
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  self.state.commit_write()
   for message in messages {
     for destination in self.destinations {
       if send_rtps_message(self.socket, message, destination) is Err(message) {
@@ -240,6 +246,5 @@ pub async fn DataWriter::write(
       }
     }
   }
-  self.state.commit_write()
   Ok(())
 }

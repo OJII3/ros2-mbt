@@ -108,3 +108,25 @@ test "action control CDR codecs reject malformed payloads" {
     is Err(_),
   )
 }
+
+///|
+test "action message constructors isolate sequence inputs" {
+  let goal_info = @action_msgs.RosActionGoalInfo::new(
+    Bytes::from_array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
+    1,
+    2U,
+  ).unwrap()
+  let status = @action_msgs.RosActionGoalStatus::new(
+    goal_info,
+    @action_msgs.ROS_ACTION_GOAL_STATUS_ACCEPTED,
+  ).unwrap()
+  let status_list = [status]
+  let array = @action_msgs.RosActionGoalStatusArray::new(status_list)
+  status_list.clear()
+  assert_eq(array.status_list(), [status])
+
+  let goals = [goal_info]
+  let response = @action_msgs.RosCancelGoalResponse::new(0, goals).unwrap()
+  goals.clear()
+  assert_eq(response.goals_canceling(), [goal_info])
+}

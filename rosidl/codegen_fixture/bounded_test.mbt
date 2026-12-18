@@ -1,4 +1,15 @@
 ///|
+test "generated bounded message constructor isolates input arrays" {
+  let values = [10, 20, 30]
+  let message = @codegen_fixture.Bounded::new(values)
+  values.clear()
+  assert_eq(message.values(), [10, 20, 30])
+  let snapshot = message.values()
+  snapshot.push(40)
+  assert_eq(message.values(), [10, 20, 30])
+}
+
+///|
 test "generated bounded sequence codec round trips and enforces bounds" {
   let message = @codegen_fixture.Bounded::new([10, 20, 30])
   let encoded = message.to_cdr_bytes().unwrap()

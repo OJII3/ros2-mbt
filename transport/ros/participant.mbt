@@ -284,6 +284,52 @@ pub fn RosParticipant::participant(
 }
 
 ///|
+/// Borrow the local participant GUID for internal hot paths without copying
+/// participant metadata or locator arrays.
+fn RosParticipant::local_participant_guid(self : RosParticipant) -> @rtps.Guid {
+  self.participant.participant_guid()
+}
+
+///|
+/// Borrow the local participant vendor ID for internal hot paths without
+/// copying participant metadata or locator arrays.
+fn RosParticipant::local_vendor_id(self : RosParticipant) -> @rtps.VendorId {
+  self.participant.vendor_id()
+}
+
+///|
+/// Check whether a local endpoint GUID is registered without copying endpoints.
+fn RosParticipant::has_local_endpoint_registered(
+  self : RosParticipant,
+  endpoint_guid : @rtps.Guid,
+) -> Bool {
+  for endpoint in self.local_endpoints {
+    if endpoint.endpoint_guid() == endpoint_guid {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Return isolated copies of only the discovered publications matching a topic.
+fn RosParticipant::discovered_publications_for_topic(
+  self : RosParticipant,
+  topic : @ros_types.RosTopic,
+) -> Array[@rtps.SedpEndpointData] {
+  self.discovery.find_publications(topic.dds_name(), topic.dds_type_name())
+}
+
+///|
+/// Return isolated copies of only the discovered subscriptions matching a topic.
+fn RosParticipant::discovered_subscriptions_for_topic(
+  self : RosParticipant,
+  topic : @ros_types.RosTopic,
+) -> Array[@rtps.SedpEndpointData] {
+  self.discovery.find_subscriptions(topic.dds_name(), topic.dds_type_name())
+}
+
+///|
 /// Return the locator advertised for the bound user-data socket.
 pub fn RosParticipant::user_locator(self : RosParticipant) -> @rtps.Locator {
   self.user_locator

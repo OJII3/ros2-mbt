@@ -190,3 +190,74 @@ async test "best-effort data writer fragments large samples" {
   assert_eq(decoded.serialized_payload(), expected)
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
 }
+
+///|
+async test "best-effort writer consumes sequence after failed send attempt" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let reader_id = @rtps.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @rtps.EntityId::new(b"wrt", 0xC2).unwrap()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let writer = @wire.DataWriter::new({
+    socket: sender,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    reader_id,
+    writer_id,
+    destination: @wire.udp_ipv4_addr(0x7F000001U, 54321),
+    first_sequence_number: 1L,
+  }).unwrap()
+  sender.close()
+  assert_true(writer.write(b"first") is Err(_))
+  assert_eq(writer.next_sequence_number(), 2L)
+  assert_true(writer.write(b"second") is Err(_))
+  assert_eq(writer.next_sequence_number(), 3L)
+}
+
+///|
+async test "best-effort writer keeps fresh sequence numbers after partial send" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let reader_id = @rtps.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @rtps.EntityId::new(b"wrt", 0xC2).unwrap()
+  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer receiver.close()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let subscription = @rtps.SedpEndpointData::new(
+    Subscription,
+    @rtps.Guid::new(prefix, reader_id),
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  subscription.add_unicast_locator(
+    @rtps.Locator::udp_v4(
+      b"\x7F\x00\x00\x01",
+      receiver.local_addr().port.to_uint(),
+    ).unwrap(),
+  )
+  // Broadcast sends without SO_BROADCAST fail after the good destination.
+  subscription.add_unicast_locator(
+    @rtps.Locator::udp_v4(b"\xFF\xFF\xFF\xFF", 9000U).unwrap(),
+  )
+  let writer = @wire.DataWriter::new_for_subscription({
+    socket: sender,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    writer_id,
+    subscription,
+    first_sequence_number: 1L,
+  }).unwrap()
+  assert_true(writer.write(b"first") is Err(_))
+  assert_eq(writer.next_sequence_number(), 2L)
+  let (first, _) = test_receive(() => receive_data(receiver)).unwrap()
+  assert_eq(first.writer_sequence_number(), 1L)
+  assert_eq(first.serialized_payload(), b"first")
+  assert_true(writer.write(b"second") is Err(_))
+  assert_eq(writer.next_sequence_number(), 3L)
+  let (second, _) = test_receive(() => receive_data(receiver)).unwrap()
+  assert_eq(second.writer_sequence_number(), 2L)
+  assert_eq(second.serialized_payload(), b"second")
+}

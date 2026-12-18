@@ -405,6 +405,34 @@ test "ROS message generator handles fixed arrays and sequences" {
   assert_true(generated.contains("reader.read_i32_array(3)"))
   assert_true(generated.contains("writer.write_f64_sequence(self.samples)"))
   assert_true(generated.contains("reader.read_f64_sequence()"))
+  assert_true(generated.contains("values: values.copy(),"))
+  assert_true(generated.contains("samples: samples.copy(),"))
+  assert_true(
+    generated.contains(
+      "pub fn Arrays::values(self : Arrays) -> Array[Int] {\n  self.values.copy()\n}",
+    ),
+  )
+  assert_true(
+    generated.contains(
+      "pub fn Arrays::samples(self : Arrays) -> Array[Double] {\n  self.samples.copy()\n}",
+    ),
+  )
+}
+
+///|
+test "ROS message generator copies fixed, bounded, and unbounded array fields" {
+  let definition = @compiler.parse_message(
+    "demo", "msg", "CopiedArrays", "int32[3] fixed\nint32[] sequence\nint32[<=4] bounded\nint32 scalar",
+  ).unwrap()
+  let generated = definition.generate_moonbit().unwrap()
+  assert_true(generated.contains("fixed: fixed.copy(),"))
+  assert_true(generated.contains("sequence: sequence.copy(),"))
+  assert_true(generated.contains("bounded: bounded.copy(),"))
+  assert_true(generated.contains("    scalar,"))
+  assert_true(generated.contains("  self.fixed.copy()\n"))
+  assert_true(generated.contains("  self.sequence.copy()\n"))
+  assert_true(generated.contains("  self.bounded.copy()\n"))
+  assert_false(generated.contains("self.scalar.copy()"))
 }
 
 ///|

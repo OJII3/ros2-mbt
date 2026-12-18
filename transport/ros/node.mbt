@@ -170,8 +170,7 @@ pub async fn[T] RosNode::create_publisher(
       return Err(message)
     }
   }
-  let graph = self.middleware.graph()
-  for subscription in graph.subscriptions() {
+  for subscription in self.middleware.subscriptions_for_topic(topic) {
     if middleware_publisher.matches(subscription) {
       match middleware_publisher.add_subscription(subscription) {
         Ok(_) => ()
@@ -300,7 +299,7 @@ pub async fn[T] RosNode::create_subscription(
     }
   }
   let readers : Array[MiddlewareReader] = []
-  for publication in self.middleware.graph().publications() {
+  for publication in self.middleware.publications_for_topic(topic) {
     if !middleware_matches_reader(topic, middleware_qos, publication) {
       continue
     }
