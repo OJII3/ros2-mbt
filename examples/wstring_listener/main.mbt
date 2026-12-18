@@ -73,7 +73,6 @@ async fn receive_wide_strings(
       Ok(value) => value
       Err(message) => {
         println(message)
-        subscription.close()
         return
       }
     }
@@ -81,13 +80,11 @@ async fn receive_wide_strings(
       Ok(value) => value
       Err(message) => {
         println(message)
-        subscription.close()
         return
       }
     }
     println(value)
   }
-  subscription.close()
 }
 
 ///|
@@ -113,7 +110,6 @@ async fn receive_best_effort_wide_strings(
       Ok(value) => value
       Err(message) => {
         println(message)
-        subscription.close()
         return
       }
     }
@@ -121,13 +117,11 @@ async fn receive_best_effort_wide_strings(
       Ok(value) => value
       Err(message) => {
         println(message)
-        subscription.close()
         return
       }
     }
     println(value)
   }
-  subscription.close()
 }
 
 ///|
@@ -279,4 +273,5 @@ async fn main {
       topic, user_socket, prefix, reader_id, publication,
     )
   }
+  user_socket.close()
 }

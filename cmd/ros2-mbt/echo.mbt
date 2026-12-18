@@ -51,10 +51,8 @@ fn echo_reader_id() -> Result[@rtps.EntityId, String] {
 ///|
 async fn echo_loop(
   receive : async () -> Result[Bytes, String],
-  close : () -> Unit,
   schema : @introspection.MessageSchema,
 ) -> Result[Unit, String] {
-  defer close()
   while true {
     match receive() {
       Ok(payload) =>
@@ -76,7 +74,6 @@ async fn echo_best_effort(
 ) -> Result[Unit, String] {
   echo_loop(
     async fn() { subscription.receive().map(fn(pair) { pair.0 }) },
-    fn() { subscription.close() },
     schema,
   )
 }
@@ -88,7 +85,6 @@ async fn echo_reliable(
 ) -> Result[Unit, String] {
   echo_loop(
     async fn() { subscription.receive().map(fn(pair) { pair.0 }) },
-    fn() { subscription.close() },
     schema,
   )
 }
@@ -191,6 +187,10 @@ async fn run_topic_echo(
       }
     }
     let (discovery, user_socket) = cli.participant.into_parts()
+    defer {
+      user_socket.close()
+      discovery.close()
+    }
     let is_reliable = publisher_qos.reliability() == @rtps.RELIABILITY_RELIABLE
     let echo_result = if is_reliable {
       let subscription = match
@@ -204,8 +204,6 @@ async fn run_topic_echo(
         ) {
         Ok(value) => value
         Err(message) => {
-          user_socket.close()
-          discovery.close()
           result = Err(message)
           return
         }
@@ -222,15 +220,12 @@ async fn run_topic_echo(
         ) {
         Ok(value) => value
         Err(message) => {
-          user_socket.close()
-          discovery.close()
           result = Err(message)
           return
         }
       }
       echo_best_effort(subscription, schema)
     }
-    discovery.close()
     result = echo_result
   }
   result

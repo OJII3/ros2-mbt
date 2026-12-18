@@ -53,7 +53,9 @@ async fn wbtest_participant_history_sequences(
 ///|
 async test "SPDP refresh reuses registered history and new or rediscovered peers receive all endpoints" {
   let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer discovery_socket.close()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer user_socket.close()
   let remote1_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer remote1_socket.close()
   let remote2_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
@@ -245,7 +247,9 @@ async test "endpoint registration separates admission from send failures" {
     60,
   ).unwrap()
   let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer discovery_socket.close()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer user_socket.close()
   let node = RosParticipant::from_sockets(
     discovery_socket, user_socket, data, 0U, 1L,
   ).unwrap()

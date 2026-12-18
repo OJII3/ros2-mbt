@@ -161,6 +161,67 @@ async test "ROS participant rejects an invalid DDSI domain before binding" {
 }
 
 ///|
+async test "borrowed participant user socket survives participant close" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let participant_data = @wire.new_ddsi_participant(
+    prefix,
+    @rtps.VendorId::new(1, 15),
+    0,
+    0,
+    0x7F000001U,
+    60,
+  ).unwrap()
+  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer discovery_socket.close()
+  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer user_socket.close()
+  let participant = @ros.RosParticipant::from_sockets(
+    discovery_socket, user_socket, participant_data, 0, 1L,
+  ).unwrap()
+  participant.close()
+  let probe = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer probe.close()
+  probe.send_to(b"still open", user_socket.local_addr())
+  let (payload, _) = test_receive(() => user_socket.receive())
+  assert_eq(payload, b"still open")
+}
+
+///|
+async test "participant constructor failure leaves borrowed sockets open" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let participant_data = @wire.new_ddsi_participant(
+    prefix,
+    @rtps.VendorId::new(1, 15),
+    0,
+    0,
+    0x7F000001U,
+    60,
+  ).unwrap()
+  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer discovery_socket.close()
+  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer user_socket.close()
+  assert_true(
+    @ros.RosParticipant::from_sockets(
+      discovery_socket, user_socket, participant_data, 0xFFFFFFFFU, 1L,
+    )
+    is Err(_),
+  )
+  let probe = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer probe.close()
+  probe.send_to(b"discovery open", discovery_socket.local_addr())
+  probe.send_to(b"user open", user_socket.local_addr())
+  let (discovery_payload, _) = test_receive(() => discovery_socket.receive())
+  assert_eq(discovery_payload, b"discovery open")
+  let (user_payload, _) = test_receive(() => user_socket.receive())
+  assert_eq(user_payload, b"user open")
+}
+
+///|
 async test "ROS participant can send SPDP with DDSI multicast discovery" {
   let prefix = @rtps.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
@@ -621,8 +682,9 @@ async test "ROS participants discover service endpoints before request reply" {
   let (server_discovery, server_socket) = server.into_parts()
   client_discovery.close()
   server_discovery.close()
-  let client_facade = @ros.RosServiceClient::new_with_shared_socket(
+  let client_facade = @ros.RosServiceClient::new(
     service,
+    client_socket,
     client_socket,
     client_prefix,
     @rtps.VendorId::new(1, 15),
@@ -632,8 +694,9 @@ async test "ROS participants discover service endpoints before request reply" {
     server_response_publication,
     1L,
   ).unwrap()
-  let server_facade = @ros.RosServiceServer::new_with_shared_socket(
+  let server_facade = @ros.RosServiceServer::new(
     service,
+    server_socket,
     server_socket,
     server_prefix,
     @rtps.VendorId::new(1, 15),
@@ -659,8 +722,6 @@ async test "ROS participants discover service endpoints before request reply" {
     client_facade.receive_response(request_identity)
   }).unwrap()
   assert_eq(response, b"discovered response")
-  client_facade.close()
-  server_facade.close()
 }
 
 ///|

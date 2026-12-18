@@ -66,7 +66,6 @@ async fn receive_reliable(
       Ok(value) => value
       Err(error) => {
         println(error)
-        subscription.close()
         return
       }
     }
@@ -74,13 +73,11 @@ async fn receive_reliable(
       Ok(value) => value
       Err(error) => {
         println(error)
-        subscription.close()
         return
       }
     }
     println(message.data())
   }
-  subscription.close()
 }
 
 ///|
@@ -106,7 +103,6 @@ async fn receive_best_effort(
       Ok(value) => value
       Err(error) => {
         println(error)
-        subscription.close()
         return
       }
     }
@@ -114,13 +110,11 @@ async fn receive_best_effort(
       Ok(value) => value
       Err(error) => {
         println(error)
-        subscription.close()
         return
       }
     }
     println(message.data())
   }
-  subscription.close()
 }
 
 ///|
@@ -270,4 +264,5 @@ async fn main {
   } else {
     receive_best_effort(topic, user_socket, prefix, reader_id, publication)
   }
+  user_socket.close()
 }

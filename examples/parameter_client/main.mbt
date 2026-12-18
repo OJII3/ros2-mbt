@@ -252,88 +252,76 @@ async fn main {
   }
   let (discovery, user_socket) = participant.into_parts()
   discovery.close()
+  defer user_socket.close()
   let set_client = match
-    @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
-      set_service, user_socket, prefix, vendor_id, set_request_writer_id, set_request_subscription,
-      set_response_reader_id, set_response_publication, 1L, service_wire_format,
+    @transport.RosServiceClient::new_with_wire_format(
+      set_service, user_socket, user_socket, prefix, vendor_id, set_request_writer_id,
+      set_request_subscription, set_response_reader_id, set_response_publication,
+      1L, service_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
       println(message)
-      user_socket.close()
       return
     }
   }
   let get_client = match
-    @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
-      get_service, user_socket, prefix, vendor_id, get_request_writer_id, get_request_subscription,
-      get_response_reader_id, get_response_publication, 1L, service_wire_format,
+    @transport.RosServiceClient::new_with_wire_format(
+      get_service, user_socket, user_socket, prefix, vendor_id, get_request_writer_id,
+      get_request_subscription, get_response_reader_id, get_response_publication,
+      1L, service_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
       println(message)
-      set_client.close()
       return
     }
   }
   let list_client = match
-    @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
-      list_service, user_socket, prefix, vendor_id, list_request_writer_id, list_request_subscription,
-      list_response_reader_id, list_response_publication, 1L, service_wire_format,
+    @transport.RosServiceClient::new_with_wire_format(
+      list_service, user_socket, user_socket, prefix, vendor_id, list_request_writer_id,
+      list_request_subscription, list_response_reader_id, list_response_publication,
+      1L, service_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
       println(message)
-      set_client.close()
-      get_client.close()
       return
     }
   }
   let get_parameter_types_client = match
-    @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
-      get_parameter_types_service, user_socket, prefix, vendor_id, get_parameter_types_request_writer_id,
+    @transport.RosServiceClient::new_with_wire_format(
+      get_parameter_types_service, user_socket, user_socket, prefix, vendor_id, get_parameter_types_request_writer_id,
       get_parameter_types_request_subscription, get_parameter_types_response_reader_id,
       get_parameter_types_response_publication, 1L, service_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
       println(message)
-      set_client.close()
-      get_client.close()
-      list_client.close()
       return
     }
   }
   let set_atomically_client = match
-    @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
-      set_atomically_service, user_socket, prefix, vendor_id, set_atomically_request_writer_id,
+    @transport.RosServiceClient::new_with_wire_format(
+      set_atomically_service, user_socket, user_socket, prefix, vendor_id, set_atomically_request_writer_id,
       set_atomically_request_subscription, set_atomically_response_reader_id, set_atomically_response_publication,
       1L, service_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
       println(message)
-      set_client.close()
-      get_client.close()
-      list_client.close()
-      get_parameter_types_client.close()
       return
     }
   }
   let describe_client = match
-    @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
-      describe_service, user_socket, prefix, vendor_id, describe_request_writer_id,
+    @transport.RosServiceClient::new_with_wire_format(
+      describe_service, user_socket, user_socket, prefix, vendor_id, describe_request_writer_id,
       describe_request_subscription, describe_response_reader_id, describe_response_publication,
       1L, service_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
       println(message)
-      set_client.close()
-      get_client.close()
-      list_client.close()
-      get_parameter_types_client.close()
-      set_atomically_client.close()
       return
     }
   }
@@ -345,7 +333,6 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message)
-      set_client.close()
       return
     }
   }
@@ -354,13 +341,11 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message)
-      parameter_client.close()
       return
     }
   }
   if !set_succeeded {
     println("SetParameters rejected the integer parameter")
-    parameter_client.close()
     return
   }
   println("SetParameters answer: true")
@@ -369,7 +354,6 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message)
-      parameter_client.close()
       return
     }
   }
@@ -378,7 +362,6 @@ async fn main {
       "SetParametersAtomically rejected the integer parameter: " +
       atomically_reason,
     )
-    parameter_client.close()
     return
   }
   println("SetParametersAtomically answer: true")
@@ -386,13 +369,11 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message)
-      parameter_client.close()
       return
     }
   }
   if parameter_type != 2 {
     println("GetParameterTypes did not return the integer parameter type")
-    parameter_client.close()
     return
   }
   println("GetParameterTypes answer: " + parameter_type.to_string())
@@ -400,13 +381,11 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message)
-      parameter_client.close()
       return
     }
   }
   if parameter_value != 123L {
     println("GetParameters did not return the updated parameter value")
-    parameter_client.close()
     return
   }
   println("GetParameters answer: " + parameter_value.to_string())
@@ -415,13 +394,11 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message)
-      parameter_client.close()
       return
     }
   }
   if !answer_is_listed {
     println("ListParameters did not include answer")
-    parameter_client.close()
     return
   }
   println("ListParameters contains: answer")
@@ -430,15 +407,12 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message)
-      parameter_client.close()
       return
     }
   }
   if !answer_is_described {
     println("DescribeParameters returned an unexpected answer descriptor")
-    parameter_client.close()
     return
   }
   println("DescribeParameters answer: integer")
-  parameter_client.close()
 }

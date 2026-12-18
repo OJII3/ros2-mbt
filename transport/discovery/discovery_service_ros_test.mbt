@@ -237,7 +237,5 @@ async test "reliable ros_discovery_info reaches a discovered reader" {
   assert_eq(acknack.num_bits(), 0U)
   assert_eq(acknack.bitmap(), [])
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  writer.close()
-  reader.close()
   service.close()
 }

@@ -100,6 +100,11 @@ pub async fn Udp::receive(self : Udp) -> (Bytes, @socket.Addr) {
 
 ///|
 /// Close the underlying socket.
+///
+/// Only the code that bound or created the socket owns it and should call this.
+/// Protocol endpoints and sessions that receive a socket borrow it and never
+/// close it; `DiscoverySession`/`DiscoveryService` are the discovery-socket
+/// owners and close the sockets handed to them.
 pub fn Udp::close(self : Udp) -> Unit {
   self.server.close()
 }

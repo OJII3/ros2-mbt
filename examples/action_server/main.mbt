@@ -403,8 +403,9 @@ async fn main {
         Discovered(Ok(endpoints)) => {
           let user_socket = participant.user_socket()
           let send_goal_server = match
-            @transport.RosServiceServer::new_with_shared_socket_and_wire_format(
+            @transport.RosServiceServer::new_with_wire_format(
               send_goal,
+              user_socket,
               user_socket,
               prefix,
               vendor_id,
@@ -425,8 +426,9 @@ async fn main {
             }
           }
           let get_result_server = match
-            @transport.RosServiceServer::new_with_shared_socket_and_wire_format(
+            @transport.RosServiceServer::new_with_wire_format(
               get_result,
+              user_socket,
               user_socket,
               prefix,
               vendor_id,
@@ -447,8 +449,9 @@ async fn main {
             }
           }
           let cancel_goal_server = match
-            @transport.RosServiceServer::new_with_shared_socket_and_wire_format(
+            @transport.RosServiceServer::new_with_wire_format(
               cancel_goal,
+              user_socket,
               user_socket,
               prefix,
               vendor_id,

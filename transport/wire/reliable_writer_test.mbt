@@ -145,8 +145,6 @@ async test "reliable writer retransmits ACKNACK-selected samples" {
   writer.handle_acknack(complete_acknack).unwrap()
   assert_eq(writer.history_length(), 0)
   writer.send_heartbeat().unwrap()
-  writer.close()
-  receiver.close()
 }
 
 ///|
@@ -190,8 +188,6 @@ async test "reliable writer directs discovered endpoint traffic" {
   assert_eq(message.destination_contexts().unwrap()[0], Some(remote_prefix))
   let data = @rtps.DataSubmessage::from_submessage(message.submessages()[1]).unwrap()
   assert_eq(data.serialized_payload(), b"payload")
-  writer.close()
-  receiver.close()
 }
 
 ///|
@@ -281,9 +277,6 @@ async test "reliable writer receives ACKNACK from its socket" {
     Err(message) => fail(message)
   }
   assert_eq(retransmitted.writer_sequence_number(), 1L)
-  writer.close()
-  ack_sender.close()
-  receiver.close()
 }
 
 ///|
@@ -385,6 +378,4 @@ async test "reliable writer fragments large samples and handles NACK_FRAG" {
     test_receive(() => receive_message(receiver))
   })
   assert_true(after_acknowledgement is None)
-  writer.close()
-  receiver.close()
 }

@@ -105,8 +105,6 @@ async test "reliable ROS graph facade exchanges participant entities" {
   assert_eq(publisher.history_length(), 0)
   assert_eq(subscriber.sample_count(), 1)
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  publisher.close()
-  subscriber.close()
 }
 
 ///|

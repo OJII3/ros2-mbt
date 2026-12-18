@@ -45,7 +45,6 @@ priv struct MiddlewareServiceClient {
   response_reader_guid : @rtps.Guid
   wire_format : RosServiceWireFormat
   payload_client_id : UInt64
-  shared_socket : Bool
 }
 
 ///|
@@ -116,32 +115,7 @@ fn MiddlewareServiceClient::new(
     payload_client_id: service_payload_client_id(
       @rtps.Guid::new(guid_prefix, request_writer_id),
     ),
-    shared_socket: false,
   })
-}
-
-///|
-fn MiddlewareServiceClient::new_with_shared_socket_and_wire_format(
-  service : @ros_types.RosService,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
-  first_request_sequence_number : Int64,
-  wire_format : RosServiceWireFormat,
-) -> Result[MiddlewareServiceClient, String] {
-  let client = match
-    MiddlewareServiceClient::new(
-      service, socket, socket, guid_prefix, vendor_id, request_writer_id, request_subscription,
-      response_reader_id, response_publication, first_request_sequence_number, wire_format,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok({ ..client, shared_socket: true, })
 }
 
 ///|
@@ -149,13 +123,6 @@ fn MiddlewareServiceClient::service(
   self : MiddlewareServiceClient,
 ) -> @ros_types.RosService {
   self.service
-}
-
-///|
-fn MiddlewareServiceClient::uses_shared_socket(
-  self : MiddlewareServiceClient,
-) -> Bool {
-  self.shared_socket
 }
 
 ///|
@@ -215,14 +182,10 @@ async fn MiddlewareServiceClient::receive_response(
 ) -> Result[(Bytes, @socket.Addr), String] {
   match self.wire_format {
     DdsRpcInline => {
-      let received = if self.shared_socket {
-        self.response_reader.receive_related_data_with_writer(
-          request_identity,
-          self.request_writer,
-        )
-      } else {
-        self.response_reader.receive_related_data(request_identity)
-      }
+      let received = self.response_reader.receive_related_data_with_writer(
+        request_identity,
+        self.request_writer,
+      )
       let (data, source) = match received {
         Ok(value) => value
         Err(message) => return Err(message)
@@ -231,11 +194,9 @@ async fn MiddlewareServiceClient::receive_response(
     }
     CycloneDdsPayload =>
       while true {
-        let received = if self.shared_socket {
-          self.response_reader.receive_data_with_writer(self.request_writer)
-        } else {
-          self.response_reader.receive_data_with_identity()
-        }
+        let received = self.response_reader.receive_data_with_writer(
+          self.request_writer,
+        )
         let (data, _, source) = match received {
           Ok(value) => value
           Err(message) => return Err(message)
@@ -260,14 +221,6 @@ async fn MiddlewareServiceClient::receive_request_control(
   self : MiddlewareServiceClient,
 ) -> Result[Unit, String] {
   self.request_writer.receive_control()
-}
-
-///|
-fn MiddlewareServiceClient::close(self : MiddlewareServiceClient) -> Unit {
-  self.request_writer.close()
-  if !self.shared_socket {
-    self.response_reader.close()
-  }
 }
 
 ///|
@@ -684,7 +637,6 @@ priv struct MiddlewareServiceServer {
   response_writer : @wire.ReliableDataWriter
   wire_format : RosServiceWireFormat
   mut pending_payload_header : @ros_types.RosServicePayloadHeader?
-  shared_socket : Bool
   pending_requests : Array[
     (@rtps.DataSubmessage, @rtps.SampleIdentity, @socket.Addr),
   ]
@@ -752,36 +704,9 @@ fn MiddlewareServiceServer::new_with_wire_format(
     response_writer,
     wire_format,
     pending_payload_header: None,
-    shared_socket: false,
     pending_requests: [],
     pending_request_index: 0,
   })
-}
-
-///|
-/// Create a server on one shared socket with an explicit wire format.
-fn MiddlewareServiceServer::new_with_shared_socket_and_wire_format(
-  service : @ros_types.RosService,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_reader_id : @rtps.EntityId,
-  request_publication : @rtps.SedpEndpointData,
-  response_writer_id : @rtps.EntityId,
-  response_subscription : @rtps.SedpEndpointData,
-  first_response_sequence_number : Int64,
-  wire_format : RosServiceWireFormat,
-) -> Result[MiddlewareServiceServer, String] {
-  let server = match
-    MiddlewareServiceServer::new_with_wire_format(
-      service, socket, socket, guid_prefix, vendor_id, request_reader_id, request_publication,
-      response_writer_id, response_subscription, first_response_sequence_number,
-      wire_format,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok({ ..server, shared_socket: true, })
 }
 
 ///|
@@ -790,13 +715,6 @@ fn MiddlewareServiceServer::service(
   self : MiddlewareServiceServer,
 ) -> @ros_types.RosService {
   self.service
-}
-
-///|
-fn MiddlewareServiceServer::uses_shared_socket(
-  self : MiddlewareServiceServer,
-) -> Bool {
-  self.shared_socket
 }
 
 ///|
@@ -810,11 +728,7 @@ async fn MiddlewareServiceServer::receive_request(
     Err(message) => return Err(message)
   }
   let (data, identity, source) = match
-    (if self.shared_socket {
-      self.request_reader.receive_data_with_writer(self.response_writer)
-    } else {
-      self.request_reader.receive_data_with_identity()
-    }) {
+    self.request_reader.receive_data_with_writer(self.response_writer) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -892,21 +806,7 @@ async fn MiddlewareServiceServer::respond(
 async fn MiddlewareServiceServer::receive_response_control(
   self : MiddlewareServiceServer,
 ) -> Result[Unit, String] {
-  if self.shared_socket {
-    return Err(
-      "shared service sockets handle response controls in receive_request",
-    )
-  }
   self.response_writer.receive_control()
-}
-
-///|
-/// Close the service server sockets.
-fn MiddlewareServiceServer::close(self : MiddlewareServiceServer) -> Unit {
-  self.request_reader.close()
-  if !self.shared_socket {
-    self.response_writer.close()
-  }
 }
 
 ///|

@@ -112,14 +112,6 @@ pub async fn ReliableRosDiscoveryPublisher::handle_message(
 }
 
 ///|
-/// Close the publisher's underlying UDP socket.
-pub fn ReliableRosDiscoveryPublisher::close(
-  self : ReliableRosDiscoveryPublisher,
-) -> Unit {
-  self.writer.close()
-}
-
-///|
 /// A reliable subscription for `rmw_dds_common/msg/ParticipantEntitiesInfo`.
 pub struct ReliableRosDiscoverySubscription {
   priv reader : @wire.ReliableDataReaderSession
@@ -206,12 +198,4 @@ pub fn ReliableRosDiscoverySubscription::sample_count(
   self : ReliableRosDiscoverySubscription,
 ) -> Int32 {
   self.reader.sample_count()
-}
-
-///|
-/// Close the subscription's underlying UDP socket.
-pub fn ReliableRosDiscoverySubscription::close(
-  self : ReliableRosDiscoverySubscription,
-) -> Unit {
-  self.reader.close()
 }

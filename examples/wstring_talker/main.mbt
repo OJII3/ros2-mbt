@@ -75,7 +75,6 @@ async fn publish_reliable(
         Ok(value) => value
         Err(message) => {
           println(message)
-          publisher.close()
           return
         }
       }
@@ -83,7 +82,6 @@ async fn publish_reliable(
         Ok(_) => ()
         Err(message) => {
           println(message)
-          publisher.close()
           return
         }
       }
@@ -91,14 +89,12 @@ async fn publish_reliable(
         Ok(_) => ()
         Err(message) => {
           println(message)
-          publisher.close()
           return
         }
       }
       @async.sleep(1000)
     }
   }
-  publisher.close()
 }
 
 ///|
@@ -199,5 +195,5 @@ async fn main {
     vendor_id,
     writer_id,
   )
-  participant.close_discovery()
+  participant.close()
 }

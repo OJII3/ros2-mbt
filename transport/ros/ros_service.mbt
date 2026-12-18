@@ -114,6 +114,10 @@ pub struct RosServiceClient {
 ///|
 /// Create a client from the discovered service request subscription and
 /// response publication.
+///
+/// Both sockets are borrowed; the caller retains ownership and must close them.
+/// Pass the same socket as `request_socket` and `response_socket` when requests
+/// and responses share one user socket.
 pub fn RosServiceClient::new(
   service : @ros_types.RosService,
   request_socket : @wire.Udp,
@@ -143,6 +147,8 @@ pub fn RosServiceClient::new(
 
 ///|
 /// Create a client with an explicit service payload wire format.
+///
+/// Both sockets are borrowed; the caller retains ownership and must close them.
 pub fn RosServiceClient::new_with_wire_format(
   service : @ros_types.RosService,
   request_socket : @wire.Udp,
@@ -169,68 +175,11 @@ pub fn RosServiceClient::new_with_wire_format(
 }
 
 ///|
-/// Create a client using one shared UDP socket for requests and responses.
-pub fn RosServiceClient::new_with_shared_socket(
-  service : @ros_types.RosService,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
-  first_request_sequence_number : Int64,
-) -> Result[RosServiceClient, String] {
-  RosServiceClient::new_with_shared_socket_and_wire_format(
-    service,
-    socket,
-    guid_prefix,
-    vendor_id,
-    request_writer_id,
-    request_subscription,
-    response_reader_id,
-    response_publication,
-    first_request_sequence_number,
-    DdsRpcInline,
-  )
-}
-
-///|
-/// Create a client on one shared socket with an explicit wire format.
-pub fn RosServiceClient::new_with_shared_socket_and_wire_format(
-  service : @ros_types.RosService,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
-  first_request_sequence_number : Int64,
-  wire_format : RosServiceWireFormat,
-) -> Result[RosServiceClient, String] {
-  let middleware = match
-    MiddlewareServiceClient::new_with_shared_socket_and_wire_format(
-      service, socket, guid_prefix, vendor_id, request_writer_id, request_subscription,
-      response_reader_id, response_publication, first_request_sequence_number, wire_format,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok({ middleware, })
-}
-
-///|
 /// Return the client service descriptor.
 pub fn RosServiceClient::service(
   self : RosServiceClient,
 ) -> @ros_types.RosService {
   self.middleware.service()
-}
-
-///|
-fn RosServiceClient::uses_shared_socket(self : RosServiceClient) -> Bool {
-  self.middleware.uses_shared_socket()
 }
 
 ///|
@@ -247,6 +196,8 @@ pub async fn RosServiceClient::request(
 ///
 /// Request heartbeats continue while the response is outstanding so a service
 /// reader that starts after the initial request still asks for retransmission.
+/// With a shared socket, do not run `receive_request_control` concurrently
+/// with this method.
 pub async fn RosServiceClient::receive_response(
   self : RosServiceClient,
   request_identity : @rtps.SampleIdentity,
@@ -280,12 +231,6 @@ pub async fn RosServiceClient::receive_request_control(
 }
 
 ///|
-/// Close the service client sockets.
-pub fn RosServiceClient::close(self : RosServiceClient) -> Unit {
-  self.middleware.close()
-}
-
-///|
 /// A ROS service server using reliable request/reply DATA endpoints.
 pub struct RosServiceServer {
   priv middleware : MiddlewareServiceServer
@@ -294,6 +239,10 @@ pub struct RosServiceServer {
 ///|
 /// Create a server from the discovered service request publication and
 /// response subscription.
+///
+/// Both sockets are borrowed; the caller retains ownership and must close them.
+/// Pass the same socket as `request_socket` and `response_socket` when requests
+/// and responses share one user socket.
 pub fn RosServiceServer::new(
   service : @ros_types.RosService,
   request_socket : @wire.Udp,
@@ -323,6 +272,8 @@ pub fn RosServiceServer::new(
 
 ///|
 /// Create a server with an explicit service payload wire format.
+///
+/// Both sockets are borrowed; the caller retains ownership and must close them.
 pub fn RosServiceServer::new_with_wire_format(
   service : @ros_types.RosService,
   request_socket : @wire.Udp,
@@ -349,69 +300,11 @@ pub fn RosServiceServer::new_with_wire_format(
 }
 
 ///|
-/// Create a server using one shared UDP socket for requests and responses.
-pub fn RosServiceServer::new_with_shared_socket(
-  service : @ros_types.RosService,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_reader_id : @rtps.EntityId,
-  request_publication : @rtps.SedpEndpointData,
-  response_writer_id : @rtps.EntityId,
-  response_subscription : @rtps.SedpEndpointData,
-  first_response_sequence_number : Int64,
-) -> Result[RosServiceServer, String] {
-  RosServiceServer::new_with_shared_socket_and_wire_format(
-    service,
-    socket,
-    guid_prefix,
-    vendor_id,
-    request_reader_id,
-    request_publication,
-    response_writer_id,
-    response_subscription,
-    first_response_sequence_number,
-    DdsRpcInline,
-  )
-}
-
-///|
-/// Create a server on one shared socket with an explicit wire format.
-pub fn RosServiceServer::new_with_shared_socket_and_wire_format(
-  service : @ros_types.RosService,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_reader_id : @rtps.EntityId,
-  request_publication : @rtps.SedpEndpointData,
-  response_writer_id : @rtps.EntityId,
-  response_subscription : @rtps.SedpEndpointData,
-  first_response_sequence_number : Int64,
-  wire_format : RosServiceWireFormat,
-) -> Result[RosServiceServer, String] {
-  let middleware = match
-    MiddlewareServiceServer::new_with_shared_socket_and_wire_format(
-      service, socket, guid_prefix, vendor_id, request_reader_id, request_publication,
-      response_writer_id, response_subscription, first_response_sequence_number,
-      wire_format,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok({ middleware, })
-}
-
-///|
 /// Return the server service descriptor.
 pub fn RosServiceServer::service(
   self : RosServiceServer,
 ) -> @ros_types.RosService {
   self.middleware.service()
-}
-
-///|
-fn RosServiceServer::uses_shared_socket(self : RosServiceServer) -> Bool {
-  self.middleware.uses_shared_socket()
 }
 
 ///|
@@ -439,12 +332,6 @@ pub async fn RosServiceServer::receive_response_control(
   self : RosServiceServer,
 ) -> Result[Unit, String] {
   self.middleware.receive_response_control()
-}
-
-///|
-/// Close the service server sockets.
-pub fn RosServiceServer::close(self : RosServiceServer) -> Unit {
-  self.middleware.close()
 }
 
 ///|

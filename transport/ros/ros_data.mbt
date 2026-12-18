@@ -92,9 +92,3 @@ fn RosSubscription::handle_message(
     Err(message) => Err(message)
   }
 }
-
-///|
-/// Close the subscription's underlying UDP socket.
-pub fn RosSubscription::close(self : RosSubscription) -> Unit {
-  self.reader.close()
-}

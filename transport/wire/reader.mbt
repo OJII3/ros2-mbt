@@ -221,9 +221,3 @@ pub fn DataReaderState::handle_message(
   }
   Ok(None)
 }
-
-///|
-/// Close the reader's underlying UDP socket.
-pub fn DataReader::close(self : DataReader) -> Unit {
-  self.socket.close()
-}

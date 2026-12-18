@@ -93,8 +93,6 @@ async test "ROS String topic flows through discovered best-effort endpoints" {
   }
   assert_eq(decoded.data(), "hello from MoonBit")
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  writer.close()
-  reader.close()
 }
 
 ///|
@@ -337,6 +335,4 @@ async test "two discovery services establish a ROS String data path" {
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
   publisher_service.close()
   subscriber_service.close()
-  writer.close()
-  reader.close()
 }

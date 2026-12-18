@@ -53,8 +53,6 @@ async test "ROS subscription validates the topic identity" {
     )
     is Err(_),
   )
-  sender.close()
-  receiver.close()
 }
 
 ///|
@@ -151,6 +149,4 @@ async test "ROS subscription receives a payload from the reliable publisher" {
   assert_eq(decoded.data(), message.data())
   assert_eq(publisher.next_sequence_number(), 2L)
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  publisher.close()
-  subscriber.close()
 }

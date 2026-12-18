@@ -207,8 +207,6 @@ async test "reliable reader session receives discovered publication data" {
   assert_eq(reader.retained_sample_count(), 0)
   assert_eq(reader.sample_count(), 1)
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  sender.close()
-  reader.close()
 }
 
 ///|
@@ -272,8 +270,6 @@ async test "reliable reader session applies GAP before acknowledging HEARTBEAT" 
   assert_eq(acknack.bitmap_base(), 1L)
   assert_eq(acknack.num_bits(), 5U)
   assert_eq(acknack.bitmap(), [0x88000000U])
-  sender.close()
-  reader.close()
 }
 
 ///|
@@ -324,8 +320,6 @@ async test "reliable reader session limits ACKNACK to the first missing window" 
     0xFFFFFFFFU, 0xFFFFFFFFU, 0xFFFFFFFFU, 0xFFFFFFFFU, 0xFFFFFFFFU, 0xFFFFFFFFU,
     0xFFFFFFFFU, 0xFFFFFFFFU,
   ])
-  reader.close()
-  sender.close()
 }
 
 ///|
@@ -379,8 +373,6 @@ async test "reliable reader session sends NACK_FRAG windows for a large sample" 
   assert_eq(first.num_bits(), 256U)
   assert_eq(second.bitmap_base(), 257U)
   assert_eq(second.num_bits(), 44U)
-  reader.close()
-  sender.close()
 }
 
 ///|
@@ -489,6 +481,4 @@ async test "reliable reader session reassembles DATA_FRAG over UDP" {
   assert_eq(nackfrag.bitmap_base(), 1U)
   assert_eq(nackfrag.num_bits(), 3U)
   assert_eq(nackfrag.bitmap(), [0x60000000U])
-  sender.close()
-  reader.close()
 }

@@ -160,7 +160,4 @@ async test "reliable ROS publisher and subscription exchange a CDR payload" {
   assert_eq(subscriber.sample_count(), 1)
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
   assert_eq(second_source.ip, @socket.IpAddr::v4(0x7F000001U))
-  publisher.close()
-  subscriber.close()
-  second_subscriber.close()
 }

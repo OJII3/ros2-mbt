@@ -58,7 +58,6 @@ async fn measure_best_effort(
   subscription : @transport.RosSubscription,
   duration_ms : Int32,
 ) -> Result[Unit, String] {
-  defer subscription.close()
   let stats = match
     collect_hz_stats(duration_ms, fn() { @async.now() }, async fn(timeout_ms) {
       receive_with_timeout(async fn() { subscription.receive() }, timeout_ms)
@@ -75,7 +74,6 @@ async fn measure_reliable(
   subscription : @transport.ReliableRosSubscription,
   duration_ms : Int32,
 ) -> Result[Unit, String] {
-  defer subscription.close()
   let stats = match
     collect_hz_stats(duration_ms, fn() { @async.now() }, async fn(timeout_ms) {
       receive_with_timeout(async fn() { subscription.receive() }, timeout_ms)
@@ -174,6 +172,7 @@ async fn run_topic_hz(
       }
       let (discovery, user_socket) = cli.participant.into_parts()
       discovery.close()
+      defer user_socket.close()
       let is_reliable = publisher_qos.reliability() ==
         @rtps.RELIABILITY_RELIABLE
       if is_reliable {
@@ -187,10 +186,7 @@ async fn run_topic_hz(
             publication,
           ) {
           Ok(value) => value
-          Err(message) => {
-            user_socket.close()
-            return Err(message)
-          }
+          Err(message) => return Err(message)
         }
         measure_reliable(subscription, duration_ms)
       } else {
@@ -203,10 +199,7 @@ async fn run_topic_hz(
             publication,
           ) {
           Ok(value) => value
-          Err(message) => {
-            user_socket.close()
-            return Err(message)
-          }
+          Err(message) => return Err(message)
         }
         measure_best_effort(subscription, duration_ms)
       }

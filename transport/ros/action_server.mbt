@@ -65,12 +65,6 @@ pub fn RosActionServer::new(
     status_topic.dds_type_name() != action.status_topic().dds_type_name() {
     return Err("the action status publisher does not match the action")
   }
-  if send_goal_server.uses_shared_socket() !=
-    get_result_server.uses_shared_socket() ||
-    send_goal_server.uses_shared_socket() !=
-    cancel_goal_server.uses_shared_socket() {
-    return Err("the action service servers must use the same socket mode")
-  }
   Ok({
     send_goal_server,
     get_result_server,
@@ -238,21 +232,6 @@ pub async fn RosActionServer::respond_cancel_goal(
   response : @ros_types.RosCancelGoalResponse,
 ) -> Result[Unit, String] {
   self.cancel_goal_server.respond(request_identity, response.to_cdr_bytes())
-}
-
-///|
-/// Close the action servers and their reliable topic publishers.
-pub fn RosActionServer::close(self : RosActionServer) -> Unit {
-  if self.send_goal_server.uses_shared_socket() {
-    // All shared-socket service servers own the same user socket.
-    self.send_goal_server.close()
-  } else {
-    self.send_goal_server.close()
-    self.get_result_server.close()
-    self.cancel_goal_server.close()
-  }
-  self.feedback_publisher.close()
-  self.status_publisher.close()
 }
 
 ///|

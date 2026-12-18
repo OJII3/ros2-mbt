@@ -153,8 +153,9 @@ async fn main {
     _ => DdsRpcInline
   }
   let client = match
-    @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
+    @transport.RosServiceClient::new_with_wire_format(
       service,
+      participant.user_socket(),
       participant.user_socket(),
       prefix,
       vendor_id,
@@ -215,8 +216,7 @@ async fn main {
         Some(message) => println(message)
         None => println("the service call did not run")
       }
-      client.close()
-      participant.close_discovery()
+      participant.close()
       return
     }
   }
@@ -224,8 +224,7 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message)
-      client.close()
-      participant.close_discovery()
+      participant.close()
       return
     }
   }
@@ -233,6 +232,5 @@ async fn main {
     Ok(value) => println("AddTwoInts result: " + value.to_string())
     Err(message) => println(message)
   }
-  client.close()
-  participant.close_discovery()
+  participant.close()
 }

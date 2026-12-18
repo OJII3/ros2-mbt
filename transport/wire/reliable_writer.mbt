@@ -669,9 +669,3 @@ pub async fn ReliableDataWriter::handle_control_message(
   }
   Ok(handled)
 }
-
-///|
-/// Close the reliable writer's underlying UDP socket.
-pub fn ReliableDataWriter::close(self : ReliableDataWriter) -> Unit {
-  self.socket.close()
-}

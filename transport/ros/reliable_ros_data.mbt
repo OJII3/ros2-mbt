@@ -407,12 +407,6 @@ pub async fn ReliableRosPublisher::handle_message(
 }
 
 ///|
-/// Close the publisher's underlying UDP socket.
-pub fn ReliableRosPublisher::close(self : ReliableRosPublisher) -> Unit {
-  self.socket.close()
-}
-
-///|
 /// A reliable ROS topic subscription backed by a discovered publication.
 pub struct ReliableRosSubscription {
   priv topic : @ros_types.RosTopic
@@ -502,10 +496,4 @@ pub async fn ReliableRosSubscription::handle_message(
     payloads.push(data.serialized_payload())
   }
   Ok(payloads)
-}
-
-///|
-/// Close the subscription's underlying UDP socket.
-pub fn ReliableRosSubscription::close(self : ReliableRosSubscription) -> Unit {
-  self.reader.close()
 }

@@ -51,8 +51,6 @@ async test "best-effort data writer increments sequence numbers" {
   assert_eq(first.serialized_payload(), b"first")
   assert_eq(second.writer_sequence_number(), 2L)
   assert_eq(second.serialized_payload(), b"second")
-  writer.close()
-  receiver.close()
 }
 
 ///|
@@ -108,9 +106,55 @@ async test "best-effort data writer uses all supported endpoint locators" {
   assert_eq(data.serialized_payload(), b"payload")
   let (second_data, _) = test_receive(() => receive_data(second_receiver)).unwrap()
   assert_eq(second_data.serialized_payload(), b"payload")
-  writer.close()
-  receiver.close()
-  second_receiver.close()
+}
+
+///|
+async fn writer_test_write_with_borrowed_socket(
+  socket : @wire.Udp,
+  prefix : @rtps.GuidPrefix,
+  reader_id : @rtps.EntityId,
+  writer_id : @rtps.EntityId,
+  destination : @socket.Addr,
+) -> Result[Unit, String] {
+  let writer = match
+    @wire.DataWriter::new(
+      socket,
+      prefix,
+      @rtps.VendorId::new(1, 15),
+      reader_id,
+      writer_id,
+      destination,
+      1L,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  writer.write(b"from borrowed writer")
+}
+
+///|
+async test "borrowed socket survives writer lifetime and stays open for its owner" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let reader_id = @rtps.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @rtps.EntityId::new(b"wrt", 0xC2).unwrap()
+  let shared_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer shared_socket.close()
+  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer receiver.close()
+  writer_test_write_with_borrowed_socket(
+    shared_socket,
+    prefix,
+    reader_id,
+    writer_id,
+    receiver.local_addr(),
+  ).unwrap()
+  let (data, _) = test_receive(() => receive_data(receiver)).unwrap()
+  assert_eq(data.serialized_payload(), b"from borrowed writer")
+  receiver.send_to(b"owner probe", shared_socket.local_addr())
+  let (probe, _) = test_receive(() => shared_socket.receive())
+  assert_eq(probe, b"owner probe")
 }
 
 ///|
@@ -145,6 +189,4 @@ async test "best-effort data writer fragments large samples" {
   assert_eq(decoded.writer_sequence_number(), 1L)
   assert_eq(decoded.serialized_payload(), expected)
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  writer.close()
-  reader.close()
 }

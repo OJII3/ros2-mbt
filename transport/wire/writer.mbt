@@ -203,9 +203,3 @@ pub async fn DataWriter::write(
   self.state.commit_write()
   Ok(())
 }
-
-///|
-/// Close the writer's underlying UDP socket.
-pub fn DataWriter::close(self : DataWriter) -> Unit {
-  self.socket.close()
-}

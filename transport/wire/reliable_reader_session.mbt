@@ -622,11 +622,3 @@ pub fn ReliableDataReaderSession::retained_sample_count(
 ) -> Int32 {
   self.state.retained_sample_count()
 }
-
-///|
-/// Close the reader session socket.
-pub fn ReliableDataReaderSession::close(
-  self : ReliableDataReaderSession,
-) -> Unit {
-  self.socket.close()
-}

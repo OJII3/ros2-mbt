@@ -482,8 +482,7 @@ fn parameter_service_prefix(
 /// Combine the six parameter service clients of one ROS 2 node.
 ///
 /// All clients must belong to the same node (the service names differ only
-/// in the final `/get_parameters`-style suffix) and use the same socket
-/// mode.
+/// in the final `/get_parameters`-style suffix).
 pub fn RosParameterClient::new(
   get_client : RosServiceClient,
   get_parameter_types_client : RosServiceClient,
@@ -513,9 +512,6 @@ pub fn RosParameterClient::new(
     if other_prefix != prefix {
       return Err("the parameter service clients belong to different nodes")
     }
-    if client.uses_shared_socket() != get_client.uses_shared_socket() {
-      return Err("the parameter service clients must use the same socket mode")
-    }
   }
   Ok({
     get_client,
@@ -525,24 +521,6 @@ pub fn RosParameterClient::new(
     list_client,
     describe_client,
   })
-}
-
-///|
-/// Close the parameter service clients.
-///
-/// With a shared socket all clients own the same user socket, so it is
-/// closed once.
-pub fn RosParameterClient::close(self : RosParameterClient) -> Unit {
-  if self.get_client.uses_shared_socket() {
-    self.get_client.close()
-  } else {
-    self.get_client.close()
-    self.get_parameter_types_client.close()
-    self.set_client.close()
-    self.set_atomically_client.close()
-    self.list_client.close()
-    self.describe_client.close()
-  }
 }
 
 ///|

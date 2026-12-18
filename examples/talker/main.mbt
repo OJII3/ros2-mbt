@@ -97,7 +97,6 @@ async fn publish_reliable(
         Ok(_) => ()
         Err(error) => {
           println(error)
-          publisher.close()
           return
         }
       }
@@ -105,7 +104,6 @@ async fn publish_reliable(
         Ok(_) => ()
         Err(error) => {
           println(error)
-          publisher.close()
           return
         }
       }
@@ -113,7 +111,6 @@ async fn publish_reliable(
       @async.sleep(1000)
     }
   }
-  publisher.close()
 }
 
 ///|
@@ -220,5 +217,5 @@ async fn main {
     writer_id,
     publish_until_stopped,
   )
-  participant.close_discovery()
+  participant.close()
 }

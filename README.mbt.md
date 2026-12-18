@@ -50,6 +50,13 @@ The module is organized into focused packages:
 - `rtps` — RTPS wire and discovery types
 - `transport` — UDP transport, discovery, topics, services, and actions
 
+`Udp` sockets have explicit owners: the code that binds or creates a socket
+closes it, while protocol endpoints and sessions that receive a socket borrow
+it and never close it. `RosParticipant::new_ddsi` and `RosNode` own their
+participant sockets; participants built from caller-provided sockets borrow the
+user-data socket, and `DiscoverySession`/`DiscoveryService` own and close the
+discovery sockets handed to them.
+
 `rtps/discovery.DiscoveryEngine` owns SPDP participant state and the SEDP
 builtin writers, retained history, fragment assembly, and reliability control.
 Feed decoded messages to `receive` and nondecreasing milliseconds to `advance`;

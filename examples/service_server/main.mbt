@@ -226,8 +226,9 @@ async fn serve_once(
             _ => DdsRpcInline
           }
           let ready = match
-            @transport.RosServiceServer::new_with_shared_socket_and_wire_format(
+            @transport.RosServiceServer::new_with_wire_format(
               service,
+              participant.user_socket(),
               participant.user_socket(),
               prefix,
               vendor_id,

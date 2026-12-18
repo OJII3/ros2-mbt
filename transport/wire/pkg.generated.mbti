@@ -60,7 +60,6 @@ pub fn udp_locator_to_addr(@core.Locator) -> Result[@socket.Addr, String]
 pub struct DataReader {
   // private fields
 }
-pub fn DataReader::close(Self) -> Unit
 pub fn DataReader::handle_message(Self, @core.Message, @socket.Addr) -> Result[(@core.DataSubmessage, @socket.Addr)?, String]
 pub fn DataReader::local_addr(Self) -> @socket.Addr
 pub fn DataReader::new(Udp, @core.EntityId, @core.EntityId) -> Self
@@ -78,7 +77,6 @@ pub fn DataReaderState::new_for_publication(@core.EntityId, @discovery.SedpEndpo
 pub struct DataWriter {
   // private fields
 }
-pub fn DataWriter::close(Self) -> Unit
 pub fn DataWriter::new(Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @core.EntityId, @socket.Addr, Int64) -> Result[Self, String]
 pub fn DataWriter::new_for_subscription(Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @discovery.SedpEndpointData, Int64) -> Result[Self, String]
 pub fn DataWriter::next_sequence_number(Self) -> Int64
@@ -96,7 +94,6 @@ pub fn DataWriterState::with_reader_prefix(Self, @core.GuidPrefix) -> Self
 pub struct ReliableDataReaderSession {
   // private fields
 }
-pub fn ReliableDataReaderSession::close(Self) -> Unit
 pub async fn ReliableDataReaderSession::handle_message(Self, @core.Message, @socket.Addr) -> Result[Array[(@core.DataSubmessage, @socket.Addr)], String]
 pub fn ReliableDataReaderSession::new_for_publication(Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @discovery.SedpEndpointData) -> Result[Self, String]
 pub async fn ReliableDataReaderSession::receive_data(Self) -> Result[(@core.DataSubmessage, @socket.Addr), String]
@@ -111,7 +108,6 @@ pub fn ReliableDataReaderSession::sample_count(Self) -> Int32
 pub struct ReliableDataWriter {
   // private fields
 }
-pub fn ReliableDataWriter::close(Self) -> Unit
 pub async fn ReliableDataWriter::handle_acknack(Self, @core.AckNackSubmessage) -> Result[Unit, String]
 pub async fn ReliableDataWriter::handle_control_message(Self, @core.Message) -> Result[Bool, String]
 pub async fn ReliableDataWriter::handle_nackfrag(Self, @core.NackFragSubmessage) -> Result[Unit, String]

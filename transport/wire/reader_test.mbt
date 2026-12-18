@@ -119,8 +119,6 @@ async test "best-effort reader accepts its discovered publication" {
   }
   assert_eq(decoded.serialized_payload(), b"payload")
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  sender.close()
-  reader.close()
 }
 
 ///|
@@ -157,8 +155,6 @@ async test "best-effort reader accepts DATA with an unknown reader ID" {
   ).unwrap()
   let (decoded, _) = test_receive(() => reader.receive()).unwrap()
   assert_eq(decoded.serialized_payload(), b"multicast payload")
-  sender.close()
-  reader.close()
 }
 
 ///|
@@ -227,6 +223,4 @@ async test "best-effort reader reassembles DATA_FRAG over UDP" {
   let (data, _) = test_receive(() => reader.receive()).unwrap()
   assert_eq(data.writer_sequence_number(), 2L)
   assert_eq(data.serialized_payload(), b"abcdefghij")
-  sender.close()
-  reader.close()
 }

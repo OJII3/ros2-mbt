@@ -72,17 +72,6 @@ async fn receive_fibonacci_feedback(
 }
 
 ///|
-fn close_action_client_io(
-  send_goal_client : @transport.RosServiceClient,
-  feedback_subscription : @transport.ReliableRosSubscription,
-  status_subscription : @transport.ReliableRosSubscription,
-) -> Unit {
-  send_goal_client.close()
-  feedback_subscription.close()
-  status_subscription.close()
-}
-
-///|
 fn format_int_sequence(sequence : Array[Int32]) -> String {
   sequence.map(fn(value) { value.to_string() }).join(", ")
 }
@@ -377,8 +366,9 @@ async fn main {
   )
   let user_socket = participant.user_socket()
   let send_goal_client = match
-    @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
+    @transport.RosServiceClient::new_with_wire_format(
       send_goal,
+      user_socket,
       user_socket,
       prefix,
       vendor_id,
@@ -392,15 +382,16 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message)
-      user_socket.close()
       feedback_socket.close()
       status_socket.close()
+      participant.close()
       return
     }
   }
   let get_result_client = match
-    @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
+    @transport.RosServiceClient::new_with_wire_format(
       get_result,
+      user_socket,
       user_socket,
       prefix,
       vendor_id,
@@ -414,15 +405,16 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message)
-      send_goal_client.close()
       feedback_socket.close()
       status_socket.close()
+      participant.close()
       return
     }
   }
   let cancel_goal_client = match
-    @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
+    @transport.RosServiceClient::new_with_wire_format(
       cancel_goal,
+      user_socket,
       user_socket,
       prefix,
       vendor_id,
@@ -436,9 +428,9 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message)
-      send_goal_client.close()
       feedback_socket.close()
       status_socket.close()
+      participant.close()
       return
     }
   }
@@ -454,9 +446,9 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message)
-      send_goal_client.close()
       feedback_socket.close()
       status_socket.close()
+      participant.close()
       return
     }
   }
@@ -472,9 +464,9 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message)
-      send_goal_client.close()
-      feedback_subscription.close()
+      feedback_socket.close()
       status_socket.close()
+      participant.close()
       return
     }
   }
@@ -486,9 +478,9 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message)
-      close_action_client_io(
-        send_goal_client, feedback_subscription, status_subscription,
-      )
+      feedback_socket.close()
+      status_socket.close()
+      participant.close()
       return
     }
   }
@@ -543,17 +535,11 @@ async fn main {
       Ok(value) => value
       Err(message) => {
         println(message)
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
         return
       }
     }
     println("Fibonacci goal accepted: " + goal.accepted().to_string())
     if !goal.accepted() {
-      close_action_client_io(
-        send_goal_client, feedback_subscription, status_subscription,
-      )
       return
     }
 
@@ -562,9 +548,6 @@ async fn main {
       Ok(value) => value
       Err(message) => {
         println(message)
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
         return
       }
     }
@@ -577,9 +560,6 @@ async fn main {
         Ok(value) => value
         Err(message) => {
           println(message)
-          close_action_client_io(
-            send_goal_client, feedback_subscription, status_subscription,
-          )
           return
         }
       }
@@ -588,17 +568,11 @@ async fn main {
         .any(fn(canceled_goal) { canceled_goal.goal_id() == goal.goal_id() })
       if !found_goal {
         println("CancelGoal response did not include the requested goal")
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
         return
       }
       let cancel_return_code = cancel_response.return_code()
       println("Fibonacci cancel return code: " + cancel_return_code.to_string())
       if cancel_return_code != 0 {
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
         return
       }
     }
@@ -607,9 +581,6 @@ async fn main {
       Ok(value) => value
       Err(message) => {
         println(message)
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
         return
       }
     }
@@ -617,9 +588,6 @@ async fn main {
       Ok(value) => value
       Err(message) => {
         println(message)
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
         return
       }
     }
@@ -627,9 +595,6 @@ async fn main {
       Ok(value) => value
       Err(message) => {
         println(message)
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
         return
       }
     }
@@ -637,18 +602,12 @@ async fn main {
       Ok(value) => value.reinterpret_as_int()
       Err(message) => {
         println(message)
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
         return
       }
     }
     if sequence_length < 0 ||
       sequence_length > get_result_reader.remaining() / 4 {
       println("invalid Fibonacci result sequence length")
-      close_action_client_io(
-        send_goal_client, feedback_subscription, status_subscription,
-      )
       return
     }
     let sequence : Array[Int32] = []
@@ -657,9 +616,6 @@ async fn main {
         Ok(value) => sequence.push(value)
         Err(message) => {
           println(message)
-          close_action_client_io(
-            send_goal_client, feedback_subscription, status_subscription,
-          )
           return
         }
       }
@@ -671,9 +627,6 @@ async fn main {
       Ok(value) => value
       Err(message) => {
         println(message)
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
         return
       }
     }
@@ -681,15 +634,13 @@ async fn main {
       println(
         "Fibonacci result and GoalStatusArray reported different terminal states",
       )
-      close_action_client_io(
-        send_goal_client, feedback_subscription, status_subscription,
-      )
       return
     }
     println(
       "Fibonacci status topic: " + status_topic_goal_status.status().to_string(),
     )
-    action_client.close()
   }
-  participant.close_discovery()
+  feedback_socket.close()
+  status_socket.close()
+  participant.close()
 }

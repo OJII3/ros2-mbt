@@ -1,12 +1,32 @@
 ///|
+/// Ownership of the participant's user-data socket.
+priv enum RosParticipantUserSocket {
+  Owned(@wire.Udp)
+  Borrowed(@wire.Udp)
+}
+
+///|
+fn RosParticipantUserSocket::socket(
+  self : RosParticipantUserSocket,
+) -> @wire.Udp {
+  match self {
+    Owned(socket) => socket
+    Borrowed(socket) => socket
+  }
+}
+
+///|
 /// A native UDP ROS 2 participant with discovery and user-data sockets.
 ///
-/// This type owns the socket lifecycle, while endpoint matching and message
-/// serialization remain explicit in the existing topic facades.
+/// `new_ddsi` binds and owns its discovery, SPDP, and user-data sockets and
+/// closes them on `close`/`dispose_and_close`. Constructors that accept an
+/// already-bound user socket borrow it and never close it; its creator owns
+/// the socket lifecycle. Discovery sessions own the discovery sockets handed
+/// to them.
 pub struct RosParticipant {
   priv participant : @rtps.SpdpParticipantData
   priv discovery : @discovery.DiscoveryService
-  priv user_socket : @wire.Udp
+  priv user_socket : RosParticipantUserSocket
   priv user_locator : @rtps.Locator
   priv local_endpoints : Array[@rtps.SedpEndpointData]
   priv mut announced_participants : Array[@rtps.SpdpParticipantData]
@@ -18,8 +38,10 @@ pub struct RosParticipant {
 /// Build a participant from already-bound sockets.
 ///
 /// This constructor is useful when an application needs custom socket
-/// binding. The discovery session still announces to the DDSI multicast
-/// address for `domain_id`.
+/// binding. The discovery session takes responsibility for the discovery
+/// socket, while `user_socket` remains owned by the caller and is only
+/// borrowed by the participant. The discovery session still announces to the
+/// DDSI multicast address for `domain_id`.
 pub fn RosParticipant::from_sockets(
   discovery_socket : @wire.Udp,
   user_socket : @wire.Udp,
@@ -32,10 +54,7 @@ pub fn RosParticipant::from_sockets(
       discovery_socket, participant, domain_id, first_sequence_number,
     ) {
     Ok(value) => value
-    Err(message) => {
-      user_socket.close()
-      return Err(message)
-    }
+    Err(message) => return Err(message)
   }
   RosParticipant::from_discovery_session(session, user_socket)
 }
@@ -44,18 +63,27 @@ pub fn RosParticipant::from_sockets(
 /// Build a participant from a caller-configured discovery session.
 ///
 /// This is useful for custom discovery destinations and deterministic unicast
-/// tests. The session's participant data is used as the local identity.
+/// tests. The session's participant data is used as the local identity. The
+/// participant borrows `user_socket`; the caller retains ownership and closes
+/// it explicitly.
 pub fn RosParticipant::from_discovery_session(
   session : @discovery.DiscoverySession,
   user_socket : @wire.Udp,
 ) -> Result[RosParticipant, String] {
-  let user_locator = match user_socket.local_unicast_locator() {
+  RosParticipant::from_discovery_session_with_socket(
+    session,
+    Borrowed(user_socket),
+  )
+}
+
+///|
+fn RosParticipant::from_discovery_session_with_socket(
+  session : @discovery.DiscoverySession,
+  user_socket : RosParticipantUserSocket,
+) -> Result[RosParticipant, String] {
+  let user_locator = match user_socket.socket().local_unicast_locator() {
     Ok(value) => value
-    Err(message) => {
-      session.close()
-      user_socket.close()
-      return Err(message)
-    }
+    Err(message) => return Err(message)
   }
   let participant = session.participant()
   Ok({
@@ -98,10 +126,10 @@ pub async fn RosParticipant::new_ddsi(
     Err(message) => return Err(message)
   }
   let interface_addr = multicast_interface.map(fn(ip) { @socket.IpAddr::v4(ip) })
-  // Sockets created so far that no successful constructor has taken over
-  // yet. Every failure path below closes exactly this set; once the
-  // discovery session exists it owns its sockets, so the set is cleared
-  // and only the SPDP send socket (kept separately) is closed on failure.
+  // Sockets created so far that no successful constructor has taken over yet.
+  // Every failure path before session creation closes exactly this set. Once
+  // the discovery session exists, it owns its sockets; failure after that
+  // closes the session plus the separately created user and SPDP sockets.
   let owned : Array[@wire.Udp] = []
   let discovery_receive_socket = match
     @wire.Udp::ddsi_spdp_multicast(domain_id, interface_addr?) {
@@ -178,9 +206,14 @@ pub async fn RosParticipant::new_ddsi(
   }
   owned.clear()
   let result = match
-    RosParticipant::from_discovery_session(session, user_socket) {
+    RosParticipant::from_discovery_session_with_socket(
+      session,
+      Owned(user_socket),
+    ) {
     Ok(value) => value
     Err(message) => {
+      session.close()
+      user_socket.close()
       spdp_send_socket.close()
       return Err(message)
     }
@@ -204,9 +237,12 @@ pub fn RosParticipant::user_locator(self : RosParticipant) -> @rtps.Locator {
 }
 
 ///|
-/// Return the user-data socket for a publisher while retaining discovery ownership.
+/// Return the user-data socket used by endpoints owned by this participant.
+///
+/// Endpoint objects borrow the socket; its owner (the participant for
+/// `new_ddsi`, otherwise the caller) is responsible for closing it.
 pub fn RosParticipant::user_socket(self : RosParticipant) -> @wire.Udp {
-  self.user_socket
+  self.user_socket.socket()
 }
 
 ///|
@@ -815,7 +851,7 @@ async fn RosParticipant::reconcile_ros_discovery_endpoints(
     self.ros_graph.reconcile_endpoints(
       graph.publications(),
       graph.subscriptions(),
-      self.user_socket,
+      self.user_socket.socket(),
       self.participant.participant_guid(),
       self.participant.vendor_id(),
     ) {
@@ -862,7 +898,7 @@ pub async fn RosParticipant::receive_discovery_once(
       match
         self.ros_graph.match_publication(
           publication,
-          self.user_socket,
+          self.user_socket.socket(),
           self.participant.participant_guid(),
           self.participant.vendor_id(),
         ) {
@@ -873,7 +909,7 @@ pub async fn RosParticipant::receive_discovery_once(
       match
         self.ros_graph.match_subscription(
           subscription,
-          self.user_socket,
+          self.user_socket.socket(),
           self.participant.participant_guid(),
           self.participant.vendor_id(),
           true,
@@ -909,7 +945,10 @@ pub async fn RosParticipant::receive_discovery_once(
 }
 
 ///|
-/// Transfer ownership of both underlying services to the caller.
+/// Transfer the discovery service and user socket to the caller.
+///
+/// The caller becomes responsible for closing both, including any socket
+/// previously owned by the participant.
 pub fn RosParticipant::into_parts(
   self : RosParticipant,
 ) -> (@discovery.DiscoveryService, @wire.Udp) {
@@ -917,18 +956,23 @@ pub fn RosParticipant::into_parts(
     Some(socket) => socket.close()
     None => ()
   }
-  (self.discovery, self.user_socket)
+  (self.discovery, self.user_socket.socket())
 }
 
 ///|
-/// Close both discovery and user-data sockets.
+/// Close discovery sockets and any participant-owned user-data socket.
+///
+/// A borrowed user-data socket is left open for its owner to close.
 pub fn RosParticipant::close(self : RosParticipant) -> Unit {
   self.close_discovery()
-  self.user_socket.close()
+  match self.user_socket {
+    Owned(socket) => socket.close()
+    Borrowed(_) => ()
+  }
 }
 
 ///|
-/// Close discovery sockets while leaving the user-data socket to its publisher.
+/// Close discovery sockets while leaving the user-data socket to its owner.
 pub fn RosParticipant::close_discovery(self : RosParticipant) -> Unit {
   self.discovery.close()
   match self.spdp_socket {
