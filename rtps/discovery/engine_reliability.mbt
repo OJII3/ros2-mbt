@@ -38,6 +38,14 @@ fn DiscoveryEngine::acknowledge_sedp_heartbeat(
 }
 
 ///|
+fn discovery_heartbeat_frag_within_limit(
+  heartbeat : @core.HeartbeatFragSubmessage,
+) -> Bool {
+  heartbeat.last_fragment_number() <=
+  DISCOVERY_MAX_FRAGMENTS.reinterpret_as_uint()
+}
+
+///|
 fn DiscoveryEngine::acknowledge_sedp_heartbeat_frag(
   self : DiscoveryEngine,
   writer_prefix : @core.GuidPrefix,
@@ -45,8 +53,7 @@ fn DiscoveryEngine::acknowledge_sedp_heartbeat_frag(
   source : @core.Locator,
   outgoing : Array[DiscoveryOutput],
 ) -> Result[Unit, @errors.RosError] {
-  if heartbeat.last_fragment_number() >
-    DISCOVERY_MAX_FRAGMENTS.reinterpret_as_uint() {
+  if !discovery_heartbeat_frag_within_limit(heartbeat) {
     return Ok(())
   }
   let kind = match

@@ -1,5 +1,29 @@
 ///|
-const SERVICE_CLIENT_SETTLE_MS : Int32 = 1000
+const SERVICE_CLIENT_DISCOVERY_SETTLE_MS : Int32 = 1000
+
+///|
+async fn with_discovery_keepalive(
+  participant : @transport.RosParticipant,
+  operation : async () -> Unit,
+) -> Unit {
+  @async.with_task_group() <| group => {
+    group.spawn_bg(no_wait=true) <| () => {
+      match participant.announce_spdp_forever(1000) {
+        Ok(_) => ()
+        Err(message) => println(message.to_string())
+      }
+    }
+    group.spawn_bg(no_wait=true) <| () => {
+      while true {
+        match participant.receive_discovery_once() {
+          Ok(_) => ()
+          Err(_) => return
+        }
+      }
+    }
+    operation()
+  }
+}
 
 ///|
 async fn main {
@@ -155,22 +179,8 @@ async fn main {
   request_writer.write_i64(3L)
   let mut response_payload : Bytes? = None
   let mut call_error : @errors.RosError? = None
-  @async.with_task_group() <| group => {
-    group.spawn_bg(no_wait=true) <| () => {
-      match participant.announce_spdp_forever(1000) {
-        Ok(_) => ()
-        Err(message) => println(message.to_string())
-      }
-    }
-    group.spawn_bg(no_wait=true) <| () => {
-      while true {
-        match participant.receive_discovery_once() {
-          Ok(_) => ()
-          Err(_) => return
-        }
-      }
-    }
-    @async.sleep(SERVICE_CLIENT_SETTLE_MS)
+  with_discovery_keepalive(participant, async fn() {
+    @async.sleep(SERVICE_CLIENT_DISCOVERY_SETTLE_MS)
     let request_identity = match client.request(request_writer.to_bytes()) {
       Ok(value) => value
       Err(message) => {
@@ -182,7 +192,7 @@ async fn main {
       Ok((payload, _)) => response_payload = Some(payload)
       Err(message) => call_error = Some(message)
     }
-  }
+  })
   let response_payload = match response_payload {
     Some(value) => value
     None => {

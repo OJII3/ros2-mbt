@@ -522,17 +522,38 @@ pub fn DiscoverySender::forget_remote_participant(
 }
 
 ///|
+fn DiscoveryWriter::retained_sequence_bounds(
+  self : DiscoveryWriter,
+) -> (Int64, Int64)? {
+  if self.history.length() == 0 {
+    return None
+  }
+  let first = self.history[0].data.writer_sequence_number()
+  if first <= 0L {
+    abort("retained discovery sequences must be positive")
+  }
+  let mut last = first
+  for index in 1..<self.history.length() {
+    let sequence = self.history[index].data.writer_sequence_number()
+    if sequence <= last {
+      abort("retained discovery sequences must be ordered")
+    }
+    last = sequence
+  }
+  Some((first, last))
+}
+
+///|
 fn DiscoverySender::heartbeats_for_writer(
   self : DiscoverySender,
   writer : DiscoveryWriter,
   remotes : Array[SpdpParticipantData],
 ) -> Array[DiscoveryOutput] {
-  if writer.history.length() == 0 {
-    return []
+  let (first, last) = match writer.retained_sequence_bounds() {
+    Some(bounds) => bounds
+    None => return []
   }
   let kind = writer.kind
-  let first = writer.history[0].data.writer_sequence_number()
-  let last = writer.history[writer.history.length() - 1].data.writer_sequence_number()
   let heartbeat = @core.HeartbeatSubmessage::new(
     kind.builtin_reader_id(),
     kind.builtin_writer_id(),

@@ -15,6 +15,27 @@ fn RosParticipantUserSocket::socket(
 }
 
 ///|
+priv struct ReplayedSedpEntry {
+  participant_guid : @rtps.Guid
+  metadata : Bytes
+}
+
+///|
+priv struct RosParticipantLocked {
+  participant : RosParticipant
+}
+
+///|
+async fn[T] RosParticipant::with_state_lock(
+  self : RosParticipant,
+  operation : async (RosParticipantLocked) -> T,
+) -> T {
+  self.state_lock.acquire()
+  defer self.state_lock.release()
+  operation({ participant: self, })
+}
+
+///|
 /// `new_ddsi` binds and owns its discovery, SPDP, and user-data sockets and
 /// closes them on `close`/`dispose_and_close`. Constructors that accept an
 /// already-bound user socket borrow it and never close it; its creator owns
@@ -36,8 +57,8 @@ pub struct RosParticipant {
   priv state_lock : @async.Mutex
   priv mut spdp_socket : @wire.Udp?
   priv ros_graph : RosGraph
-  priv mut replayed_sedp : Array[(@rtps.Guid, Bytes)]
-  priv mut inject_sedp_replay_failure : Bool
+  priv mut replayed_sedp : Array[ReplayedSedpEntry]
+  priv mut fail_next_sedp_replay : Bool
 }
 
 ///|
@@ -115,15 +136,43 @@ fn RosParticipant::from_discovery_session_with_socket(
     spdp_socket: None,
     ros_graph: RosGraph::new(),
     replayed_sedp: [],
-    inject_sedp_replay_failure: false,
+    fail_next_sedp_replay: false,
   })
 }
 
 ///|
-fn close_sockets(sockets : Array[@wire.Udp]) -> Unit {
-  for socket in sockets {
+priv struct OwnedSockets {
+  sockets : Array[@wire.Udp]
+  mut armed : Bool
+}
+
+///|
+fn OwnedSockets::new() -> OwnedSockets {
+  { sockets: [], armed: true, }
+}
+
+///|
+fn OwnedSockets::own(self : OwnedSockets, socket : @wire.Udp) -> @wire.Udp {
+  self.sockets.push(socket)
+  socket
+}
+
+///|
+fn OwnedSockets::close_if_armed(self : OwnedSockets) -> Unit {
+  if !self.armed {
+    return
+  }
+  self.armed = false
+  for socket in self.sockets {
     socket.close()
   }
+  self.sockets.clear()
+}
+
+///|
+fn OwnedSockets::disarm(self : OwnedSockets) -> Unit {
+  self.armed = false
+  self.sockets.clear()
 }
 
 ///|
@@ -165,66 +214,42 @@ pub async fn RosParticipant::new_ddsi(
     Err(message) => return Err(message)
   }
   let interface_addr = multicast_interface.map(fn(ip) { @socket.IpAddr::v4(ip) })
-  let owned : Array[@wire.Udp] = []
+  let setup_sockets = OwnedSockets::new()
+  defer setup_sockets.close_if_armed()
   let discovery_receive_socket = match
     @wire.Udp::ddsi_spdp_multicast(domain_id, interface_addr?) {
-    Ok(value) => value
+    Ok(value) => setup_sockets.own(value)
     Err(message) => return Err(message)
   }
-  owned.push(discovery_receive_socket)
   let discovery_send_socket = match @wire.Udp::bind(@wire.udp_ipv4_addr(0, 0)) {
-    Ok(value) => value
-    Err(message) => {
-      close_sockets(owned)
-      return Err(message)
-    }
+    Ok(value) => setup_sockets.own(value)
+    Err(message) => return Err(message)
   }
-  owned.push(discovery_send_socket)
   let spdp_send_socket = match @wire.Udp::bind(@wire.udp_ipv4_addr(0, 0)) {
-    Ok(value) => value
-    Err(message) => {
-      close_sockets(owned)
-      return Err(message)
-    }
+    Ok(value) => setup_sockets.own(value)
+    Err(message) => return Err(message)
   }
-  owned.push(spdp_send_socket)
   match interface_addr {
     Some(address) => {
-      match discovery_send_socket.set_multicast_interface(address) {
-        Ok(_) => ()
-        Err(message) => {
-          close_sockets(owned)
-          return Err(message)
-        }
+      if discovery_send_socket.set_multicast_interface(address) is Err(message) {
+        return Err(message)
       }
-      match spdp_send_socket.set_multicast_interface(address) {
-        Ok(_) => ()
-        Err(message) => {
-          close_sockets(owned)
-          return Err(message)
-        }
+      if spdp_send_socket.set_multicast_interface(address) is Err(message) {
+        return Err(message)
       }
     }
     None => ()
   }
   let metatraffic_socket = match
     @wire.Udp::ddsi_spdp_unicast(domain_id, participant_id, ip) {
-    Ok(value) => value
-    Err(message) => {
-      close_sockets(owned)
-      return Err(message)
-    }
+    Ok(value) => setup_sockets.own(value)
+    Err(message) => return Err(message)
   }
-  owned.push(metatraffic_socket)
   let user_socket = match
     @wire.Udp::ddsi_user_unicast(domain_id, participant_id, ip) {
-    Ok(value) => value
-    Err(message) => {
-      close_sockets(owned)
-      return Err(message)
-    }
+    Ok(value) => setup_sockets.own(value)
+    Err(message) => return Err(message)
   }
-  owned.push(user_socket)
   let session = match
     @discovery.DiscoverySession::new_default(
       {
@@ -236,24 +261,22 @@ pub async fn RosParticipant::new_ddsi(
       receive_sockets=[discovery_receive_socket, metatraffic_socket],
     ) {
     Ok(value) => value
-    Err(message) => {
-      close_sockets(owned)
-      return Err(message)
-    }
+    Err(message) => return Err(message)
   }
-  owned.clear()
+  let participant_sockets = OwnedSockets::new()
+  defer participant_sockets.close_if_armed()
+  ignore(participant_sockets.own(user_socket))
+  ignore(participant_sockets.own(spdp_send_socket))
+  setup_sockets.disarm()
   let result = match
     RosParticipant::from_discovery_session_with_socket(
       session,
       Owned(user_socket),
     ) {
     Ok(value) => value
-    Err(message) => {
-      user_socket.close()
-      spdp_send_socket.close()
-      return Err(message)
-    }
+    Err(message) => return Err(message)
   }
+  participant_sockets.disarm()
   result.spdp_socket = Some(spdp_send_socket)
   Ok(result)
 }
@@ -350,13 +373,29 @@ pub fn RosParticipant::participant_entities_info(
 }
 
 ///|
-async fn RosParticipant::refresh_ros_discovery_info_locked(
-  self : RosParticipant,
+async fn RosParticipantLocked::refresh_ros_discovery_info(
+  self : RosParticipantLocked,
 ) -> Result[Unit, @errors.RosError] {
-  self.ros_graph.refresh(
-    self.participant.participant_guid(),
-    self.local_endpoints,
+  let participant = self.participant
+  participant.ros_graph.refresh(
+    participant.participant.participant_guid(),
+    participant.local_endpoints,
   )
+}
+
+///|
+async fn RosParticipantLocked::set_ros_node_identity(
+  self : RosParticipantLocked,
+  node_namespace : String,
+  node_name : String,
+) -> Result[Unit, @errors.RosError] {
+  if @ros_types.NodeEntitiesInfo::new(node_namespace, node_name) is Err(message) {
+    return Err(message)
+  }
+  let participant = self.participant
+  participant.ros_graph.ros_node_namespace = Some(node_namespace)
+  participant.ros_graph.ros_node_name = Some(node_name)
+  self.refresh_ros_discovery_info()
 }
 
 ///|
@@ -367,14 +406,49 @@ pub async fn RosParticipant::set_ros_node_identity(
   node_namespace : String,
   node_name : String,
 ) -> Result[Unit, @errors.RosError] {
-  if @ros_types.NodeEntitiesInfo::new(node_namespace, node_name) is Err(message) {
+  self.with_state_lock(async fn(state) {
+    state.set_ros_node_identity(node_namespace, node_name)
+  })
+}
+
+///|
+fn RosParticipantLocked::admit_endpoint(
+  self : RosParticipantLocked,
+  endpoint : @rtps.SedpEndpointData,
+) -> Result[Unit, @errors.RosError] {
+  let participant = self.participant
+  let registered = endpoint.with_participant_guid(
+    participant.participant.participant_guid(),
+  )
+  for existing in participant.local_endpoints {
+    if existing.endpoint_guid() == registered.endpoint_guid() {
+      return Err(
+        @errors.RosError::invalid_state(
+          "the SEDP endpoint is already registered",
+        ),
+      )
+    }
+  }
+  if participant.discovery.queue_sedp_to_all(registered) is Err(message) {
     return Err(message)
   }
-  self.state_lock.acquire()
-  defer self.state_lock.release()
-  self.ros_graph.ros_node_namespace = Some(node_namespace)
-  self.ros_graph.ros_node_name = Some(node_name)
-  self.refresh_ros_discovery_info_locked()
+  participant.local_endpoints.push(registered)
+  Ok(())
+}
+
+///|
+async fn RosParticipantLocked::register_endpoint(
+  self : RosParticipantLocked,
+  endpoint : @rtps.SedpEndpointData,
+) -> Result[Unit, @errors.RosError] {
+  if self.admit_endpoint(endpoint) is Err(message) {
+    return Err(message)
+  }
+  let participant = self.participant
+  if participant.discovery.flush_outgoing() is Err(message) {
+    return Err(message)
+  }
+  self.refresh_ros_discovery_info()
 }
 
 ///|
@@ -385,71 +459,41 @@ pub async fn RosParticipant::register_endpoint(
   self : RosParticipant,
   endpoint : @rtps.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
-  self.state_lock.acquire()
-  defer self.state_lock.release()
-  self.register_endpoint_locked(endpoint)
+  self.with_state_lock(async fn(state) { state.register_endpoint(endpoint) })
 }
 
 ///|
-async fn RosParticipant::register_endpoint_locked(
-  self : RosParticipant,
-  endpoint : @rtps.SedpEndpointData,
-) -> Result[Unit, @errors.RosError] {
-  let registered = endpoint.with_participant_guid(
-    self.participant.participant_guid(),
-  )
-  for existing in self.local_endpoints {
-    if existing.endpoint_guid() == registered.endpoint_guid() {
-      return Err(
-        @errors.RosError::invalid_state(
-          "the SEDP endpoint is already registered",
-        ),
-      )
-    }
-  }
-  if self.discovery.queue_sedp_to_all(registered) is Err(message) {
-    return Err(message)
-  }
-  self.local_endpoints.push(registered)
-  if self.discovery.flush_outgoing() is Err(message) {
-    return Err(message)
-  }
-  self.refresh_ros_discovery_info_locked()
-}
-
-///|
-fn RosParticipant::forget_ros_graph_endpoint_metadata(
-  self : RosParticipant,
+fn RosParticipantLocked::forget_ros_graph_endpoint_metadata(
+  self : RosParticipantLocked,
   endpoint_guid : @rtps.Guid,
 ) -> Unit {
-  let prefix = self.participant.participant_guid().prefix()
-  match self.ros_graph.graph_publication_id {
+  let participant = self.participant
+  let prefix = participant.participant.participant_guid().prefix()
+  match participant.ros_graph.graph_publication_id {
     Some(id) if endpoint_guid == @rtps.Guid::new(prefix, id) => {
-      self.ros_graph.graph_publication_id = None
-      self.ros_graph.graph_publishers = []
-      self.ros_graph.latest_graph_info = None
+      participant.ros_graph.graph_publication_id = None
+      participant.ros_graph.graph_publishers = []
+      participant.ros_graph.latest_graph_info = None
     }
     _ => ()
   }
-  match self.ros_graph.graph_subscription_id {
+  match participant.ros_graph.graph_subscription_id {
     Some(id) if endpoint_guid == @rtps.Guid::new(prefix, id) => {
-      self.ros_graph.graph_subscription_id = None
-      self.ros_graph.graph_subscriptions = []
+      participant.ros_graph.graph_subscription_id = None
+      participant.ros_graph.graph_subscriptions = []
     }
     _ => ()
   }
 }
 
 ///|
-/// Dispose and forget one locally registered SEDP endpoint.
-pub async fn RosParticipant::unregister_endpoint(
-  self : RosParticipant,
+async fn RosParticipantLocked::unregister_endpoint(
+  self : RosParticipantLocked,
   endpoint_guid : @rtps.Guid,
 ) -> Result[Unit, @errors.RosError] {
-  self.state_lock.acquire()
-  defer self.state_lock.release()
+  let participant = self.participant
   let endpoint_index = match
-    self.local_endpoints.search_by(fn(endpoint) {
+    participant.local_endpoints.search_by(fn(endpoint) {
       endpoint.endpoint_guid() == endpoint_guid
     }) {
     Some(index) => index
@@ -458,13 +502,44 @@ pub async fn RosParticipant::unregister_endpoint(
         @errors.RosError::invalid_state("the SEDP endpoint is not registered"),
       )
   }
-  let endpoint = self.local_endpoints[endpoint_index]
-  if self.discovery.dispose_sedp_to_all(endpoint) is Err(message) {
+  let endpoint = participant.local_endpoints[endpoint_index]
+  if participant.discovery.dispose_sedp_to_all(endpoint) is Err(message) {
     return Err(message)
   }
-  ignore(self.local_endpoints.remove(endpoint_index))
+  ignore(participant.local_endpoints.remove(endpoint_index))
   self.forget_ros_graph_endpoint_metadata(endpoint_guid)
-  self.refresh_ros_discovery_info_locked()
+  self.refresh_ros_discovery_info()
+}
+
+///|
+/// Dispose and forget one locally registered SEDP endpoint.
+pub async fn RosParticipant::unregister_endpoint(
+  self : RosParticipant,
+  endpoint_guid : @rtps.Guid,
+) -> Result[Unit, @errors.RosError] {
+  self.with_state_lock(async fn(state) {
+    state.unregister_endpoint(endpoint_guid)
+  })
+}
+
+///|
+async fn RosParticipantLocked::rollback_endpoint_registration(
+  self : RosParticipantLocked,
+  endpoint_guid : @rtps.Guid,
+) -> Unit {
+  let participant = self.participant
+  let endpoint_index = match
+    participant.local_endpoints.search_by(fn(endpoint) {
+      endpoint.endpoint_guid() == endpoint_guid
+    }) {
+    Some(index) => index
+    None => return
+  }
+  let endpoint = participant.local_endpoints[endpoint_index]
+  ignore(participant.local_endpoints.remove(endpoint_index))
+  self.forget_ros_graph_endpoint_metadata(endpoint_guid)
+  ignore(participant.discovery.dispose_sedp_to_all(endpoint))
+  ignore(self.refresh_ros_discovery_info())
 }
 
 ///|
@@ -472,20 +547,9 @@ async fn RosParticipant::rollback_endpoint_registration(
   self : RosParticipant,
   endpoint_guid : @rtps.Guid,
 ) -> Unit {
-  self.state_lock.acquire()
-  defer self.state_lock.release()
-  let endpoint_index = match
-    self.local_endpoints.search_by(fn(endpoint) {
-      endpoint.endpoint_guid() == endpoint_guid
-    }) {
-    Some(index) => index
-    None => return
-  }
-  let endpoint = self.local_endpoints[endpoint_index]
-  ignore(self.discovery.dispose_sedp_to_all(endpoint))
-  ignore(self.local_endpoints.remove(endpoint_index))
-  self.forget_ros_graph_endpoint_metadata(endpoint_guid)
-  ignore(self.refresh_ros_discovery_info_locked())
+  self.with_state_lock(async fn(state) {
+    state.rollback_endpoint_registration(endpoint_guid)
+  })
 }
 
 ///|
@@ -514,19 +578,16 @@ pub async fn RosParticipant::register_topic_endpoint(
 }
 
 ///|
-/// Optional `request_type_hash` and `response_type_hash` values are advertised
-/// in the corresponding SEDP USER_DATA parameters.
-pub async fn RosParticipant::register_service_server(
-  self : RosParticipant,
+async fn RosParticipantLocked::register_service_server(
+  self : RosParticipantLocked,
   service : @ros_types.RosService,
   request_reader_id : @rtps.EntityId,
   response_writer_id : @rtps.EntityId,
-  request_type_hash? : String,
-  response_type_hash? : String,
+  request_type_hash : String?,
+  response_type_hash : String?,
 ) -> Result[Unit, @errors.RosError] {
-  self.state_lock.acquire()
-  defer self.state_lock.release()
-  let prefix = self.participant.participant_guid().prefix()
+  let participant = self.participant
+  let prefix = participant.participant.participant_guid().prefix()
   let request_guid = @rtps.Guid::new(prefix, request_reader_id)
   let response_guid = @rtps.Guid::new(prefix, response_writer_id)
   let request = match
@@ -539,8 +600,8 @@ pub async fn RosParticipant::register_service_server(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  request.add_unicast_locator(self.user_locator)
-  if self.register_endpoint_locked(request) is Err(message) {
+  request.add_unicast_locator(participant.user_locator)
+  if self.register_endpoint(request) is Err(message) {
     return Err(message)
   }
   let response = match
@@ -553,8 +614,67 @@ pub async fn RosParticipant::register_service_server(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  response.add_unicast_locator(self.user_locator)
-  self.register_endpoint_locked(response)
+  response.add_unicast_locator(participant.user_locator)
+  self.register_endpoint(response)
+}
+
+///|
+/// Optional `request_type_hash` and `response_type_hash` values are advertised
+/// in the corresponding SEDP USER_DATA parameters.
+pub async fn RosParticipant::register_service_server(
+  self : RosParticipant,
+  service : @ros_types.RosService,
+  request_reader_id : @rtps.EntityId,
+  response_writer_id : @rtps.EntityId,
+  request_type_hash? : String,
+  response_type_hash? : String,
+) -> Result[Unit, @errors.RosError] {
+  self.with_state_lock(async fn(state) {
+    state.register_service_server(
+      service, request_reader_id, response_writer_id, request_type_hash, response_type_hash,
+    )
+  })
+}
+
+///|
+async fn RosParticipantLocked::register_service_client(
+  self : RosParticipantLocked,
+  service : @ros_types.RosService,
+  request_writer_id : @rtps.EntityId,
+  response_reader_id : @rtps.EntityId,
+  request_type_hash : String?,
+  response_type_hash : String?,
+) -> Result[Unit, @errors.RosError] {
+  let participant = self.participant
+  let prefix = participant.participant.participant_guid().prefix()
+  let request_guid = @rtps.Guid::new(prefix, request_writer_id)
+  let response_guid = @rtps.Guid::new(prefix, response_reader_id)
+  let request = match
+    service.request_to_sedp(
+      Publication,
+      request_guid,
+      related_endpoint=response_guid,
+      type_hash?=request_type_hash,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  request.add_unicast_locator(participant.user_locator)
+  if self.register_endpoint(request) is Err(message) {
+    return Err(message)
+  }
+  let response = match
+    service.response_to_sedp(
+      Subscription,
+      response_guid,
+      related_endpoint=request_guid,
+      type_hash?=response_type_hash,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  response.add_unicast_locator(participant.user_locator)
+  self.register_endpoint(response)
 }
 
 ///|
@@ -568,49 +688,21 @@ pub async fn RosParticipant::register_service_client(
   request_type_hash? : String,
   response_type_hash? : String,
 ) -> Result[Unit, @errors.RosError] {
-  self.state_lock.acquire()
-  defer self.state_lock.release()
-  let prefix = self.participant.participant_guid().prefix()
-  let request_guid = @rtps.Guid::new(prefix, request_writer_id)
-  let response_guid = @rtps.Guid::new(prefix, response_reader_id)
-  let request = match
-    service.request_to_sedp(
-      Publication,
-      request_guid,
-      related_endpoint=response_guid,
-      type_hash?=request_type_hash,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  request.add_unicast_locator(self.user_locator)
-  if self.register_endpoint_locked(request) is Err(message) {
-    return Err(message)
-  }
-  let response = match
-    service.response_to_sedp(
-      Subscription,
-      response_guid,
-      related_endpoint=request_guid,
-      type_hash?=response_type_hash,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  response.add_unicast_locator(self.user_locator)
-  self.register_endpoint_locked(response)
+  self.with_state_lock(async fn(state) {
+    state.register_service_client(
+      service, request_writer_id, response_reader_id, request_type_hash, response_type_hash,
+    )
+  })
 }
 
 ///|
-/// Register the reliable ROS graph-discovery publication and subscription.
-pub async fn RosParticipant::register_ros_discovery_info(
-  self : RosParticipant,
+async fn RosParticipantLocked::register_ros_discovery_info(
+  self : RosParticipantLocked,
   publication_id : @rtps.EntityId,
   subscription_id : @rtps.EntityId,
 ) -> Result[Unit, @errors.RosError] {
-  self.state_lock.acquire()
-  defer self.state_lock.release()
-  let prefix = self.participant.participant_guid().prefix()
+  let participant = self.participant
+  let prefix = participant.participant.participant_guid().prefix()
   let publication = match
     @ros_types.ros_discovery_info_to_sedp(
       Publication,
@@ -619,8 +711,8 @@ pub async fn RosParticipant::register_ros_discovery_info(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  publication.add_unicast_locator(self.user_locator)
-  if self.register_endpoint_locked(publication) is Err(message) {
+  publication.add_unicast_locator(participant.user_locator)
+  if self.register_endpoint(publication) is Err(message) {
     return Err(message)
   }
   let subscription = match
@@ -631,15 +723,27 @@ pub async fn RosParticipant::register_ros_discovery_info(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  subscription.add_unicast_locator(self.user_locator)
-  match self.register_endpoint_locked(subscription) {
+  subscription.add_unicast_locator(participant.user_locator)
+  match self.register_endpoint(subscription) {
     Ok(_) => {
-      self.ros_graph.graph_publication_id = Some(publication_id)
-      self.ros_graph.graph_subscription_id = Some(subscription_id)
-      self.reconcile_ros_discovery_endpoints_locked()
+      participant.ros_graph.graph_publication_id = Some(publication_id)
+      participant.ros_graph.graph_subscription_id = Some(subscription_id)
+      self.reconcile_ros_discovery_endpoints()
     }
     Err(message) => Err(message)
   }
+}
+
+///|
+/// Register the reliable ROS graph-discovery publication and subscription.
+pub async fn RosParticipant::register_ros_discovery_info(
+  self : RosParticipant,
+  publication_id : @rtps.EntityId,
+  subscription_id : @rtps.EntityId,
+) -> Result[Unit, @errors.RosError] {
+  self.with_state_lock(async fn(state) {
+    state.register_ros_discovery_info(publication_id, subscription_id)
+  })
 }
 
 ///|
@@ -678,22 +782,31 @@ pub fn RosParticipant::ros_discovery_subscription_count(
 }
 
 ///|
-/// Publish one local graph-discovery sample to every discovered subscription.
-pub async fn RosParticipant::publish_ros_discovery_info(
-  self : RosParticipant,
+async fn RosParticipantLocked::publish_ros_discovery_info(
+  self : RosParticipantLocked,
   info : @ros_types.ParticipantEntitiesInfo,
 ) -> Result[Unit, @errors.RosError] {
-  self.state_lock.acquire()
-  defer self.state_lock.release()
-  if self.ros_graph.graph_publishers.length() == 0 {
-    self.ros_graph.latest_graph_info = Some(info)
+  let participant = self.participant
+  if participant.ros_graph.graph_publishers.length() == 0 {
+    participant.ros_graph.latest_graph_info = Some(info)
     return Err(
       @errors.RosError::not_found(
         "no remote ROS graph subscriptions have been discovered",
       ),
     )
   }
-  self.ros_graph.publish(info)
+  participant.ros_graph.publish(info)
+}
+
+///|
+/// Publish one local graph-discovery sample to every discovered subscription.
+pub async fn RosParticipant::publish_ros_discovery_info(
+  self : RosParticipant,
+  info : @ros_types.ParticipantEntitiesInfo,
+) -> Result[Unit, @errors.RosError] {
+  self.with_state_lock(async fn(state) {
+    state.publish_ros_discovery_info(info)
+  })
 }
 
 ///|
@@ -755,6 +868,35 @@ pub async fn RosParticipant::receive_ros_discovery_info(
 }
 
 ///|
+async fn RosParticipantLocked::dispatch_user_message(
+  self : RosParticipantLocked,
+  message : @rtps.Message,
+  source : @socket.Addr,
+) -> Result[
+  Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)],
+  @errors.RosError,
+] {
+  let participant = self.participant
+  let decoded : Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)] = []
+  for entry in participant.ros_graph.graph_subscriptions {
+    match entry.subscription.handle_message(message, source) {
+      Ok(infos) =>
+        for info in infos {
+          participant.discovery.ingest_ros_discovery_info(info)
+          decoded.push((info, source))
+        }
+      Err(message) => return Err(message)
+    }
+  }
+  for entry in participant.ros_graph.graph_publishers {
+    if entry.publisher.handle_message(message) is Err(message) {
+      return Err(message)
+    }
+  }
+  Ok(decoded)
+}
+
+///|
 async fn RosParticipant::dispatch_user_message(
   self : RosParticipant,
   message : @rtps.Message,
@@ -763,25 +905,9 @@ async fn RosParticipant::dispatch_user_message(
   Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)],
   @errors.RosError,
 ] {
-  self.state_lock.acquire()
-  defer self.state_lock.release()
-  let decoded : Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)] = []
-  for entry in self.ros_graph.graph_subscriptions {
-    match entry.subscription.handle_message(message, source) {
-      Ok(infos) =>
-        for info in infos {
-          self.discovery.ingest_ros_discovery_info(info)
-          decoded.push((info, source))
-        }
-      Err(message) => return Err(message)
-    }
-  }
-  for entry in self.ros_graph.graph_publishers {
-    if entry.publisher.handle_message(message) is Err(message) {
-      return Err(message)
-    }
-  }
-  Ok(decoded)
+  self.with_state_lock(async fn(state) {
+    state.dispatch_user_message(message, source)
+  })
 }
 
 ///|
@@ -818,18 +944,23 @@ pub async fn RosParticipant::receive_user_message(
 }
 
 ///|
-/// Send periodic HEARTBEATs for active ROS graph writers.
-pub async fn RosParticipant::send_ros_discovery_heartbeats(
-  self : RosParticipant,
+async fn RosParticipantLocked::send_ros_discovery_heartbeats(
+  self : RosParticipantLocked,
 ) -> Result[Unit, @errors.RosError] {
-  self.state_lock.acquire()
-  defer self.state_lock.release()
-  for entry in self.ros_graph.graph_publishers {
+  for entry in self.participant.ros_graph.graph_publishers {
     if entry.publisher.writer.send_heartbeat() is Err(message) {
       return Err(message)
     }
   }
   Ok(())
+}
+
+///|
+/// Send periodic HEARTBEATs for active ROS graph writers.
+pub async fn RosParticipant::send_ros_discovery_heartbeats(
+  self : RosParticipant,
+) -> Result[Unit, @errors.RosError] {
+  self.with_state_lock(async fn(state) { state.send_ros_discovery_heartbeats() })
 }
 
 ///|
@@ -867,47 +998,54 @@ pub async fn RosParticipant::announce_spdp_forever(
 }
 
 ///|
-/// Send SEDP/SPDP disposal samples and close all participant sockets.
-pub async fn RosParticipant::dispose_and_close(
-  self : RosParticipant,
+async fn RosParticipantLocked::dispose_and_close(
+  self : RosParticipantLocked,
 ) -> Result[Unit, @errors.RosError] {
-  self.state_lock.acquire()
-  defer self.state_lock.release()
+  let participant = self.participant
   let mut result : Result[Unit, @errors.RosError] = Ok(())
-  for endpoint in self.local_endpoints {
-    if self.discovery.dispose_sedp_to_all(endpoint) is Err(message) {
+  for endpoint in participant.local_endpoints {
+    if participant.discovery.dispose_sedp_to_all(endpoint) is Err(message) {
       result = Err(message)
       break
     }
   }
   if result is Ok(_) {
-    let spdp_result = match self.spdp_socket {
-      Some(socket) => self.discovery.dispose_once_on(socket)
-      None => self.discovery.dispose_once()
+    let spdp_result = match participant.spdp_socket {
+      Some(socket) => participant.discovery.dispose_once_on(socket)
+      None => participant.discovery.dispose_once()
     }
     result = spdp_result
   }
-  self.close()
+  participant.close()
   result
 }
 
 ///|
-async fn RosParticipant::reconcile_ros_discovery_endpoints_locked(
+/// Send SEDP/SPDP disposal samples and close all participant sockets.
+pub async fn RosParticipant::dispose_and_close(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
-  let graph = self.graph()
+  self.with_state_lock(async fn(state) { state.dispose_and_close() })
+}
+
+///|
+async fn RosParticipantLocked::reconcile_ros_discovery_endpoints(
+  self : RosParticipantLocked,
+) -> Result[Unit, @errors.RosError] {
+  let participant = self.participant
+  let graph = participant.graph()
   match
-    self.ros_graph.reconcile_endpoints(
+    participant.ros_graph.reconcile_endpoints(
       graph.publications(),
       graph.subscriptions(),
-      self.user_socket.socket(),
-      self.participant.participant_guid(),
-      self.participant.vendor_id(),
+      participant.user_socket.socket(),
+      participant.participant.participant_guid(),
+      participant.participant.vendor_id(),
     ) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
-  self.refresh_ros_discovery_info_locked()
+  self.refresh_ros_discovery_info()
 }
 
 ///|
@@ -931,9 +1069,9 @@ async fn RosParticipant::receive_discovery_once_unlocked(
   }
   match
     @async.protect_from_cancel(async fn() {
-      self.state_lock.acquire()
-      defer self.state_lock.release()
-      self.process_discovery_event(event)
+      self.with_state_lock(async fn(state) {
+        state.process_discovery_event(event)
+      })
     }) {
     Ok(_) => Ok((source, event))
     Err(message) => Err(message)
@@ -941,48 +1079,55 @@ async fn RosParticipant::receive_discovery_once_unlocked(
 }
 
 ///|
-fn RosParticipant::mark_sedp_replayed(
-  self : RosParticipant,
+fn RosParticipantLocked::mark_sedp_replayed(
+  self : RosParticipantLocked,
   participant_guid : @rtps.Guid,
   metadata : Bytes,
 ) -> Unit {
+  let replayed_sedp = self.participant.replayed_sedp
   match
-    self.replayed_sedp.search_by(fn(entry) { entry.0 == participant_guid }) {
-    Some(index) => self.replayed_sedp[index] = (participant_guid, metadata)
-    None => self.replayed_sedp.push((participant_guid, metadata))
+    replayed_sedp.search_by(fn(entry) {
+      entry.participant_guid == participant_guid
+    }) {
+    Some(index) => replayed_sedp[index] = { participant_guid, metadata, }
+    None => replayed_sedp.push({ participant_guid, metadata, })
   }
 }
 
 ///|
-fn RosParticipant::forget_replayed_sedp(
-  self : RosParticipant,
+fn RosParticipantLocked::forget_replayed_sedp(
+  self : RosParticipantLocked,
   participant_guid : @rtps.Guid,
 ) -> Unit {
-  self.replayed_sedp = self.replayed_sedp.filter(fn(entry) {
-    entry.0 != participant_guid
+  let participant = self.participant
+  participant.replayed_sedp = participant.replayed_sedp.filter(fn(entry) {
+    entry.participant_guid != participant_guid
   })
 }
 
 ///|
-async fn RosParticipant::process_discovery_event(
-  self : RosParticipant,
+async fn RosParticipantLocked::process_discovery_event(
+  self : RosParticipantLocked,
   event : @rtps.DiscoveryEvent,
 ) -> Result[Unit, @errors.RosError] {
+  let participant = self.participant
   match event {
     Participant(remote_participant) =>
       if remote_participant.participant_guid() !=
-        self.participant.participant_guid() {
+        participant.participant.participant_guid() {
         let participant_guid = remote_participant.participant_guid()
         let metadata = remote_participant.to_cdr_bytes()
-        let replayed = self.replayed_sedp.any(fn(entry) {
-          entry.0 == participant_guid && entry.1 == metadata
+        let replayed = participant.replayed_sedp.any(fn(entry) {
+          entry.participant_guid == participant_guid &&
+          entry.metadata == metadata
         })
         if !replayed {
-          if self.inject_sedp_replay_failure {
-            self.inject_sedp_replay_failure = false
+          if participant.fail_next_sedp_replay {
+            participant.fail_next_sedp_replay = false
             return Err(@errors.RosError::io("injected SEDP replay failure"))
           }
-          if self.discovery.replay_sedp(remote_participant) is Err(message) {
+          if participant.discovery.replay_sedp(remote_participant)
+            is Err(message) {
             return Err(message)
           }
           self.mark_sedp_replayed(participant_guid, metadata)
@@ -990,27 +1135,27 @@ async fn RosParticipant::process_discovery_event(
       }
     Publication(publication) =>
       match
-        self.ros_graph.match_publication(
+        participant.ros_graph.match_publication(
           publication,
-          self.user_socket.socket(),
-          self.participant.participant_guid(),
-          self.participant.vendor_id(),
+          participant.user_socket.socket(),
+          participant.participant.participant_guid(),
+          participant.participant.vendor_id(),
         ) {
         Ok(_) => ()
         Err(message) => return Err(message)
       }
     Subscription(subscription) =>
       match
-        self.ros_graph.match_subscription(
+        participant.ros_graph.match_subscription(
           subscription,
-          self.user_socket.socket(),
-          self.participant.participant_guid(),
-          self.participant.vendor_id(),
+          participant.user_socket.socket(),
+          participant.participant.participant_guid(),
+          participant.participant.vendor_id(),
           true,
           match
-            self.ros_graph.configured_info(
-              self.participant.participant_guid(),
-              self.local_endpoints,
+            participant.ros_graph.configured_info(
+              participant.participant.participant_guid(),
+              participant.local_endpoints,
             ) {
             Ok(info) => Some(info)
             Err(_) => None
@@ -1022,13 +1167,13 @@ async fn RosParticipant::process_discovery_event(
     EndpointRemoved(kind, endpoint_guid) =>
       match kind {
         Publication =>
-          self.ros_graph.forget_endpoint(Publication, endpoint_guid)
+          participant.ros_graph.forget_endpoint(Publication, endpoint_guid)
         Subscription =>
-          self.ros_graph.forget_endpoint(Subscription, endpoint_guid)
+          participant.ros_graph.forget_endpoint(Subscription, endpoint_guid)
       }
     ParticipantRemoved(participant_guid) => {
       self.forget_replayed_sedp(participant_guid)
-      self.ros_graph.forget_participant(participant_guid.prefix())
+      participant.ros_graph.forget_participant(participant_guid.prefix())
     }
   }
   Ok(())

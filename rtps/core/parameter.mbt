@@ -300,6 +300,23 @@ fn append_parameter(bytes : Array[Byte], parameter : Parameter) -> Unit {
 }
 
 ///|
+const PL_CDR_BE_ENCAPSULATION_ID : UInt16 = 0x0002
+
+///|
+const PL_CDR_LE_ENCAPSULATION_ID : UInt16 = 0x0003
+
+///|
+fn is_pl_cdr_encapsulation_id(id : UInt16) -> Bool {
+  id == PL_CDR_BE_ENCAPSULATION_ID || id == PL_CDR_LE_ENCAPSULATION_ID
+}
+
+///|
+fn pl_cdr_encapsulation_header(encapsulation_id : UInt16) -> Array[Byte] {
+  let id = encapsulation_id.to_int()
+  [((id >> 8) & 0xFF).to_byte(), (id & 0xFF).to_byte(), 0, 0]
+}
+
+///|
 /// Serialize the parameter list body, including a PID_SENTINEL.
 pub fn ParameterList::to_bytes(self : ParameterList) -> Bytes {
   let bytes : Array[Byte] = []
@@ -312,10 +329,13 @@ pub fn ParameterList::to_bytes(self : ParameterList) -> Bytes {
 }
 
 ///|
-/// Serialize the parameter list with a CDR little-endian encapsulation header.
+/// Serialize the parameter list with a little-endian PL_CDR_LE header.
+///
+/// RTPS parameter lists use the PL_CDR_LE encapsulation identifier (0x0003),
+/// not the ordinary CDR_LE identifier (0x0001).
 pub fn ParameterList::to_cdr_bytes(self : ParameterList) -> Bytes {
   let body = self.to_bytes()
-  let bytes : Array[Byte] = [0, 3, 0, 0]
+  let bytes = pl_cdr_encapsulation_header(PL_CDR_LE_ENCAPSULATION_ID)
   bytes.push_iter(body.iter())
   Bytes::from_array(bytes)
 }
@@ -370,7 +390,8 @@ fn ParameterList::from_bytes_with_endianness(
 }
 
 ///|
-/// Parse a PL_CDR_BE or PL_CDR_LE parameter list into normalized values.
+/// Parse a PL_CDR_BE (0x0002) or PL_CDR_LE (0x0003) parameter list into
+/// normalized values.
 pub fn ParameterList::from_cdr_bytes(
   input : Bytes,
 ) -> Result[ParameterList, @errors.RosError] {
@@ -381,14 +402,15 @@ pub fn ParameterList::from_cdr_bytes(
       ),
     )
   }
-  if input[0] != 0 || (input[1] != 2 && input[1] != 3) {
+  let encapsulation_id = read_u16_with_endianness(input, 0, false)
+  if !is_pl_cdr_encapsulation_id(encapsulation_id) {
     return Err(
       @errors.RosError::unsupported(
         "only RTPS PL_CDR_BE and PL_CDR_LE encodings are supported",
       ),
     )
   }
-  let little_endian = input[1] == 3
+  let little_endian = encapsulation_id == PL_CDR_LE_ENCAPSULATION_ID
   let body = bytes_from(input, 4, input.length() - 4)
   match ParameterList::from_bytes_with_endianness(body, little_endian) {
     Ok((parameters, _)) => Ok(parameters)
@@ -406,7 +428,8 @@ pub fn ParameterList::from_cdr_bytes(
 pub fn ParameterList::from_data_bytes(
   input : Bytes,
 ) -> Result[ParameterList, @errors.RosError] {
-  if input.length() >= 4 && input[0] == 0 && (input[1] == 2 || input[1] == 3) {
+  if input.length() >= 4 &&
+    is_pl_cdr_encapsulation_id(read_u16_with_endianness(input, 0, false)) {
     return ParameterList::from_cdr_bytes(input)
   }
   match ParameterList::from_bytes(input) {

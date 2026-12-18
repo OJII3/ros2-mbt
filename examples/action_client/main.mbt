@@ -1,5 +1,29 @@
 ///|
-const ACTION_CLIENT_SETTLE_MS : Int32 = 1000
+const ACTION_CLIENT_DISCOVERY_SETTLE_MS : Int32 = 1000
+
+///|
+async fn with_discovery_keepalive(
+  participant : @transport.RosParticipant,
+  operation : async () -> Unit,
+) -> Unit {
+  @async.with_task_group() <| group => {
+    group.spawn_bg(no_wait=true) <| () => {
+      match participant.announce_spdp_forever(1000) {
+        Ok(_) => ()
+        Err(message) => fail(message.to_string())
+      }
+    }
+    group.spawn_bg(no_wait=true) <| () => {
+      while true {
+        match participant.receive_discovery_once() {
+          Ok(_) => ()
+          Err(_) => return
+        }
+      }
+    }
+    operation()
+  }
+}
 
 ///|
 fn action_service_wire_format(
@@ -509,22 +533,8 @@ async fn main {
     }
   }
 
-  @async.with_task_group() <| group => {
-    group.spawn_bg(no_wait=true) <| () => {
-      match participant.announce_spdp_forever(1000) {
-        Ok(_) => ()
-        Err(message) => fail(message.to_string())
-      }
-    }
-    group.spawn_bg(no_wait=true) <| () => {
-      while true {
-        match participant.receive_discovery_once() {
-          Ok(_) => ()
-          Err(_) => return
-        }
-      }
-    }
-    @async.sleep(ACTION_CLIENT_SETTLE_MS)
+  with_discovery_keepalive(participant, async fn() {
+    @async.sleep(ACTION_CLIENT_DISCOVERY_SETTLE_MS)
 
     let goal_id = Bytes::from_array([
       1,
@@ -661,7 +671,7 @@ async fn main {
     println(
       "Fibonacci status topic: " + status_topic_goal_status.status().to_string(),
     )
-  }
+  })
   feedback_socket.close()
   status_socket.close()
   participant.close()

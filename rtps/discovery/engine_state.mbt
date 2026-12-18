@@ -60,7 +60,7 @@ fn DiscoveryEngine::spdp_fragment_reader_index(
     writer_id: self.writer_id,
     reader: @core.ReliableDataReader::new(self.reader_id, self.writer_id),
     endpoint_sequences: [],
-    expires_at: Some(now_ms + DISCOVERY_SPDP_FRAGMENT_LIFETIME_MS),
+    expires_at: Some(now_ms + DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS),
   })
   Ok(self.spdp_fragment_readers.length() - 1)
 }
@@ -80,6 +80,34 @@ fn DiscoveryEngine::forget_remote_participant_reliability(
 }
 
 ///|
+fn classify_spdp_writer_sequence(
+  previous : Int64?,
+  sequence_number : Int64,
+) -> DiscoverySpdpAnnouncement {
+  match previous {
+    None => New
+    Some(previous) =>
+      if sequence_number == previous {
+        Retransmitted
+      } else if sequence_number < previous {
+        Restarted
+      } else {
+        New
+      }
+  }
+}
+
+///|
+fn DiscoverySpdpAnnouncement::replays_sedp(
+  self : DiscoverySpdpAnnouncement,
+) -> Bool {
+  match self {
+    New => false
+    Retransmitted | Restarted => true
+  }
+}
+
+///|
 fn DiscoveryEngine::record_spdp_writer_sequence(
   self : DiscoveryEngine,
   writer_prefix : @core.GuidPrefix,
@@ -87,12 +115,14 @@ fn DiscoveryEngine::record_spdp_writer_sequence(
 ) -> DiscoverySpdpAnnouncement {
   for entry in self.spdp_writer_sequences {
     if entry.writer_prefix == writer_prefix {
-      if sequence_number == entry.sequence_number {
-        return Retransmitted
+      let announcement = classify_spdp_writer_sequence(
+        Some(entry.sequence_number),
+        sequence_number,
+      )
+      if announcement is (New | Restarted) {
+        entry.sequence_number = sequence_number
       }
-      let restarted = sequence_number < entry.sequence_number
-      entry.sequence_number = sequence_number
-      return if restarted { Restarted } else { New }
+      return announcement
     }
   }
   self.spdp_writer_sequences.push({ writer_prefix, sequence_number, })
@@ -126,6 +156,18 @@ fn DiscoveryEngine::acknowledgement_destination(
     }
   }
   source
+}
+
+///|
+fn DiscoveryEndpointSequence::advance(
+  self : DiscoveryEndpointSequence,
+  sequence_number : Int64,
+) -> Bool {
+  if sequence_number <= self.sequence_number {
+    return false
+  }
+  self.sequence_number = sequence_number
+  true
 }
 
 ///|
@@ -163,11 +205,7 @@ fn DiscoveryEngine::advance_endpoint_sequence(
   let sequences = self.sedp_readers[index].endpoint_sequences
   for endpoint in sequences {
     if endpoint.endpoint_guid == endpoint_guid {
-      if data.writer_sequence_number() <= endpoint.sequence_number {
-        return false
-      }
-      endpoint.sequence_number = data.writer_sequence_number()
-      return true
+      return endpoint.advance(data.writer_sequence_number())
     }
   }
   sequences.push({

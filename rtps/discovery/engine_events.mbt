@@ -53,6 +53,41 @@ fn DiscoveryEngine::dispatch_sedp_data(
 }
 
 ///|
+fn DiscoveryEngine::apply_spdp_announcement(
+  self : DiscoveryEngine,
+  writer_prefix : @core.GuidPrefix,
+  announcement : DiscoverySpdpAnnouncement,
+) -> Unit {
+  match announcement {
+    New => ()
+    Retransmitted => self.sender.forget_remote_participant(writer_prefix)
+    Restarted => self.forget_remote_participant_reliability(writer_prefix)
+  }
+}
+
+///|
+fn DiscoveryEngine::replay_participant_sedp(
+  self : DiscoveryEngine,
+  outgoing : Array[DiscoveryOutput],
+  writer_prefix : @core.GuidPrefix,
+  event : ParticipantEvent,
+) -> Unit {
+  match event {
+    Participant(participant) =>
+      if participant.participant_guid().prefix() == writer_prefix {
+        match self.replay_sedp(participant) {
+          Ok(outputs) =>
+            for output in outputs {
+              outgoing.push(output)
+            }
+          Err(_) => ()
+        }
+      }
+    ParticipantRemoved(_) => ()
+  }
+}
+
+///|
 fn DiscoveryEngine::dispatch_spdp_data(
   self : DiscoveryEngine,
   events : Array[DiscoveryEvent],
@@ -69,30 +104,11 @@ fn DiscoveryEngine::dispatch_spdp_data(
     writer_prefix,
     data.writer_sequence_number(),
   )
-  match announcement {
-    New => ()
-    Retransmitted => self.sender.forget_remote_participant(writer_prefix)
-    Restarted => self.forget_remote_participant_reliability(writer_prefix)
-  }
-  let replayed = match announcement {
-    New => false
-    Retransmitted | Restarted => true
-  }
+  self.apply_spdp_announcement(writer_prefix, announcement)
+  let replayed = announcement.replays_sedp()
   for event in participant_events {
     if replayed {
-      match event {
-        Participant(participant) =>
-          if participant.participant_guid().prefix() == writer_prefix {
-            match self.replay_sedp(participant) {
-              Ok(outputs) =>
-                for output in outputs {
-                  outgoing.push(output)
-                }
-              Err(_) => ()
-            }
-          }
-        ParticipantRemoved(_) => ()
-      }
+      self.replay_participant_sedp(outgoing, writer_prefix, event)
     }
     events.push(self.map_participant_event(event))
   }

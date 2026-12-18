@@ -71,4 +71,4 @@ fn DiscoveryEngine::can_receive_discovery_fragment(
 }
 
 ///|
-const DISCOVERY_SPDP_FRAGMENT_LIFETIME_MS : Int64 = 5000L
+const DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS : Int64 = 5000L

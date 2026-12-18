@@ -506,7 +506,7 @@ async test "failed SPDP replay retries on identical metadata and then suppresses
     )
     .unwrap()
   }
-  node.inject_sedp_replay_failure = true
+  node.fail_next_sedp_replay = true
   wbtest_send_data(
     remote_socket,
     remote_participant.to_data_submessage(reader_id, participant_id, 1L),
@@ -539,4 +539,79 @@ async test "failed SPDP replay retries on identical metadata and then suppresses
     })
     is None,
   )
+}
+
+///|
+async test "endpoint rollback removes metadata when disposal fails" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let participant = @wire.new_ddsi_participant({
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    domain_id: 0,
+    participant_id: 0,
+    ip: 0x7F000001U,
+    lease_seconds: 60,
+  }).unwrap()
+  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer user_socket.close()
+  let node = RosParticipant::from_sockets({
+    discovery_socket,
+    user_socket,
+    participant,
+    domain_id: 0,
+    first_sequence_number: 1L,
+  }).unwrap()
+  let remote_prefix = @rtps.GuidPrefix::from_array([
+    1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let spdp_writer_id = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+  ).unwrap()
+  let spdp_reader_id = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+  ).unwrap()
+  let remote_sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer remote_sender.close()
+  let remote = @rtps.SpdpParticipantData::new(
+    @rtps.Guid::new(remote_prefix, spdp_writer_id),
+    participant.vendor_id(),
+    0U,
+    60,
+    0U,
+    3U,
+  )
+  remote.add_metatraffic_unicast(remote_sender.local_unicast_locator().unwrap())
+  wbtest_send_data(
+    remote_sender,
+    remote.to_data_submessage(spdp_reader_id, spdp_writer_id, 1L),
+    remote_prefix,
+    remote.vendor_id(),
+    discovery_socket.local_addr(),
+  ).unwrap()
+  assert_true(
+    wbtest_receive(() => node.receive_discovery_once()).unwrap().1
+    is Participant(_),
+  )
+  node.set_ros_node_identity("/rollback", "talker").unwrap()
+  let publication_id = @rtps.EntityId::new(b"gph", 0xC2).unwrap()
+  let subscription_id = @rtps.EntityId::new(b"gph", 0xC7).unwrap()
+  node.register_ros_discovery_info(publication_id, subscription_id).unwrap()
+  assert_eq(node.local_endpoints().length(), 2)
+  assert_true(node.ros_graph.graph_publication_id is Some(_))
+  discovery_socket.close()
+  node.rollback_endpoint_registration(@rtps.Guid::new(prefix, publication_id))
+  assert_eq(node.local_endpoints().length(), 1)
+  assert_eq(
+    node.local_endpoints()[0].endpoint_guid(),
+    @rtps.Guid::new(prefix, subscription_id),
+  )
+  assert_true(node.ros_graph.graph_publication_id is None)
+  assert_true(node.ros_graph.latest_graph_info is Some(_))
+  assert_true(node.discovery.flush_outgoing() is Err(_))
+  node.close()
 }

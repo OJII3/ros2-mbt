@@ -1,8 +1,41 @@
 ///|
+const IPV4_MTU : Int32 = 1500
+
+///|
+const IPV4_HEADER_LENGTH : Int32 = 20
+
+///|
+const UDP_HEADER_LENGTH : Int32 = 8
+
+///|
+const IPV4_UDP_PAYLOAD_BUDGET : Int32 = IPV4_MTU -
+  IPV4_HEADER_LENGTH -
+  UDP_HEADER_LENGTH
+
+///|
+const RTPS_INFO_DESTINATION_BODY_LENGTH : Int32 = 12
+
+///|
+const RELIABLE_WRITER_FRAGMENT_DATAGRAM_OVERHEAD : Int32 = @rtps.HEADER_LENGTH +
+  @rtps.SUBMESSAGE_HEADER_LENGTH +
+  @rtps.DATA_FRAG_FIXED_BODY_LENGTH +
+  @rtps.SUBMESSAGE_HEADER_LENGTH +
+  RTPS_INFO_DESTINATION_BODY_LENGTH
+
+///|
+const RELIABLE_WRITER_FRAGMENT_DATAGRAM_HEADROOM : Int32 = 200
+
+///|
+const RELIABLE_WRITER_DATA_DATAGRAM_OVERHEAD : Int32 = @rtps.HEADER_LENGTH +
+  @rtps.SUBMESSAGE_HEADER_LENGTH
+
+///|
 /// The caller drives HEARTBEAT transmission and passes decoded ACKNACKs to
 /// `handle_acknack`. This keeps scheduling and socket receive ownership in the
 /// application while providing the wire-level retransmission primitive.
-const RELIABLE_WRITER_FRAGMENT_SIZE : Int32 = 1200
+const RELIABLE_WRITER_FRAGMENT_SIZE : Int32 = IPV4_UDP_PAYLOAD_BUDGET -
+  RELIABLE_WRITER_FRAGMENT_DATAGRAM_OVERHEAD -
+  RELIABLE_WRITER_FRAGMENT_DATAGRAM_HEADROOM
 
 ///|
 struct ReliableFragmentedWrite {
@@ -11,8 +44,16 @@ struct ReliableFragmentedWrite {
 }
 
 ///|
+priv struct PreparedReliableSample {
+  identity : @rtps.SampleIdentity
+  data : @rtps.DataSubmessage
+  fragments : Array[@rtps.DataFragSubmessage]?
+}
+
+///|
 fn reliable_writer_data_fits_datagram(data : @rtps.DataSubmessage) -> Bool {
-  data.to_payload().length() + 4 + 20 <= RELIABLE_WRITER_FRAGMENT_SIZE
+  data.to_payload().length() + RELIABLE_WRITER_DATA_DATAGRAM_OVERHEAD <=
+  RELIABLE_WRITER_FRAGMENT_SIZE
 }
 
 ///|
@@ -241,49 +282,86 @@ pub async fn ReliableDataWriter::write(
 }
 
 ///|
-async fn ReliableDataWriter::write_data(
+fn ReliableDataWriter::prepare_sample_for_send(
   self : ReliableDataWriter,
   data : @rtps.DataSubmessage,
-) -> Result[@rtps.SampleIdentity, @errors.RosError] {
+) -> Result[PreparedReliableSample, @errors.RosError] {
   let identity = match data.sample_identity(self.guid_prefix) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if !reliable_writer_data_fits_datagram(data) {
+  let fragments = if reliable_writer_data_fits_datagram(data) {
+    None
+  } else {
     let fragments = match data.fragment_data(RELIABLE_WRITER_FRAGMENT_SIZE) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    self.history.push(data)
-    self.fragmented_history.push({
-      sequence_number: data.writer_sequence_number(),
-      fragments,
-    })
-    self.next_sequence_number = data.writer_sequence_number() + 1L
-    let mut first_error : @errors.RosError? = None
-    for fragment in fragments {
-      if self.send_to_all_destinations(
-          fragment.to_message(self.guid_prefix, self.vendor_id),
-        )
-        is Err(error) {
-        match first_error {
-          None => first_error = Some(error)
-          Some(_) => ()
+    Some(fragments)
+  }
+  Ok({ identity, data, fragments, })
+}
+
+///|
+fn ReliableDataWriter::retain_history_and_advance(
+  self : ReliableDataWriter,
+  sample : PreparedReliableSample,
+) -> Unit {
+  self.history.push(sample.data)
+  match sample.fragments {
+    Some(fragments) =>
+      self.fragmented_history.push({
+        sequence_number: sample.data.writer_sequence_number(),
+        fragments,
+      })
+    None => ()
+  }
+  self.next_sequence_number = sample.data.writer_sequence_number() + 1L
+}
+
+///|
+async fn ReliableDataWriter::send_sample(
+  self : ReliableDataWriter,
+  sample : PreparedReliableSample,
+) -> Result[Unit, @errors.RosError] {
+  match sample.fragments {
+    Some(fragments) => {
+      let mut first_error : @errors.RosError? = None
+      for fragment in fragments {
+        if self.send_to_all_destinations(
+            fragment.to_message(self.guid_prefix, self.vendor_id),
+          )
+          is Err(error) {
+          match first_error {
+            None => first_error = Some(error)
+            Some(_) => ()
+          }
         }
       }
+      match first_error {
+        Some(error) => Err(error)
+        None => Ok(())
+      }
     }
-    match first_error {
-      Some(error) => return Err(error)
-      None => return Ok(identity)
-    }
+    None =>
+      self.send_to_all_destinations(
+        sample.data.to_message(self.guid_prefix, self.vendor_id),
+      )
   }
-  self.history.push(data)
-  self.next_sequence_number = data.writer_sequence_number() + 1L
-  match
-    self.send_to_all_destinations(
-      data.to_message(self.guid_prefix, self.vendor_id),
-    ) {
-    Ok(_) => Ok(identity)
+}
+
+///|
+async fn ReliableDataWriter::write_data(
+  self : ReliableDataWriter,
+  data : @rtps.DataSubmessage,
+) -> Result[@rtps.SampleIdentity, @errors.RosError] {
+  let sample = match self.prepare_sample_for_send(data) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.retain_history_and_advance(sample)
+  match self.send_sample(sample) {
+    Ok(_) => Ok(sample.identity)
     Err(error) => Err(error)
   }
 }

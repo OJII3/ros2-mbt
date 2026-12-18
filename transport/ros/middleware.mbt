@@ -287,6 +287,55 @@ async fn RosMiddleware::register_publisher(
 }
 
 ///|
+priv struct RosPublisherRegistration {
+  publisher : MiddlewarePublisher
+  endpoint_id : @rtps.EntityId
+  endpoint_existed : Bool
+  mut committed : Bool
+}
+
+///|
+async fn RosMiddleware::begin_publisher_registration(
+  self : RosMiddleware,
+  topic : @ros_types.RosTopic,
+  type_hash : String,
+  qos : MiddlewareQos,
+  writer_id : @rtps.EntityId,
+) -> Result[RosPublisherRegistration, @errors.RosError] {
+  let publisher = match
+    self.prepare_publisher(topic, type_hash, qos, writer_id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let endpoint_existed = self.has_local_endpoint(writer_id)
+  match self.register_publisher(topic, type_hash, qos, writer_id) {
+    Ok(_) => ()
+    Err(message) => {
+      if !endpoint_existed {
+        self.rollback_endpoint(writer_id)
+      }
+      return Err(message)
+    }
+  }
+  Ok({ publisher, endpoint_id: writer_id, endpoint_existed, committed: false, })
+}
+
+///|
+fn RosPublisherRegistration::commit(self : RosPublisherRegistration) -> Unit {
+  self.committed = true
+}
+
+///|
+async fn RosPublisherRegistration::rollback(
+  self : RosPublisherRegistration,
+  middleware : RosMiddleware,
+) -> Unit {
+  if !self.committed && !self.endpoint_existed {
+    middleware.rollback_endpoint(self.endpoint_id)
+  }
+}
+
+///|
 async fn RosMiddleware::register_subscription(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,

@@ -145,43 +145,30 @@ pub async fn[T] RosNode::create_publisher(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let middleware_publisher = match
-    self.middleware.prepare_publisher(
+  let registration = match
+    self.middleware.begin_publisher_registration(
       topic, type_hash, middleware_qos, writer_id,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let endpoint_existed = self.middleware.has_local_endpoint(writer_id)
-  match
-    self.middleware.register_publisher(
-      topic, type_hash, middleware_qos, writer_id,
-    ) {
-    Ok(_) => ()
-    Err(message) => {
-      if !endpoint_existed {
-        self.middleware.rollback_endpoint(writer_id)
-      }
-      return Err(message)
-    }
-  }
   for subscription in self.middleware.subscriptions_for_topic(topic) {
-    if middleware_publisher.matches(subscription) {
-      match middleware_publisher.add_subscription(subscription) {
+    if registration.publisher.matches(subscription) {
+      match registration.publisher.add_subscription(subscription) {
         Ok(_) => ()
         Err(message) => {
-          if !endpoint_existed {
-            self.middleware.rollback_endpoint(writer_id)
-          }
+          registration.rollback(self.middleware)
           return Err(message)
         }
       }
     }
   }
+  registration.commit()
+  let publisher = registration.publisher
   self.lock.acquire()
-  self.publishers.push({ publisher: middleware_publisher, })
+  self.publishers.push({ publisher, })
   self.lock.release()
-  Ok({ publisher: middleware_publisher, encoder, lock: self.lock, })
+  Ok({ publisher, encoder, lock: self.lock, })
 }
 
 ///|
@@ -570,26 +557,44 @@ fn RosNode::cancel_all_timers(self : RosNode) -> Unit {
 }
 
 ///|
+priv enum RosExecutorPumpGateState {
+  ReadyForNextRead
+  AwaitingEventProcessing
+}
+
+///|
 priv struct RosExecutorPumpGate {
-  processed : @aqueue.Queue[Unit]
+  mut state : RosExecutorPumpGateState
+  state_changed : @aqueue.Queue[RosExecutorPumpGateState]
 }
 
 ///|
 fn RosExecutorPumpGate::new() -> RosExecutorPumpGate {
-  { processed: Queue(kind=DiscardLatest(1)), }
+  { state: ReadyForNextRead, state_changed: Queue(kind=DiscardLatest(1)), }
 }
 
 ///|
-async fn RosExecutorPumpGate::wait_processed(
+async fn RosExecutorPumpGate::wait_for_read_turn(
   self : RosExecutorPumpGate,
 ) -> Unit {
-  self.processed.get()
+  while self.state is AwaitingEventProcessing {
+    ignore(self.state_changed.get())
+  }
+  self.state = AwaitingEventProcessing
 }
 
 ///|
-fn RosExecutorPumpGate::mark_processed(self : RosExecutorPumpGate) -> Unit {
-  ignore(self.processed.try_put(())) catch {
-    _ => ()
+fn RosExecutorPumpGate::mark_event_processed(
+  self : RosExecutorPumpGate,
+) -> Unit {
+  match self.state {
+    AwaitingEventProcessing => {
+      self.state = ReadyForNextRead
+      ignore(self.state_changed.try_put(ReadyForNextRead)) catch {
+        _ => ()
+      }
+    }
+    ReadyForNextRead => ()
   }
 }
 
@@ -694,11 +699,10 @@ async fn RosNodeExecutorInterface::pump_discovery(
 ) -> Unit {
   let gate = RosExecutorPumpGate::new()
   while true {
+    gate.wait_for_read_turn()
     match self.receive_discovery() {
-      Ok(event) => {
+      Ok(event) =>
         enqueue_executor_event(events, Discovery(node_index, event, gate))
-        gate.wait_processed()
-      }
       Err(message) => {
         enqueue_executor_event(events, Failure(message))
         return
@@ -715,11 +719,10 @@ async fn RosNodeExecutorInterface::pump_datagrams(
 ) -> Unit {
   let gate = RosExecutorPumpGate::new()
   while true {
+    gate.wait_for_read_turn()
     match self.receive_datagram() {
-      Ok(incoming) => {
+      Ok(incoming) =>
         enqueue_executor_event(events, Datagram(node_index, incoming, gate))
-        gate.wait_processed()
-      }
       Err(message) => {
         enqueue_executor_event(events, Failure(message))
         return
@@ -998,12 +1001,12 @@ async fn Executor::spin_loop(
       Failure(message) => return Err(message)
       Discovery(node_index, discovery, gate) =>
         match self.nodes[node_index].handle_discovery_event(discovery) {
-          Ok(_) => gate.mark_processed()
+          Ok(_) => gate.mark_event_processed()
           Err(message) => return Err(message)
         }
       Datagram(node_index, incoming, gate) =>
         match self.nodes[node_index].handle_message(incoming) {
-          Ok(_) => gate.mark_processed()
+          Ok(_) => gate.mark_event_processed()
           Err(message) => return Err(message)
         }
       Timer(node_index, timer_id) =>
