@@ -153,3 +153,81 @@ async fn receive_discovery(
     Err("discovery receive loop stopped")
   }
 }
+
+///|
+#derive(Eq, Debug)
+struct TestAddTwoIntsRequest {
+  a : Int64
+  b : Int64
+}
+
+///|
+#derive(Eq, Debug)
+struct TestAddTwoIntsResponse {
+  sum : Int64
+}
+
+///|
+fn test_add_two_ints_service_type() -> @ros_types.RosServiceType[
+  TestAddTwoIntsRequest,
+  TestAddTwoIntsResponse,
+] {
+  let request_type : @ros_types.RosMessageType[TestAddTwoIntsRequest] = @ros_types.RosMessageType::new(
+    "example_interfaces",
+    "srv",
+    "AddTwoInts_Request",
+    "RIHS01_test_request",
+    fn(request : TestAddTwoIntsRequest) {
+      let writer = @cdr.Writer::new()
+      writer.write_i64(request.a)
+      writer.write_i64(request.b)
+      Ok(writer.to_bytes())
+    },
+    fn(payload : Bytes) {
+      let reader = match @cdr.Reader::from_bytes(payload) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let a = match reader.read_i64() {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let b = match reader.read_i64() {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      if !reader.remaining_is_zero_filled() {
+        return Err("trailing bytes after test request")
+      }
+      Ok({ a, b, })
+    },
+  )
+  let response_type : @ros_types.RosMessageType[TestAddTwoIntsResponse] = @ros_types.RosMessageType::new(
+    "example_interfaces",
+    "srv",
+    "AddTwoInts_Response",
+    "RIHS01_test_response",
+    fn(response : TestAddTwoIntsResponse) {
+      let writer = @cdr.Writer::new()
+      writer.write_i64(response.sum)
+      Ok(writer.to_bytes())
+    },
+    fn(payload : Bytes) {
+      let reader = match @cdr.Reader::from_bytes(payload) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let sum = match reader.read_i64() {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      if !reader.remaining_is_zero_filled() {
+        return Err("trailing bytes after test response")
+      }
+      Ok({ sum, })
+    },
+  )
+  @ros_types.RosServiceType::from_name(
+    "/add_two_ints", "example_interfaces", "AddTwoInts", request_type, response_type,
+  ).unwrap()
+}

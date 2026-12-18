@@ -46,7 +46,7 @@ async fn receive_fibonacci_feedback(
   client : @transport.RosActionClient,
   goal : @transport.RosActionGoalHandle,
 ) -> Result[Array[Int32], String] {
-  let payload = match client.receive_goal_feedback(goal) {
+  let payload = match client.receive_goal_feedback_payload(goal) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -552,7 +552,7 @@ async fn main {
     let send_goal_writer = @cdr.Writer::new()
     send_goal_writer.write_i32(goal_order)
     let goal = match
-      action_client.send_goal(goal_id, send_goal_writer.to_bytes()) {
+      action_client.send_goal_payload(goal_id, send_goal_writer.to_bytes()) {
       Ok(value) => value
       Err(message) => {
         println(message)
@@ -577,7 +577,8 @@ async fn main {
     )
 
     if cancel_requested {
-      let cancel_response = match action_client.cancel_goal(goal) {
+      let cancel_response = match
+        action_client.request_cancel_goal(goal.goal_id()) {
         Ok(value) => value
         Err(message) => {
           println(message)
@@ -598,7 +599,7 @@ async fn main {
       }
     }
 
-    let get_result_payload = match action_client.get_result(goal) {
+    let get_result_payload = match action_client.get_result_payload(goal) {
       Ok(value) => value
       Err(message) => {
         println(message)

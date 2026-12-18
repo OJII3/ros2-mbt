@@ -163,11 +163,19 @@ test "CDR reader rejects malformed payloads" {
     Err(message) => fail(message)
   }
   assert_true(padded.remaining_is_zero_padding(4))
+  assert_true(padded.remaining_is_zero_filled())
   let nonzero = match @cdr.Reader::from_bytes(b"\x00\x01\x00\x00\x01") {
     Ok(value) => value
     Err(message) => fail(message)
   }
   assert_false(nonzero.remaining_is_zero_padding(4))
+  assert_false(nonzero.remaining_is_zero_filled())
+  let long_padding = match
+    @cdr.Reader::from_bytes(b"\x00\x01\x00\x00\x00\x00\x00\x00\x00") {
+    Ok(value) => value
+    Err(message) => fail(message)
+  }
+  assert_true(long_padding.remaining_is_zero_filled())
 }
 
 ///|

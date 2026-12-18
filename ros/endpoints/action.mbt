@@ -2,6 +2,8 @@
 /// ROS 2 action endpoints mapped to their DDS service and topic identities.
 pub struct RosAction {
   ros_name : String
+  package_name : String
+  action_name : String
   send_goal_service : RosService
   get_result_service : RosService
   cancel_goal_service : RosService
@@ -67,6 +69,8 @@ pub fn RosAction::new(
   }
   Ok({
     ros_name,
+    package_name,
+    action_name,
     send_goal_service,
     get_result_service,
     cancel_goal_service,
@@ -79,6 +83,18 @@ pub fn RosAction::new(
 /// Return the ROS action name.
 pub fn RosAction::ros_name(self : RosAction) -> String {
   self.ros_name
+}
+
+///|
+/// Return the ROS package that defines the action.
+pub fn RosAction::package_name(self : RosAction) -> String {
+  self.package_name
+}
+
+///|
+/// Return the ROS action type name.
+pub fn RosAction::action_name(self : RosAction) -> String {
+  self.action_name
 }
 
 ///|

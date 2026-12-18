@@ -5,6 +5,7 @@ import {
   "OJII3/ros2-mbt/ros/endpoints",
   "OJII3/ros2-mbt/ros/message_type",
   "OJII3/ros2-mbt/ros/messages/action_msgs",
+  "OJII3/ros2-mbt/ros/messages/rcl_interfaces",
   "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
   "OJII3/ros2-mbt/rtps/core",
   "OJII3/ros2-mbt/transport/wire",
@@ -118,19 +119,24 @@ type ReliableRosTarget
 pub struct RosActionClient {
   // private fields
 }
-pub async fn RosActionClient::cancel_goal(Self, RosActionGoalHandle) -> Result[@action_msgs.RosCancelGoalResponse, String]
-pub async fn RosActionClient::get_result(Self, RosActionGoalHandle) -> Result[Bytes, String]
+pub fn RosActionClient::action(Self) -> @endpoints.RosAction
+pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::cancel_goal(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg], RosActionGoalHandle) -> Result[@action_msgs.RosCancelGoalResponse, String]
+pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::get_result(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg], RosActionGoalHandle) -> Result[RosActionResult[ResultMsg], String]
+pub async fn RosActionClient::get_result_payload(Self, RosActionGoalHandle) -> Result[Bytes, String]
 pub fn RosActionClient::new(RosActionClientConfig) -> Result[Self, String]
-pub async fn RosActionClient::receive_feedback(Self, Bytes) -> Result[Bytes, String]
-pub async fn RosActionClient::receive_goal_feedback(Self, RosActionGoalHandle) -> Result[Bytes, String]
+pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::receive_feedback(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg], Bytes) -> Result[FeedbackMsg, String]
+pub async fn RosActionClient::receive_feedback_payload(Self, Bytes) -> Result[Bytes, String]
+pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::receive_goal_feedback(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg], RosActionGoalHandle) -> Result[FeedbackMsg, String]
+pub async fn RosActionClient::receive_goal_feedback_payload(Self, RosActionGoalHandle) -> Result[Bytes, String]
 pub async fn RosActionClient::receive_goal_status(Self, Bytes, Int32) -> Result[@action_msgs.RosActionGoalStatus, String]
 pub async fn RosActionClient::receive_goal_terminal_status(Self, RosActionGoalHandle) -> Result[@action_msgs.RosActionGoalStatus, String]
 pub async fn RosActionClient::receive_next_goal_status(Self, Bytes) -> Result[@action_msgs.RosActionGoalStatus, String]
 pub async fn RosActionClient::receive_terminal_goal_status(Self, Bytes) -> Result[@action_msgs.RosActionGoalStatus, String]
 pub async fn RosActionClient::request_cancel_goal(Self, Bytes) -> Result[@action_msgs.RosCancelGoalResponse, String]
-pub async fn RosActionClient::request_get_result(Self, Bytes) -> Result[Bytes, String]
-pub async fn RosActionClient::request_send_goal(Self, Bytes) -> Result[Bytes, String]
-pub async fn RosActionClient::send_goal(Self, Bytes, Bytes) -> Result[RosActionGoalHandle, String]
+pub async fn RosActionClient::request_get_result_payload(Self, Bytes) -> Result[Bytes, String]
+pub async fn RosActionClient::request_send_goal_payload(Self, Bytes) -> Result[Bytes, String]
+pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::send_goal(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg], Bytes, GoalMsg) -> Result[RosActionGoalHandle, String]
+pub async fn RosActionClient::send_goal_payload(Self, Bytes, Bytes) -> Result[RosActionGoalHandle, String]
 
 pub(all) struct RosActionClientConfig {
   action : @endpoints.RosAction
@@ -160,25 +166,43 @@ pub struct RosActionGoalHandle {
 pub fn RosActionGoalHandle::accepted(Self) -> Bool
 pub fn RosActionGoalHandle::goal_id(Self) -> Bytes
 
-pub struct RosActionSendGoalRequest {
+pub struct RosActionResult[ResultMsg] {
   // private fields
 }
-pub fn RosActionSendGoalRequest::goal_id(Self) -> Bytes
-pub fn RosActionSendGoalRequest::goal_payload(Self) -> Bytes
+pub fn[ResultMsg] RosActionResult::result(Self[ResultMsg]) -> ResultMsg
+pub fn[ResultMsg] RosActionResult::status(Self[ResultMsg]) -> Int32
+pub fn[ResultMsg] RosActionResult::succeeded(Self[ResultMsg]) -> Bool
+
+pub struct RosActionSendGoalPayload {
+  // private fields
+}
+pub fn RosActionSendGoalPayload::goal_id(Self) -> Bytes
+pub fn RosActionSendGoalPayload::goal_payload(Self) -> Bytes
+
+pub struct RosActionSendGoalRequest[GoalMsg] {
+  // private fields
+}
+pub fn[GoalMsg] RosActionSendGoalRequest::goal(Self[GoalMsg]) -> GoalMsg
+pub fn[GoalMsg] RosActionSendGoalRequest::goal_id(Self[GoalMsg]) -> Bytes
 
 pub struct RosActionServer {
   // private fields
 }
+pub fn RosActionServer::action(Self) -> @endpoints.RosAction
 pub async fn RosActionServer::handle_message(Self, @core.Message, @socket.Addr) -> Result[Unit, String]
 pub fn RosActionServer::new(RosActionServerConfig) -> Result[Self, String]
-pub async fn RosActionServer::publish_feedback(Self, Bytes, Bytes) -> Result[Unit, String]
+pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::publish_feedback(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg], Bytes, FeedbackMsg) -> Result[Unit, String]
+pub async fn RosActionServer::publish_feedback_payload(Self, Bytes, Bytes) -> Result[Unit, String]
 pub async fn RosActionServer::publish_goal_status(Self, Bytes, Int32, Int32, UInt32) -> Result[Unit, String]
 pub async fn RosActionServer::respond_cancel_goal(Self, @core.SampleIdentity, @action_msgs.RosCancelGoalResponse) -> Result[Unit, String]
-pub async fn RosActionServer::respond_get_result(Self, @core.SampleIdentity, Int32, Bytes) -> Result[Unit, String]
+pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::respond_get_result(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg], @core.SampleIdentity, Int32, ResultMsg) -> Result[Unit, String]
+pub async fn RosActionServer::respond_get_result_payload(Self, @core.SampleIdentity, Int32, Bytes) -> Result[Unit, String]
 pub async fn RosActionServer::respond_send_goal(Self, @core.SampleIdentity, Bool, Int32, UInt32) -> Result[Unit, String]
 pub fn RosActionServer::take_cancel_goal_request(Self) -> Result[(@action_msgs.RosCancelGoalRequest, @core.SampleIdentity)?, String]
-pub fn RosActionServer::take_get_result_request(Self) -> Result[(Bytes, @core.SampleIdentity)?, String]
-pub fn RosActionServer::take_send_goal_request(Self) -> Result[(RosActionSendGoalRequest, @core.SampleIdentity)?, String]
+pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_get_result_request(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg]) -> Result[(Bytes, @core.SampleIdentity)?, String]
+pub fn RosActionServer::take_get_result_request_payload(Self) -> Result[(Bytes, @core.SampleIdentity)?, String]
+pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg]) -> Result[(RosActionSendGoalRequest[GoalMsg], @core.SampleIdentity)?, String]
+pub fn RosActionServer::take_send_goal_request_payload(Self) -> Result[(RosActionSendGoalPayload, @core.SampleIdentity)?, String]
 
 pub(all) struct RosActionServerConfig {
   action : @endpoints.RosAction
@@ -231,13 +255,23 @@ pub fn[T] RosNodePublisher::subscriber_count(Self[T]) -> Int32
 pub struct RosParameterClient {
   // private fields
 }
+pub async fn RosParameterClient::describe_parameter(Self, String) -> Result[@rcl_interfaces.RosParameterDescriptor, String]
+pub async fn RosParameterClient::describe_parameters(Self, Array[String]) -> Result[Array[@rcl_interfaces.RosParameterDescriptor], String]
 pub async fn RosParameterClient::describes_integer_parameter(Self, String) -> Result[Bool, String]
 pub async fn RosParameterClient::get_integer_parameter(Self, String) -> Result[Int64, String]
+pub async fn RosParameterClient::get_parameter(Self, String) -> Result[@rcl_interfaces.RosParameterValue, String]
 pub async fn RosParameterClient::get_parameter_type(Self, String) -> Result[Int32, String]
+pub async fn RosParameterClient::get_parameter_types(Self, Array[String]) -> Result[Array[Int32], String]
+pub async fn RosParameterClient::get_parameters(Self, Array[String]) -> Result[Array[@rcl_interfaces.RosParameterValue], String]
+pub async fn RosParameterClient::list_parameters(Self, Array[String], depth? : UInt64) -> Result[@rcl_interfaces.RosParameterListResult, String]
 pub fn RosParameterClient::new(RosParameterClientConfig) -> Result[Self, String]
 pub async fn RosParameterClient::parameter_name_is_listed(Self, String) -> Result[Bool, String]
 pub async fn RosParameterClient::set_integer_parameter(Self, String, Int64) -> Result[Bool, String]
 pub async fn RosParameterClient::set_integer_parameter_atomically(Self, String, Int64) -> Result[(Bool, String), String]
+pub async fn RosParameterClient::set_parameter(Self, String, @rcl_interfaces.RosParameterValue) -> Result[@rcl_interfaces.RosParameterSetResult, String]
+pub async fn RosParameterClient::set_parameter_atomically(Self, String, @rcl_interfaces.RosParameterValue) -> Result[@rcl_interfaces.RosParameterSetResult, String]
+pub async fn RosParameterClient::set_parameters(Self, Array[(String, @rcl_interfaces.RosParameterValue)]) -> Result[Array[@rcl_interfaces.RosParameterSetResult], String]
+pub async fn RosParameterClient::set_parameters_atomically(Self, Array[(String, @rcl_interfaces.RosParameterValue)]) -> Result[@rcl_interfaces.RosParameterSetResult, String]
 
 pub(all) struct RosParameterClientConfig {
   get_client : RosServiceClient
@@ -322,6 +356,7 @@ pub(all) struct RosParticipantSocketConfig {
 pub struct RosServiceClient {
   // private fields
 }
+pub async fn[Req, Res] RosServiceClient::call(Self, @endpoints.RosServiceType[Req, Res], Req) -> Result[Res, String]
 pub fn RosServiceClient::new(RosServiceClientConfig, wire_format? : RosServiceWireFormat) -> Result[Self, String]
 pub async fn RosServiceClient::receive_request_control(Self) -> Result[Unit, String]
 pub async fn RosServiceClient::receive_response(Self, @core.SampleIdentity) -> Result[(Bytes, @socket.Addr), String]
@@ -347,10 +382,13 @@ pub struct RosServiceServer {
 pub async fn RosServiceServer::handle_message(Self, @core.Message, @socket.Addr) -> Result[Unit, String]
 pub fn RosServiceServer::new(RosServiceServerConfig, wire_format? : RosServiceWireFormat) -> Result[Self, String]
 pub async fn RosServiceServer::receive_request(Self) -> Result[(Bytes, @core.SampleIdentity, @socket.Addr), String]
+pub async fn[Req, Res] RosServiceServer::receive_request_for(Self, @endpoints.RosServiceType[Req, Res]) -> Result[(Req, @core.SampleIdentity, @socket.Addr), String]
 pub async fn RosServiceServer::receive_response_control(Self) -> Result[Unit, String]
 pub async fn RosServiceServer::respond(Self, @core.SampleIdentity, Bytes) -> Result[Unit, String]
+pub async fn[Req, Res] RosServiceServer::respond_for(Self, @endpoints.RosServiceType[Req, Res], @core.SampleIdentity, Res) -> Result[Unit, String]
 pub fn RosServiceServer::service(Self) -> @endpoints.RosService
 pub fn RosServiceServer::take_request(Self) -> Result[(Bytes, @core.SampleIdentity, @socket.Addr)?, String]
+pub fn[Req, Res] RosServiceServer::take_request_for(Self, @endpoints.RosServiceType[Req, Res]) -> Result[(Req, @core.SampleIdentity, @socket.Addr)?, String]
 
 pub(all) struct RosServiceServerConfig {
   service : @endpoints.RosService

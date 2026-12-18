@@ -10,10 +10,16 @@ pub struct RosMessageType[T] {
   type_hash : String
   encoder : (T) -> Result[Bytes, String]
   decoder : (Bytes) -> Result[T, String]
+  body_encoder : ((T, @cdr.Writer) -> Result[Unit, String])?
+  body_decoder : ((@cdr.Reader) -> Result[T, String])?
 }
 
 ///|
 /// Create a message type descriptor.
+///
+/// When `write_cdr` and `read_cdr` are supplied, the descriptor can also
+/// serialize and parse a message body at the current position of a shared
+/// CDR stream, preserving field alignment for nested messages.
 pub fn[T] RosMessageType::new(
   package_name : String,
   interface_namespace : String,
@@ -21,8 +27,19 @@ pub fn[T] RosMessageType::new(
   type_hash : String,
   encoder : (T) -> Result[Bytes, String],
   decoder : (Bytes) -> Result[T, String],
+  write_cdr? : (T, @cdr.Writer) -> Result[Unit, String],
+  read_cdr? : (@cdr.Reader) -> Result[T, String],
 ) -> RosMessageType[T] {
-  { package_name, interface_namespace, type_name, type_hash, encoder, decoder, }
+  {
+    package_name,
+    interface_namespace,
+    type_name,
+    type_hash,
+    encoder,
+    decoder,
+    body_encoder: write_cdr,
+    body_decoder: read_cdr,
+  }
 }
 
 ///|
@@ -67,4 +84,47 @@ pub fn[T] RosMessageType::decode(
   payload : Bytes,
 ) -> Result[T, String] {
   (self.decoder)(payload)
+}
+
+///|
+/// Write this message's fields into an existing CDR stream.
+pub fn[T] RosMessageType::write_body(
+  self : RosMessageType[T],
+  writer : @cdr.Writer,
+  message : T,
+) -> Result[Unit, String] {
+  match self.body_encoder {
+    Some(encode) => encode(message, writer)
+    None =>
+      Err(
+        "message type " +
+        self.package_name +
+        "/" +
+        self.interface_namespace +
+        "/" +
+        self.type_name +
+        " has no nested CDR writer",
+      )
+  }
+}
+
+///|
+/// Read this message's fields from an existing CDR stream.
+pub fn[T] RosMessageType::read_body(
+  self : RosMessageType[T],
+  reader : @cdr.Reader,
+) -> Result[T, String] {
+  match self.body_decoder {
+    Some(decode) => decode(reader)
+    None =>
+      Err(
+        "message type " +
+        self.package_name +
+        "/" +
+        self.interface_namespace +
+        "/" +
+        self.type_name +
+        " has no nested CDR reader",
+      )
+  }
 }

@@ -470,6 +470,27 @@ async fn main {
     return
   }
   println("GetParameters answer: " + parameter_value.to_string())
+  let typed_value = match parameter_client.get_parameter("answer") {
+    Ok(value) => value
+    Err(message) => {
+      println(message)
+      return
+    }
+  }
+  let typed_integer = match typed_value {
+    IntegerValue(value) => value
+    _ => {
+      println("GetParameters did not return a typed integer value")
+      return
+    }
+  }
+  let expected_typed_value = @ros.RosParameterValue::IntegerValue(123L)
+  if typed_integer != 123L ||
+    typed_value != expected_typed_value ||
+    typed_value.parameter_type() != @ros.ROS_PARAMETER_TYPE_INTEGER {
+    println("GetParameters did not return the expected typed parameter")
+    return
+  }
   let answer_is_listed = match
     parameter_client.parameter_name_is_listed("answer") {
     Ok(value) => value

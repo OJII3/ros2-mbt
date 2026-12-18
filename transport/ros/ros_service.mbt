@@ -156,7 +156,37 @@ pub fn RosServiceClient::service(
 }
 
 ///|
-/// Send one request and announce it to the reliable service reader.
+/// Encode and call a typed ROS 2 service, returning the decoded response.
+///
+/// The service type must describe the same service as this client.
+pub async fn[Req, Res] RosServiceClient::call(
+  self : RosServiceClient,
+  service_type : @ros_types.RosServiceType[Req, Res],
+  request : Req,
+) -> Result[Res, String] {
+  if self.service() != service_type.service() {
+    return Err("the service type does not match the service client")
+  }
+  let payload = match service_type.encode_request(request) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let identity = match self.request(payload) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let (response_payload, _) = match self.receive_response(identity) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  service_type.decode_response(response_payload)
+}
+
+///|
+/// Send one serialized request and announce it to the reliable service reader.
+///
+/// This is the low-level raw payload API; prefer `call` with a
+/// `RosServiceType` when a typed service descriptor is available.
 pub async fn RosServiceClient::request(
   self : RosServiceClient,
   serialized_request : Bytes,
@@ -254,7 +284,32 @@ pub fn RosServiceServer::service(
 }
 
 ///|
-/// Receive a request and its RTPS sample identity.
+/// Receive a request and decode it with a typed service descriptor.
+///
+/// The service type must describe the same service as this server.
+pub async fn[Req, Res] RosServiceServer::receive_request_for(
+  self : RosServiceServer,
+  service_type : @ros_types.RosServiceType[Req, Res],
+) -> Result[(Req, @rtps.SampleIdentity, @socket.Addr), String] {
+  if self.service() != service_type.service() {
+    return Err("the service type does not match the service server")
+  }
+  let (payload, identity, source) = match self.receive_request() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let request = match service_type.decode_request(payload) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok((request, identity, source))
+}
+
+///|
+/// Receive a serialized request and its RTPS sample identity.
+///
+/// This is the low-level raw payload API; prefer `receive_request_for` or
+/// `take_request_for` with a `RosServiceType`.
 pub async fn RosServiceServer::receive_request(
   self : RosServiceServer,
 ) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), String] {
@@ -262,13 +317,36 @@ pub async fn RosServiceServer::receive_request(
 }
 
 ///|
-/// Send a response correlated with the received request.
+/// Send a serialized response correlated with the received request.
+///
+/// This is the low-level raw payload API; prefer `respond_for` with a
+/// `RosServiceType`.
 pub async fn RosServiceServer::respond(
   self : RosServiceServer,
   request_identity : @rtps.SampleIdentity,
   serialized_response : Bytes,
 ) -> Result[Unit, String] {
   self.middleware.respond(request_identity, serialized_response)
+}
+
+///|
+/// Encode and send a typed response correlated with the received request.
+///
+/// The service type must describe the same service as this server.
+pub async fn[Req, Res] RosServiceServer::respond_for(
+  self : RosServiceServer,
+  service_type : @ros_types.RosServiceType[Req, Res],
+  request_identity : @rtps.SampleIdentity,
+  response : Res,
+) -> Result[Unit, String] {
+  if self.service() != service_type.service() {
+    return Err("the service type does not match the service server")
+  }
+  let payload = match service_type.encode_response(response) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.respond(request_identity, payload)
 }
 
 ///|
@@ -293,8 +371,34 @@ pub async fn RosServiceServer::handle_message(
 
 ///|
 /// Consume one request retained by the shared-socket dispatcher, if available.
+///
+/// This is the low-level raw payload API; prefer `take_request_for`.
 pub fn RosServiceServer::take_request(
   self : RosServiceServer,
 ) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr)?, String] {
   self.middleware.take_request()
+}
+
+///|
+/// Consume and decode one request retained by the shared-socket dispatcher.
+///
+/// The service type must describe the same service as this server.
+pub fn[Req, Res] RosServiceServer::take_request_for(
+  self : RosServiceServer,
+  service_type : @ros_types.RosServiceType[Req, Res],
+) -> Result[(Req, @rtps.SampleIdentity, @socket.Addr)?, String] {
+  if self.service() != service_type.service() {
+    return Err("the service type does not match the service server")
+  }
+  let request = match self.take_request() {
+    Ok(Some(value)) => value
+    Ok(None) => return Ok(None)
+    Err(message) => return Err(message)
+  }
+  let (payload, identity, source) = request
+  let decoded = match service_type.decode_request(payload) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok(Some((decoded, identity, source)))
 }

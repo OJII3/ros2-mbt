@@ -106,6 +106,10 @@ pub using @ros {type RosActionEndpoints}
 
 pub using @ros {type RosActionGoalHandle}
 
+pub using @ros {type RosActionResult}
+
+pub using @ros {type RosActionSendGoalPayload}
+
 pub using @ros {type RosActionSendGoalRequest}
 
 pub using @ros {type RosActionServer}

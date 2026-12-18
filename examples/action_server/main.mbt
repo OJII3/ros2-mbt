@@ -28,7 +28,7 @@ async fn respond_pending_result(
   status : Int32,
   sequence : Array[Int32],
 ) -> Result[Unit, String] {
-  server.respond_get_result(
+  server.respond_get_result_payload(
     identity,
     status,
     fibonacci_sequence_payload(sequence),
@@ -354,7 +354,7 @@ async fn main {
                   sequence[sequence.length() - 2]
                 sequence.push(next)
                 match
-                  action_server.publish_feedback(
+                  action_server.publish_feedback_payload(
                     goal_id,
                     fibonacci_sequence_payload(sequence),
                   ) {
@@ -593,7 +593,7 @@ async fn main {
                 }
               }
               // GetResult for a finished goal.
-              match action_server.take_get_result_request() {
+              match action_server.take_get_result_request_payload() {
                 Ok(Some((result_goal_id, result_identity))) =>
                   match finished_status {
                     Some(status) if has_goal && result_goal_id == goal_id =>
@@ -620,7 +620,7 @@ async fn main {
               }
               // SendGoal when idle: accept and start executing.
               if !has_goal || finished_status is Some(_) {
-                match action_server.take_send_goal_request() {
+                match action_server.take_send_goal_request_payload() {
                   Ok(Some((send_goal_request, goal_identity))) => {
                     let reader = match
                       @cdr.Reader::from_bytes(send_goal_request.goal_payload()) {

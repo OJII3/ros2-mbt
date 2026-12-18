@@ -8,6 +8,8 @@ pub fn Imu::type_support() -> @message_type.RosMessageType[Imu] {
     Imu_TYPE_HASH,
     fn(message) { Imu::to_cdr_bytes(message) },
     Imu::from_cdr_bytes,
+    write_cdr=Imu::write_cdr,
+    read_cdr=Imu::read_cdr,
   )
 }
 
@@ -21,6 +23,8 @@ pub fn LaserScan::type_support() -> @message_type.RosMessageType[LaserScan] {
     LaserScan_TYPE_HASH,
     fn(message) { LaserScan::to_cdr_bytes(message) },
     LaserScan::from_cdr_bytes,
+    write_cdr=LaserScan::write_cdr,
+    read_cdr=LaserScan::read_cdr,
   )
 }
 
@@ -34,6 +38,8 @@ pub fn Image::type_support() -> @message_type.RosMessageType[Image] {
     Image_TYPE_HASH,
     fn(message) { Image::to_cdr_bytes(message) },
     Image::from_cdr_bytes,
+    write_cdr=Image::write_cdr,
+    read_cdr=Image::read_cdr,
   )
 }
 
@@ -49,6 +55,8 @@ pub fn CompressedImage::type_support() -> @message_type.RosMessageType[
     CompressedImage_TYPE_HASH,
     fn(message) { CompressedImage::to_cdr_bytes(message) },
     CompressedImage::from_cdr_bytes,
+    write_cdr=CompressedImage::write_cdr,
+    read_cdr=CompressedImage::read_cdr,
   )
 }
 
@@ -62,6 +70,8 @@ pub fn JointState::type_support() -> @message_type.RosMessageType[JointState] {
     JointState_TYPE_HASH,
     fn(message) { JointState::to_cdr_bytes(message) },
     JointState::from_cdr_bytes,
+    write_cdr=JointState::write_cdr,
+    read_cdr=JointState::read_cdr,
   )
 }
 
@@ -75,6 +85,8 @@ pub fn PointField::type_support() -> @message_type.RosMessageType[PointField] {
     PointField_TYPE_HASH,
     fn(message) { PointField::to_cdr_bytes(message) },
     PointField::from_cdr_bytes,
+    write_cdr=PointField::write_cdr,
+    read_cdr=PointField::read_cdr,
   )
 }
 
@@ -90,6 +102,8 @@ pub fn NavSatStatus::type_support() -> @message_type.RosMessageType[
     NavSatStatus_TYPE_HASH,
     fn(message) { NavSatStatus::to_cdr_bytes(message) },
     NavSatStatus::from_cdr_bytes,
+    write_cdr=NavSatStatus::write_cdr,
+    read_cdr=NavSatStatus::read_cdr,
   )
 }
 
@@ -105,6 +119,8 @@ pub fn RegionOfInterest::type_support() -> @message_type.RosMessageType[
     RegionOfInterest_TYPE_HASH,
     fn(message) { RegionOfInterest::to_cdr_bytes(message) },
     RegionOfInterest::from_cdr_bytes,
+    write_cdr=RegionOfInterest::write_cdr,
+    read_cdr=RegionOfInterest::read_cdr,
   )
 }
 
@@ -118,6 +134,8 @@ pub fn CameraInfo::type_support() -> @message_type.RosMessageType[CameraInfo] {
     CameraInfo_TYPE_HASH,
     fn(message) { CameraInfo::to_cdr_bytes(message) },
     CameraInfo::from_cdr_bytes,
+    write_cdr=CameraInfo::write_cdr,
+    read_cdr=CameraInfo::read_cdr,
   )
 }
 
@@ -131,6 +149,8 @@ pub fn PointCloud2::type_support() -> @message_type.RosMessageType[PointCloud2] 
     PointCloud2_TYPE_HASH,
     fn(message) { PointCloud2::to_cdr_bytes(message) },
     PointCloud2::from_cdr_bytes,
+    write_cdr=PointCloud2::write_cdr,
+    read_cdr=PointCloud2::read_cdr,
   )
 }
 
@@ -144,5 +164,7 @@ pub fn NavSatFix::type_support() -> @message_type.RosMessageType[NavSatFix] {
     NavSatFix_TYPE_HASH,
     fn(message) { NavSatFix::to_cdr_bytes(message) },
     NavSatFix::from_cdr_bytes,
+    write_cdr=NavSatFix::write_cdr,
+    read_cdr=NavSatFix::read_cdr,
   )
 }

@@ -36,6 +36,12 @@ test "generated message type support keeps identity and codecs together" {
   assert_eq(topic.dds_type_name(), "demo::msg::dds_::Bounded_")
   assert_eq(topic.dds_name(), "rt/bounded")
   assert_eq(support.type_hash(), @codegen_fixture.Bounded_TYPE_HASH)
+
+  let writer = @cdr.Writer::new()
+  support.write_body(writer, message).unwrap()
+  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  assert_eq(support.read_body(reader).unwrap(), message)
+  assert_true(reader.remaining_is_zero_filled())
 }
 
 ///|

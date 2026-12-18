@@ -761,22 +761,29 @@ async test "ROS participants discover service endpoints before request reply" {
     response_subscription: client_response_subscription,
     first_response_sequence_number: 1L,
   }).unwrap()
-  let request_identity = client_facade.request(b"discovered request").unwrap()
+  let service_type = test_add_two_ints_service_type()
+  let typed_request = TestAddTwoIntsRequest::{ a: 1L, b: 2L, }
+  let typed_response = TestAddTwoIntsResponse::{ sum: 3L, }
+  let request_identity = client_facade
+    .request(service_type.encode_request(typed_request).unwrap())
+    .unwrap()
   // The socket owner dispatches the request before the server consumes it.
   let (message, source) = test_receive(() => receive_message(server_socket)).unwrap()
   server_facade.handle_message(message, source).unwrap()
   let (request, received_identity, _) = server_facade
-    .take_request()
+    .take_request_for(service_type)
     .unwrap()
     .unwrap()
   assert_true(server_facade.take_request().unwrap() is None)
-  assert_eq(request, b"discovered request")
+  assert_eq(request, typed_request)
   assert_eq(received_identity, request_identity)
-  server_facade.respond(request_identity, b"discovered response").unwrap()
+  server_facade
+  .respond_for(service_type, request_identity, typed_response)
+  .unwrap()
   let (response, _) = test_receive(() => {
     client_facade.receive_response(request_identity)
   }).unwrap()
-  assert_eq(response, b"discovered response")
+  assert_eq(service_type.decode_response(response).unwrap(), typed_response)
 }
 
 ///|

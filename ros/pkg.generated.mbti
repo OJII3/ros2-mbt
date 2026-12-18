@@ -8,6 +8,7 @@ import {
   "OJII3/ros2-mbt/ros/messages/builtin_interfaces",
   "OJII3/ros2-mbt/ros/messages/geometry_msgs",
   "OJII3/ros2-mbt/ros/messages/nav_msgs",
+  "OJII3/ros2-mbt/ros/messages/rcl_interfaces",
   "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
   "OJII3/ros2-mbt/ros/messages/sensor_msgs",
   "OJII3/ros2-mbt/ros/messages/std_msgs",
@@ -82,6 +83,26 @@ pub const ROS_DISCOVERY_INFO_TYPE_NAME : String = "rmw_dds_common::msg::dds_::Pa
 pub const ROS_GRAPH_PUBLICATION_ENTITY_KIND : Byte = 0x03
 
 pub const ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND : Byte = 0x04
+
+pub const ROS_PARAMETER_TYPE_BOOL : Int32 = 1
+
+pub const ROS_PARAMETER_TYPE_BOOL_ARRAY : Int32 = 6
+
+pub const ROS_PARAMETER_TYPE_BYTE_ARRAY : Int32 = 5
+
+pub const ROS_PARAMETER_TYPE_DOUBLE : Int32 = 3
+
+pub const ROS_PARAMETER_TYPE_DOUBLE_ARRAY : Int32 = 8
+
+pub const ROS_PARAMETER_TYPE_INTEGER : Int32 = 2
+
+pub const ROS_PARAMETER_TYPE_INTEGER_ARRAY : Int32 = 7
+
+pub const ROS_PARAMETER_TYPE_NOT_SET : Int32 = 0
+
+pub const ROS_PARAMETER_TYPE_STRING : Int32 = 4
+
+pub const ROS_PARAMETER_TYPE_STRING_ARRAY : Int32 = 9
 
 pub const RegionOfInterest_TYPE_HASH : String = "RIHS01_ad16bcba5f9131dcdba6fbded19f726f5440e3c513b4fb586dd3027eeed8abb1"
 
@@ -182,15 +203,31 @@ pub using @action_msgs {type RosActionGoalStatus}
 
 pub using @action_msgs {type RosActionGoalStatusArray}
 
+pub using @endpoints {type RosActionType}
+
 pub using @action_msgs {type RosCancelGoalRequest}
 
 pub using @action_msgs {type RosCancelGoalResponse}
 
 pub using @message_type {type RosMessageType}
 
+pub using @rcl_interfaces {type RosParameterDescriptor}
+
+pub using @rcl_interfaces {type RosParameterFloatingPointRange}
+
+pub using @rcl_interfaces {type RosParameterIntegerRange}
+
+pub using @rcl_interfaces {type RosParameterListResult}
+
+pub using @rcl_interfaces {type RosParameterSetResult}
+
+pub using @rcl_interfaces {type RosParameterValue}
+
 pub using @endpoints {type RosService}
 
 pub using @endpoints {type RosServicePayloadHeader}
+
+pub using @endpoints {type RosServiceType}
 
 pub using @endpoints {type RosTopic}
 

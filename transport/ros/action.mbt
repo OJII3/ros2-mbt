@@ -1,4 +1,15 @@
 ///|
+/// Return whether two descriptors identify the same ROS action.
+fn ros_action_matches(
+  left : @ros_types.RosAction,
+  right : @ros_types.RosAction,
+) -> Bool {
+  left.ros_name() == right.ros_name() &&
+  left.package_name() == right.package_name() &&
+  left.action_name() == right.action_name()
+}
+
+///|
 /// The matching remote endpoints for one ROS 2 action client.
 pub struct RosActionEndpoints {
   priv send_goal_request_subscription : @rtps.SedpEndpointData

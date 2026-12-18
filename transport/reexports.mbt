@@ -59,6 +59,8 @@ pub using @ros_transport {
   type RosActionClient,
   type RosActionClientConfig,
   type RosActionEndpoints,
+  type RosActionResult,
+  type RosActionSendGoalPayload,
   type RosActionSendGoalRequest,
   type RosActionServer,
   type RosActionServerConfig,

@@ -268,7 +268,7 @@ The current release has been tested with:
 | Operating systems | Linux and macOS |
 | ROS 2 distribution | Jazzy |
 | DDS implementations | Cyclone DDS 11.0.1 and Fast DDS 3.6.2 |
-| ROS 2 interfaces | Selected codecs from `std_msgs`, `builtin_interfaces`, `geometry_msgs`, `sensor_msgs`, `nav_msgs`, `action_msgs`, and `rmw_dds_common` |
+| ROS 2 interfaces | Selected codecs from `std_msgs`, `builtin_interfaces`, `geometry_msgs`, `sensor_msgs`, `nav_msgs`, `action_msgs`, `rcl_interfaces`, and `rmw_dds_common` |
 
 This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 The supported message, QoS, and graph-interoperability surface will grow over
@@ -288,6 +288,63 @@ time.
 - On macOS, running multiple participants on the same host can be unreliable
   because of UDP multicast port sharing.
 - Not every ROS 2 message type or QoS combination has been tested.
+
+## Typed service, action, and parameter APIs
+
+Generated `type_support()` descriptors carry a ROS message's identity, RIHS01
+hash, and CDR codecs (`RosMessageType[T]`). Topics use them through
+`RosNode::create_publisher_for` and `create_subscription_for`; generated
+descriptors also include nested `write_cdr`/`read_cdr` callbacks so messages
+can be encoded inside other CDR payloads.
+
+Services and actions compose message descriptors into typed interfaces:
+
+- `RosServiceType[Req, Res]` combines a `RosService` descriptor with request
+  and response `RosMessageType`s. `RosServiceType::new` and `from_name` reject
+  descriptors whose wire identities do not match the service.
+  `RosServiceClient::call(service_type, request)` encodes a request, performs
+  the call, and decodes the response. `RosServiceServer::receive_request_for`,
+  `take_request_for`, and `respond_for` provide typed request decoding and
+  response encoding for both dedicated-socket and shared-socket flows. The
+  raw `Bytes` methods (`request`, `receive_response`, `receive_request`,
+  `take_request`, and `respond`) remain low-level escape hatches.
+- `RosActionType[Goal, Result, Feedback]` combines a `RosAction` descriptor with
+  goal, result, and feedback `RosMessageType`s. `RosActionClient` exposes typed
+  `send_goal`, `get_result`, `cancel_goal`, `receive_feedback`, and
+  `receive_goal_feedback` methods; `get_result` returns `RosActionResult` with
+  the terminal status code and a `succeeded()` helper. `RosActionServer`
+  exposes typed `take_send_goal_request` (returning
+  `RosActionSendGoalRequest[Goal]`), `publish_feedback`, `respond_get_result`,
+  and `take_get_result_request` methods. The standard cancel and goal-status
+  flows already use typed `action_msgs` messages (`RosCancelGoalRequest`,
+  `RosCancelGoalResponse`, and `RosActionGoalStatus`). Raw payload methods use
+  explicit `*_payload` names.
+- `RosParameterClient` exchanges `RosParameterValue` values covering all
+  `rcl_interfaces/msg/ParameterValue` variants (`NotSet`, `BoolValue`,
+  `IntegerValue`, `DoubleValue`, `StringValue`, `ByteArrayValue`,
+  `BoolArrayValue`, `IntegerArrayValue`, `DoubleArrayValue`, and
+  `StringArrayValue`), along with `RosParameterSetResult`,
+  `RosParameterDescriptor`, and `RosParameterListResult`. Generic methods cover
+  `get_parameter(s)`, `set_parameter(s)`, `set_parameters_atomically`,
+  `get_parameter_type(s)`, `list_parameters`, and `describe_parameter(s)`. The
+  integer, type, list, and describe convenience helpers remain as thin
+  wrappers over the typed operations.
+
+```moonbit nocheck
+///|
+let add_two_ints = @ros.RosServiceType::from_name(
+  "/add_two_ints",
+  "example_interfaces",
+  "AddTwoInts",
+  AddTwoInts_Request::type_support(),
+  AddTwoInts_Response::type_support(),
+).unwrap()
+
+///|
+let response = client
+  .call(add_two_ints, AddTwoInts_Request::new(2L, 3L))
+  .unwrap()
+```
 
 ## Node and executor API
 

@@ -225,6 +225,12 @@ fn MessageDefinition::generate_type_support(
   "    " +
   self.type_name +
   "::from_cdr_bytes,\n" +
+  "    write_cdr=" +
+  self.type_name +
+  "::write_cdr,\n" +
+  "    read_cdr=" +
+  self.type_name +
+  "::read_cdr,\n" +
   "  )\n" +
   "}\n"
 }

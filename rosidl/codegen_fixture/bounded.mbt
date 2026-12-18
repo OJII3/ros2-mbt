@@ -25,6 +25,8 @@ pub fn Bounded::type_support() -> @endpoints.RosMessageType[Bounded] {
     Bounded_TYPE_HASH,
     Bounded::to_cdr_bytes,
     Bounded::from_cdr_bytes,
+    write_cdr=Bounded::write_cdr,
+    read_cdr=Bounded::read_cdr,
   )
 }
 

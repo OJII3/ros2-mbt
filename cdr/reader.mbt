@@ -108,6 +108,19 @@ pub fn Reader::remaining_is_zero_padding(
 }
 
 ///|
+/// Check that every unread byte is zero-filled padding.
+pub fn Reader::remaining_is_zero_filled(self : Reader) -> Bool {
+  let remaining = self.remaining()
+  if remaining < 0 {
+    return false
+  }
+  if remaining == 0 {
+    return true
+  }
+  @padding.is_zero_filled(self.bytes, self.offset, self.offset + remaining)
+}
+
+///|
 // Perf: compute the aligned start without allocating an intermediate
 // `Result[Unit, String]`. The CDR header is not part of the aligned stream.
 #inline

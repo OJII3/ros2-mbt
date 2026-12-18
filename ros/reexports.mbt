@@ -14,9 +14,11 @@ pub using @names {
 pub using @endpoints {
   ros_service_payload_from_cdr,
   type RosAction,
+  type RosActionType,
   type RosMessageType,
   type RosService,
   type RosServicePayloadHeader,
+  type RosServiceType,
   type RosTopic,
 }
 
@@ -121,6 +123,26 @@ pub using @action_msgs {
   type RosActionGoalStatusArray,
   type RosCancelGoalRequest,
   type RosCancelGoalResponse,
+}
+
+///|
+pub using @rcl_interfaces {
+  ROS_PARAMETER_TYPE_BOOL,
+  ROS_PARAMETER_TYPE_BOOL_ARRAY,
+  ROS_PARAMETER_TYPE_BYTE_ARRAY,
+  ROS_PARAMETER_TYPE_DOUBLE,
+  ROS_PARAMETER_TYPE_DOUBLE_ARRAY,
+  ROS_PARAMETER_TYPE_INTEGER,
+  ROS_PARAMETER_TYPE_INTEGER_ARRAY,
+  ROS_PARAMETER_TYPE_NOT_SET,
+  ROS_PARAMETER_TYPE_STRING,
+  ROS_PARAMETER_TYPE_STRING_ARRAY,
+  type RosParameterDescriptor,
+  type RosParameterFloatingPointRange,
+  type RosParameterIntegerRange,
+  type RosParameterListResult,
+  type RosParameterSetResult,
+  type RosParameterValue,
 }
 
 ///|

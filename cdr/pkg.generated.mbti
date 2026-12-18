@@ -42,6 +42,7 @@ pub fn Reader::read_u64(Self) -> Result[UInt64, String]
 pub fn Reader::read_u8(Self) -> Result[Byte, String]
 pub fn Reader::read_wstring(Self) -> Result[String, String]
 pub fn Reader::remaining(Self) -> Int32
+pub fn Reader::remaining_is_zero_filled(Self) -> Bool
 pub fn Reader::remaining_is_zero_padding(Self, Int32) -> Bool
 
 pub struct Writer {

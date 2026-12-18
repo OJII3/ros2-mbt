@@ -40,8 +40,10 @@ pub struct StringMessage {
 pub fn StringMessage::data(Self) -> String
 pub fn StringMessage::from_cdr_bytes(Bytes) -> Result[Self, String]
 pub fn StringMessage::new(String) -> Self
+pub fn StringMessage::read_cdr(@cdr.Reader) -> Result[Self, String]
 pub fn StringMessage::to_cdr_bytes(Self) -> Bytes
 pub fn StringMessage::type_support() -> @message_type.RosMessageType[Self]
+pub fn StringMessage::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
 
 // Type aliases
 
