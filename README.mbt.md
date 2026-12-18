@@ -375,11 +375,12 @@ async main {
     "/chatter",
     @std_msgs.StringMessage::type_support(),
   ).unwrap()
-  node.create_timer(1000, async fn() {
+  let timer = node.create_timer(1000, async fn() {
     match publisher.publish(@std_msgs.StringMessage::new("hello")) {
       Ok(_) => ()
       Err(message) => println(message)
     }
+    Ok(())
   }).unwrap()
   let executor = @transport.Executor::new()
   executor.add_node(node).unwrap()
@@ -390,12 +391,25 @@ async main {
 Run the finite publisher with `moon run examples/node_talker`; it reads
 `ROS_DOMAIN_ID`, `ROS2_MBT_IP`, and `ROS2_MBT_MULTICAST_IP` from the environment.
 
-`Executor::spin` reads each participant's user-data socket once and routes each
-RTPS message to matching subscriptions and the reliable ROS graph endpoints.
-Malformed RTPS datagrams and samples rejected by a subscription's decoder are
-discarded, allowing later samples to be processed. It runs callbacks
-sequentially and waits asynchronously for network input, timers, or
-`Executor::shutdown()`.
+`RosNode::create_subscription` and `create_subscription_for` return a
+`RosSubscriptionHandle`; `RosNode::create_timer` returns a `RosTimerHandle`.
+Both handles expose `is_active()` and an idempotent `cancel()` that stops future
+callbacks and remains safe after repeated cancellation or after the node or
+executor has shut down. Cancelling a subscription also unregisters its
+participant endpoint so SEDP discovery state stays consistent. Subscription
+and publisher creation are transactional: a failed creation rolls back local
+node and participant registration before returning the original error.
+
+`Executor::spin` runs persistent per-node discovery, datagram, timer, and
+heartbeat pumps that feed a shared event queue, then executes subscription and
+timer callbacks sequentially on the executor loop. Subscription callbacks and
+timer callbacks return `Result[Unit, String]`; decoder failures and callback
+errors propagate out of `Executor::spin` as `Err`. Timer refresh happens after
+a successful callback. Malformed RTPS datagrams are discarded deliberately so
+later valid datagrams and samples continue to be processed, while operational
+receive, dispatch, and codec failures are reported. `Executor::shutdown()`
+stops all pumps and pending timer waits, including timers with long periods.
+
 The node API supports both reliable and best-effort topic QoS, with automatic
 HEARTBEAT/ACKNACK state handling on the shared user socket. A reliable publisher
 can communicate with both reliable and best-effort subscriptions, while a

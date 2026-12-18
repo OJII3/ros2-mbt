@@ -1,17 +1,36 @@
 ///|
+/// Receive one RTPS datagram while deliberately discarding malformed input.
+async fn receive_discovery_rtps_message(
+  socket : @wire.Udp,
+) -> Result[(@rtps.Message, @socket.Addr), String] {
+  while true {
+    let (datagram, source) = match @wire.receive_rtps_datagram(socket) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    match datagram {
+      Decoded(message) => return Ok((message, source))
+      Malformed(_) => continue
+    }
+  } nobreak {
+    Err("discovery RTPS receive loop stopped")
+  }
+}
+
+///|
 /// Return the receive result from one of the session's discovery sockets.
 async fn DiscoverySession::receive_message(
   self : DiscoverySession,
 ) -> Result[(@rtps.Message, @socket.Addr), String] {
   if self.receive_sockets.length() == 0 {
-    return @wire.receive_rtps_message(self.socket)
+    return receive_discovery_rtps_message(self.socket)
   }
   let tasks : Array[async () -> Result[(@rtps.Message, @socket.Addr), String]] = []
-  tasks.push(async fn() { @wire.receive_rtps_message(self.socket) })
+  tasks.push(async fn() { receive_discovery_rtps_message(self.socket) })
   for receive_socket in self.receive_sockets {
-    tasks.push(async fn() { @wire.receive_rtps_message(receive_socket) })
+    tasks.push(async fn() { receive_discovery_rtps_message(receive_socket) })
   }
-  @async.any(tasks, allow_failure=true)
+  @async.any(tasks)
 }
 
 ///|

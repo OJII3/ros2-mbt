@@ -30,9 +30,9 @@ pub async fn[T] RosNode::create_subscription_for(
   self : RosNode,
   topic_name : String,
   message_type : @ros_types.RosMessageType[T],
-  callback : async (T) -> Unit,
+  callback : async (T) -> Result[Unit, String],
   qos~ : @rtps.SedpQos = @rtps.SedpQos::reliable(),
-) -> Result[Unit, String] {
+) -> Result[RosSubscriptionHandle, String] {
   let topic = match
     @ros_types.RosTopic::new(
       topic_name,

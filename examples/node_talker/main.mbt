@@ -56,6 +56,7 @@ async fn main {
       if count == 5 {
         executor.shutdown()
       }
+      Ok(())
     }) {
     Ok(_) => ()
     Err(message) => {

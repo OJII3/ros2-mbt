@@ -86,12 +86,12 @@ async fn main {
             eprintln("IMAGE_TALKER_TIMEOUT waiting for a subscriber")
             executor.shutdown()
           }
-          return
+          return Ok(())
         }
         streaming = true
       }
       if next_index >= IMAGE_COUNT {
-        return
+        return Ok(())
       }
       let index = next_index
       let image = @sensor_msgs.Image::new(
@@ -111,7 +111,7 @@ async fn main {
         Err(message) => {
           println(message)
           executor.shutdown()
-          return
+          return Ok(())
         }
       }
       next_index += 1
@@ -124,6 +124,7 @@ async fn main {
         )
         executor.shutdown()
       }
+      Ok(())
     }) {
     Ok(_) => ()
     Err(message) => {

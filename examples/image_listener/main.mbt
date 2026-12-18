@@ -92,7 +92,7 @@ async fn main {
           image.data().length().to_string(),
         )
         executor.shutdown()
-        return
+        return Ok(())
       }
       if first_ms < 0L {
         first_ms = @async.now()
@@ -126,6 +126,7 @@ async fn main {
         }
         executor.shutdown()
       }
+      Ok(())
     }) {
     Ok(_) => ()
     Err(message) => {

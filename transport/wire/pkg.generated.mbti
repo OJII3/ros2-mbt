@@ -46,6 +46,8 @@ pub fn ddsi_user_unicast_port(UInt32, UInt32) -> Result[Int32, String]
 
 pub fn new_ddsi_participant(DdsiParticipantConfig) -> Result[@discovery.SpdpParticipantData, String]
 
+pub async fn receive_rtps_datagram(Udp) -> Result[(RtpsDatagram, @socket.Addr), String]
+
 pub async fn receive_rtps_message(Udp) -> Result[(@core.Message, @socket.Addr), String]
 
 pub async fn send_rtps_message(Udp, @core.Message, @socket.Addr) -> Result[Unit, String]
@@ -129,6 +131,11 @@ pub fn ReliableDataWriter::vendor_id(Self) -> @core.VendorId
 pub async fn ReliableDataWriter::write(Self, Bytes, related_sample_identity? : @core.SampleIdentity) -> Result[@core.SampleIdentity, String]
 
 type ReliableFragmentedWrite
+
+pub(all) enum RtpsDatagram {
+  Decoded(@core.Message)
+  Malformed(String)
+}
 
 pub(all) struct RtpsPublicationReaderConfig {
   socket : Udp

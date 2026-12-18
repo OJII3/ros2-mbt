@@ -252,7 +252,10 @@ async fn RosMiddleware::register_topic(
 }
 
 ///|
-async fn RosMiddleware::create_publisher(
+/// Validate QoS and construct a publisher writer before participant
+/// registration. Registration is a separate fallible step so node creation can
+/// roll back atomically.
+fn RosMiddleware::prepare_publisher(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
   type_hash : String,
@@ -274,14 +277,23 @@ async fn RosMiddleware::create_publisher(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if self.register_topic(topic, Publication, writer_id, qos, type_hash)
-    is Err(message) {
-    return Err(message)
-  }
   Ok(MiddlewarePublisher::new(writer, topic, type_hash, qos))
 }
 
 ///|
+/// Register a prepared publisher endpoint with the participant.
+async fn RosMiddleware::register_publisher(
+  self : RosMiddleware,
+  topic : @ros_types.RosTopic,
+  type_hash : String,
+  qos : MiddlewareQos,
+  writer_id : @rtps.EntityId,
+) -> Result[Unit, String] {
+  self.register_topic(topic, Publication, writer_id, qos, type_hash)
+}
+
+///|
+/// Register a subscription endpoint with the participant.
 async fn RosMiddleware::register_subscription(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
@@ -290,6 +302,43 @@ async fn RosMiddleware::register_subscription(
   reader_id : @rtps.EntityId,
 ) -> Result[Unit, String] {
   self.register_topic(topic, Subscription, reader_id, qos, type_hash)
+}
+
+///|
+/// Unregister one local topic endpoint and announce its disposal.
+async fn RosMiddleware::unregister_endpoint(
+  self : RosMiddleware,
+  endpoint_id : @rtps.EntityId,
+) -> Result[Unit, String] {
+  self.backend.unregister_endpoint(
+    @rtps.Guid::new(self.participant_guid().prefix(), endpoint_id),
+  )
+}
+
+///|
+/// Return whether an endpoint identifier is already registered locally.
+fn RosMiddleware::has_local_endpoint(
+  self : RosMiddleware,
+  endpoint_id : @rtps.EntityId,
+) -> Bool {
+  let guid = @rtps.Guid::new(self.participant_guid().prefix(), endpoint_id)
+  for endpoint in self.backend.local_endpoints() {
+    if endpoint.endpoint_guid() == guid {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Best-effort local rollback for an endpoint creation that failed.
+async fn RosMiddleware::rollback_endpoint(
+  self : RosMiddleware,
+  endpoint_id : @rtps.EntityId,
+) -> Unit {
+  self.backend.rollback_endpoint_registration(
+    @rtps.Guid::new(self.participant_guid().prefix(), endpoint_id),
+  )
 }
 
 ///|

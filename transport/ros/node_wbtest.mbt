@@ -1,5 +1,5 @@
 ///|
-async test "executor skips malformed RTPS and decoder failures before valid data" {
+async test "executor discards malformed RTPS datagrams before valid data" {
   let prefix = @rtps.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
@@ -31,26 +31,29 @@ async test "executor skips malformed RTPS and decoder failures before valid data
   let topic = @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String").unwrap()
   let executor = Executor::new()
   let mut received = 0
-  node
-  .create_subscription(
-    topic,
-    "test_type_hash",
-    fn(payload) {
-      if payload == b"valid" {
-        Ok("valid")
-      } else {
-        Err("invalid test payload")
-      }
-    },
-    async fn(value) {
-      @async.Timer(1).wait()
-      assert_eq(value, "valid")
-      received += 1
-      executor.shutdown()
-    },
-    qos=@rtps.SedpQos::best_effort(),
+  ignore(
+    node
+    .create_subscription(
+      topic,
+      "test_type_hash",
+      fn(payload) {
+        if payload == b"valid" {
+          Ok("valid")
+        } else {
+          Err("invalid test payload")
+        }
+      },
+      async fn(value) {
+        @async.Timer(1).wait()
+        assert_eq(value, "valid")
+        received += 1
+        executor.shutdown()
+        Ok(())
+      },
+      qos=@rtps.SedpQos::best_effort(),
+    )
+    .unwrap(),
   )
-  .unwrap()
   let node_publisher = node
     .create_publisher(
       topic,
@@ -121,16 +124,6 @@ async test "executor skips malformed RTPS and decoder failures before valid data
   node.handle_discovery_event(Subscription(unsupported_reader)).unwrap()
   assert_eq(node_publisher.publisher.writer.writers.length(), 0)
   sender.send_to(b"malformed RTPS", user_socket.local_addr())
-  @wire.send_rtps_message(
-    sender,
-    @rtps.DataSubmessage::new(
-      @rtps.EntityId::new([0, 0, 1], 0x04).unwrap(),
-      writer_id,
-      1L,
-      b"bad CDR",
-    ).to_message(remote_prefix, vendor_id),
-    user_socket.local_addr(),
-  ).unwrap()
   @wire.send_rtps_message(
     sender,
     @rtps.DataSubmessage::new(
@@ -477,24 +470,30 @@ async test "RosNode enforces QoS compatibility for publishers and subscriptions"
 
   // 3. Create a reliable subscription (default) and best-effort subscription on the node
   let mut sub_received = 0
-  node
-  .create_subscription(topic, "test_hash", fn(b) { Ok(b) }, async fn(_b) {
-    @async.Timer(1).wait()
-    sub_received += 1
-  })
-  .unwrap()
-  node
-  .create_subscription(
-    topic,
-    "test_hash",
-    fn(b) { Ok(b) },
-    async fn(_b) {
+  ignore(
+    node
+    .create_subscription(topic, "test_hash", fn(b) { Ok(b) }, async fn(_b) {
       @async.Timer(1).wait()
       sub_received += 1
-    },
-    qos=@rtps.SedpQos::best_effort(),
+      Ok(())
+    })
+    .unwrap(),
   )
-  .unwrap()
+  ignore(
+    node
+    .create_subscription(
+      topic,
+      "test_hash",
+      fn(b) { Ok(b) },
+      async fn(_b) {
+        @async.Timer(1).wait()
+        sub_received += 1
+        Ok(())
+      },
+      qos=@rtps.SedpQos::best_effort(),
+    )
+    .unwrap(),
+  )
 
   let remote_be_pub = topic
     .to_sedp(
@@ -733,13 +732,16 @@ async test "two RosNodes exchange typed reliable messages through Executor" {
     .unwrap()
 
   let mut received_msg = ""
-  node2
-  .create_subscription_for("/chatter", string_support, async fn(msg) {
-    @async.Timer(1).wait()
-    received_msg = msg.data()
-    executor.shutdown()
-  })
-  .unwrap()
+  ignore(
+    node2
+    .create_subscription_for("/chatter", string_support, async fn(msg) {
+      @async.Timer(1).wait()
+      received_msg = msg.data()
+      executor.shutdown()
+      Ok(())
+    })
+    .unwrap(),
+  )
 
   // Exchange local SEDP endpoints between the two nodes
   for endpoint in participant1.local_endpoints() {

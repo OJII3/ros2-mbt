@@ -374,6 +374,30 @@ pub async fn RosParticipant::register_endpoint(
 }
 
 ///|
+/// Remove local ROS graph metadata for an unregistered endpoint.
+fn RosParticipant::forget_ros_graph_endpoint_metadata(
+  self : RosParticipant,
+  endpoint_guid : @rtps.Guid,
+) -> Unit {
+  let prefix = self.participant.participant_guid().prefix()
+  match self.ros_graph.graph_publication_id {
+    Some(id) if endpoint_guid == @rtps.Guid::new(prefix, id) => {
+      self.ros_graph.graph_publication_id = None
+      self.ros_graph.graph_publishers = []
+      self.ros_graph.latest_graph_info = None
+    }
+    _ => ()
+  }
+  match self.ros_graph.graph_subscription_id {
+    Some(id) if endpoint_guid == @rtps.Guid::new(prefix, id) => {
+      self.ros_graph.graph_subscription_id = None
+      self.ros_graph.graph_subscriptions = []
+    }
+    _ => ()
+  }
+}
+
+///|
 /// Dispose and forget one locally registered SEDP endpoint.
 pub async fn RosParticipant::unregister_endpoint(
   self : RosParticipant,
@@ -391,23 +415,32 @@ pub async fn RosParticipant::unregister_endpoint(
     return Err(message)
   }
   ignore(self.local_endpoints.remove(endpoint_index))
-  let prefix = self.participant.participant_guid().prefix()
-  match self.ros_graph.graph_publication_id {
-    Some(id) if endpoint_guid == @rtps.Guid::new(prefix, id) => {
-      self.ros_graph.graph_publication_id = None
-      self.ros_graph.graph_publishers = []
-      self.ros_graph.latest_graph_info = None
-    }
-    _ => ()
-  }
-  match self.ros_graph.graph_subscription_id {
-    Some(id) if endpoint_guid == @rtps.Guid::new(prefix, id) => {
-      self.ros_graph.graph_subscription_id = None
-      self.ros_graph.graph_subscriptions = []
-    }
-    _ => ()
-  }
+  self.forget_ros_graph_endpoint_metadata(endpoint_guid)
   self.refresh_ros_discovery_info()
+}
+
+///|
+/// Best-effort rollback for a failed endpoint creation.
+///
+/// The local endpoint and graph metadata are always removed even when the
+/// disposal announcement cannot be delivered, preserving the original
+/// creation error for the caller.
+async fn RosParticipant::rollback_endpoint_registration(
+  self : RosParticipant,
+  endpoint_guid : @rtps.Guid,
+) -> Unit {
+  let endpoint_index = match
+    self.local_endpoints.search_by(fn(endpoint) {
+      endpoint.endpoint_guid() == endpoint_guid
+    }) {
+    Some(index) => index
+    None => return
+  }
+  let endpoint = self.local_endpoints[endpoint_index]
+  ignore(self.discovery.dispose_sedp_to_all(endpoint))
+  ignore(self.local_endpoints.remove(endpoint_index))
+  self.forget_ros_graph_endpoint_metadata(endpoint_guid)
+  ignore(self.refresh_ros_discovery_info())
 }
 
 ///|
@@ -636,10 +669,14 @@ pub async fn RosParticipant::receive_ros_discovery_info(
   defer self.user_receive_lock.release()
   let result = @async.with_timeout_opt(timeout_ms, async fn() {
     while true {
-      let (message, source) = match
-        @wire.receive_rtps_message(self.user_socket.socket()) {
+      let (datagram, source) = match
+        @wire.receive_rtps_datagram(self.user_socket.socket()) {
         Ok(value) => value
         Err(message) => return Err(message)
+      }
+      let message = match datagram {
+        Decoded(message) => message
+        Malformed(_) => continue
       }
       let infos = match
         @async.protect_from_cancel(async fn() {
@@ -692,22 +729,33 @@ async fn RosParticipant::dispatch_user_message(
 ///|
 /// Receive one user-socket datagram, dispatch it to the reliable ROS graph
 /// endpoints, and return it for the caller's application endpoints.
+///
+/// Malformed RTPS datagrams are discarded while the caller waits for the next
+/// valid datagram; operational receive and dispatch failures are returned.
 pub async fn RosParticipant::receive_user_message(
   self : RosParticipant,
 ) -> Result[(@rtps.Message, @socket.Addr), String] {
   self.user_receive_lock.acquire()
   defer self.user_receive_lock.release()
-  let (message, source) = match
-    @wire.receive_rtps_message(self.user_socket.socket()) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  match
-    @async.protect_from_cancel(async fn() {
-      self.dispatch_user_message(message, source)
-    }) {
-    Ok(_) => Ok((message, source))
-    Err(message) => Err(message)
+  while true {
+    let (datagram, source) = match
+      @wire.receive_rtps_datagram(self.user_socket.socket()) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    let message = match datagram {
+      Decoded(message) => message
+      Malformed(_) => continue
+    }
+    match
+      @async.protect_from_cancel(async fn() {
+        self.dispatch_user_message(message, source)
+      }) {
+      Ok(_) => return Ok((message, source))
+      Err(message) => return Err(message)
+    }
+  } nobreak {
+    Err("user message receive loop stopped")
   }
 }
 

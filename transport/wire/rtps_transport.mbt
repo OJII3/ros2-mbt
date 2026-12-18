@@ -14,16 +14,40 @@ pub async fn send_rtps_message(
 }
 
 ///|
+/// Outcome of receiving one RTPS datagram from a socket.
+pub(all) enum RtpsDatagram {
+  Decoded(@rtps.Message)
+  Malformed(String)
+}
+
+///|
+/// Receive one datagram and classify malformed RTPS separately from socket
+/// failures, so callers can discard malformed input deliberately.
+pub async fn receive_rtps_datagram(
+  socket : Udp,
+) -> Result[(RtpsDatagram, @socket.Addr), String] {
+  let (payload, source) = socket.receive() catch {
+    _ => return Err("could not receive an RTPS datagram")
+  }
+  match @rtps.Message::from_bytes(payload) {
+    Ok(message) => Ok((Decoded(message), source))
+    Err(message) => Ok((Malformed(message), source))
+  }
+}
+
+///|
 /// Receive one RTPS message and its source address from a UDP datagram.
 pub async fn receive_rtps_message(
   socket : Udp,
 ) -> Result[(@rtps.Message, @socket.Addr), String] {
-  let (payload, source) = socket.receive()
-  let message = match @rtps.Message::from_bytes(payload) {
+  let (datagram, source) = match receive_rtps_datagram(socket) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok((message, source))
+  match datagram {
+    Decoded(message) => Ok((message, source))
+    Malformed(message) => Err(message)
+  }
 }
 
 ///|

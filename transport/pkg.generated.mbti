@@ -146,6 +146,10 @@ pub using @ros {type RosServiceWireFormat}
 
 pub using @ros {type RosSubscription}
 
+pub using @ros {type RosSubscriptionHandle}
+
+pub using @ros {type RosTimerHandle}
+
 pub using @wire {type RtpsPublicationReaderConfig}
 
 pub using @wire {type RtpsSubscriptionWriterConfig}

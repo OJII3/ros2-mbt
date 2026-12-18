@@ -71,6 +71,8 @@ pub using @ros_transport {
   type RosParticipantSocketConfig,
   type RosNode,
   type RosNodePublisher,
+  type RosSubscriptionHandle,
+  type RosTimerHandle,
   type RosParameterClient,
   type RosParameterClientConfig,
   type RosParameterEndpoints,
