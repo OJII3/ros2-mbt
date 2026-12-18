@@ -1,5 +1,5 @@
 ///|
-fn wide_string_payload(index : Int32) -> Result[Bytes, String] {
+fn wide_string_payload(index : Int32) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   match
     writer.write_wstring("wide こんにちは 🙂 #" + index.to_string()) {
@@ -18,12 +18,17 @@ async fn publish_reliable(
   writer_id : @rtps.EntityId,
 ) -> Unit {
   let publisher = match
-    @transport.ReliableRosPublisher::new(
-      topic, socket, prefix, vendor_id, writer_id, 1L,
-    ) {
+    @transport.ReliableRosPublisher::new({
+      topic,
+      socket,
+      guid_prefix: prefix,
+      vendor_id,
+      writer_id,
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -31,7 +36,7 @@ async fn publish_reliable(
     group.spawn_bg(no_wait=true) <| () => {
       match participant.announce_spdp_forever(1000) {
         Ok(_) => ()
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
     group.spawn_bg(no_wait=true) <| () => {
@@ -52,7 +57,7 @@ async fn publish_reliable(
                   subscription.type_name() == topic.dds_type_name() {
                   match publisher.add_subscription(subscription) {
                     Ok(_) => ()
-                    Err(message) => println(message)
+                    Err(message) => println(message.to_string())
                   }
                 }
               EndpointRemoved(Subscription, endpoint_guid) =>
@@ -64,7 +69,7 @@ async fn publish_reliable(
               _ => ()
             }
           Err(message) => {
-            println(message)
+            println(message.to_string())
             return
           }
         }
@@ -74,31 +79,27 @@ async fn publish_reliable(
       let payload = match wide_string_payload(index) {
         Ok(value) => value
         Err(message) => {
-          println(message)
-          publisher.close()
+          println(message.to_string())
           return
         }
       }
       match publisher.publish(payload) {
         Ok(_) => ()
         Err(message) => {
-          println(message)
-          publisher.close()
+          println(message.to_string())
           return
         }
       }
       match publisher.send_heartbeat() {
         Ok(_) => ()
         Err(message) => {
-          println(message)
-          publisher.close()
+          println(message.to_string())
           return
         }
       }
       @async.sleep(1000)
     }
   }
-  publisher.close()
 }
 
 ///|
@@ -107,7 +108,7 @@ async fn main {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -117,7 +118,7 @@ async fn main {
     ]) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -126,38 +127,40 @@ async fn main {
     @ros.RosTopic::new("/wide_chatter", "example_interfaces", "msg", "WString") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   let writer_id = match @rtps.EntityId::new(b"\x00\x00\x2C", 0x03) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   let participant = match
     @transport.RosParticipant::new_ddsi(
-      prefix,
-      vendor_id,
-      config.domain_id,
-      44U,
-      config.ip,
-      60,
-      1L,
+      {
+        guid_prefix: prefix,
+        vendor_id,
+        domain_id: config.domain_id,
+        participant_id: 44U,
+        ip: config.ip,
+        lease_seconds: 60,
+        first_sequence_number: 1L,
+      },
       multicast_interface?=config.multicast_interface,
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   match participant.set_ros_node_identity("/demo", "moon_wstring_talker") {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -171,22 +174,22 @@ async fn main {
   match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
   }
   match
-    participant.register_topic_endpoint_with_type_hash(
+    participant.register_topic_endpoint(
       topic,
       Publication,
       writer_id,
       qos,
-      "RIHS01_32033e06d9dfe5468c5d6e1dc8b7a23c8910bad071cfd4e151a951d580e68dd8",
+      type_hash="RIHS01_32033e06d9dfe5468c5d6e1dc8b7a23c8910bad071cfd4e151a951d580e68dd8",
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -199,5 +202,5 @@ async fn main {
     vendor_id,
     writer_id,
   )
-  participant.close_discovery()
+  participant.close()
 }

@@ -38,14 +38,16 @@ async test "discovery session acknowledges reliable SEDP heartbeats from receive
     @rtps.BUILTIN_ENDPOINT_PUBLICATIONS_ANNOUNCER |
     @rtps.BUILTIN_ENDPOINT_PUBLICATIONS_DETECTOR,
   )
-  let session = @discovery.DiscoverySession::new_with_receive_sockets(
-    receiver,
-    [metatraffic],
-    participant,
-    spdp_reader,
-    spdp_writer,
-    sender.local_addr(),
-    1L,
+  let session = @discovery.DiscoverySession::new(
+    {
+      socket: receiver,
+      participant,
+      reader_id: spdp_reader,
+      writer_id: spdp_writer,
+      destination: sender.local_addr(),
+      first_sequence_number: 1L,
+    },
+    receive_sockets=[metatraffic],
   ).unwrap()
   let remote_participant = @rtps.SpdpParticipantData::new(
     @rtps.Guid::new(remote_prefix, participant_id),
@@ -61,14 +63,13 @@ async test "discovery session acknowledges reliable SEDP heartbeats from receive
   remote_participant.add_metatraffic_unicast(
     ack_receiver.local_unicast_locator().unwrap(),
   )
-  sender
-  .send_data(
+  send_data(
+    sender,
     remote_participant.to_data_submessage(spdp_reader, spdp_writer, 1L),
     remote_prefix,
     @rtps.VendorId::new(1, 15),
-    session.socket.local_addr(),
-  )
-  .unwrap()
+    session.local_addr(),
+  ).unwrap()
   let (participant_event, _) = test_receive(() => session.receive_once()).unwrap()
   match participant_event {
     Participant(discovered) =>
@@ -76,8 +77,8 @@ async test "discovery session acknowledges reliable SEDP heartbeats from receive
     _ => fail("expected an SPDP participant")
   }
   assert_true(sender.local_addr().port != ack_receiver.local_addr().port)
-  sender
-  .send_heartbeat(
+  send_heartbeat(
+    sender,
     @rtps.HeartbeatSubmessage::new(
       @rtps.EntityId::unknown(),
       sedp_writer,
@@ -88,24 +89,22 @@ async test "discovery session acknowledges reliable SEDP heartbeats from receive
     remote_prefix,
     @rtps.VendorId::new(1, 15),
     metatraffic.local_addr(),
-  )
-  .unwrap()
+  ).unwrap()
   let endpoint = @rtps.SedpEndpointData::new(
     Publication,
     @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"pub", 0xC2).unwrap()),
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
-  sender
-  .send_data(
+  send_data(
+    sender,
     endpoint
     .to_data_submessage(@rtps.EntityId::unknown(), sedp_writer, 1L)
     .unwrap(),
     remote_prefix,
     @rtps.VendorId::new(1, 15),
     metatraffic.local_addr(),
-  )
-  .unwrap()
+  ).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {
     Publication(publication) =>
@@ -115,7 +114,7 @@ async test "discovery session acknowledges reliable SEDP heartbeats from receive
     EndpointRemoved(_, _) => fail("expected an SEDP publication")
     ParticipantRemoved(_) => fail("expected an SEDP publication")
   }
-  let (acknack, ack_source) = test_receive(() => ack_receiver.receive_acknack()).unwrap()
+  let (acknack, ack_source) = test_receive(() => receive_acknack(ack_receiver)).unwrap()
   assert_eq(
     acknack.reader_id(),
     @rtps.SedpEndpointKind::Publication.builtin_reader_id(),
@@ -126,8 +125,8 @@ async test "discovery session acknowledges reliable SEDP heartbeats from receive
   assert_eq(acknack.bitmap(), [0x80000000U])
   assert_eq(ack_source.port, receiver.local_addr().port)
   assert_true((acknack.flags() & @rtps.ACKNACK_FLAG_FINAL) == 0)
-  sender
-  .send_heartbeat(
+  send_heartbeat(
+    sender,
     @rtps.HeartbeatSubmessage::new(
       @rtps.EntityId::unknown(),
       sedp_writer,
@@ -138,18 +137,16 @@ async test "discovery session acknowledges reliable SEDP heartbeats from receive
     remote_prefix,
     @rtps.VendorId::new(1, 15),
     metatraffic.local_addr(),
-  )
-  .unwrap()
-  sender
-  .send_data(
+  ).unwrap()
+  send_data(
+    sender,
     endpoint
     .to_data_submessage(@rtps.EntityId::unknown(), sedp_writer, 2L)
     .unwrap(),
     remote_prefix,
     @rtps.VendorId::new(1, 15),
     metatraffic.local_addr(),
-  )
-  .unwrap()
+  ).unwrap()
   let (complete_event, _) = test_receive(() => session.receive_once()).unwrap()
   match complete_event {
     Publication(_) => ()
@@ -158,21 +155,20 @@ async test "discovery session acknowledges reliable SEDP heartbeats from receive
     EndpointRemoved(_, _) => fail("expected a repeated publication")
     ParticipantRemoved(_) => fail("expected a repeated publication")
   }
-  let (complete_acknack, _) = test_receive(() => ack_receiver.receive_acknack()).unwrap()
+  let (complete_acknack, _) = test_receive(() => receive_acknack(ack_receiver)).unwrap()
   assert_eq(complete_acknack.bitmap_base(), 2L)
   assert_eq(complete_acknack.num_bits(), 0U)
   assert_eq(complete_acknack.bitmap(), [])
   assert_true((complete_acknack.flags() & @rtps.ACKNACK_FLAG_FINAL) != 0)
-  sender
-  .send_data(
+  send_data(
+    sender,
     @rtps.DataSubmessage::new(@rtps.EntityId::unknown(), sedp_writer, 3L, b"")
     .with_key(endpoint.endpoint_guid().to_bytes())
     .with_status_info(@rtps.STATUS_INFO_DISPOSED),
     remote_prefix,
     @rtps.VendorId::new(1, 15),
     metatraffic.local_addr(),
-  )
-  .unwrap()
+  ).unwrap()
   let (removed_event, _) = test_receive(() => session.receive_once()).unwrap()
   match removed_event {
     EndpointRemoved(kind, endpoint_guid) => {
@@ -219,14 +215,14 @@ async test "discovery session dispatches every SEDP endpoint in one RTPS message
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
     participant,
-    spdp_reader,
-    participant_id,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
+    reader_id: spdp_reader,
+    writer_id: participant_id,
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let publication_writer = @rtps.SedpEndpointKind::Publication.builtin_writer_id()
   let first = @rtps.SedpEndpointData::new(
     Publication,
@@ -268,22 +264,21 @@ async test "discovery session dispatches every SEDP endpoint in one RTPS message
     .unwrap()
     .to_submessage(),
   )
-  sender.send_message(message, session.socket.local_addr()).unwrap()
+  send_message(sender, message, session.local_addr()).unwrap()
   let (first_event, _) = test_receive(() => session.receive_once()).unwrap()
   match first_event {
     Publication(publication) => assert_eq(publication.topic_name(), "rt/first")
     _ => fail("expected the first SEDP publication")
   }
-  sender
-  .send_data(
+  send_data(
+    sender,
     third
     .to_data_submessage(@rtps.EntityId::unknown(), publication_writer, 3L)
     .unwrap(),
     remote_prefix,
     vendor_id,
-    session.socket.local_addr(),
-  )
-  .unwrap()
+    session.local_addr(),
+  ).unwrap()
   let (second_event, _) = test_receive(() => session.receive_once()).unwrap()
   match second_event {
     Publication(publication) => assert_eq(publication.topic_name(), "rt/second")
@@ -328,14 +323,14 @@ async test "discovery session reassembles out-of-order SEDP DATA_FRAG" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
     participant,
     reader_id,
-    participant_id,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
+    writer_id: participant_id,
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let publication_writer = @rtps.SedpEndpointKind::Publication.builtin_writer_id()
   let endpoint = @rtps.SedpEndpointData::new(
     Publication,
@@ -402,7 +397,7 @@ async test "discovery session reassembles out-of-order SEDP DATA_FRAG" {
     .to_data_submessage(reader_id, participant_id, 1L)
     .to_submessage(),
   )
-  sender.send_message(message, session.socket.local_addr()).unwrap()
+  send_message(sender, message, session.local_addr()).unwrap()
   let (publication_event, _) = test_receive(() => session.receive_once()).unwrap()
   match publication_event {
     Publication(publication) =>
@@ -466,7 +461,7 @@ async test "discovery session reassembles out-of-order SEDP DATA_FRAG" {
       first_key_fragment.to_payload(),
     ),
   )
-  sender.send_message(fragmented_dispose, session.socket.local_addr()).unwrap()
+  send_message(sender, fragmented_dispose, session.local_addr()).unwrap()
   match test_receive(() => session.receive_once()).unwrap().0 {
     EndpointRemoved(kind, endpoint_guid) => {
       assert_eq(kind, Publication)
@@ -508,14 +503,14 @@ async test "discovery session requests missing SEDP fragments" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
     participant,
     reader_id,
-    participant_id,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
+    writer_id: participant_id,
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let publication_writer = @rtps.SedpEndpointKind::Publication.builtin_writer_id()
   let endpoint = @rtps.SedpEndpointData::new(
     Publication,
@@ -569,12 +564,12 @@ async test "discovery session requests missing SEDP fragments" {
     .to_data_submessage(reader_id, participant_id, 1L)
     .to_submessage(),
   )
-  sender.send_message(message, session.socket.local_addr()).unwrap()
+  send_message(sender, message, session.local_addr()).unwrap()
   match test_receive(() => session.receive_once()).unwrap().0 {
     Participant(_) => ()
     _ => fail("expected the coalesced SPDP participant")
   }
-  let (nackfrag, source) = test_receive(() => sender.receive_nack_frag()).unwrap()
+  let (nackfrag, source) = test_receive(() => receive_nack_frag(sender)).unwrap()
   assert_eq(
     nackfrag.reader_id(),
     @rtps.SedpEndpointKind::Publication.builtin_reader_id(),

@@ -3,17 +3,17 @@ async test "discovery service announces SEDP endpoints to a participant" {
   let local_prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let remote_prefix = match
     @rtps.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant_id = match
     @rtps.EntityId::new(b"abc", @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let local_participant = @rtps.SpdpParticipantData::new(
     @rtps.Guid::new(local_prefix, participant_id),
@@ -39,7 +39,7 @@ async test "discovery service announces SEDP endpoints to a participant" {
       receiver.local_addr().port.to_uint(),
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   remote_participant.add_metatraffic_unicast(locator)
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
@@ -50,7 +50,7 @@ async test "discovery service announces SEDP endpoints to a participant" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match
     @rtps.EntityId::new(
@@ -58,24 +58,24 @@ async test "discovery service announces SEDP endpoints to a participant" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let session = match
-    @discovery.DiscoverySession::new(
-      sender,
-      local_participant,
+    @discovery.DiscoverySession::new({
+      socket: sender,
+      participant: local_participant,
       reader_id,
       writer_id,
-      receiver.local_addr(),
-      1L,
-    ) {
+      destination: receiver.local_addr(),
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let service = @discovery.DiscoveryService::new(session)
   let endpoint_id = match @rtps.EntityId::new(b"def", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let endpoint = match
     @rtps.SedpEndpointData::new(
@@ -85,20 +85,20 @@ async test "discovery service announces SEDP endpoints to a participant" {
       "std_msgs::msg::dds_::String_",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   service.announce_sedp_once(endpoint, remote_participant).unwrap()
   let (decoded, source) = match
-    test_receive(() => receiver.receive_sedp(Publication)) {
+    test_receive(() => receive_sedp(receiver, Publication)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.topic_name(), "rt/chatter")
   assert_eq(decoded.type_name(), "std_msgs::msg::dds_::String_")
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  let (heartbeat, _) = match test_receive(() => receiver.receive_heartbeat()) {
+  let (heartbeat, _) = match test_receive(() => receive_heartbeat(receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(heartbeat.last_sequence_number(), 1L)
   assert_eq(service.next_sedp_sequence_number(Publication), 2L)
@@ -112,24 +112,24 @@ async test "discovery service announces SEDP to all discovered participants" {
   let local_prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let remote_prefix = match
     @rtps.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let second_remote_prefix = match
     @rtps.GuidPrefix::from_array([
       10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120,
     ]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant_id = match
     @rtps.EntityId::new(b"abc", @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let local_participant = @rtps.SpdpParticipantData::new(
     @rtps.Guid::new(local_prefix, participant_id),
@@ -169,7 +169,7 @@ async test "discovery service announces SEDP to all discovered participants" {
       remote_receiver.local_addr().port.to_uint(),
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   remote_participant.add_metatraffic_unicast(remote_locator)
   let second_remote_locator = match
@@ -178,7 +178,7 @@ async test "discovery service announces SEDP to all discovered participants" {
       second_remote_receiver.local_addr().port.to_uint(),
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   second_remote_participant.add_metatraffic_unicast(second_remote_locator)
   let reader_id = match
@@ -187,7 +187,7 @@ async test "discovery service announces SEDP to all discovered participants" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match
     @rtps.EntityId::new(
@@ -195,26 +195,48 @@ async test "discovery service announces SEDP to all discovered participants" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let session = match
-    @discovery.DiscoverySession::new(
-      service_socket,
-      local_participant,
+    @discovery.DiscoverySession::new({
+      socket: service_socket,
+      participant: local_participant,
       reader_id,
       writer_id,
-      remote_receiver.local_addr(),
-      1L,
-    ) {
+      destination: remote_receiver.local_addr(),
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let service = @discovery.DiscoveryService::new(session)
-  service.graph().ingest(Participant(remote_participant))
-  service.graph().ingest(Participant(second_remote_participant))
+  send_spdp(
+    remote_receiver,
+    remote_participant,
+    reader_id,
+    writer_id,
+    1L,
+    service_socket.local_addr(),
+  ).unwrap()
+  match test_receive(() => service.receive_once()) {
+    Ok(_) => ()
+    Err(message) => fail(message.to_string())
+  }
+  send_spdp(
+    second_remote_receiver,
+    second_remote_participant,
+    reader_id,
+    writer_id,
+    1L,
+    service_socket.local_addr(),
+  ).unwrap()
+  match test_receive(() => service.receive_once()) {
+    Ok(_) => ()
+    Err(message) => fail(message.to_string())
+  }
   let endpoint_id = match @rtps.EntityId::new(b"def", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let endpoint = match
     @rtps.SedpEndpointData::new(
@@ -224,31 +246,31 @@ async test "discovery service announces SEDP to all discovered participants" {
       "std_msgs::msg::dds_::String_",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match service.announce_sedp_n(endpoint, 1, 2) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (decoded_data, _) = match
-    test_receive(() => remote_receiver.receive_data()) {
+    test_receive(() => receive_data(remote_receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let decoded = match
     @rtps.SedpEndpointData::from_data_submessage(Publication, decoded_data) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (first_heartbeat, _) = match
-    test_receive(() => remote_receiver.receive_heartbeat()) {
+    test_receive(() => receive_heartbeat(remote_receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (second_remote_decoded_data, _) = match
-    test_receive(() => second_remote_receiver.receive_data()) {
+    test_receive(() => receive_data(second_remote_receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let second_remote_decoded = match
     @rtps.SedpEndpointData::from_data_submessage(
@@ -256,32 +278,32 @@ async test "discovery service announces SEDP to all discovered participants" {
       second_remote_decoded_data,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (second_remote_first_heartbeat, _) = match
-    test_receive(() => second_remote_receiver.receive_heartbeat()) {
+    test_receive(() => receive_heartbeat(second_remote_receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (second_data, _) = match
-    test_receive(() => remote_receiver.receive_data()) {
+    test_receive(() => receive_data(remote_receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let second = match
     @rtps.SedpEndpointData::from_data_submessage(Publication, second_data) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (second_heartbeat, _) = match
-    test_receive(() => remote_receiver.receive_heartbeat()) {
+    test_receive(() => receive_heartbeat(remote_receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (second_remote_second_data, _) = match
-    test_receive(() => second_remote_receiver.receive_data()) {
+    test_receive(() => receive_data(second_remote_receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let second_remote_second = match
     @rtps.SedpEndpointData::from_data_submessage(
@@ -289,12 +311,12 @@ async test "discovery service announces SEDP to all discovered participants" {
       second_remote_second_data,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (second_remote_second_heartbeat, _) = match
-    test_receive(() => second_remote_receiver.receive_heartbeat()) {
+    test_receive(() => receive_heartbeat(second_remote_receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.topic_name(), "rt/chatter")
   assert_eq(second.topic_name(), "rt/chatter")
@@ -311,12 +333,12 @@ async test "discovery service announces SEDP to all discovered participants" {
   assert_eq(service.next_sedp_sequence_number(Publication), 3L)
   match service.dispose_sedp_to_all(endpoint) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (disposed_data, _) = match
-    test_receive(() => remote_receiver.receive_data()) {
+    test_receive(() => receive_data(remote_receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(disposed_data.writer_sequence_number(), 3L)
   assert_eq(
@@ -328,20 +350,20 @@ async test "discovery service announces SEDP to all discovered participants" {
     Ok(Some(@rtps.STATUS_INFO_DISPOSED | @rtps.STATUS_INFO_UNREGISTERED)),
   )
   let (dispose_heartbeat, _) = match
-    test_receive(() => remote_receiver.receive_heartbeat()) {
+    test_receive(() => receive_heartbeat(remote_receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (second_disposed_data, _) = match
-    test_receive(() => second_remote_receiver.receive_data()) {
+    test_receive(() => receive_data(second_remote_receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(second_disposed_data.writer_sequence_number(), 3L)
   let (second_dispose_heartbeat, _) = match
-    test_receive(() => second_remote_receiver.receive_heartbeat()) {
+    test_receive(() => receive_heartbeat(second_remote_receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(dispose_heartbeat.count(), 3U)
   assert_eq(second_dispose_heartbeat.count(), 3U)

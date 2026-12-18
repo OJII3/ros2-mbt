@@ -3,6 +3,7 @@ package "OJII3/ros2-mbt/rosidl/codegen_fixture"
 
 import {
   "OJII3/ros2-mbt/cdr",
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/ros/message_type",
   "moonbitlang/core/debug",
 }
@@ -52,29 +53,29 @@ pub struct Bounded {
   values : Array[Int32]
 }
 pub fn Bounded::equal(Self, Self) -> Bool
-pub fn Bounded::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn Bounded::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn Bounded::new(Array[Int32]) -> Self
 pub fn Bounded::not_equal(Self, Self) -> Bool
-pub fn Bounded::read_cdr(@cdr.Reader) -> Result[Self, String]
-pub fn Bounded::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn Bounded::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn Bounded::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Bounded::to_repr(Self) -> @debug.Repr
 pub fn Bounded::type_support() -> @message_type.RosMessageType[Self]
 pub fn Bounded::values(Self) -> Array[Int32]
-pub fn Bounded::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn Bounded::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct BoundedString {
   name : String
 }
 pub fn BoundedString::equal(Self, Self) -> Bool
-pub fn BoundedString::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn BoundedString::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn BoundedString::name(Self) -> String
 pub fn BoundedString::new(String) -> Self
 pub fn BoundedString::not_equal(Self, Self) -> Bool
-pub fn BoundedString::read_cdr(@cdr.Reader) -> Result[Self, String]
-pub fn BoundedString::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn BoundedString::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn BoundedString::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn BoundedString::to_repr(Self) -> @debug.Repr
-pub fn BoundedString::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn BoundedString::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct Defaulted {
@@ -105,13 +106,13 @@ pub struct WideStrings {
 }
 pub fn WideStrings::default() -> Self
 pub fn WideStrings::equal(Self, Self) -> Bool
-pub fn WideStrings::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn WideStrings::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn WideStrings::new(String, String, Array[String]) -> Self
 pub fn WideStrings::not_equal(Self, Self) -> Bool
-pub fn WideStrings::read_cdr(@cdr.Reader) -> Result[Self, String]
-pub fn WideStrings::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn WideStrings::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn WideStrings::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn WideStrings::to_repr(Self) -> @debug.Repr
-pub fn WideStrings::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn WideStrings::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 // Type aliases
 

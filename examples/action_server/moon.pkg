@@ -8,6 +8,7 @@ import {
   "moonbitlang/core/async/aqueue",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/env",
+  "OJII3/ros2-mbt/errors",
 }
 
 supported_targets = "native"

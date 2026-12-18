@@ -21,7 +21,7 @@ async test "UDP exposes its bound address as an RTPS locator" {
   defer socket.close()
   let locator = match socket.local_unicast_locator() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(locator.kind(), @rtps.LOCATOR_KIND_UDP_V4)
   assert_eq(locator.port(), socket.local_addr().port.to_uint())
@@ -58,7 +58,7 @@ async test "UDP sends and receives one datagram" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  sender.send_to(b"RTPS", receiver.local_addr())
+  sender.send_to(b"RTPS", receiver.local_addr()).unwrap()
   let (payload, source) = test_receive(() => receiver.receive())
   assert_eq(payload, b"RTPS")
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
@@ -67,11 +67,47 @@ async test "UDP sends and receives one datagram" {
 }
 
 ///|
+test "UDP locator conversion reports structured errors" {
+  let unsupported = @rtps.Locator::new(
+    @rtps.LOCATOR_KIND_UDP_V6,
+    7400U,
+    Bytes::make(16, 0),
+  ).unwrap()
+  match @wire.udp_locator_to_addr(unsupported) {
+    Err(error) => assert_eq(error.kind(), Unsupported)
+    Ok(_) => fail("expected non-UDP locator to be unsupported")
+  }
+  let invalid_port = @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 0U).unwrap()
+  match @wire.udp_locator_to_addr(invalid_port) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("expected zero UDP port to fail")
+  }
+}
+
+///|
+async test "malformed RTPS datagrams preserve structured protocol errors" {
+  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer receiver.close()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  sender.send_to(b"not RTPS", receiver.local_addr()).unwrap()
+  let (datagram, _) = match
+    test_receive(() => @wire.receive_rtps_datagram(receiver)) {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
+  match datagram {
+    Malformed(error) => assert_eq(error.kind(), Protocol)
+    Decoded(_) => fail("expected malformed datagram to be classified")
+  }
+}
+
+///|
 async test "UDP sends and receives one RTPS message" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let header = @rtps.Header::new(prefix, @rtps.VendorId::new(1, 15))
   let message = @rtps.Message::new(header)
@@ -80,13 +116,14 @@ async test "UDP sends and receives one RTPS message" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  match sender.send_message(message, receiver.local_addr()) {
+  match @wire.send_rtps_message(sender, message, receiver.local_addr()) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
-  let (decoded, source) = match test_receive(() => receiver.receive_message()) {
+  let (decoded, source) = match
+    test_receive(() => @wire.receive_rtps_message(receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded, message)
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
@@ -95,382 +132,30 @@ async test "UDP sends and receives one RTPS message" {
 }
 
 ///|
-async test "UDP sends and receives one DATA sample" {
-  let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let reader_id = match @rtps.EntityId::new(b"rdr", 0xC7) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let writer_id = match @rtps.EntityId::new(b"wrt", 0xC2) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let data = @rtps.DataSubmessage::new(reader_id, writer_id, 4L, b"payload")
+async test "UDP send failures return structured Io errors" {
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  defer sender.close()
-  match
-    sender.send_data(
-      data,
-      prefix,
-      @rtps.VendorId::new(1, 15),
-      receiver.local_addr(),
-    ) {
-    Ok(_) => ()
-    Err(message) => fail(message)
-  }
-  let (decoded, source) = match test_receive(() => receiver.receive_data()) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  assert_eq(decoded, data)
-  assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
   sender.close()
-  receiver.close()
-}
-
-///|
-async test "UDP sends and receives ROS graph-discovery info" {
-  let gid = match @rmw_dds_common.Gid::new(b"0123456789abcdef") {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let info = @rmw_dds_common.ParticipantEntitiesInfo::new(gid)
-  let node = match @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker") {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  info.add_node(node)
-  let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let reader_id = match @rtps.EntityId::new(b"rdr", 0xC7) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let writer_id = match @rtps.EntityId::new(b"wrt", 0xC2) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  defer receiver.close()
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  defer sender.close()
-  match
-    sender.send_ros_discovery_info(
-      info,
-      prefix,
-      @rtps.VendorId::new(1, 15),
-      reader_id,
-      writer_id,
-      1L,
-      receiver.local_addr(),
-    ) {
-    Ok(_) => ()
-    Err(message) => fail(message)
-  }
-  let (decoded, source) = match
-    test_receive(() => receiver.receive_ros_discovery_info()) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  assert_eq(decoded.to_cdr_bytes(), info.to_cdr_bytes())
-  assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  sender.close()
-  receiver.close()
-}
-
-///|
-async test "UDP sends and receives one SPDP announcement" {
-  let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let participant_id = match @rtps.EntityId::new(b"abc", 0xC1) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let participant_guid = @rtps.Guid::new(prefix, participant_id)
-  let participant = @rtps.SpdpParticipantData::new(
-    participant_guid,
-    @rtps.VendorId::new(1, 15),
-    0,
-    60,
-    0,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
-  )
-  let reader_id = match @rtps.EntityId::new(b"rdr", 0xC7) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let writer_id = match @rtps.EntityId::new(b"wrt", 0xC2) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  defer receiver.close()
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  defer sender.close()
-  match
-    sender.send_spdp(
-      participant,
-      reader_id,
-      writer_id,
-      1L,
-      receiver.local_addr(),
-    ) {
-    Ok(_) => ()
-    Err(message) => fail(message)
-  }
-  let (decoded, source) = match test_receive(() => receiver.receive_spdp()) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  assert_eq(decoded.to_cdr_bytes(), participant.to_cdr_bytes())
-  assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  sender.close()
-  receiver.close()
-}
-
-///|
-async test "UDP sends and receives one SEDP announcement" {
-  let endpoint_guid = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
-    Ok(prefix) =>
-      match @rtps.EntityId::new(b"abc", 0xC2) {
-        Ok(entity_id) => @rtps.Guid::new(prefix, entity_id)
-        Err(message) => fail(message)
-      }
-    Err(message) => fail(message)
-  }
-  let endpoint = match
-    @rtps.SedpEndpointData::new(
-      Publication,
-      endpoint_guid,
-      "rt/chatter",
-      "std_msgs::msg::dds_::String_",
-    ) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  endpoint.add_parameter(
-    @rtps.qos_reliability(@rtps.RELIABILITY_RELIABLE, 0, 0),
-  )
-  let reader_id = match @rtps.EntityId::new(b"rdr", 0xC7) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let writer_id = match @rtps.EntityId::new(b"wrt", 0xC2) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  defer receiver.close()
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  defer sender.close()
-  match
-    sender.send_sedp(
-      endpoint,
-      @rtps.VendorId::new(1, 15),
-      reader_id,
-      writer_id,
-      1L,
-      receiver.local_addr(),
-    ) {
-    Ok(_) => ()
-    Err(message) => fail(message)
-  }
-  let (decoded, source) = match
-    test_receive(() => receiver.receive_sedp(Publication)) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  assert_eq(decoded.topic_name(), endpoint.topic_name())
-  assert_eq(decoded.type_name(), endpoint.type_name())
-  assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  sender.close()
-  receiver.close()
-}
-
-///|
-async test "UDP classifies discovery samples by builtin writer" {
-  let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let endpoint_guid = match @rtps.EntityId::new(b"abc", 0xC2) {
-    Ok(entity_id) => @rtps.Guid::new(prefix, entity_id)
-    Err(message) => fail(message)
-  }
-  let endpoint = match
-    @rtps.SedpEndpointData::new(
-      Subscription,
-      endpoint_guid,
-      "rt/chatter",
-      "std_msgs::msg::dds_::String_",
-    ) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let reader_id = match @rtps.EntityId::new(b"\x00\x00\x04", 0xC7) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let writer_id = match @rtps.EntityId::new(b"\x00\x00\x04", 0xC2) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  defer receiver.close()
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  defer sender.close()
-  let heartbeat = match
-    @rtps.HeartbeatSubmessage::new(reader_id, writer_id, 1L, 1L, 1U) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  match
-    sender.send_heartbeat(
-      heartbeat,
-      prefix,
-      @rtps.VendorId::new(1, 15),
-      receiver.local_addr(),
-    ) {
-    Ok(_) => ()
-    Err(message) => fail(message)
-  }
-  match
-    sender.send_sedp(
-      endpoint,
-      @rtps.VendorId::new(1, 15),
-      reader_id,
-      writer_id,
-      1L,
-      receiver.local_addr(),
-    ) {
-    Ok(_) => ()
-    Err(message) => fail(message)
-  }
-  let (event, source) = match test_receive(() => receiver.receive_discovery()) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  match event {
-    Subscription(decoded) => {
-      assert_eq(decoded.kind(), Subscription)
-      assert_eq(decoded.topic_name(), endpoint.topic_name())
+  let destination = receiver.local_addr()
+  match sender.send_to(b"closed", destination) {
+    Err(error) => {
+      assert_eq(error.kind(), Io)
+      assert_true(error.message().contains("UDP"))
     }
-    Participant(_) => fail("expected an SEDP subscription event")
-    Publication(_) => fail("expected an SEDP subscription event")
-    EndpointRemoved(_, _) => fail("expected an SEDP subscription event")
-    ParticipantRemoved(_) => fail("expected an SEDP subscription event")
+    Ok(_) => fail("expected sending on a closed UDP socket to fail")
   }
-  assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  sender.close()
-  receiver.close()
-}
-
-///|
-async test "UDP sends SEDP to a participant metatraffic locator" {
-  let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let endpoint_id = match @rtps.EntityId::new(b"abc", 0xC2) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let endpoint_guid = @rtps.Guid::new(prefix, endpoint_id)
-  let endpoint = match
-    @rtps.SedpEndpointData::new(
-      Publication,
-      endpoint_guid,
-      "rt/chatter",
-      "std_msgs::msg::dds_::String_",
-    ) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  defer receiver.close()
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  defer sender.close()
-  let locator = match
-    @rtps.Locator::udp_v4(
-      b"\x7F\x00\x00\x01",
-      receiver.local_addr().port.to_uint(),
-    ) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let remote_participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(prefix, endpoint_id),
-    @rtps.VendorId::new(1, 15),
-    0,
-    60,
-    0,
-    @rtps.BUILTIN_ENDPOINT_PUBLICATIONS_DETECTOR,
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let message = @rtps.Message::new(
+    @rtps.Header::new(prefix, @rtps.VendorId::new(1, 15)),
   )
-  remote_participant.add_metatraffic_unicast(locator)
-  match
-    sender.send_sedp_to_participant(
-      endpoint,
-      @rtps.VendorId::new(1, 15),
-      remote_participant,
-      1L,
-    ) {
-    Ok(_) => ()
-    Err(message) => fail(message)
+  match @wire.send_rtps_message(sender, message, destination) {
+    Err(error) => {
+      assert_eq(error.kind(), Io)
+      assert_true(error.message().contains("UDP"))
+    }
+    Ok(_) => fail("expected sending an RTPS message on a closed socket to fail")
   }
-  let (decoded, _) = match
-    test_receive(() => receiver.receive_sedp(Publication)) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  assert_eq(decoded.topic_name(), "rt/chatter")
-  assert_eq(decoded.type_name(), "std_msgs::msg::dds_::String_")
-  let (heartbeat, _) = match test_receive(() => receiver.receive_heartbeat()) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  assert_eq(heartbeat.last_sequence_number(), 1L)
-  match
-    sender.send_sedp_dispose_to_participant(
-      endpoint,
-      @rtps.VendorId::new(1, 15),
-      remote_participant,
-      2L,
-    ) {
-    Ok(_) => ()
-    Err(message) => fail(message)
-  }
-  let (disposed, _) = match test_receive(() => receiver.receive_data()) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  assert_eq(disposed.writer_sequence_number(), 2L)
-  assert_eq(disposed.serialized_payload(), endpoint.endpoint_guid().to_bytes())
-  assert_eq(
-    disposed.status_info(),
-    Ok(Some(@rtps.STATUS_INFO_DISPOSED | @rtps.STATUS_INFO_UNREGISTERED)),
-  )
-  let (dispose_heartbeat, _) = match
-    test_receive(() => receiver.receive_heartbeat()) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  assert_eq(dispose_heartbeat.last_sequence_number(), 2L)
-  sender.close()
-  receiver.close()
 }

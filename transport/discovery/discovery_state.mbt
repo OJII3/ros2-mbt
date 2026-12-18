@@ -1,24 +1,47 @@
 ///|
+/// Receive one RTPS datagram while deliberately discarding malformed input.
+async fn receive_discovery_rtps_message(
+  socket : @wire.Udp,
+) -> Result[(@rtps.Message, @socket.Addr), @errors.RosError] {
+  while true {
+    let (datagram, source) = match @wire.receive_rtps_datagram(socket) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    match datagram {
+      Decoded(message) => return Ok((message, source))
+      Malformed(_) => continue
+    }
+  } nobreak {
+    Err(@errors.RosError::invalid_state("discovery RTPS receive loop stopped"))
+  }
+}
+
+///|
 /// Return the receive result from one of the session's discovery sockets.
 async fn DiscoverySession::receive_message(
   self : DiscoverySession,
-) -> Result[(@rtps.Message, @socket.Addr), String] {
+) -> Result[(@rtps.Message, @socket.Addr), @errors.RosError] {
   if self.receive_sockets.length() == 0 {
-    return self.socket.receive_message()
+    return receive_discovery_rtps_message(self.socket)
   }
-  let tasks : Array[async () -> Result[(@rtps.Message, @socket.Addr), String]] = []
-  tasks.push(async fn() { self.socket.receive_message() })
+  let tasks : Array[
+    async () -> Result[(@rtps.Message, @socket.Addr), @errors.RosError],
+  ] = []
+  tasks.push(async fn() { receive_discovery_rtps_message(self.socket) })
   for receive_socket in self.receive_sockets {
-    tasks.push(async fn() { receive_socket.receive_message() })
+    tasks.push(async fn() { receive_discovery_rtps_message(receive_socket) })
   }
-  @async.any(tasks, allow_failure=true)
+  @async.any(tasks)
 }
 
 ///|
 async fn DiscoverySession::receive_message_or_lease_expiry(
   self : DiscoverySession,
-) -> Result[DiscoveryReceiveOutcome, String] {
-  let tasks : Array[async () -> Result[DiscoveryReceiveOutcome, String]] = []
+) -> Result[DiscoveryReceiveOutcome, @errors.RosError] {
+  let tasks : Array[
+    async () -> Result[DiscoveryReceiveOutcome, @errors.RosError],
+  ] = []
   tasks.push(async fn() {
     self.receive_message().map(fn(pair) { Message(pair.0, pair.1) })
   })
@@ -65,7 +88,7 @@ fn DiscoverySession::enqueue_outgoing(
 async fn DiscoverySession::flush_outgoing_on(
   self : DiscoverySession,
   socket : @wire.Udp,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.send_lock.acquire()
   defer self.send_lock.release()
   // Attempt each queued effect once. A failed destination must not prevent
@@ -73,7 +96,7 @@ async fn DiscoverySession::flush_outgoing_on(
   // handled by the next flush, without changing the current retry set.
   let mut remaining = self.outgoing.length()
   let mut index = 0
-  let mut first_error : String? = None
+  let mut first_error : @errors.RosError? = None
   while remaining > 0 {
     remaining -= 1
     let output = self.outgoing[index]
@@ -88,10 +111,7 @@ async fn DiscoverySession::flush_outgoing_on(
         continue
       }
     }
-    let sent = socket.send_message(output.message, destination) catch {
-      _ => Err("could not send discovery datagram")
-    }
-    match sent {
+    match @wire.send_rtps_message(socket, output.message, destination) {
       Ok(_) => self.outgoing.remove(index) |> ignore
       Err(message) => {
         index += 1
@@ -111,7 +131,7 @@ async fn DiscoverySession::flush_outgoing_on(
 /// Retry queued discovery datagrams without allocating new sequence numbers.
 pub async fn DiscoverySession::flush_outgoing(
   self : DiscoverySession,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.flush_outgoing_on(self.socket)
 }
 
@@ -123,20 +143,7 @@ fn DiscoverySession::enqueue_effects(
 ) -> Unit {
   self.enqueue_outgoing(effects.outgoing)
   for event in effects.events {
-    self.pending_events.push((discovery_wire_event(event), source))
-  }
-}
-
-///|
-fn discovery_wire_event(
-  event : @participant_discovery.DiscoveryEvent,
-) -> @wire.DiscoveryEvent {
-  match event {
-    Participant(value) => Participant(value)
-    Publication(value) => Publication(value)
-    Subscription(value) => Subscription(value)
-    EndpointRemoved(kind, guid) => EndpointRemoved(kind, guid)
-    ParticipantRemoved(guid) => ParticipantRemoved(guid)
+    self.pending_events.push((event, source))
   }
 }
 

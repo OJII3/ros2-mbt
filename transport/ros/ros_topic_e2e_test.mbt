@@ -3,20 +3,20 @@ async test "ROS String topic flows through discovered best-effort endpoints" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match @rtps.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let reader_id = match @rtps.EntityId::new(b"sub", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let topic = match
     @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let best_effort_qos = @rtps.SedpQos::new(
     @rtps.RELIABILITY_BEST_EFFORT,
@@ -25,22 +25,22 @@ async test "ROS String topic flows through discovered best-effort endpoints" {
     1,
   )
   let publication = match
-    topic.to_sedp_with_qos(
+    topic.to_sedp(
       Publication,
       @rtps.Guid::new(prefix, writer_id),
-      best_effort_qos,
+      qos=best_effort_qos,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let subscription = match
-    topic.to_sedp_with_qos(
+    topic.to_sedp(
       Subscription,
       @rtps.Guid::new(prefix, reader_id),
-      best_effort_qos,
+      qos=best_effort_qos,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
@@ -51,50 +51,48 @@ async test "ROS String topic flows through discovered best-effort endpoints" {
   let receiver_locator = match
     @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", receiver_address.port.to_uint()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let sender_locator = match
     @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", sender_address.port.to_uint()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   subscription.add_unicast_locator(receiver_locator)
   publication.add_unicast_locator(sender_locator)
   let writer = match
-    @wire.DataWriter::new_for_subscription(
-      sender,
-      prefix,
-      @rtps.VendorId::new(1, 15),
+    @wire.DataWriter::new_for_subscription({
+      socket: sender,
+      guid_prefix: prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
       writer_id,
       subscription,
-      1L,
-    ) {
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let reader = match
     @wire.DataReader::new_for_publication(receiver, reader_id, publication) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let message = @ros_types.StringMessage::new("hello from MoonBit")
   match writer.write(message.to_cdr_bytes()) {
     Ok(_) => ()
-    Err(error) => fail(error)
+    Err(error) => fail(error.to_string())
   }
   let (data, source) = match test_receive(() => reader.receive()) {
     Ok(value) => value
-    Err(error) => fail(error)
+    Err(error) => fail(error.to_string())
   }
   let decoded = match
     @ros_types.StringMessage::from_cdr_bytes(data.serialized_payload()) {
     Ok(value) => value
-    Err(error) => fail(error)
+    Err(error) => fail(error.to_string())
   }
   assert_eq(decoded.data(), "hello from MoonBit")
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  writer.close()
-  reader.close()
 }
 
 ///|
@@ -102,16 +100,16 @@ async test "two discovery services establish a ROS String data path" {
   let publisher_prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let subscriber_prefix = match
     @rtps.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant_id = match @rtps.EntityId::new(b"prt", 0xC1) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let spdp_reader = match
     @rtps.EntityId::new(
@@ -119,7 +117,7 @@ async test "two discovery services establish a ROS String data path" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let spdp_writer = match
     @rtps.EntityId::new(
@@ -127,7 +125,7 @@ async test "two discovery services establish a ROS String data path" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let publisher_spdp = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer publisher_spdp.close()
@@ -165,7 +163,7 @@ async test "two discovery services establish a ROS String data path" {
       publisher_spdp.local_addr().port.to_uint(),
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let subscriber_locator = match
     @rtps.Locator::udp_v4(
@@ -173,64 +171,64 @@ async test "two discovery services establish a ROS String data path" {
       subscriber_spdp.local_addr().port.to_uint(),
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   publisher_participant.add_metatraffic_unicast(publisher_locator)
   subscriber_participant.add_metatraffic_unicast(subscriber_locator)
   let publisher_session = match
-    @discovery.DiscoverySession::new(
-      publisher_spdp,
-      publisher_participant,
-      spdp_reader,
-      spdp_writer,
-      subscriber_spdp.local_addr(),
-      1L,
-    ) {
+    @discovery.DiscoverySession::new({
+      socket: publisher_spdp,
+      participant: publisher_participant,
+      reader_id: spdp_reader,
+      writer_id: spdp_writer,
+      destination: subscriber_spdp.local_addr(),
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let subscriber_session = match
-    @discovery.DiscoverySession::new(
-      subscriber_spdp,
-      subscriber_participant,
-      spdp_reader,
-      spdp_writer,
-      publisher_spdp.local_addr(),
-      1L,
-    ) {
+    @discovery.DiscoverySession::new({
+      socket: subscriber_spdp,
+      participant: subscriber_participant,
+      reader_id: spdp_reader,
+      writer_id: spdp_writer,
+      destination: publisher_spdp.local_addr(),
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let publisher_service = @discovery.DiscoveryService::new(publisher_session)
   let subscriber_service = @discovery.DiscoveryService::new(subscriber_session)
   match publisher_service.announce_once() {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match subscriber_service.announce_once() {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match test_receive(() => publisher_service.receive_once()) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match test_receive(() => subscriber_service.receive_once()) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let topic = match
     @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let publisher_id = match @rtps.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let subscriber_id = match @rtps.EntityId::new(b"sub", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let best_effort_qos = @rtps.SedpQos::new(
     @rtps.RELIABILITY_BEST_EFFORT,
@@ -239,22 +237,22 @@ async test "two discovery services establish a ROS String data path" {
     1,
   )
   let publication = match
-    topic.to_sedp_with_qos(
+    topic.to_sedp(
       Publication,
       @rtps.Guid::new(publisher_prefix, publisher_id),
-      best_effort_qos,
+      qos=best_effort_qos,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let subscription = match
-    topic.to_sedp_with_qos(
+    topic.to_sedp(
       Subscription,
       @rtps.Guid::new(subscriber_prefix, subscriber_id),
-      best_effort_qos,
+      qos=best_effort_qos,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let publisher_user = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer publisher_user.close()
@@ -266,7 +264,7 @@ async test "two discovery services establish a ROS String data path" {
       publisher_user.local_addr().port.to_uint(),
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let subscriber_user_locator = match
     @rtps.Locator::udp_v4(
@@ -274,39 +272,39 @@ async test "two discovery services establish a ROS String data path" {
       subscriber_user.local_addr().port.to_uint(),
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   publication.add_unicast_locator(publisher_user_locator)
   subscription.add_unicast_locator(subscriber_user_locator)
   match
     publisher_service.announce_sedp_once(publication, subscriber_participant) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match
     subscriber_service.announce_sedp_once(subscription, publisher_participant) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match test_receive(() => subscriber_service.receive_once()) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match test_receive(() => publisher_service.receive_once()) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer = match
-    @wire.DataWriter::new_for_subscription(
-      publisher_user,
-      publisher_prefix,
-      @rtps.VendorId::new(1, 15),
-      publisher_id,
-      publisher_service.graph().subscriptions()[0],
-      1L,
-    ) {
+    @wire.DataWriter::new_for_subscription({
+      socket: publisher_user,
+      guid_prefix: publisher_prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
+      writer_id: publisher_id,
+      subscription: publisher_service.graph().subscriptions()[0],
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let reader = match
     @wire.DataReader::new_for_publication(
@@ -315,28 +313,26 @@ async test "two discovery services establish a ROS String data path" {
       subscriber_service.graph().publications()[0],
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match
     writer.write(
       @ros_types.StringMessage::new("discovered hello").to_cdr_bytes(),
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (data, source) = match test_receive(() => reader.receive()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let message = match
     @ros_types.StringMessage::from_cdr_bytes(data.serialized_payload()) {
     Ok(value) => value
-    Err(error) => fail(error)
+    Err(error) => fail(error.to_string())
   }
   assert_eq(message.data(), "discovered hello")
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
   publisher_service.close()
   subscriber_service.close()
-  writer.close()
-  reader.close()
 }

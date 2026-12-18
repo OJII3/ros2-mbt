@@ -1,21 +1,29 @@
 ///|
+/// Default timeout for waiting on discovery graph state.
+pub const DEFAULT_DISCOVERY_TIMEOUT_MS : Int32 = 10_000
+
+///|
 /// Coordinates a discovery session with an in-memory discovery graph.
+///
+/// The service owns the discovery graph and serializes all event receives so
+/// concurrent waiters observe one shared, fully ingested graph.
 pub struct DiscoveryService {
-  session : DiscoverySession
-  graph : DiscoveryGraph
+  priv session : DiscoverySession
+  priv graph : DiscoveryGraph
+  priv receive_lock : @async.Mutex
 }
 
 ///|
 /// Create a discovery service from a discovery session.
 pub fn DiscoveryService::new(session : DiscoverySession) -> DiscoveryService {
-  { session, graph: DiscoveryGraph::new(), }
+  { session, graph: DiscoveryGraph::new(), receive_lock: Mutex(), }
 }
 
 ///|
 /// Send one SPDP announcement through the underlying session.
 pub async fn DiscoveryService::announce_once(
   self : DiscoveryService,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.session.announce_once()
 }
 
@@ -24,8 +32,16 @@ pub async fn DiscoveryService::announce_once(
 pub async fn DiscoveryService::announce_once_on(
   self : DiscoveryService,
   socket : @wire.Udp,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.session.announce_once_on(socket)
+}
+
+///|
+/// Send the local participant dispose through the underlying session.
+pub async fn DiscoveryService::dispose_once(
+  self : DiscoveryService,
+) -> Result[Unit, @errors.RosError] {
+  self.session.dispose_once()
 }
 
 ///|
@@ -33,7 +49,7 @@ pub async fn DiscoveryService::announce_once_on(
 pub async fn DiscoveryService::dispose_once_on(
   self : DiscoveryService,
   socket : @wire.Udp,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.session.dispose_once_on(socket)
 }
 
@@ -43,7 +59,7 @@ pub async fn DiscoveryService::announce_sedp_once(
   self : DiscoveryService,
   endpoint : @rtps.SedpEndpointData,
   remote_participant : @rtps.SpdpParticipantData,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.send_sedp(endpoint, [remote_participant], false)
 }
 
@@ -53,7 +69,7 @@ async fn DiscoveryService::send_sedp(
   endpoint : @rtps.SedpEndpointData,
   remotes : Array[@rtps.SpdpParticipantData],
   dispose : Bool,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   match self.queue_sedp(endpoint, remotes, dispose) {
     Ok(_) => self.flush_outgoing()
     Err(message) => Err(message)
@@ -66,7 +82,7 @@ fn DiscoveryService::queue_sedp(
   endpoint : @rtps.SedpEndpointData,
   remotes : Array[@rtps.SpdpParticipantData],
   dispose : Bool,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let outgoing = match
     self.session.engine.announce_sedp(endpoint, remotes, dispose) {
     Ok(value) => value
@@ -78,12 +94,26 @@ fn DiscoveryService::queue_sedp(
 }
 
 ///|
+/// Queue one local SEDP endpoint sample to every discovered participant,
+/// borrowing participants only for the synchronous admission call.
+fn DiscoveryService::queue_sedp_to_discovered(
+  self : DiscoveryService,
+  endpoint : @rtps.SedpEndpointData,
+  dispose : Bool,
+) -> Result[Unit, @errors.RosError] {
+  self.queue_sedp(endpoint, self.graph.participants_for_read(), dispose)
+}
+
+///|
 /// Send one local SEDP endpoint announcement to every discovered participant.
 pub async fn DiscoveryService::announce_sedp_to_all(
   self : DiscoveryService,
   endpoint : @rtps.SedpEndpointData,
-) -> Result[Unit, String] {
-  self.send_sedp(endpoint, self.graph.participants(), false)
+) -> Result[Unit, @errors.RosError] {
+  match self.queue_sedp_to_discovered(endpoint, false) {
+    Ok(_) => self.flush_outgoing()
+    Err(message) => Err(message)
+  }
 }
 
 ///|
@@ -91,8 +121,11 @@ pub async fn DiscoveryService::announce_sedp_to_all(
 pub async fn DiscoveryService::dispose_sedp_to_all(
   self : DiscoveryService,
   endpoint : @rtps.SedpEndpointData,
-) -> Result[Unit, String] {
-  self.send_sedp(endpoint, self.graph.participants(), true)
+) -> Result[Unit, @errors.RosError] {
+  match self.queue_sedp_to_discovered(endpoint, true) {
+    Ok(_) => self.flush_outgoing()
+    Err(message) => Err(message)
+  }
 }
 
 ///|
@@ -102,12 +135,20 @@ pub async fn DiscoveryService::announce_sedp_n(
   endpoint : @rtps.SedpEndpointData,
   interval_ms : Int32,
   count : Int32,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if interval_ms <= 0 {
-    return Err("the SEDP announcement interval must be positive")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the SEDP announcement interval must be positive",
+      ),
+    )
   }
   if count < 0 {
-    return Err("the SEDP announcement count must not be negative")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the SEDP announcement count must not be negative",
+      ),
+    )
   }
   for index in 0..<count {
     if index > 0 {
@@ -126,9 +167,13 @@ pub async fn DiscoveryService::announce_sedp_forever(
   self : DiscoveryService,
   endpoint : @rtps.SedpEndpointData,
   interval_ms : Int32,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if interval_ms <= 0 {
-    return Err("the SEDP announcement interval must be positive")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the SEDP announcement interval must be positive",
+      ),
+    )
   }
   while true {
     if self.announce_sedp_to_all(endpoint) is Err(message) {
@@ -153,14 +198,23 @@ pub fn DiscoveryService::next_sedp_sequence_number(
 /// Receive one SPDP or SEDP event and upsert it into the graph.
 pub async fn DiscoveryService::receive_once(
   self : DiscoveryService,
-) -> Result[(@socket.Addr, @wire.DiscoveryEvent), String] {
+) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), @errors.RosError] {
+  self.receive_lock.acquire()
+  defer self.receive_lock.release()
+  self.receive_once_unlocked()
+}
+
+///|
+async fn DiscoveryService::receive_once_unlocked(
+  self : DiscoveryService,
+) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), @errors.RosError] {
   let (received_event, source) = match self.session.receive_once() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let event = match received_event {
     Publication(endpoint) =>
-      @wire.DiscoveryEvent::Publication(
+      @rtps.DiscoveryEvent::Publication(
         self.endpoint_with_participant_locator(endpoint),
       )
     Subscription(endpoint) =>
@@ -169,6 +223,89 @@ pub async fn DiscoveryService::receive_once(
   }
   self.graph.ingest(event)
   Ok((source, event))
+}
+
+///|
+/// Wait until `predicate` accepts the current discovery graph snapshot.
+///
+/// The current snapshot is checked before waiting. Event receives are
+/// serialized and always ingested into the shared graph; waiters recheck the
+/// graph after acquiring the receive lock so no waiter loses another waiter's
+/// event. Returns an error after `timeout_ms`.
+pub async fn DiscoveryService::wait_for_graph(
+  self : DiscoveryService,
+  predicate : (DiscoveryGraph) -> Bool,
+  timeout_ms~ : Int32 = DEFAULT_DISCOVERY_TIMEOUT_MS,
+) -> Result[DiscoveryGraph, @errors.RosError] {
+  let timeout_message = "discovery wait timed out after " +
+    timeout_ms.to_string() +
+    " ms"
+  self.wait_for_graph_until(predicate, timeout_ms, timeout_message)
+}
+
+///|
+async fn DiscoveryService::receive_for_wait(
+  self : DiscoveryService,
+  predicate : (DiscoveryGraph) -> Bool,
+) -> Result[DiscoveryGraph?, @errors.RosError] {
+  self.receive_lock.acquire()
+  defer self.receive_lock.release()
+  let snapshot = self.graph()
+  if predicate(snapshot) {
+    return Ok(Some(snapshot))
+  }
+  match self.receive_once_unlocked() {
+    Ok(_) => Ok(None)
+    Err(message) => Err(message)
+  }
+}
+
+///|
+async fn DiscoveryService::wait_for_graph_until(
+  self : DiscoveryService,
+  predicate : (DiscoveryGraph) -> Bool,
+  timeout_ms : Int32,
+  timeout_message : String,
+) -> Result[DiscoveryGraph, @errors.RosError] {
+  if timeout_ms <= 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the discovery wait timeout must be positive",
+      ),
+    )
+  }
+  let snapshot = self.graph()
+  if predicate(snapshot) {
+    return Ok(snapshot)
+  }
+  let result = @async.with_timeout_opt(timeout_ms, async fn() {
+    while true {
+      match self.receive_for_wait(predicate) {
+        Ok(Some(snapshot)) => return Ok(snapshot)
+        Ok(None) => {
+          let updated = self.graph()
+          if predicate(updated) {
+            return Ok(updated)
+          }
+        }
+        Err(message) => return Err(message)
+      }
+    } nobreak {
+      Err(@errors.RosError::invalid_state("discovery wait stopped"))
+    }
+  })
+  match result {
+    Some(Ok(snapshot)) => Ok(snapshot)
+    Some(Err(message)) => Err(message)
+    None => {
+      let snapshot = self.graph()
+      if predicate(snapshot) {
+        Ok(snapshot)
+      } else {
+        Err(@errors.RosError::timeout(timeout_message))
+      }
+    }
+  }
 }
 
 ///|
@@ -197,7 +334,7 @@ fn DiscoveryService::endpoint_with_participant_locator(
   self : DiscoveryService,
   endpoint : @rtps.SedpEndpointData,
 ) -> @rtps.SedpEndpointData {
-  for participant in self.graph.participants() {
+  for participant in self.graph.participants_for_read() {
     if participant.participant_guid().prefix() !=
       endpoint.endpoint_guid().prefix() {
       continue
@@ -252,7 +389,10 @@ fn DiscoveryService::endpoint_with_participant_locator(
 /// Receive one `ros_discovery_info` sample and upsert its participant graph.
 pub async fn DiscoveryService::receive_ros_discovery_info(
   self : DiscoveryService,
-) -> Result[(@socket.Addr, @rmw_dds_common.ParticipantEntitiesInfo), String] {
+) -> Result[
+  (@socket.Addr, @rmw_dds_common.ParticipantEntitiesInfo),
+  @errors.RosError,
+] {
   self.receive_ros_discovery_info_from(self.session.socket)
 }
 
@@ -264,8 +404,11 @@ pub async fn DiscoveryService::receive_ros_discovery_info(
 pub async fn DiscoveryService::receive_ros_discovery_info_from(
   self : DiscoveryService,
   socket : @wire.Udp,
-) -> Result[(@socket.Addr, @rmw_dds_common.ParticipantEntitiesInfo), String] {
-  let (info, source) = match socket.receive_ros_discovery_info() {
+) -> Result[
+  (@socket.Addr, @rmw_dds_common.ParticipantEntitiesInfo),
+  @errors.RosError,
+] {
+  let (info, source) = match receive_ros_discovery_info(socket) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -278,8 +421,11 @@ pub async fn DiscoveryService::receive_ros_discovery_info_from(
 pub async fn DiscoveryService::receive_ros_discovery_info_reliable(
   self : DiscoveryService,
   reader : @wire.ReliableDataReaderSession,
-) -> Result[(@socket.Addr, @rmw_dds_common.ParticipantEntitiesInfo), String] {
-  let (data, source) = match reader.receive_data() {
+) -> Result[
+  (@socket.Addr, @rmw_dds_common.ParticipantEntitiesInfo),
+  @errors.RosError,
+] {
+  let (data, _, source) = match reader.receive_data() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -304,9 +450,37 @@ pub fn DiscoveryService::ingest_ros_discovery_info(
 }
 
 ///|
-/// Return the current discovery graph.
+/// Return the local address bound to the service's primary discovery socket.
+pub fn DiscoveryService::local_addr(self : DiscoveryService) -> @socket.Addr {
+  self.session.local_addr()
+}
+
+///|
+/// Return a snapshot of the current discovery graph.
 pub fn DiscoveryService::graph(self : DiscoveryService) -> DiscoveryGraph {
-  self.graph
+  self.graph.snapshot()
+}
+
+///|
+/// Return isolated copies of discovered publications matching a DDS topic and
+/// type without snapshotting the rest of the graph.
+pub fn DiscoveryService::find_publications(
+  self : DiscoveryService,
+  topic_name : String,
+  type_name : String,
+) -> Array[@rtps.SedpEndpointData] {
+  self.graph.find_publications(topic_name, type_name)
+}
+
+///|
+/// Return isolated copies of discovered subscriptions matching a DDS topic and
+/// type without snapshotting the rest of the graph.
+pub fn DiscoveryService::find_subscriptions(
+  self : DiscoveryService,
+  topic_name : String,
+  type_name : String,
+) -> Array[@rtps.SedpEndpointData] {
+  self.graph.find_subscriptions(topic_name, type_name)
 }
 
 ///|
@@ -320,7 +494,7 @@ pub fn DiscoveryService::close(self : DiscoveryService) -> Unit {
 pub async fn DiscoveryService::replay_sedp(
   self : DiscoveryService,
   remote : @rtps.SpdpParticipantData,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let outgoing = match self.session.engine.replay_sedp(remote) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -335,14 +509,14 @@ pub async fn DiscoveryService::replay_sedp(
 pub fn DiscoveryService::queue_sedp_to_all(
   self : DiscoveryService,
   endpoint : @rtps.SedpEndpointData,
-) -> Result[Unit, String] {
-  self.queue_sedp(endpoint, self.graph.participants(), false)
+) -> Result[Unit, @errors.RosError] {
+  self.queue_sedp(endpoint, self.graph.participants_for_read(), false)
 }
 
 ///|
 /// Deliver or retry effects admitted by queue_sedp_to_all without new writes.
 pub async fn DiscoveryService::flush_outgoing(
   self : DiscoveryService,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.session.flush_outgoing()
 }

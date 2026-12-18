@@ -28,9 +28,16 @@ pub extend Guid with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
 /// Create an entity identifier from its three-byte key and kind byte.
-pub fn EntityId::new(key : Bytes, kind : Byte) -> Result[EntityId, String] {
+pub fn EntityId::new(
+  key : Bytes,
+  kind : Byte,
+) -> Result[EntityId, @errors.RosError] {
   if key.length() != 3 {
-    Err("an RTPS entity key must contain exactly 3 bytes")
+    Err(
+      @errors.RosError::protocol(
+        "an RTPS entity key must contain exactly 3 bytes",
+      ),
+    )
   } else {
     Ok({ key, kind, })
   }
@@ -72,9 +79,13 @@ fn EntityId::write_to(self : EntityId, buffer : @buffer.Buffer) -> Unit {
 
 ///|
 /// Parse an entity identifier.
-pub fn EntityId::from_bytes(input : Bytes) -> Result[EntityId, String] {
+pub fn EntityId::from_bytes(
+  input : Bytes,
+) -> Result[EntityId, @errors.RosError] {
   if input.length() != 4 {
-    return Err("an RTPS entity identifier is 4 bytes")
+    return Err(
+      @errors.RosError::protocol("an RTPS entity identifier is 4 bytes"),
+    )
   }
   EntityId::new(bytes_from(input, 0, 3), input[3])
 }
@@ -108,9 +119,9 @@ pub fn Guid::to_bytes(self : Guid) -> Bytes {
 
 ///|
 /// Parse a 16-byte GUID.
-pub fn Guid::from_bytes(input : Bytes) -> Result[Guid, String] {
+pub fn Guid::from_bytes(input : Bytes) -> Result[Guid, @errors.RosError] {
   if input.length() != 16 {
-    return Err("an RTPS GUID is 16 bytes")
+    return Err(@errors.RosError::protocol("an RTPS GUID is 16 bytes"))
   }
   let prefix = match GuidPrefix::new(bytes_from(input, 0, 12)) {
     Ok(value) => value

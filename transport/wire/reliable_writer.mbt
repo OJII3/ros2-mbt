@@ -21,42 +21,40 @@ fn reliable_writer_data_fits_datagram(data : @rtps.DataSubmessage) -> Bool {
 ///|
 /// Reliable RTPS writer state with retransmission history.
 pub struct ReliableDataWriter {
-  socket : Udp
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  reader_id : @rtps.EntityId
-  writer_id : @rtps.EntityId
-  destinations : Array[@socket.Addr]
-  reader_prefix : @rtps.GuidPrefix?
-  mut next_sequence_number : Int64
-  mut next_heartbeat_count : UInt32
-  mut history : Array[@rtps.DataSubmessage]
-  mut fragmented_history : Array[ReliableFragmentedWrite]
+  priv socket : Udp
+  priv guid_prefix : @rtps.GuidPrefix
+  priv vendor_id : @rtps.VendorId
+  priv reader_id : @rtps.EntityId
+  priv writer_id : @rtps.EntityId
+  priv destinations : Array[@socket.Addr]
+  priv reader_prefix : @rtps.GuidPrefix?
+  priv mut next_sequence_number : Int64
+  priv mut next_heartbeat_count : UInt32
+  priv mut history : Array[@rtps.DataSubmessage]
+  priv mut fragmented_history : Array[ReliableFragmentedWrite]
 }
 
 ///|
 /// Create a reliable writer whose history is retained for retransmission.
 pub fn ReliableDataWriter::new(
-  socket : Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  reader_id : @rtps.EntityId,
-  writer_id : @rtps.EntityId,
-  destination : @socket.Addr,
-  first_sequence_number : Int64,
-) -> Result[ReliableDataWriter, String] {
-  if first_sequence_number < 1L {
-    return Err("an RTPS DATA sequence number must be positive")
+  config : RtpsWriterConfig,
+) -> Result[ReliableDataWriter, @errors.RosError] {
+  if config.first_sequence_number < 1L {
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS DATA sequence number must be positive",
+      ),
+    )
   }
   Ok({
-    socket,
-    guid_prefix,
-    vendor_id,
-    reader_id,
-    writer_id,
-    destinations: [destination],
+    socket: config.socket,
+    guid_prefix: config.guid_prefix,
+    vendor_id: config.vendor_id,
+    reader_id: config.reader_id,
+    writer_id: config.writer_id,
+    destinations: [config.destination],
     reader_prefix: None,
-    next_sequence_number: first_sequence_number,
+    next_sequence_number: config.first_sequence_number,
     next_heartbeat_count: 1U,
     history: [],
     fragmented_history: [],
@@ -66,15 +64,15 @@ pub fn ReliableDataWriter::new(
 ///|
 /// Create a reliable writer targeting a discovered SEDP subscription.
 pub fn ReliableDataWriter::new_for_subscription(
-  socket : Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  writer_id : @rtps.EntityId,
-  subscription : @rtps.SedpEndpointData,
-  first_sequence_number : Int64,
-) -> Result[ReliableDataWriter, String] {
+  config : RtpsSubscriptionWriterConfig,
+) -> Result[ReliableDataWriter, @errors.RosError] {
+  let subscription = config.subscription
   if subscription.kind() != Subscription {
-    return Err("a reliable writer target must be an SEDP subscription")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a reliable writer target must be an SEDP subscription",
+      ),
+    )
   }
   let unicast_locators = subscription.unicast_locators()
   let locators = if unicast_locators.length() > 0 {
@@ -83,22 +81,26 @@ pub fn ReliableDataWriter::new_for_subscription(
     subscription.multicast_locators()
   }
   if locators.length() == 0 {
-    return Err("the discovered subscription has no UDP locators")
+    return Err(
+      @errors.RosError::not_found(
+        "the discovered subscription has no UDP locators",
+      ),
+    )
   }
   let destinations = match udp_locator_to_addrs(locators) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let writer = match
-    ReliableDataWriter::new(
-      socket,
-      guid_prefix,
-      vendor_id,
-      subscription.endpoint_guid().entity_id(),
-      writer_id,
-      destinations[0],
-      first_sequence_number,
-    ) {
+    ReliableDataWriter::new({
+      socket: config.socket,
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      reader_id: subscription.endpoint_guid().entity_id(),
+      writer_id: config.writer_id,
+      destination: destinations[0],
+      first_sequence_number: config.first_sequence_number,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -177,6 +179,31 @@ fn ReliableDataWriter::message_for_reader(
 }
 
 ///|
+/// Send one message to every destination, attempting all destinations even
+/// after a failure and returning the first send error.
+async fn ReliableDataWriter::send_to_all_destinations(
+  self : ReliableDataWriter,
+  message : @rtps.Message,
+) -> Result[Unit, @errors.RosError] {
+  let message = self.message_for_reader(message)
+  let mut first_error : @errors.RosError? = None
+  for destination in self.destinations {
+    match send_rtps_message(self.socket, message, destination) {
+      Ok(_) => ()
+      Err(error) =>
+        match first_error {
+          None => first_error = Some(error)
+          Some(_) => ()
+        }
+    }
+  }
+  match first_error {
+    Some(error) => Err(error)
+    None => Ok(())
+  }
+}
+
+///|
 /// Release samples cumulatively acknowledged before the ACKNACK bitmap base.
 fn ReliableDataWriter::discard_acknowledged(
   self : ReliableDataWriter,
@@ -192,11 +219,24 @@ fn ReliableDataWriter::discard_acknowledged(
 }
 
 ///|
-/// Send one sample and retain it in the reliable writer history.
+/// Send one sample, retain it in the reliable writer history, and return its
+/// RTPS sample identity.
+///
+/// When `related_sample_identity` is supplied, the DATA submessage carries it
+/// as the DDS-RPC related request identity.
+///
+/// Once transmission is attempted, the sequence number is consumed and the
+/// complete sample (including all fragments) is retained in history before any
+/// socket I/O. Every destination and fragment is attempted even if an earlier
+/// send fails, so an unreachable locator does not block healthy destinations.
+/// `Err` reports the first send failure; partial delivery may already have
+/// happened, and the retained sample remains available for retransmission. The
+/// next write always uses a fresh sequence number.
 pub async fn ReliableDataWriter::write(
   self : ReliableDataWriter,
   serialized_payload : Bytes,
-) -> Result[Unit, String] {
+  related_sample_identity? : @rtps.SampleIdentity,
+) -> Result[@rtps.SampleIdentity, @errors.RosError] {
   let sequence_number = self.next_sequence_number
   let data = @rtps.DataSubmessage::new(
     self.reader_id,
@@ -204,58 +244,10 @@ pub async fn ReliableDataWriter::write(
     sequence_number,
     serialized_payload,
   )
-  match self.write_data(data) {
-    Ok(_) => Ok(())
-    Err(message) => Err(message)
+  let data = match related_sample_identity {
+    Some(identity) => data.with_related_sample_identity(identity)
+    None => data
   }
-}
-
-///|
-/// Send one sample and return its RTPS sample identity.
-pub async fn ReliableDataWriter::write_and_return_identity(
-  self : ReliableDataWriter,
-  serialized_payload : Bytes,
-) -> Result[@rtps.SampleIdentity, String] {
-  let sequence_number = self.next_sequence_number
-  let data = @rtps.DataSubmessage::new(
-    self.reader_id,
-    self.writer_id,
-    sequence_number,
-    serialized_payload,
-  )
-  self.write_data(data)
-}
-
-///|
-/// Send a reply sample with the DDS-RPC related request identity.
-pub async fn ReliableDataWriter::write_with_related_sample_identity(
-  self : ReliableDataWriter,
-  serialized_payload : Bytes,
-  related_identity : @rtps.SampleIdentity,
-) -> Result[Unit, String] {
-  match
-    self.write_with_related_sample_identity_and_return_identity(
-      serialized_payload, related_identity,
-    ) {
-    Ok(_) => Ok(())
-    Err(message) => Err(message)
-  }
-}
-
-///|
-/// Send a related sample and return the reply's own RTPS sample identity.
-pub async fn ReliableDataWriter::write_with_related_sample_identity_and_return_identity(
-  self : ReliableDataWriter,
-  serialized_payload : Bytes,
-  related_identity : @rtps.SampleIdentity,
-) -> Result[@rtps.SampleIdentity, String] {
-  let sequence_number = self.next_sequence_number
-  let data = @rtps.DataSubmessage::new(
-    self.reader_id,
-    self.writer_id,
-    sequence_number,
-    serialized_payload,
-  ).with_related_sample_identity(related_identity)
   self.write_data(data)
 }
 
@@ -264,59 +256,64 @@ pub async fn ReliableDataWriter::write_with_related_sample_identity_and_return_i
 async fn ReliableDataWriter::write_data(
   self : ReliableDataWriter,
   data : @rtps.DataSubmessage,
-) -> Result[@rtps.SampleIdentity, String] {
+) -> Result[@rtps.SampleIdentity, @errors.RosError] {
+  let identity = match data.sample_identity(self.guid_prefix) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   if !reliable_writer_data_fits_datagram(data) {
     let fragments = match data.fragment_data(RELIABLE_WRITER_FRAGMENT_SIZE) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    for fragment in fragments {
-      for destination in self.destinations {
-        match
-          self.socket.send_message(
-            self.message_for_reader(
-              fragment.to_message(self.guid_prefix, self.vendor_id),
-            ),
-            destination,
-          ) {
-          Ok(_) => ()
-          Err(message) => return Err(message)
-        }
-      }
-    }
+    // Commit the complete sample before the first send attempt. A failure
+    // midway still leaves every fragment retransmittable and consumes the
+    // sequence number instead of reusing it for a different payload.
     self.history.push(data)
     self.fragmented_history.push({
       sequence_number: data.writer_sequence_number(),
       fragments,
     })
     self.next_sequence_number = data.writer_sequence_number() + 1L
-    return data.sample_identity(self.guid_prefix)
-  }
-  for destination in self.destinations {
-    match
-      self.socket.send_message(
-        self.message_for_reader(
-          data.to_message(self.guid_prefix, self.vendor_id),
-        ),
-        destination,
-      ) {
-      Ok(_) => ()
-      Err(message) => return Err(message)
+    let mut first_error : @errors.RosError? = None
+    for fragment in fragments {
+      if self.send_to_all_destinations(
+          fragment.to_message(self.guid_prefix, self.vendor_id),
+        )
+        is Err(error) {
+        match first_error {
+          None => first_error = Some(error)
+          Some(_) => ()
+        }
+      }
+    }
+    match first_error {
+      Some(error) => return Err(error)
+      None => return Ok(identity)
     }
   }
+  // Record the sample and advance the sequence before sending so a partial
+  // send failure cannot reuse this sequence number or lose retransmission
+  // state.
   self.history.push(data)
   self.next_sequence_number = data.writer_sequence_number() + 1L
-  match data.sample_identity(self.guid_prefix) {
-    Ok(identity) => Ok(identity)
-    Err(message) => Err(message)
+  match
+    self.send_to_all_destinations(
+      data.to_message(self.guid_prefix, self.vendor_id),
+    ) {
+    Ok(_) => Ok(identity)
+    Err(error) => Err(error)
   }
 }
 
 ///|
-/// Announce the currently retained sequence range to the remote reader.
+/// Announce the currently retained sequence range to every destination.
+///
+/// All destinations and fragment heartbeats are attempted even if an earlier
+/// send fails; the first send error is returned.
 pub async fn ReliableDataWriter::send_heartbeat(
   self : ReliableDataWriter,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.history.length() == 0 {
     return Ok(())
   }
@@ -333,17 +330,12 @@ pub async fn ReliableDataWriter::send_heartbeat(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  for destination in self.destinations {
-    match
-      self.socket.send_message(
-        self.message_for_reader(
-          heartbeat.to_message(self.guid_prefix, self.vendor_id),
-        ),
-        destination,
-      ) {
-      Ok(_) => ()
-      Err(message) => return Err(message)
-    }
+  let mut first_error : @errors.RosError? = None
+  if self.send_to_all_destinations(
+      heartbeat.to_message(self.guid_prefix, self.vendor_id),
+    )
+    is Err(error) {
+    first_error = Some(error)
   }
   for fragmented in self.fragmented_history {
     let heartbeat_frag = match
@@ -357,37 +349,48 @@ pub async fn ReliableDataWriter::send_heartbeat(
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    for destination in self.destinations {
-      match
-        self.socket.send_message(
-          self.message_for_reader(
-            heartbeat_frag.to_message(self.guid_prefix, self.vendor_id),
-          ),
-          destination,
-        ) {
-        Ok(_) => ()
-        Err(message) => return Err(message)
+    if self.send_to_all_destinations(
+        heartbeat_frag.to_message(self.guid_prefix, self.vendor_id),
+      )
+      is Err(error) {
+      match first_error {
+        None => first_error = Some(error)
+        Some(_) => ()
       }
     }
   }
-  self.next_heartbeat_count += 1U
-  Ok(())
+  match first_error {
+    Some(error) => Err(error)
+    None => {
+      self.next_heartbeat_count += 1U
+      Ok(())
+    }
+  }
 }
 
 ///|
-/// Retransmit the sequence numbers selected by an ACKNACK bitmap.
+/// Retransmit the sequence numbers selected by an ACKNACK bitmap to every
+/// destination.
+///
+/// All requested retransmissions are attempted even if an earlier send fails;
+/// the first send error is returned without releasing acknowledged history.
 pub async fn ReliableDataWriter::handle_acknack(
   self : ReliableDataWriter,
   acknack : @rtps.AckNackSubmessage,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if acknack.writer_id() != self.writer_id {
-    return Err("the ACKNACK targets a different RTPS writer")
+    return Err(
+      @errors.RosError::protocol("the ACKNACK targets a different RTPS writer"),
+    )
   }
   if acknack.reader_id() != self.reader_id {
-    return Err("the ACKNACK targets a different RTPS reader")
+    return Err(
+      @errors.RosError::protocol("the ACKNACK targets a different RTPS reader"),
+    )
   }
   let bitmap = acknack.bitmap()
   let num_bits = acknack.num_bits().reinterpret_as_int()
+  let mut first_error : @errors.RosError? = None
   for offset in 0..<num_bits {
     if !@rtps.bitmap_contains(bitmap, offset) {
       continue
@@ -398,16 +401,13 @@ pub async fn ReliableDataWriter::handle_acknack(
       })
       is Some(index) {
       for fragment in self.fragmented_history[index].fragments {
-        for destination in self.destinations {
-          match
-            self.socket.send_message(
-              self.message_for_reader(
-                fragment.to_message(self.guid_prefix, self.vendor_id),
-              ),
-              destination,
-            ) {
-            Ok(_) => ()
-            Err(message) => return Err(message)
+        if self.send_to_all_destinations(
+            fragment.to_message(self.guid_prefix, self.vendor_id),
+          )
+          is Err(error) {
+          match first_error {
+            None => first_error = Some(error)
+            Some(_) => ()
           }
         }
       }
@@ -417,38 +417,52 @@ pub async fn ReliableDataWriter::handle_acknack(
       if sample.writer_sequence_number() != requested_sequence {
         continue
       }
-      for destination in self.destinations {
-        match
-          self.socket.send_message(
-            self.message_for_reader(
-              sample.to_message(self.guid_prefix, self.vendor_id),
-            ),
-            destination,
-          ) {
-          Ok(_) => ()
-          Err(message) => return Err(message)
+      if self.send_to_all_destinations(
+          sample.to_message(self.guid_prefix, self.vendor_id),
+        )
+        is Err(error) {
+        match first_error {
+          None => first_error = Some(error)
+          Some(_) => ()
         }
       }
     }
   }
-  self.discard_acknowledged(acknack.bitmap_base())
-  Ok(())
+  match first_error {
+    Some(error) => Err(error)
+    None => {
+      self.discard_acknowledged(acknack.bitmap_base())
+      Ok(())
+    }
+  }
 }
 
 ///|
-/// Retransmit fragments selected by a NACK_FRAG bitmap.
+/// Retransmit fragments selected by a NACK_FRAG bitmap to every destination.
+///
+/// All requested retransmissions are attempted even if an earlier send fails;
+/// the first send error is returned.
 pub async fn ReliableDataWriter::handle_nackfrag(
   self : ReliableDataWriter,
   nackfrag : @rtps.NackFragSubmessage,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if nackfrag.writer_id() != self.writer_id {
-    return Err("the NACK_FRAG targets a different RTPS writer")
+    return Err(
+      @errors.RosError::protocol(
+        "the NACK_FRAG targets a different RTPS writer",
+      ),
+    )
   }
   if nackfrag.reader_id() != self.reader_id {
-    return Err("the NACK_FRAG targets a different RTPS reader")
+    return Err(
+      @errors.RosError::protocol(
+        "the NACK_FRAG targets a different RTPS reader",
+      ),
+    )
   }
   let bitmap = nackfrag.bitmap()
   let num_bits = nackfrag.num_bits().reinterpret_as_int()
+  let mut first_error : @errors.RosError? = None
   for fragmented in self.fragmented_history {
     if fragmented.sequence_number != nackfrag.writer_sequence_number() {
       continue
@@ -462,30 +476,30 @@ pub async fn ReliableDataWriter::handle_nackfrag(
         continue
       }
       let fragment = fragmented.fragments[fragment_number - 1]
-      for destination in self.destinations {
-        match
-          self.socket.send_message(
-            self.message_for_reader(
-              fragment.to_message(self.guid_prefix, self.vendor_id),
-            ),
-            destination,
-          ) {
-          Ok(_) => ()
-          Err(message) => return Err(message)
+      if self.send_to_all_destinations(
+          fragment.to_message(self.guid_prefix, self.vendor_id),
+        )
+        is Err(error) {
+        match first_error {
+          None => first_error = Some(error)
+          Some(_) => ()
         }
       }
     }
   }
-  Ok(())
+  match first_error {
+    Some(error) => Err(error)
+    None => Ok(())
+  }
 }
 
 ///|
 /// Receive one ACKNACK from the socket and retransmit its requested samples.
 pub async fn ReliableDataWriter::receive_acknack(
   self : ReliableDataWriter,
-) -> Result[(@rtps.AckNackSubmessage, @socket.Addr), String] {
+) -> Result[(@rtps.AckNackSubmessage, @socket.Addr), @errors.RosError] {
   while true {
-    let (message, source) = match self.socket.receive_message() {
+    let (message, source) = match receive_rtps_message(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -525,7 +539,7 @@ pub async fn ReliableDataWriter::receive_acknack(
       }
     }
   } nobreak {
-    Err("reliable writer stopped")
+    Err(@errors.RosError::invalid_state("reliable writer stopped"))
   }
 }
 
@@ -533,9 +547,9 @@ pub async fn ReliableDataWriter::receive_acknack(
 /// Receive one NACK_FRAG and retransmit its requested fragments.
 pub async fn ReliableDataWriter::receive_nackfrag(
   self : ReliableDataWriter,
-) -> Result[(@rtps.NackFragSubmessage, @socket.Addr), String] {
+) -> Result[(@rtps.NackFragSubmessage, @socket.Addr), @errors.RosError] {
   while true {
-    let (message, source) = match self.socket.receive_message() {
+    let (message, source) = match receive_rtps_message(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -575,7 +589,7 @@ pub async fn ReliableDataWriter::receive_nackfrag(
       }
     }
   } nobreak {
-    Err("reliable writer stopped")
+    Err(@errors.RosError::invalid_state("reliable writer stopped"))
   }
 }
 
@@ -586,9 +600,9 @@ pub async fn ReliableDataWriter::receive_nackfrag(
 /// writer: a fragmented sample may require both ACKNACK and NACK_FRAG handling.
 pub async fn ReliableDataWriter::receive_control(
   self : ReliableDataWriter,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   while true {
-    let (message, _) = match self.socket.receive_message() {
+    let (message, _) = match receive_rtps_message(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -598,7 +612,7 @@ pub async fn ReliableDataWriter::receive_control(
       Err(message) => return Err(message)
     }
   } nobreak {
-    Err("reliable writer stopped")
+    Err(@errors.RosError::invalid_state("reliable writer stopped"))
   }
 }
 
@@ -607,7 +621,7 @@ pub async fn ReliableDataWriter::receive_control(
 pub async fn ReliableDataWriter::handle_control_message(
   self : ReliableDataWriter,
   message : @rtps.Message,
-) -> Result[Bool, String] {
+) -> Result[Bool, @errors.RosError] {
   let destinations = match message.destination_contexts() {
     Ok(value) => value
     Err(_) => return Ok(false)
@@ -661,10 +675,4 @@ pub async fn ReliableDataWriter::handle_control_message(
     }
   }
   Ok(handled)
-}
-
-///|
-/// Close the reliable writer's underlying UDP socket.
-pub fn ReliableDataWriter::close(self : ReliableDataWriter) -> Unit {
-  self.socket.close()
 }

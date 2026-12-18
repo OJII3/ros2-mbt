@@ -5,18 +5,18 @@
 /// retains at most four incomplete samples with 16 MiB of payload in total.
 /// Older samples are discarded in favor of newer ones when these limits apply.
 pub struct DataReader {
-  socket : Udp
-  state : DataReaderState
+  priv socket : Udp
+  priv state : DataReaderState
 }
 
 ///|
 /// Sans-I/O best-effort RTPS reader state for one remote writer.
 pub struct DataReaderState {
-  reader_id : @rtps.EntityId
-  writer_id : @rtps.EntityId
-  writer_prefix : @rtps.GuidPrefix?
-  participant_prefix : @rtps.GuidPrefix?
-  state : ReliableDataReader
+  priv reader_id : @rtps.EntityId
+  priv writer_id : @rtps.EntityId
+  priv writer_prefix : @rtps.GuidPrefix?
+  priv participant_prefix : @rtps.GuidPrefix?
+  priv state : ReliableDataReader
 }
 
 ///|
@@ -46,40 +46,20 @@ pub fn DataReaderState::new(
 
 ///|
 /// Create a reader targeting a discovered SEDP publication endpoint.
+///
+/// When `participant_prefix` is supplied, INFO_DST submessages addressed to
+/// another participant are filtered out.
 pub fn DataReader::new_for_publication(
   socket : Udp,
   reader_id : @rtps.EntityId,
   publication : @rtps.SedpEndpointData,
-) -> Result[DataReader, String] {
-  data_reader_for_publication(socket, None, reader_id, publication)
-}
-
-///|
-/// Create a discovered reader that also filters INFO_DST for its participant.
-pub fn DataReader::new_for_publication_with_prefix(
-  socket : Udp,
-  participant_prefix : @rtps.GuidPrefix,
-  reader_id : @rtps.EntityId,
-  publication : @rtps.SedpEndpointData,
-) -> Result[DataReader, String] {
-  data_reader_for_publication(
-    socket,
-    Some(participant_prefix),
-    reader_id,
-    publication,
-  )
-}
-
-///|
-fn data_reader_for_publication(
-  socket : Udp,
-  participant_prefix : @rtps.GuidPrefix?,
-  reader_id : @rtps.EntityId,
-  publication : @rtps.SedpEndpointData,
-) -> Result[DataReader, String] {
+  participant_prefix? : @rtps.GuidPrefix,
+) -> Result[DataReader, @errors.RosError] {
   match
     DataReaderState::new_for_publication(
-      reader_id, publication, participant_prefix,
+      reader_id,
+      publication,
+      participant_prefix?,
     ) {
     Ok(state) => Ok({ socket, state, })
     Err(message) => Err(message)
@@ -91,10 +71,14 @@ fn data_reader_for_publication(
 pub fn DataReaderState::new_for_publication(
   reader_id : @rtps.EntityId,
   publication : @rtps.SedpEndpointData,
-  participant_prefix : @rtps.GuidPrefix?,
-) -> Result[DataReaderState, String] {
+  participant_prefix? : @rtps.GuidPrefix,
+) -> Result[DataReaderState, @errors.RosError] {
   if publication.kind() != Publication {
-    return Err("a DataReader target must be an SEDP publication")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a DataReader target must be an SEDP publication",
+      ),
+    )
   }
   Ok({
     ..DataReaderState::new(reader_id, publication.endpoint_guid().entity_id()),
@@ -104,12 +88,18 @@ pub fn DataReaderState::new_for_publication(
 }
 
 ///|
+/// Return the local address bound to the reader's socket.
+pub fn DataReader::local_addr(self : DataReader) -> @socket.Addr {
+  self.socket.local_addr()
+}
+
+///|
 /// Receive one sample from the configured remote writer.
 pub async fn DataReader::receive(
   self : DataReader,
-) -> Result[(@rtps.DataSubmessage, @socket.Addr), String] {
+) -> Result[(@rtps.DataSubmessage, @socket.Addr), @errors.RosError] {
   while true {
-    let (message, source) = match self.socket.receive_message() {
+    let (message, source) = match receive_rtps_message(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -119,7 +109,7 @@ pub async fn DataReader::receive(
       Err(message) => return Err(message)
     }
   } nobreak {
-    Err("best-effort reader stopped")
+    Err(@errors.RosError::invalid_state("best-effort reader stopped"))
   }
 }
 
@@ -129,7 +119,7 @@ pub fn DataReader::handle_message(
   self : DataReader,
   message : @rtps.Message,
   source : @socket.Addr,
-) -> Result[(@rtps.DataSubmessage, @socket.Addr)?, String] {
+) -> Result[(@rtps.DataSubmessage, @socket.Addr)?, @errors.RosError] {
   match self.state.handle_message(message) {
     Ok(Some(data)) => Ok(Some((data, source)))
     Ok(None) => Ok(None)
@@ -142,7 +132,7 @@ pub fn DataReader::handle_message(
 pub fn DataReaderState::handle_message(
   self : DataReaderState,
   message : @rtps.Message,
-) -> Result[@rtps.DataSubmessage?, String] {
+) -> Result[@rtps.DataSubmessage?, @errors.RosError] {
   let submessages = message.submessages()
   let destinations = match transport_destination_contexts(message) {
     Ok(value) => value
@@ -214,10 +204,4 @@ pub fn DataReaderState::handle_message(
     }
   }
   Ok(None)
-}
-
-///|
-/// Close the reader's underlying UDP socket.
-pub fn DataReader::close(self : DataReader) -> Unit {
-  self.socket.close()
 }

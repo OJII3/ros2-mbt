@@ -5,6 +5,7 @@ import {
   "OJII3/ros2-mbt/ros/messages/builtin_interfaces",
   "OJII3/ros2-mbt/ros/messages/geometry_msgs",
   "OJII3/ros2-mbt/ros/messages/nav_msgs",
+  "OJII3/ros2-mbt/ros/messages/rcl_interfaces",
   "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
   "OJII3/ros2-mbt/ros/messages/sensor_msgs",
   "OJII3/ros2-mbt/ros/messages/std_msgs",

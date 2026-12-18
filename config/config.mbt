@@ -7,29 +7,51 @@ pub struct Config {
 }
 
 ///|
-fn parse_uint(value : String, name : String) -> Result[UInt32, String] {
+fn parse_uint(
+  value : String,
+  name : String,
+) -> Result[UInt32, @errors.RosError] {
   let parsed = @string.parse_int(value) catch {
-    _ => return Err(name + " must be a decimal unsigned integer")
+    _ =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          name + " must be a decimal unsigned integer",
+        ),
+      )
   }
   if parsed < 0 {
-    return Err(name + " must be a decimal unsigned integer")
+    return Err(
+      @errors.RosError::invalid_argument(
+        name + " must be a decimal unsigned integer",
+      ),
+    )
   }
   Ok(parsed.reinterpret_as_uint())
 }
 
 ///|
-fn parse_ipv4(value : String, name : String) -> Result[UInt32, String] {
+fn parse_ipv4(
+  value : String,
+  name : String,
+) -> Result[UInt32, @errors.RosError] {
   let parts = value.split(".").collect()
   if parts.length() != 4 {
-    return Err(name + " must be an IPv4 address")
+    return Err(
+      @errors.RosError::invalid_argument(name + " must be an IPv4 address"),
+    )
   }
   let mut result = 0U
   for part in parts {
     let octet = @string.parse_int(part) catch {
-      _ => return Err(name + " must be an IPv4 address")
+      _ =>
+        return Err(
+          @errors.RosError::invalid_argument(name + " must be an IPv4 address"),
+        )
     }
     if octet < 0 || octet > 255 {
-      return Err(name + " must be an IPv4 address")
+      return Err(
+        @errors.RosError::invalid_argument(name + " must be an IPv4 address"),
+      )
     }
     result = (result << 8) | octet.reinterpret_as_uint()
   }
@@ -41,7 +63,7 @@ fn parse_ipv4(value : String, name : String) -> Result[UInt32, String] {
 ///
 /// `ROS2_MBT_IP` is the local IPv4 address advertised in DDSI locators. It
 /// defaults to loopback for local tests. `ROS_DOMAIN_ID` defaults to domain 0.
-pub fn load() -> Result[Config, String] {
+pub fn load() -> Result[Config, @errors.RosError] {
   let ip = match @env.get_env_var("ROS2_MBT_IP") {
     Some(value) =>
       match parse_ipv4(value, "ROS2_MBT_IP") {

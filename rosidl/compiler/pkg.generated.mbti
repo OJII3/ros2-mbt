@@ -2,43 +2,34 @@
 package "OJII3/ros2-mbt/rosidl/compiler"
 
 import {
+  "OJII3/ros2-mbt/errors",
   "moonbitlang/core/debug",
 }
 
 // Values
 pub const RIHS01_PREFIX : String = "RIHS01_"
 
-pub fn message_referenced_types(String) -> Result[Array[String], String]
+pub fn message_referenced_types(String) -> Result[Array[String], @errors.RosError]
 
-pub fn parse_action(String, String, String) -> Result[ActionDefinition, String]
+pub fn parse_action(String, String, String, nested_types? : Array[MessageTypeReference]) -> Result[ActionDefinition, @errors.RosError]
 
-pub fn parse_action_with_types(String, String, String, Array[MessageTypeReference]) -> Result[ActionDefinition, String]
+pub fn parse_message(String, String, String, String, nested_types? : Array[MessageTypeReference]) -> Result[MessageDefinition, @errors.RosError]
 
-pub fn parse_message(String, String, String, String) -> Result[MessageDefinition, String]
-
-pub fn parse_message_with_types(String, String, String, String, Array[MessageTypeReference]) -> Result[MessageDefinition, String]
-
-pub fn parse_service(String, String, String) -> Result[ServiceDefinition, String]
-
-pub fn parse_service_with_types(String, String, String, Array[MessageTypeReference]) -> Result[ServiceDefinition, String]
+pub fn parse_service(String, String, String, nested_types? : Array[MessageTypeReference]) -> Result[ServiceDefinition, @errors.RosError]
 
 // Errors
 
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub struct ActionDefinition {
-  package_name : String
-  action_name : String
-  goal : MessageDefinition
-  result : MessageDefinition
-  feedback : MessageDefinition
+  // private fields
 }
 pub fn ActionDefinition::action_name(Self) -> String
 pub fn ActionDefinition::equal(Self, Self) -> Bool
 pub fn ActionDefinition::feedback(Self) -> MessageDefinition
-pub fn ActionDefinition::generate_moonbit(Self) -> Result[String, String]
+pub fn ActionDefinition::generate_moonbit(Self) -> Result[String, @errors.RosError]
 pub fn ActionDefinition::goal(Self) -> MessageDefinition
-pub fn ActionDefinition::new(String, String, MessageDefinition, MessageDefinition, MessageDefinition) -> Result[Self, String]
+pub fn ActionDefinition::new(String, String, MessageDefinition, MessageDefinition, MessageDefinition) -> Result[Self, @errors.RosError]
 pub fn ActionDefinition::not_equal(Self, Self) -> Bool
 pub fn ActionDefinition::package_name(Self) -> String
 pub fn ActionDefinition::result(Self) -> MessageDefinition
@@ -46,9 +37,7 @@ pub fn ActionDefinition::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct MessageConstant {
-  type_name : String
-  name : String
-  value : String
+  // private fields
 }
 pub fn MessageConstant::equal(Self, Self) -> Bool
 pub fn MessageConstant::name(Self) -> String
@@ -60,35 +49,25 @@ pub fn MessageConstant::value(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub struct MessageDefinition {
-  package_name : String
-  interface_namespace : String
-  type_name : String
-  fields : Array[MessageField]
-  constants : Array[MessageConstant]
-  nested_types : Array[MessageTypeReference]
+  // private fields
 }
 pub fn MessageDefinition::constants(Self) -> Array[MessageConstant]
 pub fn MessageDefinition::equal(Self, Self) -> Bool
 pub fn MessageDefinition::fields(Self) -> Array[MessageField]
-pub fn MessageDefinition::generate_moonbit(Self) -> Result[String, String]
+pub fn MessageDefinition::generate_moonbit(Self) -> Result[String, @errors.RosError]
 pub fn MessageDefinition::interface_namespace(Self) -> String
 pub fn MessageDefinition::nested_types(Self) -> Array[MessageTypeReference]
-pub fn MessageDefinition::new(String, String, String, Array[MessageField]) -> Result[Self, String]
-pub fn MessageDefinition::new_with_types(String, String, String, Array[MessageField], Array[MessageTypeReference]) -> Result[Self, String]
+pub fn MessageDefinition::new(String, String, String, Array[MessageField], nested_types? : Array[MessageTypeReference]) -> Result[Self, @errors.RosError]
 pub fn MessageDefinition::not_equal(Self, Self) -> Bool
 pub fn MessageDefinition::package_name(Self) -> String
 pub fn MessageDefinition::to_repr(Self) -> @debug.Repr
-pub fn MessageDefinition::type_hash(Self) -> Result[String, String]
+pub fn MessageDefinition::type_hash(Self) -> Result[String, @errors.RosError]
 pub fn MessageDefinition::type_name(Self) -> String
-pub fn MessageDefinition::with_constants(Self, Array[MessageConstant]) -> Result[Self, String]
+pub fn MessageDefinition::with_constants(Self, Array[MessageConstant]) -> Result[Self, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct MessageField {
-  type_name : String
-  name : String
-  collection : MessageFieldCollection
-  string_upper_bound : Int32?
-  default_value : String?
+  // private fields
 }
 pub fn MessageField::collection(Self) -> MessageFieldCollection
 pub fn MessageField::default_value(Self) -> String?
@@ -118,28 +97,23 @@ pub fn MessageFieldCollection::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct MessageImport {
-  ros_package_name : String
-  moon_package_path : String
-  moon_alias : String
+  // private fields
 }
 pub fn MessageImport::equal(Self, Self) -> Bool
 pub fn MessageImport::moon_alias(Self) -> String
 pub fn MessageImport::moon_package_path(Self) -> String
-pub fn MessageImport::new(String, String, String) -> Result[Self, String]
+pub fn MessageImport::new(String, String, String) -> Result[Self, @errors.RosError]
 pub fn MessageImport::not_equal(Self, Self) -> Bool
 pub fn MessageImport::ros_package_name(Self) -> String
 pub fn MessageImport::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct MessageSource {
-  package_name : String
-  interface_namespace : String
-  type_name : String
-  source : String
+  // private fields
 }
 pub fn MessageSource::equal(Self, Self) -> Bool
 pub fn MessageSource::interface_namespace(Self) -> String
-pub fn MessageSource::new(String, String, String, String) -> Result[Self, String]
+pub fn MessageSource::new(String, String, String, String) -> Result[Self, @errors.RosError]
 pub fn MessageSource::not_equal(Self, Self) -> Bool
 pub fn MessageSource::package_name(Self) -> String
 pub fn MessageSource::source(Self) -> String
@@ -148,8 +122,7 @@ pub fn MessageSource::type_name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub struct MessageTypeReference {
-  ros_name : String
-  moon_name : String
+  // private fields
 }
 pub fn MessageTypeReference::equal(Self, Self) -> Bool
 pub fn MessageTypeReference::moon_name(Self) -> String
@@ -159,41 +132,37 @@ pub fn MessageTypeReference::ros_name(Self) -> String
 pub fn MessageTypeReference::to_repr(Self) -> @debug.Repr
 
 pub struct MessageWorkspace {
-  sources : Array[MessageSource]
-  imports : Array[MessageImport]
+  // private fields
 }
-pub fn MessageWorkspace::add_import(Self, MessageImport) -> Result[Unit, String]
-pub fn MessageWorkspace::add_source(Self, MessageSource) -> Result[Unit, String]
-pub fn MessageWorkspace::dependency_order(Self, String, String) -> Result[Array[MessageSource], String]
-pub fn MessageWorkspace::generate_action_moonbit(Self, String, String, String) -> Result[String, String]
-pub fn MessageWorkspace::generate_message_moonbit(Self, String, String, String) -> Result[String, String]
-pub fn MessageWorkspace::generate_moonbit(Self, String, String) -> Result[String, String]
-pub fn MessageWorkspace::generate_service_moonbit(Self, String, String, String) -> Result[String, String]
+pub fn MessageWorkspace::add_import(Self, MessageImport) -> Result[Unit, @errors.RosError]
+pub fn MessageWorkspace::add_source(Self, MessageSource) -> Result[Unit, @errors.RosError]
+pub fn MessageWorkspace::dependency_order(Self, String, String) -> Result[Array[MessageSource], @errors.RosError]
+pub fn MessageWorkspace::generate_action_moonbit(Self, String, String, String) -> Result[String, @errors.RosError]
+pub fn MessageWorkspace::generate_message_moonbit(Self, String, String, String) -> Result[String, @errors.RosError]
+pub fn MessageWorkspace::generate_moonbit(Self, String, String) -> Result[String, @errors.RosError]
+pub fn MessageWorkspace::generate_service_moonbit(Self, String, String, String) -> Result[String, @errors.RosError]
 pub fn MessageWorkspace::import_count(Self) -> Int32
 pub fn MessageWorkspace::new() -> Self
-pub fn MessageWorkspace::resolve(Self, String, String, String) -> Result[MessageDefinition, String]
-pub fn MessageWorkspace::service_type_hash(Self, ServiceDefinition) -> Result[String, String]
+pub fn MessageWorkspace::resolve(Self, String, String, String) -> Result[MessageDefinition, @errors.RosError]
+pub fn MessageWorkspace::service_type_hash(Self, ServiceDefinition) -> Result[String, @errors.RosError]
 pub fn MessageWorkspace::source_count(Self) -> Int32
-pub fn MessageWorkspace::type_hash(Self, String, String, String) -> Result[String, String]
-pub fn MessageWorkspace::type_hash_for_definition(Self, MessageDefinition) -> Result[String, String]
+pub fn MessageWorkspace::type_hash(Self, String, String, String) -> Result[String, @errors.RosError]
+pub fn MessageWorkspace::type_hash_for_definition(Self, MessageDefinition) -> Result[String, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct ServiceDefinition {
-  package_name : String
-  service_name : String
-  request : MessageDefinition
-  response : MessageDefinition
+  // private fields
 }
 pub fn ServiceDefinition::equal(Self, Self) -> Bool
-pub fn ServiceDefinition::generate_moonbit(Self) -> Result[String, String]
-pub fn ServiceDefinition::new(String, String, MessageDefinition, MessageDefinition) -> Result[Self, String]
+pub fn ServiceDefinition::generate_moonbit(Self) -> Result[String, @errors.RosError]
+pub fn ServiceDefinition::new(String, String, MessageDefinition, MessageDefinition) -> Result[Self, @errors.RosError]
 pub fn ServiceDefinition::not_equal(Self, Self) -> Bool
 pub fn ServiceDefinition::package_name(Self) -> String
 pub fn ServiceDefinition::request(Self) -> MessageDefinition
 pub fn ServiceDefinition::response(Self) -> MessageDefinition
 pub fn ServiceDefinition::service_name(Self) -> String
 pub fn ServiceDefinition::to_repr(Self) -> @debug.Repr
-pub fn ServiceDefinition::type_hash(Self) -> Result[String, String]
+pub fn ServiceDefinition::type_hash(Self) -> Result[String, @errors.RosError]
 
 // Type aliases
 

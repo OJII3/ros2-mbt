@@ -34,14 +34,14 @@ async test "discovery accepts GUIDPREFIX_UNKNOWN as an all-participants destinat
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
-    local_participant,
-    participant_reader,
-    participant_writer,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
+    participant: local_participant,
+    reader_id: participant_reader,
+    writer_id: participant_writer,
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let endpoint_writer = @rtps.EntityId::new(b"pub", 0x03).unwrap()
   let publication = @rtps.SedpEndpointData::new(
     Publication,
@@ -58,20 +58,18 @@ async test "discovery accepts GUIDPREFIX_UNKNOWN as an all-participants destinat
       1L,
     )
     .unwrap()
-  sender
-  .send_message(
+  send_message(
+    sender,
     publication_message.with_destination_guid_prefix(other_prefix),
-    session.socket.local_addr(),
-  )
-  .unwrap()
-  sender
-  .send_message(
+    session.local_addr(),
+  ).unwrap()
+  send_message(
+    sender,
     publication_message.with_destination_guid_prefix(
       @rtps.GuidPrefix::from_array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap(),
     ),
-    session.socket.local_addr(),
-  )
-  .unwrap()
+    session.local_addr(),
+  ).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {
     Publication(decoded) => {
@@ -89,12 +87,12 @@ async test "discovery session writes a new sample for each SPDP refresh" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant_id = match
     @rtps.EntityId::new(b"abc", @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant_guid = @rtps.Guid::new(prefix, participant_id)
   let participant = @rtps.SpdpParticipantData::new(
@@ -112,7 +110,7 @@ async test "discovery session writes a new sample for each SPDP refresh" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match
     @rtps.EntityId::new(
@@ -120,36 +118,36 @@ async test "discovery session writes a new sample for each SPDP refresh" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let session = match
-    @discovery.DiscoverySession::new(
-      sender,
+    @discovery.DiscoverySession::new({
+      socket: sender,
       participant,
       reader_id,
       writer_id,
-      receiver.local_addr(),
-      1L,
-    ) {
+      destination: receiver.local_addr(),
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match session.announce_n(1, 2) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(session.next_sequence_number(), 3L)
-  let (first, source) = match test_receive(() => receiver.receive_discovery()) {
+  let (first, source) = match test_receive(() => receive_discovery(receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
-  let (second, _) = match test_receive(() => receiver.receive_discovery()) {
+  let (second, _) = match test_receive(() => receive_discovery(receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match first {
     Participant(decoded) =>
@@ -168,16 +166,15 @@ async test "discovery session writes a new sample for each SPDP refresh" {
     ParticipantRemoved(_) => fail("expected an SPDP participant event")
   }
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  receiver
-  .send_data(
+  send_data(
+    receiver,
     @rtps.DataSubmessage::new(reader_id, writer_id, 3L, b"")
     .with_key(participant_guid.to_bytes())
     .with_status_info(@rtps.STATUS_INFO_DISPOSED),
     prefix,
     @rtps.VendorId::new(1, 15),
-    session.socket.local_addr(),
-  )
-  .unwrap()
+    session.local_addr(),
+  ).unwrap()
   let (removed, _) = test_receive(() => session.receive_once()).unwrap()
   match removed {
     ParticipantRemoved(removed_guid) =>
@@ -189,9 +186,9 @@ async test "discovery session writes a new sample for each SPDP refresh" {
   }
   match session.dispose_once() {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
-  let (outgoing_removed, _) = test_receive(() => receiver.receive_discovery()).unwrap()
+  let (outgoing_removed, _) = test_receive(() => receive_discovery(receiver)).unwrap()
   match outgoing_removed {
     ParticipantRemoved(removed_guid) =>
       assert_eq(removed_guid, participant_guid)
@@ -242,14 +239,14 @@ async test "discovery session ignores DATA without payload or key" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
-    local_participant,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
+    participant: local_participant,
     reader_id,
     writer_id,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let message = @rtps.Message::new(
     @rtps.Header::new(remote_prefix, @rtps.VendorId::new(1, 15)),
   )
@@ -265,7 +262,7 @@ async test "discovery session ignores DATA without payload or key" {
     .to_data_submessage(reader_id, writer_id, 1L)
     .to_submessage(),
   )
-  sender.send_message(message, session.socket.local_addr()).unwrap()
+  send_message(sender, message, session.local_addr()).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {
     Participant(decoded) =>
@@ -318,32 +315,30 @@ async test "discovery session ignores SPDP from another domain" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
-    local_participant,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
+    participant: local_participant,
     reader_id,
     writer_id,
-    @wire.udp_ipv4_addr(0x7F000001U, 0),
-    1L,
-  ).unwrap()
-  sender
-  .send_spdp(
+    destination: @wire.udp_ipv4_addr(0x7F000001U, 0),
+    first_sequence_number: 1L,
+  }).unwrap()
+  send_spdp(
+    sender,
     other_domain,
     reader_id,
     writer_id,
     1L,
-    session.socket.local_addr(),
-  )
-  .unwrap()
-  sender
-  .send_spdp(
+    session.local_addr(),
+  ).unwrap()
+  send_spdp(
+    sender,
     local_participant,
     reader_id,
     writer_id,
     2L,
-    session.socket.local_addr(),
-  )
-  .unwrap()
+    session.local_addr(),
+  ).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {
     Participant(participant) => assert_eq(participant.domain_id(), 0U)
@@ -411,15 +406,15 @@ async test "discovery session uses its domain when SPDP omits PID_DOMAIN_ID" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
-    local_participant,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
+    participant: local_participant,
     reader_id,
     writer_id,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
-  sender.send_message(message, session.socket.local_addr()).unwrap()
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
+  send_message(sender, message, session.local_addr()).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {
     Participant(participant) => assert_eq(participant.domain_id(), 49U)
@@ -437,12 +432,12 @@ async test "discovery session receives from an additional metatraffic socket" {
   let prefix = match
     @rtps.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant_id = match
     @rtps.EntityId::new(b"abc", @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant = @rtps.SpdpParticipantData::new(
     @rtps.Guid::new(prefix, participant_id),
@@ -459,7 +454,7 @@ async test "discovery session receives from an additional metatraffic socket" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match
     @rtps.EntityId::new(
@@ -467,7 +462,7 @@ async test "discovery session receives from an additional metatraffic socket" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
@@ -476,20 +471,23 @@ async test "discovery session receives from an additional metatraffic socket" {
   let metatraffic = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer metatraffic.close()
   let session = match
-    @discovery.DiscoverySession::new_with_receive_sockets(
-      primary,
-      [metatraffic],
-      participant,
-      reader_id,
-      writer_id,
-      sender.local_addr(),
-      1L,
+    @discovery.DiscoverySession::new(
+      {
+        socket: primary,
+        participant,
+        reader_id,
+        writer_id,
+        destination: sender.local_addr(),
+        first_sequence_number: 1L,
+      },
+      receive_sockets=[metatraffic],
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match
-    sender.send_spdp(
+    send_spdp(
+      sender,
       participant,
       reader_id,
       writer_id,
@@ -497,11 +495,11 @@ async test "discovery session receives from an additional metatraffic socket" {
       metatraffic.local_addr(),
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (event, source) = match test_receive(() => session.receive_once()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match event {
     Participant(decoded) =>

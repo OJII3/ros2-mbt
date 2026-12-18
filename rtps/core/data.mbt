@@ -182,7 +182,7 @@ pub fn DataSubmessage::serialized_payload(self : DataSubmessage) -> Bytes {
 fn DataSubmessage::inline_parameter(
   self : DataSubmessage,
   id : UInt16,
-) -> Result[Bytes?, String] {
+) -> Result[Bytes?, @errors.RosError] {
   if self.inline_qos.length() == 0 {
     return Ok(None)
   }
@@ -202,7 +202,7 @@ fn DataSubmessage::inline_parameter(
 /// Decode the related request identity from inline QoS, if present.
 pub fn DataSubmessage::related_sample_identity(
   self : DataSubmessage,
-) -> Result[SampleIdentity?, String] {
+) -> Result[SampleIdentity?, @errors.RosError] {
   let value = match self.inline_parameter(PID_RELATED_SAMPLE_IDENTITY) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -218,7 +218,7 @@ pub fn DataSubmessage::related_sample_identity(
 /// Decode the optional RTPS instance lifecycle state from inline QoS.
 pub fn DataSubmessage::status_info(
   self : DataSubmessage,
-) -> Result[UInt32?, String] {
+) -> Result[UInt32?, @errors.RosError] {
   let value = match self.inline_parameter(PID_STATUS_INFO) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -226,7 +226,11 @@ pub fn DataSubmessage::status_info(
   match value {
     Some(value) =>
       if value.length() != 4 {
-        Err("RTPS PID_STATUS_INFO must contain 4 bytes")
+        Err(
+          @errors.RosError::protocol(
+            "RTPS PID_STATUS_INFO must contain 4 bytes",
+          ),
+        )
       } else {
         Ok(Some(read_u32_le(value, 0)))
       }
@@ -239,7 +243,7 @@ pub fn DataSubmessage::status_info(
 pub fn DataSubmessage::sample_identity(
   self : DataSubmessage,
   guid_prefix : GuidPrefix,
-) -> Result[SampleIdentity, String] {
+) -> Result[SampleIdentity, @errors.RosError] {
   SampleIdentity::new(
     Guid::new(guid_prefix, self.writer_id),
     self.writer_sequence_number,
@@ -290,7 +294,7 @@ pub fn DataSubmessage::to_message(
 fn data_inline_qos_from_bytes(
   input : Bytes,
   little_endian : Bool,
-) -> Result[(Bytes, Int32), String] {
+) -> Result[(Bytes, Int32), @errors.RosError] {
   let (parameters, consumed) = match
     ParameterList::from_bytes_with_endianness(input, little_endian) {
     Ok(value) => value
@@ -306,12 +310,16 @@ fn data_inline_qos_from_bytes(
 /// Parse a DATA submessage from an RTPS submessage.
 pub fn DataSubmessage::from_submessage(
   submessage : Submessage,
-) -> Result[DataSubmessage, String] {
+) -> Result[DataSubmessage, @errors.RosError] {
   if submessage.id != Data {
-    return Err("expected an RTPS DATA submessage")
+    return Err(@errors.RosError::protocol("expected an RTPS DATA submessage"))
   }
   if submessage.payload.length() < DATA_FIXED_BODY_LENGTH {
-    return Err("an RTPS DATA body is shorter than its fixed fields")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS DATA body is shorter than its fixed fields",
+      ),
+    )
   }
   let little_endian = (submessage.flags & DATA_FLAG_LITTLE_ENDIAN) != 0
   let extra_flags = read_u16_with_endianness(
@@ -342,7 +350,11 @@ pub fn DataSubmessage::from_submessage(
   let inline_qos_offset = 4 + octets_to_inline_qos.to_int()
   if octets_to_inline_qos.to_int() < DATA_INLINE_QOS_OFFSET ||
     inline_qos_offset > submessage.payload.length() {
-    return Err("RTPS DATA octetsToInlineQos points outside the DATA body")
+    return Err(
+      @errors.RosError::protocol(
+        "RTPS DATA octetsToInlineQos points outside the DATA body",
+      ),
+    )
   }
   let (inline_qos, payload_offset) = if (
       submessage.flags & DATA_FLAG_INLINE_QOS
@@ -364,10 +376,14 @@ pub fn DataSubmessage::from_submessage(
   }
   let data_and_key_flags = submessage.flags & (DATA_FLAG_DATA | DATA_FLAG_KEY)
   if data_and_key_flags == 0 {
-    return Err("RTPS DATA must contain data or a key")
+    return Err(
+      @errors.RosError::protocol("RTPS DATA must contain data or a key"),
+    )
   }
   if data_and_key_flags == (DATA_FLAG_DATA | DATA_FLAG_KEY) {
-    return Err("RTPS DATA cannot contain both data and key")
+    return Err(
+      @errors.RosError::protocol("RTPS DATA cannot contain both data and key"),
+    )
   }
   Ok({
     flags: submessage.flags | DATA_FLAG_LITTLE_ENDIAN,

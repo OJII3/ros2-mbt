@@ -33,17 +33,17 @@ pub const ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER : Byte = 0xC7
 ///|
 /// The participant discovery data needed to construct an SPDP announcement.
 pub struct SpdpParticipantData {
-  protocol_version : @core.ProtocolVersion
-  vendor_id : @core.VendorId
-  participant_guid : @core.Guid
-  domain_id : UInt32
-  lease_seconds : Int32
-  lease_nanoseconds : UInt32
-  builtin_endpoint_set : UInt32
-  metatraffic_unicast_locators : Array[@core.Locator]
-  metatraffic_multicast_locators : Array[@core.Locator]
-  default_unicast_locators : Array[@core.Locator]
-  default_multicast_locators : Array[@core.Locator]
+  priv protocol_version : @core.ProtocolVersion
+  priv vendor_id : @core.VendorId
+  priv participant_guid : @core.Guid
+  priv domain_id : UInt32
+  priv lease_seconds : Int32
+  priv lease_nanoseconds : UInt32
+  priv builtin_endpoint_set : UInt32
+  priv metatraffic_unicast_locators : Array[@core.Locator]
+  priv metatraffic_multicast_locators : Array[@core.Locator]
+  priv default_unicast_locators : Array[@core.Locator]
+  priv default_multicast_locators : Array[@core.Locator]
 }
 
 ///|
@@ -71,6 +71,20 @@ pub fn SpdpParticipantData::new(
     metatraffic_multicast_locators: [],
     default_unicast_locators: [],
     default_multicast_locators: [],
+  }
+}
+
+///|
+/// Return a deep copy that shares no mutable locator arrays.
+pub fn SpdpParticipantData::copy(
+  self : SpdpParticipantData,
+) -> SpdpParticipantData {
+  {
+    ..self,
+    metatraffic_unicast_locators: self.metatraffic_unicast_locators.copy(),
+    metatraffic_multicast_locators: self.metatraffic_multicast_locators.copy(),
+    default_unicast_locators: self.default_unicast_locators.copy(),
+    default_multicast_locators: self.default_multicast_locators.copy(),
   }
 }
 
@@ -159,7 +173,7 @@ pub fn SpdpParticipantData::builtin_endpoint_set(
 pub fn SpdpParticipantData::metatraffic_unicast_locators(
   self : SpdpParticipantData,
 ) -> Array[@core.Locator] {
-  self.metatraffic_unicast_locators
+  self.metatraffic_unicast_locators.copy()
 }
 
 ///|
@@ -167,7 +181,7 @@ pub fn SpdpParticipantData::metatraffic_unicast_locators(
 pub fn SpdpParticipantData::metatraffic_multicast_locators(
   self : SpdpParticipantData,
 ) -> Array[@core.Locator] {
-  self.metatraffic_multicast_locators
+  self.metatraffic_multicast_locators.copy()
 }
 
 ///|
@@ -175,7 +189,7 @@ pub fn SpdpParticipantData::metatraffic_multicast_locators(
 pub fn SpdpParticipantData::default_unicast_locators(
   self : SpdpParticipantData,
 ) -> Array[@core.Locator] {
-  self.default_unicast_locators
+  self.default_unicast_locators.copy()
 }
 
 ///|
@@ -183,7 +197,7 @@ pub fn SpdpParticipantData::default_unicast_locators(
 pub fn SpdpParticipantData::default_multicast_locators(
   self : SpdpParticipantData,
 ) -> Array[@core.Locator] {
-  self.default_multicast_locators
+  self.default_multicast_locators.copy()
 }
 
 ///|
@@ -217,13 +231,17 @@ fn spdp_duration(seconds : Int32, nanoseconds : UInt32) -> Bytes {
 }
 
 ///|
-fn spdp_read_u32(value : Bytes) -> Result[UInt32, String] {
+fn spdp_read_u32(value : Bytes) -> Result[UInt32, @errors.RosError] {
   if value.length() != 4 {
-    return Err("an SPDP uint32 parameter must contain 4 bytes")
+    return Err(
+      @errors.RosError::protocol(
+        "an SPDP uint32 parameter must contain 4 bytes",
+      ),
+    )
   }
   match value {
     [u32le(result)] => Ok(result)
-    _ => Err("invalid SPDP uint32 parameter")
+    _ => Err(@errors.RosError::protocol("invalid SPDP uint32 parameter"))
   }
 }
 
@@ -231,7 +249,7 @@ fn spdp_read_u32(value : Bytes) -> Result[UInt32, String] {
 fn spdp_push_locator(
   locators : Array[@core.Locator],
   value : Bytes,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let locator = match @core.Locator::from_bytes(value) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -243,33 +261,45 @@ fn spdp_push_locator(
 ///|
 fn spdp_read_protocol_version(
   value : Bytes,
-) -> Result[@core.ProtocolVersion, String] {
+) -> Result[@core.ProtocolVersion, @errors.RosError] {
   if value.length() != 4 {
-    return Err("an SPDP protocol version must contain 4 bytes")
+    return Err(
+      @errors.RosError::protocol(
+        "an SPDP protocol version must contain 4 bytes",
+      ),
+    )
   }
   Ok(@core.ProtocolVersion::new(value[0], value[1]))
 }
 
 ///|
-fn spdp_read_vendor_id(value : Bytes) -> Result[@core.VendorId, String] {
+fn spdp_read_vendor_id(
+  value : Bytes,
+) -> Result[@core.VendorId, @errors.RosError] {
   if value.length() != 4 {
-    return Err("an SPDP vendor ID must contain 4 bytes")
+    return Err(
+      @errors.RosError::protocol("an SPDP vendor ID must contain 4 bytes"),
+    )
   }
   Ok(@core.VendorId::new(value[0], value[1]))
 }
 
 ///|
-fn spdp_read_duration(value : Bytes) -> Result[(Int32, UInt32), String] {
+fn spdp_read_duration(
+  value : Bytes,
+) -> Result[(Int32, UInt32), @errors.RosError] {
   if value.length() != 8 {
-    return Err("an SPDP lease duration must contain 8 bytes")
+    return Err(
+      @errors.RosError::protocol("an SPDP lease duration must contain 8 bytes"),
+    )
   }
   let seconds = match value[0:4] {
     [u32le(result)] => result
-    _ => return Err("invalid SPDP lease duration")
+    _ => return Err(@errors.RosError::protocol("invalid SPDP lease duration"))
   }
   let nanoseconds = match value[4:8] {
     [u32le(result)] => result
-    _ => return Err("invalid SPDP lease duration")
+    _ => return Err(@errors.RosError::protocol("invalid SPDP lease duration"))
   }
   Ok(
     (
@@ -363,19 +393,13 @@ pub fn SpdpParticipantData::to_parameter_list(
 
 ///|
 /// Parse SPDP participant data from its RTPS parameter list.
+///
+/// `default_domain_id` is used when PID_DOMAIN_ID is omitted by the remote
+/// implementation and defaults to domain 0.
 pub fn SpdpParticipantData::from_parameter_list(
   parameters : @core.ParameterList,
-) -> Result[SpdpParticipantData, String] {
-  SpdpParticipantData::from_parameter_list_with_default_domain(parameters, 0U)
-}
-
-///|
-/// Parse SPDP participant data, using the receiving domain when PID_DOMAIN_ID
-/// is omitted by the remote implementation.
-fn SpdpParticipantData::from_parameter_list_with_default_domain(
-  parameters : @core.ParameterList,
-  default_domain_id : UInt32,
-) -> Result[SpdpParticipantData, String] {
+  default_domain_id~ : UInt32 = 0U,
+) -> Result[SpdpParticipantData, @errors.RosError] {
   let mut protocol_version = @core.ProtocolVersion::new(
     @core.PROTOCOL_VERSION_MAJOR,
     @core.PROTOCOL_VERSION_MINOR,
@@ -448,11 +472,17 @@ fn SpdpParticipantData::from_parameter_list_with_default_domain(
     }
   }
   if !has_participant_guid {
-    return Err("SPDP participant data is missing PID_PARTICIPANT_GUID")
+    return Err(
+      @errors.RosError::protocol(
+        "SPDP participant data is missing PID_PARTICIPANT_GUID",
+      ),
+    )
   }
   if lease_seconds < 0 ||
     (lease_nanoseconds == 0xFFFFFFFFU && lease_seconds != 0x7FFFFFFF) {
-    return Err("SPDP participant lease duration is invalid")
+    return Err(
+      @errors.RosError::protocol("SPDP participant lease duration is invalid"),
+    )
   }
   let participant_guid = match @core.Guid::from_bytes(participant_guid_bytes) {
     Ok(result) => result
@@ -477,7 +507,7 @@ fn SpdpParticipantData::from_parameter_list_with_default_domain(
 /// Parse a CDR little-endian SPDP participant payload.
 pub fn SpdpParticipantData::from_cdr_bytes(
   input : Bytes,
-) -> Result[SpdpParticipantData, String] {
+) -> Result[SpdpParticipantData, @errors.RosError] {
   let parameters = match @core.ParameterList::from_cdr_bytes(input) {
     Ok(result) => result
     Err(message) => return Err(message)
@@ -487,41 +517,32 @@ pub fn SpdpParticipantData::from_cdr_bytes(
 
 ///|
 /// Parse an SPDP participant DATA submessage.
+///
+/// `default_domain_id` is used when PID_DOMAIN_ID is omitted by the remote
+/// implementation and defaults to domain 0.
 pub fn SpdpParticipantData::from_data_submessage(
   data : @core.DataSubmessage,
-) -> Result[SpdpParticipantData, String] {
+  default_domain_id~ : UInt32 = 0U,
+) -> Result[SpdpParticipantData, @errors.RosError] {
   let parameters = match
     @core.ParameterList::from_data_bytes(data.serialized_payload()) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  SpdpParticipantData::from_parameter_list(parameters)
-}
-
-///|
-/// Parse an SPDP DATA submessage, defaulting an omitted domain ID to the
-/// domain on which the packet was received.
-pub fn SpdpParticipantData::from_data_submessage_with_default_domain(
-  data : @core.DataSubmessage,
-  default_domain_id : UInt32,
-) -> Result[SpdpParticipantData, String] {
-  let parameters = match
-    @core.ParameterList::from_data_bytes(data.serialized_payload()) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  SpdpParticipantData::from_parameter_list_with_default_domain(
-    parameters, default_domain_id,
-  )
+  SpdpParticipantData::from_parameter_list(parameters, default_domain_id~)
 }
 
 ///|
 /// Parse the participant GUID from a key-only SPDP DATA submessage.
 pub fn SpdpParticipantData::participant_guid_from_key_data(
   data : @core.DataSubmessage,
-) -> Result[@core.Guid, String] {
+) -> Result[@core.Guid, @errors.RosError] {
   if (data.flags() & @core.DATA_FLAG_KEY) == 0 {
-    return Err("the SPDP DATA submessage does not contain a key")
+    return Err(
+      @errors.RosError::protocol(
+        "the SPDP DATA submessage does not contain a key",
+      ),
+    )
   }
   @core.Guid::from_bytes(data.serialized_payload())
 }

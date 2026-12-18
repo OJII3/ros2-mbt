@@ -8,6 +8,8 @@ pub fn Time::type_support() -> @message_type.RosMessageType[Time] {
     Time_TYPE_HASH,
     fn(message) { Time::to_cdr_bytes(message) },
     Time::from_cdr_bytes,
+    write_cdr=Time::write_cdr,
+    read_cdr=Time::read_cdr,
   )
 }
 
@@ -21,5 +23,7 @@ pub fn Duration::type_support() -> @message_type.RosMessageType[Duration] {
     Duration_TYPE_HASH,
     fn(message) { Duration::to_cdr_bytes(message) },
     Duration::from_cdr_bytes,
+    write_cdr=Duration::write_cdr,
+    read_cdr=Duration::read_cdr,
   )
 }

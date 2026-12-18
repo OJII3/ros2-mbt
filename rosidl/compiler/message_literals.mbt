@@ -2,18 +2,25 @@
 fn rosidl_constant_literal(
   type_name : String,
   value : String,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   match type_name {
     "bool" =>
       match value.to_lower() {
         "true" | "1" => Ok("true")
         "false" | "0" => Ok("false")
-        _ => Err("ROS bool constants must be true, false, 1, or 0")
+        _ =>
+          Err(
+            @errors.RosError::invalid_data(
+              "ROS bool constants must be true, false, 1, or 0",
+            ),
+          )
       }
     "string" | "wstring" => rosidl_string_constant_literal(value)
     "float32" => {
       if !rosidl_float_literal(value) {
-        return Err("ROS float constants must be numeric")
+        return Err(
+          @errors.RosError::invalid_data("ROS float constants must be numeric"),
+        )
       }
       Ok(rosidl_normalize_float_literal(value) + "F")
     }
@@ -21,13 +28,20 @@ fn rosidl_constant_literal(
       if rosidl_float_literal(value) {
         Ok(rosidl_normalize_float_literal(value))
       } else {
-        Err("ROS float constants must be numeric")
+        Err(
+          @errors.RosError::invalid_data("ROS float constants must be numeric"),
+        )
       }
     "int8" | "int16" | "int32" | "int64" =>
       rosidl_signed_constant_literal(type_name, value)
     "byte" | "char" | "uint8" | "uint16" | "uint32" | "uint64" =>
       rosidl_unsigned_constant_literal(type_name, value)
-    _ => Err("unsupported ROS constant type: " + type_name)
+    _ =>
+      Err(
+        @errors.RosError::unsupported(
+          "unsupported ROS constant type: " + type_name,
+        ),
+      )
   }
 }
 
@@ -37,7 +51,7 @@ fn rosidl_field_default_literal(
   string_upper_bound : Int32?,
   collection : MessageFieldCollection,
   value : String,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   match collection {
     Scalar =>
       rosidl_field_scalar_default_literal(type_name, string_upper_bound, value)
@@ -48,9 +62,17 @@ fn rosidl_field_default_literal(
       }
       match collection {
         FixedArray(expected) if elements.length() != expected =>
-          return Err("ROS fixed-array defaults must match the declared length")
+          return Err(
+            @errors.RosError::invalid_data(
+              "ROS fixed-array defaults must match the declared length",
+            ),
+          )
         BoundedSequence(maximum) if elements.length() > maximum =>
-          return Err("ROS bounded-sequence defaults exceed their bound")
+          return Err(
+            @errors.RosError::capacity_exceeded(
+              "ROS bounded-sequence defaults exceed their bound",
+            ),
+          )
         _ => ()
       }
       let mut literal = "["
@@ -77,10 +99,14 @@ fn rosidl_field_default_literal(
 fn rosidl_array_default_elements(
   type_name : String,
   value : String,
-) -> Result[Array[String], String] {
+) -> Result[Array[String], @errors.RosError] {
   let bytes = @utf8.encode(value)
   if bytes.length() < 2 || bytes[0] != b'[' || bytes[bytes.length() - 1] != b']' {
-    return Err("ROS array defaults must be enclosed in brackets")
+    return Err(
+      @errors.RosError::invalid_data(
+        "ROS array defaults must be enclosed in brackets",
+      ),
+    )
   }
   let end = bytes.length() - 1
   let elements : Array[String] = []
@@ -111,7 +137,11 @@ fn rosidl_array_default_elements(
     }
   }
   if quote != 0 {
-    return Err("ROS string-array defaults contain an unterminated quote")
+    return Err(
+      @errors.RosError::invalid_data(
+        "ROS string-array defaults contain an unterminated quote",
+      ),
+    )
   }
   elements.push(
     rosidl_trim(@utf8.decode(bytes[element_start:end]) catch { _ => "" }),
@@ -124,7 +154,7 @@ fn rosidl_field_scalar_default_literal(
   type_name : String,
   string_upper_bound : Int32?,
   value : String,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   if type_name == "string" || type_name == "wstring" {
     let decoded = match rosidl_string_constant_value(value) {
       Ok(value) => value
@@ -136,7 +166,12 @@ fn rosidl_field_scalar_default_literal(
         } else {
           rosidl_utf8_character_count(decoded)
         }) >
-        bound => return Err("ROS string defaults exceed their declared bound")
+        bound =>
+        return Err(
+          @errors.RosError::capacity_exceeded(
+            "ROS string defaults exceed their declared bound",
+          ),
+        )
       _ => ()
     }
     return Ok(rosidl_moonbit_string_literal(decoded))
@@ -167,12 +202,16 @@ fn rosidl_utf16_unit_count(value : String) -> Int32 {
 }
 
 ///|
-fn rosidl_string_constant_literal(value : String) -> Result[String, String] {
+fn rosidl_string_constant_literal(
+  value : String,
+) -> Result[String, @errors.RosError] {
   rosidl_string_constant_value(value).map(rosidl_moonbit_string_literal)
 }
 
 ///|
-fn rosidl_string_constant_value(value : String) -> Result[String, String] {
+fn rosidl_string_constant_value(
+  value : String,
+) -> Result[String, @errors.RosError] {
   let bytes = @utf8.encode(value)
   let quoted = bytes.length() >= 2 &&
     (
@@ -190,7 +229,11 @@ fn rosidl_string_constant_value(value : String) -> Result[String, String] {
     while index < end {
       if bytes[index] == quote {
         if index == 1 || bytes[index - 1] != b'\\' {
-          return Err("ROS string constants contain an unescaped quote")
+          return Err(
+            @errors.RosError::invalid_data(
+              "ROS string constants contain an unescaped quote",
+            ),
+          )
         }
       }
       if bytes[index] == b'\\' && index + 1 < end && bytes[index + 1] == quote {
@@ -234,9 +277,14 @@ fn rosidl_moonbit_string_literal(value : String) -> String {
 fn rosidl_signed_constant_literal(
   type_name : String,
   value : String,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let parsed : Int64 = @string.from_str(value) catch {
-    _ => return Err("ROS " + type_name + " constants must be valid integers")
+    _ =>
+      return Err(
+        @errors.RosError::invalid_data(
+          "ROS " + type_name + " constants must be valid integers",
+        ),
+      )
   }
   let in_range = match type_name {
     "int8" => parsed >= -128L && parsed <= 127L
@@ -246,7 +294,11 @@ fn rosidl_signed_constant_literal(
     _ => false
   }
   if !in_range {
-    return Err("ROS " + type_name + " constant is out of range")
+    return Err(
+      @errors.RosError::invalid_data(
+        "ROS " + type_name + " constant is out of range",
+      ),
+    )
   }
   let literal = parsed.to_string()
   if type_name == "int64" {
@@ -260,9 +312,14 @@ fn rosidl_signed_constant_literal(
 fn rosidl_unsigned_constant_literal(
   type_name : String,
   value : String,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let parsed : UInt64 = @string.from_str(value) catch {
-    _ => return Err("ROS " + type_name + " constants must be valid integers")
+    _ =>
+      return Err(
+        @errors.RosError::invalid_data(
+          "ROS " + type_name + " constants must be valid integers",
+        ),
+      )
   }
   let maximum = match type_name {
     "byte" | "char" | "uint8" => 255UL
@@ -272,7 +329,11 @@ fn rosidl_unsigned_constant_literal(
     _ => 0UL
   }
   if parsed > maximum {
-    return Err("ROS " + type_name + " constant is out of range")
+    return Err(
+      @errors.RosError::invalid_data(
+        "ROS " + type_name + " constant is out of range",
+      ),
+    )
   }
   let literal = parsed.to_string()
   if type_name == "uint64" {

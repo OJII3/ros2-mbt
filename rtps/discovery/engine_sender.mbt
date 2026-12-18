@@ -43,35 +43,45 @@ struct DiscoveryReaderControl {
 /// SEDP history is transient-local: acknowledgements from one remote reader
 /// never discard samples needed by other readers or late joiners.
 pub struct DiscoverySender {
+  priv participant : SpdpParticipantData
+  priv reader_id : @core.EntityId
+  priv writer_id : @core.EntityId
+  priv destination : @core.Locator
+  priv mut next_sequence : Int64
+  priv mut sequence_exhausted : Bool
+  priv writers : Array[DiscoveryWriter]
+  priv mut controls : Array[DiscoveryReaderControl]
+}
+
+///|
+/// Local participant discovery endpoint settings.
+pub(all) struct DiscoveryEndpointConfig {
   participant : SpdpParticipantData
   reader_id : @core.EntityId
   writer_id : @core.EntityId
   destination : @core.Locator
-  mut next_sequence : Int64
-  mut sequence_exhausted : Bool
-  writers : Array[DiscoveryWriter]
-  mut controls : Array[DiscoveryReaderControl]
+  first_sequence_number : Int64
 }
 
 ///|
 /// Create an I/O-free sender with the local endpoint identities and
 /// metatraffic destination.
 pub fn DiscoverySender::new(
-  participant : SpdpParticipantData,
-  reader_id : @core.EntityId,
-  writer_id : @core.EntityId,
-  destination : @core.Locator,
-  first_sequence_number : Int64,
-) -> Result[DiscoverySender, String] {
-  if first_sequence_number < 1L {
-    return Err("an SPDP sequence number must be positive")
+  config : DiscoveryEndpointConfig,
+) -> Result[DiscoverySender, @errors.RosError] {
+  if config.first_sequence_number < 1L {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an SPDP sequence number must be positive",
+      ),
+    )
   }
   Ok({
-    participant,
-    reader_id,
-    writer_id,
-    destination,
-    next_sequence: first_sequence_number,
+    participant: config.participant.copy(),
+    reader_id: config.reader_id,
+    writer_id: config.writer_id,
+    destination: config.destination,
+    next_sequence: config.first_sequence_number,
     sequence_exhausted: false,
     writers: [],
     controls: [],
@@ -117,9 +127,13 @@ fn DiscoverySender::spdp_outputs(
 pub fn DiscoverySender::announce_spdp(
   self : DiscoverySender,
   dispose : Bool,
-) -> Result[Array[DiscoveryOutput], String] {
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
   if self.sequence_exhausted {
-    return Err("the SPDP sequence number space is exhausted")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the SPDP sequence number space is exhausted",
+      ),
+    )
   }
   let data = if dispose {
     self.participant.to_dispose_data_submessage(
@@ -214,11 +228,15 @@ pub fn DiscoverySender::announce_sedp(
   endpoint : SedpEndpointData,
   remotes : Array[SpdpParticipantData],
   dispose : Bool,
-) -> Result[Array[DiscoveryOutput], String] {
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
   let kind = endpoint.kind()
   let writer = self.writer(kind)
   if writer.sequence_exhausted {
-    return Err("the SEDP sequence number space is exhausted")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the SEDP sequence number space is exhausted",
+      ),
+    )
   }
   let data = if dispose {
     endpoint.to_dispose_data_submessage(
@@ -228,11 +246,11 @@ pub fn DiscoverySender::announce_sedp(
     )
   } else {
     match
-      endpoint.to_data_submessage_with_vendor(
-        self.participant.vendor_id(),
+      endpoint.to_data_submessage(
         kind.builtin_reader_id(),
         kind.builtin_writer_id(),
         writer.next_sequence,
+        vendor_id=self.participant.vendor_id(),
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -264,7 +282,11 @@ pub fn DiscoverySender::announce_sedp(
   }
   if retained.length() >= DISCOVERY_HISTORY_MAX_ENDPOINTS ||
     history_bytes > DISCOVERY_HISTORY_MAX_BYTES {
-    return Err("the SEDP retained history limit is exceeded")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the SEDP retained history limit is exceeded",
+      ),
+    )
   }
   let messages = self.data_messages(write)
   let outputs : Array[DiscoveryOutput] = []
@@ -341,7 +363,7 @@ pub fn DiscoverySender::retransmit_acknack(
   reader_prefix : @core.GuidPrefix,
   acknack : @core.AckNackSubmessage,
   source : @core.Locator,
-) -> Result[Array[DiscoveryOutput], String] {
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
   let kind = match
     SedpEndpointKind::from_builtin_writer_id(acknack.writer_id()) {
     Ok(value) => value
@@ -421,7 +443,7 @@ pub fn DiscoverySender::retransmit_nackfrag(
   reader_prefix : @core.GuidPrefix,
   nackfrag : @core.NackFragSubmessage,
   source : @core.Locator,
-) -> Result[Array[DiscoveryOutput], String] {
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
   let kind = match
     SedpEndpointKind::from_builtin_writer_id(nackfrag.writer_id()) {
     Ok(value) => value
@@ -655,13 +677,17 @@ fn DiscoverySender::gap_output(
 pub fn DiscoverySender::replay_sedp(
   self : DiscoverySender,
   remote : SpdpParticipantData,
-) -> Result[Array[DiscoveryOutput], String] {
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
   if remote.participant_guid() == self.participant.participant_guid() {
     return Ok([])
   }
   let destinations = self.metatraffic_locators(remote)
   if destinations.length() == 0 {
-    return Err("the remote participant has no supported metatraffic locators")
+    return Err(
+      @errors.RosError::not_found(
+        "the remote participant has no supported metatraffic locators",
+      ),
+    )
   }
   let outputs : Array[DiscoveryOutput] = []
   for writer in self.writers {

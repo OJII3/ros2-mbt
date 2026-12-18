@@ -8,7 +8,7 @@ pub fn MessageWorkspace::generate_action_moonbit(
   package_name : String,
   action_name : String,
   source : String,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let (goal_source, result_source, feedback_source) = match
     rosidl_action_sections(source) {
     Ok(value) => value
@@ -93,7 +93,7 @@ pub fn MessageWorkspace::generate_action_moonbit(
     }
   }
   let action = match
-    parse_action_with_types(package_name, action_name, source, nested_types) {
+    parse_action(package_name, action_name, source, nested_types~) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -101,13 +101,19 @@ pub fn MessageWorkspace::generate_action_moonbit(
     Some(value) => value
     None =>
       return Err(
-        "missing MoonBit import for ROS package: unique_identifier_msgs",
+        @errors.RosError::not_found(
+          "missing MoonBit import for ROS package: unique_identifier_msgs",
+        ),
       )
   }
   let time_import = match self.import_for("builtin_interfaces") {
     Some(value) => value
     None =>
-      return Err("missing MoonBit import for ROS package: builtin_interfaces")
+      return Err(
+        @errors.RosError::not_found(
+          "missing MoonBit import for ROS package: builtin_interfaces",
+        ),
+      )
   }
   for mapping in [uuid_import, time_import] {
     if !rosidl_workspace_contains_import(imports, mapping.ros_package_name) {

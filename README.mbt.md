@@ -43,12 +43,38 @@ import {
 The module is organized into focused packages:
 
 - `cdr` — CDR readers and writers
+- `errors` — structured error categories (`ErrorKind`) and `RosError`
 - `mcap` — streaming MCAP record reader
 - `ros` — ROS names, endpoints, discovery data, and message types
 - `rosbag` — ROS 2 MCAP catalog and playback scheduling
 - `rosidl` — `.msg`, `.srv`, and `.action` parsing and codec generation
 - `rtps` — RTPS wire and discovery types
 - `transport` — UDP transport, discovery, topics, services, and actions
+
+`Udp` sockets have explicit owners: the code that binds or creates a socket
+closes it, while protocol endpoints and sessions that receive a socket borrow
+it and never close it. `RosParticipant::new_ddsi` and `RosNode` own their
+participant sockets; participants built from caller-provided sockets borrow the
+user-data socket, and `DiscoverySession`/`DiscoveryService` own and close the
+discovery sockets handed to them.
+
+Service clients and servers are configured with `RosServiceClientConfig` and
+`RosServiceServerConfig`, plus a `wire_format` label that defaults to
+`DdsRpcInline`. Transport endpoint, participant, action, parameter, and
+discovery constructors take descriptive `*Config` records instead of long
+positional argument lists; `DiscoverySession::new` and `new_default` also accept
+an optional `receive_sockets` label. Endpoint metadata helpers use labelled
+optional arguments with standard defaults: `RosTopic::to_sedp` and
+`RosService::request_to_sedp`/`response_to_sedp` accept `qos`, `type_hash`, and
+`related_endpoint` options; `RosParticipant::register_*` methods accept
+optional type hashes; and `ReliableDataWriter::write` returns the written
+`SampleIdentity` while accepting an optional `related_sample_identity`.
+
+Best-effort and reliable writers attempt every destination and fragment even
+when an earlier send fails, returning the first error while partial delivery
+may already have happened. A best-effort write consumes its sequence number; a
+reliable writer retains failed samples in history for retransmission until they
+are acknowledged.
 
 `rtps/discovery.DiscoveryEngine` owns SPDP participant state and the SEDP
 builtin writers, retained history, fragment assembly, and reliability control.
@@ -77,6 +103,18 @@ announcement or dispose tombstone, answers compacted sequences with GAP, and
 remains available independently of acknowledgements from other peers. Peers
 without a supported metatraffic locator are skipped when announcing endpoints;
 local registration and retained history remain available for supported peers.
+
+`DiscoveryService` owns the decoded `DiscoveryGraph`, and `RosParticipant`
+derives ROS graph changes from that single graph rather than mirroring a
+participant list. `DiscoveryService::wait_for_graph` and
+`RosParticipant::wait_for_discovery` check the current snapshot before waiting,
+serialize event receives, and always ingest each event into the shared graph
+before releasing the receive lock, so concurrent waiters cannot steal events
+from one another. Both waits require a bounded timeout. Endpoint discovery
+helpers (`RosActionEndpoints::discover`, `RosParameterEndpoints::discover`,
+`RosParticipant::wait_for_service_endpoints`, and
+`RosParticipant::wait_for_topic_endpoint`) use these bounded waits and accept a
+`timeout_ms` label with a finite default.
 
 Discovery fragment admission is bounded before allocation: 128 receive writers
 across SPDP/SEDP (including undiscovered GUIDs), 16 incomplete samples, 1 MiB and
@@ -237,7 +275,7 @@ The current release has been tested with:
 | Operating systems | Linux and macOS |
 | ROS 2 distribution | Jazzy |
 | DDS implementations | Cyclone DDS 11.0.1 and Fast DDS 3.6.2 |
-| ROS 2 interfaces | Selected codecs from `std_msgs`, `builtin_interfaces`, `geometry_msgs`, `sensor_msgs`, `nav_msgs`, `action_msgs`, and `rmw_dds_common` |
+| ROS 2 interfaces | Selected codecs from `std_msgs`, `builtin_interfaces`, `geometry_msgs`, `sensor_msgs`, `nav_msgs`, `action_msgs`, `rcl_interfaces`, and `rmw_dds_common` |
 
 This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 The supported message, QoS, and graph-interoperability surface will grow over
@@ -257,6 +295,63 @@ time.
 - On macOS, running multiple participants on the same host can be unreliable
   because of UDP multicast port sharing.
 - Not every ROS 2 message type or QoS combination has been tested.
+
+## Typed service, action, and parameter APIs
+
+Generated `type_support()` descriptors carry a ROS message's identity, RIHS01
+hash, and CDR codecs (`RosMessageType[T]`). Topics use them through
+`RosNode::create_publisher_for` and `create_subscription_for`; generated
+descriptors also include nested `write_cdr`/`read_cdr` callbacks so messages
+can be encoded inside other CDR payloads.
+
+Services and actions compose message descriptors into typed interfaces:
+
+- `RosServiceType[Req, Res]` combines a `RosService` descriptor with request
+  and response `RosMessageType`s. `RosServiceType::new` and `from_name` reject
+  descriptors whose wire identities do not match the service.
+  `RosServiceClient::call(service_type, request)` encodes a request, performs
+  the call, and decodes the response. `RosServiceServer::receive_request_for`,
+  `take_request_for`, and `respond_for` provide typed request decoding and
+  response encoding for both dedicated-socket and shared-socket flows. The
+  raw `Bytes` methods (`request`, `receive_response`, `receive_request`,
+  `take_request`, and `respond`) remain low-level escape hatches.
+- `RosActionType[Goal, Result, Feedback]` combines a `RosAction` descriptor with
+  goal, result, and feedback `RosMessageType`s. `RosActionClient` exposes typed
+  `send_goal`, `get_result`, `cancel_goal`, `receive_feedback`, and
+  `receive_goal_feedback` methods; `get_result` returns `RosActionResult` with
+  the terminal status code and a `succeeded()` helper. `RosActionServer`
+  exposes typed `take_send_goal_request` (returning
+  `RosActionSendGoalRequest[Goal]`), `publish_feedback`, `respond_get_result`,
+  and `take_get_result_request` methods. The standard cancel and goal-status
+  flows already use typed `action_msgs` messages (`RosCancelGoalRequest`,
+  `RosCancelGoalResponse`, and `RosActionGoalStatus`). Raw payload methods use
+  explicit `*_payload` names.
+- `RosParameterClient` exchanges `RosParameterValue` values covering all
+  `rcl_interfaces/msg/ParameterValue` variants (`NotSet`, `BoolValue`,
+  `IntegerValue`, `DoubleValue`, `StringValue`, `ByteArrayValue`,
+  `BoolArrayValue`, `IntegerArrayValue`, `DoubleArrayValue`, and
+  `StringArrayValue`), along with `RosParameterSetResult`,
+  `RosParameterDescriptor`, and `RosParameterListResult`. Generic methods cover
+  `get_parameter(s)`, `set_parameter(s)`, `set_parameters_atomically`,
+  `get_parameter_type(s)`, `list_parameters`, and `describe_parameter(s)`. The
+  integer, type, list, and describe convenience helpers remain as thin
+  wrappers over the typed operations.
+
+```moonbit nocheck
+///|
+let add_two_ints = @ros.RosServiceType::from_name(
+  "/add_two_ints",
+  "example_interfaces",
+  "AddTwoInts",
+  AddTwoInts_Request::type_support(),
+  AddTwoInts_Response::type_support(),
+).unwrap()
+
+///|
+let response = client
+  .call(add_two_ints, AddTwoInts_Request::new(2L, 3L))
+  .unwrap()
+```
 
 ## Node and executor API
 
@@ -287,11 +382,12 @@ async main {
     "/chatter",
     @std_msgs.StringMessage::type_support(),
   ).unwrap()
-  node.create_timer(1000, async fn() {
+  let timer = node.create_timer(1000, async fn() {
     match publisher.publish(@std_msgs.StringMessage::new("hello")) {
       Ok(_) => ()
       Err(message) => println(message)
     }
+    Ok(())
   }).unwrap()
   let executor = @transport.Executor::new()
   executor.add_node(node).unwrap()
@@ -302,12 +398,34 @@ async main {
 Run the finite publisher with `moon run examples/node_talker`; it reads
 `ROS_DOMAIN_ID`, `ROS2_MBT_IP`, and `ROS2_MBT_MULTICAST_IP` from the environment.
 
-`Executor::spin` reads each participant's user-data socket once and routes each
-RTPS message to matching subscriptions and the reliable ROS graph endpoints.
-Malformed RTPS datagrams and samples rejected by a subscription's decoder are
-discarded, allowing later samples to be processed. It runs callbacks
-sequentially and waits asynchronously for network input, timers, or
-`Executor::shutdown()`.
+`RosNode::create_subscription` and `create_subscription_for` return a
+`RosSubscriptionHandle`; `RosNode::create_timer` returns a `RosTimerHandle`.
+Both handles expose `is_active()` and an idempotent `cancel()` that stops future
+callbacks and remains safe after repeated cancellation or after the node or
+executor has shut down. Cancelling a subscription also unregisters its
+participant endpoint so SEDP discovery state stays consistent. Subscription
+and publisher creation are transactional: a failed creation rolls back local
+node and participant registration before returning the original error.
+
+`Executor::spin` runs persistent per-node discovery, datagram, timer, and
+heartbeat pumps that feed a bounded event queue, then executes subscription and
+timer callbacks sequentially on the executor loop. Each discovery and datagram
+pump waits until its previous event has been processed before reading the next
+socket message, so slow callbacks apply backpressure instead of growing an
+unbounded queue. Participant graph state, discovery updates, node endpoints,
+and socket sends are serialized so concurrent pumps and callbacks cannot race;
+subscription and timer callbacks still execute sequentially. Subscription
+callbacks and timer callbacks return `Result[Unit, @errors.RosError]`;
+failures carry an `@errors.ErrorKind` category and a diagnostic message, and
+decoder failures, callback errors, and pump failures propagate out of
+`Executor::spin` as `Err` with their original error category and message.
+Timer refresh happens after a successful callback. Malformed RTPS datagrams are
+discarded deliberately so later valid datagrams and samples continue to be
+processed, while operational receive, dispatch, and codec failures are
+reported. Socket send failures are returned as structured `Io` errors rather
+than escaping as exceptions. `Executor::shutdown()` stops all pumps and pending
+timer waits, including timers with long periods.
+
 The node API supports both reliable and best-effort topic QoS, with automatic
 HEARTBEAT/ACKNACK state handling on the shared user socket. A reliable publisher
 can communicate with both reliable and best-effort subscriptions, while a

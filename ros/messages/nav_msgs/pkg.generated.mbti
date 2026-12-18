@@ -3,6 +3,7 @@ package "OJII3/ros2-mbt/ros/messages/nav_msgs"
 
 import {
   "OJII3/ros2-mbt/cdr",
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/ros/message_type",
   "OJII3/ros2-mbt/ros/messages/builtin_interfaces",
   "OJII3/ros2-mbt/ros/messages/geometry_msgs",
@@ -32,19 +33,19 @@ pub struct MapMetaData {
 }
 pub fn MapMetaData::default() -> Self
 pub fn MapMetaData::equal(Self, Self) -> Bool
-pub fn MapMetaData::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn MapMetaData::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn MapMetaData::height(Self) -> UInt32
 pub fn MapMetaData::map_load_time(Self) -> @builtin_interfaces.Time
 pub fn MapMetaData::new(@builtin_interfaces.Time, Float, UInt32, UInt32, @geometry_msgs.Pose) -> Self
 pub fn MapMetaData::not_equal(Self, Self) -> Bool
 pub fn MapMetaData::origin(Self) -> @geometry_msgs.Pose
-pub fn MapMetaData::read_cdr(@cdr.Reader) -> Result[Self, String]
+pub fn MapMetaData::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn MapMetaData::resolution(Self) -> Float
-pub fn MapMetaData::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn MapMetaData::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn MapMetaData::to_repr(Self) -> @debug.Repr
 pub fn MapMetaData::type_support() -> @message_type.RosMessageType[Self]
 pub fn MapMetaData::width(Self) -> UInt32
-pub fn MapMetaData::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn MapMetaData::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct OccupancyGrid {
@@ -55,16 +56,16 @@ pub struct OccupancyGrid {
 pub fn OccupancyGrid::data(Self) -> Array[Int32]
 pub fn OccupancyGrid::default() -> Self
 pub fn OccupancyGrid::equal(Self, Self) -> Bool
-pub fn OccupancyGrid::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn OccupancyGrid::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn OccupancyGrid::header(Self) -> @std_msgs.Header
 pub fn OccupancyGrid::info(Self) -> MapMetaData
 pub fn OccupancyGrid::new(@std_msgs.Header, MapMetaData, Array[Int32]) -> Self
 pub fn OccupancyGrid::not_equal(Self, Self) -> Bool
-pub fn OccupancyGrid::read_cdr(@cdr.Reader) -> Result[Self, String]
-pub fn OccupancyGrid::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn OccupancyGrid::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn OccupancyGrid::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn OccupancyGrid::to_repr(Self) -> @debug.Repr
 pub fn OccupancyGrid::type_support() -> @message_type.RosMessageType[Self]
-pub fn OccupancyGrid::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn OccupancyGrid::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct Odometry {
@@ -76,17 +77,17 @@ pub struct Odometry {
 pub fn Odometry::child_frame_id(Self) -> String
 pub fn Odometry::default() -> Self
 pub fn Odometry::equal(Self, Self) -> Bool
-pub fn Odometry::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn Odometry::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn Odometry::header(Self) -> @std_msgs.Header
 pub fn Odometry::new(@std_msgs.Header, String, @geometry_msgs.PoseWithCovariance, @geometry_msgs.TwistWithCovariance) -> Self
 pub fn Odometry::not_equal(Self, Self) -> Bool
 pub fn Odometry::pose(Self) -> @geometry_msgs.PoseWithCovariance
-pub fn Odometry::read_cdr(@cdr.Reader) -> Result[Self, String]
-pub fn Odometry::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn Odometry::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn Odometry::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Odometry::to_repr(Self) -> @debug.Repr
 pub fn Odometry::twist(Self) -> @geometry_msgs.TwistWithCovariance
 pub fn Odometry::type_support() -> @message_type.RosMessageType[Self]
-pub fn Odometry::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn Odometry::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct Path {
@@ -95,16 +96,16 @@ pub struct Path {
 }
 pub fn Path::default() -> Self
 pub fn Path::equal(Self, Self) -> Bool
-pub fn Path::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn Path::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn Path::header(Self) -> @std_msgs.Header
 pub fn Path::new(@std_msgs.Header, Array[@geometry_msgs.PoseStamped]) -> Self
 pub fn Path::not_equal(Self, Self) -> Bool
 pub fn Path::poses(Self) -> Array[@geometry_msgs.PoseStamped]
-pub fn Path::read_cdr(@cdr.Reader) -> Result[Self, String]
-pub fn Path::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn Path::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn Path::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Path::to_repr(Self) -> @debug.Repr
 pub fn Path::type_support() -> @message_type.RosMessageType[Self]
-pub fn Path::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn Path::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 // Type aliases
 

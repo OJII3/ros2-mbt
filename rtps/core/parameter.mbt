@@ -181,7 +181,7 @@ pub fn Parameter::value(self : Parameter) -> Bytes {
 ///|
 /// A CDR parameter list used by RTPS builtin discovery data.
 pub struct ParameterList {
-  values : Array[Parameter]
+  priv values : Array[Parameter]
 }
 
 ///|
@@ -199,7 +199,7 @@ pub fn ParameterList::add(self : ParameterList, parameter : Parameter) -> Unit {
 ///|
 /// Return the parameters in insertion order.
 pub fn ParameterList::values(self : ParameterList) -> Array[Parameter] {
-  self.values
+  self.values.copy()
 }
 
 ///|
@@ -327,7 +327,7 @@ pub fn ParameterList::to_cdr_bytes(self : ParameterList) -> Bytes {
 /// Parse a parameter list body and return the consumed byte count.
 pub fn ParameterList::from_bytes(
   input : Bytes,
-) -> Result[(ParameterList, Int32), String] {
+) -> Result[(ParameterList, Int32), @errors.RosError] {
   ParameterList::from_bytes_with_endianness(input, true)
 }
 
@@ -336,7 +336,7 @@ pub fn ParameterList::from_bytes(
 fn ParameterList::from_bytes_with_endianness(
   input : Bytes,
   little_endian : Bool,
-) -> Result[(ParameterList, Int32), String] {
+) -> Result[(ParameterList, Int32), @errors.RosError] {
   let result = ParameterList::new()
   let mut offset = 0
   while offset + 4 <= input.length() {
@@ -345,15 +345,21 @@ fn ParameterList::from_bytes_with_endianness(
     offset += 4
     if id == PID_SENTINEL {
       if length != 0 {
-        return Err("RTPS PID_SENTINEL must have zero length")
+        return Err(
+          @errors.RosError::protocol("RTPS PID_SENTINEL must have zero length"),
+        )
       }
       return Ok((result, offset))
     }
     if length % 4 != 0 {
-      return Err("RTPS parameter length must be a multiple of four")
+      return Err(
+        @errors.RosError::protocol(
+          "RTPS parameter length must be a multiple of four",
+        ),
+      )
     }
     if offset + length > input.length() {
-      return Err("truncated RTPS parameter value")
+      return Err(@errors.RosError::protocol("truncated RTPS parameter value"))
     }
     let value = bytes_from(input, offset, length)
     let value = if little_endian {
@@ -364,19 +370,27 @@ fn ParameterList::from_bytes_with_endianness(
     result.add(Parameter::new(id, value))
     offset += length
   }
-  Err("RTPS parameter list has no PID_SENTINEL")
+  Err(@errors.RosError::protocol("RTPS parameter list has no PID_SENTINEL"))
 }
 
 ///|
 /// Parse a PL_CDR_BE or PL_CDR_LE parameter list into normalized values.
 pub fn ParameterList::from_cdr_bytes(
   input : Bytes,
-) -> Result[ParameterList, String] {
+) -> Result[ParameterList, @errors.RosError] {
   if input.length() < 4 {
-    return Err("a CDR parameter list must have a 4-byte encapsulation header")
+    return Err(
+      @errors.RosError::protocol(
+        "a CDR parameter list must have a 4-byte encapsulation header",
+      ),
+    )
   }
   if input[0] != 0 || (input[1] != 2 && input[1] != 3) {
-    return Err("only RTPS PL_CDR_BE and PL_CDR_LE encodings are supported")
+    return Err(
+      @errors.RosError::unsupported(
+        "only RTPS PL_CDR_BE and PL_CDR_LE encodings are supported",
+      ),
+    )
   }
   let little_endian = input[1] == 3
   let body = bytes_from(input, 4, input.length() - 4)
@@ -395,7 +409,7 @@ pub fn ParameterList::from_cdr_bytes(
 /// wire forms at the DATA boundary.
 pub fn ParameterList::from_data_bytes(
   input : Bytes,
-) -> Result[ParameterList, String] {
+) -> Result[ParameterList, @errors.RosError] {
   if input.length() >= 4 && input[0] == 0 && (input[1] == 2 || input[1] == 3) {
     return ParameterList::from_cdr_bytes(input)
   }

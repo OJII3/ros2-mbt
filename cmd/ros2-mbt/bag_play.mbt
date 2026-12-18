@@ -5,31 +5,54 @@ priv struct BagPlaybackPublisher {
 }
 
 ///|
-fn parse_rate_milli(value : String) -> Result[UInt32, String] {
+fn parse_rate_milli(value : String) -> Result[UInt32, @errors.RosError] {
   let (whole_text, fractional_text) = match value.split(".").collect() {
     [whole] => (whole.to_owned(), "")
     [whole, fractional] => (whole.to_owned(), fractional.to_owned())
-    _ => return Err("option --rate must be a positive decimal number")
+    _ =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          "option --rate must be a positive decimal number",
+        ),
+      )
   }
   let whole = if whole_text.length() == 0 {
     0
   } else {
     @string.parse_int(whole_text) catch {
-      _ => return Err("option --rate must be a positive decimal number")
+      _ =>
+        return Err(
+          @errors.RosError::invalid_argument(
+            "option --rate must be a positive decimal number",
+          ),
+        )
     }
   }
   if fractional_text.length() > 3 {
-    return Err("option --rate supports at most three decimal places")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "option --rate supports at most three decimal places",
+      ),
+    )
   }
   let fractional = if fractional_text.length() == 0 {
     0
   } else {
     @string.parse_int(fractional_text) catch {
-      _ => return Err("option --rate must be a positive decimal number")
+      _ =>
+        return Err(
+          @errors.RosError::invalid_argument(
+            "option --rate must be a positive decimal number",
+          ),
+        )
     }
   }
   if whole < 0 || fractional < 0 || whole > 2_147_483 {
-    return Err("option --rate must be a positive decimal number")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "option --rate must be a positive decimal number",
+      ),
+    )
   }
   let fractional_milli = match fractional_text.length() {
     0 => 0
@@ -39,7 +62,11 @@ fn parse_rate_milli(value : String) -> Result[UInt32, String] {
   }
   let rate_milli = whole * 1000 + fractional_milli
   if rate_milli <= 0 || rate_milli > 2_147_483_647 {
-    return Err("option --rate must be positive and within the supported range")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "option --rate must be positive and within the supported range",
+      ),
+    )
   }
   Ok(rate_milli.reinterpret_as_uint())
 }
@@ -47,10 +74,14 @@ fn parse_rate_milli(value : String) -> Result[UInt32, String] {
 ///|
 fn topic_ros_descriptor(
   topic : @rosbag.BagTopic,
-) -> Result[@ros.RosTopic, String] {
+) -> Result[@ros.RosTopic, @errors.RosError] {
   let parts = topic.type_name().split("/").collect()
   if parts.length() != 3 || parts[1] != "msg" {
-    return Err("unsupported ROS topic type: " + topic.type_name())
+    return Err(
+      @errors.RosError::unsupported(
+        "unsupported ROS topic type: " + topic.type_name(),
+      ),
+    )
   }
   @ros.RosTopic::new(
     topic.name(),
@@ -64,15 +95,17 @@ fn topic_ros_descriptor(
 async fn create_bag_publishers(
   node : @transport.RosNode,
   topics : Array[@rosbag.BagTopic],
-) -> Result[Array[BagPlaybackPublisher], String] {
+) -> Result[Array[BagPlaybackPublisher], @errors.RosError] {
   let publishers : Array[BagPlaybackPublisher] = []
   for topic in topics {
     for qos_profile in topic.qos_profiles() {
       if qos_profile_uses_transient_local(qos_profile) {
         return Err(
-          "topic " +
-          topic.name() +
-          " uses transient_local durability, which the publisher transport does not support",
+          @errors.RosError::unsupported(
+            "topic " +
+            topic.name() +
+            " uses transient_local durability, which the publisher transport does not support",
+          ),
         )
       }
     }
@@ -104,13 +137,17 @@ async fn publish_bag_message(
   publishers : Array[BagPlaybackPublisher],
   topic_name : String,
   payload : Bytes,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   for target in publishers {
     if target.topic_name == topic_name {
       return target.publisher.publish_without_heartbeat(payload)
     }
   }
-  Err("no publisher was created for bag topic: " + topic_name)
+  Err(
+    @errors.RosError::not_found(
+      "no publisher was created for bag topic: " + topic_name,
+    ),
+  )
 }
 
 ///|
@@ -164,7 +201,7 @@ async fn play_bag_pass(
   topic_names : Array[String],
   rate_milli : UInt32,
   publishers : Array[BagPlaybackPublisher],
-) -> Result[UInt64, String] {
+) -> Result[UInt64, @errors.RosError] {
   @rosbag.play(
     recording,
     topic_names,
@@ -185,7 +222,7 @@ async fn run_bag_play(
   rate_milli : UInt32,
   discovery_time_ms : Int32,
   loop_enabled : Bool,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let recording = match @rosbag.scan_bag(path) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -226,13 +263,13 @@ async fn run_bag_play(
     }
   }
   let topic_names = selected_topics.map(fn(topic) { topic.name() })
-  let mut playback_result : Result[UInt64, String] = Ok(0)
+  let mut playback_result : Result[UInt64, @errors.RosError] = Ok(0)
   try
     @async.with_task_group() <| group => {
       group.spawn_bg(no_wait=true) <| () => {
         match executor.spin() {
           Ok(_) => ()
-          Err(message) => fail(message)
+          Err(message) => fail(message.to_string())
         }
       }
       defer executor.shutdown()
@@ -249,7 +286,12 @@ async fn run_bag_play(
       )
     }
   catch {
-    _ => playback_result = Err("ROS executor failed while playing the bag")
+    _ =>
+      playback_result = Err(
+        @errors.RosError::invalid_state(
+          "ROS executor failed while playing the bag",
+        ),
+      )
   }
   executor.shutdown()
   let dispose_result = node.dispose_and_close()

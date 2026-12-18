@@ -4,43 +4,12 @@
 const SERVICE_CLIENT_SETTLE_MS : Int32 = 1000
 
 ///|
-/// Discover the service endpoints.
-async fn discover_service(
-  participant : @transport.RosParticipant,
-  service : @ros.RosService,
-) -> Result[(@rtps.SedpEndpointData, @rtps.SedpEndpointData), String] {
-  let mut request_subscription : @rtps.SedpEndpointData? = None
-  let mut response_publication : @rtps.SedpEndpointData? = None
-  while request_subscription is None || response_publication is None {
-    match participant.receive_discovery_once() {
-      Ok((_, Publication(publication))) =>
-        if publication.topic_name() == service.dds_response_name() &&
-          publication.type_name() == service.dds_response_type_name() {
-          response_publication = Some(publication)
-        }
-      Ok((_, Subscription(subscription))) =>
-        if subscription.topic_name() == service.dds_request_name() &&
-          subscription.type_name() == service.dds_request_type_name() {
-          request_subscription = Some(subscription)
-        }
-      Ok(_) => ()
-      Err(message) => return Err(message)
-    }
-  }
-  match (request_subscription, response_publication) {
-    (Some(request_subscription), Some(response_publication)) =>
-      Ok((request_subscription, response_publication))
-    _ => Err("discovery ended without matching service endpoints")
-  }
-}
-
-///|
 /// Call one `example_interfaces/srv/AddTwoInts` service over ROS 2 DDS.
 async fn main {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -50,7 +19,7 @@ async fn main {
     ]) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -59,45 +28,47 @@ async fn main {
     @ros.RosService::new("/add_two_ints", "example_interfaces", "AddTwoInts") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   let request_writer_id = match @rtps.EntityId::new(b"\x00\x00\x2E", 0x03) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   let response_reader_id = match @rtps.EntityId::new(b"\x00\x00\x2F", 0x04) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   let participant = match
     @transport.RosParticipant::new_ddsi(
-      prefix,
-      vendor_id,
-      config.domain_id,
-      45U,
-      config.ip,
-      60,
-      1L,
+      {
+        guid_prefix: prefix,
+        vendor_id,
+        domain_id: config.domain_id,
+        participant_id: 45U,
+        ip: config.ip,
+        lease_seconds: 60,
+        first_sequence_number: 1L,
+      },
       multicast_interface?=config.multicast_interface,
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   match participant.set_ros_node_identity("/demo", "moon_add_two_ints_client") {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -105,41 +76,48 @@ async fn main {
   match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
   }
   match
-    participant.register_service_client_with_type_hashes(
-      service, request_writer_id, response_reader_id, "RIHS01_000c5fd92d6b2e1a05949348f584d6d652adea1e92d691792011ac2273508302",
-      "RIHS01_de5c030d4af33cba2749310b249737b631594703f9300495f48bffb2b44dcc2f",
+    participant.register_service_client(
+      service,
+      request_writer_id,
+      response_reader_id,
+      request_type_hash="RIHS01_000c5fd92d6b2e1a05949348f584d6d652adea1e92d691792011ac2273508302",
+      response_type_hash="RIHS01_de5c030d4af33cba2749310b249737b631594703f9300495f48bffb2b44dcc2f",
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
   }
   let mut discovered_endpoints : Result[
     (@rtps.SedpEndpointData, @rtps.SedpEndpointData),
-    String,
-  ] = Err("service discovery did not run")
+    @errors.RosError,
+  ] = Err(@errors.RosError::invalid_state("service discovery did not run"))
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match participant.announce_spdp_forever(1000) {
         Ok(_) => ()
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
-    discovered_endpoints = discover_service(participant, service)
+    discovered_endpoints = participant.wait_for_service_endpoints(
+      service,
+      Subscription,
+      Publication,
+    )
   }
   let (request_subscription, response_publication) = match
     discovered_endpoints {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -153,21 +131,24 @@ async fn main {
     _ => DdsRpcInline
   }
   let client = match
-    @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
-      service,
-      participant.user_socket(),
-      prefix,
-      vendor_id,
-      request_writer_id,
-      request_subscription,
-      response_reader_id,
-      response_publication,
-      1L,
-      service_wire_format,
+    @transport.RosServiceClient::new(
+      {
+        service,
+        request_socket: participant.user_socket(),
+        response_socket: participant.user_socket(),
+        guid_prefix: prefix,
+        vendor_id,
+        request_writer_id,
+        request_subscription,
+        response_reader_id,
+        response_publication,
+        first_request_sequence_number: 1L,
+      },
+      wire_format=service_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -179,12 +160,12 @@ async fn main {
   // server may not have discovered this client when the request is sent, and
   // it cannot deliver a response before the response reader is matched.
   let mut response_payload : Bytes? = None
-  let mut call_error : String? = None
+  let mut call_error : @errors.RosError? = None
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match participant.announce_spdp_forever(1000) {
         Ok(_) => ()
-        Err(message) => println(message)
+        Err(message) => println(message.to_string())
       }
     }
     group.spawn_bg(no_wait=true) <| () => {
@@ -212,27 +193,24 @@ async fn main {
     Some(value) => value
     None => {
       match call_error {
-        Some(message) => println(message)
+        Some(message) => println(message.to_string())
         None => println("the service call did not run")
       }
-      client.close()
-      participant.close_discovery()
+      participant.close()
       return
     }
   }
   let response_reader = match @cdr.Reader::from_bytes(response_payload) {
     Ok(value) => value
     Err(message) => {
-      println(message)
-      client.close()
-      participant.close_discovery()
+      println(message.to_string())
+      participant.close()
       return
     }
   }
   match response_reader.read_i64() {
     Ok(value) => println("AddTwoInts result: " + value.to_string())
-    Err(message) => println(message)
+    Err(message) => println(message.to_string())
   }
-  client.close()
-  participant.close_discovery()
+  participant.close()
 }

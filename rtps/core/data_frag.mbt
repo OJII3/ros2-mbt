@@ -45,14 +45,22 @@ pub fn DataFragSubmessage::new(
   fragment_size : UInt16,
   sample_size : UInt32,
   serialized_payload : Bytes,
-) -> Result[DataFragSubmessage, String] {
+) -> Result[DataFragSubmessage, @errors.RosError] {
   if writer_sequence_number < 1L || fragment_starting_number < 1U {
-    return Err("an RTPS DATA_FRAG sequence number must be positive")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS DATA_FRAG sequence number must be positive",
+      ),
+    )
   }
   if fragments_in_submessage == (0 : UInt16) ||
     fragment_size == (0 : UInt16) ||
     sample_size == 0U {
-    return Err("an RTPS DATA_FRAG fragment size must be positive")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS DATA_FRAG fragment size must be positive",
+      ),
+    )
   }
   let fragment_size_int = fragment_size.to_int()
   let fragments_count = fragments_in_submessage.to_int()
@@ -62,7 +70,9 @@ pub fn DataFragSubmessage::new(
     fragment_size_int
   let last_fragment = starting_int + fragments_count - 1
   if last_fragment > total_fragments {
-    return Err("an RTPS DATA_FRAG range exceeds sampleSize")
+    return Err(
+      @errors.RosError::protocol("an RTPS DATA_FRAG range exceeds sampleSize"),
+    )
   }
   let payload_length = serialized_payload.length()
   let max_payload_length = fragment_size_int * fragments_count
@@ -70,14 +80,20 @@ pub fn DataFragSubmessage::new(
   if payload_length == 0 ||
     payload_length > max_payload_length ||
     payload_offset + payload_length > sample_size_int {
-    return Err("an RTPS DATA_FRAG payload has an invalid length")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS DATA_FRAG payload has an invalid length",
+      ),
+    )
   }
   if payload_length < max_payload_length &&
     (
       last_fragment != total_fragments ||
       payload_length != sample_size_int - payload_offset
     ) {
-    return Err("only the final RTPS DATA_FRAG may be short")
+    return Err(
+      @errors.RosError::protocol("only the final RTPS DATA_FRAG may be short"),
+    )
   }
   Ok({
     flags: DATA_FLAG_LITTLE_ENDIAN,
@@ -226,12 +242,18 @@ pub fn DataFragSubmessage::to_message(
 /// Parse a DATA_FRAG submessage.
 pub fn DataFragSubmessage::from_submessage(
   submessage : Submessage,
-) -> Result[DataFragSubmessage, String] {
+) -> Result[DataFragSubmessage, @errors.RosError] {
   if submessage.id() != DataFrag {
-    return Err("expected an RTPS DATA_FRAG submessage")
+    return Err(
+      @errors.RosError::protocol("expected an RTPS DATA_FRAG submessage"),
+    )
   }
   if submessage.payload.length() < DATA_FRAG_FIXED_BODY_LENGTH {
-    return Err("an RTPS DATA_FRAG body is shorter than its fixed fields")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS DATA_FRAG body is shorter than its fixed fields",
+      ),
+    )
   }
   let little_endian = (submessage.flags() & DATA_FLAG_LITTLE_ENDIAN) != 0
   let extra_flags = read_u16_with_endianness(
@@ -280,11 +302,19 @@ pub fn DataFragSubmessage::from_submessage(
     little_endian,
   )
   if octets_to_inline_qos.to_int() < DATA_FRAG_INLINE_QOS_OFFSET {
-    return Err("RTPS DATA_FRAG octetsToInlineQos is too small")
+    return Err(
+      @errors.RosError::protocol(
+        "RTPS DATA_FRAG octetsToInlineQos is too small",
+      ),
+    )
   }
   let inline_qos_offset = 4 + octets_to_inline_qos.to_int()
   if inline_qos_offset > submessage.payload.length() {
-    return Err("RTPS DATA_FRAG octetsToInlineQos points outside the body")
+    return Err(
+      @errors.RosError::protocol(
+        "RTPS DATA_FRAG octetsToInlineQos points outside the body",
+      ),
+    )
   }
   let mut inline_qos = b""
   let mut payload_offset = inline_qos_offset

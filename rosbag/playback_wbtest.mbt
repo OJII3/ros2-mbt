@@ -8,7 +8,7 @@ async test "repeated playback drains after every completed pass" {
       @async.sleep(0)
       pass += 1
       if pass > 3 {
-        return Err("stop")
+        return Err(@errors.RosError::invalid_state("stop"))
       }
       events.push("pass")
       Ok(1UL)
@@ -18,7 +18,7 @@ async test "repeated playback drains after every completed pass" {
       events.push("after")
     },
   )
-  assert_eq(result, Err("stop"))
+  assert_eq(result, Err(@errors.RosError::invalid_state("stop")))
   assert_eq(events, ["pass", "after", "pass", "after", "pass", "after"])
 }
 

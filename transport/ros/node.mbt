@@ -2,20 +2,25 @@
 /// A lightweight ROS node that groups topic entities and callbacks.
 pub struct RosNode {
   priv middleware : RosMiddleware
-  priv subscriptions : Array[RosNodeSubscription]
+  priv subscriptions : Array[RosNodeSubscriptionState]
   priv publishers : Array[RosNodePublisherEntry]
-  priv timers : Array[RosNodeTimer]
+  priv timers : Array[RosNodeTimerState]
   priv mut next_entity_key : UInt32
   priv mut executor_attached : Bool
+  priv mut closed : Bool
+  priv mut next_timer_id : UInt64
+  priv timer_changes : @aqueue.Queue[Unit]
+  priv lock : @async.Mutex
 }
 
 ///|
-priv struct RosNodeSubscription {
+priv struct RosNodeSubscriptionState {
   topic : @ros_types.RosTopic
   reader_id : @rtps.EntityId
   qos : MiddlewareQos
-  callback : async (Bytes) -> Result[Unit, String]
+  callback : async (Bytes) -> Result[Unit, @errors.RosError]
   mut readers : Array[MiddlewareReader]
+  mut active : Bool
 }
 
 ///|
@@ -24,16 +29,38 @@ priv struct RosNodePublisherEntry {
 }
 
 ///|
-priv struct RosNodeTimer {
+priv struct RosNodeTimerState {
+  id : UInt64
   timer : @async.Timer
-  callback : async () -> Unit
+  callback : async () -> Result[Unit, @errors.RosError]
+  mut active : Bool
+  processed : @aqueue.Queue[Unit]
 }
 
 ///|
 /// A publisher returned by `RosNode::create_publisher`.
 pub struct RosNodePublisher[T] {
   priv publisher : MiddlewarePublisher
-  priv encoder : (T) -> Result[Bytes, String]
+  priv encoder : (T) -> Result[Bytes, @errors.RosError]
+  priv lock : @async.Mutex
+}
+
+///|
+/// A subscription returned by `RosNode::create_subscription`.
+///
+/// Use `cancel` to stop callbacks and unregister the participant endpoint.
+pub struct RosSubscriptionHandle {
+  priv node : RosNode
+  priv reader_id : @rtps.EntityId
+}
+
+///|
+/// A timer returned by `RosNode::create_timer`.
+///
+/// Use `cancel` to stop firing and remove the timer from the node.
+pub struct RosTimerHandle {
+  priv node : RosNode
+  priv timer_id : UInt64
 }
 
 ///|
@@ -44,7 +71,7 @@ pub async fn RosNode::new(
   participant : RosParticipant,
   node_namespace : String,
   node_name : String,
-) -> Result[RosNode, String] {
+) -> Result[RosNode, @errors.RosError] {
   let middleware = RosMiddleware::new(participant)
   match middleware.set_node_identity(node_namespace, node_name) {
     Ok(_) => ()
@@ -67,6 +94,10 @@ pub async fn RosNode::new(
     timers: [],
     next_entity_key: 1U,
     executor_attached: false,
+    closed: false,
+    next_timer_id: 1UL,
+    timer_changes: Queue(kind=DiscardLatest(1)),
+    lock: Mutex(),
   })
 }
 
@@ -75,9 +106,13 @@ pub async fn RosNode::new(
 fn RosNode::next_entity_id(
   self : RosNode,
   kind : Byte,
-) -> Result[@rtps.EntityId, String] {
+) -> Result[@rtps.EntityId, @errors.RosError] {
   if self.next_entity_key > 0xFFFFFFU {
-    return Err("the ROS node exhausted its RTPS endpoint identifiers")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS node exhausted its RTPS endpoint identifiers",
+      ),
+    )
   }
   if self.next_entity_key == 0x677068U {
     self.next_entity_key += 1U
@@ -98,40 +133,60 @@ fn RosNode::next_entity_id(
 /// Create a ROS topic publisher.
 ///
 /// The encoder converts a message value to its serialized CDR payload.
+/// Creation is transactional: any failure after participant registration
+/// rolls back the local endpoint before returning the error.
 pub async fn[T] RosNode::create_publisher(
   self : RosNode,
   topic : @ros_types.RosTopic,
   type_hash : String,
-  encoder : (T) -> Result[Bytes, String],
+  encoder : (T) -> Result[Bytes, @errors.RosError],
   qos~ : @rtps.SedpQos = @rtps.SedpQos::reliable(),
-) -> Result[RosNodePublisher[T], String] {
+) -> Result[RosNodePublisher[T], @errors.RosError] {
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the ROS node is closed"))
+  }
   let middleware_qos = MiddlewareQos::from_backend(qos)
   let writer_id = match self.next_entity_id(0x03) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let middleware_publisher = match
-    self.middleware.create_publisher(
+    self.middleware.prepare_publisher(
       topic, type_hash, middleware_qos, writer_id,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.publishers.push({ publisher: middleware_publisher, })
-  let publisher_index = self.publishers.length() - 1
-  let graph = self.middleware.graph()
-  for subscription in graph.subscriptions() {
+  let endpoint_existed = self.middleware.has_local_endpoint(writer_id)
+  match
+    self.middleware.register_publisher(
+      topic, type_hash, middleware_qos, writer_id,
+    ) {
+    Ok(_) => ()
+    Err(message) => {
+      if !endpoint_existed {
+        self.middleware.rollback_endpoint(writer_id)
+      }
+      return Err(message)
+    }
+  }
+  for subscription in self.middleware.subscriptions_for_topic(topic) {
     if middleware_publisher.matches(subscription) {
-      match
-        self.publishers[publisher_index].publisher.add_subscription(
-          subscription,
-        ) {
+      match middleware_publisher.add_subscription(subscription) {
         Ok(_) => ()
-        Err(message) => return Err(message)
+        Err(message) => {
+          if !endpoint_existed {
+            self.middleware.rollback_endpoint(writer_id)
+          }
+          return Err(message)
+        }
       }
     }
   }
-  Ok({ publisher: middleware_publisher, encoder, })
+  self.lock.acquire()
+  self.publishers.push({ publisher: middleware_publisher, })
+  self.lock.release()
+  Ok({ publisher: middleware_publisher, encoder, lock: self.lock, })
 }
 
 ///|
@@ -162,8 +217,14 @@ pub fn[T] RosNodePublisher::pending_sample_count(
 pub async fn[T] RosNodePublisher::publish(
   self : RosNodePublisher[T],
   message : T,
-) -> Result[Unit, String] {
-  match self.publish_without_heartbeat(message) {
+) -> Result[Unit, @errors.RosError] {
+  let payload = match (self.encoder)(message) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.lock.acquire()
+  defer self.lock.release()
+  match self.publisher.publish(payload) {
     Ok(_) => self.publisher.send_heartbeat()
     Err(message) => Err(message)
   }
@@ -175,11 +236,13 @@ pub async fn[T] RosNodePublisher::publish(
 pub async fn[T] RosNodePublisher::publish_without_heartbeat(
   self : RosNodePublisher[T],
   message : T,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let payload = match (self.encoder)(message) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  self.lock.acquire()
+  defer self.lock.release()
   self.publisher.publish(payload)
 }
 
@@ -187,53 +250,115 @@ pub async fn[T] RosNodePublisher::publish_without_heartbeat(
 /// Create a subscription with a typed message callback.
 ///
 /// The decoder converts the serialized CDR payload to a message value.
+/// Decoder errors and callback errors propagate out of `Executor::spin`.
+/// Creation is transactional: failures roll back the node subscription and
+/// participant endpoint registration before returning the original error.
 pub async fn[T] RosNode::create_subscription(
   self : RosNode,
   topic : @ros_types.RosTopic,
   type_hash : String,
-  decoder : (Bytes) -> Result[T, String],
-  callback : async (T) -> Unit,
+  decoder : (Bytes) -> Result[T, @errors.RosError],
+  callback : async (T) -> Result[Unit, @errors.RosError],
   qos~ : @rtps.SedpQos = @rtps.SedpQos::reliable(),
-) -> Result[Unit, String] {
+) -> Result[RosSubscriptionHandle, @errors.RosError] {
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the ROS node is closed"))
+  }
   let middleware_qos = MiddlewareQos::from_backend(qos)
   if middleware_qos.is_transient_local() {
-    return Err("only volatile durability is supported for user topics")
+    return Err(
+      @errors.RosError::unsupported(
+        "only volatile durability is supported for user topics",
+      ),
+    )
   }
   let reader_id = match self.next_entity_id(0x04) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let message_callback : async (Bytes) -> Result[Unit, String] = async fn(
+  let message_callback : async (Bytes) -> Result[Unit, @errors.RosError] = async fn(
     payload,
   ) {
     let message = match decoder(payload) {
       Ok(value) => value
-      Err(_) => return Ok(())
+      Err(message) => return Err(message)
     }
     callback(message)
-    Ok(())
   }
+  let endpoint_existed = self.middleware.has_local_endpoint(reader_id)
   match
     self.middleware.register_subscription(
       topic, type_hash, middleware_qos, reader_id,
     ) {
     Ok(_) => ()
-    Err(message) => return Err(message)
+    Err(message) => {
+      if !endpoint_existed {
+        self.middleware.rollback_endpoint(reader_id)
+      }
+      return Err(message)
+    }
   }
+  let readers : Array[MiddlewareReader] = []
+  for publication in self.middleware.publications_for_topic(topic) {
+    if !middleware_matches_reader(topic, middleware_qos, publication) {
+      continue
+    }
+    let reader = match
+      self.middleware.create_reader(
+        topic, reader_id, middleware_qos, publication,
+      ) {
+      Ok(value) => value
+      Err(message) => {
+        if !endpoint_existed {
+          self.middleware.rollback_endpoint(reader_id)
+        }
+        return Err(message)
+      }
+    }
+    readers.push(reader)
+  }
+  self.lock.acquire()
   self.subscriptions.push({
     topic,
     reader_id,
     qos: middleware_qos,
     callback: message_callback,
-    readers: [],
+    readers,
+    active: true,
   })
-  let graph = self.middleware.graph()
-  for publication in graph.publications() {
-    if self.add_publication(publication) is Err(message) {
-      return Err(message)
+  self.lock.release()
+  Ok({ node: self, reader_id, })
+}
+
+///|
+/// Return whether this subscription is still active on its node.
+pub fn RosSubscriptionHandle::is_active(self : RosSubscriptionHandle) -> Bool {
+  !self.node.closed &&
+  self.node.find_active_subscription(self.reader_id) is Some(_)
+}
+
+///|
+/// Cancel this subscription, stop further callbacks, and unregister the
+/// participant endpoint.
+///
+/// Cancellation is idempotent and safe after the node or executor has shut
+/// down.
+pub async fn RosSubscriptionHandle::cancel(
+  self : RosSubscriptionHandle,
+) -> Result[Unit, @errors.RosError] {
+  self.node.lock.acquire()
+  let removed = self.node.deactivate_subscription(self.reader_id)
+  self.node.lock.release()
+  if !removed || self.node.closed {
+    return Ok(())
+  }
+  match self.node.middleware.unregister_endpoint(self.reader_id) {
+    Ok(_) => Ok(())
+    Err(message) => {
+      self.node.middleware.rollback_endpoint(self.reader_id)
+      Err(message)
     }
   }
-  Ok(())
 }
 
 ///|
@@ -241,9 +366,12 @@ pub async fn[T] RosNode::create_subscription(
 fn RosNode::add_publication(
   self : RosNode,
   publication : @rtps.SedpEndpointData,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   for index in 0..<self.subscriptions.length() {
     let subscription = self.subscriptions[index]
+    if !subscription.active {
+      continue
+    }
     if !middleware_matches_reader(
         subscription.topic,
         subscription.qos,
@@ -274,15 +402,51 @@ fn RosNode::add_publication(
 
 ///|
 /// Create a periodic callback driven by the executor.
+///
+/// Timer callbacks return a `Result`; errors propagate out of `Executor::spin`.
 pub fn RosNode::create_timer(
   self : RosNode,
   period_ms : Int32,
-  callback : async () -> Unit,
-) -> Result[Unit, String] {
-  if period_ms <= 0 {
-    return Err("a ROS timer period must be positive")
+  callback : async () -> Result[Unit, @errors.RosError],
+) -> Result[RosTimerHandle, @errors.RosError] {
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the ROS node is closed"))
   }
-  self.timers.push({ timer: Timer(period_ms), callback, })
+  if period_ms <= 0 {
+    return Err(
+      @errors.RosError::invalid_argument("a ROS timer period must be positive"),
+    )
+  }
+  let timer_id = self.next_timer_id
+  self.next_timer_id += 1UL
+  self.timers.push({
+    id: timer_id,
+    timer: Timer(period_ms),
+    callback,
+    active: true,
+    processed: Queue(kind=DiscardLatest(1)),
+  })
+  ignore(self.timer_changes.try_put(())) catch {
+    _ => ()
+  }
+  Ok({ node: self, timer_id, })
+}
+
+///|
+/// Return whether this timer is still active on its node.
+pub fn RosTimerHandle::is_active(self : RosTimerHandle) -> Bool {
+  !self.node.closed && self.node.has_active_timer(self.timer_id)
+}
+
+///|
+/// Cancel this timer and remove it from the node.
+///
+/// Cancellation wakes any waiting executor task immediately, is idempotent,
+/// and remains safe after the node or executor has shut down.
+pub fn RosTimerHandle::cancel(
+  self : RosTimerHandle,
+) -> Result[Unit, @errors.RosError] {
+  ignore(self.node.deactivate_timer(self.timer_id))
   Ok(())
 }
 
@@ -290,7 +454,9 @@ pub fn RosNode::create_timer(
 /// Send heartbeat announcements from all reliable publishers.
 pub async fn RosNode::send_publisher_heartbeats(
   self : RosNode,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
+  self.lock.acquire()
+  defer self.lock.release()
   for entry in self.publishers {
     if entry.publisher.send_heartbeat() is Err(message) {
       return Err(message)
@@ -302,22 +468,180 @@ pub async fn RosNode::send_publisher_heartbeats(
 ///|
 /// Close the participant owned by this node.
 pub fn RosNode::close(self : RosNode) -> Unit {
+  self.mark_closed()
   self.middleware.close()
 }
 
 ///|
 /// Dispose the node's endpoints and close its participant.
-pub async fn RosNode::dispose_and_close(self : RosNode) -> Result[Unit, String] {
-  self.middleware.dispose_and_close()
+pub async fn RosNode::dispose_and_close(
+  self : RosNode,
+) -> Result[Unit, @errors.RosError] {
+  let result = self.middleware.dispose_and_close()
+  self.mark_closed()
+  result
 }
+
+///|
+fn RosNode::mark_closed(self : RosNode) -> Unit {
+  if self.closed {
+    return
+  }
+  self.closed = true
+  self.cancel_all_timers()
+  for subscription in self.subscriptions {
+    subscription.active = false
+  }
+  self.subscriptions.clear()
+}
+
+///|
+fn RosNode::find_active_subscription(
+  self : RosNode,
+  reader_id : @rtps.EntityId,
+) -> RosNodeSubscriptionState? {
+  match
+    self.subscriptions.search_by(fn(subscription) {
+      subscription.active && subscription.reader_id == reader_id
+    }) {
+    Some(index) => Some(self.subscriptions[index])
+    None => None
+  }
+}
+
+///|
+fn RosNode::deactivate_subscription(
+  self : RosNode,
+  reader_id : @rtps.EntityId,
+) -> Bool {
+  match
+    self.subscriptions.search_by(fn(subscription) {
+      subscription.active && subscription.reader_id == reader_id
+    }) {
+    Some(index) => {
+      let subscription = self.subscriptions[index]
+      subscription.active = false
+      ignore(self.subscriptions.remove(index))
+      true
+    }
+    None => false
+  }
+}
+
+///|
+fn RosNode::find_active_timer(
+  self : RosNode,
+  timer_id : UInt64,
+) -> RosNodeTimerState? {
+  match
+    self.timers.search_by(fn(timer) { timer.active && timer.id == timer_id }) {
+    Some(index) => Some(self.timers[index])
+    None => None
+  }
+}
+
+///|
+fn RosNode::has_active_timer(self : RosNode, timer_id : UInt64) -> Bool {
+  self.find_active_timer(timer_id) is Some(_)
+}
+
+///|
+fn RosNode::deactivate_timer(self : RosNode, timer_id : UInt64) -> Bool {
+  match
+    self.timers.search_by(fn(timer) { timer.active && timer.id == timer_id }) {
+    Some(index) => {
+      let timer = self.timers[index]
+      timer.active = false
+      ignore(self.timers.remove(index))
+      timer.timer.cancel()
+      ignore(timer.processed.try_put(())) catch {
+        _ => ()
+      }
+      ignore(self.timer_changes.try_put(())) catch {
+        _ => ()
+      }
+      true
+    }
+    None => false
+  }
+}
+
+///|
+fn RosNode::cancel_all_timers(self : RosNode) -> Unit {
+  let had_timers = self.timers.length() > 0
+  for timer in self.timers {
+    if timer.active {
+      timer.active = false
+      timer.timer.cancel()
+      ignore(timer.processed.try_put(())) catch {
+        _ => ()
+      }
+    }
+  }
+  self.timers.clear()
+  if had_timers {
+    ignore(self.timer_changes.try_put(())) catch {
+      _ => ()
+    }
+  }
+}
+
+///|
+/// Acknowledgment gate for one executor event source.
+///
+/// A socket pump waits on its gate after enqueuing an event, so it reads the
+/// next datagram only after the executor loop has finished processing the
+/// previous one. This bounds in-flight work independently of the bounded event
+/// queue itself.
+priv struct RosExecutorPumpGate {
+  processed : @aqueue.Queue[Unit]
+}
+
+///|
+fn RosExecutorPumpGate::new() -> RosExecutorPumpGate {
+  { processed: Queue(kind=DiscardLatest(1)), }
+}
+
+///|
+async fn RosExecutorPumpGate::wait_processed(
+  self : RosExecutorPumpGate,
+) -> Unit {
+  self.processed.get()
+}
+
+///|
+fn RosExecutorPumpGate::mark_processed(self : RosExecutorPumpGate) -> Unit {
+  ignore(self.processed.try_put(())) catch {
+    _ => ()
+  }
+}
+
+///|
+const ROS_EXECUTOR_EVENT_CAPACITY : Int32 = 1
 
 ///|
 /// One event selected by the executor's asynchronous wait loop.
 priv enum RosExecutorEvent {
-  Discovery(Int32, Result[MiddlewareDiscovery, String])
-  Datagram(Int32, Result[MiddlewareIncoming, String])
-  Timer(Int32, Int32)
+  Discovery(Int32, MiddlewareDiscovery, RosExecutorPumpGate)
+  Datagram(Int32, MiddlewareIncoming, RosExecutorPumpGate)
+  Timer(Int32, UInt64)
+  Failure(@errors.RosError)
   Shutdown
+}
+
+///|
+priv enum RosTimerPumpSignal {
+  Fired(UInt64)
+  Removed
+  TimersChanged
+}
+
+///|
+async fn enqueue_executor_event(
+  events : @aqueue.Queue[RosExecutorEvent],
+  event : RosExecutorEvent,
+) -> Unit {
+  events.put(event)
 }
 
 ///|
@@ -359,14 +683,14 @@ fn RosNodeExecutorInterface::detach(self : RosNodeExecutorInterface) -> Unit {
 async fn RosNodeExecutorInterface::announce_spdp_forever(
   self : RosNodeExecutorInterface,
   period_ms : Int32,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.node.middleware.announce_spdp_forever(period_ms)
 }
 
 ///|
 async fn RosNodeExecutorInterface::send_heartbeats(
   self : RosNodeExecutorInterface,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   match self.node.middleware.send_discovery_heartbeats() {
     Ok(_) => self.node.send_publisher_heartbeats()
     Err(message) => Err(message)
@@ -376,47 +700,134 @@ async fn RosNodeExecutorInterface::send_heartbeats(
 ///|
 async fn RosNodeExecutorInterface::receive_discovery(
   self : RosNodeExecutorInterface,
-) -> Result[MiddlewareDiscovery, String] {
+) -> Result[MiddlewareDiscovery, @errors.RosError] {
   self.node.middleware.receive_discovery_once()
 }
 
 ///|
 async fn RosNodeExecutorInterface::receive_datagram(
   self : RosNodeExecutorInterface,
-) -> Result[MiddlewareIncoming, String] {
+) -> Result[MiddlewareIncoming, @errors.RosError] {
   self.node.middleware.wait_datagram()
 }
 
 ///|
-fn RosNodeExecutorInterface::timer_count(
+async fn RosNodeExecutorInterface::pump_discovery(
   self : RosNodeExecutorInterface,
-) -> Int32 {
-  self.node.timers.length()
+  node_index : Int32,
+  events : @aqueue.Queue[RosExecutorEvent],
+) -> Unit {
+  let gate = RosExecutorPumpGate::new()
+  while true {
+    match self.receive_discovery() {
+      Ok(event) => {
+        enqueue_executor_event(events, Discovery(node_index, event, gate))
+        gate.wait_processed()
+      }
+      Err(message) => {
+        enqueue_executor_event(events, Failure(message))
+        return
+      }
+    }
+  }
 }
 
 ///|
-async fn RosNodeExecutorInterface::wait_timer(
+async fn RosNodeExecutorInterface::pump_datagrams(
   self : RosNodeExecutorInterface,
-  timer_index : Int32,
+  node_index : Int32,
+  events : @aqueue.Queue[RosExecutorEvent],
 ) -> Unit {
-  self.node.timers[timer_index].timer.wait()
+  let gate = RosExecutorPumpGate::new()
+  while true {
+    match self.receive_datagram() {
+      Ok(incoming) => {
+        enqueue_executor_event(events, Datagram(node_index, incoming, gate))
+        gate.wait_processed()
+      }
+      Err(message) => {
+        enqueue_executor_event(events, Failure(message))
+        return
+      }
+    }
+  }
+}
+
+///|
+async fn RosNodeExecutorInterface::run_timer_pump(
+  self : RosNodeExecutorInterface,
+  node_index : Int32,
+  events : @aqueue.Queue[RosExecutorEvent],
+) -> Unit {
+  while true {
+    let waits : Array[async () -> RosTimerPumpSignal] = []
+    for index in 0..<self.node.timers.length() {
+      let timer = self.node.timers[index]
+      if timer.active {
+        waits.push(async fn() {
+          let active = try {
+            timer.timer.wait()
+            timer.active
+          } catch {
+            _ => false
+          }
+          if active {
+            Fired(timer.id)
+          } else {
+            Removed
+          }
+        })
+      }
+    }
+    let changes = self.node.timer_changes
+    waits.push(async fn() {
+      changes.get()
+      TimersChanged
+    })
+    match @async.any(waits) {
+      Fired(timer_id) => {
+        let timer = match self.node.find_active_timer(timer_id) {
+          Some(value) => value
+          None => continue
+        }
+        enqueue_executor_event(events, Timer(node_index, timer_id))
+        timer.processed.get()
+      }
+      Removed | TimersChanged => ()
+    }
+  }
 }
 
 ///|
 async fn RosNodeExecutorInterface::run_timer(
   self : RosNodeExecutorInterface,
-  timer_index : Int32,
-) -> Unit {
-  let callback = self.node.timers[timer_index].callback
-  callback()
-  self.node.timers[timer_index].timer.refresh()
+  timer_id : UInt64,
+) -> Result[Unit, @errors.RosError] {
+  let timer = match self.node.find_active_timer(timer_id) {
+    Some(value) => value
+    None => return Ok(())
+  }
+  match (timer.callback)() {
+    Ok(_) => {
+      if timer.active && self.node.has_active_timer(timer_id) {
+        timer.timer.refresh()
+        ignore(timer.processed.try_put(())) catch {
+          _ => ()
+        }
+      }
+      Ok(())
+    }
+    Err(message) => Err(message)
+  }
 }
 
 ///|
-fn RosNodeExecutorInterface::handle_discovery_event(
+async fn RosNodeExecutorInterface::handle_discovery_event(
   self : RosNodeExecutorInterface,
   event : MiddlewareDiscovery,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
+  self.node.lock.acquire()
+  defer self.node.lock.release()
   self.node.handle_discovery_event(event.event)
 }
 
@@ -424,7 +835,7 @@ fn RosNodeExecutorInterface::handle_discovery_event(
 async fn RosNodeExecutorInterface::handle_message(
   self : RosNodeExecutorInterface,
   incoming : MiddlewareIncoming,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.node.handle_message(incoming)
 }
 
@@ -453,21 +864,37 @@ pub fn Executor::new() -> Executor {
 pub fn Executor::add_node(
   self : Executor,
   node : RosNode,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.running {
-    return Err("cannot add a ROS node while the executor is spinning")
+    return Err(
+      @errors.RosError::invalid_state(
+        "cannot add a ROS node while the executor is spinning",
+      ),
+    )
   }
   if self.shutdown_requested {
-    return Err("cannot add a ROS node after the executor was shut down")
+    return Err(
+      @errors.RosError::invalid_state(
+        "cannot add a ROS node after the executor was shut down",
+      ),
+    )
   }
   let node_interface = node.executor_interface()
   if node_interface.is_attached() {
-    return Err("a ROS node can only belong to one executor")
+    return Err(
+      @errors.RosError::invalid_state(
+        "a ROS node can only belong to one executor",
+      ),
+    )
   }
   if self.nodes.any(fn(existing) {
       existing.participant_guid() == node_interface.participant_guid()
     }) {
-    return Err("the ROS node is already attached to this executor")
+    return Err(
+      @errors.RosError::invalid_state(
+        "the ROS node is already attached to this executor",
+      ),
+    )
   }
   node_interface.attach()
   self.nodes.push(node_interface)
@@ -499,15 +926,21 @@ fn Executor::detach_nodes(self : Executor) -> Unit {
 
 ///|
 /// Wait for input and execute callbacks until shutdown is requested.
-pub async fn Executor::spin(self : Executor) -> Result[Unit, String] {
+pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
   if self.running {
-    return Err("the ROS executor is already spinning")
+    return Err(
+      @errors.RosError::invalid_state("the ROS executor is already spinning"),
+    )
   }
   if self.shutdown_requested {
     return Ok(())
   }
   if self.nodes.length() == 0 {
-    return Err("cannot spin an executor with no ROS nodes")
+    return Err(
+      @errors.RosError::invalid_state(
+        "cannot spin an executor with no ROS nodes",
+      ),
+    )
   }
   self.running = true
   defer {
@@ -515,13 +948,21 @@ pub async fn Executor::spin(self : Executor) -> Result[Unit, String] {
     self.detach_nodes()
   }
   let result = @async.handle_cancellation(async fn() {
-    let mut result : Result[Unit, String] = Ok(())
+    let mut result : Result[Unit, @errors.RosError] = Ok(())
     @async.with_task_group() <| group => {
-      for node in self.nodes {
+      let events : @aqueue.Queue[RosExecutorEvent] = Queue(
+        kind=Blocking(ROS_EXECUTOR_EVENT_CAPACITY),
+      )
+      group.spawn_bg(no_wait=true) <| () => {
+        self.shutdown_queue.get()
+        enqueue_executor_event(events, Shutdown)
+      }
+      for node_index in 0..<self.nodes.length() {
+        let node = self.nodes[node_index]
         group.spawn_bg(no_wait=true) <| () => {
           match node.announce_spdp_forever(1000) {
             Ok(_) => ()
-            Err(message) => fail(message)
+            Err(message) => enqueue_executor_event(events, Failure(message))
           }
         }
         group.spawn_bg(no_wait=true) <| () => {
@@ -531,18 +972,39 @@ pub async fn Executor::spin(self : Executor) -> Result[Unit, String] {
             heartbeat_timer.refresh()
             match node.send_heartbeats() {
               Ok(_) => ()
-              Err(message) => fail(message)
+              Err(message) => {
+                enqueue_executor_event(events, Failure(message))
+                return
+              }
             }
           }
         }
+        group.spawn_bg(no_wait=true) <| () => {
+          node.pump_discovery(node_index, events)
+        }
+        group.spawn_bg(no_wait=true) <| () => {
+          node.pump_datagrams(node_index, events)
+        }
+        group.spawn_bg(no_wait=true) <| () => {
+          node.run_timer_pump(node_index, events)
+        }
       }
-      result = self.spin_loop()
+      result = self.spin_loop(events)
     }
-    self.running = false
     result
   }) catch {
-    Failure(message) => return Err(message)
-    _ => return Err("a ROS executor task failed")
+    Failure(message) =>
+      return Err(
+        @errors.RosError::invalid_state(
+          "unexpected ROS executor failure: " + message,
+        ),
+      )
+    error =>
+      return Err(
+        @errors.RosError::invalid_state(
+          "unexpected ROS executor failure: " + @debug.to_string(error),
+        ),
+      )
   }
   match result {
     Some(value) => value
@@ -551,45 +1013,31 @@ pub async fn Executor::spin(self : Executor) -> Result[Unit, String] {
 }
 
 ///|
-async fn Executor::spin_loop(self : Executor) -> Result[Unit, String] {
+/// Wait for queued events and execute callbacks sequentially.
+async fn Executor::spin_loop(
+  self : Executor,
+  events : @aqueue.Queue[RosExecutorEvent],
+) -> Result[Unit, @errors.RosError] {
   while !self.shutdown_requested {
-    let tasks : Array[async () -> RosExecutorEvent] = []
-    tasks.push(async fn() {
-      self.shutdown_queue.get()
-      Shutdown
-    })
-    for node_index in 0..<self.nodes.length() {
-      let node = self.nodes[node_index]
-      tasks.push(async fn() { Discovery(node_index, node.receive_discovery()) })
-      tasks.push(async fn() { Datagram(node_index, node.receive_datagram()) })
-      for timer_index in 0..<node.timer_count() {
-        tasks.push(async fn() {
-          node.wait_timer(timer_index)
-          Timer(node_index, timer_index)
-        })
-      }
-    }
-    match @async.any(tasks, allow_failure=true) {
+    let event = events.get()
+    match event {
       Shutdown => return Ok(())
-      Discovery(node_index, result) =>
-        match result {
-          Ok(event) =>
-            if self.nodes[node_index].handle_discovery_event(event)
-              is Err(message) {
-              return Err(message)
-            }
+      Failure(message) => return Err(message)
+      Discovery(node_index, discovery, gate) =>
+        match self.nodes[node_index].handle_discovery_event(discovery) {
+          Ok(_) => gate.mark_processed()
           Err(message) => return Err(message)
         }
-      Datagram(node_index, result) =>
-        match result {
-          Ok(incoming) =>
-            if self.nodes[node_index].handle_message(incoming) is Err(message) {
-              return Err(message)
-            }
-          Err(_) => ()
+      Datagram(node_index, incoming, gate) =>
+        match self.nodes[node_index].handle_message(incoming) {
+          Ok(_) => gate.mark_processed()
+          Err(message) => return Err(message)
         }
-      Timer(node_index, timer_index) =>
-        self.nodes[node_index].run_timer(timer_index)
+      Timer(node_index, timer_id) =>
+        match self.nodes[node_index].run_timer(timer_id) {
+          Ok(_) => ()
+          Err(message) => return Err(message)
+        }
     }
   }
   Ok(())
@@ -598,8 +1046,8 @@ async fn Executor::spin_loop(self : Executor) -> Result[Unit, String] {
 ///|
 fn RosNode::handle_discovery_event(
   self : RosNode,
-  event : @wire.DiscoveryEvent,
-) -> Result[Unit, String] {
+  event : @rtps.DiscoveryEvent,
+) -> Result[Unit, @errors.RosError] {
   match event {
     Publication(publication) => self.add_publication(publication)
     Subscription(subscription) => {
@@ -652,27 +1100,95 @@ fn RosNode::handle_discovery_event(
 }
 
 ///|
-async fn RosNode::handle_message(
+priv struct RosNodeSubscriptionSnapshot {
+  reader_id : @rtps.EntityId
+  callback : async (Bytes) -> Result[Unit, @errors.RosError]
+  readers : Array[MiddlewareReader]
+}
+
+///|
+async fn RosNode::handle_publisher_incoming(
   self : RosNode,
   incoming : MiddlewareIncoming,
-) -> Result[Unit, String] {
-  if self.middleware.handle_datagram(incoming) is Err(message) {
-    return Err(message)
-  }
+) -> Result[Unit, @errors.RosError] {
+  self.lock.acquire()
+  defer self.lock.release()
   for entry in self.publishers {
     if entry.publisher.handle_incoming(incoming) is Err(message) {
       return Err(message)
     }
   }
-  for subscription_index in 0..<self.subscriptions.length() {
-    let callback = self.subscriptions[subscription_index].callback
-    let reader_count = self.subscriptions[subscription_index].readers.length()
-    for reader_index in 0..<reader_count {
-      let reader = self.subscriptions[subscription_index].readers[reader_index]
-      guard reader.take_incoming(incoming) is Ok(payloads) else { continue }
+  Ok(())
+}
+
+///|
+async fn RosNode::snapshot_active_subscriptions(
+  self : RosNode,
+) -> Array[RosNodeSubscriptionSnapshot] {
+  self.lock.acquire()
+  defer self.lock.release()
+  let snapshots : Array[RosNodeSubscriptionSnapshot] = []
+  for subscription in self.subscriptions {
+    if subscription.active {
+      snapshots.push({
+        reader_id: subscription.reader_id,
+        callback: subscription.callback,
+        readers: subscription.readers.copy(),
+      })
+    }
+  }
+  snapshots
+}
+
+///|
+async fn RosNode::take_reader_payloads(
+  self : RosNode,
+  reader_id : @rtps.EntityId,
+  reader : MiddlewareReader,
+  incoming : MiddlewareIncoming,
+) -> Result[Array[Bytes]?, @errors.RosError] {
+  self.lock.acquire()
+  defer self.lock.release()
+  if self.find_active_subscription(reader_id) is None {
+    return Ok(None)
+  }
+  match reader.take_incoming(incoming) {
+    Ok(value) => Ok(Some(value))
+    Err(message) => Err(message)
+  }
+}
+
+///|
+async fn RosNode::handle_message(
+  self : RosNode,
+  incoming : MiddlewareIncoming,
+) -> Result[Unit, @errors.RosError] {
+  match self.handle_publisher_incoming(incoming) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let subscriptions = self.snapshot_active_subscriptions()
+  for subscription in subscriptions {
+    if self.find_active_subscription(subscription.reader_id) is None {
+      continue
+    }
+    for reader in subscription.readers {
+      if self.find_active_subscription(subscription.reader_id) is None {
+        break
+      }
+      let payloads = match
+        self.take_reader_payloads(subscription.reader_id, reader, incoming) {
+        Ok(Some(value)) => value
+        Ok(None) => break
+        Err(message) => return Err(message)
+      }
       for payload in payloads {
-        if callback(payload) is Err(message) {
-          return Err(message)
+        if self.find_active_subscription(subscription.reader_id) is None {
+          break
+        }
+        match (subscription.callback)(payload) {
+          Ok(_) => ()
+          Err(message) => return Err(message)
         }
       }
     }

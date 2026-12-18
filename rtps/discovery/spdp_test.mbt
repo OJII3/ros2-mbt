@@ -1,5 +1,5 @@
 ///|
-fn spdp_test_guid() -> Result[@core.Guid, String] {
+fn spdp_test_guid() -> Result[@core.Guid, @errors.RosError] {
   match @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Err(message) => Err(message)
     Ok(prefix) =>
@@ -14,11 +14,11 @@ fn spdp_test_guid() -> Result[@core.Guid, String] {
 test "SPDP participant data builds RTPS parameters" {
   let guid = match spdp_test_guid() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let locator = match @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7400) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant = @discovery.SpdpParticipantData::new(
     guid,
@@ -46,13 +46,13 @@ test "SPDP participant data builds RTPS parameters" {
   let decoded = match
     @core.ParameterList::from_cdr_bytes(participant.to_cdr_bytes()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.values(), values)
   let decoded_participant = match
     @discovery.SpdpParticipantData::from_cdr_bytes(participant.to_cdr_bytes()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded_participant.to_cdr_bytes(), participant.to_cdr_bytes())
 }
@@ -193,7 +193,7 @@ test "SPDP parser rejects invalid participant lease durations" {
 test "SPDP participant data creates a DATA submessage" {
   let guid = match spdp_test_guid() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant = @discovery.SpdpParticipantData::new(
     guid,
@@ -210,7 +210,7 @@ test "SPDP participant data creates a DATA submessage" {
       @discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match
     @core.EntityId::new(
@@ -218,7 +218,7 @@ test "SPDP participant data creates a DATA submessage" {
       @discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let data = participant.to_data_submessage(reader_id, writer_id, 1L)
   assert_eq(data.serialized_payload(), participant.to_cdr_bytes())
@@ -226,7 +226,7 @@ test "SPDP participant data creates a DATA submessage" {
   let parsed_participant = match
     @discovery.SpdpParticipantData::from_data_submessage(data) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(parsed_participant.to_cdr_bytes(), participant.to_cdr_bytes())
   let message = participant.to_message(reader_id, writer_id, 1L)
@@ -313,5 +313,64 @@ test "SPDP builds a participant dispose DATA sample" {
   assert_eq(
     @discovery.SpdpParticipantData::participant_guid_from_key_data(data).unwrap(),
     guid,
+  )
+}
+
+///|
+test "SPDP locator getters return snapshots" {
+  let participant = @discovery.SpdpParticipantData::new(
+    spdp_test_guid().unwrap(),
+    @core.VendorId::new(1, 15),
+    0,
+    60,
+    0,
+    @discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
+  )
+  let locator = @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7410).unwrap()
+  participant.add_metatraffic_unicast(locator)
+  participant.add_metatraffic_multicast(locator)
+  participant.add_default_unicast(locator)
+  participant.add_default_multicast(locator)
+  let metatraffic_unicast = participant.metatraffic_unicast_locators()
+  metatraffic_unicast.clear()
+  assert_eq(participant.metatraffic_unicast_locators().length(), 1)
+  let metatraffic_multicast = participant.metatraffic_multicast_locators()
+  metatraffic_multicast.clear()
+  assert_eq(participant.metatraffic_multicast_locators().length(), 1)
+  let default_unicast = participant.default_unicast_locators()
+  default_unicast.clear()
+  assert_eq(participant.default_unicast_locators().length(), 1)
+  let default_multicast = participant.default_multicast_locators()
+  default_multicast.clear()
+  assert_eq(participant.default_multicast_locators().length(), 1)
+}
+
+///|
+test "SPDP DATA default domain applies when PID_DOMAIN_ID is omitted" {
+  let guid = spdp_test_guid().unwrap()
+  let parameters = @core.ParameterList::new()
+  parameters.add(
+    @core.Parameter::new(@core.PID_PARTICIPANT_GUID, guid.to_bytes()),
+  )
+  let data = @core.DataSubmessage::new(
+    @core.EntityId::unknown(),
+    @core.EntityId::unknown(),
+    1L,
+    parameters.to_cdr_bytes(),
+  )
+  assert_eq(
+    @discovery.SpdpParticipantData::from_data_submessage(data)
+    .unwrap()
+    .domain_id(),
+    0U,
+  )
+  assert_eq(
+    @discovery.SpdpParticipantData::from_data_submessage(
+      data,
+      default_domain_id=42U,
+    )
+    .unwrap()
+    .domain_id(),
+    42U,
   )
 }

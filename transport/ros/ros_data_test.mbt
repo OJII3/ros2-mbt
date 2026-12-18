@@ -3,7 +3,7 @@ async test "ROS subscription validates the topic identity" {
   let topic = match
     @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let best_effort_qos = @rtps.SedpQos::new(
     @rtps.RELIABILITY_BEST_EFFORT,
@@ -14,20 +14,20 @@ async test "ROS subscription validates the topic identity" {
   let other_topic = match
     @ros_types.RosTopic::new("/other", "std_msgs", "msg", "String") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match @rtps.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let reader_id = match @rtps.EntityId::new(b"sub", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
@@ -35,16 +35,16 @@ async test "ROS subscription validates the topic identity" {
   defer sender.close()
   let sender_locator = match sender.local_unicast_locator() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let publication = match
-    topic.to_sedp_with_qos(
+    topic.to_sedp(
       Publication,
       @rtps.Guid::new(prefix, writer_id),
-      best_effort_qos,
+      qos=best_effort_qos,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   publication.add_unicast_locator(sender_locator)
   assert_true(
@@ -53,8 +53,6 @@ async test "ROS subscription validates the topic identity" {
     )
     is Err(_),
   )
-  sender.close()
-  receiver.close()
 }
 
 ///|
@@ -62,7 +60,7 @@ async test "ROS subscription receives a payload from the reliable publisher" {
   let topic = match
     @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let best_effort_qos = @rtps.SedpQos::new(
     @rtps.RELIABILITY_BEST_EFFORT,
@@ -73,15 +71,15 @@ async test "ROS subscription receives a payload from the reliable publisher" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match @rtps.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let reader_id = match @rtps.EntityId::new(b"sub", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
@@ -89,68 +87,68 @@ async test "ROS subscription receives a payload from the reliable publisher" {
   defer sender.close()
   let receiver_locator = match receiver.local_unicast_locator() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let sender_locator = match sender.local_unicast_locator() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let publication = match
-    topic.to_sedp_with_qos(
+    topic.to_sedp(
       Publication,
       @rtps.Guid::new(prefix, writer_id),
-      best_effort_qos,
+      qos=best_effort_qos,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   publication.add_unicast_locator(sender_locator)
   let subscription = match
-    topic.to_sedp_with_qos(
+    topic.to_sedp(
       Subscription,
       @rtps.Guid::new(prefix, reader_id),
-      best_effort_qos,
+      qos=best_effort_qos,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   subscription.add_unicast_locator(receiver_locator)
   let publisher = match
-    @ros.ReliableRosPublisher::new_for_subscription(
-      topic,
-      sender,
-      prefix,
-      @rtps.VendorId::new(1, 15),
-      writer_id,
-      subscription,
-      1L,
+    @ros.ReliableRosPublisher::new(
+      {
+        topic,
+        socket: sender,
+        guid_prefix: prefix,
+        vendor_id: @rtps.VendorId::new(1, 15),
+        writer_id,
+        first_sequence_number: 1L,
+      },
+      subscription~,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let subscriber = match
     @ros.RosSubscription::new_for_publication(
       topic, receiver, reader_id, publication,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let message = @ros_types.StringMessage::new("hello from the ROS facade")
   match publisher.publish(message.to_cdr_bytes()) {
     Ok(_) => ()
-    Err(error) => fail(error)
+    Err(error) => fail(error.to_string())
   }
   let (payload, source) = match test_receive(() => subscriber.receive()) {
     Ok(value) => value
-    Err(error) => fail(error)
+    Err(error) => fail(error.to_string())
   }
   let decoded = match @ros_types.StringMessage::from_cdr_bytes(payload) {
     Ok(value) => value
-    Err(error) => fail(error)
+    Err(error) => fail(error.to_string())
   }
   assert_eq(decoded.data(), message.data())
   assert_eq(publisher.next_sequence_number(), 2L)
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  publisher.close()
-  subscriber.close()
 }

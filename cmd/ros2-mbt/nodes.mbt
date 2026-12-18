@@ -18,18 +18,20 @@ fn node_names(graph : @transport.DiscoveryGraph) -> Array[String] {
 }
 
 ///|
-async fn run_node_list(spin_time_ms : Int32) -> Result[Unit, String] {
+async fn run_node_list(spin_time_ms : Int32) -> Result[Unit, @errors.RosError] {
   let cli = match new_cli_participant(true) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let mut result : Result[Unit, String] = Ok(())
+  let mut result : Result[Unit, @errors.RosError] = Ok(())
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match cli.participant.announce_spdp_forever(CLI_DISCOVERY_INTERVAL_MS) {
         Ok(_) => ()
         Err(message) =>
-          println("error: discovery announcement failed: " + message)
+          println(
+            "error: discovery announcement failed: " + message.to_string(),
+          )
       }
     }
     result = match spin_discovery(cli.participant, spin_time_ms, true) {

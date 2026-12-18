@@ -26,7 +26,14 @@ pub fn Defaulted::new(
   history : Array[Int32],
   zeros : Array[Int32],
 ) -> Defaulted {
-  { enabled, count, label, samples, history, zeros, }
+  {
+    enabled,
+    count,
+    label,
+    samples: samples.copy(),
+    history: history.copy(),
+    zeros: zeros.copy(),
+  }
 }
 
 ///|
@@ -38,7 +45,7 @@ pub fn Defaulted::default() -> Defaulted {
   let samples : Array[Int32] = [1, 2, 3]
   let history : Array[Int32] = []
   let zeros : Array[Int32] = Array::make(2, 0)
-  Defaulted::new(enabled, count, label, samples, history, zeros)
+  { enabled, count, label, samples, history, zeros, }
 }
 
 ///|
@@ -62,17 +69,17 @@ pub fn Defaulted::label(self : Defaulted) -> String {
 ///|
 /// Return the message samples.
 pub fn Defaulted::samples(self : Defaulted) -> Array[Int32] {
-  self.samples
+  self.samples.copy()
 }
 
 ///|
 /// Return the message history.
 pub fn Defaulted::history(self : Defaulted) -> Array[Int32] {
-  self.history
+  self.history.copy()
 }
 
 ///|
 /// Return the message zero values.
 pub fn Defaulted::zeros(self : Defaulted) -> Array[Int32] {
-  self.zeros
+  self.zeros.copy()
 }

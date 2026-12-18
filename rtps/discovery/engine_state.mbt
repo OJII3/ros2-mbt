@@ -10,7 +10,7 @@ fn DiscoveryEngine::sedp_reader_index(
   self : DiscoveryEngine,
   writer_prefix : @core.GuidPrefix,
   writer_id : @core.EntityId,
-) -> Result[Int32, String] {
+) -> Result[Int32, @errors.RosError] {
   for index in 0..<self.sedp_readers.length() {
     let reader = self.sedp_readers[index]
     if reader.writer_prefix == writer_prefix && reader.writer_id == writer_id {
@@ -18,7 +18,11 @@ fn DiscoveryEngine::sedp_reader_index(
     }
   }
   if !self.can_add_discovery_reader() {
-    return Err("discovery receive writer limit reached")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "discovery receive writer limit reached",
+      ),
+    )
   }
   let kind = match SedpEndpointKind::from_builtin_writer_id(writer_id) {
     Ok(value) => value
@@ -40,14 +44,18 @@ fn DiscoveryEngine::spdp_fragment_reader_index(
   self : DiscoveryEngine,
   writer_prefix : @core.GuidPrefix,
   now_ms : Int64,
-) -> Result[Int32, String] {
+) -> Result[Int32, @errors.RosError] {
   for index in 0..<self.spdp_fragment_readers.length() {
     if self.spdp_fragment_readers[index].writer_prefix == writer_prefix {
       return Ok(index)
     }
   }
   if !self.can_add_discovery_reader() {
-    return Err("discovery receive writer limit reached")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "discovery receive writer limit reached",
+      ),
+    )
   }
   self.spdp_fragment_readers.push({
     writer_prefix,
@@ -119,7 +127,7 @@ fn DiscoveryEngine::acknowledgement_destination(
   prefix : @core.GuidPrefix,
   source : @core.Locator,
 ) -> @core.Locator {
-  for participant in self.spdp.participants() {
+  for participant in self.spdp.participants_for_read() {
     if participant.participant_guid().prefix() == prefix {
       for locator in participant.metatraffic_unicast_locators() {
         if locator.kind() == self.sender.destination.kind() {

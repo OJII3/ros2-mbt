@@ -7,16 +7,25 @@ async test "participant dispatcher recovers a dropped graph announcement" {
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
   let vendor_id = @rtps.VendorId::new(1, 15)
-  let local_identity = @wire.new_ddsi_participant(
-    local_prefix, vendor_id, 0, 0, 0x7F000001U, 60,
-  ).unwrap()
+  let local_identity = @wire.new_ddsi_participant({
+    guid_prefix: local_prefix,
+    vendor_id,
+    domain_id: 0,
+    participant_id: 0,
+    ip: 0x7F000001U,
+    lease_seconds: 60,
+  }).unwrap()
   let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer discovery_socket.close()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer user_socket.close()
-  let participant = RosParticipant::from_sockets(
-    discovery_socket, user_socket, local_identity, 0, 1L,
-  ).unwrap()
+  let participant = RosParticipant::from_sockets({
+    discovery_socket,
+    user_socket,
+    participant: local_identity,
+    domain_id: 0,
+    first_sequence_number: 1L,
+  }).unwrap()
   let remote_receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer remote_receiver.close()
   let publication_id = @rtps.EntityId::new(b"gph", 0x03).unwrap()
@@ -35,13 +44,25 @@ async test "participant dispatcher recovers a dropped graph announcement" {
   remote_subscription.add_unicast_locator(
     remote_receiver.local_unicast_locator().unwrap(),
   )
-  let remote_reader = ReliableRosDiscoverySubscription::new_for_publication(
-    remote_receiver, remote_prefix, vendor_id, subscription_id, local_publication,
-  ).unwrap()
-  let local_writer = ReliableRosDiscoveryPublisher::new_for_subscription(
-    user_socket, local_prefix, vendor_id, publication_id, remote_subscription, 1L,
-  ).unwrap()
-  participant.ros_graph.graph_publishers.push(local_writer)
+  let remote_reader = ReliableRosDiscoverySubscription::new_for_publication({
+    socket: remote_receiver,
+    guid_prefix: remote_prefix,
+    vendor_id,
+    reader_id: subscription_id,
+    publication: local_publication,
+  }).unwrap()
+  let local_writer = ReliableRosDiscoveryPublisher::new_for_subscription({
+    socket: user_socket,
+    guid_prefix: local_prefix,
+    vendor_id,
+    writer_id: publication_id,
+    subscription: remote_subscription,
+    first_sequence_number: 1L,
+  }).unwrap()
+  participant.ros_graph.graph_publishers.push({
+    guid: remote_subscription.endpoint_guid(),
+    publisher: local_writer,
+  })
   let gid = @ros_types.Gid::from_guid(
     @rtps.Guid::new(local_prefix, publication_id),
   )
@@ -49,17 +70,16 @@ async test "participant dispatcher recovers a dropped graph announcement" {
   let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker").unwrap()
   graph_node.add_writer_gid(gid)
   info.add_node(graph_node)
-  participant.ros_graph.graph_publishers[0].announce_once(info).unwrap()
-  ignore(remote_receiver.receive_message().unwrap())
-  ignore(remote_receiver.receive_message().unwrap())
+  participant.ros_graph.graph_publishers[0].publisher
+  .announce_once(info)
+  .unwrap()
+  ignore(@wire.receive_rtps_message(remote_receiver).unwrap())
+  ignore(@wire.receive_rtps_message(remote_receiver).unwrap())
   participant.send_ros_discovery_heartbeats().unwrap()
   ignore(
     @async.with_timeout(3000, () => remote_reader.receive_heartbeat()).unwrap(),
   )
-  let (message, source) = @async.with_timeout(3000, () => {
-    user_socket.receive_message()
-  }).unwrap()
-  participant.handle_user_message(message, source).unwrap()
+  ignore(participant.receive_user_message().unwrap())
   let (recovered, _) = @async.with_timeout(3000, () => remote_reader.receive()).unwrap()
   assert_eq(recovered.to_cdr_bytes(), info.to_cdr_bytes())
 }

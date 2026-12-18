@@ -2,7 +2,7 @@
 package "OJII3/ros2-mbt/cdr"
 
 import {
-  "moonbitlang/core/buffer",
+  "OJII3/ros2-mbt/errors",
 }
 
 // Values
@@ -16,42 +16,41 @@ pub const ENCAPSULATION_LENGTH : Int32 = 4
 
 // Types and methods
 pub struct Reader {
-  bytes : Bytes
-  mut offset : Int32
-  little_endian : Bool
+  // private fields
 }
-pub fn Reader::from_bytes(Bytes) -> Result[Self, String]
-pub fn Reader::read_bool(Self) -> Result[Bool, String]
-pub fn Reader::read_bounded_string(Self, Int32) -> Result[String, String]
-pub fn Reader::read_bounded_wstring(Self, Int32) -> Result[String, String]
-pub fn Reader::read_byte_array(Self, Int32) -> Result[Bytes, String]
-pub fn Reader::read_byte_array_to_array(Self, Int32) -> Result[Array[Byte], String]
-pub fn Reader::read_byte_sequence(Self) -> Result[Bytes, String]
-pub fn Reader::read_f32(Self) -> Result[Float, String]
-pub fn Reader::read_f32_array(Self, Int32) -> Result[Array[Float], String]
-pub fn Reader::read_f32_sequence(Self) -> Result[Array[Float], String]
-pub fn Reader::read_f64(Self) -> Result[Double, String]
-pub fn Reader::read_f64_array(Self, Int32) -> Result[Array[Double], String]
-pub fn Reader::read_f64_sequence(Self) -> Result[Array[Double], String]
-pub fn Reader::read_i16(Self) -> Result[Int32, String]
-pub fn Reader::read_i32(Self) -> Result[Int32, String]
-pub fn Reader::read_i32_array(Self, Int32) -> Result[Array[Int32], String]
-pub fn Reader::read_i32_sequence(Self) -> Result[Array[Int32], String]
-pub fn Reader::read_i64(Self) -> Result[Int64, String]
-pub fn Reader::read_i8(Self) -> Result[Int32, String]
-pub fn Reader::read_string(Self) -> Result[String, String]
-pub fn Reader::read_u16(Self) -> Result[UInt32, String]
-pub fn Reader::read_u32(Self) -> Result[UInt32, String]
-pub fn Reader::read_u32_array(Self, Int32) -> Result[Array[UInt32], String]
-pub fn Reader::read_u32_sequence(Self) -> Result[Array[UInt32], String]
-pub fn Reader::read_u64(Self) -> Result[UInt64, String]
-pub fn Reader::read_u8(Self) -> Result[Byte, String]
-pub fn Reader::read_wstring(Self) -> Result[String, String]
+pub fn Reader::from_bytes(Bytes) -> Result[Self, @errors.RosError]
+pub fn Reader::read_bool(Self) -> Result[Bool, @errors.RosError]
+pub fn Reader::read_bounded_string(Self, Int32) -> Result[String, @errors.RosError]
+pub fn Reader::read_bounded_wstring(Self, Int32) -> Result[String, @errors.RosError]
+pub fn Reader::read_byte_array(Self, Int32) -> Result[Bytes, @errors.RosError]
+pub fn Reader::read_byte_array_to_array(Self, Int32) -> Result[Array[Byte], @errors.RosError]
+pub fn Reader::read_byte_sequence(Self) -> Result[Bytes, @errors.RosError]
+pub fn Reader::read_f32(Self) -> Result[Float, @errors.RosError]
+pub fn Reader::read_f32_array(Self, Int32) -> Result[Array[Float], @errors.RosError]
+pub fn Reader::read_f32_sequence(Self) -> Result[Array[Float], @errors.RosError]
+pub fn Reader::read_f64(Self) -> Result[Double, @errors.RosError]
+pub fn Reader::read_f64_array(Self, Int32) -> Result[Array[Double], @errors.RosError]
+pub fn Reader::read_f64_sequence(Self) -> Result[Array[Double], @errors.RosError]
+pub fn Reader::read_i16(Self) -> Result[Int32, @errors.RosError]
+pub fn Reader::read_i32(Self) -> Result[Int32, @errors.RosError]
+pub fn Reader::read_i32_array(Self, Int32) -> Result[Array[Int32], @errors.RosError]
+pub fn Reader::read_i32_sequence(Self) -> Result[Array[Int32], @errors.RosError]
+pub fn Reader::read_i64(Self) -> Result[Int64, @errors.RosError]
+pub fn Reader::read_i8(Self) -> Result[Int32, @errors.RosError]
+pub fn Reader::read_string(Self) -> Result[String, @errors.RosError]
+pub fn Reader::read_u16(Self) -> Result[UInt32, @errors.RosError]
+pub fn Reader::read_u32(Self) -> Result[UInt32, @errors.RosError]
+pub fn Reader::read_u32_array(Self, Int32) -> Result[Array[UInt32], @errors.RosError]
+pub fn Reader::read_u32_sequence(Self) -> Result[Array[UInt32], @errors.RosError]
+pub fn Reader::read_u64(Self) -> Result[UInt64, @errors.RosError]
+pub fn Reader::read_u8(Self) -> Result[Byte, @errors.RosError]
+pub fn Reader::read_wstring(Self) -> Result[String, @errors.RosError]
 pub fn Reader::remaining(Self) -> Int32
+pub fn Reader::remaining_is_zero_filled(Self) -> Bool
 pub fn Reader::remaining_is_zero_padding(Self, Int32) -> Bool
 
 pub struct Writer {
-  buffer : @buffer.Buffer
+  // private fields
 }
 pub fn Writer::align_to(Self, Int32) -> Unit
 pub fn Writer::length(Self) -> Int32
@@ -59,8 +58,8 @@ pub fn Writer::new() -> Self
 pub fn Writer::to_bytes(Self) -> Bytes
 pub fn Writer::with_capacity(Int32) -> Self
 pub fn Writer::write_bool(Self, Bool) -> Unit
-pub fn Writer::write_bounded_string(Self, String, Int32) -> Result[Unit, String]
-pub fn Writer::write_bounded_wstring(Self, String, Int32) -> Result[Unit, String]
+pub fn Writer::write_bounded_string(Self, String, Int32) -> Result[Unit, @errors.RosError]
+pub fn Writer::write_bounded_wstring(Self, String, Int32) -> Result[Unit, @errors.RosError]
 pub fn Writer::write_byte_array(Self, Bytes) -> Unit
 pub fn Writer::write_byte_sequence(Self, Bytes) -> Unit
 pub fn Writer::write_f32(Self, Float) -> Unit
@@ -84,7 +83,7 @@ pub fn Writer::write_u32_array(Self, ArrayView[UInt32]) -> Unit
 pub fn Writer::write_u32_sequence(Self, ArrayView[UInt32]) -> Unit
 pub fn Writer::write_u64(Self, UInt64) -> Unit
 pub fn Writer::write_u8(Self, Byte) -> Unit
-pub fn Writer::write_wstring(Self, String) -> Result[Unit, String]
+pub fn Writer::write_wstring(Self, String) -> Result[Unit, @errors.RosError]
 
 // Type aliases
 

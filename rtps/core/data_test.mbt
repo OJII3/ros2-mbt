@@ -1,5 +1,5 @@
 ///|
-fn test_entity_id(kind : Byte) -> Result[@core.EntityId, String] {
+fn test_entity_id(kind : Byte) -> Result[@core.EntityId, @errors.RosError] {
   @core.EntityId::new(b"abc", kind)
 }
 
@@ -7,29 +7,29 @@ fn test_entity_id(kind : Byte) -> Result[@core.EntityId, String] {
 test "RTPS DATA submessage round trip" {
   let reader_id = match test_entity_id(0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match test_entity_id(0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let data = @core.DataSubmessage::new(
     reader_id, writer_id, 7L, b"\x00\x01\x00\x00",
   )
   let encoded = match data.to_submessage().to_bytes() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(
     encoded, b"\x15\x05\x18\x00\x00\x00\x10\x00abc\xC7abc\xC2\x00\x00\x00\x00\x07\x00\x00\x00\x00\x01\x00\x00",
   )
   let submessage = match @core.Submessage::from_bytes(encoded) {
     Ok((value, _)) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let decoded = match @core.DataSubmessage::from_submessage(submessage) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded, data)
 }
@@ -99,11 +99,11 @@ test "RTPS DATA parser normalizes big-endian inline QoS" {
 test "RTPS DATA supports inline QoS" {
   let reader_id = match test_entity_id(0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match test_entity_id(0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let inline_qos = @core.ParameterList::new()
   inline_qos.add(@core.Parameter::new(@core.PID_VENDOR_ID, b"\x01\x0F\x00\x00"))
@@ -114,15 +114,15 @@ test "RTPS DATA supports inline QoS" {
     @core.Submessage::from_bytes(
       match data.to_submessage().to_bytes() {
         Ok(value) => value
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       },
     ) {
     Ok((value, _)) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let decoded = match @core.DataSubmessage::from_submessage(submessage) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.inline_qos(), inline_qos.to_bytes())
   assert_eq(decoded.serialized_payload(), b"payload")
@@ -154,11 +154,11 @@ test "RTPS DATA_FRAG parser accepts a big-endian body" {
 test "RTPS DATA preserves extra flags and inline QoS offset wire order" {
   let reader_id = match test_entity_id(0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match test_entity_id(0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"payload")
   let payload = data.to_payload()
@@ -171,7 +171,7 @@ test "RTPS DATA preserves extra flags and inline QoS offset wire order" {
       @core.Submessage::new(Data, data.flags(), payload),
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.extra_flags.to_int(), 0)
   assert_eq(decoded.octets_to_inline_qos.to_int(), 16)
@@ -182,20 +182,20 @@ test "RTPS DATA carries a related sample identity" {
   let prefix = match
     @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match @core.EntityId::new(b"wrt", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let reader_id = match @core.EntityId::new(b"rdr", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let identity = match
     @core.SampleIdentity::new(@core.Guid::new(prefix, writer_id), 9L) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"reply").with_related_sample_identity(
     identity,
@@ -206,15 +206,15 @@ test "RTPS DATA carries a related sample identity" {
         @core.Submessage::from_bytes(
           match data.to_submessage().to_bytes() {
             Ok(value) => value
-            Err(message) => fail(message)
+            Err(message) => fail(message.to_string())
           },
         ) {
         Ok((value, _)) => value
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       },
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.related_sample_identity(), Ok(Some(identity)))
   assert_eq(decoded.serialized_payload(), b"reply")
@@ -255,11 +255,11 @@ test "RTPS DATA supports key-only payloads" {
 test "RTPS DATA rejects malformed flags and body" {
   let reader_id = match test_entity_id(0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match test_entity_id(0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"data")
   let payload = data.to_payload()
@@ -294,15 +294,15 @@ test "DATA builds an RTPS message" {
   let prefix = match
     @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let reader_id = match @core.EntityId::new(b"rdr", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match @core.EntityId::new(b"wrt", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let data = @core.DataSubmessage::new(reader_id, writer_id, 4L, b"payload")
   let message = data.to_message(prefix, @core.VendorId::new(1, 15))
@@ -310,7 +310,7 @@ test "DATA builds an RTPS message" {
   let decoded = match
     @core.DataSubmessage::from_submessage(message.submessages()[0]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded, data)
 }

@@ -12,7 +12,9 @@ fn rosidl_hash_type_name(definition : MessageDefinition) -> String {
 }
 
 ///|
-fn rosidl_hash_primitive_type_id(type_name : String) -> Result[Int32, String] {
+fn rosidl_hash_primitive_type_id(
+  type_name : String,
+) -> Result[Int32, @errors.RosError] {
   match type_name {
     "int8" => Ok(2)
     "uint8" => Ok(3)
@@ -29,7 +31,8 @@ fn rosidl_hash_primitive_type_id(type_name : String) -> Result[Int32, String] {
     "byte" => Ok(16)
     "string" => Ok(17)
     "wstring" => Ok(18)
-    _ => Err("the ROS field is a nested type")
+    _ =>
+      Err(@errors.RosError::invalid_argument("the ROS field is a nested type"))
   }
 }
 
@@ -51,13 +54,18 @@ fn rosidl_hash_json_quote(value : String) -> String {
 fn rosidl_hash_field_type_json(
   field : MessageField,
   nested_type_name : String,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let base_type_id = match field.string_upper_bound() {
     Some(_) =>
       match field.type_name() {
         "string" => 21
         "wstring" => 22
-        _ => return Err("a string upper bound requires a string field")
+        _ =>
+          return Err(
+            @errors.RosError::invalid_argument(
+              "a string upper bound requires a string field",
+            ),
+          )
       }
     None =>
       match rosidl_hash_primitive_type_id(field.type_name()) {
@@ -66,7 +74,11 @@ fn rosidl_hash_field_type_json(
           if nested_type_name.length() > 0 {
             1
           } else {
-            return Err("a nested ROS field needs a resolved type description")
+            return Err(
+              @errors.RosError::invalid_state(
+                "a nested ROS field needs a resolved type description",
+              ),
+            )
           }
       }
   }
@@ -101,7 +113,7 @@ fn rosidl_hash_field_type_json(
 fn rosidl_hash_individual_json(
   definition : MessageDefinition,
   nested_type_names : Array[String],
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let fields = definition.fields()
   let mut result = "{\"type_name\": " +
     rosidl_hash_json_quote(rosidl_hash_type_name(definition)) +
@@ -144,7 +156,7 @@ fn rosidl_hash_json(
   definition : MessageDefinition,
   nested_type_names : Array[String],
   references : Array[(MessageDefinition, Array[String])],
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let top = match rosidl_hash_individual_json(definition, nested_type_names) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -295,7 +307,7 @@ fn rosidl_hash_string(value : String) -> String {
 ///|
 fn rosidl_hash_field_names(
   definition : MessageDefinition,
-) -> Result[Array[String], String] {
+) -> Result[Array[String], @errors.RosError] {
   let nested_type_names : Array[String] = []
   for field in definition.fields() {
     match rosidl_hash_primitive_type_id(field.type_name()) {
@@ -304,7 +316,9 @@ fn rosidl_hash_field_names(
         let parts = field.type_name().split("/").collect()
         if parts.length() != 3 {
           return Err(
-            "a nested ROS field needs a fully qualified type name for hashing",
+            @errors.RosError::invalid_argument(
+              "a nested ROS field needs a fully qualified type name for hashing",
+            ),
           )
         }
         nested_type_names.push(field.type_name())
@@ -318,7 +332,7 @@ fn rosidl_hash_field_names(
 fn rosidl_hash_with_references(
   definition : MessageDefinition,
   references : Array[MessageDefinition],
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let sorted_references = rosidl_hash_sort_definitions(references)
   let reference_json : Array[(MessageDefinition, Array[String])] = []
   for reference in sorted_references {
@@ -344,12 +358,14 @@ fn rosidl_hash_with_references(
 /// Calculate a RIHS01 hash for a message containing only primitive fields.
 pub fn MessageDefinition::type_hash(
   self : MessageDefinition,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let nested_type_names = match rosidl_hash_field_names(self) {
     Ok(value) => value
     Err(_) =>
       return Err(
-        "MessageDefinition::type_hash needs a MessageWorkspace for nested fields",
+        @errors.RosError::invalid_state(
+          "MessageDefinition::type_hash needs a MessageWorkspace for nested fields",
+        ),
       )
   }
   let individual = match rosidl_hash_individual_json(self, nested_type_names) {
@@ -366,7 +382,7 @@ pub fn MessageDefinition::type_hash(
 /// Build the synthetic ROS service, event, and service metadata definitions.
 fn rosidl_service_hash_definitions(
   service : ServiceDefinition,
-) -> Result[(MessageDefinition, Array[MessageDefinition]), String] {
+) -> Result[(MessageDefinition, Array[MessageDefinition]), @errors.RosError] {
   let self = service
   let package_name = self.package_name()
   let service_name = self.service_name()
@@ -387,7 +403,7 @@ fn rosidl_service_hash_definitions(
     Err(message) => return Err(message)
   }
   let info = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       "service_msgs",
       "msg",
       "ServiceEventInfo",
@@ -397,13 +413,13 @@ fn rosidl_service_hash_definitions(
         MessageField::new("char", "client_gid").with_collection(FixedArray(16)),
         MessageField::new("int64", "sequence_number"),
       ],
-      [MessageTypeReference::new(time_type_name, "Time")],
+      nested_types=[MessageTypeReference::new(time_type_name, "Time")],
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let event = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       package_name,
       "srv",
       service_name + "_Event",
@@ -416,7 +432,7 @@ fn rosidl_service_hash_definitions(
           BoundedSequence(1),
         ),
       ],
-      [
+      nested_types=[
         MessageTypeReference::new(info_type_name, "ServiceEventInfo"),
         MessageTypeReference::new(request_type_name, request.type_name()),
         MessageTypeReference::new(response_type_name, response.type_name()),
@@ -426,7 +442,7 @@ fn rosidl_service_hash_definitions(
     Err(message) => return Err(message)
   }
   let service = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       package_name,
       "srv",
       service_name,
@@ -435,7 +451,7 @@ fn rosidl_service_hash_definitions(
         MessageField::new(response_type_name, "response_message"),
         MessageField::new(event_type_name, "event_message"),
       ],
-      [
+      nested_types=[
         MessageTypeReference::new(request_type_name, request.type_name()),
         MessageTypeReference::new(response_type_name, response.type_name()),
         MessageTypeReference::new(event_type_name, event.type_name()),
@@ -455,13 +471,15 @@ fn rosidl_service_hash_definitions(
 /// standard service event metadata and one request/response item each.
 pub fn ServiceDefinition::type_hash(
   self : ServiceDefinition,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   for field in self.request.fields() {
     match rosidl_hash_primitive_type_id(field.type_name()) {
       Ok(_) => ()
       Err(_) =>
         return Err(
-          "ServiceDefinition::type_hash needs a MessageWorkspace for nested request fields",
+          @errors.RosError::invalid_state(
+            "ServiceDefinition::type_hash needs a MessageWorkspace for nested request fields",
+          ),
         )
     }
   }
@@ -470,7 +488,9 @@ pub fn ServiceDefinition::type_hash(
       Ok(_) => ()
       Err(_) =>
         return Err(
-          "ServiceDefinition::type_hash needs a MessageWorkspace for nested response fields",
+          @errors.RosError::invalid_state(
+            "ServiceDefinition::type_hash needs a MessageWorkspace for nested response fields",
+          ),
         )
     }
   }
@@ -486,7 +506,7 @@ fn rosidl_workspace_type_name_for_field(
   workspace : MessageWorkspace,
   owner : MessageDefinition,
   field : MessageField,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   match rosidl_hash_primitive_type_id(field.type_name()) {
     Ok(_) => Ok("")
     Err(_) => {
@@ -525,8 +545,10 @@ fn rosidl_workspace_type_name_for_field(
         ) <
         0 {
         return Err(
-          "cannot calculate a type hash without the nested ROS message source: " +
-          field.type_name(),
+          @errors.RosError::not_found(
+            "cannot calculate a type hash without the nested ROS message source: " +
+            field.type_name(),
+          ),
         )
       }
       Ok(resolved_package + "/" + resolved_namespace + "/" + type_name)
@@ -540,7 +562,7 @@ fn rosidl_service_workspace_type_name_for_field(
   definitions : Array[MessageDefinition],
   owner : MessageDefinition,
   field : MessageField,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   match rosidl_hash_primitive_type_id(field.type_name()) {
     Ok(_) => Ok("")
     Err(_) => {
@@ -573,7 +595,7 @@ fn rosidl_service_workspace_type_name_for_field(
 fn rosidl_hash_with_service_workspace(
   workspace : MessageWorkspace,
   service : ServiceDefinition,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let (root, references) = match rosidl_service_hash_definitions(service) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -648,7 +670,7 @@ fn rosidl_hash_with_service_workspace(
 pub fn MessageWorkspace::service_type_hash(
   self : MessageWorkspace,
   service : ServiceDefinition,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   rosidl_hash_with_service_workspace(self, service)
 }
 
@@ -658,7 +680,7 @@ pub fn MessageWorkspace::service_type_hash(
 pub fn MessageWorkspace::type_hash_for_definition(
   self : MessageWorkspace,
   root : MessageDefinition,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   rosidl_hash_with_workspace(self, root)
 }
 
@@ -679,10 +701,14 @@ fn rosidl_workspace_find_definition(
 fn rosidl_workspace_resolve_type_name(
   workspace : MessageWorkspace,
   type_name : String,
-) -> Result[MessageDefinition, String] {
+) -> Result[MessageDefinition, @errors.RosError] {
   let parts = type_name.split("/").collect()
   if parts.length() != 3 {
-    return Err("an internal ROS type hash reference is not fully qualified")
+    return Err(
+      @errors.RosError::invalid_data(
+        "an internal ROS type hash reference is not fully qualified",
+      ),
+    )
   }
   workspace.resolve(
     parts[0].to_owned(),
@@ -698,7 +724,7 @@ pub fn MessageWorkspace::type_hash(
   package_name : String,
   interface_namespace : String,
   type_name : String,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let root = match self.resolve(package_name, interface_namespace, type_name) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -710,7 +736,7 @@ pub fn MessageWorkspace::type_hash(
 fn rosidl_hash_with_workspace(
   workspace : MessageWorkspace,
   root : MessageDefinition,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let definitions : Array[MessageDefinition] = [root]
   let mut index = 0
   while index < definitions.length() {

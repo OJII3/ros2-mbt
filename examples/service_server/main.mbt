@@ -1,54 +1,10 @@
 ///|
-/// Discover the service endpoints.
-async fn discover_service(
-  participant : @transport.RosParticipant,
-  service : @ros.RosService,
-) -> Result[(@rtps.SedpEndpointData, @rtps.SedpEndpointData), String] {
-  let mut request_publication : @rtps.SedpEndpointData? = None
-  let mut response_subscription : @rtps.SedpEndpointData? = None
-  // Graph discovery may already have consumed these SEDP events.
-  for publication in participant.graph().publications() {
-    if publication.topic_name() == service.dds_request_name() &&
-      publication.type_name() == service.dds_request_type_name() {
-      request_publication = Some(publication)
-    }
-  }
-  for subscription in participant.graph().subscriptions() {
-    if subscription.topic_name() == service.dds_response_name() &&
-      subscription.type_name() == service.dds_response_type_name() {
-      response_subscription = Some(subscription)
-    }
-  }
-  while request_publication is None || response_subscription is None {
-    match participant.receive_discovery_once() {
-      Ok((_, Publication(publication))) =>
-        if publication.topic_name() == service.dds_request_name() &&
-          publication.type_name() == service.dds_request_type_name() {
-          request_publication = Some(publication)
-        }
-      Ok((_, Subscription(subscription))) =>
-        if subscription.topic_name() == service.dds_response_name() &&
-          subscription.type_name() == service.dds_response_type_name() {
-          response_subscription = Some(subscription)
-        }
-      Ok(_) => ()
-      Err(message) => return Err(message)
-    }
-  }
-  match (request_publication, response_subscription) {
-    (Some(request_publication), Some(response_subscription)) =>
-      Ok((request_publication, response_subscription))
-    _ => Err("discovery ended without matching service endpoints")
-  }
-}
-
-///|
 /// Serve one `example_interfaces/srv/AddTwoInts` request over ROS 2 DDS.
 async fn main {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -58,7 +14,7 @@ async fn main {
     ]) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -67,45 +23,47 @@ async fn main {
     @ros.RosService::new("/add_two_ints", "example_interfaces", "AddTwoInts") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   let request_reader_id = match @rtps.EntityId::new(b"\x00\x00\x2C", 0x04) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   let response_writer_id = match @rtps.EntityId::new(b"\x00\x00\x2D", 0x03) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   let participant = match
     @transport.RosParticipant::new_ddsi(
-      prefix,
-      vendor_id,
-      config.domain_id,
-      44U,
-      config.ip,
-      60,
-      1L,
+      {
+        guid_prefix: prefix,
+        vendor_id,
+        domain_id: config.domain_id,
+        participant_id: 44U,
+        ip: config.ip,
+        lease_seconds: 60,
+        first_sequence_number: 1L,
+      },
       multicast_interface?=config.multicast_interface,
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   match participant.set_ros_node_identity("/demo", "moon_add_two_ints_server") {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -113,19 +71,22 @@ async fn main {
   match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
   }
   match
-    participant.register_service_server_with_type_hashes(
-      service, request_reader_id, response_writer_id, "RIHS01_000c5fd92d6b2e1a05949348f584d6d652adea1e92d691792011ac2273508302",
-      "RIHS01_de5c030d4af33cba2749310b249737b631594703f9300495f48bffb2b44dcc2f",
+    participant.register_service_server(
+      service,
+      request_reader_id,
+      response_writer_id,
+      request_type_hash="RIHS01_000c5fd92d6b2e1a05949348f584d6d652adea1e92d691792011ac2273508302",
+      response_type_hash="RIHS01_de5c030d4af33cba2749310b249737b631594703f9300495f48bffb2b44dcc2f",
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -136,15 +97,17 @@ async fn main {
       participant, service, prefix, vendor_id, request_reader_id, response_writer_id,
     ) {
     Ok(_) => println("served AddTwoInts request")
-    Err(message) => println(message)
+    Err(message) => println(message.to_string())
   }
   participant.close()
 }
 
 ///|
 priv enum ServerEvent {
-  Incoming(Result[(@rtps.Message, @socket.Addr), String])
-  Discovered(Result[(@rtps.SedpEndpointData, @rtps.SedpEndpointData), String])
+  Incoming(Result[(@rtps.Message, @socket.Addr), @errors.RosError])
+  Discovered(
+    Result[(@rtps.SedpEndpointData, @rtps.SedpEndpointData), @errors.RosError],
+  )
   Heartbeat
 }
 
@@ -156,12 +119,18 @@ async fn serve_once(
   vendor_id : @rtps.VendorId,
   request_reader_id : @rtps.EntityId,
   response_writer_id : @rtps.EntityId,
-) -> Result[Unit, String] {
-  let mut result : Result[Unit, String] = Err("service dispatcher stopped")
+) -> Result[Unit, @errors.RosError] {
+  let mut result : Result[Unit, @errors.RosError] = Err(
+    @errors.RosError::invalid_state("service dispatcher stopped"),
+  )
   @async.with_task_group() <| group => {
     let events : @aqueue.Queue[ServerEvent] = Queue(kind=Unbounded)
     group.spawn_bg(no_wait=true) <| () => {
-      let result = discover_service(participant, service)
+      let result = participant.wait_for_service_endpoints(
+        service,
+        Publication,
+        Subscription,
+      )
       events.put(Discovered(result))
       if result is Ok(_) {
         while true {
@@ -177,7 +146,7 @@ async fn serve_once(
     }
     group.spawn_bg(no_wait=true) <| () => {
       while true {
-        let incoming = participant.user_socket().receive_message()
+        let incoming = participant.receive_user_message()
         events.put(Incoming(incoming))
         if incoming is Err(_) {
           break
@@ -224,17 +193,20 @@ async fn serve_once(
             _ => DdsRpcInline
           }
           let ready = match
-            @transport.RosServiceServer::new_with_shared_socket_and_wire_format(
-              service,
-              participant.user_socket(),
-              prefix,
-              vendor_id,
-              request_reader_id,
-              request_publication,
-              response_writer_id,
-              response_subscription,
-              1L,
-              wire_format,
+            @transport.RosServiceServer::new(
+              {
+                service,
+                request_socket: participant.user_socket(),
+                response_socket: participant.user_socket(),
+                guid_prefix: prefix,
+                vendor_id,
+                request_reader_id,
+                request_publication,
+                response_writer_id,
+                response_subscription,
+                first_response_sequence_number: 1L,
+              },
+              wire_format~,
             ) {
             Ok(server) => server
             Err(message) => {
@@ -254,14 +226,7 @@ async fn serve_once(
           early_requests.clear()
           server = Some(ready)
         }
-        Incoming(Ok((message, source))) => {
-          match participant.handle_user_message(message, source) {
-            Ok(_) => ()
-            Err(message) => {
-              result = Err(message)
-              return
-            }
-          }
+        Incoming(Ok((message, source))) =>
           match server {
             Some(server) =>
               match server.handle_message(message, source) {
@@ -299,7 +264,6 @@ async fn serve_once(
               }
             }
           }
-        }
       }
       match server {
         Some(server) =>
@@ -340,7 +304,9 @@ async fn serve_once(
         None => ()
       }
     } nobreak {
-      result = Err("service dispatcher stopped")
+      result = Err(
+        @errors.RosError::invalid_state("service dispatcher stopped"),
+      )
     }
   }
   result

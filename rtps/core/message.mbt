@@ -2,8 +2,8 @@
 /// An RTPS message containing one fixed header and zero or more submessages.
 #derive(Eq, Debug)
 pub struct Message {
-  header : Header
-  submessages : Array[Submessage]
+  priv header : Header
+  priv submessages : Array[Submessage]
 }
 
 ///|
@@ -33,7 +33,7 @@ pub fn Message::header(self : Message) -> Header {
 ///|
 /// Return the RTPS message submessages.
 pub fn Message::submessages(self : Message) -> Array[Submessage] {
-  self.submessages
+  self.submessages.copy()
 }
 
 ///|
@@ -58,7 +58,7 @@ pub fn Message::with_destination_guid_prefix(
 /// destination prefix.
 pub fn Message::destination_contexts(
   self : Message,
-) -> Result[Array[GuidPrefix?], String] {
+) -> Result[Array[GuidPrefix?], @errors.RosError] {
   let destinations : Array[GuidPrefix?] = []
   let mut destination : GuidPrefix? = None
   for submessage in self.submessages {
@@ -76,12 +76,16 @@ pub fn Message::destination_contexts(
 
 ///|
 /// Serialize the RTPS header followed by all submessages.
-pub fn Message::to_bytes(self : Message) -> Result[Bytes, String] {
+pub fn Message::to_bytes(self : Message) -> Result[Bytes, @errors.RosError] {
   let mut capacity = HEADER_LENGTH
   for index in 0..<self.submessages.length() {
     let payload_length = self.submessages[index].payload.length()
     if payload_length > 0xFFFF {
-      return Err("an RTPS submessage payload cannot exceed 65535 bytes")
+      return Err(
+        @errors.RosError::capacity_exceeded(
+          "an RTPS submessage payload cannot exceed 65535 bytes",
+        ),
+      )
     }
     capacity += SUBMESSAGE_HEADER_LENGTH + payload_length
     if index + 1 < self.submessages.length() {
@@ -121,7 +125,7 @@ pub fn Message::to_bytes(self : Message) -> Result[Bytes, String] {
 
 ///|
 /// Parse an RTPS message and all of its submessages.
-pub fn Message::from_bytes(input : Bytes) -> Result[Message, String] {
+pub fn Message::from_bytes(input : Bytes) -> Result[Message, @errors.RosError] {
   let header = match Header::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -135,7 +139,7 @@ pub fn Message::from_bytes(input : Bytes) -> Result[Message, String] {
     }
     let (submessage, consumed) = parsed
     if consumed <= 0 {
-      return Err("RTPS parser consumed no bytes")
+      return Err(@errors.RosError::protocol("RTPS parser consumed no bytes"))
     }
     message.add(submessage)
     offset += consumed

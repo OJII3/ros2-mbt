@@ -2,8 +2,8 @@
 /// I/O-free SPDP state. Times are nondecreasing milliseconds in the caller's
 /// clock; finite leases expire at (and after) their absolute deadline.
 pub struct SpdpState {
-  local_participant : SpdpParticipantData
-  mut participants : Array[SpdpRemoteParticipant]
+  priv local_participant : SpdpParticipantData
+  priv mut participants : Array[SpdpRemoteParticipant]
 }
 
 ///|
@@ -15,7 +15,7 @@ struct SpdpRemoteParticipant {
 ///|
 /// Create discovery state for a local participant.
 pub fn SpdpState::new(local_participant : SpdpParticipantData) -> SpdpState {
-  { local_participant, participants: [], }
+  { local_participant: local_participant.copy(), participants: [], }
 }
 
 ///|
@@ -91,9 +91,9 @@ fn SpdpState::receive_sample(
     }
     _ => {
       let participant = match
-        SpdpParticipantData::from_data_submessage_with_default_domain(
+        SpdpParticipantData::from_data_submessage(
           data,
-          self.local_participant.domain_id(),
+          default_domain_id=self.local_participant.domain_id(),
         ) {
         Ok(value) => value
         Err(_) => return []
@@ -113,12 +113,12 @@ fn SpdpState::receive_sample(
           if self.participants[index].participant.participant_guid() ==
             participant.participant_guid() {
             self.participants[index] = remote
-            return [Participant(participant)]
+            return [Participant(participant.copy())]
           }
         }
         self.participants.push(remote)
       }
-      [Participant(participant)]
+      [Participant(participant.copy())]
     }
   }
 }
@@ -152,6 +152,14 @@ pub(all) enum ParticipantEvent {
 ///|
 /// Return a snapshot of remote participants for locator lookup.
 pub fn SpdpState::participants(self : SpdpState) -> Array[SpdpParticipantData] {
+  self.participants.map(fn(remote) { remote.participant.copy() })
+}
+
+///|
+/// Borrow remote participants for read-only internal processing without copies.
+fn SpdpState::participants_for_read(
+  self : SpdpState,
+) -> Array[SpdpParticipantData] {
   self.participants.map(fn(remote) { remote.participant })
 }
 

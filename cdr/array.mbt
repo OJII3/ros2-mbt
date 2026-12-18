@@ -3,13 +3,13 @@
 pub fn Reader::read_f64_array(
   self : Reader,
   length : Int32,
-) -> Result[Array[Double], String] {
+) -> Result[Array[Double], @errors.RosError] {
   if length < 0 {
-    return Err("truncated CDR payload")
+    return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   let start = self.aligned_offset(8)
   if length > (self.bytes.length() - start) / 8 {
-    return Err("truncated CDR payload")
+    return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   self.offset = start + length * 8
   let values = Array::make(length, 0.0)
@@ -27,10 +27,10 @@ pub fn Reader::read_f64_array(
 /// Read a CDR `float64` sequence with a uint32 length prefix.
 pub fn Reader::read_f64_sequence(
   self : Reader,
-) -> Result[Array[Double], String] {
+) -> Result[Array[Double], @errors.RosError] {
   let start = self.aligned_offset(4)
   if start > self.bytes.length() - 4 {
-    return Err("truncated CDR payload")
+    return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   self.offset = start + 4
   let length = cdr_reader_read_u32(self.bytes, start, self.little_endian).reinterpret_as_int()
@@ -42,13 +42,13 @@ pub fn Reader::read_f64_sequence(
 pub fn Reader::read_f32_array(
   self : Reader,
   length : Int32,
-) -> Result[Array[Float], String] {
+) -> Result[Array[Float], @errors.RosError] {
   if length < 0 {
-    return Err("truncated CDR payload")
+    return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   let start = self.aligned_offset(4)
   if length > (self.bytes.length() - start) / 4 {
-    return Err("truncated CDR payload")
+    return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   self.offset = start + length * 4
   let values = Array::make(length, 0.0F)
@@ -62,10 +62,12 @@ pub fn Reader::read_f32_array(
 
 ///|
 /// Read a CDR `float32` sequence with a uint32 length prefix.
-pub fn Reader::read_f32_sequence(self : Reader) -> Result[Array[Float], String] {
+pub fn Reader::read_f32_sequence(
+  self : Reader,
+) -> Result[Array[Float], @errors.RosError] {
   let start = self.aligned_offset(4)
   if start > self.bytes.length() - 4 {
-    return Err("truncated CDR payload")
+    return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   self.offset = start + 4
   let length = cdr_reader_read_u32(self.bytes, start, self.little_endian).reinterpret_as_int()
@@ -77,13 +79,13 @@ pub fn Reader::read_f32_sequence(self : Reader) -> Result[Array[Float], String] 
 pub fn Reader::read_i32_array(
   self : Reader,
   length : Int32,
-) -> Result[Array[Int32], String] {
+) -> Result[Array[Int32], @errors.RosError] {
   if length < 0 {
-    return Err("truncated CDR payload")
+    return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   let start = self.aligned_offset(4)
   if length > (self.bytes.length() - start) / 4 {
-    return Err("truncated CDR payload")
+    return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   self.offset = start + length * 4
   let values = Array::make(length, 0)
@@ -99,10 +101,12 @@ pub fn Reader::read_i32_array(
 
 ///|
 /// Read a CDR signed 32-bit sequence with a uint32 length prefix.
-pub fn Reader::read_i32_sequence(self : Reader) -> Result[Array[Int32], String] {
+pub fn Reader::read_i32_sequence(
+  self : Reader,
+) -> Result[Array[Int32], @errors.RosError] {
   let start = self.aligned_offset(4)
   if start > self.bytes.length() - 4 {
-    return Err("truncated CDR payload")
+    return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   self.offset = start + 4
   let length = cdr_reader_read_u32(self.bytes, start, self.little_endian).reinterpret_as_int()
@@ -114,13 +118,13 @@ pub fn Reader::read_i32_sequence(self : Reader) -> Result[Array[Int32], String] 
 pub fn Reader::read_u32_array(
   self : Reader,
   length : Int32,
-) -> Result[Array[UInt32], String] {
+) -> Result[Array[UInt32], @errors.RosError] {
   if length < 0 {
-    return Err("truncated CDR payload")
+    return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   let start = self.aligned_offset(4)
   if length > (self.bytes.length() - start) / 4 {
-    return Err("truncated CDR payload")
+    return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   self.offset = start + length * 4
   let values = Array::make(length, 0U)
@@ -138,10 +142,10 @@ pub fn Reader::read_u32_array(
 /// Read a CDR unsigned 32-bit sequence with a uint32 length prefix.
 pub fn Reader::read_u32_sequence(
   self : Reader,
-) -> Result[Array[UInt32], String] {
+) -> Result[Array[UInt32], @errors.RosError] {
   let start = self.aligned_offset(4)
   if start > self.bytes.length() - 4 {
-    return Err("truncated CDR payload")
+    return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   self.offset = start + 4
   let length = cdr_reader_read_u32(self.bytes, start, self.little_endian).reinterpret_as_int()

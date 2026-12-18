@@ -10,10 +10,14 @@ pub async fn RosNode::new_ddsi(
   participant_id~ : UInt32 = 0U,
   ip~ : UInt32 = 0x7F000001U,
   multicast_interface? : UInt32,
-) -> Result[RosNode, String] {
+) -> Result[RosNode, @errors.RosError] {
   let vendor_id = @rtps.VendorId::new(1, 15)
   guard @env.rand(12) is Some(random) else {
-    return Err("secure randomness is unavailable for a DDS GUID prefix")
+    return Err(
+      @errors.RosError::io(
+        "secure randomness is unavailable for a DDS GUID prefix",
+      ),
+    )
   }
   let prefix_bytes = random.to_array()
   prefix_bytes[0] = 1
@@ -25,13 +29,15 @@ pub async fn RosNode::new_ddsi(
   let multicast_interface = multicast_interface.unwrap_or(ip)
   let participant = match
     RosParticipant::new_ddsi(
-      guid_prefix,
-      vendor_id,
-      domain_id,
-      participant_id,
-      ip,
-      60,
-      1L,
+      {
+        guid_prefix,
+        vendor_id,
+        domain_id,
+        participant_id,
+        ip,
+        lease_seconds: 60,
+        first_sequence_number: 1L,
+      },
       multicast_interface~,
     ) {
     Ok(value) => value

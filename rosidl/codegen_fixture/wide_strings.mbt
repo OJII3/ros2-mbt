@@ -20,7 +20,7 @@ pub fn WideStrings::new(
   bounded : String,
   values : Array[String],
 ) -> WideStrings {
-  { data, bounded, values, }
+  { data, bounded, values: values.copy(), }
 }
 
 ///|
@@ -29,7 +29,7 @@ pub fn WideStrings::default() -> WideStrings {
   let data : String = "A猫🙂"
   let bounded : String = "🙂"
   let values : Array[String] = ["猫", "🙂"]
-  WideStrings::new(data, bounded, values)
+  { data, bounded, values, }
 }
 
 ///|
@@ -37,7 +37,7 @@ pub fn WideStrings::default() -> WideStrings {
 pub fn WideStrings::write_cdr(
   self : WideStrings,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if writer.write_wstring(self.data) is Err(message) {
     return Err(message)
   }
@@ -57,7 +57,7 @@ pub fn WideStrings::write_cdr(
 /// Parse a wide string message from ROS 2 CDR.
 pub fn WideStrings::read_cdr(
   reader : @cdr.Reader,
-) -> Result[WideStrings, String] {
+) -> Result[WideStrings, @errors.RosError] {
   let data = match reader.read_wstring() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -71,7 +71,9 @@ pub fn WideStrings::read_cdr(
     Err(message) => return Err(message)
   }
   if values_length < 0 || values_length > reader.remaining() {
-    return Err("generated ROS sequence is truncated")
+    return Err(
+      @errors.RosError::invalid_data("generated ROS sequence is truncated"),
+    )
   }
   let values : Array[String] = []
   for _ in 0..<values_length {
@@ -82,12 +84,14 @@ pub fn WideStrings::read_cdr(
       },
     )
   }
-  Ok(WideStrings::new(data, bounded, values))
+  Ok({ data, bounded, values, })
 }
 
 ///|
 /// Serialize the wide string message as CDR bytes.
-pub fn WideStrings::to_cdr_bytes(self : WideStrings) -> Result[Bytes, String] {
+pub fn WideStrings::to_cdr_bytes(
+  self : WideStrings,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -99,7 +103,7 @@ pub fn WideStrings::to_cdr_bytes(self : WideStrings) -> Result[Bytes, String] {
 /// Parse a wide string message from CDR bytes.
 pub fn WideStrings::from_cdr_bytes(
   input : Bytes,
-) -> Result[WideStrings, String] {
+) -> Result[WideStrings, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -109,7 +113,11 @@ pub fn WideStrings::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }

@@ -10,7 +10,7 @@ test "CDR reader round trips primitive values" {
   writer.write_f64(-2.5)
   let reader = match @cdr.Reader::from_bytes(writer.to_bytes()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(reader.read_bool(), Ok(true))
   assert_eq(reader.read_u8(), Ok(0x7F))
@@ -58,7 +58,7 @@ test "CDR signed 8-bit and MoonBit-sized 16-bit helpers" {
   writer.write_u16_uint(54321U)
   let reader = match @cdr.Reader::from_bytes(writer.to_bytes()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(reader.read_i8(), Ok(-2))
   assert_eq(reader.read_i16(), Ok(-1234))
@@ -85,7 +85,7 @@ test "CDR reader round trips strings and sequences" {
   writer.write_byte_sequence(b"\x01\x02\x03")
   let reader = match @cdr.Reader::from_bytes(writer.to_bytes()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(reader.read_string(), Ok("こんにちは"))
   assert_eq(reader.read_byte_sequence(), Ok(b"\x01\x02\x03"))
@@ -143,7 +143,7 @@ test "CDR reader accepts little-endian encapsulation options" {
   let reader = match
     @cdr.Reader::from_bytes(b"\x00\x01\x00\x01\x02\x00\x00\x00x\x00") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(reader.read_string(), Ok("x"))
   assert_eq(reader.remaining(), 0)
@@ -155,19 +155,27 @@ test "CDR reader rejects malformed payloads" {
   assert_true(@cdr.Reader::from_bytes(b"\x00\x02\x00\x00") is Err(_))
   let reader = match @cdr.Reader::from_bytes(b"\x00\x01\x00\x00\x01") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_true(reader.read_u32() is Err(_))
   let padded = match @cdr.Reader::from_bytes(b"\x00\x01\x00\x00\x00") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_true(padded.remaining_is_zero_padding(4))
+  assert_true(padded.remaining_is_zero_filled())
   let nonzero = match @cdr.Reader::from_bytes(b"\x00\x01\x00\x00\x01") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_false(nonzero.remaining_is_zero_padding(4))
+  assert_false(nonzero.remaining_is_zero_filled())
+  let long_padding = match
+    @cdr.Reader::from_bytes(b"\x00\x01\x00\x00\x00\x00\x00\x00\x00") {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
+  assert_true(long_padding.remaining_is_zero_filled())
 }
 
 ///|
@@ -178,4 +186,31 @@ test "CDR reader rejects overflowing sequence and string lengths" {
 
   let string_reader = @cdr.Reader::from_bytes(malformed_payload).unwrap()
   assert_true(string_reader.read_string() is Err(_))
+}
+
+///|
+test "CDR errors expose structured kinds" {
+  match @cdr.Reader::from_bytes(b"bad") {
+    Err(error) => assert_eq(error.kind(), InvalidData)
+    Ok(_) => fail("expected truncated CDR header to fail")
+  }
+  match @cdr.Reader::from_bytes(b"\x00\x02\x00\x00") {
+    Err(error) => assert_eq(error.kind(), Unsupported)
+    Ok(_) => fail("expected unsupported CDR encapsulation to fail")
+  }
+  let reader = @cdr.Reader::from_bytes(b"\x00\x01\x00\x00\x01").unwrap()
+  match reader.read_u32() {
+    Err(error) => assert_eq(error.kind(), InvalidData)
+    Ok(_) => fail("expected truncated CDR value to fail")
+  }
+  let bounded = @cdr.Writer::new()
+  match bounded.write_bounded_string("猫犬", 1) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("expected string bound to be enforced")
+  }
+  let negative = @cdr.Writer::new()
+  match negative.write_bounded_string("x", -1) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("expected negative string bound to fail")
+  }
 }

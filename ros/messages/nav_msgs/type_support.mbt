@@ -8,6 +8,8 @@ pub fn Odometry::type_support() -> @message_type.RosMessageType[Odometry] {
     Odometry_TYPE_HASH,
     fn(message) { Odometry::to_cdr_bytes(message) },
     Odometry::from_cdr_bytes,
+    write_cdr=Odometry::write_cdr,
+    read_cdr=Odometry::read_cdr,
   )
 }
 
@@ -21,6 +23,8 @@ pub fn Path::type_support() -> @message_type.RosMessageType[Path] {
     Path_TYPE_HASH,
     fn(message) { Path::to_cdr_bytes(message) },
     Path::from_cdr_bytes,
+    write_cdr=Path::write_cdr,
+    read_cdr=Path::read_cdr,
   )
 }
 
@@ -34,6 +38,8 @@ pub fn MapMetaData::type_support() -> @message_type.RosMessageType[MapMetaData] 
     MapMetaData_TYPE_HASH,
     fn(message) { MapMetaData::to_cdr_bytes(message) },
     MapMetaData::from_cdr_bytes,
+    write_cdr=MapMetaData::write_cdr,
+    read_cdr=MapMetaData::read_cdr,
   )
 }
 
@@ -49,5 +55,7 @@ pub fn OccupancyGrid::type_support() -> @message_type.RosMessageType[
     OccupancyGrid_TYPE_HASH,
     fn(message) { OccupancyGrid::to_cdr_bytes(message) },
     OccupancyGrid::from_cdr_bytes,
+    write_cdr=OccupancyGrid::write_cdr,
+    read_cdr=OccupancyGrid::read_cdr,
   )
 }

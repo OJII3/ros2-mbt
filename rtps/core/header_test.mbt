@@ -5,7 +5,7 @@ test "RTPS header round trip" {
   ])
   let prefix = match prefix {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let header = @core.Header::new(prefix, @core.VendorId::new(0x01, 0x0F))
   let encoded = header.to_bytes()
@@ -15,7 +15,7 @@ test "RTPS header round trip" {
   assert_eq(encoded[7].to_int(), 15)
   let decoded = match @core.Header::from_bytes(encoded) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.protocol_version, @core.ProtocolVersion::new(2, 3))
   assert_eq(decoded.vendor_id, @core.VendorId::new(1, 15))
@@ -24,10 +24,14 @@ test "RTPS header round trip" {
 
 ///|
 test "RTPS header rejects invalid input" {
-  let result = @core.Header::from_bytes(b"not an RTPS header")
-  assert_true(result is Err(_))
-  let result = @core.GuidPrefix::new(b"short")
-  assert_true(result is Err(_))
+  match @core.Header::from_bytes(b"not an RTPS header") {
+    Err(error) => assert_eq(error.kind(), Protocol)
+    Ok(_) => fail("expected invalid RTPS magic to fail")
+  }
+  match @core.GuidPrefix::new(b"short") {
+    Err(error) => assert_eq(error.kind(), Protocol)
+    Ok(_) => fail("expected short GUID prefix to fail")
+  }
 }
 
 ///|
@@ -35,12 +39,12 @@ test "RTPS submessage round trip" {
   let submessage = @core.Submessage::new(Data, 0, b"payload").little_endian()
   let encoded = match submessage.to_bytes() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(encoded, b"\x15\x01\x07\x00payload")
   let (decoded, consumed) = match @core.Submessage::from_bytes(encoded) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(consumed, encoded.length())
   assert_eq(decoded.id, Data)
@@ -59,14 +63,14 @@ test "RTPS message accepts a PAD submessage" {
   let prefix = match
     @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let message = match
     @core.Message::from_bytes(
       b"RTPS\x02\x03\x01\x0F\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x01\x01\x04\x00\x00\x00\x00\x00\x15\x01\x04\x00\x00\x00\x00\x00",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(message.header().guid_prefix(), prefix)
   assert_eq(message.submessages().length(), 2)
@@ -81,7 +85,7 @@ test "RTPS message preserves an unknown submessage and continues parsing" {
       b"RTPS\x02\x03\x01\x0F\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x7F\x01\x02\x00\xAA\xBB\x15\x01\x04\x00\x00\x00\x00\x00",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(message.submessages().length(), 2)
   assert_eq(message.submessages()[0].id(), Unknown(0x7F))
@@ -95,7 +99,7 @@ test "RTPS final submessage with zero length consumes the remainder" {
       b"RTPS\x02\x03\x01\x0F\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x15\x01\x00\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(message.submessages().length(), 1)
   assert_eq(message.submessages()[0].id(), Data)

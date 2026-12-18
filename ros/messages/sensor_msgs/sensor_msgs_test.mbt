@@ -179,3 +179,148 @@ test "sensor_msgs sequence fields CDR round trip" {
     point_cloud,
   )
 }
+
+///|
+test "sensor_msgs sequence getters return snapshots" {
+  let imu = @sensor_msgs.Imu::default()
+  let covariance = imu.orientation_covariance()
+  covariance.clear()
+  assert_eq(imu.orientation_covariance().length(), 9)
+  let image = @sensor_msgs.Image::new(
+    @std.Header::default(),
+    1U,
+    1U,
+    "rgb8",
+    0,
+    3U,
+    [1, 2, 3],
+  )
+  let data = image.data()
+  data.push(4)
+  assert_eq(image.data(), [1, 2, 3])
+  let joint = @sensor_msgs.JointState::default()
+  let names = joint.name()
+  names.push("joint")
+  assert_eq(joint.name().length(), 0)
+}
+
+///|
+test "sensor_msgs constructors isolate mutable array inputs" {
+  let header = @std.Header::default()
+  let imu_covariance = Array::make(9, 1.0)
+  let angular_covariance = Array::make(9, 2.0)
+  let linear_covariance = Array::make(9, 3.0)
+  let imu = @sensor_msgs.Imu::new(
+    header,
+    @geometry.Quaternion::default(),
+    imu_covariance,
+    @geometry.Vector3::default(),
+    angular_covariance,
+    @geometry.Vector3::default(),
+    linear_covariance,
+  )
+  imu_covariance.clear()
+  angular_covariance.push(4.0)
+  linear_covariance.clear()
+  assert_eq(imu.orientation_covariance().length(), 9)
+  assert_eq(imu.angular_velocity_covariance()[0], 2.0)
+  assert_eq(imu.angular_velocity_covariance().length(), 9)
+  assert_eq(imu.linear_acceleration_covariance().length(), 9)
+
+  let ranges = [0.5F, 1.5F]
+  let intensities = [2.0F]
+  let scan = @sensor_msgs.LaserScan::new(
+    header,
+    -1.0F,
+    1.0F,
+    0.1F,
+    0.2F,
+    0.3F,
+    0.4F,
+    5.0F,
+    ranges,
+    intensities,
+  )
+  ranges.clear()
+  intensities.clear()
+  assert_eq(scan.ranges(), [0.5F, 1.5F])
+  assert_eq(scan.intensities(), [2.0F])
+
+  let image_data : Array[Byte] = [1, 2, 3]
+  let image = @sensor_msgs.Image::new(header, 1U, 1U, "rgb8", 0, 3U, image_data)
+  image_data.push(4)
+  assert_eq(image.data(), [1, 2, 3])
+
+  let compressed_data : Array[Byte] = [5, 6]
+  let compressed = @sensor_msgs.CompressedImage::new(
+    header, "jpeg", compressed_data,
+  )
+  compressed_data.clear()
+  assert_eq(compressed.data(), [5, 6])
+
+  let names = ["joint"]
+  let positions = [1.0]
+  let velocities = [2.0]
+  let efforts = [3.0]
+  let joint = @sensor_msgs.JointState::new(
+    header, names, positions, velocities, efforts,
+  )
+  names.clear()
+  positions.push(4.0)
+  velocities.clear()
+  efforts.clear()
+  assert_eq(joint.name(), ["joint"])
+  assert_eq(joint.position(), [1.0])
+  assert_eq(joint.velocity(), [2.0])
+  assert_eq(joint.effort(), [3.0])
+
+  let d = [0.1]
+  let k = Array::make(9, 1.0)
+  let r = Array::make(9, 2.0)
+  let p = Array::make(12, 3.0)
+  let camera = @sensor_msgs.CameraInfo::new(
+    header,
+    1U,
+    1U,
+    "plumb_bob",
+    d,
+    k,
+    r,
+    p,
+    0U,
+    0U,
+    @sensor_msgs.RegionOfInterest::default(),
+  )
+  d.clear()
+  k.push(4.0)
+  r.clear()
+  p.clear()
+  assert_eq(camera.d(), [0.1])
+  assert_eq(camera.k().length(), 9)
+  assert_eq(camera.r().length(), 9)
+  assert_eq(camera.p().length(), 12)
+
+  let fields = [@sensor_msgs.PointField::new("x", 0U, @sensor_msgs.FLOAT32, 1U)]
+  let cloud_data : Array[Byte] = [1, 2, 3, 4]
+  let cloud = @sensor_msgs.PointCloud2::new(
+    header, 1U, 1U, fields, false, 4U, 4U, cloud_data, true,
+  )
+  fields.clear()
+  cloud_data.clear()
+  assert_eq(cloud.fields().length(), 1)
+  assert_eq(cloud.data(), [1, 2, 3, 4])
+
+  let covariance = Array::make(9, 5.0)
+  let fix = @sensor_msgs.NavSatFix::new(
+    header,
+    @sensor_msgs.NavSatStatus::default(),
+    1.0,
+    2.0,
+    3.0,
+    covariance,
+    0,
+  )
+  covariance.clear()
+  assert_eq(fix.position_covariance().length(), 9)
+  assert_eq(fix.position_covariance()[0], 5.0)
+}

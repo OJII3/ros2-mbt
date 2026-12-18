@@ -53,9 +53,9 @@ async test "hz collection stops immediately on receive failure" {
   let mut calls = 0
   let result = collect_hz_stats(1000, fn() { 0L }, fn(_timeout_ms) {
     calls += 1
-    Err("receive failed")
+    Err(@errors.RosError::io("receive failed"))
   })
-  assert_true(result is Err("receive failed"))
+  assert_true(result is Err(error) && error.kind() == Io)
   assert_eq(calls, 1)
 }
 

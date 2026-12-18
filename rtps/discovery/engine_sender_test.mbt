@@ -1,18 +1,18 @@
 ///|
 fn sender_test_new() -> @discovery.DiscoverySender {
-  @discovery.DiscoverySender::new(
-    state_test_participant(0, 60, 0U),
-    @core.EntityId::new(
+  @discovery.DiscoverySender::new({
+    participant: state_test_participant(0, 60, 0U),
+    reader_id: @core.EntityId::new(
       b"\x00\x01\x00",
       @discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
     ).unwrap(),
-    @core.EntityId::new(
+    writer_id: @core.EntityId::new(
       b"\x00\x01\x00",
       @discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ).unwrap(),
-    @core.Locator::udp_v4(b"\xEF\xFF\x00\x01", 7400).unwrap(),
-    17L,
-  ).unwrap()
+    destination: @core.Locator::udp_v4(b"\xEF\xFF\x00\x01", 7400).unwrap(),
+    first_sequence_number: 17L,
+  }).unwrap()
 }
 
 ///|

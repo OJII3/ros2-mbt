@@ -13,7 +13,7 @@ fn reliable_ros_target_new(
   writer_id : @rtps.EntityId,
   subscription : @rtps.SedpEndpointData,
   first_sequence_number : Int64,
-) -> Result[ReliableRosTarget, String] {
+) -> Result[ReliableRosTarget, @errors.RosError] {
   let qos = match subscription.qos() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -24,13 +24,22 @@ fn reliable_ros_target_new(
   // retransmitted when the reader acknowledges with a gap.
   if qos.durability() != @rtps.DURABILITY_VOLATILE &&
     qos.durability() != @rtps.DURABILITY_TRANSIENT_LOCAL {
-    return Err("the discovered subscription has incompatible durability")
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered subscription has incompatible durability",
+      ),
+    )
   }
   if qos.reliability() == @rtps.RELIABILITY_RELIABLE {
     let writer = match
-      @wire.ReliableDataWriter::new_for_subscription(
-        socket, guid_prefix, vendor_id, writer_id, subscription, first_sequence_number,
-      ) {
+      @wire.ReliableDataWriter::new_for_subscription({
+        socket,
+        guid_prefix,
+        vendor_id,
+        writer_id,
+        subscription,
+        first_sequence_number,
+      }) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -41,9 +50,14 @@ fn reliable_ros_target_new(
     })
   } else {
     let writer = match
-      @wire.DataWriter::new_for_subscription(
-        socket, guid_prefix, vendor_id, writer_id, subscription, first_sequence_number,
-      ) {
+      @wire.DataWriter::new_for_subscription({
+        socket,
+        guid_prefix,
+        vendor_id,
+        writer_id,
+        subscription,
+        first_sequence_number,
+      }) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -56,66 +70,74 @@ fn reliable_ros_target_new(
 }
 
 ///|
-/// A reliable ROS topic publisher that can add discovered subscriptions.
-pub struct ReliableRosPublisher {
+/// Socket and RTPS identity settings for a `ReliableRosPublisher`.
+///
+/// `socket` is borrowed; the caller retains ownership and closes it.
+pub(all) struct ReliableRosPublisherConfig {
   topic : @ros_types.RosTopic
   socket : @wire.Udp
   guid_prefix : @rtps.GuidPrefix
   vendor_id : @rtps.VendorId
   writer_id : @rtps.EntityId
-  mut writers : Array[ReliableRosTarget]
-  mut next_sequence_number : Int64
+  first_sequence_number : Int64
 }
 
 ///|
-/// Create a reliable publisher before any matching subscription is known.
+/// A reliable ROS topic publisher that can add discovered subscriptions.
+pub struct ReliableRosPublisher {
+  priv topic : @ros_types.RosTopic
+  priv socket : @wire.Udp
+  priv guid_prefix : @rtps.GuidPrefix
+  priv vendor_id : @rtps.VendorId
+  priv writer_id : @rtps.EntityId
+  priv mut writers : Array[ReliableRosTarget]
+  priv mut next_sequence_number : Int64
+}
+
+///|
+/// Create a reliable publisher.
+///
+/// When `subscription` is supplied, it must match the topic and is added as
+/// the initial discovered subscription; it defaults to no subscription.
 pub fn ReliableRosPublisher::new(
-  topic : @ros_types.RosTopic,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  writer_id : @rtps.EntityId,
-  first_sequence_number : Int64,
-) -> Result[ReliableRosPublisher, String] {
-  if first_sequence_number < 1L {
-    return Err("an RTPS DATA sequence number must be positive")
+  config : ReliableRosPublisherConfig,
+  subscription? : @rtps.SedpEndpointData,
+) -> Result[ReliableRosPublisher, @errors.RosError] {
+  match subscription {
+    Some(sub) =>
+      if sub.topic_name() != config.topic.dds_name() ||
+        sub.type_name() != config.topic.dds_type_name() {
+        return Err(
+          @errors.RosError::protocol(
+            "the discovered subscription does not match the ROS topic",
+          ),
+        )
+      }
+    None => ()
   }
-  Ok({
-    topic,
-    socket,
-    guid_prefix,
-    vendor_id,
-    writer_id,
+  if config.first_sequence_number < 1L {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an RTPS DATA sequence number must be positive",
+      ),
+    )
+  }
+  let publisher = ReliableRosPublisher::{
+    topic: config.topic,
+    socket: config.socket,
+    guid_prefix: config.guid_prefix,
+    vendor_id: config.vendor_id,
+    writer_id: config.writer_id,
     writers: [],
-    next_sequence_number: first_sequence_number,
-  })
-}
-
-///|
-/// Create a reliable publisher for a matching discovered subscription.
-pub fn ReliableRosPublisher::new_for_subscription(
-  topic : @ros_types.RosTopic,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  writer_id : @rtps.EntityId,
-  subscription : @rtps.SedpEndpointData,
-  first_sequence_number : Int64,
-) -> Result[ReliableRosPublisher, String] {
-  if subscription.topic_name() != topic.dds_name() ||
-    subscription.type_name() != topic.dds_type_name() {
-    return Err("the discovered subscription does not match the ROS topic")
+    next_sequence_number: config.first_sequence_number,
   }
-  let publisher = match
-    ReliableRosPublisher::new(
-      topic, socket, guid_prefix, vendor_id, writer_id, first_sequence_number,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  match publisher.add_subscription(subscription) {
-    Ok(_) => Ok(publisher)
-    Err(message) => Err(message)
+  match subscription {
+    Some(sub) =>
+      match publisher.add_subscription(sub) {
+        Ok(_) => Ok(publisher)
+        Err(message) => Err(message)
+      }
+    None => Ok(publisher)
   }
 }
 
@@ -124,10 +146,14 @@ pub fn ReliableRosPublisher::new_for_subscription(
 pub fn ReliableRosPublisher::add_subscription(
   self : ReliableRosPublisher,
   subscription : @rtps.SedpEndpointData,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if subscription.topic_name() != self.topic.dds_name() ||
     subscription.type_name() != self.topic.dds_type_name() {
-    return Err("the discovered subscription does not match the ROS topic")
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered subscription does not match the ROS topic",
+      ),
+    )
   }
   for target in self.writers {
     if target.endpoint_guid == subscription.endpoint_guid() {
@@ -223,31 +249,54 @@ pub fn ReliableRosPublisher::history_length(
 /// If no matching subscriptions have been added, this advances the writer
 /// sequence number without sending the sample. Later subscriptions receive
 /// only subsequent samples.
+///
+/// Every attached target is attempted even if an earlier target fails, and the
+/// shared sequence number advances exactly once per call, including failed
+/// calls. A send failure returns the first error; partial delivery may have
+/// happened, reliable targets retain the sample for retransmission, and the
+/// next publish (and subscriptions added later) use a fresh sequence number.
+/// Retrying the payload publishes a new sample rather than reusing the failed
+/// sequence number.
 pub async fn ReliableRosPublisher::publish(
   self : ReliableRosPublisher,
   serialized_payload : Bytes,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let writers = self.writers.copy()
   self.next_sequence_number += 1L
+  let mut first_error : @errors.RosError? = None
   for target in writers {
-    if target.reliable_writer is Some(writer) {
-      if writer.write(serialized_payload) is Err(message) {
-        return Err(message)
-      }
-    } else if target.best_effort_writer is Some(writer) {
-      if writer.write(serialized_payload) is Err(message) {
-        return Err(message)
-      }
+    let error = match target.reliable_writer {
+      Some(writer) =>
+        match writer.write(serialized_payload) {
+          Ok(_) => None
+          Err(message) => Some(message)
+        }
+      None =>
+        match target.best_effort_writer {
+          Some(writer) =>
+            match writer.write(serialized_payload) {
+              Ok(_) => None
+              Err(message) => Some(message)
+            }
+          None => None
+        }
+    }
+    match (first_error, error) {
+      (None, Some(message)) => first_error = Some(message)
+      _ => ()
     }
   }
-  Ok(())
+  match first_error {
+    Some(message) => Err(message)
+    None => Ok(())
+  }
 }
 
 ///|
 /// Announce the retained samples to the remote reliable reader.
 pub async fn ReliableRosPublisher::send_heartbeat(
   self : ReliableRosPublisher,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let writers : Array[ReliableRosTarget] = []
   for target in self.writers {
     writers.push(target)
@@ -268,10 +317,10 @@ pub async fn ReliableRosPublisher::send_heartbeat(
 async fn[T] ReliableRosPublisher::receive_control_submessage(
   self : ReliableRosPublisher,
   id : @rtps.SubmessageId,
-  parse : (@rtps.Submessage) -> Result[T, String],
-) -> Result[(T, @socket.Addr), String] {
+  parse : (@rtps.Submessage) -> Result[T, @errors.RosError],
+) -> Result[(T, @socket.Addr), @errors.RosError] {
   while true {
-    let (message, source) = match self.socket.receive_message() {
+    let (message, source) = match @wire.receive_rtps_message(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -294,7 +343,7 @@ async fn[T] ReliableRosPublisher::receive_control_submessage(
       }
     }
   } nobreak {
-    Err("reliable publisher stopped")
+    Err(@errors.RosError::invalid_state("reliable publisher stopped"))
   }
 }
 
@@ -302,7 +351,7 @@ async fn[T] ReliableRosPublisher::receive_control_submessage(
 /// Receive a matching ACKNACK and retransmit requested samples.
 pub async fn ReliableRosPublisher::receive_acknack(
   self : ReliableRosPublisher,
-) -> Result[(@rtps.AckNackSubmessage, @socket.Addr), String] {
+) -> Result[(@rtps.AckNackSubmessage, @socket.Addr), @errors.RosError] {
   self.receive_control_submessage(
     AckNack,
     @rtps.AckNackSubmessage::from_submessage,
@@ -314,7 +363,7 @@ pub async fn ReliableRosPublisher::receive_acknack(
 pub async fn ReliableRosPublisher::handle_acknack(
   self : ReliableRosPublisher,
   acknack : @rtps.AckNackSubmessage,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   for target in self.writers {
     if acknack.writer_id() != self.writer_id ||
       acknack.reader_id() != target.endpoint_guid.entity_id() {
@@ -325,14 +374,18 @@ pub async fn ReliableRosPublisher::handle_acknack(
       None => ()
     }
   }
-  Err("the ACKNACK does not match a discovered subscription")
+  Err(
+    @errors.RosError::protocol(
+      "the ACKNACK does not match a discovered subscription",
+    ),
+  )
 }
 
 ///|
 /// Receive a matching NACK_FRAG and retransmit requested fragments.
 pub async fn ReliableRosPublisher::receive_nackfrag(
   self : ReliableRosPublisher,
-) -> Result[(@rtps.NackFragSubmessage, @socket.Addr), String] {
+) -> Result[(@rtps.NackFragSubmessage, @socket.Addr), @errors.RosError] {
   self.receive_control_submessage(
     NackFrag,
     @rtps.NackFragSubmessage::from_submessage,
@@ -343,9 +396,9 @@ pub async fn ReliableRosPublisher::receive_nackfrag(
 /// Receive either ACKNACK or NACK_FRAG and retransmit the requested samples.
 pub async fn ReliableRosPublisher::receive_control(
   self : ReliableRosPublisher,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   while true {
-    let (message, _) = match self.socket.receive_message() {
+    let (message, _) = match @wire.receive_rtps_message(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -361,7 +414,7 @@ pub async fn ReliableRosPublisher::receive_control(
       }
     }
   } nobreak {
-    Err("reliable publisher stopped")
+    Err(@errors.RosError::invalid_state("reliable publisher stopped"))
   }
 }
 
@@ -370,7 +423,7 @@ pub async fn ReliableRosPublisher::receive_control(
 pub async fn ReliableRosPublisher::handle_nackfrag(
   self : ReliableRosPublisher,
   nackfrag : @rtps.NackFragSubmessage,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   for target in self.writers {
     if nackfrag.writer_id() != self.writer_id ||
       nackfrag.reader_id() != target.endpoint_guid.entity_id() {
@@ -381,7 +434,11 @@ pub async fn ReliableRosPublisher::handle_nackfrag(
       None => ()
     }
   }
-  Err("the NACK_FRAG does not match a discovered subscription")
+  Err(
+    @errors.RosError::protocol(
+      "the NACK_FRAG does not match a discovered subscription",
+    ),
+  )
 }
 
 ///|
@@ -389,7 +446,7 @@ pub async fn ReliableRosPublisher::handle_nackfrag(
 pub async fn ReliableRosPublisher::handle_message(
   self : ReliableRosPublisher,
   message : @rtps.Message,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let writers : Array[ReliableRosTarget] = []
   for target in self.writers {
     writers.push(target)
@@ -407,43 +464,59 @@ pub async fn ReliableRosPublisher::handle_message(
 }
 
 ///|
-/// Close the publisher's underlying UDP socket.
-pub fn ReliableRosPublisher::close(self : ReliableRosPublisher) -> Unit {
-  self.socket.close()
+/// Socket and RTPS identity settings for a `ReliableRosSubscription`.
+///
+/// `socket` is borrowed; the caller retains ownership and closes it.
+pub(all) struct ReliableRosSubscriptionConfig {
+  topic : @ros_types.RosTopic
+  socket : @wire.Udp
+  guid_prefix : @rtps.GuidPrefix
+  vendor_id : @rtps.VendorId
+  reader_id : @rtps.EntityId
+  publication : @rtps.SedpEndpointData
 }
 
 ///|
 /// A reliable ROS topic subscription backed by a discovered publication.
 pub struct ReliableRosSubscription {
-  topic : @ros_types.RosTopic
-  reader : @wire.ReliableDataReaderSession
+  priv topic : @ros_types.RosTopic
+  priv reader : @wire.ReliableDataReaderSession
 }
 
 ///|
 /// Create a reliable subscription for a matching discovered publication.
 pub fn ReliableRosSubscription::new_for_publication(
-  topic : @ros_types.RosTopic,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  reader_id : @rtps.EntityId,
-  publication : @rtps.SedpEndpointData,
-) -> Result[ReliableRosSubscription, String] {
+  config : ReliableRosSubscriptionConfig,
+) -> Result[ReliableRosSubscription, @errors.RosError] {
+  let topic = config.topic
+  let publication = config.publication
   if publication.topic_name() != topic.dds_name() ||
     publication.type_name() != topic.dds_type_name() {
-    return Err("the discovered publication does not match the ROS topic")
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered publication does not match the ROS topic",
+      ),
+    )
   }
   let qos = match publication.qos() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if qos.reliability() != @rtps.RELIABILITY_RELIABLE {
-    return Err("the discovered publication is not reliable")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the discovered publication is not reliable",
+      ),
+    )
   }
   let reader = match
-    @wire.ReliableDataReaderSession::new_for_publication(
-      socket, guid_prefix, vendor_id, reader_id, publication,
-    ) {
+    @wire.ReliableDataReaderSession::new_for_publication({
+      socket: config.socket,
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      reader_id: config.reader_id,
+      publication,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -462,8 +535,8 @@ pub fn ReliableRosSubscription::topic(
 /// Receive one CDR-serialized ROS message and its source address.
 pub async fn ReliableRosSubscription::receive(
   self : ReliableRosSubscription,
-) -> Result[(Bytes, @socket.Addr), String] {
-  let (data, source) = match self.reader.receive_data() {
+) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
+  let (data, _, source) = match self.reader.receive_data() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -474,7 +547,7 @@ pub async fn ReliableRosSubscription::receive(
 /// Receive a HEARTBEAT, acknowledge it, and return it to the caller.
 pub async fn ReliableRosSubscription::receive_heartbeat(
   self : ReliableRosSubscription,
-) -> Result[(@rtps.HeartbeatSubmessage, @socket.Addr), String] {
+) -> Result[(@rtps.HeartbeatSubmessage, @socket.Addr), @errors.RosError] {
   self.reader.receive_heartbeat()
 }
 
@@ -492,7 +565,7 @@ pub async fn ReliableRosSubscription::handle_message(
   self : ReliableRosSubscription,
   message : @rtps.Message,
   source : @socket.Addr,
-) -> Result[Array[Bytes], String] {
+) -> Result[Array[Bytes], @errors.RosError] {
   let samples = match self.reader.handle_message(message, source) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -502,10 +575,4 @@ pub async fn ReliableRosSubscription::handle_message(
     payloads.push(data.serialized_payload())
   }
   Ok(payloads)
-}
-
-///|
-/// Close the subscription's underlying UDP socket.
-pub fn ReliableRosSubscription::close(self : ReliableRosSubscription) -> Unit {
-  self.reader.close()
 }

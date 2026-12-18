@@ -26,13 +26,13 @@ async fn register_action_topic_subscription(
   qos : @rtps.SedpQos,
   type_hash : String,
   locator : @rtps.Locator,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let endpoint = match
-    topic.to_sedp_with_qos_and_type_hash(
+    topic.to_sedp(
       Subscription,
       @rtps.Guid::new(prefix, endpoint_id),
-      qos,
-      type_hash,
+      qos~,
+      type_hash~,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -45,8 +45,8 @@ async fn register_action_topic_subscription(
 async fn receive_fibonacci_feedback(
   client : @transport.RosActionClient,
   goal : @transport.RosActionGoalHandle,
-) -> Result[Array[Int32], String] {
-  let payload = match client.receive_goal_feedback(goal) {
+) -> Result[Array[Int32], @errors.RosError] {
+  let payload = match client.receive_goal_feedback_payload(goal) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -59,7 +59,11 @@ async fn receive_fibonacci_feedback(
     Err(message) => return Err(message)
   }
   if sequence_length < 0 || sequence_length > reader.remaining() / 4 {
-    return Err("invalid Fibonacci feedback sequence length")
+    return Err(
+      @errors.RosError::invalid_data(
+        "invalid Fibonacci feedback sequence length",
+      ),
+    )
   }
   let sequence : Array[Int32] = []
   for _ in 0..<sequence_length {
@@ -69,17 +73,6 @@ async fn receive_fibonacci_feedback(
     }
   }
   Ok(sequence)
-}
-
-///|
-fn close_action_client_io(
-  send_goal_client : @transport.RosServiceClient,
-  feedback_subscription : @transport.ReliableRosSubscription,
-  status_subscription : @transport.ReliableRosSubscription,
-) -> Unit {
-  send_goal_client.close()
-  feedback_subscription.close()
-  status_subscription.close()
 }
 
 ///|
@@ -125,7 +118,7 @@ async fn main {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -150,7 +143,7 @@ async fn main {
     ]) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -159,7 +152,7 @@ async fn main {
     @ros.RosAction::new("/fibonacci", action_package, "Fibonacci") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -176,18 +169,20 @@ async fn main {
   let cancel_goal_response_id = @rtps.EntityId::new(b"\x00\x00\x35", 0x04).unwrap()
   let participant = match
     @transport.RosParticipant::new_ddsi(
-      prefix,
-      vendor_id,
-      config.domain_id,
-      46U,
-      config.ip,
-      60,
-      1L,
+      {
+        guid_prefix: prefix,
+        vendor_id,
+        domain_id: config.domain_id,
+        participant_id: 46U,
+        ip: config.ip,
+        lease_seconds: 60,
+        first_sequence_number: 1L,
+      },
       multicast_interface?=config.multicast_interface,
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -195,7 +190,7 @@ async fn main {
     participant.set_ros_node_identity("/demo", "moon_fibonacci_action_client") {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -203,7 +198,7 @@ async fn main {
   match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -214,7 +209,7 @@ async fn main {
     @transport.Udp::bind(@transport.udp_ipv4_addr(config.ip, 0)) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -223,7 +218,7 @@ async fn main {
     @transport.Udp::bind(@transport.udp_ipv4_addr(config.ip, 0)) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       participant.close()
       return
@@ -232,7 +227,7 @@ async fn main {
   let feedback_locator = match feedback_socket.local_unicast_locator() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -242,7 +237,7 @@ async fn main {
   let status_locator = match status_socket.local_unicast_locator() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -266,7 +261,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -290,7 +285,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -298,13 +293,16 @@ async fn main {
     }
   }
   match
-    participant.register_service_client_with_type_hashes(
-      send_goal, send_goal_request_id, send_goal_response_id, send_goal_request_type_hash,
-      send_goal_response_type_hash,
+    participant.register_service_client(
+      send_goal,
+      send_goal_request_id,
+      send_goal_response_id,
+      request_type_hash=send_goal_request_type_hash,
+      response_type_hash=send_goal_response_type_hash,
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -312,13 +310,16 @@ async fn main {
     }
   }
   match
-    participant.register_service_client_with_type_hashes(
-      get_result, get_result_request_id, get_result_response_id, get_result_request_type_hash,
-      get_result_response_type_hash,
+    participant.register_service_client(
+      get_result,
+      get_result_request_id,
+      get_result_response_id,
+      request_type_hash=get_result_request_type_hash,
+      response_type_hash=get_result_response_type_hash,
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -326,27 +327,31 @@ async fn main {
     }
   }
   match
-    participant.register_service_client_with_type_hashes(
-      cancel_goal, cancel_goal_request_id, cancel_goal_response_id, "RIHS01_3d3c84653c1f96918086887e1dcb236faec88b81a5b14fd4cf4840065bcdf8af",
-      "RIHS01_35e682cf3f510e83c70a82a4aac888496dedee56773bf9d8e5e0aa81f9e1c960",
+    participant.register_service_client(
+      cancel_goal,
+      cancel_goal_request_id,
+      cancel_goal_response_id,
+      request_type_hash="RIHS01_3d3c84653c1f96918086887e1dcb236faec88b81a5b14fd4cf4840065bcdf8af",
+      response_type_hash="RIHS01_35e682cf3f510e83c70a82a4aac888496dedee56773bf9d8e5e0aa81f9e1c960",
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
       return
     }
   }
-  let mut discovered_endpoints : Result[@transport.RosActionEndpoints, String] = Err(
-    "action discovery did not run",
-  )
+  let mut discovered_endpoints : Result[
+    @transport.RosActionEndpoints,
+    @errors.RosError,
+  ] = Err(@errors.RosError::invalid_state("action discovery did not run"))
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match participant.announce_spdp_forever(1000) {
         Ok(_) => ()
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
     discovered_endpoints = @transport.RosActionEndpoints::discover(
@@ -356,7 +361,7 @@ async fn main {
   let endpoints = match discovered_endpoints {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -377,118 +382,131 @@ async fn main {
   )
   let user_socket = participant.user_socket()
   let send_goal_client = match
-    @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
-      send_goal,
-      user_socket,
-      prefix,
-      vendor_id,
-      send_goal_request_id,
-      endpoints.send_goal_request_subscription(),
-      send_goal_response_id,
-      endpoints.send_goal_response_publication(),
-      1L,
-      send_goal_wire_format,
+    @transport.RosServiceClient::new(
+      {
+        service: send_goal,
+        request_socket: user_socket,
+        response_socket: user_socket,
+        guid_prefix: prefix,
+        vendor_id,
+        request_writer_id: send_goal_request_id,
+        request_subscription: endpoints.send_goal_request_subscription(),
+        response_reader_id: send_goal_response_id,
+        response_publication: endpoints.send_goal_response_publication(),
+        first_request_sequence_number: 1L,
+      },
+      wire_format=send_goal_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
-      user_socket.close()
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
+      participant.close()
       return
     }
   }
   let get_result_client = match
-    @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
-      get_result,
-      user_socket,
-      prefix,
-      vendor_id,
-      get_result_request_id,
-      endpoints.get_result_request_subscription(),
-      get_result_response_id,
-      endpoints.get_result_response_publication(),
-      1L,
-      get_result_wire_format,
+    @transport.RosServiceClient::new(
+      {
+        service: get_result,
+        request_socket: user_socket,
+        response_socket: user_socket,
+        guid_prefix: prefix,
+        vendor_id,
+        request_writer_id: get_result_request_id,
+        request_subscription: endpoints.get_result_request_subscription(),
+        response_reader_id: get_result_response_id,
+        response_publication: endpoints.get_result_response_publication(),
+        first_request_sequence_number: 1L,
+      },
+      wire_format=get_result_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
-      send_goal_client.close()
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
+      participant.close()
       return
     }
   }
   let cancel_goal_client = match
-    @transport.RosServiceClient::new_with_shared_socket_and_wire_format(
-      cancel_goal,
-      user_socket,
-      prefix,
-      vendor_id,
-      cancel_goal_request_id,
-      endpoints.cancel_goal_request_subscription(),
-      cancel_goal_response_id,
-      endpoints.cancel_goal_response_publication(),
-      1L,
-      cancel_goal_wire_format,
+    @transport.RosServiceClient::new(
+      {
+        service: cancel_goal,
+        request_socket: user_socket,
+        response_socket: user_socket,
+        guid_prefix: prefix,
+        vendor_id,
+        request_writer_id: cancel_goal_request_id,
+        request_subscription: endpoints.cancel_goal_request_subscription(),
+        response_reader_id: cancel_goal_response_id,
+        response_publication: endpoints.cancel_goal_response_publication(),
+        first_request_sequence_number: 1L,
+      },
+      wire_format=cancel_goal_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
-      send_goal_client.close()
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
+      participant.close()
       return
     }
   }
   let feedback_subscription = match
-    @transport.ReliableRosSubscription::new_for_publication(
-      feedback_topic,
-      feedback_socket,
-      prefix,
+    @transport.ReliableRosSubscription::new_for_publication({
+      topic: feedback_topic,
+      socket: feedback_socket,
+      guid_prefix: prefix,
       vendor_id,
-      feedback_reader_id,
-      endpoints.feedback_publication(),
-    ) {
+      reader_id: feedback_reader_id,
+      publication: endpoints.feedback_publication(),
+    }) {
     Ok(value) => value
     Err(message) => {
-      println(message)
-      send_goal_client.close()
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
+      participant.close()
       return
     }
   }
   let status_subscription = match
-    @transport.ReliableRosSubscription::new_for_publication(
-      status_topic,
-      status_socket,
-      prefix,
+    @transport.ReliableRosSubscription::new_for_publication({
+      topic: status_topic,
+      socket: status_socket,
+      guid_prefix: prefix,
       vendor_id,
-      status_reader_id,
-      endpoints.status_publication(),
-    ) {
+      reader_id: status_reader_id,
+      publication: endpoints.status_publication(),
+    }) {
     Ok(value) => value
     Err(message) => {
-      println(message)
-      send_goal_client.close()
-      feedback_subscription.close()
+      println(message.to_string())
+      feedback_socket.close()
       status_socket.close()
+      participant.close()
       return
     }
   }
   let action_client = match
-    @transport.RosActionClient::new(
-      action, send_goal_client, get_result_client, cancel_goal_client, feedback_subscription,
+    @transport.RosActionClient::new({
+      action,
+      send_goal_client,
+      get_result_client,
+      cancel_goal_client,
+      feedback_subscription,
       status_subscription,
-    ) {
+    }) {
     Ok(value) => value
     Err(message) => {
-      println(message)
-      close_action_client_io(
-        send_goal_client, feedback_subscription, status_subscription,
-      )
+      println(message.to_string())
+      feedback_socket.close()
+      status_socket.close()
+      participant.close()
       return
     }
   }
@@ -500,7 +518,7 @@ async fn main {
     group.spawn_bg(no_wait=true) <| () => {
       match participant.announce_spdp_forever(1000) {
         Ok(_) => ()
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
     group.spawn_bg(no_wait=true) <| () => {
@@ -539,21 +557,15 @@ async fn main {
     let send_goal_writer = @cdr.Writer::new()
     send_goal_writer.write_i32(goal_order)
     let goal = match
-      action_client.send_goal(goal_id, send_goal_writer.to_bytes()) {
+      action_client.send_goal_payload(goal_id, send_goal_writer.to_bytes()) {
       Ok(value) => value
       Err(message) => {
-        println(message)
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
+        println(message.to_string())
         return
       }
     }
     println("Fibonacci goal accepted: " + goal.accepted().to_string())
     if !goal.accepted() {
-      close_action_client_io(
-        send_goal_client, feedback_subscription, status_subscription,
-      )
       return
     }
 
@@ -561,10 +573,7 @@ async fn main {
       receive_fibonacci_feedback(action_client, goal) {
       Ok(value) => value
       Err(message) => {
-        println(message)
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
+        println(message.to_string())
         return
       }
     }
@@ -573,13 +582,11 @@ async fn main {
     )
 
     if cancel_requested {
-      let cancel_response = match action_client.cancel_goal(goal) {
+      let cancel_response = match
+        action_client.request_cancel_goal(goal.goal_id()) {
         Ok(value) => value
         Err(message) => {
-          println(message)
-          close_action_client_io(
-            send_goal_client, feedback_subscription, status_subscription,
-          )
+          println(message.to_string())
           return
         }
       }
@@ -588,67 +595,46 @@ async fn main {
         .any(fn(canceled_goal) { canceled_goal.goal_id() == goal.goal_id() })
       if !found_goal {
         println("CancelGoal response did not include the requested goal")
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
         return
       }
       let cancel_return_code = cancel_response.return_code()
       println("Fibonacci cancel return code: " + cancel_return_code.to_string())
       if cancel_return_code != 0 {
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
         return
       }
     }
 
-    let get_result_payload = match action_client.get_result(goal) {
+    let get_result_payload = match action_client.get_result_payload(goal) {
       Ok(value) => value
       Err(message) => {
-        println(message)
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
+        println(message.to_string())
         return
       }
     }
     let get_result_reader = match @cdr.Reader::from_bytes(get_result_payload) {
       Ok(value) => value
       Err(message) => {
-        println(message)
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
+        println(message.to_string())
         return
       }
     }
     let status = match get_result_reader.read_i8() {
       Ok(value) => value
       Err(message) => {
-        println(message)
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
+        println(message.to_string())
         return
       }
     }
     let sequence_length = match get_result_reader.read_u32() {
       Ok(value) => value.reinterpret_as_int()
       Err(message) => {
-        println(message)
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
+        println(message.to_string())
         return
       }
     }
     if sequence_length < 0 ||
       sequence_length > get_result_reader.remaining() / 4 {
       println("invalid Fibonacci result sequence length")
-      close_action_client_io(
-        send_goal_client, feedback_subscription, status_subscription,
-      )
       return
     }
     let sequence : Array[Int32] = []
@@ -656,10 +642,7 @@ async fn main {
       match get_result_reader.read_i32() {
         Ok(value) => sequence.push(value)
         Err(message) => {
-          println(message)
-          close_action_client_io(
-            send_goal_client, feedback_subscription, status_subscription,
-          )
+          println(message.to_string())
           return
         }
       }
@@ -670,10 +653,7 @@ async fn main {
       action_client.receive_goal_terminal_status(goal) {
       Ok(value) => value
       Err(message) => {
-        println(message)
-        close_action_client_io(
-          send_goal_client, feedback_subscription, status_subscription,
-        )
+        println(message.to_string())
         return
       }
     }
@@ -681,15 +661,13 @@ async fn main {
       println(
         "Fibonacci result and GoalStatusArray reported different terminal states",
       )
-      close_action_client_io(
-        send_goal_client, feedback_subscription, status_subscription,
-      )
       return
     }
     println(
       "Fibonacci status topic: " + status_topic_goal_status.status().to_string(),
     )
-    action_client.close()
   }
-  participant.close_discovery()
+  feedback_socket.close()
+  status_socket.close()
+  participant.close()
 }

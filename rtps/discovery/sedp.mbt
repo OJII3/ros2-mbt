@@ -55,9 +55,11 @@ pub fn SedpEndpointKind::builtin_writer_id(
 /// 0x000004 respectively. The entity kind is the ordinary writer kind 0xC2.
 pub fn SedpEndpointKind::from_builtin_writer_id(
   writer_id : @core.EntityId,
-) -> Result[SedpEndpointKind, String] {
+) -> Result[SedpEndpointKind, @errors.RosError] {
   if writer_id.kind() != ENTITYID_SEDP_PUBLICATIONS_WRITER {
-    return Err("the entity is not an SEDP writer")
+    return Err(
+      @errors.RosError::invalid_argument("the entity is not an SEDP writer"),
+    )
   }
   if writer_id.key() == b"\x00\x00\x03" {
     return Ok(Publication)
@@ -65,37 +67,41 @@ pub fn SedpEndpointKind::from_builtin_writer_id(
   if writer_id.key() == b"\x00\x00\x04" {
     return Ok(Subscription)
   }
-  Err("the entity is not a predefined SEDP writer")
+  Err(
+    @errors.RosError::invalid_argument(
+      "the entity is not a predefined SEDP writer",
+    ),
+  )
 }
 
 ///|
 /// A common SEDP publication/subscription endpoint sample.
 #derive(Eq, Debug)
 pub struct SedpEndpointData {
-  kind : SedpEndpointKind
-  endpoint_guid : @core.Guid
-  participant_guid : @core.Guid
-  topic_name : String
-  type_name : String
-  unicast_locators : Array[@core.Locator]
-  multicast_locators : Array[@core.Locator]
-  extra_parameters : Array[@core.Parameter]
+  priv kind : SedpEndpointKind
+  priv endpoint_guid : @core.Guid
+  priv participant_guid : @core.Guid
+  priv topic_name : String
+  priv type_name : String
+  priv unicast_locators : Array[@core.Locator]
+  priv multicast_locators : Array[@core.Locator]
+  priv extra_parameters : Array[@core.Parameter]
 }
 
 ///|
 /// DDS QoS policies needed for endpoint compatibility checks.
 #derive(Eq, Debug)
 pub struct SedpQos {
-  reliability : UInt32
-  durability : UInt32
-  history : UInt32
-  depth : Int32
-  data_representation : Array[UInt16]
-  deadline_seconds : Int32
-  deadline_fraction : UInt32
-  liveliness : UInt32
-  liveliness_lease_seconds : Int32
-  liveliness_lease_fraction : UInt32
+  priv reliability : UInt32
+  priv durability : UInt32
+  priv history : UInt32
+  priv depth : Int32
+  priv data_representation : Array[UInt16]
+  priv deadline_seconds : Int32
+  priv deadline_fraction : UInt32
+  priv liveliness : UInt32
+  priv liveliness_lease_seconds : Int32
+  priv liveliness_lease_fraction : UInt32
 }
 
 ///|
@@ -150,7 +156,13 @@ pub fn SedpQos::with_data_representation(
   self : SedpQos,
   representations : Array[UInt16],
 ) -> SedpQos {
-  { ..self, data_representation: representations, }
+  { ..self, data_representation: representations.copy(), }
+}
+
+///|
+/// Return a deep copy that shares no mutable data representation array.
+pub fn SedpQos::copy(self : SedpQos) -> SedpQos {
+  { ..self, data_representation: self.data_representation.copy(), }
 }
 
 ///|
@@ -159,12 +171,12 @@ pub fn SedpQos::with_deadline(
   self : SedpQos,
   seconds : Int32,
   nanoseconds : UInt32,
-) -> Result[SedpQos, String] {
+) -> Result[SedpQos, @errors.RosError] {
   if !sedp_duration_is_valid(seconds, nanoseconds) {
-    return Err("SEDP deadline duration is invalid")
+    return Err(@errors.RosError::protocol("SEDP deadline duration is invalid"))
   }
   Ok({
-    ..self,
+    ..self.copy(),
     deadline_seconds: seconds,
     deadline_fraction: qos_nanoseconds_to_fraction(nanoseconds),
   })
@@ -177,15 +189,17 @@ pub fn SedpQos::with_liveliness(
   kind : UInt32,
   lease_seconds : Int32,
   lease_nanoseconds : UInt32,
-) -> Result[SedpQos, String] {
+) -> Result[SedpQos, @errors.RosError] {
   if kind > LIVELINESS_MANUAL_BY_TOPIC {
-    return Err("SEDP liveliness kind is invalid")
+    return Err(@errors.RosError::protocol("SEDP liveliness kind is invalid"))
   }
   if !sedp_duration_is_valid(lease_seconds, lease_nanoseconds) {
-    return Err("SEDP liveliness lease duration is invalid")
+    return Err(
+      @errors.RosError::protocol("SEDP liveliness lease duration is invalid"),
+    )
   }
   Ok({
-    ..self,
+    ..self.copy(),
     liveliness: kind,
     liveliness_lease_seconds: lease_seconds,
     liveliness_lease_fraction: qos_nanoseconds_to_fraction(lease_nanoseconds),
@@ -231,7 +245,7 @@ pub fn SedpQos::depth(self : SedpQos) -> Int32 {
 ///|
 /// Return the CDR data representations supported by this endpoint.
 pub fn SedpQos::data_representation(self : SedpQos) -> Array[UInt16] {
-  self.data_representation
+  self.data_representation.copy()
 }
 
 ///|
@@ -320,9 +334,13 @@ pub fn SedpEndpointData::new(
   endpoint_guid : @core.Guid,
   topic_name : String,
   type_name : String,
-) -> Result[SedpEndpointData, String] {
+) -> Result[SedpEndpointData, @errors.RosError] {
   if topic_name.length() == 0 || type_name.length() == 0 {
-    return Err("SEDP topic and type names must not be empty")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "SEDP topic and type names must not be empty",
+      ),
+    )
   }
   Ok({
     kind,
@@ -340,12 +358,23 @@ pub fn SedpEndpointData::new(
 }
 
 ///|
-/// Create an SEDP endpoint sample with an explicit participant GUID.
+/// Return a deep copy that shares no mutable locator or parameter arrays.
+pub fn SedpEndpointData::copy(self : SedpEndpointData) -> SedpEndpointData {
+  {
+    ..self,
+    unicast_locators: self.unicast_locators.copy(),
+    multicast_locators: self.multicast_locators.copy(),
+    extra_parameters: self.extra_parameters.copy(),
+  }
+}
+
+///|
+/// Return an endpoint with a replacement participant GUID.
 pub fn SedpEndpointData::with_participant_guid(
   self : SedpEndpointData,
   participant_guid : @core.Guid,
 ) -> SedpEndpointData {
-  { ..self, participant_guid, }
+  { ..self.copy(), participant_guid, }
 }
 
 ///|
@@ -354,7 +383,7 @@ pub fn SedpEndpointData::with_unicast_locators(
   self : SedpEndpointData,
   unicast_locators : Array[@core.Locator],
 ) -> SedpEndpointData {
-  { ..self, unicast_locators, }
+  { ..self.copy(), unicast_locators: unicast_locators.copy(), }
 }
 
 ///|
@@ -394,7 +423,7 @@ pub fn SedpEndpointData::type_name(self : SedpEndpointData) -> String {
 pub fn SedpEndpointData::unicast_locators(
   self : SedpEndpointData,
 ) -> Array[@core.Locator] {
-  self.unicast_locators
+  self.unicast_locators.copy()
 }
 
 ///|
@@ -402,7 +431,7 @@ pub fn SedpEndpointData::unicast_locators(
 pub fn SedpEndpointData::multicast_locators(
   self : SedpEndpointData,
 ) -> Array[@core.Locator] {
-  self.multicast_locators
+  self.multicast_locators.copy()
 }
 
 ///|
@@ -410,7 +439,7 @@ pub fn SedpEndpointData::multicast_locators(
 pub fn SedpEndpointData::extra_parameters(
   self : SedpEndpointData,
 ) -> Array[@core.Parameter] {
-  self.extra_parameters
+  self.extra_parameters.copy()
 }
 
 ///|
@@ -420,13 +449,16 @@ pub fn SedpEndpointData::extra_parameters(
 /// from ROS 2 implementations predating type-hash advertisement remain usable.
 pub fn SedpEndpointData::type_hash(
   self : SedpEndpointData,
-) -> Result[String?, String] {
+) -> Result[String?, @errors.RosError] {
   for parameter in self.extra_parameters {
     if parameter.id() != @core.PID_USER_DATA {
       continue
     }
     let value = @utf8.decode(parameter.value()) catch {
-      _ => return Err("SEDP USER_DATA is not valid UTF-8")
+      _ =>
+        return Err(
+          @errors.RosError::protocol("SEDP USER_DATA is not valid UTF-8"),
+        )
     }
     for entry in value.split(";") {
       let parts = entry.split("=").collect()
@@ -434,7 +466,11 @@ pub fn SedpEndpointData::type_hash(
         continue
       }
       if parts.length() != 2 || parts[1].length() == 0 {
-        return Err("SEDP USER_DATA contains an invalid typehash value")
+        return Err(
+          @errors.RosError::protocol(
+            "SEDP USER_DATA contains an invalid typehash value",
+          ),
+        )
       }
       return Ok(Some(parts[1].to_owned()))
     }
@@ -443,18 +479,26 @@ pub fn SedpEndpointData::type_hash(
 }
 
 ///|
-fn sedp_qos_u32(value : Bytes, label : String) -> Result[UInt32, String] {
+fn sedp_qos_u32(
+  value : Bytes,
+  label : String,
+) -> Result[UInt32, @errors.RosError] {
   if value.length() < 4 {
-    return Err("SEDP " + label + " parameter is truncated")
+    return Err(
+      @errors.RosError::protocol("SEDP " + label + " parameter is truncated"),
+    )
   }
   match value[0:4] {
     [u32le(result)] => Ok(result)
-    _ => Err("invalid SEDP " + label + " parameter")
+    _ => Err(@errors.RosError::protocol("invalid SEDP " + label + " parameter"))
   }
 }
 
 ///|
-fn sedp_qos_i32(value : Bytes, label : String) -> Result[Int32, String] {
+fn sedp_qos_i32(
+  value : Bytes,
+  label : String,
+) -> Result[Int32, @errors.RosError] {
   match sedp_qos_u32(value, label) {
     Ok(result) => Ok(result.reinterpret_as_int())
     Err(message) => Err(message)
@@ -466,9 +510,11 @@ fn sedp_qos_u32_at(
   value : Bytes,
   offset : Int32,
   label : String,
-) -> Result[UInt32, String] {
+) -> Result[UInt32, @errors.RosError] {
   if offset < 0 || value.length() < offset + 4 {
-    return Err("SEDP " + label + " parameter is truncated")
+    return Err(
+      @errors.RosError::protocol("SEDP " + label + " parameter is truncated"),
+    )
   }
   sedp_qos_u32(
     Bytes::from_array([
@@ -486,7 +532,7 @@ fn sedp_qos_i32_at(
   value : Bytes,
   offset : Int32,
   label : String,
-) -> Result[Int32, String] {
+) -> Result[Int32, @errors.RosError] {
   match sedp_qos_u32_at(value, offset, label) {
     Ok(result) => Ok(result.reinterpret_as_int())
     Err(message) => Err(message)
@@ -498,16 +544,22 @@ fn sedp_qos_duration(
   value : Bytes,
   offset : Int32,
   label : String,
-) -> Result[(Int32, UInt32), String] {
+) -> Result[(Int32, UInt32), @errors.RosError] {
   if offset < 0 || value.length() < offset + 8 {
-    return Err("SEDP " + label + " duration is truncated")
+    return Err(
+      @errors.RosError::protocol("SEDP " + label + " duration is truncated"),
+    )
   }
   let seconds = match sedp_qos_i32_at(value, offset, label + " seconds") {
     Ok(result) => result
     Err(message) => return Err(message)
   }
   if seconds < 0 {
-    return Err("SEDP " + label + " duration has negative seconds")
+    return Err(
+      @errors.RosError::protocol(
+        "SEDP " + label + " duration has negative seconds",
+      ),
+    )
   }
   let fraction = match sedp_qos_u32_at(value, offset + 4, label + " fraction") {
     Ok(result) => result
@@ -517,16 +569,29 @@ fn sedp_qos_duration(
 }
 
 ///|
-fn sedp_qos_data_representation(value : Bytes) -> Result[Array[UInt16], String] {
+fn sedp_qos_data_representation(
+  value : Bytes,
+) -> Result[Array[UInt16], @errors.RosError] {
   if value.length() < 4 {
-    return Err("SEDP data representation parameter is truncated")
+    return Err(
+      @errors.RosError::protocol(
+        "SEDP data representation parameter is truncated",
+      ),
+    )
   }
   let length = match value[0:4] {
     [u32le(result)] => result.reinterpret_as_int()
-    _ => return Err("invalid SEDP data representation parameter")
+    _ =>
+      return Err(
+        @errors.RosError::protocol("invalid SEDP data representation parameter"),
+      )
   }
   if length < 0 || length > (value.length() - 4) / 2 {
-    return Err("invalid SEDP data representation sequence length")
+    return Err(
+      @errors.RosError::protocol(
+        "invalid SEDP data representation sequence length",
+      ),
+    )
   }
   let representations : Array[UInt16] = []
   for index in 0..<length {
@@ -536,7 +601,11 @@ fn sedp_qos_data_representation(value : Bytes) -> Result[Array[UInt16], String] 
     representations.push(representation)
   }
   if representations.length() == 0 {
-    return Err("SEDP data representation sequence must not be empty")
+    return Err(
+      @errors.RosError::protocol(
+        "SEDP data representation sequence must not be empty",
+      ),
+    )
   }
   Ok(representations)
 }
@@ -545,7 +614,7 @@ fn sedp_qos_data_representation(value : Bytes) -> Result[Array[UInt16], String] 
 /// Read the reliability, durability, and history policies from SEDP.
 pub fn SedpEndpointData::qos(
   self : SedpEndpointData,
-) -> Result[SedpQos, String] {
+) -> Result[SedpQos, @errors.RosError] {
   let defaults = SedpQos::default()
   // DDSI-RTPS uses Reliable as the publication default and Best Effort as
   // the subscription default, so Fast DDS may omit PID_RELIABILITY.
@@ -567,7 +636,11 @@ pub fn SedpEndpointData::qos(
       @core.PID_RELIABILITY => {
         let value = parameter.value()
         if value.length() < 12 {
-          return Err("SEDP reliability parameter is truncated")
+          return Err(
+            @errors.RosError::protocol(
+              "SEDP reliability parameter is truncated",
+            ),
+          )
         }
         reliability = match sedp_qos_u32(value, "reliability") {
           Ok(value) => value
@@ -585,7 +658,9 @@ pub fn SedpEndpointData::qos(
         }
       @core.PID_HISTORY => {
         if parameter.value().length() < 8 {
-          return Err("SEDP history parameter is truncated")
+          return Err(
+            @errors.RosError::protocol("SEDP history parameter is truncated"),
+          )
         }
         history = match sedp_qos_u32(parameter.value(), "history") {
           Ok(value) => value
@@ -615,11 +690,16 @@ pub fn SedpEndpointData::qos(
       @core.PID_LIVELINESS => {
         let value = parameter.value()
         if value.length() < 12 {
-          return Err("SEDP liveliness parameter is truncated")
+          return Err(
+            @errors.RosError::protocol("SEDP liveliness parameter is truncated"),
+          )
         }
         liveliness = match sedp_qos_u32_at(value, 0, "liveliness") {
           Ok(value) if value <= LIVELINESS_MANUAL_BY_TOPIC => value
-          Ok(_) => return Err("SEDP liveliness kind is invalid")
+          Ok(_) =>
+            return Err(
+              @errors.RosError::protocol("SEDP liveliness kind is invalid"),
+            )
           Err(message) => return Err(message)
         }
         let (lease_seconds, lease_fraction) = match
@@ -641,16 +721,20 @@ pub fn SedpEndpointData::qos(
   }
   if reliability != RELIABILITY_BEST_EFFORT &&
     reliability != RELIABILITY_RELIABLE {
-    return Err("SEDP reliability kind is invalid")
+    return Err(@errors.RosError::protocol("SEDP reliability kind is invalid"))
   }
   if durability > DURABILITY_PERSISTENT {
-    return Err("SEDP durability kind is invalid")
+    return Err(@errors.RosError::protocol("SEDP durability kind is invalid"))
   }
   if history != HISTORY_KEEP_LAST && history != HISTORY_KEEP_ALL {
-    return Err("SEDP history kind is invalid")
+    return Err(@errors.RosError::protocol("SEDP history kind is invalid"))
   }
   if history == HISTORY_KEEP_LAST && depth <= 0 {
-    return Err("SEDP keep-last history depth must be positive")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "SEDP keep-last history depth must be positive",
+      ),
+    )
   }
   let qos = SedpQos::new(reliability, durability, history, depth).with_data_representation(
     data_representation,
@@ -720,12 +804,20 @@ pub fn SedpQos::compatible_with(self : SedpQos, requested : SedpQos) -> Bool {
 pub fn SedpEndpointData::qos_compatible_with(
   self : SedpEndpointData,
   reader : SedpEndpointData,
-) -> Result[Bool, String] {
+) -> Result[Bool, @errors.RosError] {
   if self.kind != Publication {
-    return Err("the offered endpoint must be an SEDP publication")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the offered endpoint must be an SEDP publication",
+      ),
+    )
   }
   if reader.kind != Subscription {
-    return Err("the requested endpoint must be an SEDP subscription")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the requested endpoint must be an SEDP subscription",
+      ),
+    )
   }
   let offered = match self.qos() {
     Ok(value) => value
@@ -766,11 +858,15 @@ pub fn SedpEndpointData::add_parameter(
 }
 
 ///|
-fn sedp_string(value : String) -> Result[Bytes, String] {
+fn sedp_string(value : String) -> Result[Bytes, @errors.RosError] {
   let encoded = @utf8.encode(value)
   let length = encoded.length() + 1
   if length > 0xFFFF - 4 {
-    return Err("an SEDP string parameter is too long")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "an SEDP string parameter is too long",
+      ),
+    )
   }
   let bytes : Array[Byte] = []
   let length_bytes = qos_u32_le(length.reinterpret_as_uint())
@@ -798,16 +894,25 @@ fn sedp_octet_sequence(value : Bytes) -> Bytes {
 
 ///|
 /// Decode a DDS octet sequence used by PID_USER_DATA.
-fn sedp_read_octet_sequence(value : Bytes) -> Result[Bytes, String] {
+fn sedp_read_octet_sequence(value : Bytes) -> Result[Bytes, @errors.RosError] {
   if value.length() < 4 {
-    return Err("SEDP USER_DATA is missing its length")
+    return Err(
+      @errors.RosError::protocol("SEDP USER_DATA is missing its length"),
+    )
   }
   let length = match value[0:4] {
     [u32le(result)] => result.reinterpret_as_int()
-    _ => return Err("SEDP USER_DATA has an invalid length")
+    _ =>
+      return Err(
+        @errors.RosError::protocol("SEDP USER_DATA has an invalid length"),
+      )
   }
   if length < 0 || length > value.length() - 4 {
-    return Err("SEDP USER_DATA length is outside the parameter")
+    return Err(
+      @errors.RosError::protocol(
+        "SEDP USER_DATA length is outside the parameter",
+      ),
+    )
   }
   let bytes : Array[Byte] = []
   for byte in value[4:4 + length] {
@@ -821,32 +926,40 @@ fn sedp_required(
   parameters : @core.ParameterList,
   id : UInt16,
   label : String,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   for parameter in parameters.values() {
     if parameter.id() == id {
       return Ok(parameter.value())
     }
   }
-  Err("SEDP is missing " + label)
+  Err(@errors.RosError::protocol("SEDP is missing " + label))
 }
 
 ///|
-fn sedp_read_string(value : Bytes, label : String) -> Result[String, String] {
+fn sedp_read_string(
+  value : Bytes,
+  label : String,
+) -> Result[String, @errors.RosError] {
   if value.length() < 5 {
-    return Err("SEDP " + label + " is truncated")
+    return Err(@errors.RosError::protocol("SEDP " + label + " is truncated"))
   }
   let length = match value[0:4] {
     [u32le(result)] => result.reinterpret_as_int()
-    _ => return Err("invalid SEDP " + label + " length")
+    _ =>
+      return Err(
+        @errors.RosError::protocol("invalid SEDP " + label + " length"),
+      )
   }
   if length <= 0 || length > value.length() - 4 {
-    return Err("invalid SEDP " + label + " length")
+    return Err(@errors.RosError::protocol("invalid SEDP " + label + " length"))
   }
   if value[4 + length - 1] != 0 {
-    return Err("SEDP " + label + " is not NUL terminated")
+    return Err(
+      @errors.RosError::protocol("SEDP " + label + " is not NUL terminated"),
+    )
   }
   Ok(@utf8.decode(value[4:4 + length - 1])) catch {
-    _ => Err("invalid UTF-8 in SEDP " + label)
+    _ => Err(@errors.RosError::protocol("invalid UTF-8 in SEDP " + label))
   }
 }
 
@@ -877,7 +990,8 @@ fn sedp_has_parameter(parameters : Array[@core.Parameter], id : UInt16) -> Bool 
 /// Serialize this endpoint sample as a discovery parameter list.
 pub fn SedpEndpointData::to_parameter_list(
   self : SedpEndpointData,
-) -> Result[@core.ParameterList, String] {
+  vendor_id? : @core.VendorId,
+) -> Result[@core.ParameterList, @errors.RosError] {
   let parameters = @core.ParameterList::new()
   parameters.add(
     @core.Parameter::new(@core.PID_ENDPOINT_GUID, self.endpoint_guid.to_bytes()),
@@ -942,59 +1056,41 @@ pub fn SedpEndpointData::to_parameter_list(
       parameters.add(parameter)
     }
   }
-  Ok(parameters)
-}
-
-///|
-/// Serialize an endpoint with the protocol and vendor parameters emitted by
-/// the local RTPS implementation.
-pub fn SedpEndpointData::to_parameter_list_with_vendor(
-  self : SedpEndpointData,
-  vendor_id : @core.VendorId,
-) -> Result[@core.ParameterList, String] {
-  let parameters = match self.to_parameter_list() {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  match vendor_id {
+    Some(vendor) => {
+      parameters.add(
+        @core.Parameter::new(
+          @core.PID_PROTOCOL_VERSION,
+          Bytes::from_array([
+            @core.PROTOCOL_VERSION_MAJOR,
+            @core.PROTOCOL_VERSION_MINOR,
+            0,
+            0,
+          ]),
+        ),
+      )
+      parameters.add(
+        @core.Parameter::new(
+          @core.PID_VENDOR_ID,
+          Bytes::from_array([vendor.major, vendor.minor, 0, 0]),
+        ),
+      )
+    }
+    None => ()
   }
-  parameters.add(
-    @core.Parameter::new(
-      @core.PID_PROTOCOL_VERSION,
-      Bytes::from_array([
-        @core.PROTOCOL_VERSION_MAJOR,
-        @core.PROTOCOL_VERSION_MINOR,
-        0,
-        0,
-      ]),
-    ),
-  )
-  parameters.add(
-    @core.Parameter::new(
-      @core.PID_VENDOR_ID,
-      Bytes::from_array([vendor_id.major, vendor_id.minor, 0, 0]),
-    ),
-  )
   Ok(parameters)
 }
 
 ///|
 /// Serialize this endpoint sample as a CDR little-endian payload.
+///
+/// When `vendor_id` is supplied, the payload also includes the protocol and
+/// vendor identity parameters emitted by the local RTPS implementation.
 pub fn SedpEndpointData::to_cdr_bytes(
   self : SedpEndpointData,
-) -> Result[Bytes, String] {
-  let parameters = match self.to_parameter_list() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok(parameters.to_cdr_bytes())
-}
-
-///|
-/// Serialize an endpoint payload including its protocol and vendor identity.
-pub fn SedpEndpointData::to_cdr_bytes_with_vendor(
-  self : SedpEndpointData,
-  vendor_id : @core.VendorId,
-) -> Result[Bytes, String] {
-  let parameters = match self.to_parameter_list_with_vendor(vendor_id) {
+  vendor_id? : @core.VendorId,
+) -> Result[Bytes, @errors.RosError] {
+  let parameters = match self.to_parameter_list(vendor_id?) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -1003,13 +1099,17 @@ pub fn SedpEndpointData::to_cdr_bytes_with_vendor(
 
 ///|
 /// Build a DATA submessage carrying this SEDP endpoint sample.
+///
+/// When `vendor_id` is supplied, the payload includes protocol and vendor
+/// identity parameters.
 pub fn SedpEndpointData::to_data_submessage(
   self : SedpEndpointData,
   reader_id : @core.EntityId,
   writer_id : @core.EntityId,
   writer_sequence_number : Int64,
-) -> Result[@core.DataSubmessage, String] {
-  let payload = match self.to_cdr_bytes() {
+  vendor_id? : @core.VendorId,
+) -> Result[@core.DataSubmessage, @errors.RosError] {
+  let payload = match self.to_cdr_bytes(vendor_id?) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -1034,31 +1134,11 @@ pub fn SedpEndpointData::to_dispose_data_submessage(
 }
 
 ///|
-/// Build an SEDP DATA submessage with protocol and vendor identity parameters.
-pub fn SedpEndpointData::to_data_submessage_with_vendor(
-  self : SedpEndpointData,
-  vendor_id : @core.VendorId,
-  reader_id : @core.EntityId,
-  writer_id : @core.EntityId,
-  writer_sequence_number : Int64,
-) -> Result[@core.DataSubmessage, String] {
-  let payload = match self.to_cdr_bytes_with_vendor(vendor_id) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok(
-    @core.DataSubmessage::new(
-      reader_id, writer_id, writer_sequence_number, payload,
-    ),
-  )
-}
-
-///|
 /// Parse an SEDP endpoint sample from a DATA submessage.
 pub fn SedpEndpointData::from_data_submessage(
   kind : SedpEndpointKind,
   data : @core.DataSubmessage,
-) -> Result[SedpEndpointData, String] {
+) -> Result[SedpEndpointData, @errors.RosError] {
   let parameters = match
     @core.ParameterList::from_data_bytes(data.serialized_payload()) {
     Ok(value) => value
@@ -1071,9 +1151,13 @@ pub fn SedpEndpointData::from_data_submessage(
 /// Parse the endpoint GUID from a key-only SEDP DATA submessage.
 pub fn SedpEndpointData::endpoint_guid_from_key_data(
   data : @core.DataSubmessage,
-) -> Result[@core.Guid, String] {
+) -> Result[@core.Guid, @errors.RosError] {
   if (data.flags() & @core.DATA_FLAG_KEY) == 0 {
-    return Err("the SEDP DATA submessage does not contain a key")
+    return Err(
+      @errors.RosError::protocol(
+        "the SEDP DATA submessage does not contain a key",
+      ),
+    )
   }
   @core.Guid::from_bytes(data.serialized_payload())
 }
@@ -1086,10 +1170,13 @@ pub fn SedpEndpointData::to_message(
   reader_id : @core.EntityId,
   writer_id : @core.EntityId,
   writer_sequence_number : Int64,
-) -> Result[@core.Message, String] {
+) -> Result[@core.Message, @errors.RosError] {
   let data = match
-    self.to_data_submessage_with_vendor(
-      vendor_id, reader_id, writer_id, writer_sequence_number,
+    self.to_data_submessage(
+      reader_id,
+      writer_id,
+      writer_sequence_number,
+      vendor_id~,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -1106,7 +1193,7 @@ pub fn SedpEndpointData::to_message(
 pub fn SedpEndpointData::from_parameter_list(
   kind : SedpEndpointKind,
   parameters : @core.ParameterList,
-) -> Result[SedpEndpointData, String] {
+) -> Result[SedpEndpointData, @errors.RosError] {
   let endpoint_guid = match
     @core.Guid::from_bytes(
       match
@@ -1201,7 +1288,7 @@ pub fn SedpEndpointData::from_parameter_list(
 pub fn SedpEndpointData::from_cdr_bytes(
   kind : SedpEndpointKind,
   input : Bytes,
-) -> Result[SedpEndpointData, String] {
+) -> Result[SedpEndpointData, @errors.RosError] {
   let parameters = match @core.ParameterList::from_cdr_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)

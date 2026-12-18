@@ -3,12 +3,12 @@ async test "discovery service ingests received participant events" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant_id = match
     @rtps.EntityId::new(b"abc", @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant = @rtps.SpdpParticipantData::new(
     @rtps.Guid::new(prefix, participant_id),
@@ -25,7 +25,7 @@ async test "discovery service ingests received participant events" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match
     @rtps.EntityId::new(
@@ -33,7 +33,7 @@ async test "discovery service ingests received participant events" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
@@ -41,21 +41,26 @@ async test "discovery service ingests received participant events" {
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let session = match
-    @discovery.DiscoverySession::new(
-      receiver, participant, reader_id, writer_id, receiver_address, 1L,
-    ) {
+    @discovery.DiscoverySession::new({
+      socket: receiver,
+      participant,
+      reader_id,
+      writer_id,
+      destination: receiver_address,
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let service = @discovery.DiscoveryService::new(session)
   match
-    sender.send_spdp(participant, reader_id, writer_id, 1L, receiver_address) {
+    send_spdp(sender, participant, reader_id, writer_id, 1L, receiver_address) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (_, _) = match test_receive(() => service.receive_once()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(service.graph().participant_count(), 1)
   service.close()
@@ -106,17 +111,20 @@ async test "discovery service resolves unspecified SEDP endpoint locators" {
   let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer socket.close()
   let receiver_address = socket.local_addr()
-  let session = @discovery.DiscoverySession::new(
-    socket, local_participant, reader_id, participant_id, receiver_address, 1L,
-  ).unwrap()
+  let session = @discovery.DiscoverySession::new({
+    socket,
+    participant: local_participant,
+    reader_id,
+    writer_id: participant_id,
+    destination: receiver_address,
+    first_sequence_number: 1L,
+  }).unwrap()
   let service = @discovery.DiscoveryService::new(session)
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  sender
-  .send_spdp(
-    remote_participant, reader_id, participant_id, 1L, receiver_address,
-  )
-  .unwrap()
+  send_spdp(
+    sender, remote_participant, reader_id, participant_id, 1L, receiver_address,
+  ).unwrap()
   let (_, participant_event) = test_receive(() => service.receive_once()).unwrap()
   assert_true(participant_event is Participant(_))
   let endpoint = @rtps.SedpEndpointData::new(
@@ -131,16 +139,15 @@ async test "discovery service resolves unspecified SEDP endpoint locators" {
   endpoint.add_unicast_locator(
     @rtps.Locator::udp_v4(Bytes::from_array([0, 0, 0, 0]), 7002U).unwrap(),
   )
-  sender
-  .send_sedp(
+  send_sedp(
+    sender,
     endpoint,
     @rtps.VendorId::new(1, 15),
     @rtps.SedpEndpointKind::Subscription.builtin_reader_id(),
     @rtps.SedpEndpointKind::Subscription.builtin_writer_id(),
     1L,
     receiver_address,
-  )
-  .unwrap()
+  ).unwrap()
   let (_, endpoint_event) = test_receive(() => service.receive_once()).unwrap()
   let normalized = match endpoint_event {
     Subscription(endpoint) => endpoint
@@ -190,15 +197,20 @@ async test "discovery service expires participants after the SPDP lease" {
   let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer socket.close()
   let receiver_address = socket.local_addr()
-  let session = @discovery.DiscoverySession::new(
-    socket, local_participant, reader_id, writer_id, receiver_address, 1L,
-  ).unwrap()
+  let session = @discovery.DiscoverySession::new({
+    socket,
+    participant: local_participant,
+    reader_id,
+    writer_id,
+    destination: receiver_address,
+    first_sequence_number: 1L,
+  }).unwrap()
   let service = @discovery.DiscoveryService::new(session)
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  sender
-  .send_spdp(remote_participant, reader_id, writer_id, 1L, receiver_address)
-  .unwrap()
+  send_spdp(
+    sender, remote_participant, reader_id, writer_id, 1L, receiver_address,
+  ).unwrap()
   let (_, first_event) = test_receive(() => service.receive_once()).unwrap()
   assert_true(first_event is Participant(_))
   assert_eq(service.graph().participant_count(), 1)
@@ -208,23 +220,41 @@ async test "discovery service expires participants after the SPDP lease" {
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
-  sender
-  .send_sedp(
+  send_sedp(
+    sender,
     publication,
     @rtps.VendorId::new(1, 15),
     @rtps.SedpEndpointKind::Publication.builtin_reader_id(),
     @rtps.SedpEndpointKind::Publication.builtin_writer_id(),
     1L,
     receiver_address,
-  )
-  .unwrap()
+  ).unwrap()
   let (_, publication_event) = test_receive(() => service.receive_once()).unwrap()
   assert_true(publication_event is Publication(_))
   assert_eq(service.graph().publication_count(), 1)
+  let found = service.find_publications(
+    "rt/chatter", "std_msgs::msg::dds_::String_",
+  )
+  assert_eq(found.length(), 1)
+  found[0].add_unicast_locator(
+    @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 9000U).unwrap(),
+  )
+  assert_eq(
+    service.find_publications("rt/chatter", "std_msgs::msg::dds_::String_")[0]
+    .unicast_locators()
+    .length(),
+    0,
+  )
+  assert_eq(
+    service
+    .find_subscriptions("rt/chatter", "std_msgs::msg::dds_::String_")
+    .length(),
+    0,
+  )
 
-  sender
-  .send_spdp(remote_participant, reader_id, writer_id, 2L, receiver_address)
-  .unwrap()
+  send_spdp(
+    sender, remote_participant, reader_id, writer_id, 2L, receiver_address,
+  ).unwrap()
   let (_, refresh_event) = test_receive(() => service.receive_once()).unwrap()
   assert_true(refresh_event is Participant(_))
   let before_expiry = @async.with_timeout_opt(300, async fn() {
@@ -245,3 +275,112 @@ async test "discovery service expires participants after the SPDP lease" {
 }
 
 ///|
+async test "discovery service wait timeouts stay usable and share concurrent events" {
+  let local_prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let remote_prefix = @rtps.GuidPrefix::from_array([
+    11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
+  ]).unwrap()
+  let participant_entity = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+  ).unwrap()
+  let reader_id = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+  ).unwrap()
+  let local_participant = @rtps.SpdpParticipantData::new(
+    @rtps.Guid::new(local_prefix, participant_entity),
+    @rtps.VendorId::new(1, 15),
+    0,
+    60,
+    0,
+    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
+  )
+  let remote_participant = @rtps.SpdpParticipantData::new(
+    @rtps.Guid::new(remote_prefix, participant_entity),
+    @rtps.VendorId::new(1, 15),
+    0,
+    60,
+    0,
+    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
+  )
+  let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer socket.close()
+  let receiver_address = socket.local_addr()
+  let session = @discovery.DiscoverySession::new({
+    socket,
+    participant: local_participant,
+    reader_id,
+    writer_id: participant_entity,
+    destination: receiver_address,
+    first_sequence_number: 1L,
+  }).unwrap()
+  let service = @discovery.DiscoveryService::new(session)
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let started = @async.now()
+  match
+    service.wait_for_graph(
+      fn(graph) { graph.participant_count() > 0 },
+      timeout_ms=50,
+    ) {
+    Ok(_) => fail("discovery wait succeeded without any peer")
+    Err(message) => {
+      assert_eq(message.kind(), Timeout)
+      assert_true(message.to_string().contains("timed out after 50 ms"))
+    }
+  }
+  assert_true(@async.now() - started < 1000L)
+  let publication = @rtps.SedpEndpointData::new(
+    Publication,
+    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"pub", 0xC2).unwrap()),
+    "rt/waiter_chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  let mut participant_waiter = false
+  let mut publication_waiter = false
+  @async.with_task_group() <| group => {
+    group.spawn_bg() <| () => {
+      match
+        service.wait_for_graph(
+          fn(graph) { graph.participant_count() > 0 },
+          timeout_ms=1000,
+        ) {
+        Ok(_) => participant_waiter = true
+        Err(message) => fail(message.to_string())
+      }
+    }
+    group.spawn_bg() <| () => {
+      match
+        service.wait_for_graph(
+          fn(graph) { graph.publication_count() > 0 },
+          timeout_ms=1000,
+        ) {
+        Ok(_) => publication_waiter = true
+        Err(message) => fail(message.to_string())
+      }
+    }
+    group.spawn_bg() <| () => {
+      @async.sleep(20)
+      send_spdp(
+        sender, remote_participant, reader_id, participant_entity, 1L, receiver_address,
+      ).unwrap()
+      send_sedp(
+        sender,
+        publication,
+        @rtps.VendorId::new(1, 15),
+        @rtps.SedpEndpointKind::Publication.builtin_reader_id(),
+        @rtps.SedpEndpointKind::Publication.builtin_writer_id(),
+        1L,
+        receiver_address,
+      ).unwrap()
+    }
+  }
+  assert_true(participant_waiter)
+  assert_true(publication_waiter)
+  assert_eq(service.graph().participant_count(), 1)
+  assert_eq(service.graph().publication_count(), 1)
+  service.close()
+}

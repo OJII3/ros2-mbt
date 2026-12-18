@@ -8,6 +8,9 @@ const CLI_DISCOVERY_INTERVAL_MS : Int32 = 1000
 const CLI_DISCOVERY_POLL_MS : Int32 = 100
 
 ///|
+const CLI_GRAPH_SAMPLE_POLL_MS : Int32 = 5
+
+///|
 struct CliParticipant {
   participant : @transport.RosParticipant
   prefix : @rtps.GuidPrefix
@@ -17,14 +20,19 @@ struct CliParticipant {
 ///|
 async fn new_cli_participant(
   register_graph : Bool,
-) -> Result[CliParticipant, String] {
+) -> Result[CliParticipant, @errors.RosError] {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let prefix_bytes = match @env.rand(12) {
     Some(value) => value.to_array()
-    None => return Err("secure randomness is unavailable for a DDS GUID prefix")
+    None =>
+      return Err(
+        @errors.RosError::io(
+          "secure randomness is unavailable for a DDS GUID prefix",
+        ),
+      )
   }
   let prefix = match @rtps.GuidPrefix::from_array(prefix_bytes) {
     Ok(value) => value
@@ -38,13 +46,15 @@ async fn new_cli_participant(
   }
   let participant = match
     @transport.RosParticipant::new_ddsi(
-      prefix,
-      vendor_id,
-      config.domain_id,
-      CLI_PARTICIPANT_ID,
-      config.ip,
-      60,
-      1L,
+      {
+        guid_prefix: prefix,
+        vendor_id,
+        domain_id: config.domain_id,
+        participant_id: CLI_PARTICIPANT_ID,
+        ip: config.ip,
+        lease_seconds: 60,
+        first_sequence_number: 1L,
+      },
       multicast_interface?,
     ) {
     Ok(value) => value
@@ -65,19 +75,15 @@ async fn new_cli_participant(
 ///|
 async fn receive_graph_samples(
   participant : @transport.RosParticipant,
-) -> Result[Unit, String] {
-  let subscription_count = participant.ros_discovery_subscription_count()
-  for index in 0..<subscription_count {
-    match
-      @async.with_timeout_opt(5, async fn() {
-        participant.receive_ros_discovery_info(index)
-      }) {
-      None => ()
-      Some(Ok(_)) => ()
-      Some(Err(message)) => return Err(message)
-    }
+) -> Result[Unit, @errors.RosError] {
+  if participant.ros_discovery_subscription_count() == 0 {
+    return Ok(())
   }
-  Ok(())
+  match
+    participant.receive_ros_discovery_info(timeout_ms=CLI_GRAPH_SAMPLE_POLL_MS) {
+    Ok(_) => Ok(())
+    Err(message) => Err(message)
+  }
 }
 
 ///|
@@ -86,9 +92,13 @@ async fn spin_discovery(
   participant : @transport.RosParticipant,
   duration_ms : Int32,
   collect_graph : Bool,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if duration_ms <= 0 {
-    return Err("the discovery spin time must be positive")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the discovery spin time must be positive",
+      ),
+    )
   }
   let deadline = @async.now() + duration_ms.to_int64()
   while true {
@@ -111,14 +121,16 @@ async fn spin_discovery(
       }
     }
   } nobreak {
-    Err("discovery loop stopped")
+    Err(@errors.RosError::invalid_state("discovery loop stopped"))
   }
 }
 
 ///|
-fn normalize_ros_topic_name(name : String) -> Result[String, String] {
+fn normalize_ros_topic_name(name : String) -> Result[String, @errors.RosError] {
   if name.length() == 0 {
-    return Err("topic name must not be empty")
+    return Err(
+      @errors.RosError::invalid_argument("topic name must not be empty"),
+    )
   }
   Ok(if name.has_prefix("/") { name } else { "/" + name })
 }
@@ -127,7 +139,7 @@ fn normalize_ros_topic_name(name : String) -> Result[String, String] {
 fn find_publication(
   participant : @transport.RosParticipant,
   ros_name : String,
-) -> Result[@rtps.SedpEndpointData, String] {
+) -> Result[@rtps.SedpEndpointData, @errors.RosError] {
   let dds_name = match @ros.ros_topic_to_dds(ros_name) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -137,5 +149,7 @@ fn find_publication(
       return Ok(publication)
     }
   }
-  Err("no publication was discovered for " + ros_name)
+  Err(
+    @errors.RosError::not_found("no publication was discovered for " + ros_name),
+  )
 }

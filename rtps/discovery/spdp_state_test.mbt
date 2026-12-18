@@ -148,6 +148,32 @@ test "SPDP receive expires before same-deadline rediscovery under traffic" {
 }
 
 ///|
+test "SPDP state participant snapshots isolate nested locator arrays" {
+  let state = @discovery.SpdpState::new(state_test_participant(0, 60, 0U))
+  let remote = state_test_participant(1, 60, 0U)
+  let locator = @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7400).unwrap()
+  remote.add_metatraffic_unicast(locator)
+  let events = state_test_announce(state, remote, 0L)
+  let stored = state.participants()
+  stored[0].add_metatraffic_unicast(
+    @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7401).unwrap(),
+  )
+  assert_eq(state.participants()[0].metatraffic_unicast_locators().length(), 1)
+  match events[0] {
+    Participant(event) => {
+      event.add_metatraffic_unicast(
+        @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7402).unwrap(),
+      )
+      assert_eq(
+        state.participants()[0].metatraffic_unicast_locators().length(),
+        1,
+      )
+    }
+    ParticipantRemoved(_) => fail("expected a participant event")
+  }
+}
+
+///|
 test "SPDP invalid receive still expires due participants" {
   let state = @discovery.SpdpState::new(state_test_participant(0, 60, 0U))
   let remote = state_test_participant(1, 1, 0U)

@@ -50,37 +50,31 @@ priv enum DiscoverySpdpAnnouncement {
 /// Sans-I/O discovery. Callers supply nondecreasing milliseconds and decoded
 /// messages; no socket, clock, or async task is retained here.
 pub struct DiscoveryEngine {
-  participant : SpdpParticipantData
-  reader_id : @core.EntityId
-  writer_id : @core.EntityId
-  sender : DiscoverySender
-  spdp : SpdpState
-  mut heartbeat_deadline : Int64?
-  mut sedp_readers : Array[DiscoveryRemoteDataReader]
-  mut spdp_fragment_readers : Array[DiscoveryRemoteDataReader]
+  priv participant : SpdpParticipantData
+  priv reader_id : @core.EntityId
+  priv writer_id : @core.EntityId
+  priv sender : DiscoverySender
+  priv spdp : SpdpState
+  priv mut heartbeat_deadline : Int64?
+  priv mut sedp_readers : Array[DiscoveryRemoteDataReader]
+  priv mut spdp_fragment_readers : Array[DiscoveryRemoteDataReader]
   priv mut spdp_writer_sequences : Array[DiscoverySpdpWriterSequence]
 }
 
 ///|
 /// Create a discovery engine for the local participant.
 pub fn DiscoveryEngine::new(
-  participant : SpdpParticipantData,
-  reader_id : @core.EntityId,
-  writer_id : @core.EntityId,
-  destination : @core.Locator,
-  first_sequence_number : Int64,
-) -> Result[DiscoveryEngine, String] {
-  let sender = match
-    DiscoverySender::new(
-      participant, reader_id, writer_id, destination, first_sequence_number,
-    ) {
+  config : DiscoveryEndpointConfig,
+) -> Result[DiscoveryEngine, @errors.RosError] {
+  let sender = match DiscoverySender::new(config) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  let participant = config.participant.copy()
   Ok({
     participant,
-    reader_id,
-    writer_id,
+    reader_id: config.reader_id,
+    writer_id: config.writer_id,
     sender,
     spdp: SpdpState::new(participant),
     heartbeat_deadline: None,
@@ -128,7 +122,7 @@ pub fn DiscoveryEngine::advance(
   let outgoing = match self.heartbeat_deadline {
     Some(deadline) if now_ms >= deadline => {
       self.heartbeat_deadline = Some(now_ms + 1000L)
-      self.sender.heartbeats(self.spdp.participants())
+      self.sender.heartbeats(self.spdp.participants_for_read())
     }
     _ => []
   }
@@ -146,7 +140,7 @@ pub fn DiscoveryEngine::next_sequence_number(self : DiscoveryEngine) -> Int64 {
 pub fn DiscoveryEngine::announce_spdp(
   self : DiscoveryEngine,
   dispose : Bool,
-) -> Result[Array[DiscoveryOutput], String] {
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
   self.sender.announce_spdp(dispose)
 }
 
@@ -167,7 +161,7 @@ pub fn DiscoveryEngine::announce_sedp(
   endpoint : SedpEndpointData,
   remotes : Array[SpdpParticipantData],
   dispose : Bool,
-) -> Result[Array[DiscoveryOutput], String] {
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
   let result = self.sender.announce_sedp(endpoint, remotes, dispose)
   if result is Ok(_) && self.heartbeat_deadline is None {
     self.heartbeat_deadline = Some(0L)
@@ -198,6 +192,6 @@ fn discovery_guid_prefix_is_unknown(prefix : @core.GuidPrefix) -> Bool {
 pub fn DiscoveryEngine::replay_sedp(
   self : DiscoveryEngine,
   remote : SpdpParticipantData,
-) -> Result[Array[DiscoveryOutput], String] {
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
   self.sender.replay_sedp(remote)
 }

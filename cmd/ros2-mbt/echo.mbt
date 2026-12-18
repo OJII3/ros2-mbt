@@ -2,7 +2,7 @@
 fn print_dynamic_sample(
   schema : @introspection.MessageSchema,
   payload : Bytes,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let value = match @dynamic.decode(schema, payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -20,7 +20,7 @@ fn print_dynamic_sample(
 fn find_topic_publication(
   participant : @transport.RosParticipant,
   ros_name : String,
-) -> Result[@rtps.SedpEndpointData, String] {
+) -> Result[@rtps.SedpEndpointData, @errors.RosError] {
   let dds_name = match @ros.ros_topic_to_dds(ros_name) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -33,28 +33,35 @@ fn find_topic_publication(
     match first_publication {
       None => first_publication = Some(publication)
       Some(first) if first.type_name() != publication.type_name() =>
-        return Err("topic has publishers with different message types")
+        return Err(
+          @errors.RosError::protocol(
+            "topic has publishers with different message types",
+          ),
+        )
       Some(_) => ()
     }
   }
   match first_publication {
     Some(value) => Ok(value)
-    None => Err("no publication was discovered for " + ros_name)
+    None =>
+      Err(
+        @errors.RosError::not_found(
+          "no publication was discovered for " + ros_name,
+        ),
+      )
   }
 }
 
 ///|
-fn echo_reader_id() -> Result[@rtps.EntityId, String] {
+fn echo_reader_id() -> Result[@rtps.EntityId, @errors.RosError] {
   @rtps.EntityId::new(b"ech", 0x04)
 }
 
 ///|
 async fn echo_loop(
-  receive : async () -> Result[Bytes, String],
-  close : () -> Unit,
+  receive : async () -> Result[Bytes, @errors.RosError],
   schema : @introspection.MessageSchema,
-) -> Result[Unit, String] {
-  defer close()
+) -> Result[Unit, @errors.RosError] {
   while true {
     match receive() {
       Ok(payload) =>
@@ -73,10 +80,9 @@ async fn echo_loop(
 async fn echo_best_effort(
   subscription : @transport.RosSubscription,
   schema : @introspection.MessageSchema,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   echo_loop(
     async fn() { subscription.receive().map(fn(pair) { pair.0 }) },
-    fn() { subscription.close() },
     schema,
   )
 }
@@ -85,10 +91,9 @@ async fn echo_best_effort(
 async fn echo_reliable(
   subscription : @transport.ReliableRosSubscription,
   schema : @introspection.MessageSchema,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   echo_loop(
     async fn() { subscription.receive().map(fn(pair) { pair.0 }) },
-    fn() { subscription.close() },
     schema,
   )
 }
@@ -97,7 +102,7 @@ async fn echo_reliable(
 async fn run_topic_echo(
   topic_name : String,
   spin_time_ms : Int32,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let ros_name = match normalize_ros_topic_name(topic_name) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -106,13 +111,15 @@ async fn run_topic_echo(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let mut result : Result[Unit, String] = Ok(())
+  let mut result : Result[Unit, @errors.RosError] = Ok(())
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match cli.participant.announce_spdp_forever(CLI_DISCOVERY_INTERVAL_MS) {
         Ok(_) => ()
         Err(message) =>
-          println("error: discovery announcement failed: " + message)
+          println(
+            "error: discovery announcement failed: " + message.to_string(),
+          )
       }
     }
     let publication = match
@@ -191,21 +198,23 @@ async fn run_topic_echo(
       }
     }
     let (discovery, user_socket) = cli.participant.into_parts()
+    defer {
+      user_socket.close()
+      discovery.close()
+    }
     let is_reliable = publisher_qos.reliability() == @rtps.RELIABILITY_RELIABLE
     let echo_result = if is_reliable {
       let subscription = match
-        @transport.ReliableRosSubscription::new_for_publication(
+        @transport.ReliableRosSubscription::new_for_publication({
           topic,
-          user_socket,
-          cli.prefix,
-          cli.vendor_id,
+          socket: user_socket,
+          guid_prefix: cli.prefix,
+          vendor_id: cli.vendor_id,
           reader_id,
           publication,
-        ) {
+        }) {
         Ok(value) => value
         Err(message) => {
-          user_socket.close()
-          discovery.close()
           result = Err(message)
           return
         }
@@ -213,24 +222,21 @@ async fn run_topic_echo(
       echo_reliable(subscription, schema)
     } else {
       let subscription = match
-        @transport.RosSubscription::new_for_publication_with_prefix(
+        @transport.RosSubscription::new_for_publication(
           topic,
           user_socket,
-          cli.prefix,
           reader_id,
           publication,
+          participant_prefix=cli.prefix,
         ) {
         Ok(value) => value
         Err(message) => {
-          user_socket.close()
-          discovery.close()
           result = Err(message)
           return
         }
       }
       echo_best_effort(subscription, schema)
     }
-    discovery.close()
     result = echo_result
   }
   result

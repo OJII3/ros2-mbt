@@ -9,12 +9,20 @@ fn validate_service_endpoint(
   kind : @rtps.SedpEndpointKind,
   topic_name : String,
   type_name : String,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if endpoint.kind() != kind {
-    return Err("the discovered endpoint has the wrong service role")
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered endpoint has the wrong service role",
+      ),
+    )
   }
   if endpoint.topic_name() != topic_name || endpoint.type_name() != type_name {
-    return Err("the discovered endpoint does not match the ROS service")
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered endpoint does not match the ROS service",
+      ),
+    )
   }
   let qos = match endpoint.qos() {
     Ok(value) => value
@@ -22,7 +30,11 @@ fn validate_service_endpoint(
   }
   if qos.reliability() != @rtps.RELIABILITY_RELIABLE ||
     qos.durability() != @rtps.DURABILITY_VOLATILE {
-    return Err("the discovered service endpoint has incompatible QoS")
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered service endpoint has incompatible QoS",
+      ),
+    )
   }
   Ok(())
 }
@@ -31,7 +43,7 @@ fn validate_service_endpoint(
 /// Read the optional DDS-RPC related endpoint GUID from SEDP metadata.
 fn related_endpoint_guid(
   endpoint : @rtps.SedpEndpointData,
-) -> Result[@rtps.Guid?, String] {
+) -> Result[@rtps.Guid?, @errors.RosError] {
   let parameters = match endpoint.to_parameter_list() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -43,7 +55,12 @@ fn related_endpoint_guid(
     let guid = match @rtps.Guid::from_bytes(parameter.value()) {
       Ok(value) => value
       Err(message) =>
-        return Err("invalid related service endpoint GUID: " + message)
+        return Err(
+          @errors.RosError::new(
+            message.kind(),
+            "invalid related service endpoint GUID: " + message.message(),
+          ),
+        )
     }
     return Ok(Some(guid))
   }
@@ -55,7 +72,7 @@ fn related_endpoint_guid(
 fn validate_service_endpoint_pair(
   request_endpoint : @rtps.SedpEndpointData,
   response_endpoint : @rtps.SedpEndpointData,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let request_related = match related_endpoint_guid(request_endpoint) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -63,7 +80,9 @@ fn validate_service_endpoint_pair(
   match request_related {
     Some(guid) if guid != response_endpoint.endpoint_guid() =>
       return Err(
-        "the service request endpoint links to a different response endpoint",
+        @errors.RosError::invalid_argument(
+          "the service request endpoint links to a different response endpoint",
+        ),
       )
     _ => ()
   }
@@ -74,7 +93,9 @@ fn validate_service_endpoint_pair(
   match response_related {
     Some(guid) if guid != request_endpoint.endpoint_guid() =>
       return Err(
-        "the service response endpoint links to a different request endpoint",
+        @errors.RosError::invalid_argument(
+          "the service response endpoint links to a different request endpoint",
+        ),
       )
     _ => ()
   }
@@ -106,119 +127,45 @@ fn service_payload_client_id(guid : @rtps.Guid) -> UInt64 {
 }
 
 ///|
+/// Endpoint and socket settings for a `RosServiceClient`.
+///
+/// The request socket sends requests and the response socket receives replies.
+/// Both sockets are borrowed; the caller retains ownership and must close them.
+/// Pass the same socket as `request_socket` and `response_socket` when requests
+/// and responses share one user socket.
+pub(all) struct RosServiceClientConfig {
+  service : @ros_types.RosService
+  request_socket : @wire.Udp
+  response_socket : @wire.Udp
+  guid_prefix : @rtps.GuidPrefix
+  vendor_id : @rtps.VendorId
+  request_writer_id : @rtps.EntityId
+  request_subscription : @rtps.SedpEndpointData
+  response_reader_id : @rtps.EntityId
+  response_publication : @rtps.SedpEndpointData
+  first_request_sequence_number : Int64
+}
+
+///|
 /// A ROS service client using reliable request/reply DATA endpoints.
 pub struct RosServiceClient {
-  service : @ros_types.RosService
   priv middleware : MiddlewareServiceClient
 }
 
 ///|
-/// Create a client from the discovered service request subscription and
-/// response publication.
+/// Create a client from its discovered service endpoints and borrowed sockets.
+///
+/// `wire_format` defaults to `DdsRpcInline`; use `CycloneDdsPayload` when the
+/// remote service implementation uses Cyclone DDS payload headers.
 pub fn RosServiceClient::new(
-  service : @ros_types.RosService,
-  request_socket : @wire.Udp,
-  response_socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
-  first_request_sequence_number : Int64,
-) -> Result[RosServiceClient, String] {
-  RosServiceClient::new_with_wire_format(
-    service,
-    request_socket,
-    response_socket,
-    guid_prefix,
-    vendor_id,
-    request_writer_id,
-    request_subscription,
-    response_reader_id,
-    response_publication,
-    first_request_sequence_number,
-    DdsRpcInline,
-  )
-}
-
-///|
-/// Create a client with an explicit service payload wire format.
-pub fn RosServiceClient::new_with_wire_format(
-  service : @ros_types.RosService,
-  request_socket : @wire.Udp,
-  response_socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
-  first_request_sequence_number : Int64,
-  wire_format : RosServiceWireFormat,
-) -> Result[RosServiceClient, String] {
-  let middleware = match
-    MiddlewareServiceClient::new(
-      service, request_socket, response_socket, guid_prefix, vendor_id, request_writer_id,
-      request_subscription, response_reader_id, response_publication, first_request_sequence_number,
-      wire_format,
-    ) {
+  config : RosServiceClientConfig,
+  wire_format~ : RosServiceWireFormat = DdsRpcInline,
+) -> Result[RosServiceClient, @errors.RosError] {
+  let middleware = match MiddlewareServiceClient::new(config, wire_format) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok({ service, middleware, })
-}
-
-///|
-/// Create a client using one shared UDP socket for requests and responses.
-pub fn RosServiceClient::new_with_shared_socket(
-  service : @ros_types.RosService,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
-  first_request_sequence_number : Int64,
-) -> Result[RosServiceClient, String] {
-  RosServiceClient::new_with_shared_socket_and_wire_format(
-    service,
-    socket,
-    guid_prefix,
-    vendor_id,
-    request_writer_id,
-    request_subscription,
-    response_reader_id,
-    response_publication,
-    first_request_sequence_number,
-    DdsRpcInline,
-  )
-}
-
-///|
-/// Create a client on one shared socket with an explicit wire format.
-pub fn RosServiceClient::new_with_shared_socket_and_wire_format(
-  service : @ros_types.RosService,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
-  first_request_sequence_number : Int64,
-  wire_format : RosServiceWireFormat,
-) -> Result[RosServiceClient, String] {
-  let middleware = match
-    MiddlewareServiceClient::new_with_shared_socket_and_wire_format(
-      service, socket, guid_prefix, vendor_id, request_writer_id, request_subscription,
-      response_reader_id, response_publication, first_request_sequence_number, wire_format,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok({ service, middleware, })
+  Ok({ middleware, })
 }
 
 ///|
@@ -230,16 +177,45 @@ pub fn RosServiceClient::service(
 }
 
 ///|
-fn RosServiceClient::uses_shared_socket(self : RosServiceClient) -> Bool {
-  self.middleware.uses_shared_socket()
+/// Encode and call a typed ROS 2 service, returning the decoded response.
+///
+/// The service type must describe the same service as this client.
+pub async fn[Req, Res] RosServiceClient::call(
+  self : RosServiceClient,
+  service_type : @ros_types.RosServiceType[Req, Res],
+  request : Req,
+) -> Result[Res, @errors.RosError] {
+  if self.service() != service_type.service() {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the service type does not match the service client",
+      ),
+    )
+  }
+  let payload = match service_type.encode_request(request) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let identity = match self.request(payload) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let (response_payload, _) = match self.receive_response(identity) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  service_type.decode_response(response_payload)
 }
 
 ///|
-/// Send one request and announce it to the reliable service reader.
+/// Send one serialized request and announce it to the reliable service reader.
+///
+/// This is the low-level raw payload API; prefer `call` with a
+/// `RosServiceType` when a typed service descriptor is available.
 pub async fn RosServiceClient::request(
   self : RosServiceClient,
   serialized_request : Bytes,
-) -> Result[@rtps.SampleIdentity, String] {
+) -> Result[@rtps.SampleIdentity, @errors.RosError] {
   self.middleware.request(serialized_request)
 }
 
@@ -248,12 +224,14 @@ pub async fn RosServiceClient::request(
 ///
 /// Request heartbeats continue while the response is outstanding so a service
 /// reader that starts after the initial request still asks for retransmission.
+/// With a shared socket, do not run `receive_request_control` concurrently
+/// with this method.
 pub async fn RosServiceClient::receive_response(
   self : RosServiceClient,
   request_identity : @rtps.SampleIdentity,
-) -> Result[(Bytes, @socket.Addr), String] {
-  let mut result : Result[(Bytes, @socket.Addr), String] = Err(
-    "the service response reader stopped",
+) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
+  let mut result : Result[(Bytes, @socket.Addr), @errors.RosError] = Err(
+    @errors.RosError::invalid_state("the service response reader stopped"),
   )
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
@@ -276,14 +254,28 @@ pub async fn RosServiceClient::receive_response(
 /// With shared sockets, do not run it concurrently with `receive_response`.
 pub async fn RosServiceClient::receive_request_control(
   self : RosServiceClient,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.middleware.receive_request_control()
 }
 
 ///|
-/// Close the service client sockets.
-pub fn RosServiceClient::close(self : RosServiceClient) -> Unit {
-  self.middleware.close()
+/// Endpoint and socket settings for a `RosServiceServer`.
+///
+/// The request socket receives requests and the response socket sends replies.
+/// Both sockets are borrowed; the caller retains ownership and must close them.
+/// Pass the same socket as `request_socket` and `response_socket` when requests
+/// and responses share one user socket.
+pub(all) struct RosServiceServerConfig {
+  service : @ros_types.RosService
+  request_socket : @wire.Udp
+  response_socket : @wire.Udp
+  guid_prefix : @rtps.GuidPrefix
+  vendor_id : @rtps.VendorId
+  request_reader_id : @rtps.EntityId
+  request_publication : @rtps.SedpEndpointData
+  response_writer_id : @rtps.EntityId
+  response_subscription : @rtps.SedpEndpointData
+  first_response_sequence_number : Int64
 }
 
 ///|
@@ -293,109 +285,15 @@ pub struct RosServiceServer {
 }
 
 ///|
-/// Create a server from the discovered service request publication and
-/// response subscription.
+/// Create a server from its discovered service endpoints and borrowed sockets.
+///
+/// `wire_format` defaults to `DdsRpcInline`; use `CycloneDdsPayload` when the
+/// remote service implementation uses Cyclone DDS payload headers.
 pub fn RosServiceServer::new(
-  service : @ros_types.RosService,
-  request_socket : @wire.Udp,
-  response_socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_reader_id : @rtps.EntityId,
-  request_publication : @rtps.SedpEndpointData,
-  response_writer_id : @rtps.EntityId,
-  response_subscription : @rtps.SedpEndpointData,
-  first_response_sequence_number : Int64,
-) -> Result[RosServiceServer, String] {
-  RosServiceServer::new_with_wire_format(
-    service,
-    request_socket,
-    response_socket,
-    guid_prefix,
-    vendor_id,
-    request_reader_id,
-    request_publication,
-    response_writer_id,
-    response_subscription,
-    first_response_sequence_number,
-    DdsRpcInline,
-  )
-}
-
-///|
-/// Create a server with an explicit service payload wire format.
-pub fn RosServiceServer::new_with_wire_format(
-  service : @ros_types.RosService,
-  request_socket : @wire.Udp,
-  response_socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_reader_id : @rtps.EntityId,
-  request_publication : @rtps.SedpEndpointData,
-  response_writer_id : @rtps.EntityId,
-  response_subscription : @rtps.SedpEndpointData,
-  first_response_sequence_number : Int64,
-  wire_format : RosServiceWireFormat,
-) -> Result[RosServiceServer, String] {
-  let middleware = match
-    MiddlewareServiceServer::new_with_wire_format(
-      service, request_socket, response_socket, guid_prefix, vendor_id, request_reader_id,
-      request_publication, response_writer_id, response_subscription, first_response_sequence_number,
-      wire_format,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok({ middleware, })
-}
-
-///|
-/// Create a server using one shared UDP socket for requests and responses.
-pub fn RosServiceServer::new_with_shared_socket(
-  service : @ros_types.RosService,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_reader_id : @rtps.EntityId,
-  request_publication : @rtps.SedpEndpointData,
-  response_writer_id : @rtps.EntityId,
-  response_subscription : @rtps.SedpEndpointData,
-  first_response_sequence_number : Int64,
-) -> Result[RosServiceServer, String] {
-  RosServiceServer::new_with_shared_socket_and_wire_format(
-    service,
-    socket,
-    guid_prefix,
-    vendor_id,
-    request_reader_id,
-    request_publication,
-    response_writer_id,
-    response_subscription,
-    first_response_sequence_number,
-    DdsRpcInline,
-  )
-}
-
-///|
-/// Create a server on one shared socket with an explicit wire format.
-pub fn RosServiceServer::new_with_shared_socket_and_wire_format(
-  service : @ros_types.RosService,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_reader_id : @rtps.EntityId,
-  request_publication : @rtps.SedpEndpointData,
-  response_writer_id : @rtps.EntityId,
-  response_subscription : @rtps.SedpEndpointData,
-  first_response_sequence_number : Int64,
-  wire_format : RosServiceWireFormat,
-) -> Result[RosServiceServer, String] {
-  let middleware = match
-    MiddlewareServiceServer::new_with_shared_socket_and_wire_format(
-      service, socket, guid_prefix, vendor_id, request_reader_id, request_publication,
-      response_writer_id, response_subscription, first_response_sequence_number,
-      wire_format,
-    ) {
+  config : RosServiceServerConfig,
+  wire_format~ : RosServiceWireFormat = DdsRpcInline,
+) -> Result[RosServiceServer, @errors.RosError] {
+  let middleware = match MiddlewareServiceServer::new(config, wire_format) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -411,26 +309,77 @@ pub fn RosServiceServer::service(
 }
 
 ///|
-fn RosServiceServer::uses_shared_socket(self : RosServiceServer) -> Bool {
-  self.middleware.uses_shared_socket()
+/// Receive a request and decode it with a typed service descriptor.
+///
+/// The service type must describe the same service as this server.
+pub async fn[Req, Res] RosServiceServer::receive_request_for(
+  self : RosServiceServer,
+  service_type : @ros_types.RosServiceType[Req, Res],
+) -> Result[(Req, @rtps.SampleIdentity, @socket.Addr), @errors.RosError] {
+  if self.service() != service_type.service() {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the service type does not match the service server",
+      ),
+    )
+  }
+  let (payload, identity, source) = match self.receive_request() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let request = match service_type.decode_request(payload) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok((request, identity, source))
 }
 
 ///|
-/// Receive a request and its RTPS sample identity.
+/// Receive a serialized request and its RTPS sample identity.
+///
+/// This is the low-level raw payload API; prefer `receive_request_for` or
+/// `take_request_for` with a `RosServiceType`.
 pub async fn RosServiceServer::receive_request(
   self : RosServiceServer,
-) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), String] {
+) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), @errors.RosError] {
   self.middleware.receive_request()
 }
 
 ///|
-/// Send a response correlated with the received request.
+/// Send a serialized response correlated with the received request.
+///
+/// This is the low-level raw payload API; prefer `respond_for` with a
+/// `RosServiceType`.
 pub async fn RosServiceServer::respond(
   self : RosServiceServer,
   request_identity : @rtps.SampleIdentity,
   serialized_response : Bytes,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.middleware.respond(request_identity, serialized_response)
+}
+
+///|
+/// Encode and send a typed response correlated with the received request.
+///
+/// The service type must describe the same service as this server.
+pub async fn[Req, Res] RosServiceServer::respond_for(
+  self : RosServiceServer,
+  service_type : @ros_types.RosServiceType[Req, Res],
+  request_identity : @rtps.SampleIdentity,
+  response : Res,
+) -> Result[Unit, @errors.RosError] {
+  if self.service() != service_type.service() {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the service type does not match the service server",
+      ),
+    )
+  }
+  let payload = match service_type.encode_response(response) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.respond(request_identity, payload)
 }
 
 ///|
@@ -438,14 +387,8 @@ pub async fn RosServiceServer::respond(
 /// separate sockets.
 pub async fn RosServiceServer::receive_response_control(
   self : RosServiceServer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.middleware.receive_response_control()
-}
-
-///|
-/// Close the service server sockets.
-pub fn RosServiceServer::close(self : RosServiceServer) -> Unit {
-  self.middleware.close()
 }
 
 ///|
@@ -455,14 +398,44 @@ pub async fn RosServiceServer::handle_message(
   self : RosServiceServer,
   message : @rtps.Message,
   source : @socket.Addr,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.middleware.handle_message(message, source)
 }
 
 ///|
 /// Consume one request retained by the shared-socket dispatcher, if available.
+///
+/// This is the low-level raw payload API; prefer `take_request_for`.
 pub fn RosServiceServer::take_request(
   self : RosServiceServer,
-) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr)?, String] {
+) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr)?, @errors.RosError] {
   self.middleware.take_request()
+}
+
+///|
+/// Consume and decode one request retained by the shared-socket dispatcher.
+///
+/// The service type must describe the same service as this server.
+pub fn[Req, Res] RosServiceServer::take_request_for(
+  self : RosServiceServer,
+  service_type : @ros_types.RosServiceType[Req, Res],
+) -> Result[(Req, @rtps.SampleIdentity, @socket.Addr)?, @errors.RosError] {
+  if self.service() != service_type.service() {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the service type does not match the service server",
+      ),
+    )
+  }
+  let request = match self.take_request() {
+    Ok(Some(value)) => value
+    Ok(None) => return Ok(None)
+    Err(message) => return Err(message)
+  }
+  let (payload, identity, source) = request
+  let decoded = match service_type.decode_request(payload) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok(Some((decoded, identity, source)))
 }

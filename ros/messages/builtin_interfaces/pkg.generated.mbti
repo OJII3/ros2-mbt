@@ -3,6 +3,7 @@ package "OJII3/ros2-mbt/ros/messages/builtin_interfaces"
 
 import {
   "OJII3/ros2-mbt/cdr",
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/ros/message_type",
   "moonbitlang/core/debug",
 }
@@ -22,16 +23,16 @@ pub struct Duration {
 }
 pub fn Duration::default() -> Self
 pub fn Duration::equal(Self, Self) -> Bool
-pub fn Duration::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn Duration::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn Duration::nanosec(Self) -> UInt32
 pub fn Duration::new(Int32, UInt32) -> Self
 pub fn Duration::not_equal(Self, Self) -> Bool
-pub fn Duration::read_cdr(@cdr.Reader) -> Result[Self, String]
+pub fn Duration::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn Duration::sec(Self) -> Int32
-pub fn Duration::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn Duration::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Duration::to_repr(Self) -> @debug.Repr
 pub fn Duration::type_support() -> @message_type.RosMessageType[Self]
-pub fn Duration::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn Duration::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct Time {
@@ -40,16 +41,16 @@ pub struct Time {
 }
 pub fn Time::default() -> Self
 pub fn Time::equal(Self, Self) -> Bool
-pub fn Time::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn Time::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn Time::nanosec(Self) -> UInt32
 pub fn Time::new(Int32, UInt32) -> Self
 pub fn Time::not_equal(Self, Self) -> Bool
-pub fn Time::read_cdr(@cdr.Reader) -> Result[Self, String]
+pub fn Time::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn Time::sec(Self) -> Int32
-pub fn Time::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn Time::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Time::to_repr(Self) -> @debug.Repr
 pub fn Time::type_support() -> @message_type.RosMessageType[Self]
-pub fn Time::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn Time::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 // Type aliases
 

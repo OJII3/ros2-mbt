@@ -2,7 +2,7 @@
 /// Generate request and response MoonBit CDR codecs for a ROS service.
 pub fn ServiceDefinition::generate_moonbit(
   self : ServiceDefinition,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let request = match self.request.generate_moonbit() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -31,7 +31,7 @@ pub fn ServiceDefinition::generate_moonbit(
 /// Generate a MoonBit struct and CDR codec for a parsed message definition.
 pub fn MessageDefinition::generate_moonbit(
   self : MessageDefinition,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let mut output = "///|\n" +
     "/// Generated from " +
     self.package_name +
@@ -93,7 +93,7 @@ pub fn MessageDefinition::generate_moonbit(
   }
   output += ") -> " + self.type_name + " {\n  {\n"
   for field in self.fields {
-    output += "    " + field.name + ",\n"
+    output += "    " + rosidl_generated_field_initializer(field) + ",\n"
   }
   output += "  }\n}\n\n"
   output += "///|\n"
@@ -110,11 +110,11 @@ pub fn MessageDefinition::generate_moonbit(
     }
     output += default_field
   }
-  output += "  " + self.type_name + "::new(\n"
+  output += "  {\n"
   for field in self.fields {
     output += "    " + field.name + ",\n"
   }
-  output += "  )\n}\n\n"
+  output += "  }\n}\n\n"
   for field in self.fields {
     let field_type = match rosidl_field_moon_type(field, self.nested_types) {
       Ok(value) => value
@@ -130,14 +130,14 @@ pub fn MessageDefinition::generate_moonbit(
       ") -> " +
       field_type +
       " {\n"
-    output += "  self." + field.name + "\n}\n\n"
+    output += "  " + rosidl_generated_field_getter_value(field) + "\n}\n\n"
   }
   output += "///|\n"
   output += "pub fn " +
     self.type_name +
     "::write_cdr(self : " +
     self.type_name +
-    ", writer : @cdr.Writer) -> Result[Unit, String] {\n"
+    ", writer : @cdr.Writer) -> Result[Unit, @errors.RosError] {\n"
   for field in self.fields {
     output += rosidl_generate_writer(field)
   }
@@ -147,7 +147,7 @@ pub fn MessageDefinition::generate_moonbit(
     self.type_name +
     "::read_cdr(reader : @cdr.Reader) -> Result[" +
     self.type_name +
-    ", String] {\n"
+    ", @errors.RosError] {\n"
   for field in self.fields {
     let reader_code = match rosidl_generate_reader(field, self.nested_types) {
       Ok(value) => value
@@ -155,17 +155,17 @@ pub fn MessageDefinition::generate_moonbit(
     }
     output += reader_code
   }
-  output += "  Ok(" + self.type_name + "::new(\n"
+  output += "  Ok({\n"
   for field in self.fields {
     output += "    " + field.name + ",\n"
   }
-  output += "  ))\n}\n\n"
+  output += "  })\n}\n\n"
   output += "///|\n"
   output += "pub fn " +
     self.type_name +
     "::to_cdr_bytes(self : " +
     self.type_name +
-    ") -> Result[Bytes, String] {\n"
+    ") -> Result[Bytes, @errors.RosError] {\n"
   output += "  let writer = @cdr.Writer::new()\n"
   output += "  if self.write_cdr(writer) is Err(message) {\n"
   output += "    return Err(message)\n"
@@ -176,7 +176,7 @@ pub fn MessageDefinition::generate_moonbit(
     self.type_name +
     "::from_cdr_bytes(input : Bytes) -> Result[" +
     self.type_name +
-    ", String] {\n"
+    ", @errors.RosError] {\n"
   output += "  let reader = match @cdr.Reader::from_bytes(input) {\n"
   output += "    Ok(value) => value\n"
   output += "    Err(message) => return Err(message)\n"
@@ -186,7 +186,7 @@ pub fn MessageDefinition::generate_moonbit(
   output += "    Err(message) => return Err(message)\n"
   output += "  }\n"
   output += "  if reader.remaining() != 0 {\n"
-  output += "    return Err(\"trailing bytes after generated ROS message\")\n"
+  output += "    return Err(@errors.RosError::invalid_data(\"trailing bytes after generated ROS message\"))\n"
   output += "  }\n"
   output += "  Ok(value)\n}\n"
   Ok(output)
@@ -200,7 +200,7 @@ fn MessageDefinition::generate_type_support(
 ) -> String {
   "///|\n" +
   "/// Return the ROS message identity and CDR codecs for this type.\n" +
-  "/// The generated package must import `OJII3/ros2-mbt/ros/endpoints` as `@endpoints`.\n" +
+  "/// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, and `OJII3/ros2-mbt/ros/endpoints` as `@endpoints`.\n" +
   "pub fn " +
   self.type_name +
   "::type_support() -> @endpoints.RosMessageType[" +
@@ -225,6 +225,12 @@ fn MessageDefinition::generate_type_support(
   "    " +
   self.type_name +
   "::from_cdr_bytes,\n" +
+  "    write_cdr=" +
+  self.type_name +
+  "::write_cdr,\n" +
+  "    read_cdr=" +
+  self.type_name +
+  "::read_cdr,\n" +
   "  )\n" +
   "}\n"
 }
@@ -233,7 +239,7 @@ fn MessageDefinition::generate_type_support(
 fn rosidl_field_moon_type(
   field : MessageField,
   nested_types : Array[MessageTypeReference],
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let base = match rosidl_moon_type_for_field(field.type_name, nested_types) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -247,10 +253,40 @@ fn rosidl_field_moon_type(
 }
 
 ///|
+/// Return whether a generated field is backed by a mutable Array.
+fn rosidl_field_is_array(field : MessageField) -> Bool {
+  match field.collection {
+    Scalar => false
+    FixedArray(_) | Sequence | BoundedSequence(_) => true
+  }
+}
+
+///|
+/// Build the constructor field entry, copying caller-owned arrays.
+fn rosidl_generated_field_initializer(field : MessageField) -> String {
+  if rosidl_field_is_array(field) {
+    field.name + ": " + field.name + ".copy()"
+  } else {
+    field.name
+  }
+}
+
+///|
+/// Build the getter expression, isolating array fields from internal storage.
+fn rosidl_generated_field_getter_value(field : MessageField) -> String {
+  let value = "self." + field.name
+  if rosidl_field_is_array(field) {
+    value + ".copy()"
+  } else {
+    value
+  }
+}
+
+///|
 fn rosidl_generate_default_field(
   field : MessageField,
   nested_types : Array[MessageTypeReference],
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let field_type = match rosidl_field_moon_type(field, nested_types) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -303,7 +339,7 @@ fn rosidl_generate_default_field(
 fn rosidl_default_scalar(
   field : MessageField,
   nested_types : Array[MessageTypeReference],
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   match field.type_name {
     "bool" => Ok("false")
     "byte"
@@ -349,7 +385,7 @@ fn rosidl_generate_writer(field : MessageField) -> String {
           field.name +
           ".length() > " +
           bound.to_string() +
-          " {\n    return Err(\"generated ROS bounded sequence exceeds its bound\")\n  }\n" +
+          " {\n    return Err(@errors.RosError::capacity_exceeded(\"generated ROS bounded sequence exceeds its bound\"))\n  }\n" +
           "  writer.write_byte_sequence(Bytes::from_array(self." +
           field.name +
           "))\n"
@@ -368,7 +404,7 @@ fn rosidl_generate_writer(field : MessageField) -> String {
           field.name +
           ".length() > " +
           bound.to_string() +
-          " {\n    return Err(\"generated ROS bounded sequence exceeds its bound\")\n  }\n  " +
+          " {\n    return Err(@errors.RosError::capacity_exceeded(\"generated ROS bounded sequence exceeds its bound\"))\n  }\n  " +
           accessor +
           "_sequence(self." +
           field.name +
@@ -403,7 +439,7 @@ fn rosidl_generate_writer(field : MessageField) -> String {
       field.name +
       ".length() > " +
       bound.to_string() +
-      " {\n    return Err(\"generated ROS bounded sequence exceeds its bound\")\n  }\n" +
+      " {\n    return Err(@errors.RosError::capacity_exceeded(\"generated ROS bounded sequence exceeds its bound\"))\n  }\n" +
       "  writer.write_u32(self." +
       field.name +
       ".length().reinterpret_as_uint())\n" +
@@ -479,9 +515,9 @@ fn rosidl_generate_writer_range_check(
   condition +
   " {\n" +
   indent +
-  "  return Err(\"generated ROS " +
+  "  return Err(@errors.RosError::invalid_argument(\"generated ROS " +
   field.type_name +
-  " value is out of range\")\n" +
+  " value is out of range\"))\n" +
   indent +
   "}\n"
 }
@@ -490,7 +526,7 @@ fn rosidl_generate_writer_range_check(
 fn rosidl_generate_reader(
   field : MessageField,
   nested_types : Array[MessageTypeReference],
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let base = match rosidl_moon_type_for_field(field.type_name, nested_types) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -542,7 +578,7 @@ fn rosidl_generate_reader_with_base(
           "_length < 0 || " +
           field.name +
           "_length > reader.remaining() {\n" +
-          "    return Err(\"generated ROS sequence is truncated\")\n" +
+          "    return Err(@errors.RosError::invalid_data(\"generated ROS sequence is truncated\"))\n" +
           "  }\n" +
           "  let " +
           field.name +
@@ -566,12 +602,12 @@ fn rosidl_generate_reader_with_base(
           "_length > " +
           bound.to_string() +
           " {\n" +
-          "    return Err(\"generated ROS bounded sequence exceeds its bound\")\n" +
+          "    return Err(@errors.RosError::capacity_exceeded(\"generated ROS bounded sequence exceeds its bound\"))\n" +
           "  }\n" +
           "  if " +
           field.name +
           "_length > reader.remaining() {\n" +
-          "    return Err(\"generated ROS sequence is truncated\")\n" +
+          "    return Err(@errors.RosError::invalid_data(\"generated ROS sequence is truncated\"))\n" +
           "  }\n" +
           "  let " +
           field.name +
@@ -651,7 +687,7 @@ fn rosidl_generate_reader_with_base(
       "_length < 0 || " +
       field.name +
       "_length > reader.remaining() {\n" +
-      "    return Err(\"generated ROS sequence is truncated\")\n" +
+      "    return Err(@errors.RosError::invalid_data(\"generated ROS sequence is truncated\"))\n" +
       "  }\n" +
       "  let " +
       field.name +
@@ -684,12 +720,12 @@ fn rosidl_generate_reader_with_base(
       "_length > " +
       bound.to_string() +
       " {\n" +
-      "    return Err(\"generated ROS bounded sequence exceeds its bound\")\n" +
+      "    return Err(@errors.RosError::capacity_exceeded(\"generated ROS bounded sequence exceeds its bound\"))\n" +
       "  }\n" +
       "  if " +
       field.name +
       "_length > reader.remaining() {\n" +
-      "    return Err(\"generated ROS sequence is truncated\")\n" +
+      "    return Err(@errors.RosError::invalid_data(\"generated ROS sequence is truncated\"))\n" +
       "  }\n" +
       "  let " +
       field.name +
@@ -735,7 +771,7 @@ fn rosidl_generate_nested_writer(field : MessageField) -> String {
       field.name +
       ".length() > " +
       bound.to_string() +
-      " {\n    return Err(\"generated ROS bounded sequence exceeds its bound\")\n  }\n" +
+      " {\n    return Err(@errors.RosError::capacity_exceeded(\"generated ROS bounded sequence exceeds its bound\"))\n  }\n" +
       "  writer.write_u32(self." +
       field.name +
       ".length().reinterpret_as_uint())\n" +
@@ -818,7 +854,7 @@ fn rosidl_generate_nested_sequence_reader(
       output += "  if " +
         field.name +
         "_length < 0 {\n" +
-        "    return Err(\"generated ROS sequence is truncated\")\n" +
+        "    return Err(@errors.RosError::invalid_data(\"generated ROS sequence is truncated\"))\n" +
         "  }\n"
     Some(value) =>
       output += "  if " +
@@ -828,13 +864,13 @@ fn rosidl_generate_nested_sequence_reader(
         "_length > " +
         value.to_string() +
         " {\n" +
-        "    return Err(\"generated ROS bounded sequence exceeds its bound\")\n" +
+        "    return Err(@errors.RosError::capacity_exceeded(\"generated ROS bounded sequence exceeds its bound\"))\n" +
         "  }\n"
   }
   output += "  if " +
     field.name +
     "_length > reader.remaining() {\n" +
-    "    return Err(\"generated ROS sequence is truncated\")\n" +
+    "    return Err(@errors.RosError::invalid_data(\"generated ROS sequence is truncated\"))\n" +
     "  }\n" +
     "  let " +
     field.name +

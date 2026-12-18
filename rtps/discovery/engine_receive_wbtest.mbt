@@ -15,19 +15,19 @@ fn engine_test_participant(id : Byte, seconds : Int32) -> SpdpParticipantData {
 
 ///|
 fn engine_test_new() -> DiscoveryEngine {
-  DiscoveryEngine::new(
-    engine_test_participant(0, 60),
-    @core.EntityId::new(
+  DiscoveryEngine::new({
+    participant: engine_test_participant(0, 60),
+    reader_id: @core.EntityId::new(
       b"\x00\x01\x00",
       ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
     ).unwrap(),
-    @core.EntityId::new(
+    writer_id: @core.EntityId::new(
       b"\x00\x01\x00",
       ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ).unwrap(),
-    @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7400).unwrap(),
-    1L,
-  ).unwrap()
+    destination: @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7400).unwrap(),
+    first_sequence_number: 1L,
+  }).unwrap()
 }
 
 ///|
@@ -492,13 +492,13 @@ test "virtual engines recover dropped history and fragments through clock-driven
   let writer = engine_test_new()
   let local_participant = writer.participant
   let remote = engine_test_participant(1, 60)
-  let reader = DiscoveryEngine::new(
-    remote,
-    writer.reader_id,
-    writer.writer_id,
-    writer.sender.destination,
-    1L,
-  ).unwrap()
+  let reader = DiscoveryEngine::new({
+    participant: remote,
+    reader_id: writer.reader_id,
+    writer_id: writer.writer_id,
+    destination: writer.sender.destination,
+    first_sequence_number: 1L,
+  }).unwrap()
   let source = @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7410).unwrap()
   local_participant.add_metatraffic_unicast(source)
   remote.add_metatraffic_unicast(source)
@@ -785,7 +785,7 @@ test "restarted SPDP announcement allows a peer to restart its SEDP writer" {
     0L,
   )
   assert_true(effects.outgoing.length() > 0)
-  assert_eq(engine.sedp_readers[0].reader.acknowledged_through, 10L)
+  assert_eq(engine.sedp_readers[0].reader.acknowledged_through(), 10L)
   // A retransmitted announcement only recreates the peer's EDP readers; the
   // peer's SEDP writers keep their sequence numbers.
   ignore(engine_test_receive(engine, remote, spdp, 1L))

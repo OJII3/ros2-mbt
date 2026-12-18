@@ -16,7 +16,7 @@ test "DDSI-RTPS default discovery ports" {
 test "DDSI-RTPS default SPDP multicast address" {
   let address = match @wire.ddsi_default_spdp_multicast_addr(0) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(address.ip, @socket.IpAddr::v4(0xEFFF0001U))
   assert_eq(address.port, 7400)
@@ -26,15 +26,15 @@ test "DDSI-RTPS default SPDP multicast address" {
 test "DDSI-RTPS default IPv4 addresses" {
   let spdp = match @wire.ddsi_default_spdp_unicast_addr(0, 0, 0x7F000001U) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let user = match @wire.ddsi_default_user_unicast_addr(0, 0, 0x7F000001U) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let multicast = match @wire.ddsi_default_user_multicast_addr(0) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(spdp.ip, @socket.IpAddr::v4(0x7F000001U))
   assert_eq(spdp.port, 7410)
@@ -49,19 +49,19 @@ test "DDSI participant helper advertises standard locators" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant = match
-    @wire.new_ddsi_participant(
-      prefix,
-      @rtps.VendorId::new(1, 15),
-      0,
-      3,
-      0x7F000001U,
-      60,
-    ) {
+    @wire.new_ddsi_participant({
+      guid_prefix: prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
+      domain_id: 0,
+      participant_id: 3,
+      ip: 0x7F000001U,
+      lease_seconds: 60,
+    }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(participant.domain_id(), 0U)
   assert_eq(

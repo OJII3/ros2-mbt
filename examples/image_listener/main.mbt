@@ -45,7 +45,7 @@ async fn main {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -60,7 +60,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -68,7 +68,7 @@ async fn main {
   match executor.add_node(node) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       ignore(node.dispose_and_close())
       return
     }
@@ -92,7 +92,7 @@ async fn main {
           image.data().length().to_string(),
         )
         executor.shutdown()
-        return
+        return Ok(())
       }
       if first_ms < 0L {
         first_ms = @async.now()
@@ -126,10 +126,11 @@ async fn main {
         }
         executor.shutdown()
       }
+      Ok(())
     }) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       ignore(node.dispose_and_close())
       return
     }
@@ -144,10 +145,10 @@ async fn main {
   )
   match executor.spin() {
     Ok(_) => ()
-    Err(message) => println(message)
+    Err(message) => println(message.to_string())
   }
   match node.dispose_and_close() {
     Ok(_) => ()
-    Err(message) => println(message)
+    Err(message) => println(message.to_string())
   }
 }

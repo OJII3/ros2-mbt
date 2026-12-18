@@ -42,9 +42,11 @@ pub fn HeartbeatSubmessage::new(
   first_sequence_number : Int64,
   last_sequence_number : Int64,
   count : UInt32,
-) -> Result[HeartbeatSubmessage, String] {
+) -> Result[HeartbeatSubmessage, @errors.RosError] {
   if first_sequence_number < 1L || last_sequence_number < first_sequence_number {
-    return Err("an RTPS HEARTBEAT sequence range is invalid")
+    return Err(
+      @errors.RosError::protocol("an RTPS HEARTBEAT sequence range is invalid"),
+    )
   }
   Ok({
     flags: HEARTBEAT_FLAG_LITTLE_ENDIAN,
@@ -157,19 +159,53 @@ pub fn GapSubmessage::new(
   gap_list_base : Int64,
   gap_list_num_bits : UInt32,
   gap_list_bitmap : Array[UInt32],
-) -> Result[GapSubmessage, String] {
+) -> Result[GapSubmessage, @errors.RosError] {
+  GapSubmessage::new_owned(
+    reader_id,
+    writer_id,
+    gap_start,
+    gap_list_base,
+    gap_list_num_bits,
+    gap_list_bitmap.copy(),
+  )
+}
+
+///|
+/// Create a GAP from a bitmap already owned by the message.
+fn GapSubmessage::new_owned(
+  reader_id : EntityId,
+  writer_id : EntityId,
+  gap_start : Int64,
+  gap_list_base : Int64,
+  gap_list_num_bits : UInt32,
+  gap_list_bitmap : Array[UInt32],
+) -> Result[GapSubmessage, @errors.RosError] {
   if gap_start < 1L || gap_list_base < 1L {
-    return Err("an RTPS GAP sequence number must be positive")
+    return Err(
+      @errors.RosError::protocol("an RTPS GAP sequence number must be positive"),
+    )
   }
   if gap_list_base < gap_start {
-    return Err("an RTPS GAP bitmap base cannot precede gapStart")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS GAP bitmap base cannot precede gapStart",
+      ),
+    )
   }
   if gap_list_num_bits > 256U {
-    return Err("an RTPS GAP bitmap cannot exceed 256 bits")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "an RTPS GAP bitmap cannot exceed 256 bits",
+      ),
+    )
   }
   let expected_words = (gap_list_num_bits.reinterpret_as_int() + 31) / 32
   if gap_list_bitmap.length() != expected_words {
-    return Err("an RTPS GAP bitmap has the wrong number of words")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS GAP bitmap has the wrong number of words",
+      ),
+    )
   }
   Ok({
     flags: GAP_FLAG_LITTLE_ENDIAN,
@@ -221,7 +257,7 @@ pub fn GapSubmessage::gap_list_num_bits(self : GapSubmessage) -> UInt32 {
 ///|
 /// Return the words of the GAP bitmap.
 pub fn GapSubmessage::gap_list_bitmap(self : GapSubmessage) -> Array[UInt32] {
-  self.gap_list_bitmap
+  self.gap_list_bitmap.copy()
 }
 
 ///|
@@ -255,16 +291,48 @@ pub fn AckNackSubmessage::new(
   num_bits : UInt32,
   bitmap : Array[UInt32],
   count : UInt32,
-) -> Result[AckNackSubmessage, String] {
+) -> Result[AckNackSubmessage, @errors.RosError] {
+  AckNackSubmessage::new_owned(
+    reader_id,
+    writer_id,
+    bitmap_base,
+    num_bits,
+    bitmap.copy(),
+    count,
+  )
+}
+
+///|
+/// Create an ACKNACK from a bitmap already owned by the message.
+fn AckNackSubmessage::new_owned(
+  reader_id : EntityId,
+  writer_id : EntityId,
+  bitmap_base : Int64,
+  num_bits : UInt32,
+  bitmap : Array[UInt32],
+  count : UInt32,
+) -> Result[AckNackSubmessage, @errors.RosError] {
   if bitmap_base < 0L || (bitmap_base == 0L && num_bits != 0U) {
-    return Err("an RTPS ACKNACK bitmap base must be positive unless preemptive")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS ACKNACK bitmap base must be positive unless preemptive",
+      ),
+    )
   }
   if num_bits > 256U {
-    return Err("an RTPS ACKNACK bitmap cannot exceed 256 bits")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "an RTPS ACKNACK bitmap cannot exceed 256 bits",
+      ),
+    )
   }
   let expected_words = (num_bits.reinterpret_as_int() + 31) / 32
   if bitmap.length() != expected_words {
-    return Err("an RTPS ACKNACK bitmap has the wrong number of words")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS ACKNACK bitmap has the wrong number of words",
+      ),
+    )
   }
   Ok({
     flags: ACKNACK_FLAG_LITTLE_ENDIAN,
@@ -318,7 +386,7 @@ pub fn AckNackSubmessage::num_bits(self : AckNackSubmessage) -> UInt32 {
 ///|
 /// Return the words of the ACKNACK bitmap.
 pub fn AckNackSubmessage::bitmap(self : AckNackSubmessage) -> Array[UInt32] {
-  self.bitmap
+  self.bitmap.copy()
 }
 
 ///|
@@ -389,12 +457,16 @@ pub fn HeartbeatSubmessage::to_message(
 /// Parse a HEARTBEAT submessage.
 pub fn HeartbeatSubmessage::from_submessage(
   submessage : Submessage,
-) -> Result[HeartbeatSubmessage, String] {
+) -> Result[HeartbeatSubmessage, @errors.RosError] {
   if submessage.id() != Heartbeat {
-    return Err("expected an RTPS HEARTBEAT submessage")
+    return Err(
+      @errors.RosError::protocol("expected an RTPS HEARTBEAT submessage"),
+    )
   }
   if submessage.payload.length() != HEARTBEAT_BODY_LENGTH {
-    return Err("an RTPS HEARTBEAT body must be 28 bytes")
+    return Err(
+      @errors.RosError::protocol("an RTPS HEARTBEAT body must be 28 bytes"),
+    )
   }
   let reader_id = match
     EntityId::from_bytes(bytes_from(submessage.payload, 0, 4)) {
@@ -467,12 +539,18 @@ pub fn AckNackSubmessage::to_message(
 /// Parse an ACKNACK submessage.
 pub fn AckNackSubmessage::from_submessage(
   submessage : Submessage,
-) -> Result[AckNackSubmessage, String] {
+) -> Result[AckNackSubmessage, @errors.RosError] {
   if submessage.id() != AckNack {
-    return Err("expected an RTPS ACKNACK submessage")
+    return Err(
+      @errors.RosError::protocol("expected an RTPS ACKNACK submessage"),
+    )
   }
   if submessage.payload.length() < 24 {
-    return Err("an RTPS ACKNACK body is shorter than its fixed fields")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS ACKNACK body is shorter than its fixed fields",
+      ),
+    )
   }
   let reader_id = match
     EntityId::from_bytes(bytes_from(submessage.payload, 0, 4)) {
@@ -488,12 +566,20 @@ pub fn AckNackSubmessage::from_submessage(
   let bitmap_base = reliability_read_i64(submessage.payload, 8, little_endian)
   let num_bits = read_u32_with_endianness(submessage.payload, 16, little_endian)
   if num_bits > 256U {
-    return Err("an RTPS ACKNACK bitmap cannot exceed 256 bits")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "an RTPS ACKNACK bitmap cannot exceed 256 bits",
+      ),
+    )
   }
   let word_count = (num_bits.reinterpret_as_int() + 31) / 32
   let expected_length = 24 + word_count * 4
   if submessage.payload.length() != expected_length {
-    return Err("an RTPS ACKNACK body has an invalid bitmap length")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS ACKNACK body has an invalid bitmap length",
+      ),
+    )
   }
   let bitmap : Array[UInt32] = []
   for i in 0..<word_count {
@@ -507,7 +593,7 @@ pub fn AckNackSubmessage::from_submessage(
     little_endian,
   )
   let result = match
-    AckNackSubmessage::new(
+    AckNackSubmessage::new_owned(
       reader_id, writer_id, bitmap_base, num_bits, bitmap, count,
     ) {
     Ok(value) => value
@@ -555,12 +641,16 @@ pub fn GapSubmessage::to_message(
 /// Parse a GAP submessage.
 pub fn GapSubmessage::from_submessage(
   submessage : Submessage,
-) -> Result[GapSubmessage, String] {
+) -> Result[GapSubmessage, @errors.RosError] {
   if submessage.id() != Gap {
-    return Err("expected an RTPS GAP submessage")
+    return Err(@errors.RosError::protocol("expected an RTPS GAP submessage"))
   }
   if submessage.payload.length() < 28 {
-    return Err("an RTPS GAP body is shorter than its fixed fields")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS GAP body is shorter than its fixed fields",
+      ),
+    )
   }
   let reader_id = match
     EntityId::from_bytes(bytes_from(submessage.payload, 0, 4)) {
@@ -585,12 +675,20 @@ pub fn GapSubmessage::from_submessage(
     little_endian,
   )
   if gap_list_num_bits > 256U {
-    return Err("an RTPS GAP bitmap cannot exceed 256 bits")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "an RTPS GAP bitmap cannot exceed 256 bits",
+      ),
+    )
   }
   let word_count = (gap_list_num_bits.reinterpret_as_int() + 31) / 32
   let expected_length = 28 + word_count * 4
   if submessage.payload.length() != expected_length {
-    return Err("an RTPS GAP body has an invalid bitmap length")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS GAP body has an invalid bitmap length",
+      ),
+    )
   }
   let gap_list_bitmap : Array[UInt32] = []
   for i in 0..<word_count {
@@ -599,7 +697,7 @@ pub fn GapSubmessage::from_submessage(
     )
   }
   let result = match
-    GapSubmessage::new(
+    GapSubmessage::new_owned(
       reader_id, writer_id, gap_start, gap_list_base, gap_list_num_bits, gap_list_bitmap,
     ) {
     Ok(value) => value

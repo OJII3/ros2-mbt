@@ -2,6 +2,7 @@ import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/env",
   "OJII3/ros2-mbt/rosidl",
+  "OJII3/ros2-mbt/errors",
 }
 
 import {

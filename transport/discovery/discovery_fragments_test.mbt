@@ -28,14 +28,14 @@ async test "discovery session reassembles fragmented SPDP participant data" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
-    local_participant,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
+    participant: local_participant,
     reader_id,
-    participant_id,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
+    writer_id: participant_id,
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let remote_participant = @rtps.SpdpParticipantData::new(
     @rtps.Guid::new(remote_prefix, participant_id),
     vendor_id,
@@ -105,7 +105,7 @@ async test "discovery session reassembles fragmented SPDP participant data" {
     .unwrap()
     .to_submessage(),
   )
-  sender.send_message(message, session.socket.local_addr()).unwrap()
+  send_message(sender, message, session.local_addr()).unwrap()
   match test_receive(() => session.receive_once()).unwrap().0 {
     Participant(discovered) =>
       assert_eq(
@@ -167,7 +167,7 @@ async test "discovery session reassembles fragmented SPDP participant data" {
       first_key_fragment.to_payload(),
     ),
   )
-  sender.send_message(fragmented_dispose, session.socket.local_addr()).unwrap()
+  send_message(sender, fragmented_dispose, session.local_addr()).unwrap()
   match test_receive(() => session.receive_once()).unwrap().0 {
     ParticipantRemoved(participant_guid) =>
       assert_eq(participant_guid, remote_participant.participant_guid())
@@ -205,14 +205,14 @@ async test "discovery session filters SEDP data for another builtin reader" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
     participant,
-    spdp_reader,
-    spdp_writer,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
+    reader_id: spdp_reader,
+    writer_id: spdp_writer,
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let endpoint = @rtps.SedpEndpointData::new(
     Publication,
     @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"pub", 0xC2).unwrap()),
@@ -220,8 +220,8 @@ async test "discovery session filters SEDP data for another builtin reader" {
     "std_msgs::msg::dds_::String_",
   ).unwrap()
   let wrong_reader = @rtps.EntityId::new(b"bad", 0xC7).unwrap()
-  sender
-  .send_data(
+  send_data(
+    sender,
     endpoint
     .to_data_submessage(
       wrong_reader,
@@ -231,11 +231,10 @@ async test "discovery session filters SEDP data for another builtin reader" {
     .unwrap(),
     remote_prefix,
     @rtps.VendorId::new(1, 15),
-    session.socket.local_addr(),
-  )
-  .unwrap()
-  sender
-  .send_data(
+    session.local_addr(),
+  ).unwrap()
+  send_data(
+    sender,
     endpoint
     .to_data_submessage(
       @rtps.SedpEndpointKind::Publication.builtin_reader_id(),
@@ -245,9 +244,8 @@ async test "discovery session filters SEDP data for another builtin reader" {
     .unwrap(),
     remote_prefix,
     @rtps.VendorId::new(1, 15),
-    session.socket.local_addr(),
-  )
-  .unwrap()
+    session.local_addr(),
+  ).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {
     Publication(publication) =>

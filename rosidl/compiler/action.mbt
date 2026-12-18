@@ -3,11 +3,11 @@
 /// message definitions.
 #derive(Eq, Debug)
 pub struct ActionDefinition {
-  package_name : String
-  action_name : String
-  goal : MessageDefinition
-  result : MessageDefinition
-  feedback : MessageDefinition
+  priv package_name : String
+  priv action_name : String
+  priv goal : MessageDefinition
+  priv result : MessageDefinition
+  priv feedback : MessageDefinition
 }
 
 ///|
@@ -24,16 +24,24 @@ pub fn ActionDefinition::new(
   goal : MessageDefinition,
   result : MessageDefinition,
   feedback : MessageDefinition,
-) -> Result[ActionDefinition, String] {
+) -> Result[ActionDefinition, @errors.RosError] {
   if !rosidl_identifier(package_name) || !rosidl_identifier(action_name) {
-    return Err("ROS action package and type must be identifiers")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS action package and type must be identifiers",
+      ),
+    )
   }
   if !rosidl_action_message_identity(goal, package_name, action_name, "Goal") ||
     !rosidl_action_message_identity(result, package_name, action_name, "Result") ||
     !rosidl_action_message_identity(
       feedback, package_name, action_name, "Feedback",
     ) {
-    return Err("ROS action message definitions have the wrong identity")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS action message definitions have the wrong identity",
+      ),
+    )
   }
   Ok({ package_name, action_name, goal, result, feedback, })
 }
@@ -85,7 +93,7 @@ pub fn ActionDefinition::feedback(self : ActionDefinition) -> MessageDefinition 
 /// messages. ROS action service wrappers and transport are separate layers.
 pub fn ActionDefinition::generate_moonbit(
   self : ActionDefinition,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let goal = match self.goal.generate_moonbit() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -109,7 +117,7 @@ fn ActionDefinition::protocol_messages(
   self : ActionDefinition,
   uuid_moon_type : String,
   time_moon_type : String,
-) -> Result[Array[MessageDefinition], String] {
+) -> Result[Array[MessageDefinition], @errors.RosError] {
   let uuid_ros_type = "unique_identifier_msgs/UUID"
   let time_ros_type = "builtin_interfaces/Time"
   let goal_name = self.goal.type_name()
@@ -123,7 +131,7 @@ fn ActionDefinition::protocol_messages(
     feedback_name, feedback_name,
   )
   let send_goal_request = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       self.package_name,
       "action",
       self.action_name + "_SendGoal_Request",
@@ -131,13 +139,13 @@ fn ActionDefinition::protocol_messages(
         MessageField::new(uuid_ros_type, "goal_id"),
         MessageField::new(goal_name, "goal"),
       ],
-      [uuid_reference, goal_reference],
+      nested_types=[uuid_reference, goal_reference],
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let send_goal_response = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       self.package_name,
       "action",
       self.action_name + "_SendGoal_Response",
@@ -145,24 +153,24 @@ fn ActionDefinition::protocol_messages(
         MessageField::new("bool", "accepted"),
         MessageField::new(time_ros_type, "stamp"),
       ],
-      [time_reference],
+      nested_types=[time_reference],
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let get_result_request = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       self.package_name,
       "action",
       self.action_name + "_GetResult_Request",
       [MessageField::new(uuid_ros_type, "goal_id")],
-      [uuid_reference],
+      nested_types=[uuid_reference],
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let get_result_response = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       self.package_name,
       "action",
       self.action_name + "_GetResult_Response",
@@ -170,13 +178,13 @@ fn ActionDefinition::protocol_messages(
         MessageField::new("int8", "status"),
         MessageField::new(result_name, "result"),
       ],
-      [result_reference],
+      nested_types=[result_reference],
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let feedback_message = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       self.package_name,
       "action",
       self.action_name + "_FeedbackMessage",
@@ -184,7 +192,7 @@ fn ActionDefinition::protocol_messages(
         MessageField::new(uuid_ros_type, "goal_id"),
         MessageField::new(feedback_name, "feedback"),
       ],
-      [uuid_reference, feedback_reference],
+      nested_types=[uuid_reference, feedback_reference],
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -197,56 +205,49 @@ fn ActionDefinition::protocol_messages(
 
 ///|
 /// Parse the three message sections of a ROS `.action` definition.
+///
+/// `nested_types` supplies the nested message type references used by the
+/// goal, result, and feedback definitions and defaults to an empty list.
 pub fn parse_action(
   package_name : String,
   action_name : String,
   source : String,
-) -> Result[ActionDefinition, String] {
-  parse_action_with_types(package_name, action_name, source, [])
-}
-
-///|
-/// Parse a ROS `.action` definition with explicit nested message references.
-pub fn parse_action_with_types(
-  package_name : String,
-  action_name : String,
-  source : String,
-  nested_types : Array[MessageTypeReference],
-) -> Result[ActionDefinition, String] {
+  nested_types~ : Array[MessageTypeReference] = [],
+) -> Result[ActionDefinition, @errors.RosError] {
   let (goal_source, result_source, feedback_source) = match
     rosidl_action_sections(source) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let goal = match
-    parse_message_with_types(
+    parse_message(
       package_name,
       "action",
       action_name + "_Goal",
       goal_source,
-      nested_types,
+      nested_types~,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let result = match
-    parse_message_with_types(
+    parse_message(
       package_name,
       "action",
       action_name + "_Result",
       result_source,
-      nested_types,
+      nested_types~,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let feedback = match
-    parse_message_with_types(
+    parse_message(
       package_name,
       "action",
       action_name + "_Feedback",
       feedback_source,
-      nested_types,
+      nested_types~,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -257,13 +258,17 @@ pub fn parse_action_with_types(
 ///|
 fn rosidl_action_sections(
   source : String,
-) -> Result[(String, String, String), String] {
+) -> Result[(String, String, String), @errors.RosError] {
   let sections : FixedArray[String] = ["", "", ""]
   let mut section_index = 0
   for raw_line in source.split("\n") {
     if rosidl_trim(raw_line.to_owned()) == "---" {
       if section_index >= 2 {
-        return Err("ROS action definitions must contain two --- separators")
+        return Err(
+          @errors.RosError::invalid_data(
+            "ROS action definitions must contain two --- separators",
+          ),
+        )
       }
       section_index += 1
       continue
@@ -273,7 +278,11 @@ fn rosidl_action_sections(
       "\n"
   }
   if section_index != 2 {
-    return Err("ROS action definitions must contain two --- separators")
+    return Err(
+      @errors.RosError::invalid_data(
+        "ROS action definitions must contain two --- separators",
+      ),
+    )
   }
   Ok((sections[0], sections[1], sections[2]))
 }

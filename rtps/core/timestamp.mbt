@@ -111,14 +111,20 @@ pub fn InfoTimestampSubmessage::to_message(
 /// Parse an RTPS INFO_TS submessage.
 pub fn InfoTimestampSubmessage::from_submessage(
   submessage : Submessage,
-) -> Result[InfoTimestampSubmessage, String] {
+) -> Result[InfoTimestampSubmessage, @errors.RosError] {
   if submessage.id() != InfoTimestamp {
-    return Err("expected an RTPS INFO_TS submessage")
+    return Err(
+      @errors.RosError::protocol("expected an RTPS INFO_TS submessage"),
+    )
   }
   let invalidate = (submessage.flags() & INFO_TIMESTAMP_FLAG_INVALIDATE) != 0
   if invalidate {
     if submessage.payload.length() != 0 {
-      return Err("an invalid RTPS INFO_TS must not contain a timestamp")
+      return Err(
+        @errors.RosError::protocol(
+          "an invalid RTPS INFO_TS must not contain a timestamp",
+        ),
+      )
     }
     return Ok({
       flags: submessage.flags(),
@@ -128,7 +134,11 @@ pub fn InfoTimestampSubmessage::from_submessage(
     })
   }
   if submessage.payload.length() != 8 {
-    return Err("a valid RTPS INFO_TS timestamp must be 8 bytes")
+    return Err(
+      @errors.RosError::protocol(
+        "a valid RTPS INFO_TS timestamp must be 8 bytes",
+      ),
+    )
   }
   let little_endian = (submessage.flags() & INFO_TIMESTAMP_FLAG_LITTLE_ENDIAN) !=
     0

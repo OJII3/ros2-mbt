@@ -6,7 +6,7 @@ fn DiscoveryEngine::acknowledge_sedp_heartbeat(
   heartbeat : @core.HeartbeatSubmessage,
   source : @core.Locator,
   outgoing : Array[DiscoveryOutput],
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let index = match
     self.sedp_reader_index(writer_prefix, heartbeat.writer_id()) {
     Ok(value) => value
@@ -46,7 +46,7 @@ fn DiscoveryEngine::acknowledge_sedp_heartbeat_frag(
   heartbeat : @core.HeartbeatFragSubmessage,
   source : @core.Locator,
   outgoing : Array[DiscoveryOutput],
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   // Bound NACK_FRAG response generation even before any DATA_FRAG arrives.
   if heartbeat.last_fragment_number() >
     DISCOVERY_MAX_FRAGMENTS.reinterpret_as_uint() {

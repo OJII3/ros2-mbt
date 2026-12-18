@@ -14,3 +14,205 @@ test "parameter service prefix extracts the node prefix" {
     parameter_service_prefix("get_parameters", "get_parameters") is Err(_),
   )
 }
+
+///|
+test "parameter requests encode names and typed parameters" {
+  let names_request = ros_parameter_encode_names_request(["a", "b"])
+  let reader = @cdr.Reader::from_bytes(names_request).unwrap()
+  assert_eq(reader.read_u32(), Ok(2U))
+  assert_eq(reader.read_string(), Ok("a"))
+  assert_eq(reader.read_string(), Ok("b"))
+  assert_true(reader.remaining_is_zero_filled())
+
+  let parameters_request = ros_parameter_encode_parameters_request([
+    ("answer", IntegerValue(42L)),
+    ("label", StringValue("hello")),
+  ])
+  let reader = @cdr.Reader::from_bytes(parameters_request).unwrap()
+  assert_eq(reader.read_u32(), Ok(2U))
+  assert_eq(reader.read_string(), Ok("answer"))
+  assert_eq(
+    @ros_types.RosParameterValue::read_cdr(reader),
+    Ok(IntegerValue(42L)),
+  )
+  assert_eq(reader.read_string(), Ok("label"))
+  assert_eq(
+    @ros_types.RosParameterValue::read_cdr(reader),
+    Ok(StringValue("hello")),
+  )
+  assert_true(reader.remaining_is_zero_filled())
+
+  let list_request = ros_parameter_encode_list_request(["node"], 2UL)
+  let reader = @cdr.Reader::from_bytes(list_request).unwrap()
+  assert_eq(reader.read_u32(), Ok(1U))
+  assert_eq(reader.read_string(), Ok("node"))
+  assert_eq(reader.read_u64(), Ok(2UL))
+}
+
+///|
+test "parameter responses decode typed values for all variants" {
+  let values : Array[@ros_types.RosParameterValue] = [
+    NotSet,
+    BoolValue(true),
+    IntegerValue(-7L),
+    DoubleValue(2.5),
+    StringValue("text"),
+    ByteArrayValue(b"\x01\x02"),
+    BoolArrayValue([true, false]),
+    IntegerArrayValue([1L, 2L]),
+    DoubleArrayValue([0.5, 1.5]),
+    StringArrayValue(["x", "y"]),
+  ]
+  let writer = @cdr.Writer::new()
+  writer.write_u32(values.length().reinterpret_as_uint())
+  for value in values {
+    value.write_cdr(writer)
+  }
+  let payload = writer.to_bytes() + Bytes::from_array([0, 0, 0, 0, 0, 0, 0, 0])
+  let decoded = ros_parameter_decode_get_parameters_response(
+    payload,
+    values.length(),
+  ).unwrap()
+  assert_eq(decoded, values)
+  assert_true(
+    ros_parameter_decode_get_parameters_response(payload, 2) is Err(_),
+  )
+}
+
+///|
+test "parameter responses decode set types list and describe operations" {
+  let set_writer = @cdr.Writer::new()
+  set_writer.write_u32(2U)
+  @ros_types.RosParameterSetResult::new(true, "").write_cdr(set_writer)
+  @ros_types.RosParameterSetResult::new(false, "locked").write_cdr(set_writer)
+  let set_results = match
+    ros_parameter_decode_set_parameters_response(set_writer.to_bytes(), 2) {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
+  assert_eq(set_results[0].successful(), true)
+  assert_eq(set_results[1].reason(), "locked")
+  assert_true(
+    ros_parameter_decode_set_parameters_response(set_writer.to_bytes(), 1)
+    is Err(_),
+  )
+
+  let atomic_writer = @cdr.Writer::new()
+  @ros_types.RosParameterSetResult::new(false, "denied").write_cdr(
+    atomic_writer,
+  )
+  let atomic_result = match
+    ros_parameter_decode_set_parameters_atomically_response(
+      atomic_writer.to_bytes(),
+    ) {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
+  assert_eq(atomic_result.successful(), false)
+  assert_eq(atomic_result.reason(), "denied")
+
+  let types_writer = @cdr.Writer::new()
+  types_writer.write_u32(3U)
+  types_writer.write_u8(0)
+  types_writer.write_u8(2)
+  types_writer.write_u8(9)
+  let types = ros_parameter_decode_get_parameter_types_response(
+    types_writer.to_bytes(),
+    3,
+  ).unwrap()
+  assert_eq(types, [0, 2, 9])
+  assert_true(
+    ros_parameter_decode_get_parameter_types_response(
+      types_writer.to_bytes(),
+      2,
+    )
+    is Err(_),
+  )
+
+  let list_writer = @cdr.Writer::new()
+  @ros_types.RosParameterListResult::new(["a", "b"], ["c"]).write_cdr(
+    list_writer,
+  )
+  let list_result = ros_parameter_decode_list_parameters_response(
+    list_writer.to_bytes(),
+  ).unwrap()
+  assert_eq(list_result.names(), ["a", "b"])
+  assert_eq(list_result.prefixes(), ["c"])
+
+  let describe_writer = @cdr.Writer::new()
+  describe_writer.write_u32(1U)
+  @ros_types.RosParameterDescriptor::new(
+    "answer",
+    @ros_types.ROS_PARAMETER_TYPE_INTEGER,
+    "",
+    "",
+    false,
+    false,
+  )
+  .unwrap()
+  .write_cdr(describe_writer)
+  let descriptors = ros_parameter_decode_describe_parameters_response(
+    describe_writer.to_bytes(),
+    1,
+  ).unwrap()
+  assert_eq(descriptors.length(), 1)
+  assert_eq(descriptors[0].name(), "answer")
+  assert_eq(descriptors[0].parameter_type(), 2)
+  assert_true(
+    ros_parameter_decode_describe_parameters_response(
+      describe_writer.to_bytes(),
+      0,
+    )
+    is Err(_),
+  )
+}
+
+///|
+test "parameter responses reject malformed and truncated payloads" {
+  assert_true(
+    ros_parameter_decode_get_parameters_response(b"\x00\x01\x00\x00", 0)
+    is Err(_),
+  )
+  let malformed_count = @cdr.Writer::new()
+  malformed_count.write_u32(1_000_000U)
+  assert_true(
+    ros_parameter_decode_get_parameters_response(malformed_count.to_bytes(), 1)
+    is Err(_),
+  )
+  let trailing = @cdr.Writer::new()
+  trailing.write_u32(0U)
+  let payload = trailing.to_bytes() + Bytes::from_array([0, 0, 1, 0])
+  assert_true(
+    ros_parameter_decode_get_parameters_response(payload, 0) is Err(_),
+  )
+
+  let truncated_result = @cdr.Writer::new()
+  truncated_result.write_u32(1U)
+  truncated_result.write_bool(true)
+  assert_true(
+    ros_parameter_decode_set_parameters_response(truncated_result.to_bytes(), 1)
+    is Err(_),
+  )
+
+  let unknown_type = @cdr.Writer::new()
+  unknown_type.write_u32(1U)
+  unknown_type.write_u8(10)
+  assert_true(
+    ros_parameter_decode_get_parameter_types_response(
+      unknown_type.to_bytes(),
+      1,
+    )
+    is Err(_),
+  )
+
+  let truncated_descriptor = @cdr.Writer::new()
+  truncated_descriptor.write_u32(1U)
+  truncated_descriptor.write_string("bad")
+  assert_true(
+    ros_parameter_decode_describe_parameters_response(
+      truncated_descriptor.to_bytes(),
+      1,
+    )
+    is Err(_),
+  )
+}

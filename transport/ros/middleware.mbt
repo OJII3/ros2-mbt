@@ -32,7 +32,7 @@ priv struct MiddlewareIncoming {
 ///|
 /// Discovery input kept opaque to the executor.
 priv struct MiddlewareDiscovery {
-  event : @wire.DiscoveryEvent
+  event : @rtps.DiscoveryEvent
 }
 
 ///|
@@ -45,7 +45,6 @@ priv struct MiddlewareServiceClient {
   response_reader_guid : @rtps.Guid
   wire_format : RosServiceWireFormat
   payload_client_id : UInt64
-  shared_socket : Bool
 }
 
 ///|
@@ -55,21 +54,13 @@ fn RosMiddleware::new(backend : RosParticipant) -> RosMiddleware {
 
 ///|
 fn MiddlewareServiceClient::new(
-  service : @ros_types.RosService,
-  request_socket : @wire.Udp,
-  response_socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
-  first_request_sequence_number : Int64,
+  config : RosServiceClientConfig,
   wire_format : RosServiceWireFormat,
-) -> Result[MiddlewareServiceClient, String] {
+) -> Result[MiddlewareServiceClient, @errors.RosError] {
+  let service = config.service
   match
     validate_service_endpoint(
-      request_subscription,
+      config.request_subscription,
       Subscription,
       service.dds_request_name(),
       service.dds_request_type_name(),
@@ -79,7 +70,7 @@ fn MiddlewareServiceClient::new(
   }
   match
     validate_service_endpoint(
-      response_publication,
+      config.response_publication,
       Publication,
       service.dds_response_name(),
       service.dds_response_type_name(),
@@ -88,22 +79,33 @@ fn MiddlewareServiceClient::new(
     Err(message) => return Err(message)
   }
   match
-    validate_service_endpoint_pair(request_subscription, response_publication) {
+    validate_service_endpoint_pair(
+      config.request_subscription,
+      config.response_publication,
+    ) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
   let request_writer = match
-    @wire.ReliableDataWriter::new_for_subscription(
-      request_socket, guid_prefix, vendor_id, request_writer_id, request_subscription,
-      first_request_sequence_number,
-    ) {
+    @wire.ReliableDataWriter::new_for_subscription({
+      socket: config.request_socket,
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      writer_id: config.request_writer_id,
+      subscription: config.request_subscription,
+      first_sequence_number: config.first_request_sequence_number,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let response_reader = match
-    @wire.ReliableDataReaderSession::new_for_publication(
-      response_socket, guid_prefix, vendor_id, response_reader_id, response_publication,
-    ) {
+    @wire.ReliableDataReaderSession::new_for_publication({
+      socket: config.response_socket,
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      reader_id: config.response_reader_id,
+      publication: config.response_publication,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -111,37 +113,15 @@ fn MiddlewareServiceClient::new(
     service,
     request_writer,
     response_reader,
-    response_reader_guid: @rtps.Guid::new(guid_prefix, response_reader_id),
+    response_reader_guid: @rtps.Guid::new(
+      config.guid_prefix,
+      config.response_reader_id,
+    ),
     wire_format,
     payload_client_id: service_payload_client_id(
-      @rtps.Guid::new(guid_prefix, request_writer_id),
+      @rtps.Guid::new(config.guid_prefix, config.request_writer_id),
     ),
-    shared_socket: false,
   })
-}
-
-///|
-fn MiddlewareServiceClient::new_with_shared_socket_and_wire_format(
-  service : @ros_types.RosService,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
-  first_request_sequence_number : Int64,
-  wire_format : RosServiceWireFormat,
-) -> Result[MiddlewareServiceClient, String] {
-  let client = match
-    MiddlewareServiceClient::new(
-      service, socket, socket, guid_prefix, vendor_id, request_writer_id, request_subscription,
-      response_reader_id, response_publication, first_request_sequence_number, wire_format,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok({ ..client, shared_socket: true, })
 }
 
 ///|
@@ -152,25 +132,19 @@ fn MiddlewareServiceClient::service(
 }
 
 ///|
-fn MiddlewareServiceClient::uses_shared_socket(
-  self : MiddlewareServiceClient,
-) -> Bool {
-  self.shared_socket
-}
-
-///|
 async fn MiddlewareServiceClient::request(
   self : MiddlewareServiceClient,
   serialized_request : Bytes,
-) -> Result[@rtps.SampleIdentity, String] {
+) -> Result[@rtps.SampleIdentity, @errors.RosError] {
   let identity = match self.wire_format {
     DdsRpcInline => {
       let related_identity = @rtps.SampleIdentity::unknown_sequence(
         self.response_reader_guid,
       )
       match
-        self.request_writer.write_with_related_sample_identity_and_return_identity(
-          serialized_request, related_identity,
+        self.request_writer.write(
+          serialized_request,
+          related_sample_identity=related_identity,
         ) {
         Ok(value) => value
         Err(message) => return Err(message)
@@ -185,7 +159,7 @@ async fn MiddlewareServiceClient::request(
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      match self.request_writer.write_and_return_identity(payload) {
+      match self.request_writer.write(payload) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
@@ -204,7 +178,7 @@ async fn MiddlewareServiceClient::request(
 ///|
 async fn MiddlewareServiceClient::send_request_heartbeat(
   self : MiddlewareServiceClient,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.request_writer.send_heartbeat()
 }
 
@@ -212,17 +186,13 @@ async fn MiddlewareServiceClient::send_request_heartbeat(
 async fn MiddlewareServiceClient::receive_response(
   self : MiddlewareServiceClient,
   request_identity : @rtps.SampleIdentity,
-) -> Result[(Bytes, @socket.Addr), String] {
+) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
   match self.wire_format {
     DdsRpcInline => {
-      let received = if self.shared_socket {
-        self.response_reader.receive_related_data_with_writer(
-          request_identity,
-          self.request_writer,
-        )
-      } else {
-        self.response_reader.receive_related_data(request_identity)
-      }
+      let received = self.response_reader.receive_related_data(
+        request_identity,
+        writer=self.request_writer,
+      )
       let (data, source) = match received {
         Ok(value) => value
         Err(message) => return Err(message)
@@ -231,11 +201,9 @@ async fn MiddlewareServiceClient::receive_response(
     }
     CycloneDdsPayload =>
       while true {
-        let received = if self.shared_socket {
-          self.response_reader.receive_data_with_writer(self.request_writer)
-        } else {
-          self.response_reader.receive_data_with_identity()
-        }
+        let received = self.response_reader.receive_data(
+          writer=self.request_writer,
+        )
         let (data, _, source) = match received {
           Ok(value) => value
           Err(message) => return Err(message)
@@ -250,7 +218,11 @@ async fn MiddlewareServiceClient::receive_response(
           return Ok((payload, source))
         }
       } nobreak {
-        Err("reliable Cyclone DDS service response reader stopped")
+        Err(
+          @errors.RosError::invalid_state(
+            "reliable Cyclone DDS service response reader stopped",
+          ),
+        )
       }
   }
 }
@@ -258,16 +230,8 @@ async fn MiddlewareServiceClient::receive_response(
 ///|
 async fn MiddlewareServiceClient::receive_request_control(
   self : MiddlewareServiceClient,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.request_writer.receive_control()
-}
-
-///|
-fn MiddlewareServiceClient::close(self : MiddlewareServiceClient) -> Unit {
-  self.request_writer.close()
-  if !self.shared_socket {
-    self.response_reader.close()
-  }
 }
 
 ///|
@@ -275,7 +239,7 @@ async fn RosMiddleware::set_node_identity(
   self : RosMiddleware,
   node_namespace : String,
   name : String,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.backend.set_ros_node_identity(node_namespace, name)
 }
 
@@ -287,55 +251,100 @@ async fn RosMiddleware::register_topic(
   id : @rtps.EntityId,
   qos : MiddlewareQos,
   type_hash : String,
-) -> Result[Unit, String] {
-  self.backend.register_topic_endpoint_with_type_hash(
-    topic,
-    kind,
-    id,
-    qos.backend,
-    type_hash,
-  )
+) -> Result[Unit, @errors.RosError] {
+  self.backend.register_topic_endpoint(topic, kind, id, qos.backend, type_hash~)
 }
 
 ///|
-async fn RosMiddleware::create_publisher(
+/// Validate QoS and construct a publisher writer before participant
+/// registration. Registration is a separate fallible step so node creation can
+/// roll back atomically.
+fn RosMiddleware::prepare_publisher(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
   type_hash : String,
   qos : MiddlewareQos,
   writer_id : @rtps.EntityId,
-) -> Result[MiddlewarePublisher, String] {
+) -> Result[MiddlewarePublisher, @errors.RosError] {
   if qos.is_transient_local() {
-    return Err("only volatile durability is supported for user topics")
+    return Err(
+      @errors.RosError::unsupported(
+        "only volatile durability is supported for user topics",
+      ),
+    )
   }
   let writer = match
-    ReliableRosPublisher::new(
+    ReliableRosPublisher::new({
       topic,
-      self.backend.user_socket(),
-      self.backend.participant().participant_guid().prefix(),
-      self.backend.participant().vendor_id(),
+      socket: self.backend.user_socket(),
+      guid_prefix: self.backend.local_participant_guid().prefix(),
+      vendor_id: self.backend.local_vendor_id(),
       writer_id,
-      1L,
-    ) {
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
-  }
-  if self.register_topic(topic, Publication, writer_id, qos, type_hash)
-    is Err(message) {
-    return Err(message)
   }
   Ok(MiddlewarePublisher::new(writer, topic, type_hash, qos))
 }
 
 ///|
+/// Register a prepared publisher endpoint with the participant.
+async fn RosMiddleware::register_publisher(
+  self : RosMiddleware,
+  topic : @ros_types.RosTopic,
+  type_hash : String,
+  qos : MiddlewareQos,
+  writer_id : @rtps.EntityId,
+) -> Result[Unit, @errors.RosError] {
+  self.register_topic(topic, Publication, writer_id, qos, type_hash)
+}
+
+///|
+/// Register a subscription endpoint with the participant.
 async fn RosMiddleware::register_subscription(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
   type_hash : String,
   qos : MiddlewareQos,
   reader_id : @rtps.EntityId,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.register_topic(topic, Subscription, reader_id, qos, type_hash)
+}
+
+///|
+/// Unregister one local topic endpoint and announce its disposal.
+async fn RosMiddleware::unregister_endpoint(
+  self : RosMiddleware,
+  endpoint_id : @rtps.EntityId,
+) -> Result[Unit, @errors.RosError] {
+  self.backend.unregister_endpoint(
+    @rtps.Guid::new(self.participant_guid().prefix(), endpoint_id),
+  )
+}
+
+///|
+/// Return whether an endpoint identifier is already registered locally.
+fn RosMiddleware::has_local_endpoint(
+  self : RosMiddleware,
+  endpoint_id : @rtps.EntityId,
+) -> Bool {
+  let guid = @rtps.Guid::new(
+    self.backend.local_participant_guid().prefix(),
+    endpoint_id,
+  )
+  self.backend.has_local_endpoint_registered(guid)
+}
+
+///|
+/// Best-effort local rollback for an endpoint creation that failed.
+async fn RosMiddleware::rollback_endpoint(
+  self : RosMiddleware,
+  endpoint_id : @rtps.EntityId,
+) -> Unit {
+  self.backend.rollback_endpoint_registration(
+    @rtps.Guid::new(self.participant_guid().prefix(), endpoint_id),
+  )
 }
 
 ///|
@@ -369,23 +378,31 @@ fn RosMiddleware::create_reader(
   reader_id : @rtps.EntityId,
   qos : MiddlewareQos,
   publication : @rtps.SedpEndpointData,
-) -> Result[MiddlewareReader, String] {
+) -> Result[MiddlewareReader, @errors.RosError] {
   let offered = match publication.qos() {
     Ok(value) => MiddlewareQos::from_backend(value)
     Err(message) => return Err(message)
   }
   if publication.topic_name() != topic.dds_name() ||
     publication.type_name() != topic.dds_type_name() {
-    return Err("the discovered publication does not match the topic")
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered publication does not match the topic",
+      ),
+    )
   }
   if !qos.compatible_with(offered) {
-    return Err("the discovered publication has incompatible QoS")
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered publication has incompatible QoS",
+      ),
+    )
   }
   MiddlewareReader::new(
     topic,
     self.backend.user_socket(),
-    self.backend.participant().participant_guid().prefix(),
-    self.backend.participant().vendor_id(),
+    self.backend.local_participant_guid().prefix(),
+    self.backend.local_vendor_id(),
     reader_id,
     publication,
     qos.is_reliable(),
@@ -410,13 +427,24 @@ fn middleware_matches_reader(
 }
 
 ///|
-fn RosMiddleware::graph(self : RosMiddleware) -> @discovery.DiscoveryGraph {
-  self.backend.graph()
+fn RosMiddleware::publications_for_topic(
+  self : RosMiddleware,
+  topic : @ros_types.RosTopic,
+) -> Array[@rtps.SedpEndpointData] {
+  self.backend.discovered_publications_for_topic(topic)
+}
+
+///|
+fn RosMiddleware::subscriptions_for_topic(
+  self : RosMiddleware,
+  topic : @ros_types.RosTopic,
+) -> Array[@rtps.SedpEndpointData] {
+  self.backend.discovered_subscriptions_for_topic(topic)
 }
 
 ///|
 fn RosMiddleware::participant_guid(self : RosMiddleware) -> @rtps.Guid {
-  self.backend.participant().participant_guid()
+  self.backend.local_participant_guid()
 }
 
 ///|
@@ -429,14 +457,14 @@ fn RosMiddleware::close(self : RosMiddleware) -> Unit {
 ///|
 async fn RosMiddleware::dispose_and_close(
   self : RosMiddleware,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.backend.dispose_and_close()
 }
 
 ///|
 async fn RosMiddleware::receive_discovery_once(
   self : RosMiddleware,
-) -> Result[MiddlewareDiscovery, String] {
+) -> Result[MiddlewareDiscovery, @errors.RosError] {
   let (_, event) = match self.backend.receive_discovery_once() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -447,8 +475,8 @@ async fn RosMiddleware::receive_discovery_once(
 ///|
 async fn RosMiddleware::wait_datagram(
   self : RosMiddleware,
-) -> Result[MiddlewareIncoming, String] {
-  let (message, source) = match self.backend.user_socket().receive_message() {
+) -> Result[MiddlewareIncoming, @errors.RosError] {
+  let (message, source) = match self.backend.receive_user_message() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -458,23 +486,15 @@ async fn RosMiddleware::wait_datagram(
 ///|
 async fn RosMiddleware::send_discovery_heartbeats(
   self : RosMiddleware,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.backend.send_ros_discovery_heartbeats()
-}
-
-///|
-async fn RosMiddleware::handle_datagram(
-  self : RosMiddleware,
-  incoming : MiddlewareIncoming,
-) -> Result[Unit, String] {
-  self.backend.handle_user_message(incoming.message, incoming.source)
 }
 
 ///|
 async fn RosMiddleware::announce_spdp_forever(
   self : RosMiddleware,
   period_ms : Int32,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.backend.announce_spdp_forever(period_ms)
 }
 
@@ -531,21 +551,30 @@ fn MiddlewareReader::new(
   reader_id : @rtps.EntityId,
   publication : @rtps.SedpEndpointData,
   reliable : Bool,
-) -> Result[MiddlewareReader, String] {
+) -> Result[MiddlewareReader, @errors.RosError] {
   let endpoint_guid = publication.endpoint_guid()
   let reader = if reliable {
     let sub = match
-      ReliableRosSubscription::new_for_publication(
-        topic, socket, participant_prefix, vendor_id, reader_id, publication,
-      ) {
+      ReliableRosSubscription::new_for_publication({
+        topic,
+        socket,
+        guid_prefix: participant_prefix,
+        vendor_id,
+        reader_id,
+        publication,
+      }) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
     Reliable(sub)
   } else {
     let sub = match
-      RosSubscription::new_for_publication_with_prefix(
-        topic, socket, participant_prefix, reader_id, publication,
+      RosSubscription::new_for_publication(
+        topic,
+        socket,
+        reader_id,
+        publication,
+        participant_prefix~,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -560,7 +589,7 @@ async fn MiddlewareReader::take(
   self : MiddlewareReader,
   message : @rtps.Message,
   source : @socket.Addr,
-) -> Result[Array[Bytes], String] {
+) -> Result[Array[Bytes], @errors.RosError] {
   match self.reader {
     BestEffort(reader) => {
       let payload = match reader.handle_message(message, source) {
@@ -580,7 +609,7 @@ async fn MiddlewareReader::take(
 async fn MiddlewareReader::take_incoming(
   self : MiddlewareReader,
   incoming : MiddlewareIncoming,
-) -> Result[Array[Bytes], String] {
+) -> Result[Array[Bytes], @errors.RosError] {
   self.take(incoming.message, incoming.source)
 }
 
@@ -608,14 +637,14 @@ fn MiddlewarePublisher::new(
 async fn MiddlewarePublisher::publish(
   self : MiddlewarePublisher,
   payload : Bytes,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.writer.publish(payload)
 }
 
 ///|
 async fn MiddlewarePublisher::send_heartbeat(
   self : MiddlewarePublisher,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.writer.send_heartbeat()
 }
 
@@ -633,17 +662,25 @@ fn MiddlewarePublisher::history_length(self : MiddlewarePublisher) -> Int32 {
 fn MiddlewarePublisher::add_subscription(
   self : MiddlewarePublisher,
   subscription : @rtps.SedpEndpointData,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if subscription.topic_name() != self.info.topic_name ||
     subscription.type_name() != self.info.type_name {
-    return Err("the discovered subscription does not match the topic")
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered subscription does not match the topic",
+      ),
+    )
   }
   let requested = match subscription.qos() {
     Ok(value) => MiddlewareQos::from_backend(value)
     Err(message) => return Err(message)
   }
   if !requested.compatible_with(self.info.qos) {
-    return Err("the discovered subscription has incompatible QoS")
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered subscription has incompatible QoS",
+      ),
+    )
   }
   self.writer.add_subscription(subscription)
 }
@@ -668,7 +705,7 @@ fn MiddlewarePublisher::remove_subscriptions_from_participant(
 async fn MiddlewarePublisher::handle_incoming(
   self : MiddlewarePublisher,
   incoming : MiddlewareIncoming,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.writer.handle_message(incoming.message)
 }
 
@@ -683,7 +720,6 @@ priv struct MiddlewareServiceServer {
   response_writer : @wire.ReliableDataWriter
   wire_format : RosServiceWireFormat
   mut pending_payload_header : @ros_types.RosServicePayloadHeader?
-  shared_socket : Bool
   pending_requests : Array[
     (@rtps.DataSubmessage, @rtps.SampleIdentity, @socket.Addr),
   ]
@@ -691,23 +727,15 @@ priv struct MiddlewareServiceServer {
 }
 
 ///|
-/// Create a server with an explicit service payload wire format.
-fn MiddlewareServiceServer::new_with_wire_format(
-  service : @ros_types.RosService,
-  request_socket : @wire.Udp,
-  response_socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_reader_id : @rtps.EntityId,
-  request_publication : @rtps.SedpEndpointData,
-  response_writer_id : @rtps.EntityId,
-  response_subscription : @rtps.SedpEndpointData,
-  first_response_sequence_number : Int64,
+/// Create a service server from its endpoint configuration.
+fn MiddlewareServiceServer::new(
+  config : RosServiceServerConfig,
   wire_format : RosServiceWireFormat,
-) -> Result[MiddlewareServiceServer, String] {
+) -> Result[MiddlewareServiceServer, @errors.RosError] {
+  let service = config.service
   match
     validate_service_endpoint(
-      request_publication,
+      config.request_publication,
       Publication,
       service.dds_request_name(),
       service.dds_request_type_name(),
@@ -717,7 +745,7 @@ fn MiddlewareServiceServer::new_with_wire_format(
   }
   match
     validate_service_endpoint(
-      response_subscription,
+      config.response_subscription,
       Subscription,
       service.dds_response_name(),
       service.dds_response_type_name(),
@@ -726,22 +754,33 @@ fn MiddlewareServiceServer::new_with_wire_format(
     Err(message) => return Err(message)
   }
   match
-    validate_service_endpoint_pair(request_publication, response_subscription) {
+    validate_service_endpoint_pair(
+      config.request_publication,
+      config.response_subscription,
+    ) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
   let request_reader = match
-    @wire.ReliableDataReaderSession::new_for_publication(
-      request_socket, guid_prefix, vendor_id, request_reader_id, request_publication,
-    ) {
+    @wire.ReliableDataReaderSession::new_for_publication({
+      socket: config.request_socket,
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      reader_id: config.request_reader_id,
+      publication: config.request_publication,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let response_writer = match
-    @wire.ReliableDataWriter::new_for_subscription(
-      response_socket, guid_prefix, vendor_id, response_writer_id, response_subscription,
-      first_response_sequence_number,
-    ) {
+    @wire.ReliableDataWriter::new_for_subscription({
+      socket: config.response_socket,
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      writer_id: config.response_writer_id,
+      subscription: config.response_subscription,
+      first_sequence_number: config.first_response_sequence_number,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -751,36 +790,9 @@ fn MiddlewareServiceServer::new_with_wire_format(
     response_writer,
     wire_format,
     pending_payload_header: None,
-    shared_socket: false,
     pending_requests: [],
     pending_request_index: 0,
   })
-}
-
-///|
-/// Create a server on one shared socket with an explicit wire format.
-fn MiddlewareServiceServer::new_with_shared_socket_and_wire_format(
-  service : @ros_types.RosService,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_reader_id : @rtps.EntityId,
-  request_publication : @rtps.SedpEndpointData,
-  response_writer_id : @rtps.EntityId,
-  response_subscription : @rtps.SedpEndpointData,
-  first_response_sequence_number : Int64,
-  wire_format : RosServiceWireFormat,
-) -> Result[MiddlewareServiceServer, String] {
-  let server = match
-    MiddlewareServiceServer::new_with_wire_format(
-      service, socket, socket, guid_prefix, vendor_id, request_reader_id, request_publication,
-      response_writer_id, response_subscription, first_response_sequence_number,
-      wire_format,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok({ ..server, shared_socket: true, })
 }
 
 ///|
@@ -792,28 +804,17 @@ fn MiddlewareServiceServer::service(
 }
 
 ///|
-fn MiddlewareServiceServer::uses_shared_socket(
-  self : MiddlewareServiceServer,
-) -> Bool {
-  self.shared_socket
-}
-
-///|
 /// Receive a request and its RTPS sample identity.
 async fn MiddlewareServiceServer::receive_request(
   self : MiddlewareServiceServer,
-) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), String] {
+) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), @errors.RosError] {
   match self.take_request() {
     Ok(Some(request)) => return Ok(request)
     Ok(None) => ()
     Err(message) => return Err(message)
   }
   let (data, identity, source) = match
-    (if self.shared_socket {
-      self.request_reader.receive_data_with_writer(self.response_writer)
-    } else {
-      self.request_reader.receive_data_with_identity()
-    }) {
+    self.request_reader.receive_data(writer=self.response_writer) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -826,7 +827,7 @@ fn MiddlewareServiceServer::decode_request(
   data : @rtps.DataSubmessage,
   identity : @rtps.SampleIdentity,
   source : @socket.Addr,
-) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), String] {
+) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), @errors.RosError] {
   let response_identity = match data.related_sample_identity() {
     Ok(Some(related)) =>
       match
@@ -861,7 +862,7 @@ async fn MiddlewareServiceServer::respond(
   self : MiddlewareServiceServer,
   request_identity : @rtps.SampleIdentity,
   serialized_response : Bytes,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   match self.pending_payload_header {
     Some(header) => {
       let payload = match header.to_cdr_payload(serialized_response) {
@@ -875,8 +876,9 @@ async fn MiddlewareServiceServer::respond(
     }
     None =>
       match
-        self.response_writer.write_with_related_sample_identity(
-          serialized_response, request_identity,
+        self.response_writer.write(
+          serialized_response,
+          related_sample_identity=request_identity,
         ) {
         Ok(_) => ()
         Err(message) => return Err(message)
@@ -890,22 +892,8 @@ async fn MiddlewareServiceServer::respond(
 /// separate sockets.
 async fn MiddlewareServiceServer::receive_response_control(
   self : MiddlewareServiceServer,
-) -> Result[Unit, String] {
-  if self.shared_socket {
-    return Err(
-      "shared service sockets handle response controls in receive_request",
-    )
-  }
+) -> Result[Unit, @errors.RosError] {
   self.response_writer.receive_control()
-}
-
-///|
-/// Close the service server sockets.
-fn MiddlewareServiceServer::close(self : MiddlewareServiceServer) -> Unit {
-  self.request_reader.close()
-  if !self.shared_socket {
-    self.response_writer.close()
-  }
 }
 
 ///|
@@ -915,7 +903,7 @@ async fn MiddlewareServiceServer::handle_message(
   self : MiddlewareServiceServer,
   message : @rtps.Message,
   source : @socket.Addr,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.response_writer.handle_control_message(message) is Err(message) {
     return Err(message)
   }
@@ -937,7 +925,7 @@ async fn MiddlewareServiceServer::handle_message(
 /// Consume one request retained by the shared-socket dispatcher, if available.
 fn MiddlewareServiceServer::take_request(
   self : MiddlewareServiceServer,
-) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr)?, String] {
+) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr)?, @errors.RosError] {
   if self.pending_request_index >= self.pending_requests.length() {
     self.pending_requests.clear()
     self.pending_request_index = 0

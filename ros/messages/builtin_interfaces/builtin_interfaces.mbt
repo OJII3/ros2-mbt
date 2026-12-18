@@ -47,7 +47,7 @@ pub fn Time::nanosec(self : Time) -> UInt32 {
 pub fn Time::write_cdr(
   self : Time,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   writer.write_i32(self.sec)
   writer.write_u32(self.nanosec)
   Ok(())
@@ -55,7 +55,7 @@ pub fn Time::write_cdr(
 
 ///|
 /// Parse a time value from ROS 2 CDR.
-pub fn Time::read_cdr(reader : @cdr.Reader) -> Result[Time, String] {
+pub fn Time::read_cdr(reader : @cdr.Reader) -> Result[Time, @errors.RosError] {
   let sec = match reader.read_i32() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -69,7 +69,7 @@ pub fn Time::read_cdr(reader : @cdr.Reader) -> Result[Time, String] {
 
 ///|
 /// Serialize the time as CDR bytes.
-pub fn Time::to_cdr_bytes(self : Time) -> Result[Bytes, String] {
+pub fn Time::to_cdr_bytes(self : Time) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -79,7 +79,7 @@ pub fn Time::to_cdr_bytes(self : Time) -> Result[Bytes, String] {
 
 ///|
 /// Parse a time value from CDR bytes.
-pub fn Time::from_cdr_bytes(input : Bytes) -> Result[Time, String] {
+pub fn Time::from_cdr_bytes(input : Bytes) -> Result[Time, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -89,7 +89,11 @@ pub fn Time::from_cdr_bytes(input : Bytes) -> Result[Time, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -143,7 +147,7 @@ pub fn Duration::nanosec(self : Duration) -> UInt32 {
 pub fn Duration::write_cdr(
   self : Duration,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   writer.write_i32(self.sec)
   writer.write_u32(self.nanosec)
   Ok(())
@@ -151,7 +155,9 @@ pub fn Duration::write_cdr(
 
 ///|
 /// Parse a duration value from ROS 2 CDR.
-pub fn Duration::read_cdr(reader : @cdr.Reader) -> Result[Duration, String] {
+pub fn Duration::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[Duration, @errors.RosError] {
   let sec = match reader.read_i32() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -165,7 +171,9 @@ pub fn Duration::read_cdr(reader : @cdr.Reader) -> Result[Duration, String] {
 
 ///|
 /// Serialize the duration as CDR bytes.
-pub fn Duration::to_cdr_bytes(self : Duration) -> Result[Bytes, String] {
+pub fn Duration::to_cdr_bytes(
+  self : Duration,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -175,7 +183,9 @@ pub fn Duration::to_cdr_bytes(self : Duration) -> Result[Bytes, String] {
 
 ///|
 /// Parse a duration value from CDR bytes.
-pub fn Duration::from_cdr_bytes(input : Bytes) -> Result[Duration, String] {
+pub fn Duration::from_cdr_bytes(
+  input : Bytes,
+) -> Result[Duration, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -185,7 +195,11 @@ pub fn Duration::from_cdr_bytes(input : Bytes) -> Result[Duration, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }

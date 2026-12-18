@@ -258,6 +258,8 @@ pub using @core {type DataFragSubmessage}
 
 pub using @core {type DataSubmessage}
 
+pub using @discovery {type DiscoveryEvent}
+
 pub using @core {type EntityId}
 
 pub using @core {type GapSubmessage}

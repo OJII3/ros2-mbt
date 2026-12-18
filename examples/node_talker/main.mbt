@@ -4,7 +4,7 @@ async fn main {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -19,7 +19,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -30,7 +30,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       ignore(node.dispose_and_close())
       return
     }
@@ -39,7 +39,7 @@ async fn main {
   match executor.add_node(node) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       ignore(node.dispose_and_close())
       return
     }
@@ -51,15 +51,16 @@ async fn main {
       match
         publisher.publish(@std_msgs.StringMessage::new("hello from RosNode")) {
         Ok(_) => println("published sample " + count.to_string())
-        Err(message) => println(message)
+        Err(message) => println(message.to_string())
       }
       if count == 5 {
         executor.shutdown()
       }
+      Ok(())
     }) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       executor.shutdown()
       ignore(node.dispose_and_close())
       return
@@ -67,10 +68,10 @@ async fn main {
   }
   match executor.spin() {
     Ok(_) => ()
-    Err(message) => println(message)
+    Err(message) => println(message.to_string())
   }
   match node.dispose_and_close() {
     Ok(_) => ()
-    Err(message) => println(message)
+    Err(message) => println(message.to_string())
   }
 }

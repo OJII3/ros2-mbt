@@ -31,9 +31,13 @@ pub fn Locator::new(
   kind : Int32,
   port : UInt32,
   address : Bytes,
-) -> Result[Locator, String] {
+) -> Result[Locator, @errors.RosError] {
   if address.length() != 16 {
-    Err("an RTPS locator address must contain exactly 16 bytes")
+    Err(
+      @errors.RosError::protocol(
+        "an RTPS locator address must contain exactly 16 bytes",
+      ),
+    )
   } else {
     Ok({ kind, port, address, })
   }
@@ -44,9 +48,13 @@ pub fn Locator::new(
 pub fn Locator::udp_v4(
   address : Bytes,
   port : UInt32,
-) -> Result[Locator, String] {
+) -> Result[Locator, @errors.RosError] {
   if address.length() != 4 {
-    return Err("an IPv4 locator address must contain exactly 4 bytes")
+    return Err(
+      @errors.RosError::protocol(
+        "an IPv4 locator address must contain exactly 4 bytes",
+      ),
+    )
   }
   let full_address : Array[Byte] = [
     0,
@@ -108,9 +116,9 @@ pub fn Locator::to_bytes(self : Locator) -> Bytes {
 
 ///|
 /// Parse one RTPS Locator_t value.
-pub fn Locator::from_bytes(input : Bytes) -> Result[Locator, String] {
+pub fn Locator::from_bytes(input : Bytes) -> Result[Locator, @errors.RosError] {
   if input.length() != LOCATOR_LENGTH {
-    return Err("an RTPS locator is 24 bytes")
+    return Err(@errors.RosError::protocol("an RTPS locator is 24 bytes"))
   }
   let kind_value : UInt32 = input[0].to_int().reinterpret_as_uint() |
     (input[1].to_int().reinterpret_as_uint() << 8) |

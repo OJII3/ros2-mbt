@@ -3,4 +3,5 @@ import {
   "moonbitlang/core/debug",
   "OJII3/ros2-mbt/cdr",
   "OJII3/ros2-mbt/ros/messages/builtin_interfaces",
+  "OJII3/ros2-mbt/errors",
 }

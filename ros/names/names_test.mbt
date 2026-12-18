@@ -26,7 +26,16 @@ test "ROS interface names map to DDS type names" {
 
 ///|
 test "ROS name helpers reject empty and malformed names" {
-  assert_true(@names.ros_topic_to_dds("") is Err(_))
-  assert_true(@names.ros_type_path_to_dds("std_msgs/msg") is Err(_))
-  assert_true(@names.ros_type_to_dds("", "msg", "String") is Err(_))
+  match @names.ros_topic_to_dds("") {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("expected empty topic name to fail")
+  }
+  match @names.ros_type_path_to_dds("std_msgs/msg") {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("expected malformed type path to fail")
+  }
+  match @names.ros_type_to_dds("", "msg", "String") {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("expected empty package name to fail")
+  }
 }

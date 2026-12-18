@@ -10,6 +10,7 @@ import {
   "OJII3/ros2-mbt/ros/dynamic",
   "OJII3/ros2-mbt/ros/introspection",
   "OJII3/ros2-mbt/transport",
+  "OJII3/ros2-mbt/errors",
 }
 
 supported_targets = "native"

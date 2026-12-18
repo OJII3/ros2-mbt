@@ -6,7 +6,7 @@ pub fn MessageWorkspace::generate_moonbit(
   self : MessageWorkspace,
   package_name : String,
   interface_namespace : String,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let ordered = match self.dependency_order(package_name, interface_namespace) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -19,12 +19,12 @@ pub fn MessageWorkspace::generate_moonbit(
       Err(message) => return Err(message)
     }
     let definition = match
-      parse_message_with_types(
+      parse_message(
         source.package_name,
         source.interface_namespace,
         source.type_name,
         source.source,
-        nested_types,
+        nested_types~,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -45,7 +45,12 @@ pub fn MessageWorkspace::generate_moonbit(
       }
       let mapping = match self.import_for(referenced_package) {
         Some(value) => value
-        None => return Err("a ROS message dependency has no MoonBit import")
+        None =>
+          return Err(
+            @errors.RosError::invalid_argument(
+              "a ROS message dependency has no MoonBit import",
+            ),
+          )
       }
       if !rosidl_workspace_contains_import(imports, mapping.ros_package_name) {
         imports.push(mapping)
@@ -93,7 +98,7 @@ pub fn MessageWorkspace::generate_message_moonbit(
   package_name : String,
   interface_namespace : String,
   type_name : String,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let source_index = rosidl_workspace_source_index(
     self.sources,
     package_name,
@@ -101,7 +106,9 @@ pub fn MessageWorkspace::generate_message_moonbit(
     type_name,
   )
   if source_index < 0 {
-    return Err("the ROS message source was not found")
+    return Err(
+      @errors.RosError::not_found("the ROS message source was not found"),
+    )
   }
   let source = self.sources[source_index]
   let definition = match

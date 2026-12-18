@@ -9,12 +9,17 @@ async fn publish_reliable(
   publish_until_stopped : Bool,
 ) -> Unit {
   let publisher = match
-    @transport.ReliableRosPublisher::new(
-      topic, socket, prefix, vendor_id, writer_id, 1L,
-    ) {
+    @transport.ReliableRosPublisher::new({
+      topic,
+      socket,
+      guid_prefix: prefix,
+      vendor_id,
+      writer_id,
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -22,7 +27,7 @@ async fn publish_reliable(
     group.spawn_bg(no_wait=true) <| () => {
       match participant.announce_spdp_forever(1000) {
         Ok(_) => ()
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
     group.spawn_bg(no_wait=true) <| () => {
@@ -30,7 +35,7 @@ async fn publish_reliable(
         match participant.send_ros_discovery_heartbeats() {
           Ok(_) => ()
           Err(message) => {
-            println(message)
+            println(message.to_string())
             return
           }
         }
@@ -39,22 +44,14 @@ async fn publish_reliable(
     }
     group.spawn_bg(no_wait=true) <| () => {
       while true {
-        let (message, source) = match
-          participant.user_socket().receive_message() {
+        let (message, _) = match participant.receive_user_message() {
           Ok(value) => value
           Err(_) => return
-        }
-        match participant.handle_user_message(message, source) {
-          Ok(_) => ()
-          Err(message) => {
-            println(message)
-            return
-          }
         }
         match publisher.handle_message(message) {
           Ok(_) => ()
           Err(message) => {
-            println(message)
+            println(message.to_string())
             return
           }
         }
@@ -70,7 +67,7 @@ async fn publish_reliable(
                   subscription.type_name() == topic.dds_type_name() {
                   match publisher.add_subscription(subscription) {
                     Ok(_) => ()
-                    Err(message) => println(message)
+                    Err(message) => println(message.to_string())
                   }
                 }
               EndpointRemoved(Subscription, endpoint_guid) =>
@@ -82,7 +79,7 @@ async fn publish_reliable(
               _ => ()
             }
           Err(message) => {
-            println(message)
+            println(message.to_string())
             return
           }
         }
@@ -96,16 +93,14 @@ async fn publish_reliable(
       match publisher.publish(message.to_cdr_bytes()) {
         Ok(_) => ()
         Err(error) => {
-          println(error)
-          publisher.close()
+          println(error.to_string())
           return
         }
       }
       match publisher.send_heartbeat() {
         Ok(_) => ()
         Err(error) => {
-          println(error)
-          publisher.close()
+          println(error.to_string())
           return
         }
       }
@@ -113,7 +108,6 @@ async fn publish_reliable(
       @async.sleep(1000)
     }
   }
-  publisher.close()
 }
 
 ///|
@@ -123,7 +117,7 @@ async fn main {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -133,7 +127,7 @@ async fn main {
     ]) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -142,14 +136,14 @@ async fn main {
     @ros.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   let writer_id = match @rtps.EntityId::new(b"\x00\x00\x2A", 0x03) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -159,25 +153,27 @@ async fn main {
     Some("1")
   let participant = match
     @transport.RosParticipant::new_ddsi(
-      prefix,
-      vendor_id,
-      config.domain_id,
-      42U,
-      config.ip,
-      60,
-      1L,
+      {
+        guid_prefix: prefix,
+        vendor_id,
+        domain_id: config.domain_id,
+        participant_id: 42U,
+        ip: config.ip,
+        lease_seconds: 60,
+        first_sequence_number: 1L,
+      },
       multicast_interface?=config.multicast_interface,
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   match participant.set_ros_node_identity("/demo", "moon_talker") {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -191,22 +187,22 @@ async fn main {
   match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
   }
   match
-    participant.register_topic_endpoint_with_type_hash(
+    participant.register_topic_endpoint(
       topic,
       Publication,
       writer_id,
       qos,
-      @ros.STD_MSGS_STRING_TYPE_HASH,
+      type_hash=@ros.STD_MSGS_STRING_TYPE_HASH,
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -220,5 +216,5 @@ async fn main {
     writer_id,
     publish_until_stopped,
   )
-  participant.close_discovery()
+  participant.close()
 }
