@@ -32,21 +32,38 @@ pub async fn ReliableRosDiscoveryPublisher::announce_once(Self, @rmw_dds_common.
 pub async fn ReliableRosDiscoveryPublisher::handle_acknack(Self, @core.AckNackSubmessage) -> Result[Unit, String]
 pub async fn ReliableRosDiscoveryPublisher::handle_message(Self, @core.Message) -> Result[Unit, String]
 pub fn ReliableRosDiscoveryPublisher::history_length(Self) -> Int32
-pub fn ReliableRosDiscoveryPublisher::new_for_subscription(@wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, Int64) -> Result[Self, String]
+pub fn ReliableRosDiscoveryPublisher::new_for_subscription(ReliableRosDiscoveryPublisherConfig) -> Result[Self, String]
 pub fn ReliableRosDiscoveryPublisher::next_sequence_number(Self) -> Int64
 pub async fn ReliableRosDiscoveryPublisher::publish(Self, @rmw_dds_common.ParticipantEntitiesInfo) -> Result[Unit, String]
 pub async fn ReliableRosDiscoveryPublisher::receive_acknack(Self) -> Result[(@core.AckNackSubmessage, @socket.Addr), String]
 pub async fn ReliableRosDiscoveryPublisher::receive_control(Self) -> Result[Unit, String]
 pub async fn ReliableRosDiscoveryPublisher::receive_nackfrag(Self) -> Result[(@core.NackFragSubmessage, @socket.Addr), String]
 
+pub(all) struct ReliableRosDiscoveryPublisherConfig {
+  socket : @wire.Udp
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  writer_id : @core.EntityId
+  subscription : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  first_sequence_number : Int64
+}
+
 pub struct ReliableRosDiscoverySubscription {
   // private fields
 }
 pub async fn ReliableRosDiscoverySubscription::handle_message(Self, @core.Message, @socket.Addr) -> Result[Array[@rmw_dds_common.ParticipantEntitiesInfo], String]
-pub fn ReliableRosDiscoverySubscription::new_for_publication(@wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[Self, String]
+pub fn ReliableRosDiscoverySubscription::new_for_publication(ReliableRosDiscoverySubscriptionConfig) -> Result[Self, String]
 pub async fn ReliableRosDiscoverySubscription::receive(Self) -> Result[(@rmw_dds_common.ParticipantEntitiesInfo, @socket.Addr), String]
 pub async fn ReliableRosDiscoverySubscription::receive_heartbeat(Self) -> Result[(@core.HeartbeatSubmessage, @socket.Addr), String]
 pub fn ReliableRosDiscoverySubscription::sample_count(Self) -> Int32
+
+pub(all) struct ReliableRosDiscoverySubscriptionConfig {
+  socket : @wire.Udp
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  reader_id : @core.EntityId
+  publication : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+}
 
 pub struct ReliableRosPublisher {
   // private fields
@@ -56,8 +73,7 @@ pub async fn ReliableRosPublisher::handle_acknack(Self, @core.AckNackSubmessage)
 pub async fn ReliableRosPublisher::handle_message(Self, @core.Message) -> Result[Unit, String]
 pub async fn ReliableRosPublisher::handle_nackfrag(Self, @core.NackFragSubmessage) -> Result[Unit, String]
 pub fn ReliableRosPublisher::history_length(Self) -> Int32
-pub fn ReliableRosPublisher::new(@endpoints.RosTopic, @wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, Int64) -> Result[Self, String]
-pub fn ReliableRosPublisher::new_for_subscription(@endpoints.RosTopic, @wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, Int64) -> Result[Self, String]
+pub fn ReliableRosPublisher::new(ReliableRosPublisherConfig, subscription? : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[Self, String]
 pub fn ReliableRosPublisher::next_sequence_number(Self) -> Int64
 pub async fn ReliableRosPublisher::publish(Self, Bytes) -> Result[Unit, String]
 pub async fn ReliableRosPublisher::receive_acknack(Self) -> Result[(@core.AckNackSubmessage, @socket.Addr), String]
@@ -69,15 +85,33 @@ pub async fn ReliableRosPublisher::send_heartbeat(Self) -> Result[Unit, String]
 pub fn ReliableRosPublisher::subscriber_count(Self) -> Int32
 pub fn ReliableRosPublisher::topic(Self) -> @endpoints.RosTopic
 
+pub(all) struct ReliableRosPublisherConfig {
+  topic : @endpoints.RosTopic
+  socket : @wire.Udp
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  writer_id : @core.EntityId
+  first_sequence_number : Int64
+}
+
 pub struct ReliableRosSubscription {
   // private fields
 }
 pub async fn ReliableRosSubscription::handle_message(Self, @core.Message, @socket.Addr) -> Result[Array[Bytes], String]
-pub fn ReliableRosSubscription::new_for_publication(@endpoints.RosTopic, @wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[Self, String]
+pub fn ReliableRosSubscription::new_for_publication(ReliableRosSubscriptionConfig) -> Result[Self, String]
 pub async fn ReliableRosSubscription::receive(Self) -> Result[(Bytes, @socket.Addr), String]
 pub async fn ReliableRosSubscription::receive_heartbeat(Self) -> Result[(@core.HeartbeatSubmessage, @socket.Addr), String]
 pub fn ReliableRosSubscription::sample_count(Self) -> Int32
 pub fn ReliableRosSubscription::topic(Self) -> @endpoints.RosTopic
+
+pub(all) struct ReliableRosSubscriptionConfig {
+  topic : @endpoints.RosTopic
+  socket : @wire.Udp
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  reader_id : @core.EntityId
+  publication : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+}
 
 type ReliableRosTarget
 
@@ -86,7 +120,7 @@ pub struct RosActionClient {
 }
 pub async fn RosActionClient::cancel_goal(Self, RosActionGoalHandle) -> Result[@action_msgs.RosCancelGoalResponse, String]
 pub async fn RosActionClient::get_result(Self, RosActionGoalHandle) -> Result[Bytes, String]
-pub fn RosActionClient::new(@endpoints.RosAction, RosServiceClient, RosServiceClient, RosServiceClient, ReliableRosSubscription, ReliableRosSubscription) -> Result[Self, String]
+pub fn RosActionClient::new(RosActionClientConfig) -> Result[Self, String]
 pub async fn RosActionClient::receive_feedback(Self, Bytes) -> Result[Bytes, String]
 pub async fn RosActionClient::receive_goal_feedback(Self, RosActionGoalHandle) -> Result[Bytes, String]
 pub async fn RosActionClient::receive_goal_status(Self, Bytes, Int32) -> Result[@action_msgs.RosActionGoalStatus, String]
@@ -97,6 +131,15 @@ pub async fn RosActionClient::request_cancel_goal(Self, Bytes) -> Result[@action
 pub async fn RosActionClient::request_get_result(Self, Bytes) -> Result[Bytes, String]
 pub async fn RosActionClient::request_send_goal(Self, Bytes) -> Result[Bytes, String]
 pub async fn RosActionClient::send_goal(Self, Bytes, Bytes) -> Result[RosActionGoalHandle, String]
+
+pub(all) struct RosActionClientConfig {
+  action : @endpoints.RosAction
+  send_goal_client : RosServiceClient
+  get_result_client : RosServiceClient
+  cancel_goal_client : RosServiceClient
+  feedback_subscription : ReliableRosSubscription
+  status_subscription : ReliableRosSubscription
+}
 
 pub struct RosActionEndpoints {
   // private fields
@@ -127,7 +170,7 @@ pub struct RosActionServer {
   // private fields
 }
 pub async fn RosActionServer::handle_message(Self, @core.Message, @socket.Addr) -> Result[Unit, String]
-pub fn RosActionServer::new(@endpoints.RosAction, RosServiceServer, RosServiceServer, RosServiceServer, ReliableRosPublisher, ReliableRosPublisher) -> Result[Self, String]
+pub fn RosActionServer::new(RosActionServerConfig) -> Result[Self, String]
 pub async fn RosActionServer::publish_feedback(Self, Bytes, Bytes) -> Result[Unit, String]
 pub async fn RosActionServer::publish_goal_status(Self, Bytes, Int32, Int32, UInt32) -> Result[Unit, String]
 pub async fn RosActionServer::respond_cancel_goal(Self, @core.SampleIdentity, @action_msgs.RosCancelGoalResponse) -> Result[Unit, String]
@@ -136,6 +179,15 @@ pub async fn RosActionServer::respond_send_goal(Self, @core.SampleIdentity, Bool
 pub fn RosActionServer::take_cancel_goal_request(Self) -> Result[(@action_msgs.RosCancelGoalRequest, @core.SampleIdentity)?, String]
 pub fn RosActionServer::take_get_result_request(Self) -> Result[(Bytes, @core.SampleIdentity)?, String]
 pub fn RosActionServer::take_send_goal_request(Self) -> Result[(RosActionSendGoalRequest, @core.SampleIdentity)?, String]
+
+pub(all) struct RosActionServerConfig {
+  action : @endpoints.RosAction
+  send_goal_server : RosServiceServer
+  get_result_server : RosServiceServer
+  cancel_goal_server : RosServiceServer
+  feedback_publisher : ReliableRosPublisher
+  status_publisher : ReliableRosPublisher
+}
 
 pub struct RosActionServerEndpoints {
   // private fields
@@ -182,10 +234,19 @@ pub struct RosParameterClient {
 pub async fn RosParameterClient::describes_integer_parameter(Self, String) -> Result[Bool, String]
 pub async fn RosParameterClient::get_integer_parameter(Self, String) -> Result[Int64, String]
 pub async fn RosParameterClient::get_parameter_type(Self, String) -> Result[Int32, String]
-pub fn RosParameterClient::new(RosServiceClient, RosServiceClient, RosServiceClient, RosServiceClient, RosServiceClient, RosServiceClient) -> Result[Self, String]
+pub fn RosParameterClient::new(RosParameterClientConfig) -> Result[Self, String]
 pub async fn RosParameterClient::parameter_name_is_listed(Self, String) -> Result[Bool, String]
 pub async fn RosParameterClient::set_integer_parameter(Self, String, Int64) -> Result[Bool, String]
 pub async fn RosParameterClient::set_integer_parameter_atomically(Self, String, Int64) -> Result[(Bool, String), String]
+
+pub(all) struct RosParameterClientConfig {
+  get_client : RosServiceClient
+  get_parameter_types_client : RosServiceClient
+  set_client : RosServiceClient
+  set_atomically_client : RosServiceClient
+  list_client : RosServiceClient
+  describe_client : RosServiceClient
+}
 
 pub struct RosParameterEndpoints {
   // private fields
@@ -212,11 +273,11 @@ pub async fn RosParticipant::announce_spdp_once(Self) -> Result[Unit, String]
 pub fn RosParticipant::close(Self) -> Unit
 pub async fn RosParticipant::dispose_and_close(Self) -> Result[Unit, String]
 pub fn RosParticipant::from_discovery_session(@OJII3/ros2-mbt/transport/discovery.DiscoverySession, @wire.Udp) -> Result[Self, String]
-pub fn RosParticipant::from_sockets(@wire.Udp, @wire.Udp, @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, UInt32, Int64) -> Result[Self, String]
+pub fn RosParticipant::from_sockets(RosParticipantSocketConfig) -> Result[Self, String]
 pub fn RosParticipant::graph(Self) -> @OJII3/ros2-mbt/transport/discovery.DiscoveryGraph
 pub fn RosParticipant::into_parts(Self) -> (@OJII3/ros2-mbt/transport/discovery.DiscoveryService, @wire.Udp)
 pub fn RosParticipant::local_endpoints(Self) -> Array[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData]
-pub async fn RosParticipant::new_ddsi(@core.GuidPrefix, @core.VendorId, UInt32, UInt32, UInt32, Int32, Int64, multicast_interface? : UInt32) -> Result[Self, String]
+pub async fn RosParticipant::new_ddsi(RosParticipantDdsiConfig, multicast_interface? : UInt32) -> Result[Self, String]
 pub fn RosParticipant::participant(Self) -> @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData
 pub fn RosParticipant::participant_entities_info(Self, String, String) -> Result[@rmw_dds_common.ParticipantEntitiesInfo, String]
 pub async fn RosParticipant::publish_ros_discovery_info(Self, @rmw_dds_common.ParticipantEntitiesInfo) -> Result[Unit, String]
@@ -226,12 +287,9 @@ pub async fn RosParticipant::receive_user_message(Self) -> Result[(@core.Message
 pub async fn RosParticipant::register_default_ros_discovery_info(Self) -> Result[Unit, String]
 pub async fn RosParticipant::register_endpoint(Self, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[Unit, String]
 pub async fn RosParticipant::register_ros_discovery_info(Self, @core.EntityId, @core.EntityId) -> Result[Unit, String]
-pub async fn RosParticipant::register_service_client(Self, @endpoints.RosService, @core.EntityId, @core.EntityId) -> Result[Unit, String]
-pub async fn RosParticipant::register_service_client_with_type_hashes(Self, @endpoints.RosService, @core.EntityId, @core.EntityId, String, String) -> Result[Unit, String]
-pub async fn RosParticipant::register_service_server(Self, @endpoints.RosService, @core.EntityId, @core.EntityId) -> Result[Unit, String]
-pub async fn RosParticipant::register_service_server_with_type_hashes(Self, @endpoints.RosService, @core.EntityId, @core.EntityId, String, String) -> Result[Unit, String]
-pub async fn RosParticipant::register_topic_endpoint(Self, @endpoints.RosTopic, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpQos) -> Result[Unit, String]
-pub async fn RosParticipant::register_topic_endpoint_with_type_hash(Self, @endpoints.RosTopic, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpQos, String) -> Result[Unit, String]
+pub async fn RosParticipant::register_service_client(Self, @endpoints.RosService, @core.EntityId, @core.EntityId, request_type_hash? : String, response_type_hash? : String) -> Result[Unit, String]
+pub async fn RosParticipant::register_service_server(Self, @endpoints.RosService, @core.EntityId, @core.EntityId, request_type_hash? : String, response_type_hash? : String) -> Result[Unit, String]
+pub async fn RosParticipant::register_topic_endpoint(Self, @endpoints.RosTopic, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpQos, type_hash? : String) -> Result[Unit, String]
 pub fn RosParticipant::ros_discovery_publisher_count(Self) -> Int32
 pub fn RosParticipant::ros_discovery_subscription_count(Self) -> Int32
 pub async fn RosParticipant::send_ros_discovery_heartbeats(Self) -> Result[Unit, String]
@@ -243,27 +301,69 @@ pub async fn RosParticipant::wait_for_discovery(Self, (@OJII3/ros2-mbt/transport
 pub async fn RosParticipant::wait_for_service_endpoints(Self, @endpoints.RosService, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind, timeout_ms? : Int32) -> Result[(@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData), String]
 pub async fn RosParticipant::wait_for_topic_endpoint(Self, @endpoints.RosTopic, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind, timeout_ms? : Int32) -> Result[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, String]
 
+pub(all) struct RosParticipantDdsiConfig {
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  domain_id : UInt32
+  participant_id : UInt32
+  ip : UInt32
+  lease_seconds : Int32
+  first_sequence_number : Int64
+}
+
+pub(all) struct RosParticipantSocketConfig {
+  discovery_socket : @wire.Udp
+  user_socket : @wire.Udp
+  participant : @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData
+  domain_id : UInt32
+  first_sequence_number : Int64
+}
+
 pub struct RosServiceClient {
   // private fields
 }
-pub fn RosServiceClient::new(@endpoints.RosService, @wire.Udp, @wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, Int64) -> Result[Self, String]
-pub fn RosServiceClient::new_with_wire_format(@endpoints.RosService, @wire.Udp, @wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, Int64, RosServiceWireFormat) -> Result[Self, String]
+pub fn RosServiceClient::new(RosServiceClientConfig, wire_format? : RosServiceWireFormat) -> Result[Self, String]
 pub async fn RosServiceClient::receive_request_control(Self) -> Result[Unit, String]
 pub async fn RosServiceClient::receive_response(Self, @core.SampleIdentity) -> Result[(Bytes, @socket.Addr), String]
 pub async fn RosServiceClient::request(Self, Bytes) -> Result[@core.SampleIdentity, String]
 pub fn RosServiceClient::service(Self) -> @endpoints.RosService
 
+pub(all) struct RosServiceClientConfig {
+  service : @endpoints.RosService
+  request_socket : @wire.Udp
+  response_socket : @wire.Udp
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  request_writer_id : @core.EntityId
+  request_subscription : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  response_reader_id : @core.EntityId
+  response_publication : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  first_request_sequence_number : Int64
+}
+
 pub struct RosServiceServer {
   // private fields
 }
 pub async fn RosServiceServer::handle_message(Self, @core.Message, @socket.Addr) -> Result[Unit, String]
-pub fn RosServiceServer::new(@endpoints.RosService, @wire.Udp, @wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, Int64) -> Result[Self, String]
-pub fn RosServiceServer::new_with_wire_format(@endpoints.RosService, @wire.Udp, @wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, Int64, RosServiceWireFormat) -> Result[Self, String]
+pub fn RosServiceServer::new(RosServiceServerConfig, wire_format? : RosServiceWireFormat) -> Result[Self, String]
 pub async fn RosServiceServer::receive_request(Self) -> Result[(Bytes, @core.SampleIdentity, @socket.Addr), String]
 pub async fn RosServiceServer::receive_response_control(Self) -> Result[Unit, String]
 pub async fn RosServiceServer::respond(Self, @core.SampleIdentity, Bytes) -> Result[Unit, String]
 pub fn RosServiceServer::service(Self) -> @endpoints.RosService
 pub fn RosServiceServer::take_request(Self) -> Result[(Bytes, @core.SampleIdentity, @socket.Addr)?, String]
+
+pub(all) struct RosServiceServerConfig {
+  service : @endpoints.RosService
+  request_socket : @wire.Udp
+  response_socket : @wire.Udp
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  request_reader_id : @core.EntityId
+  request_publication : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  response_writer_id : @core.EntityId
+  response_subscription : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
+  first_response_sequence_number : Int64
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RosServiceWireFormat {
@@ -277,8 +377,7 @@ pub fn RosServiceWireFormat::to_repr(Self) -> @debug.Repr
 pub struct RosSubscription {
   // private fields
 }
-pub fn RosSubscription::new_for_publication(@endpoints.RosTopic, @wire.Udp, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[Self, String]
-pub fn RosSubscription::new_for_publication_with_prefix(@endpoints.RosTopic, @wire.Udp, @core.GuidPrefix, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[Self, String]
+pub fn RosSubscription::new_for_publication(@endpoints.RosTopic, @wire.Udp, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, participant_prefix? : @core.GuidPrefix) -> Result[Self, String]
 pub async fn RosSubscription::receive(Self) -> Result[(Bytes, @socket.Addr), String]
 pub fn RosSubscription::topic(Self) -> @endpoints.RosTopic
 

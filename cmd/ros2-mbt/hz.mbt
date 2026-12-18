@@ -177,26 +177,26 @@ async fn run_topic_hz(
         @rtps.RELIABILITY_RELIABLE
       if is_reliable {
         let subscription = match
-          @transport.ReliableRosSubscription::new_for_publication(
+          @transport.ReliableRosSubscription::new_for_publication({
             topic,
-            user_socket,
-            cli.prefix,
-            cli.vendor_id,
+            socket: user_socket,
+            guid_prefix: cli.prefix,
+            vendor_id: cli.vendor_id,
             reader_id,
             publication,
-          ) {
+          }) {
           Ok(value) => value
           Err(message) => return Err(message)
         }
         measure_reliable(subscription, duration_ms)
       } else {
         let subscription = match
-          @transport.RosSubscription::new_for_publication_with_prefix(
+          @transport.RosSubscription::new_for_publication(
             topic,
             user_socket,
-            cli.prefix,
             reader_id,
             publication,
+            participant_prefix=cli.prefix,
           ) {
           Ok(value) => value
           Err(message) => return Err(message)

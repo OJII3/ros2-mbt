@@ -10,17 +10,11 @@ pub const RIHS01_PREFIX : String = "RIHS01_"
 
 pub fn message_referenced_types(String) -> Result[Array[String], String]
 
-pub fn parse_action(String, String, String) -> Result[ActionDefinition, String]
+pub fn parse_action(String, String, String, nested_types? : Array[MessageTypeReference]) -> Result[ActionDefinition, String]
 
-pub fn parse_action_with_types(String, String, String, Array[MessageTypeReference]) -> Result[ActionDefinition, String]
+pub fn parse_message(String, String, String, String, nested_types? : Array[MessageTypeReference]) -> Result[MessageDefinition, String]
 
-pub fn parse_message(String, String, String, String) -> Result[MessageDefinition, String]
-
-pub fn parse_message_with_types(String, String, String, String, Array[MessageTypeReference]) -> Result[MessageDefinition, String]
-
-pub fn parse_service(String, String, String) -> Result[ServiceDefinition, String]
-
-pub fn parse_service_with_types(String, String, String, Array[MessageTypeReference]) -> Result[ServiceDefinition, String]
+pub fn parse_service(String, String, String, nested_types? : Array[MessageTypeReference]) -> Result[ServiceDefinition, String]
 
 // Errors
 
@@ -62,8 +56,7 @@ pub fn MessageDefinition::fields(Self) -> Array[MessageField]
 pub fn MessageDefinition::generate_moonbit(Self) -> Result[String, String]
 pub fn MessageDefinition::interface_namespace(Self) -> String
 pub fn MessageDefinition::nested_types(Self) -> Array[MessageTypeReference]
-pub fn MessageDefinition::new(String, String, String, Array[MessageField]) -> Result[Self, String]
-pub fn MessageDefinition::new_with_types(String, String, String, Array[MessageField], Array[MessageTypeReference]) -> Result[Self, String]
+pub fn MessageDefinition::new(String, String, String, Array[MessageField], nested_types? : Array[MessageTypeReference]) -> Result[Self, String]
 pub fn MessageDefinition::not_equal(Self, Self) -> Bool
 pub fn MessageDefinition::package_name(Self) -> String
 pub fn MessageDefinition::to_repr(Self) -> @debug.Repr

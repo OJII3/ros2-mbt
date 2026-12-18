@@ -41,9 +41,14 @@ async test "discovery service ingests received participant events" {
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let session = match
-    @discovery.DiscoverySession::new(
-      receiver, participant, reader_id, writer_id, receiver_address, 1L,
-    ) {
+    @discovery.DiscoverySession::new({
+      socket: receiver,
+      participant,
+      reader_id,
+      writer_id,
+      destination: receiver_address,
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -106,9 +111,14 @@ async test "discovery service resolves unspecified SEDP endpoint locators" {
   let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer socket.close()
   let receiver_address = socket.local_addr()
-  let session = @discovery.DiscoverySession::new(
-    socket, local_participant, reader_id, participant_id, receiver_address, 1L,
-  ).unwrap()
+  let session = @discovery.DiscoverySession::new({
+    socket,
+    participant: local_participant,
+    reader_id,
+    writer_id: participant_id,
+    destination: receiver_address,
+    first_sequence_number: 1L,
+  }).unwrap()
   let service = @discovery.DiscoveryService::new(session)
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
@@ -187,9 +197,14 @@ async test "discovery service expires participants after the SPDP lease" {
   let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer socket.close()
   let receiver_address = socket.local_addr()
-  let session = @discovery.DiscoverySession::new(
-    socket, local_participant, reader_id, writer_id, receiver_address, 1L,
-  ).unwrap()
+  let session = @discovery.DiscoverySession::new({
+    socket,
+    participant: local_participant,
+    reader_id,
+    writer_id,
+    destination: receiver_address,
+    first_sequence_number: 1L,
+  }).unwrap()
   let service = @discovery.DiscoveryService::new(session)
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
@@ -275,9 +290,14 @@ async test "discovery service wait timeouts stay usable and share concurrent eve
   let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer socket.close()
   let receiver_address = socket.local_addr()
-  let session = @discovery.DiscoverySession::new(
-    socket, local_participant, reader_id, participant_entity, receiver_address, 1L,
-  ).unwrap()
+  let session = @discovery.DiscoverySession::new({
+    socket,
+    participant: local_participant,
+    reader_id,
+    writer_id: participant_entity,
+    destination: receiver_address,
+    first_sequence_number: 1L,
+  }).unwrap()
   let service = @discovery.DiscoveryService::new(session)
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()

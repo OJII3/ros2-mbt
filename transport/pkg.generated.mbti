@@ -43,7 +43,7 @@ pub fn ddsi_user_multicast_port(UInt32) -> Result[Int32, String]
 
 pub fn ddsi_user_unicast_port(UInt32, UInt32) -> Result[Int32, String]
 
-pub fn new_ddsi_participant(@core.GuidPrefix, @core.VendorId, UInt32, UInt32, UInt32, Int32) -> Result[@OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, String]
+pub fn new_ddsi_participant(@wire.DdsiParticipantConfig) -> Result[@OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, String]
 
 pub async fn receive_rtps_message(@wire.Udp) -> Result[(@core.Message, @socket.Addr), String]
 
@@ -60,6 +60,8 @@ pub using @wire {type DataReader}
 
 pub using @wire {type DataWriter}
 
+pub using @wire {type DdsiParticipantConfig}
+
 pub using @OJII3/ros2-mbt/rtps/discovery {type DiscoveryEvent}
 
 pub using @OJII3/ros2-mbt/transport/discovery {type DiscoveryGraph}
@@ -67,6 +69,10 @@ pub using @OJII3/ros2-mbt/transport/discovery {type DiscoveryGraph}
 pub using @OJII3/ros2-mbt/transport/discovery {type DiscoveryService}
 
 pub using @OJII3/ros2-mbt/transport/discovery {type DiscoverySession}
+
+pub using @OJII3/ros2-mbt/transport/discovery {type DiscoverySessionConfig}
+
+pub using @OJII3/ros2-mbt/transport/discovery {type DiscoverySessionDefaultConfig}
 
 pub using @ros {type Executor}
 
@@ -78,13 +84,23 @@ pub using @wire {type ReliableDataWriter}
 
 pub using @ros {type ReliableRosDiscoveryPublisher}
 
+pub using @ros {type ReliableRosDiscoveryPublisherConfig}
+
 pub using @ros {type ReliableRosDiscoverySubscription}
+
+pub using @ros {type ReliableRosDiscoverySubscriptionConfig}
 
 pub using @ros {type ReliableRosPublisher}
 
+pub using @ros {type ReliableRosPublisherConfig}
+
 pub using @ros {type ReliableRosSubscription}
 
+pub using @ros {type ReliableRosSubscriptionConfig}
+
 pub using @ros {type RosActionClient}
+
+pub using @ros {type RosActionClientConfig}
 
 pub using @ros {type RosActionEndpoints}
 
@@ -94,6 +110,8 @@ pub using @ros {type RosActionSendGoalRequest}
 
 pub using @ros {type RosActionServer}
 
+pub using @ros {type RosActionServerConfig}
+
 pub using @ros {type RosActionServerEndpoints}
 
 pub using @ros {type RosNode}
@@ -102,17 +120,33 @@ pub using @ros {type RosNodePublisher}
 
 pub using @ros {type RosParameterClient}
 
+pub using @ros {type RosParameterClientConfig}
+
 pub using @ros {type RosParameterEndpoints}
 
 pub using @ros {type RosParticipant}
 
+pub using @ros {type RosParticipantDdsiConfig}
+
+pub using @ros {type RosParticipantSocketConfig}
+
 pub using @ros {type RosServiceClient}
 
+pub using @ros {type RosServiceClientConfig}
+
 pub using @ros {type RosServiceServer}
+
+pub using @ros {type RosServiceServerConfig}
 
 pub using @ros {type RosServiceWireFormat}
 
 pub using @ros {type RosSubscription}
+
+pub using @wire {type RtpsPublicationReaderConfig}
+
+pub using @wire {type RtpsSubscriptionWriterConfig}
+
+pub using @wire {type RtpsWriterConfig}
 
 pub using @wire {type Udp}
 

@@ -57,6 +57,18 @@ participant sockets; participants built from caller-provided sockets borrow the
 user-data socket, and `DiscoverySession`/`DiscoveryService` own and close the
 discovery sockets handed to them.
 
+Service clients and servers are configured with `RosServiceClientConfig` and
+`RosServiceServerConfig`, plus a `wire_format` label that defaults to
+`DdsRpcInline`. Transport endpoint, participant, action, parameter, and
+discovery constructors take descriptive `*Config` records instead of long
+positional argument lists; `DiscoverySession::new` and `new_default` also accept
+an optional `receive_sockets` label. Endpoint metadata helpers use labelled
+optional arguments with standard defaults: `RosTopic::to_sedp` and
+`RosService::request_to_sedp`/`response_to_sedp` accept `qos`, `type_hash`, and
+`related_endpoint` options; `RosParticipant::register_*` methods accept
+optional type hashes; and `ReliableDataWriter::write` returns the written
+`SampleIdentity` while accepting an optional `related_sample_identity`.
+
 `rtps/discovery.DiscoveryEngine` owns SPDP participant state and the SEDP
 builtin writers, retained history, fragment assembly, and reliability control.
 Feed decoded messages to `receive` and nondecreasing milliseconds to `advance`;

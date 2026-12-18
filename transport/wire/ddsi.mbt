@@ -216,27 +216,33 @@ pub async fn Udp::ddsi_user_unicast(
 }
 
 ///|
+/// Local DDSI-RTPS participant identity and IPv4 port settings.
+pub(all) struct DdsiParticipantConfig {
+  guid_prefix : @rtps.GuidPrefix
+  vendor_id : @rtps.VendorId
+  domain_id : UInt32
+  participant_id : UInt32
+  ip : UInt32
+  lease_seconds : Int32
+}
+
+///|
 /// Create a participant with the standard DDSI-RTPS locators for IPv4.
 ///
 /// The returned participant advertises both unicast and domain multicast
 /// metatraffic/user-data locators and all six standard builtin endpoint bits.
 pub fn new_ddsi_participant(
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  domain_id : UInt32,
-  participant_id : UInt32,
-  ip : UInt32,
-  lease_seconds : Int32,
+  config : DdsiParticipantConfig,
 ) -> Result[@rtps.SpdpParticipantData, String] {
   let participant_entity_id = match @rtps.EntityId::new(b"\x00\x00\x01", 0xC1) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(guid_prefix, participant_entity_id),
-    vendor_id,
-    domain_id,
-    lease_seconds,
+    @rtps.Guid::new(config.guid_prefix, participant_entity_id),
+    config.vendor_id,
+    config.domain_id,
+    config.lease_seconds,
     0,
     @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
     @rtps.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR |
@@ -246,21 +252,30 @@ pub fn new_ddsi_participant(
     @rtps.BUILTIN_ENDPOINT_SUBSCRIPTIONS_DETECTOR,
   )
   let metatraffic_unicast = match
-    ddsi_default_spdp_unicast_addr(domain_id, participant_id, ip) {
+    ddsi_default_spdp_unicast_addr(
+      config.domain_id,
+      config.participant_id,
+      config.ip,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let user_unicast = match
-    ddsi_default_user_unicast_addr(domain_id, participant_id, ip) {
+    ddsi_default_user_unicast_addr(
+      config.domain_id,
+      config.participant_id,
+      config.ip,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let metatraffic_multicast = match
-    ddsi_default_spdp_multicast_addr(domain_id) {
+    ddsi_default_spdp_multicast_addr(config.domain_id) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let user_multicast = match ddsi_default_user_multicast_addr(domain_id) {
+  let user_multicast = match
+    ddsi_default_user_multicast_addr(config.domain_id) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

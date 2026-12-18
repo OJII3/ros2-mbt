@@ -28,14 +28,14 @@ async test "discovery session reassembles fragmented SPDP participant data" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
-    local_participant,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
+    participant: local_participant,
     reader_id,
-    participant_id,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
+    writer_id: participant_id,
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let remote_participant = @rtps.SpdpParticipantData::new(
     @rtps.Guid::new(remote_prefix, participant_id),
     vendor_id,
@@ -205,14 +205,14 @@ async test "discovery session filters SEDP data for another builtin reader" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
     participant,
-    spdp_reader,
-    spdp_writer,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
+    reader_id: spdp_reader,
+    writer_id: spdp_writer,
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let endpoint = @rtps.SedpEndpointData::new(
     Publication,
     @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"pub", 0xC2).unwrap()),

@@ -91,9 +91,9 @@ fn SpdpState::receive_sample(
     }
     _ => {
       let participant = match
-        SpdpParticipantData::from_data_submessage_with_default_domain(
+        SpdpParticipantData::from_data_submessage(
           data,
-          self.local_participant.domain_id(),
+          default_domain_id=self.local_participant.domain_id(),
         ) {
         Ok(value) => value
         Err(_) => return []

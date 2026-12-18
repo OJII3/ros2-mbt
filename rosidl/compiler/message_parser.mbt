@@ -4,27 +4,14 @@
 /// Blank lines and `#` comments are ignored. Fixed arrays (`type[N]`),
 /// unbounded sequences (`type[]`), bounded sequences (`type[<=N]`), bounded
 /// strings (`string<=N` / `wstring<=N`), and scalar constants are supported.
-/// Nested message fields can be enabled with `parse_message_with_types`.
+/// Supplying `nested_types` enables nested message fields; it defaults to an
+/// empty list.
 pub fn parse_message(
   package_name : String,
   interface_namespace : String,
   type_name : String,
   source : String,
-) -> Result[MessageDefinition, String] {
-  let nested_types : Array[MessageTypeReference] = []
-  parse_message_with_types(
-    package_name, interface_namespace, type_name, source, nested_types,
-  )
-}
-
-///|
-/// Parse a ROS `.msg` definition with explicitly supplied nested message types.
-pub fn parse_message_with_types(
-  package_name : String,
-  interface_namespace : String,
-  type_name : String,
-  source : String,
-  nested_types : Array[MessageTypeReference],
+  nested_types~ : Array[MessageTypeReference] = [],
 ) -> Result[MessageDefinition, String] {
   let fields : Array[MessageField] = []
   let constants : Array[MessageConstant] = []
@@ -89,8 +76,12 @@ pub fn parse_message_with_types(
     fields.push(field)
   }
   let definition = match
-    MessageDefinition::new_with_types(
-      package_name, interface_namespace, type_name, fields, nested_types,
+    MessageDefinition::new(
+      package_name,
+      interface_namespace,
+      type_name,
+      fields,
+      nested_types~,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -100,21 +91,14 @@ pub fn parse_message_with_types(
 
 ///|
 /// Parse a ROS service definition into request and response message codecs.
+///
+/// `nested_types` supplies the nested message type references used by both
+/// the request and response definitions and defaults to an empty list.
 pub fn parse_service(
   package_name : String,
   service_name : String,
   source : String,
-) -> Result[ServiceDefinition, String] {
-  parse_service_with_types(package_name, service_name, source, [])
-}
-
-///|
-/// Parse a ROS service definition with explicit nested message references.
-pub fn parse_service_with_types(
-  package_name : String,
-  service_name : String,
-  source : String,
-  nested_types : Array[MessageTypeReference],
+  nested_types~ : Array[MessageTypeReference] = [],
 ) -> Result[ServiceDefinition, String] {
   let (request_source, response_source) = match
     rosidl_service_request_response(source) {
@@ -122,23 +106,23 @@ pub fn parse_service_with_types(
     Err(message) => return Err(message)
   }
   let request = match
-    parse_message_with_types(
+    parse_message(
       package_name,
       "srv",
       service_name + "_Request",
       request_source,
-      nested_types,
+      nested_types~,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let response = match
-    parse_message_with_types(
+    parse_message(
       package_name,
       "srv",
       service_name + "_Response",
       response_source,
-      nested_types,
+      nested_types~,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)

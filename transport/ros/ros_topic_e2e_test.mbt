@@ -25,19 +25,19 @@ async test "ROS String topic flows through discovered best-effort endpoints" {
     1,
   )
   let publication = match
-    topic.to_sedp_with_qos(
+    topic.to_sedp(
       Publication,
       @rtps.Guid::new(prefix, writer_id),
-      best_effort_qos,
+      qos=best_effort_qos,
     ) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   let subscription = match
-    topic.to_sedp_with_qos(
+    topic.to_sedp(
       Subscription,
       @rtps.Guid::new(prefix, reader_id),
-      best_effort_qos,
+      qos=best_effort_qos,
     ) {
     Ok(value) => value
     Err(message) => fail(message)
@@ -61,14 +61,14 @@ async test "ROS String topic flows through discovered best-effort endpoints" {
   subscription.add_unicast_locator(receiver_locator)
   publication.add_unicast_locator(sender_locator)
   let writer = match
-    @wire.DataWriter::new_for_subscription(
-      sender,
-      prefix,
-      @rtps.VendorId::new(1, 15),
+    @wire.DataWriter::new_for_subscription({
+      socket: sender,
+      guid_prefix: prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
       writer_id,
       subscription,
-      1L,
-    ) {
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -176,26 +176,26 @@ async test "two discovery services establish a ROS String data path" {
   publisher_participant.add_metatraffic_unicast(publisher_locator)
   subscriber_participant.add_metatraffic_unicast(subscriber_locator)
   let publisher_session = match
-    @discovery.DiscoverySession::new(
-      publisher_spdp,
-      publisher_participant,
-      spdp_reader,
-      spdp_writer,
-      subscriber_spdp.local_addr(),
-      1L,
-    ) {
+    @discovery.DiscoverySession::new({
+      socket: publisher_spdp,
+      participant: publisher_participant,
+      reader_id: spdp_reader,
+      writer_id: spdp_writer,
+      destination: subscriber_spdp.local_addr(),
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   let subscriber_session = match
-    @discovery.DiscoverySession::new(
-      subscriber_spdp,
-      subscriber_participant,
-      spdp_reader,
-      spdp_writer,
-      publisher_spdp.local_addr(),
-      1L,
-    ) {
+    @discovery.DiscoverySession::new({
+      socket: subscriber_spdp,
+      participant: subscriber_participant,
+      reader_id: spdp_reader,
+      writer_id: spdp_writer,
+      destination: publisher_spdp.local_addr(),
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -237,19 +237,19 @@ async test "two discovery services establish a ROS String data path" {
     1,
   )
   let publication = match
-    topic.to_sedp_with_qos(
+    topic.to_sedp(
       Publication,
       @rtps.Guid::new(publisher_prefix, publisher_id),
-      best_effort_qos,
+      qos=best_effort_qos,
     ) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   let subscription = match
-    topic.to_sedp_with_qos(
+    topic.to_sedp(
       Subscription,
       @rtps.Guid::new(subscriber_prefix, subscriber_id),
-      best_effort_qos,
+      qos=best_effort_qos,
     ) {
     Ok(value) => value
     Err(message) => fail(message)
@@ -295,14 +295,14 @@ async test "two discovery services establish a ROS String data path" {
     Err(message) => fail(message)
   }
   let writer = match
-    @wire.DataWriter::new_for_subscription(
-      publisher_user,
-      publisher_prefix,
-      @rtps.VendorId::new(1, 15),
-      publisher_id,
-      publisher_service.graph().subscriptions()[0],
-      1L,
-    ) {
+    @wire.DataWriter::new_for_subscription({
+      socket: publisher_user,
+      guid_prefix: publisher_prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
+      writer_id: publisher_id,
+      subscription: publisher_service.graph().subscriptions()[0],
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }

@@ -63,9 +63,14 @@ async fn receive_wide_strings(
   publication : @rtps.SedpEndpointData,
 ) -> Unit {
   let subscription = match
-    @transport.ReliableRosSubscription::new_for_publication(
-      topic, socket, prefix, vendor_id, reader_id, publication,
-    ) {
+    @transport.ReliableRosSubscription::new_for_publication({
+      topic,
+      socket,
+      guid_prefix: prefix,
+      vendor_id,
+      reader_id,
+      publication,
+    }) {
     Ok(value) => value
     Err(message) => {
       println(message)
@@ -100,8 +105,12 @@ async fn receive_best_effort_wide_strings(
   publication : @rtps.SedpEndpointData,
 ) -> Unit {
   let subscription = match
-    @transport.RosSubscription::new_for_publication_with_prefix(
-      topic, socket, prefix, reader_id, publication,
+    @transport.RosSubscription::new_for_publication(
+      topic,
+      socket,
+      reader_id,
+      publication,
+      participant_prefix=prefix,
     ) {
     Ok(value) => value
     Err(message) => {
@@ -166,13 +175,15 @@ async fn main {
   }
   let participant = match
     @transport.RosParticipant::new_ddsi(
-      prefix,
-      vendor_id,
-      config.domain_id,
-      45U,
-      config.ip,
-      60,
-      1L,
+      {
+        guid_prefix: prefix,
+        vendor_id,
+        domain_id: config.domain_id,
+        participant_id: 45U,
+        ip: config.ip,
+        lease_seconds: 60,
+        first_sequence_number: 1L,
+      },
       multicast_interface?=config.multicast_interface,
     ) {
     Ok(value) => value
@@ -204,12 +215,12 @@ async fn main {
     }
   }
   match
-    participant.register_topic_endpoint_with_type_hash(
+    participant.register_topic_endpoint(
       topic,
       Subscription,
       reader_id,
       qos,
-      "RIHS01_32033e06d9dfe5468c5d6e1dc8b7a23c8910bad071cfd4e151a951d580e68dd8",
+      type_hash="RIHS01_32033e06d9dfe5468c5d6e1dc8b7a23c8910bad071cfd4e151a951d580e68dd8",
     ) {
     Ok(_) => ()
     Err(message) => {

@@ -46,40 +46,20 @@ pub fn DataReaderState::new(
 
 ///|
 /// Create a reader targeting a discovered SEDP publication endpoint.
+///
+/// When `participant_prefix` is supplied, INFO_DST submessages addressed to
+/// another participant are filtered out.
 pub fn DataReader::new_for_publication(
   socket : Udp,
   reader_id : @rtps.EntityId,
   publication : @rtps.SedpEndpointData,
-) -> Result[DataReader, String] {
-  data_reader_for_publication(socket, None, reader_id, publication)
-}
-
-///|
-/// Create a discovered reader that also filters INFO_DST for its participant.
-pub fn DataReader::new_for_publication_with_prefix(
-  socket : Udp,
-  participant_prefix : @rtps.GuidPrefix,
-  reader_id : @rtps.EntityId,
-  publication : @rtps.SedpEndpointData,
-) -> Result[DataReader, String] {
-  data_reader_for_publication(
-    socket,
-    Some(participant_prefix),
-    reader_id,
-    publication,
-  )
-}
-
-///|
-fn data_reader_for_publication(
-  socket : Udp,
-  participant_prefix : @rtps.GuidPrefix?,
-  reader_id : @rtps.EntityId,
-  publication : @rtps.SedpEndpointData,
+  participant_prefix? : @rtps.GuidPrefix,
 ) -> Result[DataReader, String] {
   match
     DataReaderState::new_for_publication(
-      reader_id, publication, participant_prefix,
+      reader_id,
+      publication,
+      participant_prefix?,
     ) {
     Ok(state) => Ok({ socket, state, })
     Err(message) => Err(message)
@@ -91,7 +71,7 @@ fn data_reader_for_publication(
 pub fn DataReaderState::new_for_publication(
   reader_id : @rtps.EntityId,
   publication : @rtps.SedpEndpointData,
-  participant_prefix : @rtps.GuidPrefix?,
+  participant_prefix? : @rtps.GuidPrefix,
 ) -> Result[DataReaderState, String] {
   if publication.kind() != Publication {
     return Err("a DataReader target must be an SEDP publication")

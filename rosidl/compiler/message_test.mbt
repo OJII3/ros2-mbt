@@ -514,9 +514,12 @@ test "ROS message generator handles nested message fields" {
     @compiler.MessageTypeReference::new("geometry_msgs/msg/Vector3", "Vector3"),
   ]
   let definition = match
-    @compiler.parse_message_with_types(
-      "demo", "msg", "Pose", "geometry_msgs/msg/Vector3 position\ngeometry_msgs/msg/Vector3[] history\ngeometry_msgs/msg/Vector3[<=2] bounded",
-      nested_types,
+    @compiler.parse_message(
+      "demo",
+      "msg",
+      "Pose",
+      "geometry_msgs/msg/Vector3 position\ngeometry_msgs/msg/Vector3[] history\ngeometry_msgs/msg/Vector3[<=2] bounded",
+      nested_types~,
     ) {
     Ok(value) => value
     Err(message) => fail(message)
@@ -679,8 +682,12 @@ test "ROS message parser rejects unsupported definitions" {
     @compiler.MessageTypeReference::new("Vector3", "Vector3"),
   ]
   assert_true(
-    @compiler.parse_message_with_types(
-      "demo", "msg", "Bad", "Missing value", nested_types,
+    @compiler.parse_message(
+      "demo",
+      "msg",
+      "Bad",
+      "Missing value",
+      nested_types~,
     )
     is Err(_),
   )

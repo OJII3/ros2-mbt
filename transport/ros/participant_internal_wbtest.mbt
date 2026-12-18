@@ -103,14 +103,14 @@ async test "SPDP refresh reuses registered history and new or rediscovered peers
   participants[2].add_metatraffic_unicast(
     remote2_socket.local_unicast_locator().unwrap(),
   )
-  let session = @discovery.DiscoverySession::new(
-    discovery_socket,
-    participants[0],
+  let session = @discovery.DiscoverySession::new({
+    socket: discovery_socket,
+    participant: participants[0],
     reader_id,
-    participant_id,
-    remote1_socket.local_addr(),
-    1L,
-  ).unwrap()
+    writer_id: participant_id,
+    destination: remote1_socket.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let node = RosParticipant::from_discovery_session(session, user_socket).unwrap()
   defer node.close()
   for id in 1..<3 {
@@ -192,21 +192,25 @@ async test "automatic ROS graph information cache follows endpoint changes" {
   let prefix = @rtps.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant = @wire.new_ddsi_participant(
-    prefix,
-    @rtps.VendorId::new(1, 15),
-    0,
-    0,
-    0x7F000001U,
-    60,
-  ).unwrap()
+  let participant = @wire.new_ddsi_participant({
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    domain_id: 0,
+    participant_id: 0,
+    ip: 0x7F000001U,
+    lease_seconds: 60,
+  }).unwrap()
   let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer discovery_socket.close()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer user_socket.close()
-  let node = RosParticipant::from_sockets(
-    discovery_socket, user_socket, participant, 0, 1L,
-  ).unwrap()
+  let node = RosParticipant::from_sockets({
+    discovery_socket,
+    user_socket,
+    participant,
+    domain_id: 0,
+    first_sequence_number: 1L,
+  }).unwrap()
   node.set_ros_node_identity("/demo", "talker").unwrap()
   assert_true(node.ros_graph.latest_graph_info is Some(_))
   let writer_id = @rtps.EntityId::new(b"pub", 0xC2).unwrap()
@@ -238,21 +242,25 @@ async test "endpoint registration separates admission from send failures" {
   let prefix = @rtps.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let data = @wire.new_ddsi_participant(
-    prefix,
-    @rtps.VendorId::new(1, 15),
-    0U,
-    0U,
-    0x7F000001U,
-    60,
-  ).unwrap()
+  let data = @wire.new_ddsi_participant({
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    domain_id: 0U,
+    participant_id: 0U,
+    ip: 0x7F000001U,
+    lease_seconds: 60,
+  }).unwrap()
   let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer discovery_socket.close()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer user_socket.close()
-  let node = RosParticipant::from_sockets(
-    discovery_socket, user_socket, data, 0U, 1L,
-  ).unwrap()
+  let node = RosParticipant::from_sockets({
+    discovery_socket,
+    user_socket,
+    participant: data,
+    domain_id: 0U,
+    first_sequence_number: 1L,
+  }).unwrap()
   let endpoint = @rtps.SedpEndpointData::new(
     Publication,
     @rtps.Guid::new(prefix, @rtps.EntityId::new(b"pub", 0x02).unwrap()),
@@ -364,14 +372,14 @@ async test "SPDP metadata changes replay retained SEDP from graph state" {
   remote_participant.add_metatraffic_unicast(
     remote_socket.local_unicast_locator().unwrap(),
   )
-  let session = @discovery.DiscoverySession::new(
-    discovery_socket,
-    local_participant,
+  let session = @discovery.DiscoverySession::new({
+    socket: discovery_socket,
+    participant: local_participant,
     reader_id,
-    participant_id,
-    remote_socket.local_addr(),
-    1L,
-  ).unwrap()
+    writer_id: participant_id,
+    destination: remote_socket.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let node = RosParticipant::from_discovery_session(session, user_socket).unwrap()
   defer node.close()
   for id in 1..<3 {

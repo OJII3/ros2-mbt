@@ -10,17 +10,11 @@ pub const RIHS01_PREFIX : String = "RIHS01_"
 
 pub fn message_referenced_types(String) -> Result[Array[String], String]
 
-pub fn parse_action(String, String, String) -> Result[@compiler.ActionDefinition, String]
+pub fn parse_action(String, String, String, nested_types? : Array[@compiler.MessageTypeReference]) -> Result[@compiler.ActionDefinition, String]
 
-pub fn parse_action_with_types(String, String, String, Array[@compiler.MessageTypeReference]) -> Result[@compiler.ActionDefinition, String]
+pub fn parse_message(String, String, String, String, nested_types? : Array[@compiler.MessageTypeReference]) -> Result[@compiler.MessageDefinition, String]
 
-pub fn parse_message(String, String, String, String) -> Result[@compiler.MessageDefinition, String]
-
-pub fn parse_message_with_types(String, String, String, String, Array[@compiler.MessageTypeReference]) -> Result[@compiler.MessageDefinition, String]
-
-pub fn parse_service(String, String, String) -> Result[@compiler.ServiceDefinition, String]
-
-pub fn parse_service_with_types(String, String, String, Array[@compiler.MessageTypeReference]) -> Result[@compiler.ServiceDefinition, String]
+pub fn parse_service(String, String, String, nested_types? : Array[@compiler.MessageTypeReference]) -> Result[@compiler.ServiceDefinition, String]
 
 // Errors
 

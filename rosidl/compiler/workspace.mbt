@@ -193,12 +193,12 @@ pub fn MessageWorkspace::resolve(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  parse_message_with_types(
+  parse_message(
     source.package_name,
     source.interface_namespace,
     source.type_name,
     source.source,
-    nested_types,
+    nested_types~,
   )
 }
 

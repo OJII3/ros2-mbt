@@ -31,9 +31,14 @@ async test "discovery service ingests ros_discovery_info samples" {
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let session = match
-    @discovery.DiscoverySession::new(
-      receiver, participant, spdp_reader, spdp_writer, receiver_address, 1L,
-    ) {
+    @discovery.DiscoverySession::new({
+      socket: receiver,
+      participant,
+      reader_id: spdp_reader,
+      writer_id: spdp_writer,
+      destination: receiver_address,
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -164,34 +169,38 @@ async test "reliable ros_discovery_info reaches a discovered reader" {
     Err(message) => fail(message)
   }
   let service_session = match
-    @discovery.DiscoverySession::new(
-      service_socket, service_participant, service_reader_id, service_writer_id,
-      service_address, 1L,
-    ) {
+    @discovery.DiscoverySession::new({
+      socket: service_socket,
+      participant: service_participant,
+      reader_id: service_reader_id,
+      writer_id: service_writer_id,
+      destination: service_address,
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   let service = @discovery.DiscoveryService::new(service_session)
   let reader = match
-    @wire.ReliableDataReaderSession::new_for_publication(
-      subscriber_socket,
-      subscriber_prefix,
-      @rtps.VendorId::new(1, 15),
-      subscriber_id,
+    @wire.ReliableDataReaderSession::new_for_publication({
+      socket: subscriber_socket,
+      guid_prefix: subscriber_prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
+      reader_id: subscriber_id,
       publication,
-    ) {
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   let writer = match
-    @wire.ReliableDataWriter::new_for_subscription(
-      publisher_socket,
-      publisher_prefix,
-      @rtps.VendorId::new(1, 15),
-      publisher_id,
+    @wire.ReliableDataWriter::new_for_subscription({
+      socket: publisher_socket,
+      guid_prefix: publisher_prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
+      writer_id: publisher_id,
       subscription,
-      1L,
-    ) {
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }

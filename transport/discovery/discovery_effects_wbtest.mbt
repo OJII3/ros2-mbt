@@ -42,12 +42,12 @@ async test "discovery commits only accepted sends and retries the same sequence"
   defer socket.close()
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
-  let session = DiscoverySession::new_default(
+  let session = DiscoverySession::new_default({
     socket,
-    effects_test_participant(0),
-    0U,
-    1L,
-  ).unwrap()
+    participant: effects_test_participant(0),
+    domain_id: 0U,
+    first_sequence_number: 1L,
+  }).unwrap()
   let first = session.engine.announce_spdp(false).unwrap()[0]
   let second = session.engine.announce_spdp(false).unwrap()[0]
   let good = @wire.ddsi_udp_locator(receiver.local_addr()).unwrap()
@@ -87,14 +87,16 @@ async test "a failed heartbeat response does not discard later discovery events"
   let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let input = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer input.close()
-  let session = DiscoverySession::new_with_receive_sockets(
-    socket,
-    [input],
-    effects_test_participant(0),
-    @rtps.EntityId::unknown(),
-    @rtps.EntityId::unknown(),
-    input.local_addr(),
-    1L,
+  let session = DiscoverySession::new(
+    {
+      socket,
+      participant: effects_test_participant(0),
+      reader_id: @rtps.EntityId::unknown(),
+      writer_id: @rtps.EntityId::unknown(),
+      destination: input.local_addr(),
+      first_sequence_number: 1L,
+    },
+    receive_sockets=[input],
   ).unwrap()
   defer session.close()
   let remote = effects_test_participant(1)
@@ -157,12 +159,12 @@ async test "concurrent discovery flushes send each queued SPDP refresh once" {
   let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
-  let session = DiscoverySession::new_default(
+  let session = DiscoverySession::new_default({
     socket,
-    effects_test_participant(0),
-    0U,
-    1L,
-  ).unwrap()
+    participant: effects_test_participant(0),
+    domain_id: 0U,
+    first_sequence_number: 1L,
+  }).unwrap()
   defer session.close()
   for _ in 0..<20 {
     let output = session.engine.announce_spdp(false).unwrap()[0]
@@ -197,12 +199,12 @@ async test "permanently invalid destinations are retained separately without blo
   let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
-  let session = DiscoverySession::new_default(
+  let session = DiscoverySession::new_default({
     socket,
-    effects_test_participant(0),
-    0U,
-    1L,
-  ).unwrap()
+    participant: effects_test_participant(0),
+    domain_id: 0U,
+    first_sequence_number: 1L,
+  }).unwrap()
   defer session.close()
   let good = @wire.ddsi_udp_locator(receiver.local_addr()).unwrap()
   let ipv6 = @rtps.Locator::new(
@@ -260,12 +262,12 @@ async test "SEDP announcement wakes a receive sleeping on a long participant lea
   let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let remote_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer remote_socket.close()
-  let session = DiscoverySession::new_default(
+  let session = DiscoverySession::new_default({
     socket,
-    effects_test_participant(0),
-    0U,
-    1L,
-  ).unwrap()
+    participant: effects_test_participant(0),
+    domain_id: 0U,
+    first_sequence_number: 1L,
+  }).unwrap()
   defer session.close()
   let service = DiscoveryService::new(session)
   let remote = effects_test_participant(1)
@@ -351,12 +353,12 @@ async test "a receive with no deadline wakes when a concurrent announcement star
   let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let remote_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer remote_socket.close()
-  let session = DiscoverySession::new_default(
+  let session = DiscoverySession::new_default({
     socket,
-    effects_test_participant(0),
-    0U,
-    1L,
-  ).unwrap()
+    participant: effects_test_participant(0),
+    domain_id: 0U,
+    first_sequence_number: 1L,
+  }).unwrap()
   defer session.close()
   assert_eq(session.engine.next_deadline(), None)
   let service = DiscoveryService::new(session)

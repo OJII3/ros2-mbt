@@ -164,12 +164,12 @@ pub async fn load_message_schema(
       )
     }
     let definition = match
-      @rosidl.parse_message_with_types(
+      @rosidl.parse_message(
         source.package_name(),
         "msg",
         source.type_name(),
         source.source(),
-        nested_types,
+        nested_types~,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)

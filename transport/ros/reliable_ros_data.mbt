@@ -28,9 +28,14 @@ fn reliable_ros_target_new(
   }
   if qos.reliability() == @rtps.RELIABILITY_RELIABLE {
     let writer = match
-      @wire.ReliableDataWriter::new_for_subscription(
-        socket, guid_prefix, vendor_id, writer_id, subscription, first_sequence_number,
-      ) {
+      @wire.ReliableDataWriter::new_for_subscription({
+        socket,
+        guid_prefix,
+        vendor_id,
+        writer_id,
+        subscription,
+        first_sequence_number,
+      }) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -41,9 +46,14 @@ fn reliable_ros_target_new(
     })
   } else {
     let writer = match
-      @wire.DataWriter::new_for_subscription(
-        socket, guid_prefix, vendor_id, writer_id, subscription, first_sequence_number,
-      ) {
+      @wire.DataWriter::new_for_subscription({
+        socket,
+        guid_prefix,
+        vendor_id,
+        writer_id,
+        subscription,
+        first_sequence_number,
+      }) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -53,6 +63,19 @@ fn reliable_ros_target_new(
       best_effort_writer: Some(writer),
     })
   }
+}
+
+///|
+/// Socket and RTPS identity settings for a `ReliableRosPublisher`.
+///
+/// `socket` is borrowed; the caller retains ownership and closes it.
+pub(all) struct ReliableRosPublisherConfig {
+  topic : @ros_types.RosTopic
+  socket : @wire.Udp
+  guid_prefix : @rtps.GuidPrefix
+  vendor_id : @rtps.VendorId
+  writer_id : @rtps.EntityId
+  first_sequence_number : Int64
 }
 
 ///|
@@ -68,54 +91,41 @@ pub struct ReliableRosPublisher {
 }
 
 ///|
-/// Create a reliable publisher before any matching subscription is known.
+/// Create a reliable publisher.
+///
+/// When `subscription` is supplied, it must match the topic and is added as
+/// the initial discovered subscription; it defaults to no subscription.
 pub fn ReliableRosPublisher::new(
-  topic : @ros_types.RosTopic,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  writer_id : @rtps.EntityId,
-  first_sequence_number : Int64,
+  config : ReliableRosPublisherConfig,
+  subscription? : @rtps.SedpEndpointData,
 ) -> Result[ReliableRosPublisher, String] {
-  if first_sequence_number < 1L {
+  match subscription {
+    Some(sub) =>
+      if sub.topic_name() != config.topic.dds_name() ||
+        sub.type_name() != config.topic.dds_type_name() {
+        return Err("the discovered subscription does not match the ROS topic")
+      }
+    None => ()
+  }
+  if config.first_sequence_number < 1L {
     return Err("an RTPS DATA sequence number must be positive")
   }
-  Ok({
-    topic,
-    socket,
-    guid_prefix,
-    vendor_id,
-    writer_id,
+  let publisher = ReliableRosPublisher::{
+    topic: config.topic,
+    socket: config.socket,
+    guid_prefix: config.guid_prefix,
+    vendor_id: config.vendor_id,
+    writer_id: config.writer_id,
     writers: [],
-    next_sequence_number: first_sequence_number,
-  })
-}
-
-///|
-/// Create a reliable publisher for a matching discovered subscription.
-pub fn ReliableRosPublisher::new_for_subscription(
-  topic : @ros_types.RosTopic,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  writer_id : @rtps.EntityId,
-  subscription : @rtps.SedpEndpointData,
-  first_sequence_number : Int64,
-) -> Result[ReliableRosPublisher, String] {
-  if subscription.topic_name() != topic.dds_name() ||
-    subscription.type_name() != topic.dds_type_name() {
-    return Err("the discovered subscription does not match the ROS topic")
+    next_sequence_number: config.first_sequence_number,
   }
-  let publisher = match
-    ReliableRosPublisher::new(
-      topic, socket, guid_prefix, vendor_id, writer_id, first_sequence_number,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  match publisher.add_subscription(subscription) {
-    Ok(_) => Ok(publisher)
-    Err(message) => Err(message)
+  match subscription {
+    Some(sub) =>
+      match publisher.add_subscription(sub) {
+        Ok(_) => Ok(publisher)
+        Err(message) => Err(message)
+      }
+    None => Ok(publisher)
   }
 }
 
@@ -407,6 +417,19 @@ pub async fn ReliableRosPublisher::handle_message(
 }
 
 ///|
+/// Socket and RTPS identity settings for a `ReliableRosSubscription`.
+///
+/// `socket` is borrowed; the caller retains ownership and closes it.
+pub(all) struct ReliableRosSubscriptionConfig {
+  topic : @ros_types.RosTopic
+  socket : @wire.Udp
+  guid_prefix : @rtps.GuidPrefix
+  vendor_id : @rtps.VendorId
+  reader_id : @rtps.EntityId
+  publication : @rtps.SedpEndpointData
+}
+
+///|
 /// A reliable ROS topic subscription backed by a discovered publication.
 pub struct ReliableRosSubscription {
   priv topic : @ros_types.RosTopic
@@ -416,13 +439,10 @@ pub struct ReliableRosSubscription {
 ///|
 /// Create a reliable subscription for a matching discovered publication.
 pub fn ReliableRosSubscription::new_for_publication(
-  topic : @ros_types.RosTopic,
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  reader_id : @rtps.EntityId,
-  publication : @rtps.SedpEndpointData,
+  config : ReliableRosSubscriptionConfig,
 ) -> Result[ReliableRosSubscription, String] {
+  let topic = config.topic
+  let publication = config.publication
   if publication.topic_name() != topic.dds_name() ||
     publication.type_name() != topic.dds_type_name() {
     return Err("the discovered publication does not match the ROS topic")
@@ -435,9 +455,13 @@ pub fn ReliableRosSubscription::new_for_publication(
     return Err("the discovered publication is not reliable")
   }
   let reader = match
-    @wire.ReliableDataReaderSession::new_for_publication(
-      socket, guid_prefix, vendor_id, reader_id, publication,
-    ) {
+    @wire.ReliableDataReaderSession::new_for_publication({
+      socket: config.socket,
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      reader_id: config.reader_id,
+      publication,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -457,7 +481,7 @@ pub fn ReliableRosSubscription::topic(
 pub async fn ReliableRosSubscription::receive(
   self : ReliableRosSubscription,
 ) -> Result[(Bytes, @socket.Addr), String] {
-  let (data, source) = match self.reader.receive_data() {
+  let (data, _, source) = match self.reader.receive_data() {
     Ok(value) => value
     Err(message) => return Err(message)
   }

@@ -61,14 +61,14 @@ async test "discovery service announces SEDP endpoints to a participant" {
     Err(message) => fail(message)
   }
   let session = match
-    @discovery.DiscoverySession::new(
-      sender,
-      local_participant,
+    @discovery.DiscoverySession::new({
+      socket: sender,
+      participant: local_participant,
       reader_id,
       writer_id,
-      receiver.local_addr(),
-      1L,
-    ) {
+      destination: receiver.local_addr(),
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -198,14 +198,14 @@ async test "discovery service announces SEDP to all discovered participants" {
     Err(message) => fail(message)
   }
   let session = match
-    @discovery.DiscoverySession::new(
-      service_socket,
-      local_participant,
+    @discovery.DiscoverySession::new({
+      socket: service_socket,
+      participant: local_participant,
       reader_id,
       writer_id,
-      remote_receiver.local_addr(),
-      1L,
-    ) {
+      destination: remote_receiver.local_addr(),
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }

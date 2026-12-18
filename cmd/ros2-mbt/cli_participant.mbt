@@ -41,13 +41,15 @@ async fn new_cli_participant(
   }
   let participant = match
     @transport.RosParticipant::new_ddsi(
-      prefix,
-      vendor_id,
-      config.domain_id,
-      CLI_PARTICIPANT_ID,
-      config.ip,
-      60,
-      1L,
+      {
+        guid_prefix: prefix,
+        vendor_id,
+        domain_id: config.domain_id,
+        participant_id: CLI_PARTICIPANT_ID,
+        ip: config.ip,
+        lease_seconds: 60,
+        first_sequence_number: 1L,
+      },
       multicast_interface?,
     ) {
     Ok(value) => value

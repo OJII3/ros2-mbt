@@ -18,15 +18,15 @@ async test "best-effort data writer increments sequence numbers" {
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let writer = match
-    @wire.DataWriter::new(
-      sender,
-      prefix,
-      @rtps.VendorId::new(1, 15),
+    @wire.DataWriter::new({
+      socket: sender,
+      guid_prefix: prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
       reader_id,
       writer_id,
-      receiver.local_addr(),
-      1L,
-    ) {
+      destination: receiver.local_addr(),
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -91,14 +91,14 @@ async test "best-effort data writer uses all supported endpoint locators" {
       second_receiver.local_addr().port.to_uint(),
     ).unwrap(),
   )
-  let writer = @wire.DataWriter::new_for_subscription(
-    sender,
-    prefix,
-    @rtps.VendorId::new(1, 15),
+  let writer = @wire.DataWriter::new_for_subscription({
+    socket: sender,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
     writer_id,
     subscription,
-    1L,
-  ).unwrap()
+    first_sequence_number: 1L,
+  }).unwrap()
   writer.write(b"payload").unwrap()
   let (message, _) = test_receive(() => receive_message(receiver)).unwrap()
   assert_eq(message.destination_contexts().unwrap()[0], Some(prefix))
@@ -117,15 +117,15 @@ async fn writer_test_write_with_borrowed_socket(
   destination : @socket.Addr,
 ) -> Result[Unit, String] {
   let writer = match
-    @wire.DataWriter::new(
+    @wire.DataWriter::new({
       socket,
-      prefix,
-      @rtps.VendorId::new(1, 15),
+      guid_prefix: prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
       reader_id,
       writer_id,
       destination,
-      1L,
-    ) {
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -168,15 +168,15 @@ async test "best-effort data writer fragments large samples" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let writer = @wire.DataWriter::new(
-    sender,
-    prefix,
-    @rtps.VendorId::new(1, 15),
+  let writer = @wire.DataWriter::new({
+    socket: sender,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
     reader_id,
     writer_id,
-    receiver.local_addr(),
-    1L,
-  ).unwrap()
+    destination: receiver.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let reader = @wire.DataReader::new(receiver, reader_id, writer_id)
   let payload : Array[Byte] = []
   for index in 0..<3010 {

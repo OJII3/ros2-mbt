@@ -363,18 +363,12 @@ pub fn SpdpParticipantData::to_parameter_list(
 
 ///|
 /// Parse SPDP participant data from its RTPS parameter list.
+///
+/// `default_domain_id` is used when PID_DOMAIN_ID is omitted by the remote
+/// implementation and defaults to domain 0.
 pub fn SpdpParticipantData::from_parameter_list(
   parameters : @core.ParameterList,
-) -> Result[SpdpParticipantData, String] {
-  SpdpParticipantData::from_parameter_list_with_default_domain(parameters, 0U)
-}
-
-///|
-/// Parse SPDP participant data, using the receiving domain when PID_DOMAIN_ID
-/// is omitted by the remote implementation.
-fn SpdpParticipantData::from_parameter_list_with_default_domain(
-  parameters : @core.ParameterList,
-  default_domain_id : UInt32,
+  default_domain_id~ : UInt32 = 0U,
 ) -> Result[SpdpParticipantData, String] {
   let mut protocol_version = @core.ProtocolVersion::new(
     @core.PROTOCOL_VERSION_MAJOR,
@@ -487,32 +481,19 @@ pub fn SpdpParticipantData::from_cdr_bytes(
 
 ///|
 /// Parse an SPDP participant DATA submessage.
+///
+/// `default_domain_id` is used when PID_DOMAIN_ID is omitted by the remote
+/// implementation and defaults to domain 0.
 pub fn SpdpParticipantData::from_data_submessage(
   data : @core.DataSubmessage,
+  default_domain_id~ : UInt32 = 0U,
 ) -> Result[SpdpParticipantData, String] {
   let parameters = match
     @core.ParameterList::from_data_bytes(data.serialized_payload()) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  SpdpParticipantData::from_parameter_list(parameters)
-}
-
-///|
-/// Parse an SPDP DATA submessage, defaulting an omitted domain ID to the
-/// domain on which the packet was received.
-pub fn SpdpParticipantData::from_data_submessage_with_default_domain(
-  data : @core.DataSubmessage,
-  default_domain_id : UInt32,
-) -> Result[SpdpParticipantData, String] {
-  let parameters = match
-    @core.ParameterList::from_data_bytes(data.serialized_payload()) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  SpdpParticipantData::from_parameter_list_with_default_domain(
-    parameters, default_domain_id,
-  )
+  SpdpParticipantData::from_parameter_list(parameters, default_domain_id~)
 }
 
 ///|

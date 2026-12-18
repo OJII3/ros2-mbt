@@ -106,68 +106,41 @@ fn service_payload_client_id(guid : @rtps.Guid) -> UInt64 {
 }
 
 ///|
+/// Endpoint and socket settings for a `RosServiceClient`.
+///
+/// The request socket sends requests and the response socket receives replies.
+/// Both sockets are borrowed; the caller retains ownership and must close them.
+/// Pass the same socket as `request_socket` and `response_socket` when requests
+/// and responses share one user socket.
+pub(all) struct RosServiceClientConfig {
+  service : @ros_types.RosService
+  request_socket : @wire.Udp
+  response_socket : @wire.Udp
+  guid_prefix : @rtps.GuidPrefix
+  vendor_id : @rtps.VendorId
+  request_writer_id : @rtps.EntityId
+  request_subscription : @rtps.SedpEndpointData
+  response_reader_id : @rtps.EntityId
+  response_publication : @rtps.SedpEndpointData
+  first_request_sequence_number : Int64
+}
+
+///|
 /// A ROS service client using reliable request/reply DATA endpoints.
 pub struct RosServiceClient {
   priv middleware : MiddlewareServiceClient
 }
 
 ///|
-/// Create a client from the discovered service request subscription and
-/// response publication.
+/// Create a client from its discovered service endpoints and borrowed sockets.
 ///
-/// Both sockets are borrowed; the caller retains ownership and must close them.
-/// Pass the same socket as `request_socket` and `response_socket` when requests
-/// and responses share one user socket.
+/// `wire_format` defaults to `DdsRpcInline`; use `CycloneDdsPayload` when the
+/// remote service implementation uses Cyclone DDS payload headers.
 pub fn RosServiceClient::new(
-  service : @ros_types.RosService,
-  request_socket : @wire.Udp,
-  response_socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
-  first_request_sequence_number : Int64,
+  config : RosServiceClientConfig,
+  wire_format~ : RosServiceWireFormat = DdsRpcInline,
 ) -> Result[RosServiceClient, String] {
-  RosServiceClient::new_with_wire_format(
-    service,
-    request_socket,
-    response_socket,
-    guid_prefix,
-    vendor_id,
-    request_writer_id,
-    request_subscription,
-    response_reader_id,
-    response_publication,
-    first_request_sequence_number,
-    DdsRpcInline,
-  )
-}
-
-///|
-/// Create a client with an explicit service payload wire format.
-///
-/// Both sockets are borrowed; the caller retains ownership and must close them.
-pub fn RosServiceClient::new_with_wire_format(
-  service : @ros_types.RosService,
-  request_socket : @wire.Udp,
-  response_socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
-  first_request_sequence_number : Int64,
-  wire_format : RosServiceWireFormat,
-) -> Result[RosServiceClient, String] {
-  let middleware = match
-    MiddlewareServiceClient::new(
-      service, request_socket, response_socket, guid_prefix, vendor_id, request_writer_id,
-      request_subscription, response_reader_id, response_publication, first_request_sequence_number,
-      wire_format,
-    ) {
+  let middleware = match MiddlewareServiceClient::new(config, wire_format) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -231,68 +204,41 @@ pub async fn RosServiceClient::receive_request_control(
 }
 
 ///|
+/// Endpoint and socket settings for a `RosServiceServer`.
+///
+/// The request socket receives requests and the response socket sends replies.
+/// Both sockets are borrowed; the caller retains ownership and must close them.
+/// Pass the same socket as `request_socket` and `response_socket` when requests
+/// and responses share one user socket.
+pub(all) struct RosServiceServerConfig {
+  service : @ros_types.RosService
+  request_socket : @wire.Udp
+  response_socket : @wire.Udp
+  guid_prefix : @rtps.GuidPrefix
+  vendor_id : @rtps.VendorId
+  request_reader_id : @rtps.EntityId
+  request_publication : @rtps.SedpEndpointData
+  response_writer_id : @rtps.EntityId
+  response_subscription : @rtps.SedpEndpointData
+  first_response_sequence_number : Int64
+}
+
+///|
 /// A ROS service server using reliable request/reply DATA endpoints.
 pub struct RosServiceServer {
   priv middleware : MiddlewareServiceServer
 }
 
 ///|
-/// Create a server from the discovered service request publication and
-/// response subscription.
+/// Create a server from its discovered service endpoints and borrowed sockets.
 ///
-/// Both sockets are borrowed; the caller retains ownership and must close them.
-/// Pass the same socket as `request_socket` and `response_socket` when requests
-/// and responses share one user socket.
+/// `wire_format` defaults to `DdsRpcInline`; use `CycloneDdsPayload` when the
+/// remote service implementation uses Cyclone DDS payload headers.
 pub fn RosServiceServer::new(
-  service : @ros_types.RosService,
-  request_socket : @wire.Udp,
-  response_socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_reader_id : @rtps.EntityId,
-  request_publication : @rtps.SedpEndpointData,
-  response_writer_id : @rtps.EntityId,
-  response_subscription : @rtps.SedpEndpointData,
-  first_response_sequence_number : Int64,
+  config : RosServiceServerConfig,
+  wire_format~ : RosServiceWireFormat = DdsRpcInline,
 ) -> Result[RosServiceServer, String] {
-  RosServiceServer::new_with_wire_format(
-    service,
-    request_socket,
-    response_socket,
-    guid_prefix,
-    vendor_id,
-    request_reader_id,
-    request_publication,
-    response_writer_id,
-    response_subscription,
-    first_response_sequence_number,
-    DdsRpcInline,
-  )
-}
-
-///|
-/// Create a server with an explicit service payload wire format.
-///
-/// Both sockets are borrowed; the caller retains ownership and must close them.
-pub fn RosServiceServer::new_with_wire_format(
-  service : @ros_types.RosService,
-  request_socket : @wire.Udp,
-  response_socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_reader_id : @rtps.EntityId,
-  request_publication : @rtps.SedpEndpointData,
-  response_writer_id : @rtps.EntityId,
-  response_subscription : @rtps.SedpEndpointData,
-  first_response_sequence_number : Int64,
-  wire_format : RosServiceWireFormat,
-) -> Result[RosServiceServer, String] {
-  let middleware = match
-    MiddlewareServiceServer::new_with_wire_format(
-      service, request_socket, response_socket, guid_prefix, vendor_id, request_reader_id,
-      request_publication, response_writer_id, response_subscription, first_response_sequence_number,
-      wire_format,
-    ) {
+  let middleware = match MiddlewareServiceServer::new(config, wire_format) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

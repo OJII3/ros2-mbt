@@ -246,26 +246,15 @@ pub fn MessageConstant::value(self : MessageConstant) -> String {
 
 ///|
 /// Create a validated message definition from its fields.
+///
+/// `nested_types` supplies type references for nested message fields and
+/// defaults to an empty list.
 pub fn MessageDefinition::new(
   package_name : String,
   interface_namespace : String,
   type_name : String,
   fields : Array[MessageField],
-) -> Result[MessageDefinition, String] {
-  let nested_types : Array[MessageTypeReference] = []
-  MessageDefinition::new_with_types(
-    package_name, interface_namespace, type_name, fields, nested_types,
-  )
-}
-
-///|
-/// Create a validated message definition with nested message type references.
-pub fn MessageDefinition::new_with_types(
-  package_name : String,
-  interface_namespace : String,
-  type_name : String,
-  fields : Array[MessageField],
-  nested_types : Array[MessageTypeReference],
+  nested_types~ : Array[MessageTypeReference] = [],
 ) -> Result[MessageDefinition, String] {
   if !rosidl_identifier(package_name) ||
     !rosidl_identifier(interface_namespace) ||

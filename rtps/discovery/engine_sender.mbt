@@ -54,24 +54,30 @@ pub struct DiscoverySender {
 }
 
 ///|
+/// Local participant discovery endpoint settings.
+pub(all) struct DiscoveryEndpointConfig {
+  participant : SpdpParticipantData
+  reader_id : @core.EntityId
+  writer_id : @core.EntityId
+  destination : @core.Locator
+  first_sequence_number : Int64
+}
+
+///|
 /// Create an I/O-free sender with the local endpoint identities and
 /// metatraffic destination.
 pub fn DiscoverySender::new(
-  participant : SpdpParticipantData,
-  reader_id : @core.EntityId,
-  writer_id : @core.EntityId,
-  destination : @core.Locator,
-  first_sequence_number : Int64,
+  config : DiscoveryEndpointConfig,
 ) -> Result[DiscoverySender, String] {
-  if first_sequence_number < 1L {
+  if config.first_sequence_number < 1L {
     return Err("an SPDP sequence number must be positive")
   }
   Ok({
-    participant,
-    reader_id,
-    writer_id,
-    destination,
-    next_sequence: first_sequence_number,
+    participant: config.participant,
+    reader_id: config.reader_id,
+    writer_id: config.writer_id,
+    destination: config.destination,
+    next_sequence: config.first_sequence_number,
     sequence_exhausted: false,
     writers: [],
     controls: [],
@@ -228,11 +234,11 @@ pub fn DiscoverySender::announce_sedp(
     )
   } else {
     match
-      endpoint.to_data_submessage_with_vendor(
-        self.participant.vendor_id(),
+      endpoint.to_data_submessage(
         kind.builtin_reader_id(),
         kind.builtin_writer_id(),
         writer.next_sequence,
+        vendor_id=self.participant.vendor_id(),
       ) {
       Ok(value) => value
       Err(message) => return Err(message)

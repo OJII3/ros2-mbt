@@ -387,7 +387,7 @@ fn rosidl_service_hash_definitions(
     Err(message) => return Err(message)
   }
   let info = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       "service_msgs",
       "msg",
       "ServiceEventInfo",
@@ -397,13 +397,13 @@ fn rosidl_service_hash_definitions(
         MessageField::new("char", "client_gid").with_collection(FixedArray(16)),
         MessageField::new("int64", "sequence_number"),
       ],
-      [MessageTypeReference::new(time_type_name, "Time")],
+      nested_types=[MessageTypeReference::new(time_type_name, "Time")],
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let event = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       package_name,
       "srv",
       service_name + "_Event",
@@ -416,7 +416,7 @@ fn rosidl_service_hash_definitions(
           BoundedSequence(1),
         ),
       ],
-      [
+      nested_types=[
         MessageTypeReference::new(info_type_name, "ServiceEventInfo"),
         MessageTypeReference::new(request_type_name, request.type_name()),
         MessageTypeReference::new(response_type_name, response.type_name()),
@@ -426,7 +426,7 @@ fn rosidl_service_hash_definitions(
     Err(message) => return Err(message)
   }
   let service = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       package_name,
       "srv",
       service_name,
@@ -435,7 +435,7 @@ fn rosidl_service_hash_definitions(
         MessageField::new(response_type_name, "response_message"),
         MessageField::new(event_type_name, "event_message"),
       ],
-      [
+      nested_types=[
         MessageTypeReference::new(request_type_name, request.type_name()),
         MessageTypeReference::new(response_type_name, response.type_name()),
         MessageTypeReference::new(event_type_name, event.type_name()),

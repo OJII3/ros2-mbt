@@ -64,7 +64,7 @@ pub fn MessageWorkspace::generate_service_moonbit(
     }
   }
   let service = match
-    parse_service_with_types(package_name, service_name, source, nested_types) {
+    parse_service(package_name, service_name, source, nested_types~) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

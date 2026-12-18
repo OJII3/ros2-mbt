@@ -105,13 +105,21 @@ pub(all) struct DiscoveryEffects {
   events : Array[DiscoveryEvent]
 }
 
+pub(all) struct DiscoveryEndpointConfig {
+  participant : SpdpParticipantData
+  reader_id : @core.EntityId
+  writer_id : @core.EntityId
+  destination : @core.Locator
+  first_sequence_number : Int64
+}
+
 pub struct DiscoveryEngine {
   // private fields
 }
 pub fn DiscoveryEngine::advance(Self, Int64) -> DiscoveryEffects
 pub fn DiscoveryEngine::announce_sedp(Self, SedpEndpointData, Array[SpdpParticipantData], Bool) -> Result[Array[DiscoveryOutput], String]
 pub fn DiscoveryEngine::announce_spdp(Self, Bool) -> Result[Array[DiscoveryOutput], String]
-pub fn DiscoveryEngine::new(SpdpParticipantData, @core.EntityId, @core.EntityId, @core.Locator, Int64) -> Result[Self, String]
+pub fn DiscoveryEngine::new(DiscoveryEndpointConfig) -> Result[Self, String]
 pub fn DiscoveryEngine::next_deadline(Self) -> Int64?
 pub fn DiscoveryEngine::next_sedp_sequence_number(Self, SedpEndpointKind) -> Int64
 pub fn DiscoveryEngine::next_sequence_number(Self) -> Int64
@@ -143,7 +151,7 @@ pub fn DiscoverySender::announce_sedp(Self, SedpEndpointData, Array[SpdpParticip
 pub fn DiscoverySender::announce_spdp(Self, Bool) -> Result[Array[DiscoveryOutput], String]
 pub fn DiscoverySender::forget_remote_participant(Self, @core.GuidPrefix) -> Unit
 pub fn DiscoverySender::heartbeats(Self, Array[SpdpParticipantData]) -> Array[DiscoveryOutput]
-pub fn DiscoverySender::new(SpdpParticipantData, @core.EntityId, @core.EntityId, @core.Locator, Int64) -> Result[Self, String]
+pub fn DiscoverySender::new(DiscoveryEndpointConfig) -> Result[Self, String]
 pub fn DiscoverySender::next_sedp_sequence_number(Self, SedpEndpointKind) -> Int64
 pub fn DiscoverySender::next_sequence_number(Self) -> Int64
 pub fn DiscoverySender::replay_sedp(Self, SpdpParticipantData) -> Result[Array[DiscoveryOutput], String]
@@ -180,14 +188,11 @@ pub fn SedpEndpointData::not_equal(Self, Self) -> Bool
 pub fn SedpEndpointData::participant_guid(Self) -> @core.Guid
 pub fn SedpEndpointData::qos(Self) -> Result[SedpQos, String]
 pub fn SedpEndpointData::qos_compatible_with(Self, Self) -> Result[Bool, String]
-pub fn SedpEndpointData::to_cdr_bytes(Self) -> Result[Bytes, String]
-pub fn SedpEndpointData::to_cdr_bytes_with_vendor(Self, @core.VendorId) -> Result[Bytes, String]
-pub fn SedpEndpointData::to_data_submessage(Self, @core.EntityId, @core.EntityId, Int64) -> Result[@core.DataSubmessage, String]
-pub fn SedpEndpointData::to_data_submessage_with_vendor(Self, @core.VendorId, @core.EntityId, @core.EntityId, Int64) -> Result[@core.DataSubmessage, String]
+pub fn SedpEndpointData::to_cdr_bytes(Self, vendor_id? : @core.VendorId) -> Result[Bytes, String]
+pub fn SedpEndpointData::to_data_submessage(Self, @core.EntityId, @core.EntityId, Int64, vendor_id? : @core.VendorId) -> Result[@core.DataSubmessage, String]
 pub fn SedpEndpointData::to_dispose_data_submessage(Self, @core.EntityId, @core.EntityId, Int64) -> @core.DataSubmessage
 pub fn SedpEndpointData::to_message(Self, @core.VendorId, @core.EntityId, @core.EntityId, Int64) -> Result[@core.Message, String]
-pub fn SedpEndpointData::to_parameter_list(Self) -> Result[@core.ParameterList, String]
-pub fn SedpEndpointData::to_parameter_list_with_vendor(Self, @core.VendorId) -> Result[@core.ParameterList, String]
+pub fn SedpEndpointData::to_parameter_list(Self, vendor_id? : @core.VendorId) -> Result[@core.ParameterList, String]
 pub fn SedpEndpointData::to_repr(Self) -> @debug.Repr
 pub fn SedpEndpointData::topic_name(Self) -> String
 pub fn SedpEndpointData::type_hash(Self) -> Result[String?, String]
@@ -248,9 +253,8 @@ pub fn SpdpParticipantData::default_multicast_locators(Self) -> Array[@core.Loca
 pub fn SpdpParticipantData::default_unicast_locators(Self) -> Array[@core.Locator]
 pub fn SpdpParticipantData::domain_id(Self) -> UInt32
 pub fn SpdpParticipantData::from_cdr_bytes(Bytes) -> Result[Self, String]
-pub fn SpdpParticipantData::from_data_submessage(@core.DataSubmessage) -> Result[Self, String]
-pub fn SpdpParticipantData::from_data_submessage_with_default_domain(@core.DataSubmessage, UInt32) -> Result[Self, String]
-pub fn SpdpParticipantData::from_parameter_list(@core.ParameterList) -> Result[Self, String]
+pub fn SpdpParticipantData::from_data_submessage(@core.DataSubmessage, default_domain_id? : UInt32) -> Result[Self, String]
+pub fn SpdpParticipantData::from_parameter_list(@core.ParameterList, default_domain_id? : UInt32) -> Result[Self, String]
 pub fn SpdpParticipantData::lease_nanoseconds(Self) -> UInt32
 pub fn SpdpParticipantData::lease_seconds(Self) -> Int32
 pub fn SpdpParticipantData::metatraffic_multicast_locators(Self) -> Array[@core.Locator]

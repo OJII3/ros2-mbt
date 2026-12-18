@@ -19,12 +19,12 @@ pub fn MessageWorkspace::generate_moonbit(
       Err(message) => return Err(message)
     }
     let definition = match
-      parse_message_with_types(
+      parse_message(
         source.package_name,
         source.interface_namespace,
         source.type_name,
         source.source,
-        nested_types,
+        nested_types~,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)

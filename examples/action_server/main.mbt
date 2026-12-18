@@ -124,13 +124,15 @@ async fn main {
   let status_writer_id = @rtps.EntityId::new(b"\x00\x00\x37", 0x03).unwrap()
   let participant = match
     @transport.RosParticipant::new_ddsi(
-      prefix,
-      vendor_id,
-      config.domain_id,
-      49U,
-      config.ip,
-      60,
-      1L,
+      {
+        guid_prefix: prefix,
+        vendor_id,
+        domain_id: config.domain_id,
+        participant_id: 49U,
+        ip: config.ip,
+        lease_seconds: 60,
+        first_sequence_number: 1L,
+      },
       multicast_interface?=config.multicast_interface,
     ) {
     Ok(value) => value
@@ -157,9 +159,12 @@ async fn main {
     }
   }
   match
-    participant.register_service_server_with_type_hashes(
-      send_goal, send_goal_request_id, send_goal_response_id, send_goal_request_type_hash,
-      send_goal_response_type_hash,
+    participant.register_service_server(
+      send_goal,
+      send_goal_request_id,
+      send_goal_response_id,
+      request_type_hash=send_goal_request_type_hash,
+      response_type_hash=send_goal_response_type_hash,
     ) {
     Ok(_) => ()
     Err(message) => {
@@ -169,9 +174,12 @@ async fn main {
     }
   }
   match
-    participant.register_service_server_with_type_hashes(
-      get_result, get_result_request_id, get_result_response_id, get_result_request_type_hash,
-      get_result_response_type_hash,
+    participant.register_service_server(
+      get_result,
+      get_result_request_id,
+      get_result_response_id,
+      request_type_hash=get_result_request_type_hash,
+      response_type_hash=get_result_response_type_hash,
     ) {
     Ok(_) => ()
     Err(message) => {
@@ -181,9 +189,12 @@ async fn main {
     }
   }
   match
-    participant.register_service_server_with_type_hashes(
-      cancel_goal, cancel_goal_request_id, cancel_goal_response_id, "RIHS01_3d3c84653c1f96918086887e1dcb236faec88b81a5b14fd4cf4840065bcdf8af",
-      "RIHS01_35e682cf3f510e83c70a82a4aac888496dedee56773bf9d8e5e0aa81f9e1c960",
+    participant.register_service_server(
+      cancel_goal,
+      cancel_goal_request_id,
+      cancel_goal_response_id,
+      request_type_hash="RIHS01_3d3c84653c1f96918086887e1dcb236faec88b81a5b14fd4cf4840065bcdf8af",
+      response_type_hash="RIHS01_35e682cf3f510e83c70a82a4aac888496dedee56773bf9d8e5e0aa81f9e1c960",
     ) {
     Ok(_) => ()
     Err(message) => {
@@ -193,7 +204,7 @@ async fn main {
     }
   }
   match
-    participant.register_topic_endpoint_with_type_hash(
+    participant.register_topic_endpoint(
       feedback_topic,
       Publication,
       feedback_writer_id,
@@ -203,7 +214,7 @@ async fn main {
         @rtps.HISTORY_KEEP_LAST,
         10,
       ),
-      feedback_type_hash,
+      type_hash=feedback_type_hash,
     ) {
     Ok(_) => ()
     Err(message) => {
@@ -213,7 +224,7 @@ async fn main {
     }
   }
   match
-    participant.register_topic_endpoint_with_type_hash(
+    participant.register_topic_endpoint(
       status_topic,
       Publication,
       status_writer_id,
@@ -223,7 +234,7 @@ async fn main {
         @rtps.HISTORY_KEEP_LAST,
         1,
       ),
-      "RIHS01_6c1684b00f177d37438febe6e709fc4e2b0d4248dca4854946f9ed8b30cda83e",
+      type_hash="RIHS01_6c1684b00f177d37438febe6e709fc4e2b0d4248dca4854946f9ed8b30cda83e",
     ) {
     Ok(_) => ()
     Err(message) => {
@@ -401,18 +412,20 @@ async fn main {
         Discovered(Ok(endpoints)) => {
           let user_socket = participant.user_socket()
           let send_goal_server = match
-            @transport.RosServiceServer::new_with_wire_format(
-              send_goal,
-              user_socket,
-              user_socket,
-              prefix,
-              vendor_id,
-              send_goal_request_id,
-              endpoints.send_goal_request_publication(),
-              send_goal_response_id,
-              endpoints.send_goal_response_subscription(),
-              1L,
-              action_server_wire_format(
+            @transport.RosServiceServer::new(
+              {
+                service: send_goal,
+                request_socket: user_socket,
+                response_socket: user_socket,
+                guid_prefix: prefix,
+                vendor_id,
+                request_reader_id: send_goal_request_id,
+                request_publication: endpoints.send_goal_request_publication(),
+                response_writer_id: send_goal_response_id,
+                response_subscription: endpoints.send_goal_response_subscription(),
+                first_response_sequence_number: 1L,
+              },
+              wire_format=action_server_wire_format(
                 participant,
                 endpoints.send_goal_request_publication(),
               ),
@@ -424,18 +437,20 @@ async fn main {
             }
           }
           let get_result_server = match
-            @transport.RosServiceServer::new_with_wire_format(
-              get_result,
-              user_socket,
-              user_socket,
-              prefix,
-              vendor_id,
-              get_result_request_id,
-              endpoints.get_result_request_publication(),
-              get_result_response_id,
-              endpoints.get_result_response_subscription(),
-              1L,
-              action_server_wire_format(
+            @transport.RosServiceServer::new(
+              {
+                service: get_result,
+                request_socket: user_socket,
+                response_socket: user_socket,
+                guid_prefix: prefix,
+                vendor_id,
+                request_reader_id: get_result_request_id,
+                request_publication: endpoints.get_result_request_publication(),
+                response_writer_id: get_result_response_id,
+                response_subscription: endpoints.get_result_response_subscription(),
+                first_response_sequence_number: 1L,
+              },
+              wire_format=action_server_wire_format(
                 participant,
                 endpoints.get_result_request_publication(),
               ),
@@ -447,18 +462,20 @@ async fn main {
             }
           }
           let cancel_goal_server = match
-            @transport.RosServiceServer::new_with_wire_format(
-              cancel_goal,
-              user_socket,
-              user_socket,
-              prefix,
-              vendor_id,
-              cancel_goal_request_id,
-              endpoints.cancel_goal_request_publication(),
-              cancel_goal_response_id,
-              endpoints.cancel_goal_response_subscription(),
-              1L,
-              action_server_wire_format(
+            @transport.RosServiceServer::new(
+              {
+                service: cancel_goal,
+                request_socket: user_socket,
+                response_socket: user_socket,
+                guid_prefix: prefix,
+                vendor_id,
+                request_reader_id: cancel_goal_request_id,
+                request_publication: endpoints.cancel_goal_request_publication(),
+                response_writer_id: cancel_goal_response_id,
+                response_subscription: endpoints.cancel_goal_response_subscription(),
+                first_response_sequence_number: 1L,
+              },
+              wire_format=action_server_wire_format(
                 participant,
                 endpoints.cancel_goal_request_publication(),
               ),
@@ -470,14 +487,16 @@ async fn main {
             }
           }
           let feedback_publisher = match
-            @transport.ReliableRosPublisher::new_for_subscription(
-              feedback_topic,
-              user_socket,
-              prefix,
-              vendor_id,
-              feedback_writer_id,
-              endpoints.feedback_subscription(),
-              1L,
+            @transport.ReliableRosPublisher::new(
+              {
+                topic: feedback_topic,
+                socket: user_socket,
+                guid_prefix: prefix,
+                vendor_id,
+                writer_id: feedback_writer_id,
+                first_sequence_number: 1L,
+              },
+              subscription=endpoints.feedback_subscription(),
             ) {
             Ok(value) => value
             Err(message) => {
@@ -486,14 +505,16 @@ async fn main {
             }
           }
           let status_publisher = match
-            @transport.ReliableRosPublisher::new_for_subscription(
-              status_topic,
-              user_socket,
-              prefix,
-              vendor_id,
-              status_writer_id,
-              endpoints.status_subscription(),
-              1L,
+            @transport.ReliableRosPublisher::new(
+              {
+                topic: status_topic,
+                socket: user_socket,
+                guid_prefix: prefix,
+                vendor_id,
+                writer_id: status_writer_id,
+                first_sequence_number: 1L,
+              },
+              subscription=endpoints.status_subscription(),
             ) {
             Ok(value) => value
             Err(message) => {
@@ -502,10 +523,14 @@ async fn main {
             }
           }
           let ready = match
-            @transport.RosActionServer::new(
-              action, send_goal_server, get_result_server, cancel_goal_server, feedback_publisher,
+            @transport.RosActionServer::new({
+              action,
+              send_goal_server,
+              get_result_server,
+              cancel_goal_server,
+              feedback_publisher,
               status_publisher,
-            ) {
+            }) {
             Ok(value) => value
             Err(message) => {
               result = Err(message)

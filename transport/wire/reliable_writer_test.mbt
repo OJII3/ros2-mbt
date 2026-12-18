@@ -9,16 +9,17 @@ async test "reliable writer skips malformed control submessages and handles late
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let writer = @wire.ReliableDataWriter::new(
-    sender,
-    prefix,
-    @rtps.VendorId::new(1, 15),
+  let writer = @wire.ReliableDataWriter::new({
+    socket: sender,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
     reader_id,
     writer_id,
-    receiver.local_addr(),
-    1L,
-  ).unwrap()
-  writer.write(b"retained sample").unwrap()
+    destination: receiver.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
+  let identity = writer.write(b"retained sample").unwrap()
+  assert_eq(identity.sequence_number(), 1L)
   let message = @rtps.Message::new(
     @rtps.Header::new(prefix, @rtps.VendorId::new(1, 15)),
   )
@@ -69,15 +70,15 @@ async test "reliable writer retransmits ACKNACK-selected samples" {
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let writer = match
-    @wire.ReliableDataWriter::new(
-      sender,
-      prefix,
-      @rtps.VendorId::new(1, 15),
+    @wire.ReliableDataWriter::new({
+      socket: sender,
+      guid_prefix: prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
       reader_id,
       writer_id,
-      receiver.local_addr(),
-      1L,
-    ) {
+      destination: receiver.local_addr(),
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -172,14 +173,14 @@ async test "reliable writer directs discovered endpoint traffic" {
     "std_msgs::msg::dds_::String_",
   ).unwrap()
   subscription.add_unicast_locator(locator)
-  let writer = @wire.ReliableDataWriter::new_for_subscription(
-    sender,
-    local_prefix,
-    @rtps.VendorId::new(1, 15),
+  let writer = @wire.ReliableDataWriter::new_for_subscription({
+    socket: sender,
+    guid_prefix: local_prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
     writer_id,
     subscription,
-    1L,
-  ).unwrap()
+    first_sequence_number: 1L,
+  }).unwrap()
   match writer.write(b"payload") {
     Ok(_) => ()
     Err(message) => fail(message)
@@ -213,15 +214,15 @@ async test "reliable writer receives ACKNACK from its socket" {
   let ack_sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer ack_sender.close()
   let writer = match
-    @wire.ReliableDataWriter::new(
-      writer_socket,
-      prefix,
-      @rtps.VendorId::new(1, 15),
+    @wire.ReliableDataWriter::new({
+      socket: writer_socket,
+      guid_prefix: prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
       reader_id,
       writer_id,
-      receiver.local_addr(),
-      1L,
-    ) {
+      destination: receiver.local_addr(),
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -290,15 +291,15 @@ async test "reliable writer fragments large samples and handles NACK_FRAG" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let writer = @wire.ReliableDataWriter::new(
-    sender,
-    prefix,
-    @rtps.VendorId::new(1, 15),
+  let writer = @wire.ReliableDataWriter::new({
+    socket: sender,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
     reader_id,
     writer_id,
-    receiver.local_addr(),
-    1L,
-  ).unwrap()
+    destination: receiver.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let payload : Array[Byte] = []
   for index in 0..<3010 {
     payload.push((index % 251).to_byte())
@@ -378,4 +379,50 @@ async test "reliable writer fragments large samples and handles NACK_FRAG" {
     test_receive(() => receive_message(receiver))
   })
   assert_true(after_acknowledgement is None)
+}
+
+///|
+async test "reliable writer returns written identity and optional related identity" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let reader_id = @rtps.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @rtps.EntityId::new(b"wrt", 0xC2).unwrap()
+  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer receiver.close()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let writer = @wire.ReliableDataWriter::new({
+    socket: sender,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    reader_id,
+    writer_id,
+    destination: receiver.local_addr(),
+    first_sequence_number: 5L,
+  }).unwrap()
+  let first_identity = writer.write(b"first").unwrap()
+  assert_eq(
+    first_identity,
+    @rtps.SampleIdentity::new(@rtps.Guid::new(prefix, writer_id), 5L).unwrap(),
+  )
+  let related_identity = @rtps.SampleIdentity::new(
+    @rtps.Guid::new(prefix, reader_id),
+    3L,
+  ).unwrap()
+  let second_identity = writer
+    .write(b"second", related_sample_identity=related_identity)
+    .unwrap()
+  assert_eq(
+    second_identity,
+    @rtps.SampleIdentity::new(@rtps.Guid::new(prefix, writer_id), 6L).unwrap(),
+  )
+  let (first, _) = test_receive(() => receive_data(receiver)).unwrap()
+  assert_eq(first.writer_sequence_number(), 5L)
+  assert_eq(first.serialized_payload(), b"first")
+  assert_eq(first.related_sample_identity(), Ok(None))
+  let (second, _) = test_receive(() => receive_data(receiver)).unwrap()
+  assert_eq(second.writer_sequence_number(), 6L)
+  assert_eq(second.serialized_payload(), b"second")
+  assert_eq(second.related_sample_identity(), Ok(Some(related_identity)))
 }

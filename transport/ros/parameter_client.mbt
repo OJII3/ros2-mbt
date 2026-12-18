@@ -467,6 +467,17 @@ pub async fn RosParameterClient::describes_integer_parameter(
 }
 
 ///|
+/// The six parameter service clients for a `RosParameterClient`.
+pub(all) struct RosParameterClientConfig {
+  get_client : RosServiceClient
+  get_parameter_types_client : RosServiceClient
+  set_client : RosServiceClient
+  set_atomically_client : RosServiceClient
+  list_client : RosServiceClient
+  describe_client : RosServiceClient
+}
+
+///|
 /// A ROS 2 parameter client composed from the six `rcl_interfaces`
 /// parameter service clients of one node.
 ///
@@ -505,24 +516,22 @@ fn parameter_service_prefix(
 /// All clients must belong to the same node (the service names differ only
 /// in the final `/get_parameters`-style suffix).
 pub fn RosParameterClient::new(
-  get_client : RosServiceClient,
-  get_parameter_types_client : RosServiceClient,
-  set_client : RosServiceClient,
-  set_atomically_client : RosServiceClient,
-  list_client : RosServiceClient,
-  describe_client : RosServiceClient,
+  config : RosParameterClientConfig,
 ) -> Result[RosParameterClient, String] {
   let prefix = match
-    parameter_service_prefix(get_client.service().ros_name(), "get_parameters") {
+    parameter_service_prefix(
+      config.get_client.service().ros_name(),
+      "get_parameters",
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let others = [
-    (get_parameter_types_client, "get_parameter_types"),
-    (set_client, "set_parameters"),
-    (set_atomically_client, "set_parameters_atomically"),
-    (list_client, "list_parameters"),
-    (describe_client, "describe_parameters"),
+    (config.get_parameter_types_client, "get_parameter_types"),
+    (config.set_client, "set_parameters"),
+    (config.set_atomically_client, "set_parameters_atomically"),
+    (config.list_client, "list_parameters"),
+    (config.describe_client, "describe_parameters"),
   ]
   for (client, suffix) in others {
     let other_prefix = match
@@ -535,12 +544,12 @@ pub fn RosParameterClient::new(
     }
   }
   Ok({
-    get_client,
-    get_parameter_types_client,
-    set_client,
-    set_atomically_client,
-    list_client,
-    describe_client,
+    get_client: config.get_client,
+    get_parameter_types_client: config.get_parameter_types_client,
+    set_client: config.set_client,
+    set_atomically_client: config.set_atomically_client,
+    list_client: config.list_client,
+    describe_client: config.describe_client,
   })
 }
 

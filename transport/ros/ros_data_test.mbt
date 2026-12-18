@@ -38,10 +38,10 @@ async test "ROS subscription validates the topic identity" {
     Err(message) => fail(message)
   }
   let publication = match
-    topic.to_sedp_with_qos(
+    topic.to_sedp(
       Publication,
       @rtps.Guid::new(prefix, writer_id),
-      best_effort_qos,
+      qos=best_effort_qos,
     ) {
     Ok(value) => value
     Err(message) => fail(message)
@@ -94,34 +94,36 @@ async test "ROS subscription receives a payload from the reliable publisher" {
     Err(message) => fail(message)
   }
   let publication = match
-    topic.to_sedp_with_qos(
+    topic.to_sedp(
       Publication,
       @rtps.Guid::new(prefix, writer_id),
-      best_effort_qos,
+      qos=best_effort_qos,
     ) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   publication.add_unicast_locator(sender_locator)
   let subscription = match
-    topic.to_sedp_with_qos(
+    topic.to_sedp(
       Subscription,
       @rtps.Guid::new(prefix, reader_id),
-      best_effort_qos,
+      qos=best_effort_qos,
     ) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   subscription.add_unicast_locator(receiver_locator)
   let publisher = match
-    @ros.ReliableRosPublisher::new_for_subscription(
-      topic,
-      sender,
-      prefix,
-      @rtps.VendorId::new(1, 15),
-      writer_id,
-      subscription,
-      1L,
+    @ros.ReliableRosPublisher::new(
+      {
+        topic,
+        socket: sender,
+        guid_prefix: prefix,
+        vendor_id: @rtps.VendorId::new(1, 15),
+        writer_id,
+        first_sequence_number: 1L,
+      },
+      subscription~,
     ) {
     Ok(value) => value
     Err(message) => fail(message)

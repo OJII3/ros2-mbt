@@ -265,11 +265,11 @@ test "ROS CancelGoal request and response hashes match their nested messages" {
     )
     is Ok(_),
   )
-  let service = @compiler.parse_service_with_types(
+  let service = @compiler.parse_service(
     "action_msgs",
     "CancelGoal",
     "GoalInfo goal_info\n---\nint8 return_code\nGoalInfo[] goals_canceling",
-    [@compiler.MessageTypeReference::new("GoalInfo", "GoalInfo")],
+    nested_types=[@compiler.MessageTypeReference::new("GoalInfo", "GoalInfo")],
   ).unwrap()
   let request_hash = match
     workspace.type_hash_for_definition(service.request()) {

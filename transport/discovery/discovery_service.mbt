@@ -383,7 +383,7 @@ pub async fn DiscoveryService::receive_ros_discovery_info_reliable(
   self : DiscoveryService,
   reader : @wire.ReliableDataReaderSession,
 ) -> Result[(@socket.Addr, @rmw_dds_common.ParticipantEntitiesInfo), String] {
-  let (data, source) = match reader.receive_data() {
+  let (data, _, source) = match reader.receive_data() {
     Ok(value) => value
     Err(message) => return Err(message)
   }

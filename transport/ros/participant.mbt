@@ -41,6 +41,16 @@ pub struct RosParticipant {
 }
 
 ///|
+/// Socket and discovery settings for a borrowed-socket `RosParticipant`.
+pub(all) struct RosParticipantSocketConfig {
+  discovery_socket : @wire.Udp
+  user_socket : @wire.Udp
+  participant : @rtps.SpdpParticipantData
+  domain_id : UInt32
+  first_sequence_number : Int64
+}
+
+///|
 /// Build a participant from already-bound sockets.
 ///
 /// This constructor is useful when an application needs custom socket
@@ -49,20 +59,19 @@ pub struct RosParticipant {
 /// borrowed by the participant. The discovery session still announces to the
 /// DDSI multicast address for `domain_id`.
 pub fn RosParticipant::from_sockets(
-  discovery_socket : @wire.Udp,
-  user_socket : @wire.Udp,
-  participant : @rtps.SpdpParticipantData,
-  domain_id : UInt32,
-  first_sequence_number : Int64,
+  config : RosParticipantSocketConfig,
 ) -> Result[RosParticipant, String] {
   let session = match
-    @discovery.DiscoverySession::new_default(
-      discovery_socket, participant, domain_id, first_sequence_number,
-    ) {
+    @discovery.DiscoverySession::new_default({
+      socket: config.discovery_socket,
+      participant: config.participant,
+      domain_id: config.domain_id,
+      first_sequence_number: config.first_sequence_number,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  RosParticipant::from_discovery_session(session, user_socket)
+  RosParticipant::from_discovery_session(session, config.user_socket)
 }
 
 ///|
@@ -114,21 +123,42 @@ fn close_sockets(sockets : Array[@wire.Udp]) -> Unit {
 }
 
 ///|
+/// DDSI-RTPS participant settings and identity.
+pub(all) struct RosParticipantDdsiConfig {
+  guid_prefix : @rtps.GuidPrefix
+  vendor_id : @rtps.VendorId
+  domain_id : UInt32
+  participant_id : UInt32
+  ip : UInt32
+  lease_seconds : Int32
+  first_sequence_number : Int64
+}
+
+///|
 /// Build a participant using the standard DDSI-RTPS IPv4 ports.
+///
+/// `multicast_interface` optionally selects the IPv4 interface for multicast
+/// sends and defaults to no explicit interface.
 pub async fn RosParticipant::new_ddsi(
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  domain_id : UInt32,
-  participant_id : UInt32,
-  ip : UInt32,
-  lease_seconds : Int32,
-  first_sequence_number : Int64,
+  config : RosParticipantDdsiConfig,
   multicast_interface? : UInt32,
 ) -> Result[RosParticipant, String] {
+  let guid_prefix = config.guid_prefix
+  let vendor_id = config.vendor_id
+  let domain_id = config.domain_id
+  let participant_id = config.participant_id
+  let ip = config.ip
+  let lease_seconds = config.lease_seconds
+  let first_sequence_number = config.first_sequence_number
   let participant = match
-    @wire.new_ddsi_participant(
-      guid_prefix, vendor_id, domain_id, participant_id, ip, lease_seconds,
-    ) {
+    @wire.new_ddsi_participant({
+      guid_prefix,
+      vendor_id,
+      domain_id,
+      participant_id,
+      ip,
+      lease_seconds,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -198,12 +228,14 @@ pub async fn RosParticipant::new_ddsi(
   }
   owned.push(user_socket)
   let session = match
-    @discovery.DiscoverySession::new_default_with_receive_sockets(
-      discovery_send_socket,
-      [discovery_receive_socket, metatraffic_socket],
-      participant,
-      domain_id,
-      first_sequence_number,
+    @discovery.DiscoverySession::new_default(
+      {
+        socket: discovery_send_socket,
+        participant,
+        domain_id,
+        first_sequence_number,
+      },
+      receive_sockets=[discovery_receive_socket, metatraffic_socket],
     ) {
     Ok(value) => value
     Err(message) => {
@@ -380,180 +412,70 @@ pub async fn RosParticipant::unregister_endpoint(
 
 ///|
 /// Create, locate, register, and announce one ROS topic endpoint.
+///
+/// When `type_hash` is supplied, it is advertised in the SEDP USER_DATA
+/// parameter as the RIHS01 type hash.
 pub async fn RosParticipant::register_topic_endpoint(
   self : RosParticipant,
   topic : @ros_types.RosTopic,
   kind : @rtps.SedpEndpointKind,
   endpoint_id : @rtps.EntityId,
   qos : @rtps.SedpQos,
+  type_hash? : String,
 ) -> Result[Unit, String] {
   let endpoint = match
-    topic.to_sedp_with_qos(
+    topic.to_sedp(
       kind,
       @rtps.Guid::new(self.participant.participant_guid().prefix(), endpoint_id),
-      qos,
+      qos~,
+      type_hash?,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   endpoint.add_unicast_locator(self.user_locator)
   self.register_endpoint(endpoint)
-}
-
-///|
-/// Create, locate, register, and announce a ROS topic endpoint with its
-/// RIHS01 type hash in the SEDP USER_DATA parameter.
-pub async fn RosParticipant::register_topic_endpoint_with_type_hash(
-  self : RosParticipant,
-  topic : @ros_types.RosTopic,
-  kind : @rtps.SedpEndpointKind,
-  endpoint_id : @rtps.EntityId,
-  qos : @rtps.SedpQos,
-  type_hash : String,
-) -> Result[Unit, String] {
-  let endpoint = match
-    topic.to_sedp_with_qos_and_type_hash(
-      kind,
-      @rtps.Guid::new(self.participant.participant_guid().prefix(), endpoint_id),
-      qos,
-      type_hash,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  endpoint.add_unicast_locator(self.user_locator)
-  self.register_endpoint(endpoint)
-}
-
-///|
-/// Register a ROS service server with optional request/response type hashes.
-async fn RosParticipant::register_service_server_with_optional_type_hashes(
-  self : RosParticipant,
-  service : @ros_types.RosService,
-  request_reader_id : @rtps.EntityId,
-  response_writer_id : @rtps.EntityId,
-  request_type_hash : String?,
-  response_type_hash : String?,
-) -> Result[Unit, String] {
-  let prefix = self.participant.participant_guid().prefix()
-  let request_guid = @rtps.Guid::new(prefix, request_reader_id)
-  let response_guid = @rtps.Guid::new(prefix, response_writer_id)
-  let request = match
-    service.request_to_sedp_with_related_endpoint(
-      Subscription,
-      request_guid,
-      response_guid,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  match request_type_hash {
-    Some(type_hash) =>
-      request.add_parameter(@rtps.qos_user_data_type_hash(type_hash))
-    None => ()
-  }
-  request.add_unicast_locator(self.user_locator)
-  if self.register_endpoint(request) is Err(message) {
-    return Err(message)
-  }
-  let response = match
-    service.response_to_sedp_with_related_endpoint(
-      Publication,
-      response_guid,
-      request_guid,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  match response_type_hash {
-    Some(type_hash) =>
-      response.add_parameter(@rtps.qos_user_data_type_hash(type_hash))
-    None => ()
-  }
-  response.add_unicast_locator(self.user_locator)
-  self.register_endpoint(response)
 }
 
 ///|
 /// Register the request reader and response writer for a ROS service server.
+///
+/// Optional `request_type_hash` and `response_type_hash` values are advertised
+/// in the corresponding SEDP USER_DATA parameters.
 pub async fn RosParticipant::register_service_server(
   self : RosParticipant,
   service : @ros_types.RosService,
   request_reader_id : @rtps.EntityId,
   response_writer_id : @rtps.EntityId,
-) -> Result[Unit, String] {
-  self.register_service_server_with_optional_type_hashes(
-    service,
-    request_reader_id,
-    response_writer_id,
-    None,
-    None,
-  )
-}
-
-///|
-/// Register a ROS service server and advertise request/response type hashes.
-pub async fn RosParticipant::register_service_server_with_type_hashes(
-  self : RosParticipant,
-  service : @ros_types.RosService,
-  request_reader_id : @rtps.EntityId,
-  response_writer_id : @rtps.EntityId,
-  request_type_hash : String,
-  response_type_hash : String,
-) -> Result[Unit, String] {
-  self.register_service_server_with_optional_type_hashes(
-    service,
-    request_reader_id,
-    response_writer_id,
-    Some(request_type_hash),
-    Some(response_type_hash),
-  )
-}
-
-///|
-/// Register a ROS service client with optional request/response type hashes.
-async fn RosParticipant::register_service_client_with_optional_type_hashes(
-  self : RosParticipant,
-  service : @ros_types.RosService,
-  request_writer_id : @rtps.EntityId,
-  response_reader_id : @rtps.EntityId,
-  request_type_hash : String?,
-  response_type_hash : String?,
+  request_type_hash? : String,
+  response_type_hash? : String,
 ) -> Result[Unit, String] {
   let prefix = self.participant.participant_guid().prefix()
-  let request_guid = @rtps.Guid::new(prefix, request_writer_id)
-  let response_guid = @rtps.Guid::new(prefix, response_reader_id)
+  let request_guid = @rtps.Guid::new(prefix, request_reader_id)
+  let response_guid = @rtps.Guid::new(prefix, response_writer_id)
   let request = match
-    service.request_to_sedp_with_related_endpoint(
-      Publication,
+    service.request_to_sedp(
+      Subscription,
       request_guid,
-      response_guid,
+      related_endpoint=response_guid,
+      type_hash?=request_type_hash,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
-  }
-  match request_type_hash {
-    Some(type_hash) =>
-      request.add_parameter(@rtps.qos_user_data_type_hash(type_hash))
-    None => ()
   }
   request.add_unicast_locator(self.user_locator)
   if self.register_endpoint(request) is Err(message) {
     return Err(message)
   }
   let response = match
-    service.response_to_sedp_with_related_endpoint(
-      Subscription,
+    service.response_to_sedp(
+      Publication,
       response_guid,
-      request_guid,
+      related_endpoint=request_guid,
+      type_hash?=response_type_hash,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
-  }
-  match response_type_hash {
-    Some(type_hash) =>
-      response.add_parameter(@rtps.qos_user_data_type_hash(type_hash))
-    None => ()
   }
   response.add_unicast_locator(self.user_locator)
   self.register_endpoint(response)
@@ -561,38 +483,46 @@ async fn RosParticipant::register_service_client_with_optional_type_hashes(
 
 ///|
 /// Register the request writer and response reader for a ROS service client.
+///
+/// Optional `request_type_hash` and `response_type_hash` values are advertised
+/// in the corresponding SEDP USER_DATA parameters.
 pub async fn RosParticipant::register_service_client(
   self : RosParticipant,
   service : @ros_types.RosService,
   request_writer_id : @rtps.EntityId,
   response_reader_id : @rtps.EntityId,
+  request_type_hash? : String,
+  response_type_hash? : String,
 ) -> Result[Unit, String] {
-  self.register_service_client_with_optional_type_hashes(
-    service,
-    request_writer_id,
-    response_reader_id,
-    None,
-    None,
-  )
-}
-
-///|
-/// Register a ROS service client and advertise request/response type hashes.
-pub async fn RosParticipant::register_service_client_with_type_hashes(
-  self : RosParticipant,
-  service : @ros_types.RosService,
-  request_writer_id : @rtps.EntityId,
-  response_reader_id : @rtps.EntityId,
-  request_type_hash : String,
-  response_type_hash : String,
-) -> Result[Unit, String] {
-  self.register_service_client_with_optional_type_hashes(
-    service,
-    request_writer_id,
-    response_reader_id,
-    Some(request_type_hash),
-    Some(response_type_hash),
-  )
+  let prefix = self.participant.participant_guid().prefix()
+  let request_guid = @rtps.Guid::new(prefix, request_writer_id)
+  let response_guid = @rtps.Guid::new(prefix, response_reader_id)
+  let request = match
+    service.request_to_sedp(
+      Publication,
+      request_guid,
+      related_endpoint=response_guid,
+      type_hash?=request_type_hash,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  request.add_unicast_locator(self.user_locator)
+  if self.register_endpoint(request) is Err(message) {
+    return Err(message)
+  }
+  let response = match
+    service.response_to_sedp(
+      Subscription,
+      response_guid,
+      related_endpoint=request_guid,
+      type_hash?=response_type_hash,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  response.add_unicast_locator(self.user_locator)
+  self.register_endpoint(response)
 }
 
 ///|

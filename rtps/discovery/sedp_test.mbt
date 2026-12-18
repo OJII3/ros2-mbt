@@ -126,7 +126,7 @@ test "SEDP endpoint data round trips required fields and locators" {
   }
   assert_eq(reencoded, encoded)
   let vendor_encoded = match
-    endpoint.to_cdr_bytes_with_vendor(@core.VendorId::new(1, 15)) {
+    endpoint.to_cdr_bytes(vendor_id=@core.VendorId::new(1, 15)) {
     Ok(value) => value
     Err(message) => fail(message)
   }

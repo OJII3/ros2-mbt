@@ -93,7 +93,7 @@ pub fn MessageWorkspace::generate_action_moonbit(
     }
   }
   let action = match
-    parse_action_with_types(package_name, action_name, source, nested_types) {
+    parse_action(package_name, action_name, source, nested_types~) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

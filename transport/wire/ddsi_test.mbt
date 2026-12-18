@@ -52,14 +52,14 @@ test "DDSI participant helper advertises standard locators" {
     Err(message) => fail(message)
   }
   let participant = match
-    @wire.new_ddsi_participant(
-      prefix,
-      @rtps.VendorId::new(1, 15),
-      0,
-      3,
-      0x7F000001U,
-      60,
-    ) {
+    @wire.new_ddsi_participant({
+      guid_prefix: prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
+      domain_id: 0,
+      participant_id: 3,
+      ip: 0x7F000001U,
+      lease_seconds: 60,
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }

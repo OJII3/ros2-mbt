@@ -33,8 +33,11 @@ async test "best-effort reader accepts its discovered publication" {
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let reader = match
-    @wire.DataReader::new_for_publication_with_prefix(
-      receiver, prefix, reader_id, publication,
+    @wire.DataReader::new_for_publication(
+      receiver,
+      reader_id,
+      publication,
+      participant_prefix=prefix,
     ) {
     Ok(value) => value
     Err(message) => fail(message)

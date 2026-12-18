@@ -38,14 +38,16 @@ async test "discovery session acknowledges reliable SEDP heartbeats from receive
     @rtps.BUILTIN_ENDPOINT_PUBLICATIONS_ANNOUNCER |
     @rtps.BUILTIN_ENDPOINT_PUBLICATIONS_DETECTOR,
   )
-  let session = @discovery.DiscoverySession::new_with_receive_sockets(
-    receiver,
-    [metatraffic],
-    participant,
-    spdp_reader,
-    spdp_writer,
-    sender.local_addr(),
-    1L,
+  let session = @discovery.DiscoverySession::new(
+    {
+      socket: receiver,
+      participant,
+      reader_id: spdp_reader,
+      writer_id: spdp_writer,
+      destination: sender.local_addr(),
+      first_sequence_number: 1L,
+    },
+    receive_sockets=[metatraffic],
   ).unwrap()
   let remote_participant = @rtps.SpdpParticipantData::new(
     @rtps.Guid::new(remote_prefix, participant_id),
@@ -213,14 +215,14 @@ async test "discovery session dispatches every SEDP endpoint in one RTPS message
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
     participant,
-    spdp_reader,
-    participant_id,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
+    reader_id: spdp_reader,
+    writer_id: participant_id,
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let publication_writer = @rtps.SedpEndpointKind::Publication.builtin_writer_id()
   let first = @rtps.SedpEndpointData::new(
     Publication,
@@ -321,14 +323,14 @@ async test "discovery session reassembles out-of-order SEDP DATA_FRAG" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
     participant,
     reader_id,
-    participant_id,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
+    writer_id: participant_id,
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let publication_writer = @rtps.SedpEndpointKind::Publication.builtin_writer_id()
   let endpoint = @rtps.SedpEndpointData::new(
     Publication,
@@ -501,14 +503,14 @@ async test "discovery session requests missing SEDP fragments" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
     participant,
     reader_id,
-    participant_id,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
+    writer_id: participant_id,
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let publication_writer = @rtps.SedpEndpointKind::Publication.builtin_writer_id()
   let endpoint = @rtps.SedpEndpointData::new(
     Publication,

@@ -3,21 +3,25 @@ async test "typed message endpoints advertise the descriptor identity" {
   let prefix = @rtps.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant = @wire.new_ddsi_participant(
-    prefix,
-    @rtps.VendorId::new(1, 15),
-    0,
-    0,
-    0x7F000001U,
-    60,
-  ).unwrap()
+  let participant = @wire.new_ddsi_participant({
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    domain_id: 0,
+    participant_id: 0,
+    ip: 0x7F000001U,
+    lease_seconds: 60,
+  }).unwrap()
   let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer discovery_socket.close()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer user_socket.close()
-  let participant = @ros.RosParticipant::from_sockets(
-    discovery_socket, user_socket, participant, 0, 1L,
-  ).unwrap()
+  let participant = @ros.RosParticipant::from_sockets({
+    discovery_socket,
+    user_socket,
+    participant,
+    domain_id: 0,
+    first_sequence_number: 1L,
+  }).unwrap()
   let node = @ros.RosNode::new(participant, "/typed_test", "typed_test").unwrap()
   defer node.close()
 
@@ -70,21 +74,25 @@ async test "typed message endpoints support explicit best-effort QoS" {
   let prefix = @rtps.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12,
   ]).unwrap()
-  let participant = @wire.new_ddsi_participant(
-    prefix,
-    @rtps.VendorId::new(1, 15),
-    0,
-    0,
-    0x7F000001U,
-    60,
-  ).unwrap()
+  let participant = @wire.new_ddsi_participant({
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    domain_id: 0,
+    participant_id: 0,
+    ip: 0x7F000001U,
+    lease_seconds: 60,
+  }).unwrap()
   let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer discovery_socket.close()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer user_socket.close()
-  let participant = @ros.RosParticipant::from_sockets(
-    discovery_socket, user_socket, participant, 0, 1L,
-  ).unwrap()
+  let participant = @ros.RosParticipant::from_sockets({
+    discovery_socket,
+    user_socket,
+    participant,
+    domain_id: 0,
+    first_sequence_number: 1L,
+  }).unwrap()
   let node = @ros.RosNode::new(participant, "/be_test", "be_test").unwrap()
   defer node.close()
 

@@ -54,21 +54,13 @@ fn RosMiddleware::new(backend : RosParticipant) -> RosMiddleware {
 
 ///|
 fn MiddlewareServiceClient::new(
-  service : @ros_types.RosService,
-  request_socket : @wire.Udp,
-  response_socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
-  first_request_sequence_number : Int64,
+  config : RosServiceClientConfig,
   wire_format : RosServiceWireFormat,
 ) -> Result[MiddlewareServiceClient, String] {
+  let service = config.service
   match
     validate_service_endpoint(
-      request_subscription,
+      config.request_subscription,
       Subscription,
       service.dds_request_name(),
       service.dds_request_type_name(),
@@ -78,7 +70,7 @@ fn MiddlewareServiceClient::new(
   }
   match
     validate_service_endpoint(
-      response_publication,
+      config.response_publication,
       Publication,
       service.dds_response_name(),
       service.dds_response_type_name(),
@@ -87,22 +79,33 @@ fn MiddlewareServiceClient::new(
     Err(message) => return Err(message)
   }
   match
-    validate_service_endpoint_pair(request_subscription, response_publication) {
+    validate_service_endpoint_pair(
+      config.request_subscription,
+      config.response_publication,
+    ) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
   let request_writer = match
-    @wire.ReliableDataWriter::new_for_subscription(
-      request_socket, guid_prefix, vendor_id, request_writer_id, request_subscription,
-      first_request_sequence_number,
-    ) {
+    @wire.ReliableDataWriter::new_for_subscription({
+      socket: config.request_socket,
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      writer_id: config.request_writer_id,
+      subscription: config.request_subscription,
+      first_sequence_number: config.first_request_sequence_number,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let response_reader = match
-    @wire.ReliableDataReaderSession::new_for_publication(
-      response_socket, guid_prefix, vendor_id, response_reader_id, response_publication,
-    ) {
+    @wire.ReliableDataReaderSession::new_for_publication({
+      socket: config.response_socket,
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      reader_id: config.response_reader_id,
+      publication: config.response_publication,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -110,10 +113,13 @@ fn MiddlewareServiceClient::new(
     service,
     request_writer,
     response_reader,
-    response_reader_guid: @rtps.Guid::new(guid_prefix, response_reader_id),
+    response_reader_guid: @rtps.Guid::new(
+      config.guid_prefix,
+      config.response_reader_id,
+    ),
     wire_format,
     payload_client_id: service_payload_client_id(
-      @rtps.Guid::new(guid_prefix, request_writer_id),
+      @rtps.Guid::new(config.guid_prefix, config.request_writer_id),
     ),
   })
 }
@@ -136,8 +142,9 @@ async fn MiddlewareServiceClient::request(
         self.response_reader_guid,
       )
       match
-        self.request_writer.write_with_related_sample_identity_and_return_identity(
-          serialized_request, related_identity,
+        self.request_writer.write(
+          serialized_request,
+          related_sample_identity=related_identity,
         ) {
         Ok(value) => value
         Err(message) => return Err(message)
@@ -152,7 +159,7 @@ async fn MiddlewareServiceClient::request(
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      match self.request_writer.write_and_return_identity(payload) {
+      match self.request_writer.write(payload) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
@@ -182,9 +189,9 @@ async fn MiddlewareServiceClient::receive_response(
 ) -> Result[(Bytes, @socket.Addr), String] {
   match self.wire_format {
     DdsRpcInline => {
-      let received = self.response_reader.receive_related_data_with_writer(
+      let received = self.response_reader.receive_related_data(
         request_identity,
-        self.request_writer,
+        writer=self.request_writer,
       )
       let (data, source) = match received {
         Ok(value) => value
@@ -194,8 +201,8 @@ async fn MiddlewareServiceClient::receive_response(
     }
     CycloneDdsPayload =>
       while true {
-        let received = self.response_reader.receive_data_with_writer(
-          self.request_writer,
+        let received = self.response_reader.receive_data(
+          writer=self.request_writer,
         )
         let (data, _, source) = match received {
           Ok(value) => value
@@ -241,13 +248,7 @@ async fn RosMiddleware::register_topic(
   qos : MiddlewareQos,
   type_hash : String,
 ) -> Result[Unit, String] {
-  self.backend.register_topic_endpoint_with_type_hash(
-    topic,
-    kind,
-    id,
-    qos.backend,
-    type_hash,
-  )
+  self.backend.register_topic_endpoint(topic, kind, id, qos.backend, type_hash~)
 }
 
 ///|
@@ -262,14 +263,14 @@ async fn RosMiddleware::create_publisher(
     return Err("only volatile durability is supported for user topics")
   }
   let writer = match
-    ReliableRosPublisher::new(
+    ReliableRosPublisher::new({
       topic,
-      self.backend.user_socket(),
-      self.backend.participant().participant_guid().prefix(),
-      self.backend.participant().vendor_id(),
+      socket: self.backend.user_socket(),
+      guid_prefix: self.backend.participant().participant_guid().prefix(),
+      vendor_id: self.backend.participant().vendor_id(),
       writer_id,
-      1L,
-    ) {
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -480,17 +481,26 @@ fn MiddlewareReader::new(
   let endpoint_guid = publication.endpoint_guid()
   let reader = if reliable {
     let sub = match
-      ReliableRosSubscription::new_for_publication(
-        topic, socket, participant_prefix, vendor_id, reader_id, publication,
-      ) {
+      ReliableRosSubscription::new_for_publication({
+        topic,
+        socket,
+        guid_prefix: participant_prefix,
+        vendor_id,
+        reader_id,
+        publication,
+      }) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
     Reliable(sub)
   } else {
     let sub = match
-      RosSubscription::new_for_publication_with_prefix(
-        topic, socket, participant_prefix, reader_id, publication,
+      RosSubscription::new_for_publication(
+        topic,
+        socket,
+        reader_id,
+        publication,
+        participant_prefix~,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -635,23 +645,15 @@ priv struct MiddlewareServiceServer {
 }
 
 ///|
-/// Create a server with an explicit service payload wire format.
-fn MiddlewareServiceServer::new_with_wire_format(
-  service : @ros_types.RosService,
-  request_socket : @wire.Udp,
-  response_socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  request_reader_id : @rtps.EntityId,
-  request_publication : @rtps.SedpEndpointData,
-  response_writer_id : @rtps.EntityId,
-  response_subscription : @rtps.SedpEndpointData,
-  first_response_sequence_number : Int64,
+/// Create a service server from its endpoint configuration.
+fn MiddlewareServiceServer::new(
+  config : RosServiceServerConfig,
   wire_format : RosServiceWireFormat,
 ) -> Result[MiddlewareServiceServer, String] {
+  let service = config.service
   match
     validate_service_endpoint(
-      request_publication,
+      config.request_publication,
       Publication,
       service.dds_request_name(),
       service.dds_request_type_name(),
@@ -661,7 +663,7 @@ fn MiddlewareServiceServer::new_with_wire_format(
   }
   match
     validate_service_endpoint(
-      response_subscription,
+      config.response_subscription,
       Subscription,
       service.dds_response_name(),
       service.dds_response_type_name(),
@@ -670,22 +672,33 @@ fn MiddlewareServiceServer::new_with_wire_format(
     Err(message) => return Err(message)
   }
   match
-    validate_service_endpoint_pair(request_publication, response_subscription) {
+    validate_service_endpoint_pair(
+      config.request_publication,
+      config.response_subscription,
+    ) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
   let request_reader = match
-    @wire.ReliableDataReaderSession::new_for_publication(
-      request_socket, guid_prefix, vendor_id, request_reader_id, request_publication,
-    ) {
+    @wire.ReliableDataReaderSession::new_for_publication({
+      socket: config.request_socket,
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      reader_id: config.request_reader_id,
+      publication: config.request_publication,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let response_writer = match
-    @wire.ReliableDataWriter::new_for_subscription(
-      response_socket, guid_prefix, vendor_id, response_writer_id, response_subscription,
-      first_response_sequence_number,
-    ) {
+    @wire.ReliableDataWriter::new_for_subscription({
+      socket: config.response_socket,
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      writer_id: config.response_writer_id,
+      subscription: config.response_subscription,
+      first_sequence_number: config.first_response_sequence_number,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -719,7 +732,7 @@ async fn MiddlewareServiceServer::receive_request(
     Err(message) => return Err(message)
   }
   let (data, identity, source) = match
-    self.request_reader.receive_data_with_writer(self.response_writer) {
+    self.request_reader.receive_data(writer=self.response_writer) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -781,8 +794,9 @@ async fn MiddlewareServiceServer::respond(
     }
     None =>
       match
-        self.response_writer.write_with_related_sample_identity(
-          serialized_response, request_identity,
+        self.response_writer.write(
+          serialized_response,
+          related_sample_identity=request_identity,
         ) {
         Ok(_) => ()
         Err(message) => return Err(message)

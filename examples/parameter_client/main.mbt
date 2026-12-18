@@ -101,13 +101,15 @@ async fn main {
   let describe_response_reader_id = @rtps.EntityId::new(b"\x00\x00\x43", 0x04).unwrap()
   let participant = match
     @transport.RosParticipant::new_ddsi(
-      prefix,
-      vendor_id,
-      config.domain_id,
-      48U,
-      config.ip,
-      60,
-      1L,
+      {
+        guid_prefix: prefix,
+        vendor_id,
+        domain_id: config.domain_id,
+        participant_id: 48U,
+        ip: config.ip,
+        lease_seconds: 60,
+        first_sequence_number: 1L,
+      },
       multicast_interface?=config.multicast_interface,
     ) {
     Ok(value) => value
@@ -133,9 +135,12 @@ async fn main {
     }
   }
   match
-    participant.register_service_client_with_type_hashes(
-      get_service, get_request_writer_id, get_response_reader_id, "RIHS01_135a9e1c3d7cebef792f6687d7ddf99949b21a0bd9a320d863a9110a3f5cf4d6",
-      "RIHS01_9fa773b46e39cc5d02db6224d8fd520bb9caeeffc2b27c96c1e59431baba9f2a",
+    participant.register_service_client(
+      get_service,
+      get_request_writer_id,
+      get_response_reader_id,
+      request_type_hash="RIHS01_135a9e1c3d7cebef792f6687d7ddf99949b21a0bd9a320d863a9110a3f5cf4d6",
+      response_type_hash="RIHS01_9fa773b46e39cc5d02db6224d8fd520bb9caeeffc2b27c96c1e59431baba9f2a",
     ) {
     Ok(_) => ()
     Err(message) => {
@@ -145,10 +150,12 @@ async fn main {
     }
   }
   match
-    participant.register_service_client_with_type_hashes(
-      get_parameter_types_service, get_parameter_types_request_writer_id, get_parameter_types_response_reader_id,
-      "RIHS01_87d7ec5ef545d4daa289d500025d31fb2437bc8b8365ca367161c4dac4be33fd",
-      "RIHS01_ac1335dce67c478e669434f6ac2fbff34fcd529580f272d3006785ba8b54e47f",
+    participant.register_service_client(
+      get_parameter_types_service,
+      get_parameter_types_request_writer_id,
+      get_parameter_types_response_reader_id,
+      request_type_hash="RIHS01_87d7ec5ef545d4daa289d500025d31fb2437bc8b8365ca367161c4dac4be33fd",
+      response_type_hash="RIHS01_ac1335dce67c478e669434f6ac2fbff34fcd529580f272d3006785ba8b54e47f",
     ) {
     Ok(_) => ()
     Err(message) => {
@@ -158,9 +165,12 @@ async fn main {
     }
   }
   match
-    participant.register_service_client_with_type_hashes(
-      list_service, list_request_writer_id, list_response_reader_id, "RIHS01_a1b0b5d6b967a5b8ac5bc8563c3ea678f349e312a6a4967227c5a96bc5ce38df",
-      "RIHS01_31b937b82de3612426be79f231e386259f97e8dc843e3f2845288b4bfa296bdd",
+    participant.register_service_client(
+      list_service,
+      list_request_writer_id,
+      list_response_reader_id,
+      request_type_hash="RIHS01_a1b0b5d6b967a5b8ac5bc8563c3ea678f349e312a6a4967227c5a96bc5ce38df",
+      response_type_hash="RIHS01_31b937b82de3612426be79f231e386259f97e8dc843e3f2845288b4bfa296bdd",
     ) {
     Ok(_) => ()
     Err(message) => {
@@ -170,9 +180,12 @@ async fn main {
     }
   }
   match
-    participant.register_service_client_with_type_hashes(
-      set_service, set_request_writer_id, set_response_reader_id, "RIHS01_130d46386b7e84ea9ecf60608a4d83cbe5e5cb7c6cc5b712b7a4e3a6c254e932",
-      "RIHS01_7a0e8140a0b8d98308fa81a5403a766e610af29a239caf54b7553227906fc266",
+    participant.register_service_client(
+      set_service,
+      set_request_writer_id,
+      set_response_reader_id,
+      request_type_hash="RIHS01_130d46386b7e84ea9ecf60608a4d83cbe5e5cb7c6cc5b712b7a4e3a6c254e932",
+      response_type_hash="RIHS01_7a0e8140a0b8d98308fa81a5403a766e610af29a239caf54b7553227906fc266",
     ) {
     Ok(_) => ()
     Err(message) => {
@@ -182,10 +195,12 @@ async fn main {
     }
   }
   match
-    participant.register_service_client_with_type_hashes(
-      set_atomically_service, set_atomically_request_writer_id, set_atomically_response_reader_id,
-      "RIHS01_db0bd950ed5ed867a0e90b225e44dea382d762c0762ff3e0ee842190042a59e5",
-      "RIHS01_31b1a38c5b0b9d893ee24da45f69638f4561c78461d82d52750f429b534502b8",
+    participant.register_service_client(
+      set_atomically_service,
+      set_atomically_request_writer_id,
+      set_atomically_response_reader_id,
+      request_type_hash="RIHS01_db0bd950ed5ed867a0e90b225e44dea382d762c0762ff3e0ee842190042a59e5",
+      response_type_hash="RIHS01_31b1a38c5b0b9d893ee24da45f69638f4561c78461d82d52750f429b534502b8",
     ) {
     Ok(_) => ()
     Err(message) => {
@@ -195,10 +210,12 @@ async fn main {
     }
   }
   match
-    participant.register_service_client_with_type_hashes(
-      describe_service, describe_request_writer_id, describe_response_reader_id,
-      "RIHS01_05dd1c2bc87dec2627105c8070d6f9725c781a4f2ab852975bf105462b82b644",
-      "RIHS01_ad6747319613c6131589e062e095b469a46cc764f7d0f12a001a49e6cd893995",
+    participant.register_service_client(
+      describe_service,
+      describe_request_writer_id,
+      describe_response_reader_id,
+      request_type_hash="RIHS01_05dd1c2bc87dec2627105c8070d6f9725c781a4f2ab852975bf105462b82b644",
+      response_type_hash="RIHS01_ad6747319613c6131589e062e095b469a46cc764f7d0f12a001a49e6cd893995",
     ) {
     Ok(_) => ()
     Err(message) => {
@@ -254,10 +271,20 @@ async fn main {
   discovery.close()
   defer user_socket.close()
   let set_client = match
-    @transport.RosServiceClient::new_with_wire_format(
-      set_service, user_socket, user_socket, prefix, vendor_id, set_request_writer_id,
-      set_request_subscription, set_response_reader_id, set_response_publication,
-      1L, service_wire_format,
+    @transport.RosServiceClient::new(
+      {
+        service: set_service,
+        request_socket: user_socket,
+        response_socket: user_socket,
+        guid_prefix: prefix,
+        vendor_id,
+        request_writer_id: set_request_writer_id,
+        request_subscription: set_request_subscription,
+        response_reader_id: set_response_reader_id,
+        response_publication: set_response_publication,
+        first_request_sequence_number: 1L,
+      },
+      wire_format=service_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
@@ -266,10 +293,20 @@ async fn main {
     }
   }
   let get_client = match
-    @transport.RosServiceClient::new_with_wire_format(
-      get_service, user_socket, user_socket, prefix, vendor_id, get_request_writer_id,
-      get_request_subscription, get_response_reader_id, get_response_publication,
-      1L, service_wire_format,
+    @transport.RosServiceClient::new(
+      {
+        service: get_service,
+        request_socket: user_socket,
+        response_socket: user_socket,
+        guid_prefix: prefix,
+        vendor_id,
+        request_writer_id: get_request_writer_id,
+        request_subscription: get_request_subscription,
+        response_reader_id: get_response_reader_id,
+        response_publication: get_response_publication,
+        first_request_sequence_number: 1L,
+      },
+      wire_format=service_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
@@ -278,10 +315,20 @@ async fn main {
     }
   }
   let list_client = match
-    @transport.RosServiceClient::new_with_wire_format(
-      list_service, user_socket, user_socket, prefix, vendor_id, list_request_writer_id,
-      list_request_subscription, list_response_reader_id, list_response_publication,
-      1L, service_wire_format,
+    @transport.RosServiceClient::new(
+      {
+        service: list_service,
+        request_socket: user_socket,
+        response_socket: user_socket,
+        guid_prefix: prefix,
+        vendor_id,
+        request_writer_id: list_request_writer_id,
+        request_subscription: list_request_subscription,
+        response_reader_id: list_response_reader_id,
+        response_publication: list_response_publication,
+        first_request_sequence_number: 1L,
+      },
+      wire_format=service_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
@@ -290,10 +337,20 @@ async fn main {
     }
   }
   let get_parameter_types_client = match
-    @transport.RosServiceClient::new_with_wire_format(
-      get_parameter_types_service, user_socket, user_socket, prefix, vendor_id, get_parameter_types_request_writer_id,
-      get_parameter_types_request_subscription, get_parameter_types_response_reader_id,
-      get_parameter_types_response_publication, 1L, service_wire_format,
+    @transport.RosServiceClient::new(
+      {
+        service: get_parameter_types_service,
+        request_socket: user_socket,
+        response_socket: user_socket,
+        guid_prefix: prefix,
+        vendor_id,
+        request_writer_id: get_parameter_types_request_writer_id,
+        request_subscription: get_parameter_types_request_subscription,
+        response_reader_id: get_parameter_types_response_reader_id,
+        response_publication: get_parameter_types_response_publication,
+        first_request_sequence_number: 1L,
+      },
+      wire_format=service_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
@@ -302,10 +359,20 @@ async fn main {
     }
   }
   let set_atomically_client = match
-    @transport.RosServiceClient::new_with_wire_format(
-      set_atomically_service, user_socket, user_socket, prefix, vendor_id, set_atomically_request_writer_id,
-      set_atomically_request_subscription, set_atomically_response_reader_id, set_atomically_response_publication,
-      1L, service_wire_format,
+    @transport.RosServiceClient::new(
+      {
+        service: set_atomically_service,
+        request_socket: user_socket,
+        response_socket: user_socket,
+        guid_prefix: prefix,
+        vendor_id,
+        request_writer_id: set_atomically_request_writer_id,
+        request_subscription: set_atomically_request_subscription,
+        response_reader_id: set_atomically_response_reader_id,
+        response_publication: set_atomically_response_publication,
+        first_request_sequence_number: 1L,
+      },
+      wire_format=service_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
@@ -314,10 +381,20 @@ async fn main {
     }
   }
   let describe_client = match
-    @transport.RosServiceClient::new_with_wire_format(
-      describe_service, user_socket, user_socket, prefix, vendor_id, describe_request_writer_id,
-      describe_request_subscription, describe_response_reader_id, describe_response_publication,
-      1L, service_wire_format,
+    @transport.RosServiceClient::new(
+      {
+        service: describe_service,
+        request_socket: user_socket,
+        response_socket: user_socket,
+        guid_prefix: prefix,
+        vendor_id,
+        request_writer_id: describe_request_writer_id,
+        request_subscription: describe_request_subscription,
+        response_reader_id: describe_response_reader_id,
+        response_publication: describe_response_publication,
+        first_request_sequence_number: 1L,
+      },
+      wire_format=service_wire_format,
     ) {
     Ok(value) => value
     Err(message) => {
@@ -326,10 +403,14 @@ async fn main {
     }
   }
   let parameter_client = match
-    @transport.RosParameterClient::new(
-      get_client, get_parameter_types_client, set_client, set_atomically_client,
-      list_client, describe_client,
-    ) {
+    @transport.RosParameterClient::new({
+      get_client,
+      get_parameter_types_client,
+      set_client,
+      set_atomically_client,
+      list_client,
+      describe_client,
+    }) {
     Ok(value) => value
     Err(message) => {
       println(message)

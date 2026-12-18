@@ -175,13 +175,13 @@ fn RosGraph::match_publication(
     return Ok(())
   }
   let reader = match
-    ReliableRosDiscoverySubscription::new_for_publication(
+    ReliableRosDiscoverySubscription::new_for_publication({
       socket,
-      participant_guid.prefix(),
+      guid_prefix: participant_guid.prefix(),
       vendor_id,
       reader_id,
       publication,
-    ) {
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -221,14 +221,14 @@ async fn RosGraph::match_subscription(
     return Ok(())
   }
   let publisher = match
-    ReliableRosDiscoveryPublisher::new_for_subscription(
+    ReliableRosDiscoveryPublisher::new_for_subscription({
       socket,
-      participant_guid.prefix(),
+      guid_prefix: participant_guid.prefix(),
       vendor_id,
       writer_id,
       subscription,
-      1L,
-    ) {
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

@@ -37,26 +37,20 @@ pub struct ReliableDataWriter {
 ///|
 /// Create a reliable writer whose history is retained for retransmission.
 pub fn ReliableDataWriter::new(
-  socket : Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  reader_id : @rtps.EntityId,
-  writer_id : @rtps.EntityId,
-  destination : @socket.Addr,
-  first_sequence_number : Int64,
+  config : RtpsWriterConfig,
 ) -> Result[ReliableDataWriter, String] {
-  if first_sequence_number < 1L {
+  if config.first_sequence_number < 1L {
     return Err("an RTPS DATA sequence number must be positive")
   }
   Ok({
-    socket,
-    guid_prefix,
-    vendor_id,
-    reader_id,
-    writer_id,
-    destinations: [destination],
+    socket: config.socket,
+    guid_prefix: config.guid_prefix,
+    vendor_id: config.vendor_id,
+    reader_id: config.reader_id,
+    writer_id: config.writer_id,
+    destinations: [config.destination],
     reader_prefix: None,
-    next_sequence_number: first_sequence_number,
+    next_sequence_number: config.first_sequence_number,
     next_heartbeat_count: 1U,
     history: [],
     fragmented_history: [],
@@ -66,13 +60,9 @@ pub fn ReliableDataWriter::new(
 ///|
 /// Create a reliable writer targeting a discovered SEDP subscription.
 pub fn ReliableDataWriter::new_for_subscription(
-  socket : Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  writer_id : @rtps.EntityId,
-  subscription : @rtps.SedpEndpointData,
-  first_sequence_number : Int64,
+  config : RtpsSubscriptionWriterConfig,
 ) -> Result[ReliableDataWriter, String] {
+  let subscription = config.subscription
   if subscription.kind() != Subscription {
     return Err("a reliable writer target must be an SEDP subscription")
   }
@@ -90,15 +80,15 @@ pub fn ReliableDataWriter::new_for_subscription(
     Err(message) => return Err(message)
   }
   let writer = match
-    ReliableDataWriter::new(
-      socket,
-      guid_prefix,
-      vendor_id,
-      subscription.endpoint_guid().entity_id(),
-      writer_id,
-      destinations[0],
-      first_sequence_number,
-    ) {
+    ReliableDataWriter::new({
+      socket: config.socket,
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      reader_id: subscription.endpoint_guid().entity_id(),
+      writer_id: config.writer_id,
+      destination: destinations[0],
+      first_sequence_number: config.first_sequence_number,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -192,29 +182,15 @@ fn ReliableDataWriter::discard_acknowledged(
 }
 
 ///|
-/// Send one sample and retain it in the reliable writer history.
+/// Send one sample, retain it in the reliable writer history, and return its
+/// RTPS sample identity.
+///
+/// When `related_sample_identity` is supplied, the DATA submessage carries it
+/// as the DDS-RPC related request identity.
 pub async fn ReliableDataWriter::write(
   self : ReliableDataWriter,
   serialized_payload : Bytes,
-) -> Result[Unit, String] {
-  let sequence_number = self.next_sequence_number
-  let data = @rtps.DataSubmessage::new(
-    self.reader_id,
-    self.writer_id,
-    sequence_number,
-    serialized_payload,
-  )
-  match self.write_data(data) {
-    Ok(_) => Ok(())
-    Err(message) => Err(message)
-  }
-}
-
-///|
-/// Send one sample and return its RTPS sample identity.
-pub async fn ReliableDataWriter::write_and_return_identity(
-  self : ReliableDataWriter,
-  serialized_payload : Bytes,
+  related_sample_identity? : @rtps.SampleIdentity,
 ) -> Result[@rtps.SampleIdentity, String] {
   let sequence_number = self.next_sequence_number
   let data = @rtps.DataSubmessage::new(
@@ -223,39 +199,10 @@ pub async fn ReliableDataWriter::write_and_return_identity(
     sequence_number,
     serialized_payload,
   )
-  self.write_data(data)
-}
-
-///|
-/// Send a reply sample with the DDS-RPC related request identity.
-pub async fn ReliableDataWriter::write_with_related_sample_identity(
-  self : ReliableDataWriter,
-  serialized_payload : Bytes,
-  related_identity : @rtps.SampleIdentity,
-) -> Result[Unit, String] {
-  match
-    self.write_with_related_sample_identity_and_return_identity(
-      serialized_payload, related_identity,
-    ) {
-    Ok(_) => Ok(())
-    Err(message) => Err(message)
+  let data = match related_sample_identity {
+    Some(identity) => data.with_related_sample_identity(identity)
+    None => data
   }
-}
-
-///|
-/// Send a related sample and return the reply's own RTPS sample identity.
-pub async fn ReliableDataWriter::write_with_related_sample_identity_and_return_identity(
-  self : ReliableDataWriter,
-  serialized_payload : Bytes,
-  related_identity : @rtps.SampleIdentity,
-) -> Result[@rtps.SampleIdentity, String] {
-  let sequence_number = self.next_sequence_number
-  let data = @rtps.DataSubmessage::new(
-    self.reader_id,
-    self.writer_id,
-    sequence_number,
-    serialized_payload,
-  ).with_related_sample_identity(related_identity)
   self.write_data(data)
 }
 

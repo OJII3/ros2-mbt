@@ -9,6 +9,32 @@ priv enum DiscoveryReceiveOutcome {
 const DISCOVERY_MAX_TIMER_MILLISECONDS : Int32 = 0x7FFFFFFF
 
 ///|
+/// Socket and SPDP endpoint settings for a `DiscoverySession`.
+///
+/// The primary `socket` is used for sending and receiving; all sockets are
+/// borrowed by the session and closed by `DiscoverySession::close`.
+pub(all) struct DiscoverySessionConfig {
+  socket : @wire.Udp
+  participant : @rtps.SpdpParticipantData
+  reader_id : @rtps.EntityId
+  writer_id : @rtps.EntityId
+  destination : @socket.Addr
+  first_sequence_number : Int64
+}
+
+///|
+/// Socket and local participant settings for a default DDSI-RTPS session.
+///
+/// The DDSI multicast destination and builtin SPDP reader/writer entity IDs
+/// are derived from `domain_id`.
+pub(all) struct DiscoverySessionDefaultConfig {
+  socket : @wire.Udp
+  participant : @rtps.SpdpParticipantData
+  domain_id : UInt32
+  first_sequence_number : Int64
+}
+
+///|
 /// State for periodically announcing one local participant through SPDP.
 pub struct DiscoverySession {
   priv socket : @wire.Udp
@@ -26,76 +52,37 @@ pub struct DiscoverySession {
 
 ///|
 /// Create a discovery session with the first SPDP sequence number to send.
-pub fn DiscoverySession::new(
-  socket : @wire.Udp,
-  participant : @rtps.SpdpParticipantData,
-  reader_id : @rtps.EntityId,
-  writer_id : @rtps.EntityId,
-  destination : @socket.Addr,
-  first_sequence_number : Int64,
-) -> Result[DiscoverySession, String] {
-  if first_sequence_number < 1L {
-    return Err("an SPDP sequence number must be positive")
-  }
-  let destination_locator = match @wire.ddsi_udp_locator(destination) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let engine = match
-    @participant_discovery.DiscoveryEngine::new(
-      participant, reader_id, writer_id, destination_locator, first_sequence_number,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok({
-    socket,
-    receive_sockets: [],
-    participant,
-    engine,
-    outgoing: [],
-    send_lock: Mutex(),
-    deadline_changes: Queue(kind=DiscardLatest(1)),
-    rejected_outgoing: [],
-    clock: DiscoveryClock::new(),
-    pending_events: [],
-    pending_event_index: 0,
-  })
-}
-
-///|
-/// Create an SPDP session with additional metatraffic receive sockets.
 ///
-/// DDSI-RTPS uses the domain multicast port for SPDP and a participant's
-/// unicast metatraffic port for SEDP. The primary socket remains the send
-/// socket; all sockets are raced when receiving discovery events.
-pub fn DiscoverySession::new_with_receive_sockets(
-  socket : @wire.Udp,
-  receive_sockets : Array[@wire.Udp],
-  participant : @rtps.SpdpParticipantData,
-  reader_id : @rtps.EntityId,
-  writer_id : @rtps.EntityId,
-  destination : @socket.Addr,
-  first_sequence_number : Int64,
+/// `receive_sockets` are additional metatraffic receive sockets raced alongside
+/// the primary send/receive socket. The primary socket remains the send socket;
+/// all sockets are raced when receiving discovery events. The default is an
+/// empty array.
+pub fn DiscoverySession::new(
+  config : DiscoverySessionConfig,
+  receive_sockets~ : Array[@wire.Udp] = [],
 ) -> Result[DiscoverySession, String] {
-  if first_sequence_number < 1L {
+  if config.first_sequence_number < 1L {
     return Err("an SPDP sequence number must be positive")
   }
-  let destination_locator = match @wire.ddsi_udp_locator(destination) {
+  let destination_locator = match @wire.ddsi_udp_locator(config.destination) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let engine = match
-    @participant_discovery.DiscoveryEngine::new(
-      participant, reader_id, writer_id, destination_locator, first_sequence_number,
-    ) {
+    @participant_discovery.DiscoveryEngine::new({
+      participant: config.participant,
+      reader_id: config.reader_id,
+      writer_id: config.writer_id,
+      destination: destination_locator,
+      first_sequence_number: config.first_sequence_number,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   Ok({
-    socket,
+    socket: config.socket,
     receive_sockets,
-    participant,
+    participant: config.participant,
     engine,
     outgoing: [],
     send_lock: Mutex(),
@@ -135,39 +122,29 @@ fn default_spdp_endpoints(
 }
 
 ///|
-/// Create a default DDSI session with an additional metatraffic receiver.
-pub fn DiscoverySession::new_default_with_receive_sockets(
-  socket : @wire.Udp,
-  receive_sockets : Array[@wire.Udp],
-  participant : @rtps.SpdpParticipantData,
-  domain_id : UInt32,
-  first_sequence_number : Int64,
-) -> Result[DiscoverySession, String] {
-  let (destination, reader_id, writer_id) = match
-    default_spdp_endpoints(domain_id) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  DiscoverySession::new_with_receive_sockets(
-    socket, receive_sockets, participant, reader_id, writer_id, destination, first_sequence_number,
-  )
-}
-
-///|
 /// Create an SPDP session using the DDSI-RTPS default multicast destination.
+///
+/// `receive_sockets` are additional metatraffic receive sockets raced alongside
+/// the primary socket and default to an empty array.
 pub fn DiscoverySession::new_default(
-  socket : @wire.Udp,
-  participant : @rtps.SpdpParticipantData,
-  domain_id : UInt32,
-  first_sequence_number : Int64,
+  config : DiscoverySessionDefaultConfig,
+  receive_sockets~ : Array[@wire.Udp] = [],
 ) -> Result[DiscoverySession, String] {
   let (destination, reader_id, writer_id) = match
-    default_spdp_endpoints(domain_id) {
+    default_spdp_endpoints(config.domain_id) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   DiscoverySession::new(
-    socket, participant, reader_id, writer_id, destination, first_sequence_number,
+    {
+      socket: config.socket,
+      participant: config.participant,
+      reader_id,
+      writer_id,
+      destination,
+      first_sequence_number: config.first_sequence_number,
+    },
+    receive_sockets~,
   )
 }
 

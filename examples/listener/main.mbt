@@ -54,9 +54,14 @@ async fn receive_reliable(
   publication : @rtps.SedpEndpointData,
 ) -> Unit {
   let subscription = match
-    @transport.ReliableRosSubscription::new_for_publication(
-      topic, socket, prefix, vendor_id, reader_id, publication,
-    ) {
+    @transport.ReliableRosSubscription::new_for_publication({
+      topic,
+      socket,
+      guid_prefix: prefix,
+      vendor_id,
+      reader_id,
+      publication,
+    }) {
     Ok(value) => value
     Err(message) => {
       println(message)
@@ -91,8 +96,12 @@ async fn receive_best_effort(
   publication : @rtps.SedpEndpointData,
 ) -> Unit {
   let subscription = match
-    @transport.RosSubscription::new_for_publication_with_prefix(
-      topic, socket, prefix, reader_id, publication,
+    @transport.RosSubscription::new_for_publication(
+      topic,
+      socket,
+      reader_id,
+      publication,
+      participant_prefix=prefix,
     ) {
     Ok(value) => value
     Err(message) => {
@@ -157,13 +166,15 @@ async fn main {
   }
   let participant = match
     @transport.RosParticipant::new_ddsi(
-      prefix,
-      vendor_id,
-      config.domain_id,
-      43U,
-      config.ip,
-      60,
-      1L,
+      {
+        guid_prefix: prefix,
+        vendor_id,
+        domain_id: config.domain_id,
+        participant_id: 43U,
+        ip: config.ip,
+        lease_seconds: 60,
+        first_sequence_number: 1L,
+      },
       multicast_interface?=config.multicast_interface,
     ) {
     Ok(value) => value
@@ -195,12 +206,12 @@ async fn main {
     }
   }
   match
-    participant.register_topic_endpoint_with_type_hash(
+    participant.register_topic_endpoint(
       topic,
       Subscription,
       reader_id,
       qos,
-      @ros.STD_MSGS_STRING_TYPE_HASH,
+      type_hash=@ros.STD_MSGS_STRING_TYPE_HASH,
     ) {
     Ok(_) => ()
     Err(message) => {

@@ -59,14 +59,16 @@ async test "reliable ROS publisher and subscription exchange a CDR payload" {
   }
   second_subscription.add_unicast_locator(second_receiver_locator)
   let publisher = match
-    @ros.ReliableRosPublisher::new_for_subscription(
-      topic,
-      sender,
-      prefix,
-      @rtps.VendorId::new(1, 15),
-      writer_id,
-      subscription,
-      1L,
+    @ros.ReliableRosPublisher::new(
+      {
+        topic,
+        socket: sender,
+        guid_prefix: prefix,
+        vendor_id: @rtps.VendorId::new(1, 15),
+        writer_id,
+        first_sequence_number: 1L,
+      },
+      subscription~,
     ) {
     Ok(value) => value
     Err(message) => fail(message)
@@ -76,26 +78,26 @@ async test "reliable ROS publisher and subscription exchange a CDR payload" {
     Err(message) => fail(message)
   }
   let subscriber = match
-    @ros.ReliableRosSubscription::new_for_publication(
+    @ros.ReliableRosSubscription::new_for_publication({
       topic,
-      receiver,
-      prefix,
-      @rtps.VendorId::new(1, 15),
+      socket: receiver,
+      guid_prefix: prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
       reader_id,
       publication,
-    ) {
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }
   let second_subscriber = match
-    @ros.ReliableRosSubscription::new_for_publication(
+    @ros.ReliableRosSubscription::new_for_publication({
       topic,
-      second_receiver,
-      prefix,
-      @rtps.VendorId::new(1, 15),
-      second_reader_id,
+      socket: second_receiver,
+      guid_prefix: prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
+      reader_id: second_reader_id,
       publication,
-    ) {
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }

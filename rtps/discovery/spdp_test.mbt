@@ -344,3 +344,33 @@ test "SPDP locator getters return snapshots" {
   default_multicast.clear()
   assert_eq(participant.default_multicast_locators().length(), 1)
 }
+
+///|
+test "SPDP DATA default domain applies when PID_DOMAIN_ID is omitted" {
+  let guid = spdp_test_guid().unwrap()
+  let parameters = @core.ParameterList::new()
+  parameters.add(
+    @core.Parameter::new(@core.PID_PARTICIPANT_GUID, guid.to_bytes()),
+  )
+  let data = @core.DataSubmessage::new(
+    @core.EntityId::unknown(),
+    @core.EntityId::unknown(),
+    1L,
+    parameters.to_cdr_bytes(),
+  )
+  assert_eq(
+    @discovery.SpdpParticipantData::from_data_submessage(data)
+    .unwrap()
+    .domain_id(),
+    0U,
+  )
+  assert_eq(
+    @discovery.SpdpParticipantData::from_data_submessage(
+      data,
+      default_domain_id=42U,
+    )
+    .unwrap()
+    .domain_id(),
+    42U,
+  )
+}

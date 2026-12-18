@@ -43,17 +43,10 @@ pub fn RosService::dds_request_type_name(Self) -> String
 pub fn RosService::dds_response_name(Self) -> String
 pub fn RosService::dds_response_type_name(Self) -> String
 pub fn RosService::equal(Self, Self) -> Bool
-pub fn RosService::new(String, String, String) -> Result[Self, String]
-pub fn RosService::new_with_interface_namespace(String, String, String, String) -> Result[Self, String]
+pub fn RosService::new(String, String, String, interface_namespace? : String) -> Result[Self, String]
 pub fn RosService::not_equal(Self, Self) -> Bool
-pub fn RosService::request_to_sedp(Self, @discovery.SedpEndpointKind, @core.Guid) -> Result[@discovery.SedpEndpointData, String]
-pub fn RosService::request_to_sedp_with_qos(Self, @discovery.SedpEndpointKind, @core.Guid, @discovery.SedpQos) -> Result[@discovery.SedpEndpointData, String]
-pub fn RosService::request_to_sedp_with_qos_and_type_hash(Self, @discovery.SedpEndpointKind, @core.Guid, @discovery.SedpQos, String) -> Result[@discovery.SedpEndpointData, String]
-pub fn RosService::request_to_sedp_with_related_endpoint(Self, @discovery.SedpEndpointKind, @core.Guid, @core.Guid) -> Result[@discovery.SedpEndpointData, String]
-pub fn RosService::response_to_sedp(Self, @discovery.SedpEndpointKind, @core.Guid) -> Result[@discovery.SedpEndpointData, String]
-pub fn RosService::response_to_sedp_with_qos(Self, @discovery.SedpEndpointKind, @core.Guid, @discovery.SedpQos) -> Result[@discovery.SedpEndpointData, String]
-pub fn RosService::response_to_sedp_with_qos_and_type_hash(Self, @discovery.SedpEndpointKind, @core.Guid, @discovery.SedpQos, String) -> Result[@discovery.SedpEndpointData, String]
-pub fn RosService::response_to_sedp_with_related_endpoint(Self, @discovery.SedpEndpointKind, @core.Guid, @core.Guid) -> Result[@discovery.SedpEndpointData, String]
+pub fn RosService::request_to_sedp(Self, @discovery.SedpEndpointKind, @core.Guid, qos? : @discovery.SedpQos, type_hash? : String, related_endpoint? : @core.Guid) -> Result[@discovery.SedpEndpointData, String]
+pub fn RosService::response_to_sedp(Self, @discovery.SedpEndpointKind, @core.Guid, qos? : @discovery.SedpQos, type_hash? : String, related_endpoint? : @core.Guid) -> Result[@discovery.SedpEndpointData, String]
 pub fn RosService::ros_name(Self) -> String
 pub fn RosService::to_repr(Self) -> @debug.Repr
 
@@ -80,9 +73,7 @@ pub fn RosTopic::dds_type_name(Self) -> String
 pub fn RosTopic::from_dds(String, String, String) -> Result[Self, String]
 pub fn RosTopic::new(String, String, String, String) -> Result[Self, String]
 pub fn RosTopic::ros_name(Self) -> String
-pub fn RosTopic::to_sedp(Self, @discovery.SedpEndpointKind, @core.Guid) -> Result[@discovery.SedpEndpointData, String]
-pub fn RosTopic::to_sedp_with_qos(Self, @discovery.SedpEndpointKind, @core.Guid, @discovery.SedpQos) -> Result[@discovery.SedpEndpointData, String]
-pub fn RosTopic::to_sedp_with_qos_and_type_hash(Self, @discovery.SedpEndpointKind, @core.Guid, @discovery.SedpQos, String) -> Result[@discovery.SedpEndpointData, String]
+pub fn RosTopic::to_sedp(Self, @discovery.SedpEndpointKind, @core.Guid, qos? : @discovery.SedpQos, type_hash? : String) -> Result[@discovery.SedpEndpointData, String]
 
 // Type aliases
 pub using @message_type {type RosMessageType}

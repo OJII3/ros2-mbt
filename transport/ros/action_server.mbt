@@ -1,4 +1,15 @@
 ///|
+/// Transport endpoints for a `RosActionServer`.
+pub(all) struct RosActionServerConfig {
+  action : @ros_types.RosAction
+  send_goal_server : RosServiceServer
+  get_result_server : RosServiceServer
+  cancel_goal_server : RosServiceServer
+  feedback_publisher : ReliableRosPublisher
+  status_publisher : ReliableRosPublisher
+}
+
+///|
 /// A ROS 2 action server composed from its three service servers and two
 /// reliable topic publishers. This mirrors `RosActionClient` on the server
 /// side: action-specific goal, result, and feedback payloads remain
@@ -43,34 +54,30 @@ pub fn RosActionSendGoalRequest::goal_payload(
 ///|
 /// Combine the five transport endpoints for one ROS 2 action server.
 pub fn RosActionServer::new(
-  action : @ros_types.RosAction,
-  send_goal_server : RosServiceServer,
-  get_result_server : RosServiceServer,
-  cancel_goal_server : RosServiceServer,
-  feedback_publisher : ReliableRosPublisher,
-  status_publisher : ReliableRosPublisher,
+  config : RosActionServerConfig,
 ) -> Result[RosActionServer, String] {
-  if send_goal_server.service() != action.send_goal_service() ||
-    get_result_server.service() != action.get_result_service() ||
-    cancel_goal_server.service() != action.cancel_goal_service() {
+  let action = config.action
+  if config.send_goal_server.service() != action.send_goal_service() ||
+    config.get_result_server.service() != action.get_result_service() ||
+    config.cancel_goal_server.service() != action.cancel_goal_service() {
     return Err("the action service servers do not match the action descriptor")
   }
-  let feedback_topic = feedback_publisher.topic()
+  let feedback_topic = config.feedback_publisher.topic()
   if feedback_topic.dds_name() != action.feedback_topic().dds_name() ||
     feedback_topic.dds_type_name() != action.feedback_topic().dds_type_name() {
     return Err("the action feedback publisher does not match the action")
   }
-  let status_topic = status_publisher.topic()
+  let status_topic = config.status_publisher.topic()
   if status_topic.dds_name() != action.status_topic().dds_name() ||
     status_topic.dds_type_name() != action.status_topic().dds_type_name() {
     return Err("the action status publisher does not match the action")
   }
   Ok({
-    send_goal_server,
-    get_result_server,
-    cancel_goal_server,
-    feedback_publisher,
-    status_publisher,
+    send_goal_server: config.send_goal_server,
+    get_result_server: config.get_result_server,
+    cancel_goal_server: config.cancel_goal_server,
+    feedback_publisher: config.feedback_publisher,
+    status_publisher: config.status_publisher,
   })
 }
 

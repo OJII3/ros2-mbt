@@ -25,13 +25,15 @@ pub async fn RosNode::new_ddsi(
   let multicast_interface = multicast_interface.unwrap_or(ip)
   let participant = match
     RosParticipant::new_ddsi(
-      guid_prefix,
-      vendor_id,
-      domain_id,
-      participant_id,
-      ip,
-      60,
-      1L,
+      {
+        guid_prefix,
+        vendor_id,
+        domain_id,
+        participant_id,
+        ip,
+        lease_seconds: 60,
+        first_sequence_number: 1L,
+      },
       multicast_interface~,
     ) {
     Ok(value) => value

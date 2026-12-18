@@ -123,7 +123,7 @@ fn ActionDefinition::protocol_messages(
     feedback_name, feedback_name,
   )
   let send_goal_request = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       self.package_name,
       "action",
       self.action_name + "_SendGoal_Request",
@@ -131,13 +131,13 @@ fn ActionDefinition::protocol_messages(
         MessageField::new(uuid_ros_type, "goal_id"),
         MessageField::new(goal_name, "goal"),
       ],
-      [uuid_reference, goal_reference],
+      nested_types=[uuid_reference, goal_reference],
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let send_goal_response = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       self.package_name,
       "action",
       self.action_name + "_SendGoal_Response",
@@ -145,24 +145,24 @@ fn ActionDefinition::protocol_messages(
         MessageField::new("bool", "accepted"),
         MessageField::new(time_ros_type, "stamp"),
       ],
-      [time_reference],
+      nested_types=[time_reference],
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let get_result_request = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       self.package_name,
       "action",
       self.action_name + "_GetResult_Request",
       [MessageField::new(uuid_ros_type, "goal_id")],
-      [uuid_reference],
+      nested_types=[uuid_reference],
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let get_result_response = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       self.package_name,
       "action",
       self.action_name + "_GetResult_Response",
@@ -170,13 +170,13 @@ fn ActionDefinition::protocol_messages(
         MessageField::new("int8", "status"),
         MessageField::new(result_name, "result"),
       ],
-      [result_reference],
+      nested_types=[result_reference],
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let feedback_message = match
-    MessageDefinition::new_with_types(
+    MessageDefinition::new(
       self.package_name,
       "action",
       self.action_name + "_FeedbackMessage",
@@ -184,7 +184,7 @@ fn ActionDefinition::protocol_messages(
         MessageField::new(uuid_ros_type, "goal_id"),
         MessageField::new(feedback_name, "feedback"),
       ],
-      [uuid_reference, feedback_reference],
+      nested_types=[uuid_reference, feedback_reference],
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -197,21 +197,14 @@ fn ActionDefinition::protocol_messages(
 
 ///|
 /// Parse the three message sections of a ROS `.action` definition.
+///
+/// `nested_types` supplies the nested message type references used by the
+/// goal, result, and feedback definitions and defaults to an empty list.
 pub fn parse_action(
   package_name : String,
   action_name : String,
   source : String,
-) -> Result[ActionDefinition, String] {
-  parse_action_with_types(package_name, action_name, source, [])
-}
-
-///|
-/// Parse a ROS `.action` definition with explicit nested message references.
-pub fn parse_action_with_types(
-  package_name : String,
-  action_name : String,
-  source : String,
-  nested_types : Array[MessageTypeReference],
+  nested_types~ : Array[MessageTypeReference] = [],
 ) -> Result[ActionDefinition, String] {
   let (goal_source, result_source, feedback_source) = match
     rosidl_action_sections(source) {
@@ -219,34 +212,34 @@ pub fn parse_action_with_types(
     Err(message) => return Err(message)
   }
   let goal = match
-    parse_message_with_types(
+    parse_message(
       package_name,
       "action",
       action_name + "_Goal",
       goal_source,
-      nested_types,
+      nested_types~,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let result = match
-    parse_message_with_types(
+    parse_message(
       package_name,
       "action",
       action_name + "_Result",
       result_source,
-      nested_types,
+      nested_types~,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let feedback = match
-    parse_message_with_types(
+    parse_message(
       package_name,
       "action",
       action_name + "_Feedback",
       feedback_source,
-      nested_types,
+      nested_types~,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)

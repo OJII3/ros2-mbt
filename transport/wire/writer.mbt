@@ -21,58 +21,84 @@ pub struct DataWriterState {
 }
 
 ///|
+/// Socket and RTPS identity settings for a direct-target writer.
+///
+/// `socket` is borrowed; the caller retains ownership and closes it.
+pub(all) struct RtpsWriterConfig {
+  socket : Udp
+  guid_prefix : @rtps.GuidPrefix
+  vendor_id : @rtps.VendorId
+  reader_id : @rtps.EntityId
+  writer_id : @rtps.EntityId
+  destination : @socket.Addr
+  first_sequence_number : Int64
+}
+
+///|
+/// Socket and RTPS identity settings for a writer targeting one discovered
+/// SEDP subscription.
+///
+/// `socket` is borrowed; the caller retains ownership and closes it.
+pub(all) struct RtpsSubscriptionWriterConfig {
+  socket : Udp
+  guid_prefix : @rtps.GuidPrefix
+  vendor_id : @rtps.VendorId
+  writer_id : @rtps.EntityId
+  subscription : @rtps.SedpEndpointData
+  first_sequence_number : Int64
+}
+
+///|
+/// RTPS writer state settings without socket I/O.
+pub(all) struct RtpsWriterStateConfig {
+  guid_prefix : @rtps.GuidPrefix
+  vendor_id : @rtps.VendorId
+  reader_id : @rtps.EntityId
+  writer_id : @rtps.EntityId
+  first_sequence_number : Int64
+}
+
+///|
 /// Create a best-effort writer for one remote RTPS reader.
-pub fn DataWriter::new(
-  socket : Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  reader_id : @rtps.EntityId,
-  writer_id : @rtps.EntityId,
-  destination : @socket.Addr,
-  first_sequence_number : Int64,
-) -> Result[DataWriter, String] {
+pub fn DataWriter::new(config : RtpsWriterConfig) -> Result[DataWriter, String] {
   let state = match
-    DataWriterState::new(
-      guid_prefix, vendor_id, reader_id, writer_id, first_sequence_number,
-    ) {
+    DataWriterState::new({
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      reader_id: config.reader_id,
+      writer_id: config.writer_id,
+      first_sequence_number: config.first_sequence_number,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok({ socket, destinations: [destination], state, })
+  Ok({ socket: config.socket, destinations: [config.destination], state, })
 }
 
 ///|
 /// Create a Sans-I/O best-effort writer state.
 pub fn DataWriterState::new(
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  reader_id : @rtps.EntityId,
-  writer_id : @rtps.EntityId,
-  first_sequence_number : Int64,
+  config : RtpsWriterStateConfig,
 ) -> Result[DataWriterState, String] {
-  if first_sequence_number < 1L {
+  if config.first_sequence_number < 1L {
     return Err("an RTPS DATA sequence number must be positive")
   }
   Ok({
-    guid_prefix,
-    vendor_id,
-    reader_id,
-    writer_id,
+    guid_prefix: config.guid_prefix,
+    vendor_id: config.vendor_id,
+    reader_id: config.reader_id,
+    writer_id: config.writer_id,
     reader_prefix: None,
-    next_sequence_number: first_sequence_number,
+    next_sequence_number: config.first_sequence_number,
   })
 }
 
 ///|
 /// Create a writer targeting a discovered SEDP subscription endpoint.
 pub fn DataWriter::new_for_subscription(
-  socket : Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  writer_id : @rtps.EntityId,
-  subscription : @rtps.SedpEndpointData,
-  first_sequence_number : Int64,
+  config : RtpsSubscriptionWriterConfig,
 ) -> Result[DataWriter, String] {
+  let subscription = config.subscription
   if subscription.kind() != Subscription {
     return Err("a DataWriter target must be an SEDP subscription")
   }
@@ -90,15 +116,15 @@ pub fn DataWriter::new_for_subscription(
     Err(message) => return Err(message)
   }
   let writer = match
-    DataWriter::new(
-      socket,
-      guid_prefix,
-      vendor_id,
-      subscription.endpoint_guid().entity_id(),
-      writer_id,
-      destinations[0],
-      first_sequence_number,
-    ) {
+    DataWriter::new({
+      socket: config.socket,
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      reader_id: subscription.endpoint_guid().entity_id(),
+      writer_id: config.writer_id,
+      destination: destinations[0],
+      first_sequence_number: config.first_sequence_number,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

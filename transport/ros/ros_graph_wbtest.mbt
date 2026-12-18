@@ -25,9 +25,14 @@ async test "RosGraph forgets endpoints without breaking GUID pairing" {
     subscription_a_guid,
   ).unwrap()
   subscription_a.add_unicast_locator(locator)
-  let publisher_a = ReliableRosDiscoveryPublisher::new_for_subscription(
-    socket, local_prefix, vendor_id, graph_publication_id, subscription_a, 3L,
-  ).unwrap()
+  let publisher_a = ReliableRosDiscoveryPublisher::new_for_subscription({
+    socket,
+    guid_prefix: local_prefix,
+    vendor_id,
+    writer_id: graph_publication_id,
+    subscription: subscription_a,
+    first_sequence_number: 3L,
+  }).unwrap()
 
   let subscription_b_guid = @rtps.Guid::new(
     prefix_b,
@@ -38,9 +43,14 @@ async test "RosGraph forgets endpoints without breaking GUID pairing" {
     subscription_b_guid,
   ).unwrap()
   subscription_b.add_unicast_locator(locator)
-  let publisher_b = ReliableRosDiscoveryPublisher::new_for_subscription(
-    socket, local_prefix, vendor_id, graph_publication_id, subscription_b, 7L,
-  ).unwrap()
+  let publisher_b = ReliableRosDiscoveryPublisher::new_for_subscription({
+    socket,
+    guid_prefix: local_prefix,
+    vendor_id,
+    writer_id: graph_publication_id,
+    subscription: subscription_b,
+    first_sequence_number: 7L,
+  }).unwrap()
 
   let publication_a_guid = @rtps.Guid::new(
     prefix_a,
@@ -51,9 +61,13 @@ async test "RosGraph forgets endpoints without breaking GUID pairing" {
     publication_a_guid,
   ).unwrap()
   publication_a.add_unicast_locator(locator)
-  let reader_a = ReliableRosDiscoverySubscription::new_for_publication(
-    socket, local_prefix, vendor_id, graph_subscription_id, publication_a,
-  ).unwrap()
+  let reader_a = ReliableRosDiscoverySubscription::new_for_publication({
+    socket,
+    guid_prefix: local_prefix,
+    vendor_id,
+    reader_id: graph_subscription_id,
+    publication: publication_a,
+  }).unwrap()
 
   let publication_b_guid = @rtps.Guid::new(
     prefix_b,
@@ -64,9 +78,13 @@ async test "RosGraph forgets endpoints without breaking GUID pairing" {
     publication_b_guid,
   ).unwrap()
   publication_b.add_unicast_locator(locator)
-  let reader_b = ReliableRosDiscoverySubscription::new_for_publication(
-    socket, local_prefix, vendor_id, graph_subscription_id, publication_b,
-  ).unwrap()
+  let reader_b = ReliableRosDiscoverySubscription::new_for_publication({
+    socket,
+    guid_prefix: local_prefix,
+    vendor_id,
+    reader_id: graph_subscription_id,
+    publication: publication_b,
+  }).unwrap()
 
   let graph = RosGraph::new()
   graph.graph_publishers.push({

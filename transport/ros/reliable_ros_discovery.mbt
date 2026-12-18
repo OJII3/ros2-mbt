@@ -1,4 +1,17 @@
 ///|
+/// Socket and RTPS identity settings for a graph-discovery publisher.
+///
+/// `socket` is borrowed; the caller retains ownership and closes it.
+pub(all) struct ReliableRosDiscoveryPublisherConfig {
+  socket : @wire.Udp
+  guid_prefix : @rtps.GuidPrefix
+  vendor_id : @rtps.VendorId
+  writer_id : @rtps.EntityId
+  subscription : @rtps.SedpEndpointData
+  first_sequence_number : Int64
+}
+
+///|
 /// A reliable publisher for `rmw_dds_common/msg/ParticipantEntitiesInfo`.
 pub struct ReliableRosDiscoveryPublisher {
   priv writer : @wire.ReliableDataWriter
@@ -7,22 +20,25 @@ pub struct ReliableRosDiscoveryPublisher {
 ///|
 /// Create a graph-discovery publisher for a matching discovered subscription.
 pub fn ReliableRosDiscoveryPublisher::new_for_subscription(
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  writer_id : @rtps.EntityId,
-  subscription : @rtps.SedpEndpointData,
-  first_sequence_number : Int64,
+  config : ReliableRosDiscoveryPublisherConfig,
 ) -> Result[ReliableRosDiscoveryPublisher, String] {
   match
-    @ros_types.validate_ros_discovery_info_endpoint(subscription, Subscription) {
+    @ros_types.validate_ros_discovery_info_endpoint(
+      config.subscription,
+      Subscription,
+    ) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
   let writer = match
-    @wire.ReliableDataWriter::new_for_subscription(
-      socket, guid_prefix, vendor_id, writer_id, subscription, first_sequence_number,
-    ) {
+    @wire.ReliableDataWriter::new_for_subscription({
+      socket: config.socket,
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      writer_id: config.writer_id,
+      subscription: config.subscription,
+      first_sequence_number: config.first_sequence_number,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -51,7 +67,10 @@ pub async fn ReliableRosDiscoveryPublisher::publish(
   self : ReliableRosDiscoveryPublisher,
   info : @ros_types.ParticipantEntitiesInfo,
 ) -> Result[Unit, String] {
-  self.writer.write(info.to_cdr_bytes())
+  match self.writer.write(info.to_cdr_bytes()) {
+    Ok(_) => Ok(())
+    Err(message) => Err(message)
+  }
 }
 
 ///|
@@ -112,6 +131,18 @@ pub async fn ReliableRosDiscoveryPublisher::handle_message(
 }
 
 ///|
+/// Socket and RTPS identity settings for a graph-discovery subscription.
+///
+/// `socket` is borrowed; the caller retains ownership and closes it.
+pub(all) struct ReliableRosDiscoverySubscriptionConfig {
+  socket : @wire.Udp
+  guid_prefix : @rtps.GuidPrefix
+  vendor_id : @rtps.VendorId
+  reader_id : @rtps.EntityId
+  publication : @rtps.SedpEndpointData
+}
+
+///|
 /// A reliable subscription for `rmw_dds_common/msg/ParticipantEntitiesInfo`.
 pub struct ReliableRosDiscoverySubscription {
   priv reader : @wire.ReliableDataReaderSession
@@ -120,21 +151,24 @@ pub struct ReliableRosDiscoverySubscription {
 ///|
 /// Create a graph-discovery subscription for a matching publication.
 pub fn ReliableRosDiscoverySubscription::new_for_publication(
-  socket : @wire.Udp,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  reader_id : @rtps.EntityId,
-  publication : @rtps.SedpEndpointData,
+  config : ReliableRosDiscoverySubscriptionConfig,
 ) -> Result[ReliableRosDiscoverySubscription, String] {
   match
-    @ros_types.validate_ros_discovery_info_endpoint(publication, Publication) {
+    @ros_types.validate_ros_discovery_info_endpoint(
+      config.publication,
+      Publication,
+    ) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
   let reader = match
-    @wire.ReliableDataReaderSession::new_for_publication(
-      socket, guid_prefix, vendor_id, reader_id, publication,
-    ) {
+    @wire.ReliableDataReaderSession::new_for_publication({
+      socket: config.socket,
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      reader_id: config.reader_id,
+      publication: config.publication,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -146,7 +180,7 @@ pub fn ReliableRosDiscoverySubscription::new_for_publication(
 pub async fn ReliableRosDiscoverySubscription::receive(
   self : ReliableRosDiscoverySubscription,
 ) -> Result[(@ros_types.ParticipantEntitiesInfo, @socket.Addr), String] {
-  let (data, source) = match self.reader.receive_data() {
+  let (data, _, source) = match self.reader.receive_data() {
     Ok(value) => value
     Err(message) => return Err(message)
   }

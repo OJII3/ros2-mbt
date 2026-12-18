@@ -34,14 +34,14 @@ async test "discovery accepts GUIDPREFIX_UNKNOWN as an all-participants destinat
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
-    local_participant,
-    participant_reader,
-    participant_writer,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
+    participant: local_participant,
+    reader_id: participant_reader,
+    writer_id: participant_writer,
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let endpoint_writer = @rtps.EntityId::new(b"pub", 0x03).unwrap()
   let publication = @rtps.SedpEndpointData::new(
     Publication,
@@ -125,14 +125,14 @@ async test "discovery session writes a new sample for each SPDP refresh" {
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let session = match
-    @discovery.DiscoverySession::new(
-      sender,
+    @discovery.DiscoverySession::new({
+      socket: sender,
       participant,
       reader_id,
       writer_id,
-      receiver.local_addr(),
-      1L,
-    ) {
+      destination: receiver.local_addr(),
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -239,14 +239,14 @@ async test "discovery session ignores DATA without payload or key" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
-    local_participant,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
+    participant: local_participant,
     reader_id,
     writer_id,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   let message = @rtps.Message::new(
     @rtps.Header::new(remote_prefix, @rtps.VendorId::new(1, 15)),
   )
@@ -315,14 +315,14 @@ async test "discovery session ignores SPDP from another domain" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
-    local_participant,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
+    participant: local_participant,
     reader_id,
     writer_id,
-    @wire.udp_ipv4_addr(0x7F000001U, 0),
-    1L,
-  ).unwrap()
+    destination: @wire.udp_ipv4_addr(0x7F000001U, 0),
+    first_sequence_number: 1L,
+  }).unwrap()
   send_spdp(
     sender,
     other_domain,
@@ -406,14 +406,14 @@ async test "discovery session uses its domain when SPDP omits PID_DOMAIN_ID" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let session = @discovery.DiscoverySession::new(
-    receiver,
-    local_participant,
+  let session = @discovery.DiscoverySession::new({
+    socket: receiver,
+    participant: local_participant,
     reader_id,
     writer_id,
-    sender.local_addr(),
-    1L,
-  ).unwrap()
+    destination: sender.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
   send_message(sender, message, session.local_addr()).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()
   match event {
@@ -471,14 +471,16 @@ async test "discovery session receives from an additional metatraffic socket" {
   let metatraffic = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer metatraffic.close()
   let session = match
-    @discovery.DiscoverySession::new_with_receive_sockets(
-      primary,
-      [metatraffic],
-      participant,
-      reader_id,
-      writer_id,
-      sender.local_addr(),
-      1L,
+    @discovery.DiscoverySession::new(
+      {
+        socket: primary,
+        participant,
+        reader_id,
+        writer_id,
+        destination: sender.local_addr(),
+        first_sequence_number: 1L,
+      },
+      receive_sockets=[metatraffic],
     ) {
     Ok(value) => value
     Err(message) => fail(message)

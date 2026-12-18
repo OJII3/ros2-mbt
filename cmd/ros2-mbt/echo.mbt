@@ -194,14 +194,14 @@ async fn run_topic_echo(
     let is_reliable = publisher_qos.reliability() == @rtps.RELIABILITY_RELIABLE
     let echo_result = if is_reliable {
       let subscription = match
-        @transport.ReliableRosSubscription::new_for_publication(
+        @transport.ReliableRosSubscription::new_for_publication({
           topic,
-          user_socket,
-          cli.prefix,
-          cli.vendor_id,
+          socket: user_socket,
+          guid_prefix: cli.prefix,
+          vendor_id: cli.vendor_id,
           reader_id,
           publication,
-        ) {
+        }) {
         Ok(value) => value
         Err(message) => {
           result = Err(message)
@@ -211,12 +211,12 @@ async fn run_topic_echo(
       echo_reliable(subscription, schema)
     } else {
       let subscription = match
-        @transport.RosSubscription::new_for_publication_with_prefix(
+        @transport.RosSubscription::new_for_publication(
           topic,
           user_socket,
-          cli.prefix,
           reader_id,
           publication,
+          participant_prefix=cli.prefix,
         ) {
         Ok(value) => value
         Err(message) => {

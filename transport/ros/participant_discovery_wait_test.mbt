@@ -9,21 +9,25 @@ async fn wait_test_participant() -> Result[
   let remote_prefix = @rtps.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let participant_data = @wire.new_ddsi_participant(
-    local_prefix,
-    @rtps.VendorId::new(1, 15),
-    0,
-    0,
-    0x7F000001U,
-    60,
-  ).unwrap()
+  let participant_data = @wire.new_ddsi_participant({
+    guid_prefix: local_prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    domain_id: 0,
+    participant_id: 0,
+    ip: 0x7F000001U,
+    lease_seconds: 60,
+  }).unwrap()
   let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let participant = match
-    @ros.RosParticipant::from_sockets(
-      discovery_socket, user_socket, participant_data, 0, 1L,
-    ) {
+    @ros.RosParticipant::from_sockets({
+      discovery_socket,
+      user_socket,
+      participant: participant_data,
+      domain_id: 0,
+      first_sequence_number: 1L,
+    }) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -64,11 +68,11 @@ async test "discovery wait times out promptly and remains usable" {
   send_data(
     sender,
     publication
-    .to_data_submessage_with_vendor(
-      @rtps.VendorId::new(1, 15),
+    .to_data_submessage(
       @rtps.SedpEndpointKind::Publication.builtin_reader_id(),
       @rtps.SedpEndpointKind::Publication.builtin_writer_id(),
       1L,
+      vendor_id=@rtps.VendorId::new(1, 15),
     )
     .unwrap(),
     remote_prefix,
@@ -165,11 +169,11 @@ async test "concurrent discovery waiters share graph updates without stealing ev
       send_data(
         sender,
         publication
-        .to_data_submessage_with_vendor(
-          vendor_id,
+        .to_data_submessage(
           @rtps.SedpEndpointKind::Publication.builtin_reader_id(),
           @rtps.SedpEndpointKind::Publication.builtin_writer_id(),
           1L,
+          vendor_id~,
         )
         .unwrap(),
         remote_prefix,
@@ -179,11 +183,11 @@ async test "concurrent discovery waiters share graph updates without stealing ev
       send_data(
         sender,
         subscription
-        .to_data_submessage_with_vendor(
-          vendor_id,
+        .to_data_submessage(
           @rtps.SedpEndpointKind::Subscription.builtin_reader_id(),
           @rtps.SedpEndpointKind::Subscription.builtin_writer_id(),
           1L,
+          vendor_id~,
         )
         .unwrap(),
         remote_prefix,

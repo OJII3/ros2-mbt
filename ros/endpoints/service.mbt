@@ -106,24 +106,14 @@ pub fn ros_service_payload_from_cdr(
 
 ///|
 /// Create a service descriptor for a `package/srv/Service` interface.
+///
+/// Actions and other generated interfaces can override `interface_namespace`;
+/// it defaults to `"srv"`.
 pub fn RosService::new(
   ros_name : String,
   package_name : String,
   service_name : String,
-) -> Result[RosService, String] {
-  RosService::new_with_interface_namespace(
-    ros_name, package_name, "srv", service_name,
-  )
-}
-
-///|
-/// Create a service descriptor using an explicit ROS interface namespace.
-/// This is also used by ROS actions, whose generated services use `action`.
-pub fn RosService::new_with_interface_namespace(
-  ros_name : String,
-  package_name : String,
-  interface_namespace : String,
-  service_name : String,
+  interface_namespace~ : String = "srv",
 ) -> Result[RosService, String] {
   let dds_request_name = match @names.ros_service_request_to_dds(ros_name) {
     Ok(value) => value
@@ -192,33 +182,18 @@ pub fn RosService::dds_response_type_name(self : RosService) -> String {
 
 ///|
 /// Build the SEDP endpoint identity for a service request endpoint.
+///
+/// The default QoS is reliable, volatile, keep-last with depth 10. When
+/// `type_hash` is supplied it is advertised in USER_DATA, and when
+/// `related_endpoint` is supplied it is advertised as the paired response
+/// endpoint.
 pub fn RosService::request_to_sedp(
   self : RosService,
   kind : @discovery.SedpEndpointKind,
   endpoint_guid : @core.Guid,
-) -> Result[@discovery.SedpEndpointData, String] {
-  service_endpoint_to_sedp(
-    kind,
-    endpoint_guid,
-    self.dds_request_name,
-    self.dds_request_type_name,
-    @discovery.SedpQos::new(
-      @discovery.RELIABILITY_RELIABLE,
-      @discovery.DURABILITY_VOLATILE,
-      @discovery.HISTORY_KEEP_LAST,
-      10,
-    ),
-    None,
-  )
-}
-
-///|
-/// Build a service request SEDP endpoint with explicit DDS QoS.
-pub fn RosService::request_to_sedp_with_qos(
-  self : RosService,
-  kind : @discovery.SedpEndpointKind,
-  endpoint_guid : @core.Guid,
-  qos : @discovery.SedpQos,
+  qos~ : @discovery.SedpQos = @discovery.SedpQos::reliable(),
+  type_hash? : String,
+  related_endpoint? : @core.Guid,
 ) -> Result[@discovery.SedpEndpointData, String] {
   service_endpoint_to_sedp(
     kind,
@@ -226,79 +201,25 @@ pub fn RosService::request_to_sedp_with_qos(
     self.dds_request_name,
     self.dds_request_type_name,
     qos,
-    None,
-  )
-}
-
-///|
-/// Build a service request SEDP endpoint and advertise its ROS type hash.
-pub fn RosService::request_to_sedp_with_qos_and_type_hash(
-  self : RosService,
-  kind : @discovery.SedpEndpointKind,
-  endpoint_guid : @core.Guid,
-  qos : @discovery.SedpQos,
-  type_hash : String,
-) -> Result[@discovery.SedpEndpointData, String] {
-  self
-  .request_to_sedp_with_qos(kind, endpoint_guid, qos)
-  .map(fn(endpoint) {
-    endpoint.add_parameter(@discovery.qos_user_data_type_hash(type_hash))
-    endpoint
-  })
-}
-
-///|
-/// Build a service request SEDP endpoint linked to its response endpoint.
-pub fn RosService::request_to_sedp_with_related_endpoint(
-  self : RosService,
-  kind : @discovery.SedpEndpointKind,
-  endpoint_guid : @core.Guid,
-  related_endpoint_guid : @core.Guid,
-) -> Result[@discovery.SedpEndpointData, String] {
-  service_endpoint_to_sedp(
-    kind,
-    endpoint_guid,
-    self.dds_request_name,
-    self.dds_request_type_name,
-    @discovery.SedpQos::new(
-      @discovery.RELIABILITY_RELIABLE,
-      @discovery.DURABILITY_VOLATILE,
-      @discovery.HISTORY_KEEP_LAST,
-      10,
-    ),
-    Some(related_endpoint_guid),
+    type_hash,
+    related_endpoint,
   )
 }
 
 ///|
 /// Build the SEDP endpoint identity for a service response endpoint.
+///
+/// The default QoS is reliable, volatile, keep-last with depth 10. When
+/// `type_hash` is supplied it is advertised in USER_DATA, and when
+/// `related_endpoint` is supplied it is advertised as the paired request
+/// endpoint.
 pub fn RosService::response_to_sedp(
   self : RosService,
   kind : @discovery.SedpEndpointKind,
   endpoint_guid : @core.Guid,
-) -> Result[@discovery.SedpEndpointData, String] {
-  service_endpoint_to_sedp(
-    kind,
-    endpoint_guid,
-    self.dds_response_name,
-    self.dds_response_type_name,
-    @discovery.SedpQos::new(
-      @discovery.RELIABILITY_RELIABLE,
-      @discovery.DURABILITY_VOLATILE,
-      @discovery.HISTORY_KEEP_LAST,
-      10,
-    ),
-    None,
-  )
-}
-
-///|
-/// Build a service response SEDP endpoint with explicit DDS QoS.
-pub fn RosService::response_to_sedp_with_qos(
-  self : RosService,
-  kind : @discovery.SedpEndpointKind,
-  endpoint_guid : @core.Guid,
-  qos : @discovery.SedpQos,
+  qos~ : @discovery.SedpQos = @discovery.SedpQos::reliable(),
+  type_hash? : String,
+  related_endpoint? : @core.Guid,
 ) -> Result[@discovery.SedpEndpointData, String] {
   service_endpoint_to_sedp(
     kind,
@@ -306,47 +227,8 @@ pub fn RosService::response_to_sedp_with_qos(
     self.dds_response_name,
     self.dds_response_type_name,
     qos,
-    None,
-  )
-}
-
-///|
-/// Build a service response SEDP endpoint and advertise its ROS type hash.
-pub fn RosService::response_to_sedp_with_qos_and_type_hash(
-  self : RosService,
-  kind : @discovery.SedpEndpointKind,
-  endpoint_guid : @core.Guid,
-  qos : @discovery.SedpQos,
-  type_hash : String,
-) -> Result[@discovery.SedpEndpointData, String] {
-  self
-  .response_to_sedp_with_qos(kind, endpoint_guid, qos)
-  .map(fn(endpoint) {
-    endpoint.add_parameter(@discovery.qos_user_data_type_hash(type_hash))
-    endpoint
-  })
-}
-
-///|
-/// Build a service response SEDP endpoint linked to its request endpoint.
-pub fn RosService::response_to_sedp_with_related_endpoint(
-  self : RosService,
-  kind : @discovery.SedpEndpointKind,
-  endpoint_guid : @core.Guid,
-  related_endpoint_guid : @core.Guid,
-) -> Result[@discovery.SedpEndpointData, String] {
-  service_endpoint_to_sedp(
-    kind,
-    endpoint_guid,
-    self.dds_response_name,
-    self.dds_response_type_name,
-    @discovery.SedpQos::new(
-      @discovery.RELIABILITY_RELIABLE,
-      @discovery.DURABILITY_VOLATILE,
-      @discovery.HISTORY_KEEP_LAST,
-      10,
-    ),
-    Some(related_endpoint_guid),
+    type_hash,
+    related_endpoint,
   )
 }
 
@@ -357,6 +239,7 @@ fn service_endpoint_to_sedp(
   topic_name : String,
   type_name : String,
   qos : @discovery.SedpQos,
+  type_hash : String?,
   related_endpoint_guid : @core.Guid?,
 ) -> Result[@discovery.SedpEndpointData, String] {
   if qos.reliability() != @discovery.RELIABILITY_RELIABLE {
@@ -386,6 +269,11 @@ fn service_endpoint_to_sedp(
           endpoint.add_parameter(
             @core.Parameter::new(@core.PID_RELATED_ENTITY_GUID, guid.to_bytes()),
           )
+        None => ()
+      }
+      match type_hash {
+        Some(hash) =>
+          endpoint.add_parameter(@discovery.qos_user_data_type_hash(hash))
         None => ()
       }
       endpoint

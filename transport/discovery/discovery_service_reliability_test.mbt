@@ -41,14 +41,14 @@ async test "discovery service retransmits SEDP samples requested by ACKNACK" {
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let service = @discovery.DiscoveryService::new(
-    @discovery.DiscoverySession::new(
-      sender,
-      local_participant,
-      spdp_reader,
-      spdp_writer,
-      receiver.local_addr(),
-      1L,
-    ).unwrap(),
+    @discovery.DiscoverySession::new({
+      socket: sender,
+      participant: local_participant,
+      reader_id: spdp_reader,
+      writer_id: spdp_writer,
+      destination: receiver.local_addr(),
+      first_sequence_number: 1L,
+    }).unwrap(),
   )
   let endpoint = @rtps.SedpEndpointData::new(
     Publication,

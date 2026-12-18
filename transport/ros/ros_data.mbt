@@ -7,54 +7,27 @@ pub struct RosSubscription {
 
 ///|
 /// Create a subscription for a discovered publication with a matching topic.
+///
+/// When `participant_prefix` is supplied, INFO_DST submessages addressed to
+/// another participant are filtered out.
 pub fn RosSubscription::new_for_publication(
   topic : @ros_types.RosTopic,
   socket : @wire.Udp,
   reader_id : @rtps.EntityId,
   publication : @rtps.SedpEndpointData,
-) -> Result[RosSubscription, String] {
-  ros_subscription_for_publication(topic, socket, None, reader_id, publication)
-}
-
-///|
-/// Create a best-effort subscription that filters INFO_DST for its participant.
-pub fn RosSubscription::new_for_publication_with_prefix(
-  topic : @ros_types.RosTopic,
-  socket : @wire.Udp,
-  participant_prefix : @rtps.GuidPrefix,
-  reader_id : @rtps.EntityId,
-  publication : @rtps.SedpEndpointData,
-) -> Result[RosSubscription, String] {
-  ros_subscription_for_publication(
-    topic,
-    socket,
-    Some(participant_prefix),
-    reader_id,
-    publication,
-  )
-}
-
-///|
-fn ros_subscription_for_publication(
-  topic : @ros_types.RosTopic,
-  socket : @wire.Udp,
-  participant_prefix : @rtps.GuidPrefix?,
-  reader_id : @rtps.EntityId,
-  publication : @rtps.SedpEndpointData,
+  participant_prefix? : @rtps.GuidPrefix,
 ) -> Result[RosSubscription, String] {
   if publication.topic_name() != topic.dds_name() ||
     publication.type_name() != topic.dds_type_name() {
     return Err("the discovered publication does not match the ROS topic")
   }
   let reader = match
-    (match participant_prefix {
-      Some(prefix) =>
-        @wire.DataReader::new_for_publication_with_prefix(
-          socket, prefix, reader_id, publication,
-        )
-      None =>
-        @wire.DataReader::new_for_publication(socket, reader_id, publication)
-    }) {
+    @wire.DataReader::new_for_publication(
+      socket,
+      reader_id,
+      publication,
+      participant_prefix?,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

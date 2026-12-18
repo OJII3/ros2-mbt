@@ -20,13 +20,13 @@ async test "reliable reader handles an already received DATA datagram" {
     "std_msgs::msg::dds_::String_",
   ).unwrap()
   publication.add_unicast_locator(locator)
-  let reader = @wire.ReliableDataReaderSession::new_for_publication(
-    receiver,
-    prefix,
-    @rtps.VendorId::new(1, 15),
+  let reader = @wire.ReliableDataReaderSession::new_for_publication({
+    socket: receiver,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
     reader_id,
     publication,
-  ).unwrap()
+  }).unwrap()
   let data = @rtps.DataSubmessage::new(reader_id, writer_id, 1L, b"payload")
   let received = reader
     .handle_message(
@@ -101,13 +101,13 @@ async test "reliable reader session receives discovered publication data" {
   }
   publication.add_unicast_locator(locator)
   let reader = match
-    @wire.ReliableDataReaderSession::new_for_publication(
-      receiver,
-      prefix,
-      @rtps.VendorId::new(1, 15),
+    @wire.ReliableDataReaderSession::new_for_publication({
+      socket: receiver,
+      guid_prefix: prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
       reader_id,
       publication,
-    ) {
+    }) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -184,7 +184,7 @@ async test "reliable reader session receives discovered publication data" {
     Ok(value) => value
     Err(message) => fail(message)
   }
-  let (decoded, source) = match test_receive(() => reader.receive_data()) {
+  let (decoded, _, source) = match test_receive(() => reader.receive_data()) {
     Ok(value) => value
     Err(message) => fail(message)
   }
@@ -231,13 +231,13 @@ async test "reliable reader session applies GAP before acknowledging HEARTBEAT" 
     "std_msgs::msg::dds_::String_",
   ).unwrap()
   publication.add_unicast_locator(locator)
-  let reader = @wire.ReliableDataReaderSession::new_for_publication(
-    receiver,
-    prefix,
-    @rtps.VendorId::new(1, 15),
+  let reader = @wire.ReliableDataReaderSession::new_for_publication({
+    socket: receiver,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
     reader_id,
     publication,
-  ).unwrap()
+  }).unwrap()
   let gap = @rtps.GapSubmessage::new(reader_id, writer_id, 2L, 4L, 5U, [
     0x90000000U,
   ]).unwrap()
@@ -294,13 +294,13 @@ async test "reliable reader session limits ACKNACK to the first missing window" 
     "std_msgs::msg::dds_::String_",
   ).unwrap()
   publication.add_unicast_locator(locator)
-  let reader = @wire.ReliableDataReaderSession::new_for_publication(
-    receiver,
-    prefix,
-    @rtps.VendorId::new(1, 15),
+  let reader = @wire.ReliableDataReaderSession::new_for_publication({
+    socket: receiver,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
     reader_id,
     publication,
-  ).unwrap()
+  }).unwrap()
   let heartbeat = @rtps.HeartbeatSubmessage::new(
     reader_id, writer_id, 1L, 300L, 1U,
   ).unwrap()
@@ -344,13 +344,13 @@ async test "reliable reader session sends NACK_FRAG windows for a large sample" 
     "std_msgs::msg::dds_::String_",
   ).unwrap()
   publication.add_unicast_locator(locator)
-  let reader = @wire.ReliableDataReaderSession::new_for_publication(
-    receiver,
-    prefix,
-    @rtps.VendorId::new(1, 15),
+  let reader = @wire.ReliableDataReaderSession::new_for_publication({
+    socket: receiver,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
     reader_id,
     publication,
-  ).unwrap()
+  }).unwrap()
   send_heartbeat_frag(
     sender,
     @rtps.HeartbeatFragSubmessage::new(reader_id, writer_id, 10L, 300U, 1U).unwrap(),
@@ -397,13 +397,13 @@ async test "reliable reader session reassembles DATA_FRAG over UDP" {
     "std_msgs::msg::dds_::String_",
   ).unwrap()
   publication.add_unicast_locator(locator)
-  let reader = @wire.ReliableDataReaderSession::new_for_publication(
-    receiver,
-    prefix,
-    @rtps.VendorId::new(1, 15),
+  let reader = @wire.ReliableDataReaderSession::new_for_publication({
+    socket: receiver,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
     reader_id,
     publication,
-  ).unwrap()
+  }).unwrap()
   let first_fragment = @rtps.DataFragSubmessage::new(
     reader_id,
     writer_id,
@@ -470,9 +470,7 @@ async test "reliable reader session reassembles DATA_FRAG over UDP" {
       Err(message) => fail(message)
     }
   }
-  let (data, identity, _) = test_receive(() => {
-    reader.receive_data_with_identity()
-  }).unwrap()
+  let (data, identity, _) = test_receive(() => reader.receive_data()).unwrap()
   assert_eq(data.writer_sequence_number(), 4L)
   assert_eq(data.serialized_payload(), b"abcdefghij")
   assert_eq(identity.sequence_number(), 4L)

@@ -43,13 +43,15 @@ async fn main {
   }
   let participant = match
     @transport.RosParticipant::new_ddsi(
-      prefix,
-      vendor_id,
-      config.domain_id,
-      44U,
-      config.ip,
-      60,
-      1L,
+      {
+        guid_prefix: prefix,
+        vendor_id,
+        domain_id: config.domain_id,
+        participant_id: 44U,
+        ip: config.ip,
+        lease_seconds: 60,
+        first_sequence_number: 1L,
+      },
       multicast_interface?=config.multicast_interface,
     ) {
     Ok(value) => value
@@ -75,9 +77,12 @@ async fn main {
     }
   }
   match
-    participant.register_service_server_with_type_hashes(
-      service, request_reader_id, response_writer_id, "RIHS01_000c5fd92d6b2e1a05949348f584d6d652adea1e92d691792011ac2273508302",
-      "RIHS01_de5c030d4af33cba2749310b249737b631594703f9300495f48bffb2b44dcc2f",
+    participant.register_service_server(
+      service,
+      request_reader_id,
+      response_writer_id,
+      request_type_hash="RIHS01_000c5fd92d6b2e1a05949348f584d6d652adea1e92d691792011ac2273508302",
+      response_type_hash="RIHS01_de5c030d4af33cba2749310b249737b631594703f9300495f48bffb2b44dcc2f",
     ) {
     Ok(_) => ()
     Err(message) => {
@@ -184,18 +189,20 @@ async fn serve_once(
             _ => DdsRpcInline
           }
           let ready = match
-            @transport.RosServiceServer::new_with_wire_format(
-              service,
-              participant.user_socket(),
-              participant.user_socket(),
-              prefix,
-              vendor_id,
-              request_reader_id,
-              request_publication,
-              response_writer_id,
-              response_subscription,
-              1L,
-              wire_format,
+            @transport.RosServiceServer::new(
+              {
+                service,
+                request_socket: participant.user_socket(),
+                response_socket: participant.user_socket(),
+                guid_prefix: prefix,
+                vendor_id,
+                request_reader_id,
+                request_publication,
+                response_writer_id,
+                response_subscription,
+                first_response_sequence_number: 1L,
+              },
+              wire_format~,
             ) {
             Ok(server) => server
             Err(message) => {

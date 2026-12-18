@@ -17,30 +17,29 @@ pub fn RosAction::new(
   action_name : String,
 ) -> Result[RosAction, String] {
   let send_goal_service = match
-    RosService::new_with_interface_namespace(
+    RosService::new(
       ros_name + "/_action/send_goal",
       package_name,
-      "action",
       action_name + "_SendGoal",
+      interface_namespace="action",
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let get_result_service = match
-    RosService::new_with_interface_namespace(
+    RosService::new(
       ros_name + "/_action/get_result",
       package_name,
-      "action",
       action_name + "_GetResult",
+      interface_namespace="action",
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let cancel_goal_service = match
-    RosService::new_with_interface_namespace(
+    RosService::new(
       ros_name + "/_action/cancel_goal",
       "action_msgs",
-      "srv",
       "CancelGoal",
     ) {
     Ok(value) => value

@@ -877,6 +877,7 @@ fn sedp_has_parameter(parameters : Array[@core.Parameter], id : UInt16) -> Bool 
 /// Serialize this endpoint sample as a discovery parameter list.
 pub fn SedpEndpointData::to_parameter_list(
   self : SedpEndpointData,
+  vendor_id? : @core.VendorId,
 ) -> Result[@core.ParameterList, String] {
   let parameters = @core.ParameterList::new()
   parameters.add(
@@ -942,59 +943,41 @@ pub fn SedpEndpointData::to_parameter_list(
       parameters.add(parameter)
     }
   }
-  Ok(parameters)
-}
-
-///|
-/// Serialize an endpoint with the protocol and vendor parameters emitted by
-/// the local RTPS implementation.
-pub fn SedpEndpointData::to_parameter_list_with_vendor(
-  self : SedpEndpointData,
-  vendor_id : @core.VendorId,
-) -> Result[@core.ParameterList, String] {
-  let parameters = match self.to_parameter_list() {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  match vendor_id {
+    Some(vendor) => {
+      parameters.add(
+        @core.Parameter::new(
+          @core.PID_PROTOCOL_VERSION,
+          Bytes::from_array([
+            @core.PROTOCOL_VERSION_MAJOR,
+            @core.PROTOCOL_VERSION_MINOR,
+            0,
+            0,
+          ]),
+        ),
+      )
+      parameters.add(
+        @core.Parameter::new(
+          @core.PID_VENDOR_ID,
+          Bytes::from_array([vendor.major, vendor.minor, 0, 0]),
+        ),
+      )
+    }
+    None => ()
   }
-  parameters.add(
-    @core.Parameter::new(
-      @core.PID_PROTOCOL_VERSION,
-      Bytes::from_array([
-        @core.PROTOCOL_VERSION_MAJOR,
-        @core.PROTOCOL_VERSION_MINOR,
-        0,
-        0,
-      ]),
-    ),
-  )
-  parameters.add(
-    @core.Parameter::new(
-      @core.PID_VENDOR_ID,
-      Bytes::from_array([vendor_id.major, vendor_id.minor, 0, 0]),
-    ),
-  )
   Ok(parameters)
 }
 
 ///|
 /// Serialize this endpoint sample as a CDR little-endian payload.
+///
+/// When `vendor_id` is supplied, the payload also includes the protocol and
+/// vendor identity parameters emitted by the local RTPS implementation.
 pub fn SedpEndpointData::to_cdr_bytes(
   self : SedpEndpointData,
+  vendor_id? : @core.VendorId,
 ) -> Result[Bytes, String] {
-  let parameters = match self.to_parameter_list() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok(parameters.to_cdr_bytes())
-}
-
-///|
-/// Serialize an endpoint payload including its protocol and vendor identity.
-pub fn SedpEndpointData::to_cdr_bytes_with_vendor(
-  self : SedpEndpointData,
-  vendor_id : @core.VendorId,
-) -> Result[Bytes, String] {
-  let parameters = match self.to_parameter_list_with_vendor(vendor_id) {
+  let parameters = match self.to_parameter_list(vendor_id?) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -1003,13 +986,17 @@ pub fn SedpEndpointData::to_cdr_bytes_with_vendor(
 
 ///|
 /// Build a DATA submessage carrying this SEDP endpoint sample.
+///
+/// When `vendor_id` is supplied, the payload includes protocol and vendor
+/// identity parameters.
 pub fn SedpEndpointData::to_data_submessage(
   self : SedpEndpointData,
   reader_id : @core.EntityId,
   writer_id : @core.EntityId,
   writer_sequence_number : Int64,
+  vendor_id? : @core.VendorId,
 ) -> Result[@core.DataSubmessage, String] {
-  let payload = match self.to_cdr_bytes() {
+  let payload = match self.to_cdr_bytes(vendor_id?) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -1031,26 +1018,6 @@ pub fn SedpEndpointData::to_dispose_data_submessage(
   @core.DataSubmessage::new(reader_id, writer_id, writer_sequence_number, b"")
   .with_key(self.endpoint_guid.to_bytes())
   .with_status_info(@core.STATUS_INFO_DISPOSED | @core.STATUS_INFO_UNREGISTERED)
-}
-
-///|
-/// Build an SEDP DATA submessage with protocol and vendor identity parameters.
-pub fn SedpEndpointData::to_data_submessage_with_vendor(
-  self : SedpEndpointData,
-  vendor_id : @core.VendorId,
-  reader_id : @core.EntityId,
-  writer_id : @core.EntityId,
-  writer_sequence_number : Int64,
-) -> Result[@core.DataSubmessage, String] {
-  let payload = match self.to_cdr_bytes_with_vendor(vendor_id) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok(
-    @core.DataSubmessage::new(
-      reader_id, writer_id, writer_sequence_number, payload,
-    ),
-  )
 }
 
 ///|
@@ -1088,8 +1055,11 @@ pub fn SedpEndpointData::to_message(
   writer_sequence_number : Int64,
 ) -> Result[@core.Message, String] {
   let data = match
-    self.to_data_submessage_with_vendor(
-      vendor_id, reader_id, writer_id, writer_sequence_number,
+    self.to_data_submessage(
+      reader_id,
+      writer_id,
+      writer_sequence_number,
+      vendor_id~,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)

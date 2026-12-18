@@ -64,23 +64,17 @@ pub struct DiscoveryEngine {
 ///|
 /// Create a discovery engine for the local participant.
 pub fn DiscoveryEngine::new(
-  participant : SpdpParticipantData,
-  reader_id : @core.EntityId,
-  writer_id : @core.EntityId,
-  destination : @core.Locator,
-  first_sequence_number : Int64,
+  config : DiscoveryEndpointConfig,
 ) -> Result[DiscoveryEngine, String] {
-  let sender = match
-    DiscoverySender::new(
-      participant, reader_id, writer_id, destination, first_sequence_number,
-    ) {
+  let sender = match DiscoverySender::new(config) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  let participant = config.participant
   Ok({
     participant,
-    reader_id,
-    writer_id,
+    reader_id: config.reader_id,
+    writer_id: config.writer_id,
     sender,
     spdp: SpdpState::new(participant),
     heartbeat_deadline: None,

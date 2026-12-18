@@ -92,10 +92,10 @@ test "ROS service rejects incompatible QoS" {
     Err(message) => fail(message)
   }
   assert_true(
-    service.request_to_sedp_with_qos(
+    service.request_to_sedp(
       Publication,
       @core.Guid::new(prefix, endpoint_id),
-      @discovery.SedpQos::new(
+      qos=@discovery.SedpQos::new(
         @discovery.RELIABILITY_BEST_EFFORT,
         @discovery.DURABILITY_VOLATILE,
         @discovery.HISTORY_KEEP_LAST,
@@ -119,17 +119,13 @@ test "ROS service SEDP links request and response endpoints" {
   let request_guid = @core.Guid::new(prefix, request_id)
   let response_guid = @core.Guid::new(prefix, response_id)
   let request = service
-    .request_to_sedp_with_related_endpoint(
-      Publication,
-      request_guid,
-      response_guid,
-    )
+    .request_to_sedp(Publication, request_guid, related_endpoint=response_guid)
     .unwrap()
   let response = service
-    .response_to_sedp_with_related_endpoint(
+    .response_to_sedp(
       Subscription,
       response_guid,
-      request_guid,
+      related_endpoint=request_guid,
     )
     .unwrap()
   let decoded_request = @discovery.SedpEndpointData::from_cdr_bytes(
@@ -180,31 +176,93 @@ test "ROS service SEDP can advertise request and response type hashes" {
   let request_hash = "RIHS01_request_hash"
   let response_hash = "RIHS01_response_hash"
   let request = service
-    .request_to_sedp_with_qos_and_type_hash(
+    .request_to_sedp(
       Subscription,
       request_guid,
-      @discovery.SedpQos::new(
+      qos=@discovery.SedpQos::new(
         @discovery.RELIABILITY_RELIABLE,
         @discovery.DURABILITY_VOLATILE,
         @discovery.HISTORY_KEEP_LAST,
         10,
       ),
-      request_hash,
+      type_hash=request_hash,
     )
     .unwrap()
   let response = service
-    .response_to_sedp_with_qos_and_type_hash(
+    .response_to_sedp(
       Publication,
       response_guid,
-      @discovery.SedpQos::new(
+      qos=@discovery.SedpQos::new(
         @discovery.RELIABILITY_RELIABLE,
         @discovery.DURABILITY_VOLATILE,
         @discovery.HISTORY_KEEP_LAST,
         10,
       ),
-      response_hash,
+      type_hash=response_hash,
     )
     .unwrap()
   assert_eq(request.type_hash(), Ok(Some(request_hash)))
   assert_eq(response.type_hash(), Ok(Some(response_hash)))
+}
+
+///|
+test "ROS service SEDP combines default QoS, type hash, and related endpoint" {
+  let service = @endpoints.RosService::new(
+    "/add_two_ints", "example_interfaces", "AddTwoInts",
+  ).unwrap()
+  let prefix = @core.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let request_guid = @core.Guid::new(
+    prefix,
+    @core.EntityId::new(b"req", 0xC7).unwrap(),
+  )
+  let response_guid = @core.Guid::new(
+    prefix,
+    @core.EntityId::new(b"res", 0xC2).unwrap(),
+  )
+  let request_hash = "RIHS01_request_default_hash"
+  let response_hash = "RIHS01_response_default_hash"
+  let request = service
+    .request_to_sedp(
+      Subscription,
+      request_guid,
+      type_hash=request_hash,
+      related_endpoint=response_guid,
+    )
+    .unwrap()
+  let response = service
+    .response_to_sedp(
+      Publication,
+      response_guid,
+      type_hash=response_hash,
+      related_endpoint=request_guid,
+    )
+    .unwrap()
+  assert_eq(
+    request.qos().unwrap().reliability(),
+    @discovery.RELIABILITY_RELIABLE,
+  )
+  assert_eq(request.qos().unwrap().history(), @discovery.HISTORY_KEEP_LAST)
+  assert_eq(request.qos().unwrap().depth(), 10)
+  assert_eq(request.type_hash(), Ok(Some(request_hash)))
+  assert_eq(
+    response.qos().unwrap().reliability(),
+    @discovery.RELIABILITY_RELIABLE,
+  )
+  assert_eq(response.type_hash(), Ok(Some(response_hash)))
+  let mut request_related : Bytes? = None
+  let mut response_related : Bytes? = None
+  for parameter in request.to_parameter_list().unwrap().values() {
+    if parameter.id() == @core.PID_RELATED_ENTITY_GUID {
+      request_related = Some(parameter.value())
+    }
+  }
+  for parameter in response.to_parameter_list().unwrap().values() {
+    if parameter.id() == @core.PID_RELATED_ENTITY_GUID {
+      response_related = Some(parameter.value())
+    }
+  }
+  assert_eq(request_related, Some(response_guid.to_bytes()))
+  assert_eq(response_related, Some(request_guid.to_bytes()))
 }

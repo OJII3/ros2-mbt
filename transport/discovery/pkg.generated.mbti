@@ -77,14 +77,28 @@ pub fn DiscoverySession::close(Self) -> Unit
 pub async fn DiscoverySession::dispose_once(Self) -> Result[Unit, String]
 pub async fn DiscoverySession::flush_outgoing(Self) -> Result[Unit, String]
 pub fn DiscoverySession::local_addr(Self) -> @socket.Addr
-pub fn DiscoverySession::new(@wire.Udp, @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, @core.EntityId, @core.EntityId, @socket.Addr, Int64) -> Result[Self, String]
-pub fn DiscoverySession::new_default(@wire.Udp, @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, UInt32, Int64) -> Result[Self, String]
-pub fn DiscoverySession::new_default_with_receive_sockets(@wire.Udp, Array[@wire.Udp], @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, UInt32, Int64) -> Result[Self, String]
-pub fn DiscoverySession::new_with_receive_sockets(@wire.Udp, Array[@wire.Udp], @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, @core.EntityId, @core.EntityId, @socket.Addr, Int64) -> Result[Self, String]
+pub fn DiscoverySession::new(DiscoverySessionConfig, receive_sockets? : Array[@wire.Udp]) -> Result[Self, String]
+pub fn DiscoverySession::new_default(DiscoverySessionDefaultConfig, receive_sockets? : Array[@wire.Udp]) -> Result[Self, String]
 pub fn DiscoverySession::next_sequence_number(Self) -> Int64
 pub fn DiscoverySession::participant(Self) -> @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData
 pub async fn DiscoverySession::receive_once(Self) -> Result[(@OJII3/ros2-mbt/rtps/discovery.DiscoveryEvent, @socket.Addr), String]
 pub fn DiscoverySession::take_rejected_outgoing(Self) -> Array[@OJII3/ros2-mbt/rtps/discovery.DiscoveryOutput]
+
+pub(all) struct DiscoverySessionConfig {
+  socket : @wire.Udp
+  participant : @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData
+  reader_id : @core.EntityId
+  writer_id : @core.EntityId
+  destination : @socket.Addr
+  first_sequence_number : Int64
+}
+
+pub(all) struct DiscoverySessionDefaultConfig {
+  socket : @wire.Udp
+  participant : @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData
+  domain_id : UInt32
+  first_sequence_number : Int64
+}
 
 // Type aliases
 
