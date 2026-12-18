@@ -2,10 +2,7 @@
 package "OJII3/ros2-mbt/ros/discovery"
 
 import {
-  "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
   "OJII3/ros2-mbt/rtps/core",
-  "OJII3/ros2-mbt/transport/wire",
-  "moonbitlang/core/async/socket",
 }
 
 // Values
@@ -19,11 +16,7 @@ pub const ROS_GRAPH_PUBLICATION_ENTITY_KIND : Byte = 0x03
 
 pub const ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND : Byte = 0x04
 
-pub async fn receive_ros_discovery_info(@wire.Udp) -> Result[(@rmw_dds_common.ParticipantEntitiesInfo, @socket.Addr), String]
-
 pub fn ros_discovery_info_to_sedp(@OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind, @core.Guid) -> Result[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, String]
-
-pub async fn send_ros_discovery_info(@wire.Udp, @rmw_dds_common.ParticipantEntitiesInfo, @core.GuidPrefix, @core.VendorId, @core.EntityId, @core.EntityId, Int64, @socket.Addr) -> Result[Unit, String]
 
 pub fn validate_ros_discovery_info_endpoint(@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind) -> Result[Unit, String]
 

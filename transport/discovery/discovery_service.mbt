@@ -265,7 +265,7 @@ pub async fn DiscoveryService::receive_ros_discovery_info_from(
   self : DiscoveryService,
   socket : @wire.Udp,
 ) -> Result[(@socket.Addr, @rmw_dds_common.ParticipantEntitiesInfo), String] {
-  let (info, source) = match @ros_discovery.receive_ros_discovery_info(socket) {
+  let (info, source) = match receive_ros_discovery_info(socket) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

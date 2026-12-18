@@ -49,7 +49,7 @@ async test "discovery service ingests ros_discovery_info samples" {
   }
   info.add_node(node)
   match
-    @ros_discovery.send_ros_discovery_info(
+    @discovery.send_ros_discovery_info(
       sender,
       info,
       prefix,
