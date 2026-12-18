@@ -43,10 +43,15 @@ pub fn Imu::default() -> Imu {
   let angular_velocity_covariance : Array[Double] = Array::make(9, 0.0)
   let linear_acceleration : @geometry.Vector3 = @geometry.Vector3::default()
   let linear_acceleration_covariance : Array[Double] = Array::make(9, 0.0)
-  Imu::new(
-    header, orientation, orientation_covariance, angular_velocity, angular_velocity_covariance,
-    linear_acceleration, linear_acceleration_covariance,
-  )
+  {
+    header,
+    orientation,
+    orientation_covariance,
+    angular_velocity,
+    angular_velocity_covariance,
+    linear_acceleration,
+    linear_acceleration_covariance,
+  }
 }
 
 ///|
@@ -167,12 +172,15 @@ pub fn Imu::read_cdr(reader : @cdr.Reader) -> Result[Imu, @errors.RosError] {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(
-    Imu::new(
-      header, orientation, orientation_covariance, angular_velocity, angular_velocity_covariance,
-      linear_acceleration, linear_acceleration_covariance,
-    ),
-  )
+  Ok({
+    header,
+    orientation,
+    orientation_covariance,
+    angular_velocity,
+    angular_velocity_covariance,
+    linear_acceleration,
+    linear_acceleration_covariance,
+  })
 }
 
 ///|
@@ -265,10 +273,18 @@ pub fn LaserScan::default() -> LaserScan {
   let range_max : Float = 0.0F
   let ranges : Array[Float] = []
   let intensities : Array[Float] = []
-  LaserScan::new(
-    header, angle_min, angle_max, angle_increment, time_increment, scan_time, range_min,
-    range_max, ranges, intensities,
-  )
+  {
+    header,
+    angle_min,
+    angle_max,
+    angle_increment,
+    time_increment,
+    scan_time,
+    range_min,
+    range_max,
+    ranges,
+    intensities,
+  }
 }
 
 ///|
@@ -397,12 +413,18 @@ pub fn LaserScan::read_cdr(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(
-    LaserScan::new(
-      header, angle_min, angle_max, angle_increment, time_increment, scan_time, range_min,
-      range_max, ranges, intensities,
-    ),
-  )
+  Ok({
+    header,
+    angle_min,
+    angle_max,
+    angle_increment,
+    time_increment,
+    scan_time,
+    range_min,
+    range_max,
+    ranges,
+    intensities,
+  })
 }
 
 ///|
@@ -479,7 +501,7 @@ pub fn Image::default() -> Image {
   let is_bigendian : Byte = 0
   let step : UInt32 = 0
   let data : Array[Byte] = []
-  Image::new(header, height, width, encoding, is_bigendian, step, data)
+  { header, height, width, encoding, is_bigendian, step, data, }
 }
 
 ///|
@@ -582,7 +604,7 @@ pub fn Image::read_cdr(reader : @cdr.Reader) -> Result[Image, @errors.RosError] 
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(Image::new(header, height, width, encoding, is_bigendian, step, data))
+  Ok({ header, height, width, encoding, is_bigendian, step, data, })
 }
 
 ///|
@@ -643,7 +665,7 @@ pub fn CompressedImage::default() -> CompressedImage {
   let header : @std.Header = @std.Header::default()
   let format : String = ""
   let data : Array[Byte] = []
-  CompressedImage::new(header, format, data)
+  { header, format, data, }
 }
 
 ///|
@@ -704,7 +726,7 @@ pub fn CompressedImage::read_cdr(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(CompressedImage::new(header, format, data))
+  Ok({ header, format, data, })
 }
 
 ///|
@@ -781,7 +803,7 @@ pub fn JointState::default() -> JointState {
   let position : Array[Double] = []
   let velocity : Array[Double] = []
   let effort : Array[Double] = []
-  JointState::new(header, name, position, velocity, effort)
+  { header, name, position, velocity, effort, }
 }
 
 ///|
@@ -872,7 +894,7 @@ pub fn JointState::read_cdr(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(JointState::new(header, name, position, velocity, effort))
+  Ok({ header, name, position, velocity, effort, })
 }
 
 ///|
@@ -1429,9 +1451,19 @@ pub fn CameraInfo::default() -> CameraInfo {
   let binning_x : UInt32 = 0
   let binning_y : UInt32 = 0
   let roi : RegionOfInterest = RegionOfInterest::default()
-  CameraInfo::new(
-    header, height, width, distortion_model, d, k, r, p, binning_x, binning_y, roi,
-  )
+  {
+    header,
+    height,
+    width,
+    distortion_model,
+    d,
+    k,
+    r,
+    p,
+    binning_x,
+    binning_y,
+    roi,
+  }
 }
 
 ///|
@@ -1594,12 +1626,19 @@ pub fn CameraInfo::read_cdr(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(
-    CameraInfo::new(
-      header, height, width, distortion_model, d, k, r, p, binning_x, binning_y,
-      roi,
-    ),
-  )
+  Ok({
+    header,
+    height,
+    width,
+    distortion_model,
+    d,
+    k,
+    r,
+    p,
+    binning_x,
+    binning_y,
+    roi,
+  })
 }
 
 ///|
@@ -1692,9 +1731,17 @@ pub fn PointCloud2::default() -> PointCloud2 {
   let row_step : UInt32 = 0
   let data : Array[Byte] = []
   let is_dense : Bool = false
-  PointCloud2::new(
-    header, height, width, fields, is_bigendian, point_step, row_step, data, is_dense,
-  )
+  {
+    header,
+    height,
+    width,
+    fields,
+    is_bigendian,
+    point_step,
+    row_step,
+    data,
+    is_dense,
+  }
 }
 
 ///|
@@ -1845,11 +1892,17 @@ pub fn PointCloud2::read_cdr(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(
-    PointCloud2::new(
-      header, height, width, fields, is_bigendian, point_step, row_step, data, is_dense,
-    ),
-  )
+  Ok({
+    header,
+    height,
+    width,
+    fields,
+    is_bigendian,
+    point_step,
+    row_step,
+    data,
+    is_dense,
+  })
 }
 
 ///|
@@ -2016,9 +2069,15 @@ pub fn NavSatFix::default() -> NavSatFix {
   let altitude : Double = 0.0
   let position_covariance : Array[Double] = Array::make(9, 0.0)
   let position_covariance_type : Byte = 0
-  NavSatFix::new(
-    header, status, latitude, longitude, altitude, position_covariance, position_covariance_type,
-  )
+  {
+    header,
+    status,
+    latitude,
+    longitude,
+    altitude,
+    position_covariance,
+    position_covariance_type,
+  }
 }
 
 ///|
@@ -2123,11 +2182,15 @@ pub fn NavSatFix::read_cdr(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(
-    NavSatFix::new(
-      header, status, latitude, longitude, altitude, position_covariance, position_covariance_type,
-    ),
-  )
+  Ok({
+    header,
+    status,
+    latitude,
+    longitude,
+    altitude,
+    position_covariance,
+    position_covariance_type,
+  })
 }
 
 ///|

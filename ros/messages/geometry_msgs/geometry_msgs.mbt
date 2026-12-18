@@ -885,7 +885,7 @@ pub fn PoseWithCovariance::new(
 pub fn PoseWithCovariance::default() -> PoseWithCovariance {
   let pose : Pose = Pose::default()
   let covariance : Array[Double] = Array::make(36, 0.0)
-  PoseWithCovariance::new(pose, covariance)
+  { pose, covariance, }
 }
 
 ///|
@@ -935,7 +935,7 @@ pub fn PoseWithCovariance::read_cdr(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(PoseWithCovariance::new(pose, covariance))
+  Ok({ pose, covariance, })
 }
 
 ///|
@@ -1059,7 +1059,7 @@ pub fn TwistWithCovariance::new(
 pub fn TwistWithCovariance::default() -> TwistWithCovariance {
   let twist : Twist = Twist::default()
   let covariance : Array[Double] = Array::make(36, 0.0)
-  TwistWithCovariance::new(twist, covariance)
+  { twist, covariance, }
 }
 
 ///|
@@ -1109,7 +1109,7 @@ pub fn TwistWithCovariance::read_cdr(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(TwistWithCovariance::new(twist, covariance))
+  Ok({ twist, covariance, })
 }
 
 ///|

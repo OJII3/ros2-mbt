@@ -209,6 +209,28 @@ pub fn NackFragSubmessage::new(
   bitmap : Array[UInt32],
   count : UInt32,
 ) -> Result[NackFragSubmessage, @errors.RosError] {
+  NackFragSubmessage::new_owned(
+    reader_id,
+    writer_id,
+    writer_sequence_number,
+    bitmap_base,
+    num_bits,
+    bitmap.copy(),
+    count,
+  )
+}
+
+///|
+/// Create a NACK_FRAG from a bitmap already owned by the message.
+fn NackFragSubmessage::new_owned(
+  reader_id : EntityId,
+  writer_id : EntityId,
+  writer_sequence_number : Int64,
+  bitmap_base : UInt32,
+  num_bits : UInt32,
+  bitmap : Array[UInt32],
+  count : UInt32,
+) -> Result[NackFragSubmessage, @errors.RosError] {
   if writer_sequence_number < 1L || bitmap_base < 1U {
     return Err(
       @errors.RosError::protocol(
@@ -238,7 +260,7 @@ pub fn NackFragSubmessage::new(
     writer_sequence_number,
     bitmap_base,
     num_bits,
-    bitmap: bitmap.copy(),
+    bitmap,
     count,
   })
 }
@@ -398,7 +420,7 @@ pub fn NackFragSubmessage::from_submessage(
     little_endian,
   )
   let result = match
-    NackFragSubmessage::new(
+    NackFragSubmessage::new_owned(
       reader_id, writer_id, writer_sequence_number, bitmap_base, num_bits, bitmap,
       count,
     ) {

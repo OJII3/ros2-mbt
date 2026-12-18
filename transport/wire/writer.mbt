@@ -226,9 +226,11 @@ pub fn DataWriterState::commit_write(self : DataWriterState) -> Unit {
 ///|
 /// Send one best-effort serialized payload and advance its sequence number.
 ///
-/// The sequence number is consumed before the first send attempt. If a send
-/// fails, `Err` reports the failure and some destinations or fragments may
-/// already have received the payload; a retry uses a fresh sequence number.
+/// The sequence number is consumed before the first send attempt. Every
+/// destination and fragment is attempted even if an earlier send fails, so one
+/// unreachable destination does not prevent delivery to the others. If a send
+/// fails, `Err` reports the first failure and some destinations or fragments
+/// may already have received the payload; a retry uses a fresh sequence number.
 /// Preparation failures before any send attempt leave the sequence unchanged.
 pub async fn DataWriter::write(
   self : DataWriter,
@@ -239,12 +241,19 @@ pub async fn DataWriter::write(
     Err(message) => return Err(message)
   }
   self.state.commit_write()
+  let mut first_error : @errors.RosError? = None
   for message in messages {
     for destination in self.destinations {
-      if send_rtps_message(self.socket, message, destination) is Err(message) {
-        return Err(message)
+      if send_rtps_message(self.socket, message, destination) is Err(error) {
+        match first_error {
+          None => first_error = Some(error)
+          Some(_) => ()
+        }
       }
     }
   }
-  Ok(())
+  match first_error {
+    Some(error) => Err(error)
+    None => Ok(())
+  }
 }

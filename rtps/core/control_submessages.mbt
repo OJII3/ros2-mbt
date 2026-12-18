@@ -160,6 +160,26 @@ pub fn GapSubmessage::new(
   gap_list_num_bits : UInt32,
   gap_list_bitmap : Array[UInt32],
 ) -> Result[GapSubmessage, @errors.RosError] {
+  GapSubmessage::new_owned(
+    reader_id,
+    writer_id,
+    gap_start,
+    gap_list_base,
+    gap_list_num_bits,
+    gap_list_bitmap.copy(),
+  )
+}
+
+///|
+/// Create a GAP from a bitmap already owned by the message.
+fn GapSubmessage::new_owned(
+  reader_id : EntityId,
+  writer_id : EntityId,
+  gap_start : Int64,
+  gap_list_base : Int64,
+  gap_list_num_bits : UInt32,
+  gap_list_bitmap : Array[UInt32],
+) -> Result[GapSubmessage, @errors.RosError] {
   if gap_start < 1L || gap_list_base < 1L {
     return Err(
       @errors.RosError::protocol("an RTPS GAP sequence number must be positive"),
@@ -194,7 +214,7 @@ pub fn GapSubmessage::new(
     gap_start,
     gap_list_base,
     gap_list_num_bits,
-    gap_list_bitmap: gap_list_bitmap.copy(),
+    gap_list_bitmap,
   })
 }
 
@@ -272,6 +292,26 @@ pub fn AckNackSubmessage::new(
   bitmap : Array[UInt32],
   count : UInt32,
 ) -> Result[AckNackSubmessage, @errors.RosError] {
+  AckNackSubmessage::new_owned(
+    reader_id,
+    writer_id,
+    bitmap_base,
+    num_bits,
+    bitmap.copy(),
+    count,
+  )
+}
+
+///|
+/// Create an ACKNACK from a bitmap already owned by the message.
+fn AckNackSubmessage::new_owned(
+  reader_id : EntityId,
+  writer_id : EntityId,
+  bitmap_base : Int64,
+  num_bits : UInt32,
+  bitmap : Array[UInt32],
+  count : UInt32,
+) -> Result[AckNackSubmessage, @errors.RosError] {
   if bitmap_base < 0L || (bitmap_base == 0L && num_bits != 0U) {
     return Err(
       @errors.RosError::protocol(
@@ -300,7 +340,7 @@ pub fn AckNackSubmessage::new(
     writer_id,
     bitmap_base,
     num_bits,
-    bitmap: bitmap.copy(),
+    bitmap,
     count,
   })
 }
@@ -553,7 +593,7 @@ pub fn AckNackSubmessage::from_submessage(
     little_endian,
   )
   let result = match
-    AckNackSubmessage::new(
+    AckNackSubmessage::new_owned(
       reader_id, writer_id, bitmap_base, num_bits, bitmap, count,
     ) {
     Ok(value) => value
@@ -657,7 +697,7 @@ pub fn GapSubmessage::from_submessage(
     )
   }
   let result = match
-    GapSubmessage::new(
+    GapSubmessage::new_owned(
       reader_id, writer_id, gap_start, gap_list_base, gap_list_num_bits, gap_list_bitmap,
     ) {
     Ok(value) => value

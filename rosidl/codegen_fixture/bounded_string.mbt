@@ -48,7 +48,7 @@ pub fn BoundedString::read_cdr(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(BoundedString::new(name))
+  Ok({ name, })
 }
 
 ///|

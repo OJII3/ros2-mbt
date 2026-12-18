@@ -436,6 +436,30 @@ test "ROS message generator copies fixed, bounded, and unbounded array fields" {
 }
 
 ///|
+test "ROS message generator uses owned construction for defaults and decoding" {
+  let definition = @compiler.parse_message(
+    "demo", "msg", "Owned", "int32[3] fixed\nint32[] sequence\nint32 scalar",
+  ).unwrap()
+  let generated = definition.generate_moonbit().unwrap()
+  assert_true(generated.contains("fixed: fixed.copy(),"))
+  assert_true(generated.contains("sequence: sequence.copy(),"))
+  assert_true(
+    generated.contains("  {\n    fixed,\n    sequence,\n    scalar,\n  }\n}"),
+  )
+  assert_true(
+    generated.contains("Ok({\n    fixed,\n    sequence,\n    scalar,\n  })\n}"),
+  )
+  assert_false(generated.contains("Ok(Owned::new("))
+  assert_false(generated.contains("Owned::new(fixed, sequence, scalar)"))
+  let defaulted = @compiler.parse_message(
+    "demo", "msg", "DefaultedOwned", "int32[2] zeros",
+  ).unwrap()
+  let defaulted_generated = defaulted.generate_moonbit().unwrap()
+  assert_true(defaulted_generated.contains("{\n    zeros,\n  }"))
+  assert_false(defaulted_generated.contains("DefaultedOwned::new(zeros)"))
+}
+
+///|
 test "ROS message generator bulk-copies byte collections" {
   let definition = @compiler.parse_message(
     "demo", "msg", "Blob", "uint8[] data\nbyte[4] id\nchar[<=8] text",

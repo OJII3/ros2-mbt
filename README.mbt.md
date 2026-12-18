@@ -70,6 +70,12 @@ optional arguments with standard defaults: `RosTopic::to_sedp` and
 optional type hashes; and `ReliableDataWriter::write` returns the written
 `SampleIdentity` while accepting an optional `related_sample_identity`.
 
+Best-effort and reliable writers attempt every destination and fragment even
+when an earlier send fails, returning the first error while partial delivery
+may already have happened. A best-effort write consumes its sequence number; a
+reliable writer retains failed samples in history for retransmission until they
+are acknowledged.
+
 `rtps/discovery.DiscoveryEngine` owns SPDP participant state and the SEDP
 builtin writers, retained history, fragment assembly, and reliability control.
 Feed decoded messages to `receive` and nondecreasing milliseconds to `advance`;

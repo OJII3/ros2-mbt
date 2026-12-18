@@ -157,7 +157,7 @@ pub fn Path::new(
 pub fn Path::default() -> Path {
   let header : @std_msgs.Header = @std_msgs.Header::default()
   let poses : Array[@geometry_msgs.PoseStamped] = []
-  Path::new(header, poses)
+  { header, poses, }
 }
 
 ///|
@@ -220,7 +220,7 @@ pub fn Path::read_cdr(reader : @cdr.Reader) -> Result[Path, @errors.RosError] {
       },
     )
   }
-  Ok(Path::new(header, poses))
+  Ok({ header, poses, })
 }
 
 ///|
@@ -458,7 +458,7 @@ pub fn OccupancyGrid::default() -> OccupancyGrid {
   let header : @std_msgs.Header = @std_msgs.Header::default()
   let info : MapMetaData = MapMetaData::default()
   let data : Array[Int32] = []
-  OccupancyGrid::new(header, info, data)
+  { header, info, data, }
 }
 
 ///|
@@ -536,7 +536,7 @@ pub fn OccupancyGrid::read_cdr(
       },
     )
   }
-  Ok(OccupancyGrid::new(header, info, data))
+  Ok({ header, info, data, })
 }
 
 ///|

@@ -504,7 +504,7 @@ pub fn ReliableDataReader::nackfrags_for_heartbeat_frag(
       bitmap[word_index] = bitmap[word_index] | (0x80000000U >> bit_index)
     }
     let nackfrag = match
-      NackFragSubmessage::new(
+      NackFragSubmessage::new_owned(
         self.reader_id,
         self.writer_id,
         heartbeat.writer_sequence_number(),
@@ -651,7 +651,7 @@ pub fn ReliableDataReader::acknacks_for_heartbeat(
     bitmap[word_index] = bitmap[word_index] | (0x80000000U >> bit_index)
   }
   let acknack = match
-    AckNackSubmessage::new(
+    AckNackSubmessage::new_owned(
       self.reader_id,
       self.writer_id,
       bitmap_base,

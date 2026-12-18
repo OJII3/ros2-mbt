@@ -29,7 +29,7 @@ pub fn WideStrings::default() -> WideStrings {
   let data : String = "A猫🙂"
   let bounded : String = "🙂"
   let values : Array[String] = ["猫", "🙂"]
-  WideStrings::new(data, bounded, values)
+  { data, bounded, values, }
 }
 
 ///|
@@ -84,7 +84,7 @@ pub fn WideStrings::read_cdr(
       },
     )
   }
-  Ok(WideStrings::new(data, bounded, values))
+  Ok({ data, bounded, values, })
 }
 
 ///|

@@ -110,11 +110,11 @@ pub fn MessageDefinition::generate_moonbit(
     }
     output += default_field
   }
-  output += "  " + self.type_name + "::new(\n"
+  output += "  {\n"
   for field in self.fields {
     output += "    " + field.name + ",\n"
   }
-  output += "  )\n}\n\n"
+  output += "  }\n}\n\n"
   for field in self.fields {
     let field_type = match rosidl_field_moon_type(field, self.nested_types) {
       Ok(value) => value
@@ -155,11 +155,11 @@ pub fn MessageDefinition::generate_moonbit(
     }
     output += reader_code
   }
-  output += "  Ok(" + self.type_name + "::new(\n"
+  output += "  Ok({\n"
   for field in self.fields {
     output += "    " + field.name + ",\n"
   }
-  output += "  ))\n}\n\n"
+  output += "  })\n}\n\n"
   output += "///|\n"
   output += "pub fn " +
     self.type_name +

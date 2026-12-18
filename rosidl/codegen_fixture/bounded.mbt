@@ -92,7 +92,7 @@ pub fn Bounded::read_cdr(
       },
     )
   }
-  Ok(Bounded::new(values))
+  Ok({ values, })
 }
 
 ///|
