@@ -255,35 +255,57 @@ pub fn MessageDefinition::new(
   type_name : String,
   fields : Array[MessageField],
   nested_types~ : Array[MessageTypeReference] = [],
-) -> Result[MessageDefinition, String] {
+) -> Result[MessageDefinition, @errors.RosError] {
   if !rosidl_identifier(package_name) ||
     !rosidl_identifier(interface_namespace) ||
     !rosidl_identifier(type_name) {
-    return Err("ROS message package, namespace, and type must be identifiers")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS message package, namespace, and type must be identifiers",
+      ),
+    )
   }
   for nested_type in nested_types {
     if !rosidl_type_reference_name(nested_type.ros_name) {
-      return Err("ROS nested message type names must be identifiers or paths")
+      return Err(
+        @errors.RosError::invalid_argument(
+          "ROS nested message type names must be identifiers or paths",
+        ),
+      )
     }
     if !rosidl_moon_type_reference_name(nested_type.moon_name) {
       return Err(
-        "MoonBit nested message type names must be identifiers or qualified references",
+        @errors.RosError::invalid_argument(
+          "MoonBit nested message type names must be identifiers or qualified references",
+        ),
       )
     }
   }
   for index, field in fields {
     if fields[:index].any(fn(previous) { previous.name == field.name }) {
-      return Err("ROS message field names must be unique")
+      return Err(
+        @errors.RosError::invalid_argument(
+          "ROS message field names must be unique",
+        ),
+      )
     }
     if !rosidl_identifier(field.name) {
-      return Err("ROS message field names must be identifiers")
+      return Err(
+        @errors.RosError::invalid_argument(
+          "ROS message field names must be identifiers",
+        ),
+      )
     }
     if field.string_upper_bound is Some(bound) &&
       (
         (field.type_name != "string" && field.type_name != "wstring") ||
         bound <= 0
       ) {
-      return Err("ROS string upper bounds require a positive bound")
+      return Err(
+        @errors.RosError::invalid_argument(
+          "ROS string upper bounds require a positive bound",
+        ),
+      )
     }
     if rosidl_moon_type_for_field(field.type_name, nested_types) is Err(message) {
       return Err(message)
@@ -291,13 +313,21 @@ pub fn MessageDefinition::new(
     match field.collection {
       FixedArray(length) =>
         if length <= 0 {
-          return Err("ROS fixed array lengths must be positive")
+          return Err(
+            @errors.RosError::invalid_argument(
+              "ROS fixed array lengths must be positive",
+            ),
+          )
         }
       Scalar => ()
       Sequence => ()
       BoundedSequence(length) =>
         if length <= 0 {
-          return Err("ROS bounded sequence lengths must be positive")
+          return Err(
+            @errors.RosError::invalid_argument(
+              "ROS bounded sequence lengths must be positive",
+            ),
+          )
         }
     }
   }
@@ -316,13 +346,21 @@ pub fn MessageDefinition::new(
 pub fn MessageDefinition::with_constants(
   self : MessageDefinition,
   constants : Array[MessageConstant],
-) -> Result[MessageDefinition, String] {
+) -> Result[MessageDefinition, @errors.RosError] {
   for index, constant in constants {
     if constants[:index].any(fn(previous) { previous.name == constant.name }) {
-      return Err("ROS message constant names must be unique")
+      return Err(
+        @errors.RosError::invalid_argument(
+          "ROS message constant names must be unique",
+        ),
+      )
     }
     if !rosidl_constant_identifier(constant.name) {
-      return Err("ROS message constant names must be uppercase identifiers")
+      return Err(
+        @errors.RosError::invalid_argument(
+          "ROS message constant names must be uppercase identifiers",
+        ),
+      )
     }
     if rosidl_constant_literal(constant.type_name, constant.value)
       is Err(message) {
@@ -383,19 +421,31 @@ pub fn ServiceDefinition::new(
   service_name : String,
   request : MessageDefinition,
   response : MessageDefinition,
-) -> Result[ServiceDefinition, String] {
+) -> Result[ServiceDefinition, @errors.RosError] {
   if !rosidl_identifier(package_name) || !rosidl_identifier(service_name) {
-    return Err("ROS service package and type must be identifiers")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS service package and type must be identifiers",
+      ),
+    )
   }
   if request.package_name() != package_name ||
     request.interface_namespace() != "srv" ||
     request.type_name() != service_name + "_Request" {
-    return Err("ROS service request definition has the wrong identity")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS service request definition has the wrong identity",
+      ),
+    )
   }
   if response.package_name() != package_name ||
     response.interface_namespace() != "srv" ||
     response.type_name() != service_name + "_Response" {
-    return Err("ROS service response definition has the wrong identity")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS service response definition has the wrong identity",
+      ),
+    )
   }
   Ok({ package_name, service_name, request, response, })
 }

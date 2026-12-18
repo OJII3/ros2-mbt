@@ -48,7 +48,7 @@ fn ros_parameter_encode_list_request(
 async fn ros_parameter_call(
   client : RosServiceClient,
   payload : Bytes,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   let identity = match client.request(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -63,7 +63,7 @@ async fn ros_parameter_call(
 ///|
 fn ros_parameter_response_reader(
   payload : Bytes,
-) -> Result[@cdr.Reader, String] {
+) -> Result[@cdr.Reader, @errors.RosError] {
   @cdr.Reader::from_bytes(payload)
 }
 
@@ -71,9 +71,13 @@ fn ros_parameter_response_reader(
 fn ros_parameter_finish_response(
   reader : @cdr.Reader,
   service_name : String,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if !reader.remaining_is_zero_filled() {
-    return Err("trailing bytes after " + service_name + " response")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after " + service_name + " response",
+      ),
+    )
   }
   Ok(())
 }
@@ -82,13 +86,15 @@ fn ros_parameter_finish_response(
 fn ros_parameter_read_response_count(
   reader : @cdr.Reader,
   label : String,
-) -> Result[Int32, String] {
+) -> Result[Int32, @errors.RosError] {
   let count = match reader.read_u32() {
     Ok(value) => value.reinterpret_as_int()
     Err(message) => return Err(message)
   }
   if count < 0 || count > reader.remaining() {
-    return Err("invalid " + label + " sequence length")
+    return Err(
+      @errors.RosError::invalid_data("invalid " + label + " sequence length"),
+    )
   }
   Ok(count)
 }
@@ -98,7 +104,7 @@ fn ros_parameter_read_response_count(
 fn ros_parameter_decode_get_parameters_response(
   payload : Bytes,
   expected_count : Int32,
-) -> Result[Array[@ros_types.RosParameterValue], String] {
+) -> Result[Array[@ros_types.RosParameterValue], @errors.RosError] {
   let reader = match ros_parameter_response_reader(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -109,7 +115,11 @@ fn ros_parameter_decode_get_parameters_response(
     Err(message) => return Err(message)
   }
   if count != expected_count {
-    return Err("GetParameters returned an unexpected number of values")
+    return Err(
+      @errors.RosError::invalid_data(
+        "GetParameters returned an unexpected number of values",
+      ),
+    )
   }
   let values : Array[@ros_types.RosParameterValue] = []
   for _ in 0..<count {
@@ -131,7 +141,7 @@ fn ros_parameter_decode_get_parameters_response(
 fn ros_parameter_decode_set_parameters_response(
   payload : Bytes,
   expected_count : Int32,
-) -> Result[Array[@ros_types.RosParameterSetResult], String] {
+) -> Result[Array[@ros_types.RosParameterSetResult], @errors.RosError] {
   let reader = match ros_parameter_response_reader(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -142,7 +152,11 @@ fn ros_parameter_decode_set_parameters_response(
     Err(message) => return Err(message)
   }
   if count != expected_count {
-    return Err("SetParameters returned an unexpected number of results")
+    return Err(
+      @errors.RosError::invalid_data(
+        "SetParameters returned an unexpected number of results",
+      ),
+    )
   }
   let results : Array[@ros_types.RosParameterSetResult] = []
   for _ in 0..<count {
@@ -163,7 +177,7 @@ fn ros_parameter_decode_set_parameters_response(
 /// Decode a SetParametersAtomically response.
 fn ros_parameter_decode_set_parameters_atomically_response(
   payload : Bytes,
-) -> Result[@ros_types.RosParameterSetResult, String] {
+) -> Result[@ros_types.RosParameterSetResult, @errors.RosError] {
   let reader = match ros_parameter_response_reader(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -184,7 +198,7 @@ fn ros_parameter_decode_set_parameters_atomically_response(
 fn ros_parameter_decode_get_parameter_types_response(
   payload : Bytes,
   expected_count : Int32,
-) -> Result[Array[Int32], String] {
+) -> Result[Array[Int32], @errors.RosError] {
   let reader = match ros_parameter_response_reader(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -195,7 +209,11 @@ fn ros_parameter_decode_get_parameter_types_response(
     Err(message) => return Err(message)
   }
   if count != expected_count {
-    return Err("GetParameterTypes returned an unexpected number of types")
+    return Err(
+      @errors.RosError::invalid_data(
+        "GetParameterTypes returned an unexpected number of types",
+      ),
+    )
   }
   let types : Array[Int32] = []
   for _ in 0..<count {
@@ -205,7 +223,11 @@ fn ros_parameter_decode_get_parameter_types_response(
     }
     if !(type_id >= @ros_types.ROS_PARAMETER_TYPE_NOT_SET &&
       type_id <= @ros_types.ROS_PARAMETER_TYPE_STRING_ARRAY) {
-      return Err("unknown ROS parameter type id: " + type_id.to_string())
+      return Err(
+        @errors.RosError::invalid_data(
+          "unknown ROS parameter type id: " + type_id.to_string(),
+        ),
+      )
     }
     types.push(type_id)
   }
@@ -220,7 +242,7 @@ fn ros_parameter_decode_get_parameter_types_response(
 /// Decode a ListParameters response.
 fn ros_parameter_decode_list_parameters_response(
   payload : Bytes,
-) -> Result[@ros_types.RosParameterListResult, String] {
+) -> Result[@ros_types.RosParameterListResult, @errors.RosError] {
   let reader = match ros_parameter_response_reader(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -241,7 +263,7 @@ fn ros_parameter_decode_list_parameters_response(
 fn ros_parameter_decode_describe_parameters_response(
   payload : Bytes,
   expected_count : Int32,
-) -> Result[Array[@ros_types.RosParameterDescriptor], String] {
+) -> Result[Array[@ros_types.RosParameterDescriptor], @errors.RosError] {
   let reader = match ros_parameter_response_reader(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -253,7 +275,9 @@ fn ros_parameter_decode_describe_parameters_response(
   }
   if count != expected_count {
     return Err(
-      "DescribeParameters returned an unexpected number of descriptors",
+      @errors.RosError::invalid_data(
+        "DescribeParameters returned an unexpected number of descriptors",
+      ),
     )
   }
   let descriptors : Array[@ros_types.RosParameterDescriptor] = []
@@ -276,7 +300,7 @@ fn ros_parameter_decode_describe_parameters_response(
 pub async fn RosParameterClient::get_parameters(
   self : RosParameterClient,
   names : Array[String],
-) -> Result[Array[@ros_types.RosParameterValue], String] {
+) -> Result[Array[@ros_types.RosParameterValue], @errors.RosError] {
   let request = ros_parameter_encode_names_request(names)
   let response = match ros_parameter_call(self.get_client, request) {
     Ok(value) => value
@@ -290,13 +314,17 @@ pub async fn RosParameterClient::get_parameters(
 pub async fn RosParameterClient::get_parameter(
   self : RosParameterClient,
   name : String,
-) -> Result[@ros_types.RosParameterValue, String] {
+) -> Result[@ros_types.RosParameterValue, @errors.RosError] {
   let values = match self.get_parameters([name]) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if values.length() != 1 {
-    return Err("GetParameters returned an unexpected number of values")
+    return Err(
+      @errors.RosError::invalid_data(
+        "GetParameters returned an unexpected number of values",
+      ),
+    )
   }
   Ok(values[0])
 }
@@ -306,7 +334,7 @@ pub async fn RosParameterClient::get_parameter(
 pub async fn RosParameterClient::set_parameters(
   self : RosParameterClient,
   parameters : Array[(String, @ros_types.RosParameterValue)],
-) -> Result[Array[@ros_types.RosParameterSetResult], String] {
+) -> Result[Array[@ros_types.RosParameterSetResult], @errors.RosError] {
   let request = ros_parameter_encode_parameters_request(parameters)
   let response = match ros_parameter_call(self.set_client, request) {
     Ok(value) => value
@@ -321,13 +349,17 @@ pub async fn RosParameterClient::set_parameter(
   self : RosParameterClient,
   name : String,
   value : @ros_types.RosParameterValue,
-) -> Result[@ros_types.RosParameterSetResult, String] {
+) -> Result[@ros_types.RosParameterSetResult, @errors.RosError] {
   let results = match self.set_parameters([(name, value)]) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if results.length() != 1 {
-    return Err("SetParameters returned an unexpected number of results")
+    return Err(
+      @errors.RosError::invalid_data(
+        "SetParameters returned an unexpected number of results",
+      ),
+    )
   }
   Ok(results[0])
 }
@@ -337,7 +369,7 @@ pub async fn RosParameterClient::set_parameter(
 pub async fn RosParameterClient::set_parameters_atomically(
   self : RosParameterClient,
   parameters : Array[(String, @ros_types.RosParameterValue)],
-) -> Result[@ros_types.RosParameterSetResult, String] {
+) -> Result[@ros_types.RosParameterSetResult, @errors.RosError] {
   let request = ros_parameter_encode_parameters_request(parameters)
   let response = match ros_parameter_call(self.set_atomically_client, request) {
     Ok(value) => value
@@ -352,7 +384,7 @@ pub async fn RosParameterClient::set_parameter_atomically(
   self : RosParameterClient,
   name : String,
   value : @ros_types.RosParameterValue,
-) -> Result[@ros_types.RosParameterSetResult, String] {
+) -> Result[@ros_types.RosParameterSetResult, @errors.RosError] {
   self.set_parameters_atomically([(name, value)])
 }
 
@@ -362,7 +394,7 @@ pub async fn RosParameterClient::set_integer_parameter(
   self : RosParameterClient,
   name : String,
   value : Int64,
-) -> Result[Bool, String] {
+) -> Result[Bool, @errors.RosError] {
   let result = match self.set_parameter(name, IntegerValue(value)) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -376,7 +408,7 @@ pub async fn RosParameterClient::set_integer_parameter_atomically(
   self : RosParameterClient,
   name : String,
   value : Int64,
-) -> Result[(Bool, String), String] {
+) -> Result[(Bool, String), @errors.RosError] {
   let result = match self.set_parameter_atomically(name, IntegerValue(value)) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -389,14 +421,19 @@ pub async fn RosParameterClient::set_integer_parameter_atomically(
 pub async fn RosParameterClient::get_integer_parameter(
   self : RosParameterClient,
   name : String,
-) -> Result[Int64, String] {
+) -> Result[Int64, @errors.RosError] {
   let value = match self.get_parameter(name) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   match value {
     IntegerValue(integer) => Ok(integer)
-    _ => Err("GetParameters returned a non-integer parameter")
+    _ =>
+      Err(
+        @errors.RosError::invalid_data(
+          "GetParameters returned a non-integer parameter",
+        ),
+      )
   }
 }
 
@@ -405,7 +442,7 @@ pub async fn RosParameterClient::get_integer_parameter(
 pub async fn RosParameterClient::get_parameter_types(
   self : RosParameterClient,
   names : Array[String],
-) -> Result[Array[Int32], String] {
+) -> Result[Array[Int32], @errors.RosError] {
   let request = ros_parameter_encode_names_request(names)
   let response = match
     ros_parameter_call(self.get_parameter_types_client, request) {
@@ -420,13 +457,17 @@ pub async fn RosParameterClient::get_parameter_types(
 pub async fn RosParameterClient::get_parameter_type(
   self : RosParameterClient,
   name : String,
-) -> Result[Int32, String] {
+) -> Result[Int32, @errors.RosError] {
   let types = match self.get_parameter_types([name]) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if types.length() != 1 {
-    return Err("GetParameterTypes returned an unexpected number of types")
+    return Err(
+      @errors.RosError::invalid_data(
+        "GetParameterTypes returned an unexpected number of types",
+      ),
+    )
   }
   Ok(types[0])
 }
@@ -437,7 +478,7 @@ pub async fn RosParameterClient::list_parameters(
   self : RosParameterClient,
   prefixes : Array[String],
   depth~ : UInt64 = 0UL,
-) -> Result[@ros_types.RosParameterListResult, String] {
+) -> Result[@ros_types.RosParameterListResult, @errors.RosError] {
   let request = ros_parameter_encode_list_request(prefixes, depth)
   let response = match ros_parameter_call(self.list_client, request) {
     Ok(value) => value
@@ -451,7 +492,7 @@ pub async fn RosParameterClient::list_parameters(
 pub async fn RosParameterClient::parameter_name_is_listed(
   self : RosParameterClient,
   expected_name : String,
-) -> Result[Bool, String] {
+) -> Result[Bool, @errors.RosError] {
   let result = match self.list_parameters([]) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -469,7 +510,7 @@ pub async fn RosParameterClient::parameter_name_is_listed(
 pub async fn RosParameterClient::describe_parameters(
   self : RosParameterClient,
   names : Array[String],
-) -> Result[Array[@ros_types.RosParameterDescriptor], String] {
+) -> Result[Array[@ros_types.RosParameterDescriptor], @errors.RosError] {
   let request = ros_parameter_encode_names_request(names)
   let response = match ros_parameter_call(self.describe_client, request) {
     Ok(value) => value
@@ -483,14 +524,16 @@ pub async fn RosParameterClient::describe_parameters(
 pub async fn RosParameterClient::describe_parameter(
   self : RosParameterClient,
   name : String,
-) -> Result[@ros_types.RosParameterDescriptor, String] {
+) -> Result[@ros_types.RosParameterDescriptor, @errors.RosError] {
   let descriptors = match self.describe_parameters([name]) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if descriptors.length() != 1 {
     return Err(
-      "DescribeParameters returned an unexpected number of descriptors",
+      @errors.RosError::invalid_data(
+        "DescribeParameters returned an unexpected number of descriptors",
+      ),
     )
   }
   Ok(descriptors[0])
@@ -501,7 +544,7 @@ pub async fn RosParameterClient::describe_parameter(
 pub async fn RosParameterClient::describes_integer_parameter(
   self : RosParameterClient,
   expected_name : String,
-) -> Result[Bool, String] {
+) -> Result[Bool, @errors.RosError] {
   let descriptor = match self.describe_parameter(expected_name) {
     Ok(value) => value
     Err(message) => return Err(message)

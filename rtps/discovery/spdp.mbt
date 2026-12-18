@@ -217,13 +217,17 @@ fn spdp_duration(seconds : Int32, nanoseconds : UInt32) -> Bytes {
 }
 
 ///|
-fn spdp_read_u32(value : Bytes) -> Result[UInt32, String] {
+fn spdp_read_u32(value : Bytes) -> Result[UInt32, @errors.RosError] {
   if value.length() != 4 {
-    return Err("an SPDP uint32 parameter must contain 4 bytes")
+    return Err(
+      @errors.RosError::protocol(
+        "an SPDP uint32 parameter must contain 4 bytes",
+      ),
+    )
   }
   match value {
     [u32le(result)] => Ok(result)
-    _ => Err("invalid SPDP uint32 parameter")
+    _ => Err(@errors.RosError::protocol("invalid SPDP uint32 parameter"))
   }
 }
 
@@ -231,7 +235,7 @@ fn spdp_read_u32(value : Bytes) -> Result[UInt32, String] {
 fn spdp_push_locator(
   locators : Array[@core.Locator],
   value : Bytes,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let locator = match @core.Locator::from_bytes(value) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -243,33 +247,45 @@ fn spdp_push_locator(
 ///|
 fn spdp_read_protocol_version(
   value : Bytes,
-) -> Result[@core.ProtocolVersion, String] {
+) -> Result[@core.ProtocolVersion, @errors.RosError] {
   if value.length() != 4 {
-    return Err("an SPDP protocol version must contain 4 bytes")
+    return Err(
+      @errors.RosError::protocol(
+        "an SPDP protocol version must contain 4 bytes",
+      ),
+    )
   }
   Ok(@core.ProtocolVersion::new(value[0], value[1]))
 }
 
 ///|
-fn spdp_read_vendor_id(value : Bytes) -> Result[@core.VendorId, String] {
+fn spdp_read_vendor_id(
+  value : Bytes,
+) -> Result[@core.VendorId, @errors.RosError] {
   if value.length() != 4 {
-    return Err("an SPDP vendor ID must contain 4 bytes")
+    return Err(
+      @errors.RosError::protocol("an SPDP vendor ID must contain 4 bytes"),
+    )
   }
   Ok(@core.VendorId::new(value[0], value[1]))
 }
 
 ///|
-fn spdp_read_duration(value : Bytes) -> Result[(Int32, UInt32), String] {
+fn spdp_read_duration(
+  value : Bytes,
+) -> Result[(Int32, UInt32), @errors.RosError] {
   if value.length() != 8 {
-    return Err("an SPDP lease duration must contain 8 bytes")
+    return Err(
+      @errors.RosError::protocol("an SPDP lease duration must contain 8 bytes"),
+    )
   }
   let seconds = match value[0:4] {
     [u32le(result)] => result
-    _ => return Err("invalid SPDP lease duration")
+    _ => return Err(@errors.RosError::protocol("invalid SPDP lease duration"))
   }
   let nanoseconds = match value[4:8] {
     [u32le(result)] => result
-    _ => return Err("invalid SPDP lease duration")
+    _ => return Err(@errors.RosError::protocol("invalid SPDP lease duration"))
   }
   Ok(
     (
@@ -369,7 +385,7 @@ pub fn SpdpParticipantData::to_parameter_list(
 pub fn SpdpParticipantData::from_parameter_list(
   parameters : @core.ParameterList,
   default_domain_id~ : UInt32 = 0U,
-) -> Result[SpdpParticipantData, String] {
+) -> Result[SpdpParticipantData, @errors.RosError] {
   let mut protocol_version = @core.ProtocolVersion::new(
     @core.PROTOCOL_VERSION_MAJOR,
     @core.PROTOCOL_VERSION_MINOR,
@@ -442,11 +458,17 @@ pub fn SpdpParticipantData::from_parameter_list(
     }
   }
   if !has_participant_guid {
-    return Err("SPDP participant data is missing PID_PARTICIPANT_GUID")
+    return Err(
+      @errors.RosError::protocol(
+        "SPDP participant data is missing PID_PARTICIPANT_GUID",
+      ),
+    )
   }
   if lease_seconds < 0 ||
     (lease_nanoseconds == 0xFFFFFFFFU && lease_seconds != 0x7FFFFFFF) {
-    return Err("SPDP participant lease duration is invalid")
+    return Err(
+      @errors.RosError::protocol("SPDP participant lease duration is invalid"),
+    )
   }
   let participant_guid = match @core.Guid::from_bytes(participant_guid_bytes) {
     Ok(result) => result
@@ -471,7 +493,7 @@ pub fn SpdpParticipantData::from_parameter_list(
 /// Parse a CDR little-endian SPDP participant payload.
 pub fn SpdpParticipantData::from_cdr_bytes(
   input : Bytes,
-) -> Result[SpdpParticipantData, String] {
+) -> Result[SpdpParticipantData, @errors.RosError] {
   let parameters = match @core.ParameterList::from_cdr_bytes(input) {
     Ok(result) => result
     Err(message) => return Err(message)
@@ -487,7 +509,7 @@ pub fn SpdpParticipantData::from_cdr_bytes(
 pub fn SpdpParticipantData::from_data_submessage(
   data : @core.DataSubmessage,
   default_domain_id~ : UInt32 = 0U,
-) -> Result[SpdpParticipantData, String] {
+) -> Result[SpdpParticipantData, @errors.RosError] {
   let parameters = match
     @core.ParameterList::from_data_bytes(data.serialized_payload()) {
     Ok(value) => value
@@ -500,9 +522,13 @@ pub fn SpdpParticipantData::from_data_submessage(
 /// Parse the participant GUID from a key-only SPDP DATA submessage.
 pub fn SpdpParticipantData::participant_guid_from_key_data(
   data : @core.DataSubmessage,
-) -> Result[@core.Guid, String] {
+) -> Result[@core.Guid, @errors.RosError] {
   if (data.flags() & @core.DATA_FLAG_KEY) == 0 {
-    return Err("the SPDP DATA submessage does not contain a key")
+    return Err(
+      @errors.RosError::protocol(
+        "the SPDP DATA submessage does not contain a key",
+      ),
+    )
   }
   @core.Guid::from_bytes(data.serialized_payload())
 }

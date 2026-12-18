@@ -1,7 +1,7 @@
 ///|
 async fn wbtest_receive_data(
   socket : @wire.Udp,
-) -> Result[(@rtps.DataSubmessage, @socket.Addr), String] {
+) -> Result[(@rtps.DataSubmessage, @socket.Addr), @errors.RosError] {
   let (message, source) = match @wire.receive_rtps_message(socket) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -16,7 +16,11 @@ async fn wbtest_receive_data(
     }
     return Ok((data, source))
   }
-  Err("RTPS datagram does not contain a DATA submessage")
+  Err(
+    @errors.RosError::not_found(
+      "RTPS datagram does not contain a DATA submessage",
+    ),
+  )
 }
 
 ///|

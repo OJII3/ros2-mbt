@@ -60,7 +60,9 @@ pub(all) struct RtpsWriterStateConfig {
 
 ///|
 /// Create a best-effort writer for one remote RTPS reader.
-pub fn DataWriter::new(config : RtpsWriterConfig) -> Result[DataWriter, String] {
+pub fn DataWriter::new(
+  config : RtpsWriterConfig,
+) -> Result[DataWriter, @errors.RosError] {
   let state = match
     DataWriterState::new({
       guid_prefix: config.guid_prefix,
@@ -79,9 +81,13 @@ pub fn DataWriter::new(config : RtpsWriterConfig) -> Result[DataWriter, String] 
 /// Create a Sans-I/O best-effort writer state.
 pub fn DataWriterState::new(
   config : RtpsWriterStateConfig,
-) -> Result[DataWriterState, String] {
+) -> Result[DataWriterState, @errors.RosError] {
   if config.first_sequence_number < 1L {
-    return Err("an RTPS DATA sequence number must be positive")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS DATA sequence number must be positive",
+      ),
+    )
   }
   Ok({
     guid_prefix: config.guid_prefix,
@@ -97,10 +103,14 @@ pub fn DataWriterState::new(
 /// Create a writer targeting a discovered SEDP subscription endpoint.
 pub fn DataWriter::new_for_subscription(
   config : RtpsSubscriptionWriterConfig,
-) -> Result[DataWriter, String] {
+) -> Result[DataWriter, @errors.RosError] {
   let subscription = config.subscription
   if subscription.kind() != Subscription {
-    return Err("a DataWriter target must be an SEDP subscription")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a DataWriter target must be an SEDP subscription",
+      ),
+    )
   }
   let unicast_locators = subscription.unicast_locators()
   let locators = if unicast_locators.length() > 0 {
@@ -109,7 +119,11 @@ pub fn DataWriter::new_for_subscription(
     subscription.multicast_locators()
   }
   if locators.length() == 0 {
-    return Err("the discovered subscription has no UDP locators")
+    return Err(
+      @errors.RosError::not_found(
+        "the discovered subscription has no UDP locators",
+      ),
+    )
   }
   let destinations = match udp_locator_to_addrs(locators) {
     Ok(value) => value
@@ -175,7 +189,7 @@ pub fn DataWriterState::next_sequence_number(self : DataWriterState) -> Int64 {
 pub fn DataWriterState::messages_for_write(
   self : DataWriterState,
   serialized_payload : Bytes,
-) -> Result[Array[@rtps.Message], String] {
+) -> Result[Array[@rtps.Message], @errors.RosError] {
   let data = @rtps.DataSubmessage::new(
     self.reader_id,
     self.writer_id,
@@ -214,7 +228,7 @@ pub fn DataWriterState::commit_write(self : DataWriterState) -> Unit {
 pub async fn DataWriter::write(
   self : DataWriter,
   serialized_payload : Bytes,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let messages = match self.state.messages_for_write(serialized_payload) {
     Ok(value) => value
     Err(message) => return Err(message)

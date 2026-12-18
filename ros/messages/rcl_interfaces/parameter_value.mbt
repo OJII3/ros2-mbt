@@ -94,7 +94,7 @@ pub fn RosParameterValue::write_cdr(
 /// Read one `ParameterValue` message from a CDR stream.
 pub fn RosParameterValue::read_cdr(
   reader : @cdr.Reader,
-) -> Result[RosParameterValue, String] {
+) -> Result[RosParameterValue, @errors.RosError] {
   let parameter_type = match reader.read_u8() {
     Ok(value) => value.to_int()
     Err(message) => return Err(message)
@@ -147,7 +147,12 @@ pub fn RosParameterValue::read_cdr(
       Ok(IntegerArrayValue(integer_array_value))
     ROS_PARAMETER_TYPE_DOUBLE_ARRAY => Ok(DoubleArrayValue(double_array_value))
     ROS_PARAMETER_TYPE_STRING_ARRAY => Ok(StringArrayValue(string_array_value))
-    other => Err("unknown ROS parameter type id: " + other.to_string())
+    other =>
+      Err(
+        @errors.RosError::invalid_data(
+          "unknown ROS parameter type id: " + other.to_string(),
+        ),
+      )
   }
 }
 
@@ -163,7 +168,7 @@ pub fn RosParameterValue::to_cdr_bytes(self : RosParameterValue) -> Bytes {
 /// Parse a standalone `ParameterValue` payload.
 pub fn RosParameterValue::from_cdr_bytes(
   input : Bytes,
-) -> Result[RosParameterValue, String] {
+) -> Result[RosParameterValue, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -173,7 +178,9 @@ pub fn RosParameterValue::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if !reader.remaining_is_zero_filled() {
-    return Err("trailing bytes after ParameterValue")
+    return Err(
+      @errors.RosError::invalid_data("trailing bytes after ParameterValue"),
+    )
   }
   Ok(value)
 }
@@ -232,19 +239,25 @@ fn ros_parameter_write_string_array(
 fn ros_parameter_read_sequence_length(
   reader : @cdr.Reader,
   label : String,
-) -> Result[Int32, String] {
+) -> Result[Int32, @errors.RosError] {
   let length = match reader.read_u32() {
     Ok(value) => value.reinterpret_as_int()
     Err(message) => return Err(message)
   }
   if length < 0 || length > reader.remaining() {
-    return Err("truncated CDR parameter " + label + " length")
+    return Err(
+      @errors.RosError::invalid_data(
+        "truncated CDR parameter " + label + " length",
+      ),
+    )
   }
   Ok(length)
 }
 
 ///|
-fn ros_parameter_read_byte_array(reader : @cdr.Reader) -> Result[Bytes, String] {
+fn ros_parameter_read_byte_array(
+  reader : @cdr.Reader,
+) -> Result[Bytes, @errors.RosError] {
   let length = match ros_parameter_read_sequence_length(reader, "byte array") {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -255,7 +268,7 @@ fn ros_parameter_read_byte_array(reader : @cdr.Reader) -> Result[Bytes, String] 
 ///|
 fn ros_parameter_read_bool_array(
   reader : @cdr.Reader,
-) -> Result[Array[Bool], String] {
+) -> Result[Array[Bool], @errors.RosError] {
   let length = match ros_parameter_read_sequence_length(reader, "bool array") {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -273,14 +286,16 @@ fn ros_parameter_read_bool_array(
 ///|
 fn ros_parameter_read_integer_array(
   reader : @cdr.Reader,
-) -> Result[Array[Int64], String] {
+) -> Result[Array[Int64], @errors.RosError] {
   let length = match
     ros_parameter_read_sequence_length(reader, "integer array") {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if length > reader.remaining() / 8 {
-    return Err("truncated CDR parameter integer array")
+    return Err(
+      @errors.RosError::invalid_data("truncated CDR parameter integer array"),
+    )
   }
   let values : Array[Int64] = []
   for _ in 0..<length {
@@ -295,14 +310,16 @@ fn ros_parameter_read_integer_array(
 ///|
 fn ros_parameter_read_double_array(
   reader : @cdr.Reader,
-) -> Result[Array[Double], String] {
+) -> Result[Array[Double], @errors.RosError] {
   let length = match
     ros_parameter_read_sequence_length(reader, "double array") {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if length > reader.remaining() / 8 {
-    return Err("truncated CDR parameter double array")
+    return Err(
+      @errors.RosError::invalid_data("truncated CDR parameter double array"),
+    )
   }
   let values : Array[Double] = []
   for _ in 0..<length {
@@ -317,14 +334,16 @@ fn ros_parameter_read_double_array(
 ///|
 fn ros_parameter_read_string_array(
   reader : @cdr.Reader,
-) -> Result[Array[String], String] {
+) -> Result[Array[String], @errors.RosError] {
   let length = match
     ros_parameter_read_sequence_length(reader, "string array") {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if length > reader.remaining() / 4 {
-    return Err("truncated CDR parameter string array")
+    return Err(
+      @errors.RosError::invalid_data("truncated CDR parameter string array"),
+    )
   }
   let values : Array[String] = []
   for _ in 0..<length {

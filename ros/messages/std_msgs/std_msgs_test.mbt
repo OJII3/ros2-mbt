@@ -10,7 +10,7 @@ test "std_msgs String CDR round trip" {
   assert_eq(encoded[1], 1)
   let decoded = match @std_msgs.StringMessage::from_cdr_bytes(encoded) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.data(), "hello ROS 2")
 }
@@ -24,7 +24,7 @@ test "std_msgs Header CDR round trip preserves timestamp and frame id" {
   let decoded = match
     @std_msgs.Header::from_cdr_bytes(header.to_cdr_bytes().unwrap()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded, header)
 }

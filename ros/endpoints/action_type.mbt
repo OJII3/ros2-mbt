@@ -30,7 +30,7 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::new(
   goal_type : RosMessageType[GoalMsg],
   result_type : RosMessageType[ResultMsg],
   feedback_type : RosMessageType[FeedbackMsg],
-) -> Result[RosActionType[GoalMsg, ResultMsg, FeedbackMsg], String] {
+) -> Result[RosActionType[GoalMsg, ResultMsg, FeedbackMsg], @errors.RosError] {
   if !ros_action_message_type_matches(
       goal_type,
       action.package_name(),
@@ -38,7 +38,9 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::new(
       "_Goal",
     ) {
     return Err(
-      "the action goal message type does not match the action descriptor",
+      @errors.RosError::invalid_argument(
+        "the action goal message type does not match the action descriptor",
+      ),
     )
   }
   if !ros_action_message_type_matches(
@@ -48,7 +50,9 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::new(
       "_Result",
     ) {
     return Err(
-      "the action result message type does not match the action descriptor",
+      @errors.RosError::invalid_argument(
+        "the action result message type does not match the action descriptor",
+      ),
     )
   }
   if !ros_action_message_type_matches(
@@ -58,7 +62,9 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::new(
       "_Feedback",
     ) {
     return Err(
-      "the action feedback message type does not match the action descriptor",
+      @errors.RosError::invalid_argument(
+        "the action feedback message type does not match the action descriptor",
+      ),
     )
   }
   Ok({ action, goal_type, result_type, feedback_type, })
@@ -74,7 +80,7 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::from_name(
   goal_type : RosMessageType[GoalMsg],
   result_type : RosMessageType[ResultMsg],
   feedback_type : RosMessageType[FeedbackMsg],
-) -> Result[RosActionType[GoalMsg, ResultMsg, FeedbackMsg], String] {
+) -> Result[RosActionType[GoalMsg, ResultMsg, FeedbackMsg], @errors.RosError] {
   let action = match RosAction::new(ros_name, package_name, action_name) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -119,7 +125,7 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::feedback_type(
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_goal(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal : GoalMsg,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   self.goal_type.encode(goal)
 }
 
@@ -128,7 +134,7 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_goal(
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_goal(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   payload : Bytes,
-) -> Result[GoalMsg, String] {
+) -> Result[GoalMsg, @errors.RosError] {
   self.goal_type.decode(payload)
 }
 
@@ -137,7 +143,7 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_goal(
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_result(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   result : ResultMsg,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   self.result_type.encode(result)
 }
 
@@ -146,7 +152,7 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_result(
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_result(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   payload : Bytes,
-) -> Result[ResultMsg, String] {
+) -> Result[ResultMsg, @errors.RosError] {
   self.result_type.decode(payload)
 }
 
@@ -155,7 +161,7 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_result(
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_feedback(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   feedback : FeedbackMsg,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   self.feedback_type.encode(feedback)
 }
 
@@ -164,6 +170,6 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_feedback(
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_feedback(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   payload : Bytes,
-) -> Result[FeedbackMsg, String] {
+) -> Result[FeedbackMsg, @errors.RosError] {
   self.feedback_type.decode(payload)
 }

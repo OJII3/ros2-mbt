@@ -88,7 +88,7 @@ test "parameter responses decode set types list and describe operations" {
   let set_results = match
     ros_parameter_decode_set_parameters_response(set_writer.to_bytes(), 2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(set_results[0].successful(), true)
   assert_eq(set_results[1].reason(), "locked")
@@ -106,7 +106,7 @@ test "parameter responses decode set types list and describe operations" {
       atomic_writer.to_bytes(),
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(atomic_result.successful(), false)
   assert_eq(atomic_result.reason(), "denied")

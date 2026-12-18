@@ -3,7 +3,7 @@ async fn main {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -13,7 +13,7 @@ async fn main {
     ]) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -24,7 +24,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -34,7 +34,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -44,7 +44,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -55,7 +55,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -65,7 +65,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -75,7 +75,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -114,14 +114,14 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   match participant.set_ros_node_identity("/demo", "moon_parameter_client") {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -129,7 +129,7 @@ async fn main {
   match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -144,7 +144,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -159,7 +159,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -174,7 +174,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -189,7 +189,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -204,7 +204,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -219,19 +219,19 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
   }
-  let mut endpoints : Result[@transport.RosParameterEndpoints, String] = Err(
-    "parameter service discovery did not run",
+  let mut endpoints : Result[@transport.RosParameterEndpoints, @errors.RosError] = Err(
+    @errors.RosError::invalid_state("parameter service discovery did not run"),
   )
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match participant.announce_spdp_forever(1000) {
         Ok(_) => ()
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
     endpoints = @transport.RosParameterEndpoints::discover(
@@ -242,7 +242,7 @@ async fn main {
   let endpoints = match endpoints {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -288,7 +288,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -310,7 +310,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -332,7 +332,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -354,7 +354,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -376,7 +376,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -398,7 +398,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -413,7 +413,7 @@ async fn main {
     }) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -421,7 +421,7 @@ async fn main {
     parameter_client.set_integer_parameter("answer", 99L) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -434,7 +434,7 @@ async fn main {
     parameter_client.set_integer_parameter_atomically("answer", 123L) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -449,7 +449,7 @@ async fn main {
   let parameter_type = match parameter_client.get_parameter_type("answer") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -461,7 +461,7 @@ async fn main {
   let parameter_value = match parameter_client.get_integer_parameter("answer") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -473,7 +473,7 @@ async fn main {
   let typed_value = match parameter_client.get_parameter("answer") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -495,7 +495,7 @@ async fn main {
     parameter_client.parameter_name_is_listed("answer") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -508,7 +508,7 @@ async fn main {
     parameter_client.describes_integer_parameter("answer") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }

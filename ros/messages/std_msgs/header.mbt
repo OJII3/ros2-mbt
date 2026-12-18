@@ -46,7 +46,7 @@ pub fn Header::frame_id(self : Header) -> String {
 pub fn Header::write_cdr(
   self : Header,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.stamp.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -56,7 +56,9 @@ pub fn Header::write_cdr(
 
 ///|
 /// Parse a header from ROS 2 CDR.
-pub fn Header::read_cdr(reader : @cdr.Reader) -> Result[Header, String] {
+pub fn Header::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[Header, @errors.RosError] {
   let stamp = match @builtin_interfaces.Time::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -70,7 +72,7 @@ pub fn Header::read_cdr(reader : @cdr.Reader) -> Result[Header, String] {
 
 ///|
 /// Serialize the header as CDR bytes.
-pub fn Header::to_cdr_bytes(self : Header) -> Result[Bytes, String] {
+pub fn Header::to_cdr_bytes(self : Header) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -80,7 +82,9 @@ pub fn Header::to_cdr_bytes(self : Header) -> Result[Bytes, String] {
 
 ///|
 /// Parse a header from CDR bytes.
-pub fn Header::from_cdr_bytes(input : Bytes) -> Result[Header, String] {
+pub fn Header::from_cdr_bytes(
+  input : Bytes,
+) -> Result[Header, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -90,7 +94,11 @@ pub fn Header::from_cdr_bytes(input : Bytes) -> Result[Header, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }

@@ -2,11 +2,12 @@
 package "OJII3/ros2-mbt/ros/introspection"
 
 import {
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/rosidl/compiler",
 }
 
 // Values
-pub async fn load_message_schema(String) -> Result[MessageSchema, String]
+pub async fn load_message_schema(String) -> Result[MessageSchema, @errors.RosError]
 
 // Errors
 

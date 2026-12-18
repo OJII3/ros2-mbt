@@ -118,11 +118,11 @@ async fn lifecycle_send_payload(
 
 ///|
 fn lifecycle_result_contains(
-  result : Result[Unit, String],
+  result : Result[Unit, @errors.RosError],
   expected : String,
 ) -> Bool {
   match result {
-    Err(message) => message.contains(expected)
+    Err(message) => message.to_string().contains(expected)
     Ok(_) => false
   }
 }
@@ -166,7 +166,7 @@ async test "subscription handle cancel stops callbacks and unregisters endpoint"
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let mut spin_done = false
-  let mut spin_result : Result[Unit, String] = Ok(())
+  let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
   @async.with_timeout(3000, async fn() {
     @async.with_task_group() <| group => {
       group.spawn_bg(no_wait=true) <| () => {
@@ -317,7 +317,9 @@ async test "decoder and subscription callback errors propagate from spin" {
     .create_subscription(
       topic,
       "test_hash",
-      fn(_payload) { Err("decoder rejected payload") },
+      fn(_payload) {
+        Err(@errors.RosError::invalid_data("decoder rejected payload"))
+      },
       fn(_payload : Bytes) {
         callback_calls += 1
         Ok(())
@@ -368,7 +370,9 @@ async test "subscription callback error propagates from spin" {
       topic,
       "test_hash",
       fn(payload) { Ok(payload) },
-      fn(_payload : Bytes) { Err("subscription callback failed") },
+      fn(_payload : Bytes) {
+        Err(@errors.RosError::invalid_state("subscription callback failed"))
+      },
       qos=@rtps.SedpQos::best_effort(),
     )
     .unwrap()
@@ -417,7 +421,7 @@ async test "timer handle cancel and executor shutdown with active timers" {
   let mut late_fired = 0
   let mut long_fired = 0
   let mut spin_done = false
-  let mut spin_result : Result[Unit, String] = Ok(())
+  let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
   let periodic = helper.node
     .create_timer(10, fn() {
       periodic_fired += 1
@@ -427,7 +431,7 @@ async test "timer handle cancel and executor shutdown with active timers" {
   let long_timer = helper.node
     .create_timer(60_000, fn() {
       long_fired += 1
-      Err("long timer should not fire")
+      Err(@errors.RosError::invalid_state("long timer should not fire"))
     })
     .unwrap()
   let mut late : RosTimerHandle? = None
@@ -489,7 +493,9 @@ async test "timer callback error propagates from spin" {
     helper.discovery_socket.close()
   }
   let _timer = helper.node
-    .create_timer(5, fn() { Err("timer callback failed") })
+    .create_timer(5, fn() {
+      Err(@errors.RosError::invalid_state("timer callback failed"))
+    })
     .unwrap()
   let executor = Executor::new()
   executor.add_node(helper.node).unwrap()

@@ -93,20 +93,29 @@ pub fn Imu::linear_acceleration_covariance(self : Imu) -> Array[Double] {
 
 ///|
 /// Serialize the IMU message as ROS 2 CDR.
-pub fn Imu::write_cdr(self : Imu, writer : @cdr.Writer) -> Result[Unit, String] {
+pub fn Imu::write_cdr(
+  self : Imu,
+  writer : @cdr.Writer,
+) -> Result[Unit, @errors.RosError] {
   if self.orientation_covariance.length() != 9 {
     return Err(
-      "sensor_msgs/msg/Imu orientation_covariance must contain exactly 9 elements",
+      @errors.RosError::invalid_argument(
+        "sensor_msgs/msg/Imu orientation_covariance must contain exactly 9 elements",
+      ),
     )
   }
   if self.angular_velocity_covariance.length() != 9 {
     return Err(
-      "sensor_msgs/msg/Imu angular_velocity_covariance must contain exactly 9 elements",
+      @errors.RosError::invalid_argument(
+        "sensor_msgs/msg/Imu angular_velocity_covariance must contain exactly 9 elements",
+      ),
     )
   }
   if self.linear_acceleration_covariance.length() != 9 {
     return Err(
-      "sensor_msgs/msg/Imu linear_acceleration_covariance must contain exactly 9 elements",
+      @errors.RosError::invalid_argument(
+        "sensor_msgs/msg/Imu linear_acceleration_covariance must contain exactly 9 elements",
+      ),
     )
   }
   if self.header.write_cdr(writer) is Err(message) {
@@ -129,7 +138,7 @@ pub fn Imu::write_cdr(self : Imu, writer : @cdr.Writer) -> Result[Unit, String] 
 
 ///|
 /// Parse an IMU message from ROS 2 CDR.
-pub fn Imu::read_cdr(reader : @cdr.Reader) -> Result[Imu, String] {
+pub fn Imu::read_cdr(reader : @cdr.Reader) -> Result[Imu, @errors.RosError] {
   let header = match @std.Header::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -168,7 +177,7 @@ pub fn Imu::read_cdr(reader : @cdr.Reader) -> Result[Imu, String] {
 
 ///|
 /// Serialize the IMU message as CDR bytes.
-pub fn Imu::to_cdr_bytes(self : Imu) -> Result[Bytes, String] {
+pub fn Imu::to_cdr_bytes(self : Imu) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -178,7 +187,7 @@ pub fn Imu::to_cdr_bytes(self : Imu) -> Result[Bytes, String] {
 
 ///|
 /// Parse an IMU message from CDR bytes.
-pub fn Imu::from_cdr_bytes(input : Bytes) -> Result[Imu, String] {
+pub fn Imu::from_cdr_bytes(input : Bytes) -> Result[Imu, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -188,7 +197,11 @@ pub fn Imu::from_cdr_bytes(input : Bytes) -> Result[Imu, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -323,7 +336,7 @@ pub fn LaserScan::intensities(self : LaserScan) -> Array[Float] {
 pub fn LaserScan::write_cdr(
   self : LaserScan,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.header.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -341,7 +354,9 @@ pub fn LaserScan::write_cdr(
 
 ///|
 /// Parse a laser scan from ROS 2 CDR.
-pub fn LaserScan::read_cdr(reader : @cdr.Reader) -> Result[LaserScan, String] {
+pub fn LaserScan::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[LaserScan, @errors.RosError] {
   let header = match @std.Header::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -392,7 +407,9 @@ pub fn LaserScan::read_cdr(reader : @cdr.Reader) -> Result[LaserScan, String] {
 
 ///|
 /// Serialize the laser scan as CDR bytes.
-pub fn LaserScan::to_cdr_bytes(self : LaserScan) -> Result[Bytes, String] {
+pub fn LaserScan::to_cdr_bytes(
+  self : LaserScan,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -402,7 +419,9 @@ pub fn LaserScan::to_cdr_bytes(self : LaserScan) -> Result[Bytes, String] {
 
 ///|
 /// Parse a laser scan from CDR bytes.
-pub fn LaserScan::from_cdr_bytes(input : Bytes) -> Result[LaserScan, String] {
+pub fn LaserScan::from_cdr_bytes(
+  input : Bytes,
+) -> Result[LaserScan, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -412,7 +431,11 @@ pub fn LaserScan::from_cdr_bytes(input : Bytes) -> Result[LaserScan, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -506,7 +529,7 @@ pub fn Image::data(self : Image) -> Array[Byte] {
 pub fn Image::write_cdr(
   self : Image,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.header.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -521,7 +544,7 @@ pub fn Image::write_cdr(
 
 ///|
 /// Parse an image from ROS 2 CDR.
-pub fn Image::read_cdr(reader : @cdr.Reader) -> Result[Image, String] {
+pub fn Image::read_cdr(reader : @cdr.Reader) -> Result[Image, @errors.RosError] {
   let header = match @std.Header::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -551,7 +574,9 @@ pub fn Image::read_cdr(reader : @cdr.Reader) -> Result[Image, String] {
     Err(message) => return Err(message)
   }
   if data_length < 0 || data_length > reader.remaining() {
-    return Err("generated ROS sequence is truncated")
+    return Err(
+      @errors.RosError::invalid_data("generated ROS sequence is truncated"),
+    )
   }
   let data = match reader.read_byte_array_to_array(data_length) {
     Ok(value) => value
@@ -562,7 +587,7 @@ pub fn Image::read_cdr(reader : @cdr.Reader) -> Result[Image, String] {
 
 ///|
 /// Serialize the image as CDR bytes.
-pub fn Image::to_cdr_bytes(self : Image) -> Result[Bytes, String] {
+pub fn Image::to_cdr_bytes(self : Image) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -572,7 +597,7 @@ pub fn Image::to_cdr_bytes(self : Image) -> Result[Bytes, String] {
 
 ///|
 /// Parse an image from CDR bytes.
-pub fn Image::from_cdr_bytes(input : Bytes) -> Result[Image, String] {
+pub fn Image::from_cdr_bytes(input : Bytes) -> Result[Image, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -582,7 +607,11 @@ pub fn Image::from_cdr_bytes(input : Bytes) -> Result[Image, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -640,7 +669,7 @@ pub fn CompressedImage::data(self : CompressedImage) -> Array[Byte] {
 pub fn CompressedImage::write_cdr(
   self : CompressedImage,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.header.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -653,7 +682,7 @@ pub fn CompressedImage::write_cdr(
 /// Parse a compressed image from ROS 2 CDR.
 pub fn CompressedImage::read_cdr(
   reader : @cdr.Reader,
-) -> Result[CompressedImage, String] {
+) -> Result[CompressedImage, @errors.RosError] {
   let header = match @std.Header::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -667,7 +696,9 @@ pub fn CompressedImage::read_cdr(
     Err(message) => return Err(message)
   }
   if data_length < 0 || data_length > reader.remaining() {
-    return Err("generated ROS sequence is truncated")
+    return Err(
+      @errors.RosError::invalid_data("generated ROS sequence is truncated"),
+    )
   }
   let data = match reader.read_byte_array_to_array(data_length) {
     Ok(value) => value
@@ -680,7 +711,7 @@ pub fn CompressedImage::read_cdr(
 /// Serialize the compressed image as CDR bytes.
 pub fn CompressedImage::to_cdr_bytes(
   self : CompressedImage,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -692,7 +723,7 @@ pub fn CompressedImage::to_cdr_bytes(
 /// Parse a compressed image from CDR bytes.
 pub fn CompressedImage::from_cdr_bytes(
   input : Bytes,
-) -> Result[CompressedImage, String] {
+) -> Result[CompressedImage, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -702,7 +733,11 @@ pub fn CompressedImage::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -778,7 +813,7 @@ pub fn JointState::effort(self : JointState) -> Array[Double] {
 pub fn JointState::write_cdr(
   self : JointState,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.header.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -794,7 +829,9 @@ pub fn JointState::write_cdr(
 
 ///|
 /// Parse a joint state from ROS 2 CDR.
-pub fn JointState::read_cdr(reader : @cdr.Reader) -> Result[JointState, String] {
+pub fn JointState::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[JointState, @errors.RosError] {
   let header = match @std.Header::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -804,7 +841,9 @@ pub fn JointState::read_cdr(reader : @cdr.Reader) -> Result[JointState, String] 
     Err(message) => return Err(message)
   }
   if name_length < 0 || name_length > reader.remaining() {
-    return Err("generated ROS sequence is truncated")
+    return Err(
+      @errors.RosError::invalid_data("generated ROS sequence is truncated"),
+    )
   }
   let name : Array[String] = []
   for _ in 0..<name_length {
@@ -832,7 +871,9 @@ pub fn JointState::read_cdr(reader : @cdr.Reader) -> Result[JointState, String] 
 
 ///|
 /// Serialize the joint state as CDR bytes.
-pub fn JointState::to_cdr_bytes(self : JointState) -> Result[Bytes, String] {
+pub fn JointState::to_cdr_bytes(
+  self : JointState,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -842,7 +883,9 @@ pub fn JointState::to_cdr_bytes(self : JointState) -> Result[Bytes, String] {
 
 ///|
 /// Parse a joint state from CDR bytes.
-pub fn JointState::from_cdr_bytes(input : Bytes) -> Result[JointState, String] {
+pub fn JointState::from_cdr_bytes(
+  input : Bytes,
+) -> Result[JointState, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -852,7 +895,11 @@ pub fn JointState::from_cdr_bytes(input : Bytes) -> Result[JointState, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -953,7 +1000,7 @@ pub fn PointField::count(self : PointField) -> UInt32 {
 pub fn PointField::write_cdr(
   self : PointField,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   writer.write_string(self.name)
   writer.write_u32(self.offset)
   writer.write_u8(self.datatype)
@@ -963,7 +1010,9 @@ pub fn PointField::write_cdr(
 
 ///|
 /// Parse a point field from ROS 2 CDR.
-pub fn PointField::read_cdr(reader : @cdr.Reader) -> Result[PointField, String] {
+pub fn PointField::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[PointField, @errors.RosError] {
   let name = match reader.read_string() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -985,7 +1034,9 @@ pub fn PointField::read_cdr(reader : @cdr.Reader) -> Result[PointField, String] 
 
 ///|
 /// Serialize a point field as CDR bytes.
-pub fn PointField::to_cdr_bytes(self : PointField) -> Result[Bytes, String] {
+pub fn PointField::to_cdr_bytes(
+  self : PointField,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -995,7 +1046,9 @@ pub fn PointField::to_cdr_bytes(self : PointField) -> Result[Bytes, String] {
 
 ///|
 /// Parse a point field from CDR bytes.
-pub fn PointField::from_cdr_bytes(input : Bytes) -> Result[PointField, String] {
+pub fn PointField::from_cdr_bytes(
+  input : Bytes,
+) -> Result[PointField, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -1005,7 +1058,11 @@ pub fn PointField::from_cdr_bytes(input : Bytes) -> Result[PointField, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -1091,13 +1148,21 @@ pub fn NavSatStatus::service(self : NavSatStatus) -> UInt32 {
 pub fn NavSatStatus::write_cdr(
   self : NavSatStatus,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.status < -128 || self.status > 127 {
-    return Err("generated ROS int8 value is out of range")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "generated ROS int8 value is out of range",
+      ),
+    )
   }
   writer.write_i8(self.status)
   if self.service > 65535U {
-    return Err("generated ROS uint16 value is out of range")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "generated ROS uint16 value is out of range",
+      ),
+    )
   }
   writer.write_u16_uint(self.service)
   Ok(())
@@ -1107,7 +1172,7 @@ pub fn NavSatStatus::write_cdr(
 /// Parse satellite navigation status from ROS 2 CDR.
 pub fn NavSatStatus::read_cdr(
   reader : @cdr.Reader,
-) -> Result[NavSatStatus, String] {
+) -> Result[NavSatStatus, @errors.RosError] {
   let status = match reader.read_i8() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -1121,7 +1186,9 @@ pub fn NavSatStatus::read_cdr(
 
 ///|
 /// Serialize satellite navigation status as CDR bytes.
-pub fn NavSatStatus::to_cdr_bytes(self : NavSatStatus) -> Result[Bytes, String] {
+pub fn NavSatStatus::to_cdr_bytes(
+  self : NavSatStatus,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -1133,7 +1200,7 @@ pub fn NavSatStatus::to_cdr_bytes(self : NavSatStatus) -> Result[Bytes, String] 
 /// Parse satellite navigation status from CDR bytes.
 pub fn NavSatStatus::from_cdr_bytes(
   input : Bytes,
-) -> Result[NavSatStatus, String] {
+) -> Result[NavSatStatus, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -1143,7 +1210,11 @@ pub fn NavSatStatus::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -1219,7 +1290,7 @@ pub fn RegionOfInterest::do_rectify(self : RegionOfInterest) -> Bool {
 pub fn RegionOfInterest::write_cdr(
   self : RegionOfInterest,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   writer.write_u32(self.x_offset)
   writer.write_u32(self.y_offset)
   writer.write_u32(self.height)
@@ -1232,7 +1303,7 @@ pub fn RegionOfInterest::write_cdr(
 /// Parse a region of interest from ROS 2 CDR.
 pub fn RegionOfInterest::read_cdr(
   reader : @cdr.Reader,
-) -> Result[RegionOfInterest, String] {
+) -> Result[RegionOfInterest, @errors.RosError] {
   let x_offset = match reader.read_u32() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -1260,7 +1331,7 @@ pub fn RegionOfInterest::read_cdr(
 /// Serialize the region of interest as CDR bytes.
 pub fn RegionOfInterest::to_cdr_bytes(
   self : RegionOfInterest,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -1272,7 +1343,7 @@ pub fn RegionOfInterest::to_cdr_bytes(
 /// Parse a region of interest from CDR bytes.
 pub fn RegionOfInterest::from_cdr_bytes(
   input : Bytes,
-) -> Result[RegionOfInterest, String] {
+) -> Result[RegionOfInterest, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -1282,7 +1353,11 @@ pub fn RegionOfInterest::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -1424,15 +1499,27 @@ pub fn CameraInfo::roi(self : CameraInfo) -> RegionOfInterest {
 pub fn CameraInfo::write_cdr(
   self : CameraInfo,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.k.length() != 9 {
-    return Err("sensor_msgs/msg/CameraInfo k must contain exactly 9 elements")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "sensor_msgs/msg/CameraInfo k must contain exactly 9 elements",
+      ),
+    )
   }
   if self.r.length() != 9 {
-    return Err("sensor_msgs/msg/CameraInfo r must contain exactly 9 elements")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "sensor_msgs/msg/CameraInfo r must contain exactly 9 elements",
+      ),
+    )
   }
   if self.p.length() != 12 {
-    return Err("sensor_msgs/msg/CameraInfo p must contain exactly 12 elements")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "sensor_msgs/msg/CameraInfo p must contain exactly 12 elements",
+      ),
+    )
   }
   if self.header.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -1454,7 +1541,9 @@ pub fn CameraInfo::write_cdr(
 
 ///|
 /// Parse camera information from ROS 2 CDR.
-pub fn CameraInfo::read_cdr(reader : @cdr.Reader) -> Result[CameraInfo, String] {
+pub fn CameraInfo::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[CameraInfo, @errors.RosError] {
   let header = match @std.Header::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -1509,7 +1598,9 @@ pub fn CameraInfo::read_cdr(reader : @cdr.Reader) -> Result[CameraInfo, String] 
 
 ///|
 /// Serialize camera information as CDR bytes.
-pub fn CameraInfo::to_cdr_bytes(self : CameraInfo) -> Result[Bytes, String] {
+pub fn CameraInfo::to_cdr_bytes(
+  self : CameraInfo,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -1519,7 +1610,9 @@ pub fn CameraInfo::to_cdr_bytes(self : CameraInfo) -> Result[Bytes, String] {
 
 ///|
 /// Parse camera information from CDR bytes.
-pub fn CameraInfo::from_cdr_bytes(input : Bytes) -> Result[CameraInfo, String] {
+pub fn CameraInfo::from_cdr_bytes(
+  input : Bytes,
+) -> Result[CameraInfo, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -1529,7 +1622,11 @@ pub fn CameraInfo::from_cdr_bytes(input : Bytes) -> Result[CameraInfo, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -1653,7 +1750,7 @@ pub fn PointCloud2::is_dense(self : PointCloud2) -> Bool {
 pub fn PointCloud2::write_cdr(
   self : PointCloud2,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.header.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -1677,7 +1774,7 @@ pub fn PointCloud2::write_cdr(
 /// Parse a point cloud from ROS 2 CDR.
 pub fn PointCloud2::read_cdr(
   reader : @cdr.Reader,
-) -> Result[PointCloud2, String] {
+) -> Result[PointCloud2, @errors.RosError] {
   let header = match @std.Header::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -1695,10 +1792,14 @@ pub fn PointCloud2::read_cdr(
     Err(message) => return Err(message)
   }
   if fields_length < 0 {
-    return Err("generated ROS sequence is truncated")
+    return Err(
+      @errors.RosError::invalid_data("generated ROS sequence is truncated"),
+    )
   }
   if fields_length > reader.remaining() {
-    return Err("generated ROS sequence is truncated")
+    return Err(
+      @errors.RosError::invalid_data("generated ROS sequence is truncated"),
+    )
   }
   let fields : Array[PointField] = []
   for _ in 0..<fields_length {
@@ -1726,7 +1827,9 @@ pub fn PointCloud2::read_cdr(
     Err(message) => return Err(message)
   }
   if data_length < 0 || data_length > reader.remaining() {
-    return Err("generated ROS sequence is truncated")
+    return Err(
+      @errors.RosError::invalid_data("generated ROS sequence is truncated"),
+    )
   }
   let data = match reader.read_byte_array_to_array(data_length) {
     Ok(value) => value
@@ -1745,7 +1848,9 @@ pub fn PointCloud2::read_cdr(
 
 ///|
 /// Serialize the point cloud as CDR bytes.
-pub fn PointCloud2::to_cdr_bytes(self : PointCloud2) -> Result[Bytes, String] {
+pub fn PointCloud2::to_cdr_bytes(
+  self : PointCloud2,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -1757,7 +1862,7 @@ pub fn PointCloud2::to_cdr_bytes(self : PointCloud2) -> Result[Bytes, String] {
 /// Parse a point cloud from CDR bytes.
 pub fn PointCloud2::from_cdr_bytes(
   input : Bytes,
-) -> Result[PointCloud2, String] {
+) -> Result[PointCloud2, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -1767,7 +1872,11 @@ pub fn PointCloud2::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -1953,10 +2062,12 @@ pub fn NavSatFix::position_covariance_type(self : NavSatFix) -> Byte {
 pub fn NavSatFix::write_cdr(
   self : NavSatFix,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.position_covariance.length() != 9 {
     return Err(
-      "sensor_msgs/msg/NavSatFix position_covariance must contain exactly 9 elements",
+      @errors.RosError::invalid_argument(
+        "sensor_msgs/msg/NavSatFix position_covariance must contain exactly 9 elements",
+      ),
     )
   }
   if self.header.write_cdr(writer) is Err(message) {
@@ -1975,7 +2086,9 @@ pub fn NavSatFix::write_cdr(
 
 ///|
 /// Parse a satellite fix from ROS 2 CDR.
-pub fn NavSatFix::read_cdr(reader : @cdr.Reader) -> Result[NavSatFix, String] {
+pub fn NavSatFix::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[NavSatFix, @errors.RosError] {
   let header = match @std.Header::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -2013,7 +2126,9 @@ pub fn NavSatFix::read_cdr(reader : @cdr.Reader) -> Result[NavSatFix, String] {
 
 ///|
 /// Serialize a satellite fix as CDR bytes.
-pub fn NavSatFix::to_cdr_bytes(self : NavSatFix) -> Result[Bytes, String] {
+pub fn NavSatFix::to_cdr_bytes(
+  self : NavSatFix,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -2023,7 +2138,9 @@ pub fn NavSatFix::to_cdr_bytes(self : NavSatFix) -> Result[Bytes, String] {
 
 ///|
 /// Parse a satellite fix from CDR bytes.
-pub fn NavSatFix::from_cdr_bytes(input : Bytes) -> Result[NavSatFix, String] {
+pub fn NavSatFix::from_cdr_bytes(
+  input : Bytes,
+) -> Result[NavSatFix, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -2033,7 +2150,11 @@ pub fn NavSatFix::from_cdr_bytes(input : Bytes) -> Result[NavSatFix, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }

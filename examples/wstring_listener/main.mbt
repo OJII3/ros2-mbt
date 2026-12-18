@@ -12,7 +12,7 @@ const TOPIC_DISCOVERY_QUIET_POLL_MS : Int32 = 250
 async fn discover_publication(
   participant : @transport.RosParticipant,
   topic : @ros.RosTopic,
-) -> Result[@rtps.SedpEndpointData, String] {
+) -> Result[@rtps.SedpEndpointData, @errors.RosError] {
   let publication = match
     participant.wait_for_topic_endpoint(
       topic,
@@ -45,7 +45,7 @@ async fn discover_publication(
 }
 
 ///|
-fn decode_wide_string(payload : Bytes) -> Result[String, String] {
+fn decode_wide_string(payload : Bytes) -> Result[String, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -73,7 +73,7 @@ async fn receive_wide_strings(
     }) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -81,14 +81,14 @@ async fn receive_wide_strings(
     let (payload, _) = match subscription.receive() {
       Ok(value) => value
       Err(message) => {
-        println(message)
+        println(message.to_string())
         return
       }
     }
     let value = match decode_wide_string(payload) {
       Ok(value) => value
       Err(message) => {
-        println(message)
+        println(message.to_string())
         return
       }
     }
@@ -114,7 +114,7 @@ async fn receive_best_effort_wide_strings(
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -122,14 +122,14 @@ async fn receive_best_effort_wide_strings(
     let (payload, _) = match subscription.receive() {
       Ok(value) => value
       Err(message) => {
-        println(message)
+        println(message.to_string())
         return
       }
     }
     let value = match decode_wide_string(payload) {
       Ok(value) => value
       Err(message) => {
-        println(message)
+        println(message.to_string())
         return
       }
     }
@@ -143,7 +143,7 @@ async fn main {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -153,7 +153,7 @@ async fn main {
     ]) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -162,14 +162,14 @@ async fn main {
     @ros.RosTopic::new("/wide_chatter", "example_interfaces", "msg", "WString") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   let reader_id = match @rtps.EntityId::new(b"\x00\x00\x2D", 0x04) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -188,14 +188,14 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   match participant.set_ros_node_identity("/demo", "moon_wstring_listener") {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -209,7 +209,7 @@ async fn main {
   match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -224,19 +224,20 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
   }
-  let mut discovered_publication : Result[@rtps.SedpEndpointData, String] = Err(
-    "publication discovery did not run",
-  )
+  let mut discovered_publication : Result[
+    @rtps.SedpEndpointData,
+    @errors.RosError,
+  ] = Err(@errors.RosError::invalid_state("publication discovery did not run"))
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match participant.announce_spdp_forever(1000) {
         Ok(_) => ()
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
     discovered_publication = discover_publication(participant, topic)
@@ -244,7 +245,7 @@ async fn main {
   let publication = match discovered_publication {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -253,7 +254,7 @@ async fn main {
     participant.participant_entities_info("/demo", "moon_wstring_listener") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -262,7 +263,7 @@ async fn main {
     match participant.publish_ros_discovery_info(graph_info) {
       Ok(_) => ()
       Err(message) => {
-        println(message)
+        println(message.to_string())
         participant.close()
         return
       }
@@ -272,7 +273,7 @@ async fn main {
   let is_reliable = match publication.qos() {
     Ok(qos) => qos.reliability() == @rtps.RELIABILITY_RELIABLE
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }

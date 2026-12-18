@@ -34,10 +34,16 @@ pub fn MessageSchema::find(
 }
 
 ///|
-fn parse_ros_type_path(type_path : String) -> Result[(String, String), String] {
+fn parse_ros_type_path(
+  type_path : String,
+) -> Result[(String, String), @errors.RosError] {
   let parts = type_path.split("/").collect()
   if parts.length() != 3 || parts[1] != "msg" {
-    return Err("expected a ROS message type such as package/msg/Type")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "expected a ROS message type such as package/msg/Type",
+      ),
+    )
   }
   Ok((parts[0].to_owned(), parts[2].to_owned()))
 }
@@ -46,7 +52,7 @@ fn parse_ros_type_path(type_path : String) -> Result[(String, String), String] {
 fn parse_nested_type_path(
   owner_package : String,
   type_name : String,
-) -> Result[(String, String), String] {
+) -> Result[(String, String), @errors.RosError] {
   let parts = type_name.split("/").collect()
   if parts.length() == 1 {
     return Ok((owner_package, type_name))
@@ -57,14 +63,18 @@ fn parse_nested_type_path(
   if parts.length() == 3 && parts[1] == "msg" {
     return Ok((parts[0].to_owned(), parts[2].to_owned()))
   }
-  Err("invalid nested ROS message type: " + type_name)
+  Err(
+    @errors.RosError::invalid_argument(
+      "invalid nested ROS message type: " + type_name,
+    ),
+  )
 }
 
 ///|
 async fn find_message_source(
   package_name : String,
   type_name : String,
-) -> Result[(String, String)?, String] {
+) -> Result[(String, String)?, @errors.RosError] {
   let prefixes = match @env.get_env_var("AMENT_PREFIX_PATH") {
     Some(value) => value.split(":").collect()
     None => []
@@ -78,7 +88,12 @@ async fn find_message_source(
       ".msg"
     if @fs.exists(path) {
       let source = @fs.read_text(path) catch {
-        _ => return Err("could not read ROS message definition: " + path)
+        _ =>
+          return Err(
+            @errors.RosError::io(
+              "could not read ROS message definition: " + path,
+            ),
+          )
       }
       return Ok(Some((path, source)))
     }
@@ -90,7 +105,7 @@ async fn find_message_source(
 async fn load_message_source(
   package_name : String,
   type_name : String,
-) -> Result[@rosidl.MessageSource, String] {
+) -> Result[@rosidl.MessageSource, @errors.RosError] {
   let source_text = match find_message_source(package_name, type_name) {
     Ok(Some((_, source))) => source
     Ok(None) =>
@@ -98,11 +113,13 @@ async fn load_message_source(
         Some(source) => source
         None =>
           return Err(
-            "ROS message definition not found for " +
-            package_name +
-            "/msg/" +
-            type_name +
-            "; set AMENT_PREFIX_PATH to load its .msg definition",
+            @errors.RosError::not_found(
+              "ROS message definition not found for " +
+              package_name +
+              "/msg/" +
+              type_name +
+              "; set AMENT_PREFIX_PATH to load its .msg definition",
+            ),
           )
       }
     Err(message) => return Err(message)
@@ -115,7 +132,7 @@ async fn load_message_source(
 /// the built-in schemas for common ROS messages.
 pub async fn load_message_schema(
   type_path : String,
-) -> Result[MessageSchema, String] {
+) -> Result[MessageSchema, @errors.RosError] {
   let (root_package, root_type) = match parse_ros_type_path(type_path) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -177,7 +194,9 @@ pub async fn load_message_schema(
     definitions.push(definition)
   }
   if definitions.length() == 0 {
-    return Err("the ROS message schema is empty")
+    return Err(
+      @errors.RosError::invalid_data("the ROS message schema is empty"),
+    )
   }
   let root = definitions[0]
   Ok({ root, definitions, })

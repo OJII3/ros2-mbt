@@ -74,7 +74,7 @@ async test "reader yields schema, channel, message, and data end records" {
   }
   let reader = match Reader::new(handle) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(reader.profile(), "ros2")
   match reader.next_record() {

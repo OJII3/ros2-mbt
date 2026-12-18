@@ -16,10 +16,14 @@ pub fn RosSubscription::new_for_publication(
   reader_id : @rtps.EntityId,
   publication : @rtps.SedpEndpointData,
   participant_prefix? : @rtps.GuidPrefix,
-) -> Result[RosSubscription, String] {
+) -> Result[RosSubscription, @errors.RosError] {
   if publication.topic_name() != topic.dds_name() ||
     publication.type_name() != topic.dds_type_name() {
-    return Err("the discovered publication does not match the ROS topic")
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered publication does not match the ROS topic",
+      ),
+    )
   }
   let reader = match
     @wire.DataReader::new_for_publication(
@@ -44,7 +48,7 @@ pub fn RosSubscription::topic(self : RosSubscription) -> @ros_types.RosTopic {
 /// Receive one CDR-serialized ROS message and its source address.
 pub async fn RosSubscription::receive(
   self : RosSubscription,
-) -> Result[(Bytes, @socket.Addr), String] {
+) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
   let (data, source) = match self.reader.receive() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -58,7 +62,7 @@ fn RosSubscription::handle_message(
   self : RosSubscription,
   message : @rtps.Message,
   source : @socket.Addr,
-) -> Result[Bytes?, String] {
+) -> Result[Bytes?, @errors.RosError] {
   match self.reader.handle_message(message, source) {
     Ok(Some((data, _))) => Ok(Some(data.serialized_payload()))
     Ok(None) => Ok(None)

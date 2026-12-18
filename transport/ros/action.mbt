@@ -51,7 +51,7 @@ pub async fn RosActionEndpoints::discover(
   participant : RosParticipant,
   action : @ros_types.RosAction,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[RosActionEndpoints, String] {
+) -> Result[RosActionEndpoints, @errors.RosError] {
   let timeout_message = "timed out waiting for ROS action endpoints after " +
     timeout_ms.to_string() +
     " ms"
@@ -66,7 +66,7 @@ pub async fn RosActionEndpoints::discover(
   }
   match RosActionEndpoints::from_graph(graph, action) {
     Some(endpoints) => Ok(endpoints)
-    None => Err(timeout_message)
+    None => Err(@errors.RosError::timeout(timeout_message))
   }
 }
 

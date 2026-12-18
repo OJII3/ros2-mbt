@@ -64,9 +64,11 @@ pub fn VendorId::new(major : Byte, minor : Byte) -> VendorId {
 
 ///|
 /// Create a GUID prefix from its wire-format bytes.
-pub fn GuidPrefix::new(bytes : Bytes) -> Result[GuidPrefix, String] {
+pub fn GuidPrefix::new(bytes : Bytes) -> Result[GuidPrefix, @errors.RosError] {
   if bytes.length() != 12 {
-    Err("a GUID prefix must contain exactly 12 bytes")
+    Err(
+      @errors.RosError::protocol("a GUID prefix must contain exactly 12 bytes"),
+    )
   } else {
     Ok({ bytes, })
   }
@@ -76,7 +78,7 @@ pub fn GuidPrefix::new(bytes : Bytes) -> Result[GuidPrefix, String] {
 /// Create a GUID prefix from an array of bytes.
 pub fn GuidPrefix::from_array(
   bytes : Array[Byte],
-) -> Result[GuidPrefix, String] {
+) -> Result[GuidPrefix, @errors.RosError] {
   GuidPrefix::new(Bytes::from_array(bytes))
 }
 
@@ -123,15 +125,15 @@ pub fn Header::to_bytes(self : Header) -> Bytes {
 
 ///|
 /// Parse one RTPS message header.
-pub fn Header::from_bytes(input : Bytes) -> Result[Header, String] {
+pub fn Header::from_bytes(input : Bytes) -> Result[Header, @errors.RosError] {
   if input.length() < HEADER_LENGTH {
-    return Err("an RTPS header is 20 bytes")
+    return Err(@errors.RosError::protocol("an RTPS header is 20 bytes"))
   }
   if input[0] != b'R' ||
     input[1] != b'T' ||
     input[2] != b'P' ||
     input[3] != b'S' {
-    return Err("invalid RTPS magic")
+    return Err(@errors.RosError::protocol("invalid RTPS magic"))
   }
   let prefix = match GuidPrefix::new(input[8:20].to_owned()) {
     Ok(prefix) => prefix
@@ -183,7 +185,9 @@ pub fn SubmessageId::to_byte(self : SubmessageId) -> Byte {
 
 ///|
 /// Parse a submessage identifier from its wire byte.
-pub fn SubmessageId::from_byte(value : Byte) -> Result[SubmessageId, String] {
+pub fn SubmessageId::from_byte(
+  value : Byte,
+) -> Result[SubmessageId, @errors.RosError] {
   match value {
     0x01 => Ok(Pad)
     0x09 => Ok(InfoTimestamp)
@@ -275,9 +279,15 @@ pub fn Submessage::flags(self : Submessage) -> Byte {
 
 ///|
 /// Serialize an RTPS submessage header followed by its opaque payload.
-pub fn Submessage::to_bytes(self : Submessage) -> Result[Bytes, String] {
+pub fn Submessage::to_bytes(
+  self : Submessage,
+) -> Result[Bytes, @errors.RosError] {
   if self.payload.length() > 0xFFFF {
-    return Err("an RTPS submessage payload cannot exceed 65535 bytes")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "an RTPS submessage payload cannot exceed 65535 bytes",
+      ),
+    )
   }
   let buffer = @buffer.Buffer(
     capacity=SUBMESSAGE_HEADER_LENGTH + self.payload.length(),
@@ -302,7 +312,7 @@ fn bytes_from(input : Bytes, start : Int32, length : Int32) -> Bytes {
 /// Parse the first RTPS submessage in an input buffer.
 pub fn Submessage::from_bytes(
   input : Bytes,
-) -> Result[(Submessage, Int32), String] {
+) -> Result[(Submessage, Int32), @errors.RosError] {
   Submessage::from_bytes_at(input, 0)
 }
 
@@ -312,9 +322,11 @@ pub fn Submessage::from_bytes(
 fn Submessage::from_bytes_at(
   input : Bytes,
   offset : Int32,
-) -> Result[(Submessage, Int32), String] {
+) -> Result[(Submessage, Int32), @errors.RosError] {
   if input.length() - offset < SUBMESSAGE_HEADER_LENGTH {
-    return Err("an RTPS submessage header is 4 bytes")
+    return Err(
+      @errors.RosError::protocol("an RTPS submessage header is 4 bytes"),
+    )
   }
   let id = match SubmessageId::from_byte(input[offset]) {
     Ok(id) => id
@@ -336,7 +348,7 @@ fn Submessage::from_bytes_at(
   }
   let total_length = SUBMESSAGE_HEADER_LENGTH + payload_length
   if input.length() - offset < total_length {
-    return Err("truncated RTPS submessage payload")
+    return Err(@errors.RosError::protocol("truncated RTPS submessage payload"))
   }
   let payload_start = offset + SUBMESSAGE_HEADER_LENGTH
   Ok(

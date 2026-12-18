@@ -141,7 +141,7 @@ pub async fn RosParticipant::wait_for_topic_endpoint(
   topic : @ros_types.RosTopic,
   kind : @rtps.SedpEndpointKind,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[@rtps.SedpEndpointData, String] {
+) -> Result[@rtps.SedpEndpointData, @errors.RosError] {
   let timeout_message = "timed out waiting for ROS topic endpoint after " +
     timeout_ms.to_string() +
     " ms"
@@ -156,7 +156,7 @@ pub async fn RosParticipant::wait_for_topic_endpoint(
   }
   match find_topic_endpoint(graph, topic, kind) {
     Some(endpoint) => Ok(endpoint)
-    None => Err(timeout_message)
+    None => Err(@errors.RosError::timeout(timeout_message))
   }
 }
 
@@ -172,7 +172,7 @@ pub async fn RosParticipant::wait_for_service_endpoints(
   request_kind : @rtps.SedpEndpointKind,
   response_kind : @rtps.SedpEndpointKind,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[(@rtps.SedpEndpointData, @rtps.SedpEndpointData), String] {
+) -> Result[(@rtps.SedpEndpointData, @rtps.SedpEndpointData), @errors.RosError] {
   let timeout_message = "timed out waiting for ROS service endpoints after " +
     timeout_ms.to_string() +
     " ms"
@@ -194,6 +194,6 @@ pub async fn RosParticipant::wait_for_service_endpoints(
       find_service_response_endpoint(graph, service, response_kind),
     ) {
     (Some(request), Some(response)) => Ok((request, response))
-    _ => Err(timeout_message)
+    _ => Err(@errors.RosError::timeout(timeout_message))
   }
 }

@@ -17,7 +17,7 @@ pub fn RosAction::new(
   ros_name : String,
   package_name : String,
   action_name : String,
-) -> Result[RosAction, String] {
+) -> Result[RosAction, @errors.RosError] {
   let send_goal_service = match
     RosService::new(
       ros_name + "/_action/send_goal",

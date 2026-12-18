@@ -9,17 +9,31 @@ fn positive_option(
   matches : @argparse.Matches,
   name : String,
   default_value : String,
-) -> Result[Int32, String] {
+) -> Result[Int32, @errors.RosError] {
   let value = match matches.values.get(name) {
     Some([value]) => value
-    Some(_) => return Err("option --" + name + " must have one value")
+    Some(_) =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          "option --" + name + " must have one value",
+        ),
+      )
     None => default_value
   }
   let parsed = @string.parse_int(value) catch {
-    _ => return Err("option --" + name + " must be a positive integer")
+    _ =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          "option --" + name + " must be a positive integer",
+        ),
+      )
   }
   if parsed <= 0 {
-    return Err("option --" + name + " must be a positive integer")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "option --" + name + " must be a positive integer",
+      ),
+    )
   }
   Ok(parsed)
 }
@@ -170,11 +184,21 @@ fn root_command() -> @argparse.Command {
 fn positional_value(
   matches : @argparse.Matches,
   name : String,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   match matches.values.get(name) {
     Some([value]) => Ok(value)
-    Some(_) => Err("positional argument " + name + " must have one value")
-    None => Err("missing positional argument " + name)
+    Some(_) =>
+      Err(
+        @errors.RosError::invalid_argument(
+          "positional argument " + name + " must have one value",
+        ),
+      )
+    None =>
+      Err(
+        @errors.RosError::invalid_argument(
+          "missing positional argument " + name,
+        ),
+      )
   }
 }
 
@@ -184,9 +208,12 @@ fn flag_enabled(matches : @argparse.Matches, name : String) -> Bool {
 }
 
 ///|
-async fn dispatch_topic(matches : @argparse.Matches) -> Result[Unit, String] {
+async fn dispatch_topic(
+  matches : @argparse.Matches,
+) -> Result[Unit, @errors.RosError] {
   match matches.subcommand {
-    None => Err("a topic subcommand is required")
+    None =>
+      Err(@errors.RosError::invalid_argument("a topic subcommand is required"))
     Some(("list", list_matches)) => {
       let spin_time_ms = match
         positive_option(list_matches, "spin-time-ms", DEFAULT_SPIN_TIME_MS) {
@@ -230,14 +257,20 @@ async fn dispatch_topic(matches : @argparse.Matches) -> Result[Unit, String] {
       }
       run_topic_echo(topic, spin_time_ms)
     }
-    Some((name, _)) => Err("unknown topic subcommand: " + name)
+    Some((name, _)) =>
+      Err(
+        @errors.RosError::invalid_argument("unknown topic subcommand: " + name),
+      )
   }
 }
 
 ///|
-async fn dispatch_node(matches : @argparse.Matches) -> Result[Unit, String] {
+async fn dispatch_node(
+  matches : @argparse.Matches,
+) -> Result[Unit, @errors.RosError] {
   match matches.subcommand {
-    None => Err("a node subcommand is required")
+    None =>
+      Err(@errors.RosError::invalid_argument("a node subcommand is required"))
     Some(("list", list_matches)) => {
       let spin_time_ms = match
         positive_option(list_matches, "spin-time-ms", DEFAULT_SPIN_TIME_MS) {
@@ -246,14 +279,20 @@ async fn dispatch_node(matches : @argparse.Matches) -> Result[Unit, String] {
       }
       run_node_list(spin_time_ms)
     }
-    Some((name, _)) => Err("unknown node subcommand: " + name)
+    Some((name, _)) =>
+      Err(
+        @errors.RosError::invalid_argument("unknown node subcommand: " + name),
+      )
   }
 }
 
 ///|
-async fn dispatch_bag(matches : @argparse.Matches) -> Result[Unit, String] {
+async fn dispatch_bag(
+  matches : @argparse.Matches,
+) -> Result[Unit, @errors.RosError] {
   match matches.subcommand {
-    None => Err("a bag subcommand is required")
+    None =>
+      Err(@errors.RosError::invalid_argument("a bag subcommand is required"))
     Some(("play", play_matches)) => {
       let bag_path = match positional_value(play_matches, "bag_path") {
         Ok(value) => value
@@ -261,7 +300,12 @@ async fn dispatch_bag(matches : @argparse.Matches) -> Result[Unit, String] {
       }
       let rate_value = match play_matches.values.get("rate") {
         Some([value]) => value
-        Some(_) => return Err("option --rate must have one value")
+        Some(_) =>
+          return Err(
+            @errors.RosError::invalid_argument(
+              "option --rate must have one value",
+            ),
+          )
         None => "1.0"
       }
       let rate_milli = match parse_rate_milli(rate_value) {
@@ -282,7 +326,8 @@ async fn dispatch_bag(matches : @argparse.Matches) -> Result[Unit, String] {
         flag_enabled(play_matches, "loop"),
       )
     }
-    Some((name, _)) => Err("unknown bag subcommand: " + name)
+    Some((name, _)) =>
+      Err(@errors.RosError::invalid_argument("unknown bag subcommand: " + name))
   }
 }
 
@@ -293,11 +338,12 @@ async fn main {
     Some(("topic", topic_matches)) => dispatch_topic(topic_matches)
     Some(("node", node_matches)) => dispatch_node(node_matches)
     Some(("bag", bag_matches)) => dispatch_bag(bag_matches)
-    Some((name, _)) => Err("unknown subcommand: " + name)
-    None => Err("a subcommand is required")
+    Some((name, _)) =>
+      Err(@errors.RosError::invalid_argument("unknown subcommand: " + name))
+    None => Err(@errors.RosError::invalid_argument("a subcommand is required"))
   }
   match result {
     Ok(_) => ()
-    Err(message) => println("error: " + message)
+    Err(message) => println("error: " + message.to_string())
   }
 }

@@ -34,7 +34,7 @@ async fn main {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -49,7 +49,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -57,7 +57,7 @@ async fn main {
     node.create_publisher_for("/image", @sensor_msgs.Image::type_support()) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       ignore(node.dispose_and_close())
       return
     }
@@ -66,7 +66,7 @@ async fn main {
   match executor.add_node(node) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       ignore(node.dispose_and_close())
       return
     }
@@ -109,7 +109,7 @@ async fn main {
       match publisher.publish(image) {
         Ok(_) => println("published image-" + index.to_string())
         Err(message) => {
-          println(message)
+          println(message.to_string())
           executor.shutdown()
           return Ok(())
         }
@@ -128,16 +128,16 @@ async fn main {
     }) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       executor.shutdown()
     }
   }
   match executor.spin() {
     Ok(_) => ()
-    Err(message) => println(message)
+    Err(message) => println(message.to_string())
   }
   match node.dispose_and_close() {
     Ok(_) => ()
-    Err(message) => println(message)
+    Err(message) => println(message.to_string())
   }
 }

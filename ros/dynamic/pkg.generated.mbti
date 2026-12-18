@@ -2,14 +2,15 @@
 package "OJII3/ros2-mbt/ros/dynamic"
 
 import {
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/ros/introspection",
   "moonbitlang/core/debug",
 }
 
 // Values
-pub fn decode(@introspection.MessageSchema, Bytes) -> Result[Value, String]
+pub fn decode(@introspection.MessageSchema, Bytes) -> Result[Value, @errors.RosError]
 
-pub fn to_yaml(Value) -> Result[String, String]
+pub fn to_yaml(Value) -> Result[String, @errors.RosError]
 
 // Errors
 

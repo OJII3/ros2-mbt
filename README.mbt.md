@@ -43,6 +43,7 @@ import {
 The module is organized into focused packages:
 
 - `cdr` — CDR readers and writers
+- `errors` — structured error categories (`ErrorKind`) and `RosError`
 - `mcap` — streaming MCAP record reader
 - `ros` — ROS names, endpoints, discovery data, and message types
 - `rosbag` — ROS 2 MCAP catalog and playback scheduling
@@ -403,9 +404,10 @@ node and participant registration before returning the original error.
 `Executor::spin` runs persistent per-node discovery, datagram, timer, and
 heartbeat pumps that feed a shared event queue, then executes subscription and
 timer callbacks sequentially on the executor loop. Subscription callbacks and
-timer callbacks return `Result[Unit, String]`; decoder failures and callback
-errors propagate out of `Executor::spin` as `Err`. Timer refresh happens after
-a successful callback. Malformed RTPS datagrams are discarded deliberately so
+timer callbacks return `Result[Unit, @errors.RosError]`; failures carry an
+`@errors.ErrorKind` category and a diagnostic message, and decoder failures and
+callback errors propagate out of `Executor::spin` as `Err`. Timer refresh
+happens after a successful callback. Malformed RTPS datagrams are discarded deliberately so
 later valid datagrams and samples continue to be processed, while operational
 receive, dispatch, and codec failures are reported. `Executor::shutdown()`
 stops all pumps and pending timer waits, including timers with long periods.

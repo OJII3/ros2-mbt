@@ -31,10 +31,14 @@ pub(all) struct RtpsPublicationReaderConfig {
 /// Create a reliable reader for a discovered SEDP publication.
 pub fn ReliableDataReaderSession::new_for_publication(
   config : RtpsPublicationReaderConfig,
-) -> Result[ReliableDataReaderSession, String] {
+) -> Result[ReliableDataReaderSession, @errors.RosError] {
   let publication = config.publication
   if publication.kind() != Publication {
-    return Err("a reliable reader target must be an SEDP publication")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a reliable reader target must be an SEDP publication",
+      ),
+    )
   }
   let unicast_locators = publication.unicast_locators()
   let locators = if unicast_locators.length() > 0 {
@@ -43,7 +47,11 @@ pub fn ReliableDataReaderSession::new_for_publication(
     publication.multicast_locators()
   }
   if locators.length() == 0 {
-    return Err("the discovered publication has no UDP locators")
+    return Err(
+      @errors.RosError::not_found(
+        "the discovered publication has no UDP locators",
+      ),
+    )
   }
   let destinations = match udp_locator_to_addrs(locators) {
     Ok(value) => value
@@ -68,7 +76,7 @@ pub async fn ReliableDataReaderSession::handle_message(
   self : ReliableDataReaderSession,
   message : @rtps.Message,
   source : @socket.Addr,
-) -> Result[Array[(@rtps.DataSubmessage, @socket.Addr)], String] {
+) -> Result[Array[(@rtps.DataSubmessage, @socket.Addr)], @errors.RosError] {
   let samples : Array[(@rtps.DataSubmessage, @socket.Addr)] = []
   let submessages = message.submessages()
   let destinations = match transport_destination_contexts(message) {
@@ -188,7 +196,10 @@ pub async fn ReliableDataReaderSession::handle_message(
 pub async fn ReliableDataReaderSession::receive_data(
   self : ReliableDataReaderSession,
   writer? : ReliableDataWriter,
-) -> Result[(@rtps.DataSubmessage, @rtps.SampleIdentity, @socket.Addr), String] {
+) -> Result[
+  (@rtps.DataSubmessage, @rtps.SampleIdentity, @socket.Addr),
+  @errors.RosError,
+] {
   self.receive_next_data(writer)
 }
 
@@ -197,7 +208,10 @@ pub async fn ReliableDataReaderSession::receive_data(
 async fn ReliableDataReaderSession::receive_next_data(
   self : ReliableDataReaderSession,
   control_writer : ReliableDataWriter?,
-) -> Result[(@rtps.DataSubmessage, @rtps.SampleIdentity, @socket.Addr), String] {
+) -> Result[
+  (@rtps.DataSubmessage, @rtps.SampleIdentity, @socket.Addr),
+  @errors.RosError,
+] {
   while true {
     match self.take_pending_sample() {
       Some((data, source)) => {
@@ -362,7 +376,7 @@ async fn ReliableDataReaderSession::receive_next_data(
       }
     }
   } nobreak {
-    Err("reliable reader stopped")
+    Err(@errors.RosError::invalid_state("reliable reader stopped"))
   }
 }
 
@@ -375,7 +389,7 @@ pub async fn ReliableDataReaderSession::receive_related_data(
   self : ReliableDataReaderSession,
   request_identity : @rtps.SampleIdentity,
   writer? : ReliableDataWriter,
-) -> Result[(@rtps.DataSubmessage, @socket.Addr), String] {
+) -> Result[(@rtps.DataSubmessage, @socket.Addr), @errors.RosError] {
   self.receive_next_related_data(request_identity, writer)
 }
 
@@ -384,7 +398,7 @@ async fn ReliableDataReaderSession::receive_next_related_data(
   self : ReliableDataReaderSession,
   request_identity : @rtps.SampleIdentity,
   control_writer : ReliableDataWriter?,
-) -> Result[(@rtps.DataSubmessage, @socket.Addr), String] {
+) -> Result[(@rtps.DataSubmessage, @socket.Addr), @errors.RosError] {
   while true {
     let (data, _, source) = match self.receive_next_data(control_writer) {
       Ok(value) => value
@@ -400,7 +414,7 @@ async fn ReliableDataReaderSession::receive_next_related_data(
       _ => ()
     }
   } nobreak {
-    Err("reliable related-data reader stopped")
+    Err(@errors.RosError::invalid_state("reliable related-data reader stopped"))
   }
 }
 
@@ -408,7 +422,7 @@ async fn ReliableDataReaderSession::receive_next_related_data(
 /// Receive a HEARTBEAT, acknowledge it, and return it to the caller.
 pub async fn ReliableDataReaderSession::receive_heartbeat(
   self : ReliableDataReaderSession,
-) -> Result[(@rtps.HeartbeatSubmessage, @socket.Addr), String] {
+) -> Result[(@rtps.HeartbeatSubmessage, @socket.Addr), @errors.RosError] {
   while true {
     let (message, source) = match receive_rtps_message(self.socket) {
       Ok(value) => value
@@ -520,7 +534,7 @@ pub async fn ReliableDataReaderSession::receive_heartbeat(
       }
     }
   } nobreak {
-    Err("reliable reader stopped")
+    Err(@errors.RosError::invalid_state("reliable reader stopped"))
   }
 }
 
@@ -545,7 +559,7 @@ fn ReliableDataReaderSession::take_pending_sample(
 async fn ReliableDataReaderSession::acknowledge_heartbeat(
   self : ReliableDataReaderSession,
   heartbeat : @rtps.HeartbeatSubmessage,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let acknacks = match self.state.acknacks_for_heartbeat(heartbeat) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -572,7 +586,7 @@ async fn ReliableDataReaderSession::acknowledge_heartbeat(
 async fn ReliableDataReaderSession::acknowledge_heartbeat_frag(
   self : ReliableDataReaderSession,
   heartbeat : @rtps.HeartbeatFragSubmessage,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let nackfrags = match self.state.nackfrags_for_heartbeat_frag(heartbeat) {
     Ok(value) => value
     Err(message) => return Err(message)

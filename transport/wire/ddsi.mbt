@@ -34,10 +34,15 @@ pub const DDSI_USER_UNICAST_OFFSET : Int32 = 11
 /// Convert a UDP address into an RTPS UDP locator.
 pub fn ddsi_udp_locator(
   address : @socket.Addr,
-) -> Result[@rtps.Locator, String] {
+) -> Result[@rtps.Locator, @errors.RosError] {
   let ip = match address.ip {
     Ipv4(ip) => ip
-    Ipv6(_, ..) => return Err("only UDP/IPv4 RTPS locators are supported")
+    Ipv6(_, ..) =>
+      return Err(
+        @errors.RosError::unsupported(
+          "only UDP/IPv4 RTPS locators are supported",
+        ),
+      )
   }
   @rtps.Locator::udp_v4(
     Bytes::from_array([
@@ -51,21 +56,34 @@ pub fn ddsi_udp_locator(
 }
 
 ///|
-fn ddsi_port(domain_id : UInt32, offset : Int32) -> Result[Int32, String] {
+fn ddsi_port(
+  domain_id : UInt32,
+  offset : Int32,
+) -> Result[Int32, @errors.RosError] {
   let domain = domain_id.reinterpret_as_int()
   if domain < 0 || offset < 0 {
-    return Err("the DDSI-RTPS domain or participant ID is out of range")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the DDSI-RTPS domain or participant ID is out of range",
+      ),
+    )
   }
   let port = DDSI_PORT_BASE + domain * DDSI_DOMAIN_ID_GAIN + offset
   if port < 1 || port > 65535 {
-    return Err("the DDSI-RTPS port is outside the UDP port range")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the DDSI-RTPS port is outside the UDP port range",
+      ),
+    )
   }
   Ok(port)
 }
 
 ///|
 /// Return the default SPDP multicast port for a DDS domain.
-pub fn ddsi_spdp_multicast_port(domain_id : UInt32) -> Result[Int32, String] {
+pub fn ddsi_spdp_multicast_port(
+  domain_id : UInt32,
+) -> Result[Int32, @errors.RosError] {
   ddsi_port(domain_id, DDSI_SPDP_MULTICAST_OFFSET)
 }
 
@@ -74,10 +92,14 @@ pub fn ddsi_spdp_multicast_port(domain_id : UInt32) -> Result[Int32, String] {
 pub fn ddsi_spdp_unicast_port(
   domain_id : UInt32,
   participant_id : UInt32,
-) -> Result[Int32, String] {
+) -> Result[Int32, @errors.RosError] {
   let participant = participant_id.reinterpret_as_int()
   if participant < 0 {
-    return Err("the DDSI-RTPS participant ID is out of range")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the DDSI-RTPS participant ID is out of range",
+      ),
+    )
   }
   ddsi_port(
     domain_id,
@@ -87,7 +109,9 @@ pub fn ddsi_spdp_unicast_port(
 
 ///|
 /// Return the default user-data multicast port for a DDS domain.
-pub fn ddsi_user_multicast_port(domain_id : UInt32) -> Result[Int32, String] {
+pub fn ddsi_user_multicast_port(
+  domain_id : UInt32,
+) -> Result[Int32, @errors.RosError] {
   ddsi_port(domain_id, DDSI_USER_MULTICAST_OFFSET)
 }
 
@@ -96,10 +120,14 @@ pub fn ddsi_user_multicast_port(domain_id : UInt32) -> Result[Int32, String] {
 pub fn ddsi_user_unicast_port(
   domain_id : UInt32,
   participant_id : UInt32,
-) -> Result[Int32, String] {
+) -> Result[Int32, @errors.RosError] {
   let participant = participant_id.reinterpret_as_int()
   if participant < 0 {
-    return Err("the DDSI-RTPS participant ID is out of range")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the DDSI-RTPS participant ID is out of range",
+      ),
+    )
   }
   ddsi_port(
     domain_id,
@@ -111,7 +139,7 @@ pub fn ddsi_user_unicast_port(
 /// Return the default SPDP multicast destination for a DDS domain.
 pub fn ddsi_default_spdp_multicast_addr(
   domain_id : UInt32,
-) -> Result[@socket.Addr, String] {
+) -> Result[@socket.Addr, @errors.RosError] {
   let port = match ddsi_spdp_multicast_port(domain_id) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -125,7 +153,7 @@ pub fn ddsi_default_spdp_unicast_addr(
   domain_id : UInt32,
   participant_id : UInt32,
   ip : UInt32,
-) -> Result[@socket.Addr, String] {
+) -> Result[@socket.Addr, @errors.RosError] {
   let port = match ddsi_spdp_unicast_port(domain_id, participant_id) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -137,7 +165,7 @@ pub fn ddsi_default_spdp_unicast_addr(
 /// Return the default user-data multicast address for a DDS domain.
 pub fn ddsi_default_user_multicast_addr(
   domain_id : UInt32,
-) -> Result[@socket.Addr, String] {
+) -> Result[@socket.Addr, @errors.RosError] {
   let port = match ddsi_user_multicast_port(domain_id) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -151,7 +179,7 @@ pub fn ddsi_default_user_unicast_addr(
   domain_id : UInt32,
   participant_id : UInt32,
   ip : UInt32,
-) -> Result[@socket.Addr, String] {
+) -> Result[@socket.Addr, @errors.RosError] {
   let port = match ddsi_user_unicast_port(domain_id, participant_id) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -164,7 +192,7 @@ pub fn ddsi_default_user_unicast_addr(
 pub async fn Udp::ddsi_spdp_multicast(
   domain_id : UInt32,
   interface_addr? : @socket.IpAddr,
-) -> Result[Udp, String] {
+) -> Result[Udp, @errors.RosError] {
   let address = match ddsi_default_spdp_multicast_addr(domain_id) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -178,7 +206,7 @@ pub async fn Udp::ddsi_spdp_unicast(
   domain_id : UInt32,
   participant_id : UInt32,
   ip : UInt32,
-) -> Result[Udp, String] {
+) -> Result[Udp, @errors.RosError] {
   let address = match
     ddsi_default_spdp_unicast_addr(domain_id, participant_id, ip) {
     Ok(value) => value
@@ -192,7 +220,7 @@ pub async fn Udp::ddsi_spdp_unicast(
 pub async fn Udp::ddsi_user_multicast(
   domain_id : UInt32,
   interface_addr? : @socket.IpAddr,
-) -> Result[Udp, String] {
+) -> Result[Udp, @errors.RosError] {
   let address = match ddsi_default_user_multicast_addr(domain_id) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -206,7 +234,7 @@ pub async fn Udp::ddsi_user_unicast(
   domain_id : UInt32,
   participant_id : UInt32,
   ip : UInt32,
-) -> Result[Udp, String] {
+) -> Result[Udp, @errors.RosError] {
   let address = match
     ddsi_default_user_unicast_addr(domain_id, participant_id, ip) {
     Ok(value) => value
@@ -233,7 +261,7 @@ pub(all) struct DdsiParticipantConfig {
 /// metatraffic/user-data locators and all six standard builtin endpoint bits.
 pub fn new_ddsi_participant(
   config : DdsiParticipantConfig,
-) -> Result[@rtps.SpdpParticipantData, String] {
+) -> Result[@rtps.SpdpParticipantData, @errors.RosError] {
   let participant_entity_id = match @rtps.EntityId::new(b"\x00\x00\x01", 0xC1) {
     Ok(value) => value
     Err(message) => return Err(message)

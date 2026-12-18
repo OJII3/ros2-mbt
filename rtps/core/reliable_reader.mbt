@@ -42,7 +42,7 @@ pub struct ReliableFragmentedSample {
 ///|
 fn reliable_fragmented_sample_new(
   fragment : DataFragSubmessage,
-) -> Result[ReliableFragmentedSample, String] {
+) -> Result[ReliableFragmentedSample, @errors.RosError] {
   let sample_size = fragment.sample_size().reinterpret_as_int()
   let fragment_size = fragment.fragment_size().to_int()
   let total_fragments = (sample_size + fragment_size - 1) / fragment_size
@@ -68,12 +68,16 @@ fn reliable_fragmented_sample_new(
 fn ReliableFragmentedSample::accept_fragment(
   self : ReliableFragmentedSample,
   fragment : DataFragSubmessage,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if fragment.fragment_size().to_int() != self.fragment_size ||
     fragment.sample_size().reinterpret_as_int() != self.sample_size ||
     ((fragment.flags() & DATA_FRAG_FLAG_KEY) != 0) !=
     ((self.data_flags & DATA_FLAG_KEY) != 0) {
-    return Err("RTPS DATA_FRAG metadata changed within one sample")
+    return Err(
+      @errors.RosError::protocol(
+        "RTPS DATA_FRAG metadata changed within one sample",
+      ),
+    )
   }
   let starting = fragment.fragment_starting_number().reinterpret_as_int()
   let count = fragment.fragments_in_submessage().to_int()
@@ -87,11 +91,17 @@ fn ReliableFragmentedSample::accept_fragment(
     payload.length() == 0 ||
     payload.length() > max_payload_length ||
     payload_offset + payload.length() > self.sample_size {
-    return Err("RTPS DATA_FRAG payload has an invalid fragment range")
+    return Err(
+      @errors.RosError::protocol(
+        "RTPS DATA_FRAG payload has an invalid fragment range",
+      ),
+    )
   }
   if payload.length() < max_payload_length &&
     (last != total || payload.length() != self.sample_size - payload_offset) {
-    return Err("only the final RTPS DATA_FRAG may be short")
+    return Err(
+      @errors.RosError::protocol("only the final RTPS DATA_FRAG may be short"),
+    )
   }
   if self.inline_qos.length() == 0 && fragment.inline_qos().length() > 0 {
     self.inline_qos = fragment.inline_qos()
@@ -315,13 +325,21 @@ fn ReliableDataReader::record_received_sequence(
 pub fn ReliableDataReader::accept_data(
   self : ReliableDataReader,
   data : DataSubmessage,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if data.reader_id() != self.reader_id &&
     data.reader_id() != EntityId::unknown() {
-    return Err("the DATA sample targets a different RTPS reader")
+    return Err(
+      @errors.RosError::protocol(
+        "the DATA sample targets a different RTPS reader",
+      ),
+    )
   }
   if data.writer_id() != self.writer_id {
-    return Err("the DATA sample comes from a different RTPS writer")
+    return Err(
+      @errors.RosError::protocol(
+        "the DATA sample comes from a different RTPS writer",
+      ),
+    )
   }
   if self.has_received_sequence(data.writer_sequence_number()) {
     return Ok(())
@@ -335,12 +353,16 @@ pub fn ReliableDataReader::accept_data(
 pub fn ReliableDataReader::accept_gap(
   self : ReliableDataReader,
   gap : GapSubmessage,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if gap.reader_id() != self.reader_id && gap.reader_id() != EntityId::unknown() {
-    return Err("the GAP targets a different RTPS reader")
+    return Err(
+      @errors.RosError::protocol("the GAP targets a different RTPS reader"),
+    )
   }
   if gap.writer_id() != self.writer_id {
-    return Err("the GAP comes from a different RTPS writer")
+    return Err(
+      @errors.RosError::protocol("the GAP comes from a different RTPS writer"),
+    )
   }
   if reliable_reader_gap_is_covered_through(gap, self.acknowledged_through) {
     return Ok(())
@@ -361,13 +383,21 @@ pub fn ReliableDataReader::accept_gap(
 pub fn ReliableDataReader::accept_data_frag(
   self : ReliableDataReader,
   fragment : DataFragSubmessage,
-) -> Result[DataSubmessage?, String] {
+) -> Result[DataSubmessage?, @errors.RosError] {
   if fragment.reader_id() != self.reader_id &&
     fragment.reader_id() != EntityId::unknown() {
-    return Err("the DATA_FRAG targets a different RTPS reader")
+    return Err(
+      @errors.RosError::protocol(
+        "the DATA_FRAG targets a different RTPS reader",
+      ),
+    )
   }
   if fragment.writer_id() != self.writer_id {
-    return Err("the DATA_FRAG comes from a different RTPS writer")
+    return Err(
+      @errors.RosError::protocol(
+        "the DATA_FRAG comes from a different RTPS writer",
+      ),
+    )
   }
   if self.has_received_sequence(fragment.writer_sequence_number()) {
     return Ok(None)
@@ -423,13 +453,21 @@ pub fn ReliableDataReader::accept_data_frag(
 pub fn ReliableDataReader::nackfrags_for_heartbeat_frag(
   self : ReliableDataReader,
   heartbeat : HeartbeatFragSubmessage,
-) -> Result[Array[NackFragSubmessage], String] {
+) -> Result[Array[NackFragSubmessage], @errors.RosError] {
   if heartbeat.reader_id() != self.reader_id &&
     heartbeat.reader_id() != EntityId::unknown() {
-    return Err("the HEARTBEAT_FRAG targets a different RTPS reader")
+    return Err(
+      @errors.RosError::protocol(
+        "the HEARTBEAT_FRAG targets a different RTPS reader",
+      ),
+    )
   }
   if heartbeat.writer_id() != self.writer_id {
-    return Err("the HEARTBEAT_FRAG comes from a different RTPS writer")
+    return Err(
+      @errors.RosError::protocol(
+        "the HEARTBEAT_FRAG comes from a different RTPS writer",
+      ),
+    )
   }
   if self.has_received_sequence(heartbeat.writer_sequence_number()) {
     return Ok([])
@@ -490,13 +528,15 @@ pub fn ReliableDataReader::nackfrags_for_heartbeat_frag(
 pub fn ReliableDataReader::nackfrag_for_heartbeat_frag(
   self : ReliableDataReader,
   heartbeat : HeartbeatFragSubmessage,
-) -> Result[NackFragSubmessage, String] {
+) -> Result[NackFragSubmessage, @errors.RosError] {
   let nackfrags = match self.nackfrags_for_heartbeat_frag(heartbeat) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if nackfrags.length() == 0 {
-    return Err("the HEARTBEAT_FRAG fragment range is empty")
+    return Err(
+      @errors.RosError::protocol("the HEARTBEAT_FRAG fragment range is empty"),
+    )
   }
   if nackfrags.length() > 1 {
     self.next_nackfrag_count -= (nackfrags.length() - 1).reinterpret_as_uint()
@@ -542,13 +582,21 @@ fn reliable_reader_gap_contains_sequence(
 pub fn ReliableDataReader::acknacks_for_heartbeat(
   self : ReliableDataReader,
   heartbeat : HeartbeatSubmessage,
-) -> Result[Array[AckNackSubmessage], String] {
+) -> Result[Array[AckNackSubmessage], @errors.RosError] {
   if heartbeat.reader_id() != self.reader_id &&
     heartbeat.reader_id() != EntityId::unknown() {
-    return Err("the HEARTBEAT targets a different RTPS reader")
+    return Err(
+      @errors.RosError::protocol(
+        "the HEARTBEAT targets a different RTPS reader",
+      ),
+    )
   }
   if heartbeat.writer_id() != self.writer_id {
-    return Err("the HEARTBEAT comes from a different RTPS writer")
+    return Err(
+      @errors.RosError::protocol(
+        "the HEARTBEAT comes from a different RTPS writer",
+      ),
+    )
   }
   let last_sequence_number = heartbeat.last_sequence_number()
   let mut first_missing : Int64? = None
@@ -624,13 +672,15 @@ pub fn ReliableDataReader::acknacks_for_heartbeat(
 pub fn ReliableDataReader::acknack_for_heartbeat(
   self : ReliableDataReader,
   heartbeat : HeartbeatSubmessage,
-) -> Result[AckNackSubmessage, String] {
+) -> Result[AckNackSubmessage, @errors.RosError] {
   let acknacks = match self.acknacks_for_heartbeat(heartbeat) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if acknacks.length() == 0 {
-    return Err("the HEARTBEAT sequence range is empty")
+    return Err(
+      @errors.RosError::protocol("the HEARTBEAT sequence range is empty"),
+    )
   }
   Ok(acknacks[0])
 }
@@ -683,7 +733,7 @@ pub fn ReliableDataReader::incomplete_fragment_payload_bytes(
 pub fn ReliableDataReader::accept_best_effort_fragment(
   self : ReliableDataReader,
   fragment : DataFragSubmessage,
-) -> Result[DataSubmessage?, String] {
+) -> Result[DataSubmessage?, @errors.RosError] {
   let sequence = fragment.writer_sequence_number()
   if (
       fragment.reader_id() != self.reader_id &&

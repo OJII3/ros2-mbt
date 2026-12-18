@@ -80,9 +80,11 @@ pub fn[ResultMsg] RosActionResult::succeeded(
 fn[ResultMsg] ros_action_result_new(
   status : Int32,
   result : ResultMsg,
-) -> Result[RosActionResult[ResultMsg], String] {
+) -> Result[RosActionResult[ResultMsg], @errors.RosError] {
   if status < -128 || status > 127 {
-    return Err("a GetResult status must fit in int8")
+    return Err(
+      @errors.RosError::invalid_argument("a GetResult status must fit in int8"),
+    )
   }
   Ok({ status, result, })
 }
@@ -91,22 +93,34 @@ fn[ResultMsg] ros_action_result_new(
 /// Combine the five transport endpoints for one ROS 2 action client.
 pub fn RosActionClient::new(
   config : RosActionClientConfig,
-) -> Result[RosActionClient, String] {
+) -> Result[RosActionClient, @errors.RosError] {
   let action = config.action
   if config.send_goal_client.service() != action.send_goal_service() ||
     config.get_result_client.service() != action.get_result_service() ||
     config.cancel_goal_client.service() != action.cancel_goal_service() {
-    return Err("the action service clients do not match the action descriptor")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the action service clients do not match the action descriptor",
+      ),
+    )
   }
   let feedback_topic = config.feedback_subscription.topic()
   if feedback_topic.dds_name() != action.feedback_topic().dds_name() ||
     feedback_topic.dds_type_name() != action.feedback_topic().dds_type_name() {
-    return Err("the action feedback subscription does not match the action")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the action feedback subscription does not match the action",
+      ),
+    )
   }
   let status_topic = config.status_subscription.topic()
   if status_topic.dds_name() != action.status_topic().dds_name() ||
     status_topic.dds_type_name() != action.status_topic().dds_type_name() {
-    return Err("the action status subscription does not match the action")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the action status subscription does not match the action",
+      ),
+    )
   }
   Ok({
     action,
@@ -128,9 +142,13 @@ pub fn RosActionClient::action(self : RosActionClient) -> @ros_types.RosAction {
 fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::ensure_action_type(
   self : RosActionClient,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if !ros_action_matches(self.action, action_type.action()) {
-    return Err("the action type does not match the action client")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the action type does not match the action client",
+      ),
+    )
   }
   Ok(())
 }
@@ -143,7 +161,7 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::ensure_action_type(
 pub async fn RosActionClient::request_send_goal_payload(
   self : RosActionClient,
   serialized_request : Bytes,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   ros_action_client_request(self.send_goal_client, serialized_request)
 }
 
@@ -154,7 +172,7 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::send_goal(
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal_id : Bytes,
   goal : GoalMsg,
-) -> Result[RosActionGoalHandle, String] {
+) -> Result[RosActionGoalHandle, @errors.RosError] {
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
@@ -174,7 +192,7 @@ pub async fn RosActionClient::send_goal_payload(
   self : RosActionClient,
   goal_id : Bytes,
   serialized_goal : Bytes,
-) -> Result[RosActionGoalHandle, String] {
+) -> Result[RosActionGoalHandle, @errors.RosError] {
   let request_payload = match
     ros_action_send_goal_request(goal_id, serialized_goal) {
     Ok(value) => value
@@ -197,7 +215,9 @@ pub async fn RosActionClient::send_goal_payload(
     (Err(message), _) | (_, Err(message)) => return Err(message)
   }
   if !response_reader.remaining_is_zero_filled() {
-    return Err("trailing bytes after SendGoal response")
+    return Err(
+      @errors.RosError::invalid_data("trailing bytes after SendGoal response"),
+    )
   }
   Ok({ goal_id, accepted, })
 }
@@ -210,7 +230,7 @@ pub async fn RosActionClient::send_goal_payload(
 pub async fn RosActionClient::request_get_result_payload(
   self : RosActionClient,
   serialized_request : Bytes,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   ros_action_client_request(self.get_result_client, serialized_request)
 }
 
@@ -219,7 +239,7 @@ pub async fn RosActionClient::request_get_result_payload(
 pub async fn RosActionClient::request_cancel_goal(
   self : RosActionClient,
   goal_id : Bytes,
-) -> Result[@ros_types.RosCancelGoalResponse, String] {
+) -> Result[@ros_types.RosCancelGoalResponse, @errors.RosError] {
   let goal_info = match @ros_types.RosActionGoalInfo::new(goal_id, 0, 0U) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -239,12 +259,16 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::cancel_goal(
   self : RosActionClient,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal : RosActionGoalHandle,
-) -> Result[@ros_types.RosCancelGoalResponse, String] {
+) -> Result[@ros_types.RosCancelGoalResponse, @errors.RosError] {
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
   if !goal.accepted() {
-    return Err("cannot cancel a goal that was not accepted")
+    return Err(
+      @errors.RosError::invalid_state(
+        "cannot cancel a goal that was not accepted",
+      ),
+    )
   }
   self.request_cancel_goal(goal.goal_id())
 }
@@ -255,7 +279,7 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::get_result(
   self : RosActionClient,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal : RosActionGoalHandle,
-) -> Result[RosActionResult[ResultMsg], String] {
+) -> Result[RosActionResult[ResultMsg], @errors.RosError] {
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
@@ -274,9 +298,13 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::get_result(
 pub async fn RosActionClient::get_result_payload(
   self : RosActionClient,
   goal : RosActionGoalHandle,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   if !goal.accepted() {
-    return Err("cannot get a result for a goal that was not accepted")
+    return Err(
+      @errors.RosError::invalid_state(
+        "cannot get a result for a goal that was not accepted",
+      ),
+    )
   }
   let request_writer = @cdr.Writer::new()
   request_writer.write_byte_array(goal.goal_id())
@@ -288,7 +316,7 @@ pub async fn RosActionClient::get_result_payload(
 fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_decode_get_result_response(
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   payload : Bytes,
-) -> Result[RosActionResult[ResultMsg], String] {
+) -> Result[RosActionResult[ResultMsg], @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -302,7 +330,9 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_decode_get_result_response(
     Err(message) => return Err(message)
   }
   if !reader.remaining_is_zero_filled() {
-    return Err("trailing bytes after GetResult response")
+    return Err(
+      @errors.RosError::invalid_data("trailing bytes after GetResult response"),
+    )
   }
   ros_action_result_new(status, result)
 }
@@ -315,9 +345,13 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_decode_get_result_response(
 pub async fn RosActionClient::receive_feedback_payload(
   self : RosActionClient,
   goal_id : Bytes,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   if goal_id.length() != 16 {
-    return Err("an action goal ID must contain exactly 16 bytes")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an action goal ID must contain exactly 16 bytes",
+      ),
+    )
   }
   while true {
     let (payload, _) = match self.feedback_subscription.receive() {
@@ -336,7 +370,7 @@ pub async fn RosActionClient::receive_feedback_payload(
       return Ok(payload)
     }
   } nobreak {
-    Err("action feedback receive loop stopped")
+    Err(@errors.RosError::invalid_state("action feedback receive loop stopped"))
   }
 }
 
@@ -346,7 +380,7 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::receive_feedback(
   self : RosActionClient,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal_id : Bytes,
-) -> Result[FeedbackMsg, String] {
+) -> Result[FeedbackMsg, @errors.RosError] {
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
@@ -366,7 +400,9 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::receive_feedback(
     Err(message) => return Err(message)
   }
   if !reader.remaining_is_zero_filled() {
-    return Err("trailing bytes after FeedbackMessage")
+    return Err(
+      @errors.RosError::invalid_data("trailing bytes after FeedbackMessage"),
+    )
   }
   Ok(feedback)
 }
@@ -379,9 +415,13 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::receive_feedback(
 pub async fn RosActionClient::receive_goal_feedback_payload(
   self : RosActionClient,
   goal : RosActionGoalHandle,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   if !goal.accepted() {
-    return Err("cannot receive feedback for a goal that was not accepted")
+    return Err(
+      @errors.RosError::invalid_state(
+        "cannot receive feedback for a goal that was not accepted",
+      ),
+    )
   }
   let payload = match self.receive_feedback_payload(goal.goal_id()) {
     Ok(value) => value
@@ -409,12 +449,16 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::receive_goal_feed
   self : RosActionClient,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal : RosActionGoalHandle,
-) -> Result[FeedbackMsg, String] {
+) -> Result[FeedbackMsg, @errors.RosError] {
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
   if !goal.accepted() {
-    return Err("cannot receive feedback for a goal that was not accepted")
+    return Err(
+      @errors.RosError::invalid_state(
+        "cannot receive feedback for a goal that was not accepted",
+      ),
+    )
   }
   self.receive_feedback(action_type, goal.goal_id())
 }
@@ -424,9 +468,13 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::receive_goal_feed
 pub async fn RosActionClient::receive_next_goal_status(
   self : RosActionClient,
   goal_id : Bytes,
-) -> Result[@ros_types.RosActionGoalStatus, String] {
+) -> Result[@ros_types.RosActionGoalStatus, @errors.RosError] {
   if goal_id.length() != 16 {
-    return Err("an action goal ID must contain exactly 16 bytes")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an action goal ID must contain exactly 16 bytes",
+      ),
+    )
   }
   while true {
     let (payload, _) = match self.status_subscription.receive() {
@@ -444,7 +492,7 @@ pub async fn RosActionClient::receive_next_goal_status(
       }
     }
   } nobreak {
-    Err("GoalStatusArray receive loop stopped")
+    Err(@errors.RosError::invalid_state("GoalStatusArray receive loop stopped"))
   }
 }
 
@@ -453,7 +501,7 @@ pub async fn RosActionClient::receive_next_goal_status(
 pub async fn RosActionClient::receive_terminal_goal_status(
   self : RosActionClient,
   goal_id : Bytes,
-) -> Result[@ros_types.RosActionGoalStatus, String] {
+) -> Result[@ros_types.RosActionGoalStatus, @errors.RosError] {
   while true {
     let status = match self.receive_next_goal_status(goal_id) {
       Ok(value) => value
@@ -463,7 +511,11 @@ pub async fn RosActionClient::receive_terminal_goal_status(
       return Ok(status)
     }
   } nobreak {
-    Err("GoalStatusArray receive loop stopped before a terminal status")
+    Err(
+      @errors.RosError::invalid_state(
+        "GoalStatusArray receive loop stopped before a terminal status",
+      ),
+    )
   }
 }
 
@@ -472,9 +524,13 @@ pub async fn RosActionClient::receive_terminal_goal_status(
 pub async fn RosActionClient::receive_goal_terminal_status(
   self : RosActionClient,
   goal : RosActionGoalHandle,
-) -> Result[@ros_types.RosActionGoalStatus, String] {
+) -> Result[@ros_types.RosActionGoalStatus, @errors.RosError] {
   if !goal.accepted() {
-    return Err("cannot wait for the status of a goal that was not accepted")
+    return Err(
+      @errors.RosError::invalid_state(
+        "cannot wait for the status of a goal that was not accepted",
+      ),
+    )
   }
   self.receive_terminal_goal_status(goal.goal_id())
 }
@@ -485,7 +541,7 @@ pub async fn RosActionClient::receive_goal_status(
   self : RosActionClient,
   goal_id : Bytes,
   expected_status : Int32,
-) -> Result[@ros_types.RosActionGoalStatus, String] {
+) -> Result[@ros_types.RosActionGoalStatus, @errors.RosError] {
   while true {
     let status = match self.receive_next_goal_status(goal_id) {
       Ok(value) => value
@@ -495,7 +551,7 @@ pub async fn RosActionClient::receive_goal_status(
       return Ok(status)
     }
   } nobreak {
-    Err("GoalStatusArray receive loop stopped")
+    Err(@errors.RosError::invalid_state("GoalStatusArray receive loop stopped"))
   }
 }
 
@@ -503,7 +559,7 @@ pub async fn RosActionClient::receive_goal_status(
 async fn ros_action_client_request(
   client : RosServiceClient,
   serialized_request : Bytes,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   let identity = match client.request(serialized_request) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -519,15 +575,23 @@ async fn ros_action_client_request(
 fn ros_action_send_goal_request(
   goal_id : Bytes,
   serialized_goal : Bytes,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   if goal_id.length() != 16 {
-    return Err("an action goal ID must contain exactly 16 bytes")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an action goal ID must contain exactly 16 bytes",
+      ),
+    )
   }
   if @cdr.Reader::from_bytes(serialized_goal) is Err(message) {
     return Err(message)
   }
   if serialized_goal[0] != 0 || serialized_goal[1] != 1 {
-    return Err("an action goal payload must use little-endian ROS CDR")
+    return Err(
+      @errors.RosError::invalid_data(
+        "an action goal payload must use little-endian ROS CDR",
+      ),
+    )
   }
   let writer = @cdr.Writer::new()
   writer.write_byte_array(goal_id)

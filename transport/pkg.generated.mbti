@@ -2,6 +2,7 @@
 package "OJII3/ros2-mbt/transport"
 
 import {
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/rtps/core",
   "OJII3/ros2-mbt/transport/ros",
   "OJII3/ros2-mbt/transport/wire",
@@ -27,27 +28,27 @@ pub const DDSI_USER_UNICAST_OFFSET : Int32 = 11
 
 pub const MAX_DATAGRAM_SIZE : Int32 = 65535
 
-pub fn ddsi_default_spdp_multicast_addr(UInt32) -> Result[@socket.Addr, String]
+pub fn ddsi_default_spdp_multicast_addr(UInt32) -> Result[@socket.Addr, @errors.RosError]
 
-pub fn ddsi_default_spdp_unicast_addr(UInt32, UInt32, UInt32) -> Result[@socket.Addr, String]
+pub fn ddsi_default_spdp_unicast_addr(UInt32, UInt32, UInt32) -> Result[@socket.Addr, @errors.RosError]
 
-pub fn ddsi_default_user_multicast_addr(UInt32) -> Result[@socket.Addr, String]
+pub fn ddsi_default_user_multicast_addr(UInt32) -> Result[@socket.Addr, @errors.RosError]
 
-pub fn ddsi_default_user_unicast_addr(UInt32, UInt32, UInt32) -> Result[@socket.Addr, String]
+pub fn ddsi_default_user_unicast_addr(UInt32, UInt32, UInt32) -> Result[@socket.Addr, @errors.RosError]
 
-pub fn ddsi_spdp_multicast_port(UInt32) -> Result[Int32, String]
+pub fn ddsi_spdp_multicast_port(UInt32) -> Result[Int32, @errors.RosError]
 
-pub fn ddsi_spdp_unicast_port(UInt32, UInt32) -> Result[Int32, String]
+pub fn ddsi_spdp_unicast_port(UInt32, UInt32) -> Result[Int32, @errors.RosError]
 
-pub fn ddsi_user_multicast_port(UInt32) -> Result[Int32, String]
+pub fn ddsi_user_multicast_port(UInt32) -> Result[Int32, @errors.RosError]
 
-pub fn ddsi_user_unicast_port(UInt32, UInt32) -> Result[Int32, String]
+pub fn ddsi_user_unicast_port(UInt32, UInt32) -> Result[Int32, @errors.RosError]
 
-pub fn new_ddsi_participant(@wire.DdsiParticipantConfig) -> Result[@OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, String]
+pub fn new_ddsi_participant(@wire.DdsiParticipantConfig) -> Result[@OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, @errors.RosError]
 
-pub async fn receive_rtps_message(@wire.Udp) -> Result[(@core.Message, @socket.Addr), String]
+pub async fn receive_rtps_message(@wire.Udp) -> Result[(@core.Message, @socket.Addr), @errors.RosError]
 
-pub async fn send_rtps_message(@wire.Udp, @core.Message, @socket.Addr) -> Result[Unit, String]
+pub async fn send_rtps_message(@wire.Udp, @core.Message, @socket.Addr) -> Result[Unit, @errors.RosError]
 
 pub fn udp_ipv4_addr(UInt32, Int32) -> @socket.Addr
 

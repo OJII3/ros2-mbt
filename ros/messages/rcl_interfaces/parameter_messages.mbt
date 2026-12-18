@@ -47,7 +47,7 @@ pub fn RosParameterSetResult::write_cdr(
 /// Read a `SetParametersResult` message from a CDR stream.
 pub fn RosParameterSetResult::read_cdr(
   reader : @cdr.Reader,
-) -> Result[RosParameterSetResult, String] {
+) -> Result[RosParameterSetResult, @errors.RosError] {
   let successful = match reader.read_bool() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -112,7 +112,7 @@ pub fn RosParameterListResult::write_cdr(
 /// Read a `ListParametersResult` message from a CDR stream.
 pub fn RosParameterListResult::read_cdr(
   reader : @cdr.Reader,
-) -> Result[RosParameterListResult, String] {
+) -> Result[RosParameterListResult, @errors.RosError] {
   let names = match ros_parameter_read_string_sequence(reader, "names") {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -188,7 +188,7 @@ fn RosParameterFloatingPointRange::write_cdr(
 ///|
 fn RosParameterFloatingPointRange::read_cdr(
   reader : @cdr.Reader,
-) -> Result[RosParameterFloatingPointRange, String] {
+) -> Result[RosParameterFloatingPointRange, @errors.RosError] {
   let from_value = match reader.read_f64() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -268,7 +268,7 @@ fn RosParameterIntegerRange::write_cdr(
 ///|
 fn RosParameterIntegerRange::read_cdr(
   reader : @cdr.Reader,
-) -> Result[RosParameterIntegerRange, String] {
+) -> Result[RosParameterIntegerRange, @errors.RosError] {
   let from_value = match reader.read_i64() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -315,9 +315,13 @@ pub fn RosParameterDescriptor::new(
   dynamic_typing : Bool,
   floating_point_range? : RosParameterFloatingPointRange,
   integer_range? : RosParameterIntegerRange,
-) -> Result[RosParameterDescriptor, String] {
+) -> Result[RosParameterDescriptor, @errors.RosError] {
   if !ros_parameter_type_is_valid(parameter_type) {
-    return Err("unknown ROS parameter type id: " + parameter_type.to_string())
+    return Err(
+      @errors.RosError::invalid_data(
+        "unknown ROS parameter type id: " + parameter_type.to_string(),
+      ),
+    )
   }
   Ok({
     name,
@@ -423,7 +427,7 @@ pub fn RosParameterDescriptor::write_cdr(
 /// Read a `ParameterDescriptor` message from a CDR stream.
 pub fn RosParameterDescriptor::read_cdr(
   reader : @cdr.Reader,
-) -> Result[RosParameterDescriptor, String] {
+) -> Result[RosParameterDescriptor, @errors.RosError] {
   let name = match reader.read_string() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -433,7 +437,11 @@ pub fn RosParameterDescriptor::read_cdr(
     Err(message) => return Err(message)
   }
   if !ros_parameter_type_is_valid(parameter_type) {
-    return Err("unknown ROS parameter type id: " + parameter_type.to_string())
+    return Err(
+      @errors.RosError::invalid_data(
+        "unknown ROS parameter type id: " + parameter_type.to_string(),
+      ),
+    )
   }
   let description = match reader.read_string() {
     Ok(value) => value
@@ -491,13 +499,17 @@ pub fn RosParameterDescriptor::read_cdr(
 fn ros_parameter_read_range_length(
   reader : @cdr.Reader,
   label : String,
-) -> Result[Int32, String] {
+) -> Result[Int32, @errors.RosError] {
   let length = match reader.read_u32() {
     Ok(value) => value.reinterpret_as_int()
     Err(message) => return Err(message)
   }
   if length < 0 || length > 1 {
-    return Err("ROS parameter " + label + " sequence exceeds its bound")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "ROS parameter " + label + " sequence exceeds its bound",
+      ),
+    )
   }
   Ok(length)
 }
@@ -517,13 +529,17 @@ fn ros_parameter_write_string_sequence(
 fn ros_parameter_read_string_sequence(
   reader : @cdr.Reader,
   label : String,
-) -> Result[Array[String], String] {
+) -> Result[Array[String], @errors.RosError] {
   let length = match reader.read_u32() {
     Ok(value) => value.reinterpret_as_int()
     Err(message) => return Err(message)
   }
   if length < 0 || length > reader.remaining() / 4 {
-    return Err("invalid ROS parameter " + label + " sequence length")
+    return Err(
+      @errors.RosError::invalid_data(
+        "invalid ROS parameter " + label + " sequence length",
+      ),
+    )
   }
   let values : Array[String] = []
   for _ in 0..<length {

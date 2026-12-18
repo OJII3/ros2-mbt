@@ -23,7 +23,7 @@ async test "reliable ROS service client and server correlate a response" {
       "/add_two_ints", "example_interfaces", "AddTwoInts",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
 
   let client_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
@@ -50,7 +50,7 @@ async test "reliable ROS service client and server correlate a response" {
       related_endpoint=client_response_guid,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   client_request_publication.add_unicast_locator(
     service_test_endpoint_locator(client_socket),
@@ -62,7 +62,7 @@ async test "reliable ROS service client and server correlate a response" {
       related_endpoint=server_response_guid,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   server_request_subscription.add_unicast_locator(
     service_test_endpoint_locator(server_socket),
@@ -74,7 +74,7 @@ async test "reliable ROS service client and server correlate a response" {
       related_endpoint=server_request_guid,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   server_response_publication.add_unicast_locator(
     service_test_endpoint_locator(server_socket),
@@ -86,7 +86,7 @@ async test "reliable ROS service client and server correlate a response" {
       related_endpoint=client_request_guid,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   client_response_subscription.add_unicast_locator(
     service_test_endpoint_locator(client_socket),
@@ -106,7 +106,7 @@ async test "reliable ROS service client and server correlate a response" {
       first_request_sequence_number: 1L,
     }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let server = match
     @ros.RosServiceServer::new({
@@ -122,12 +122,12 @@ async test "reliable ROS service client and server correlate a response" {
       first_response_sequence_number: 1L,
     }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
 
   let request_identity = match client.request(b"request") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let expected_request_identity = @rtps.SampleIdentity::new(
     @rtps.Guid::new(client_prefix, client_response_id),
@@ -137,7 +137,7 @@ async test "reliable ROS service client and server correlate a response" {
   let (request, received_identity, request_source) = match
     test_receive(() => server.receive_request()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(request, b"request")
   assert_eq(received_identity, request_identity)
@@ -155,45 +155,45 @@ async test "reliable ROS service client and server correlate a response" {
       ack_sender, request_acknack, server_prefix, vendor_id, client_address,
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   test_receive(() => client.receive_request_control()).unwrap()
   match server.respond(request_identity, b"response") {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (response, response_source) = match
     test_receive(() => client.receive_response(request_identity)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(response, b"response")
   assert_eq(response_source.ip, @socket.IpAddr::v4(0x7F000001U))
   let (retransmitted_request, _, _) = match
     test_receive(() => server.receive_request()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(retransmitted_request, b"request")
   let second_request_identity = match client.request(b"request-2") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (second_request, second_received_identity, _) = match
     test_receive(() => server.receive_request()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(second_request, b"request-2")
   assert_eq(second_received_identity, second_request_identity)
   match server.respond(second_request_identity, b"response-2") {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (second_response, _) = match
     test_receive(() => client.receive_response(second_request_identity)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(second_response, b"response-2")
 }
@@ -483,7 +483,7 @@ async test "service client and server use separate request and response sockets"
   let (response, _) = match
     test_receive(() => client.receive_response(request_identity)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(response, b"separate response")
   // The endpoints borrowed all four sockets; the owner closes them explicitly.
@@ -593,8 +593,8 @@ async test "typed ROS service round trips through client and server helpers" {
   ).unwrap()
   assert_true(client.call(other_service_type, request) is Err(_))
 
-  let mut call_result : Result[TestAddTwoIntsResponse, String] = Err(
-    "the typed service call did not run",
+  let mut call_result : Result[TestAddTwoIntsResponse, @errors.RosError] = Err(
+    @errors.RosError::invalid_state("the typed service call did not run"),
   )
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {

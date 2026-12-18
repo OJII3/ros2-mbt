@@ -1,6 +1,7 @@
 import {
   "OJII3/ros2-mbt/mcap",
   "moonbitlang/core/async/fs",
+  "OJII3/ros2-mbt/errors",
 }
 
 import {

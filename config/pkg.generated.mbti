@@ -1,8 +1,12 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "OJII3/ros2-mbt/config"
 
+import {
+  "OJII3/ros2-mbt/errors",
+}
+
 // Values
-pub fn load() -> Result[Config, String]
+pub fn load() -> Result[Config, @errors.RosError]
 
 // Errors
 

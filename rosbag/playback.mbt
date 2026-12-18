@@ -5,9 +5,11 @@ pub fn playback_target_ms(
   log_time_ns : UInt64,
   first_log_time_ns : UInt64,
   rate_milli : UInt32,
-) -> Result[Int64, String] {
+) -> Result[Int64, @errors.RosError] {
   if rate_milli == 0U {
-    return Err("playback rate must be positive")
+    return Err(
+      @errors.RosError::invalid_argument("playback rate must be positive"),
+    )
   }
   let delta_ns = if log_time_ns > first_log_time_ns {
     log_time_ns - first_log_time_ns
@@ -17,7 +19,11 @@ pub fn playback_target_ms(
   let delta_ms = delta_ns / 1_000_000UL
   let target_ms = delta_ms * 1000UL / rate_milli.to_uint64()
   if target_ms > 0x7FFFFFFFFFFFFFFFUL {
-    return Err("playback delay exceeds the supported range")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "playback delay exceeds the supported range",
+      ),
+    )
   }
   Ok(target_ms.reinterpret_as_int64())
 }
@@ -34,10 +40,12 @@ pub async fn play(
   rate_milli : UInt32,
   now_ms : () -> Int64,
   sleep_ms : async (Int32) -> Unit,
-  publish : async (String, Bytes) -> Result[Unit, String],
-) -> Result[UInt64, String] {
+  publish : async (String, Bytes) -> Result[Unit, @errors.RosError],
+) -> Result[UInt64, @errors.RosError] {
   if rate_milli == 0U {
-    return Err("playback rate must be positive")
+    return Err(
+      @errors.RosError::invalid_argument("playback rate must be positive"),
+    )
   }
   let first_log_time_ns = match recording.first_log_time_ns {
     Some(value) => value
@@ -68,10 +76,15 @@ async fn play_bag_file(
   start_ms : Int64,
   now_ms : () -> Int64,
   sleep_ms : async (Int32) -> Unit,
-  publish : async (String, Bytes) -> Result[Unit, String],
-) -> Result[UInt64, String] {
+  publish : async (String, Bytes) -> Result[Unit, @errors.RosError],
+) -> Result[UInt64, @errors.RosError] {
   let handle = @fs.open(file.path, mode=ReadOnly) catch {
-    _ => return Err("could not reopen MCAP file for playback: " + file.path)
+    _ =>
+      return Err(
+        @errors.RosError::io(
+          "could not reopen MCAP file for playback: " + file.path,
+        ),
+      )
   }
   defer handle.close()
   let reader = match @mcap.Reader::new(handle) {
@@ -97,8 +110,8 @@ async fn play_source(
   start_ms : Int64,
   now_ms : () -> Int64,
   sleep_ms : async (Int32) -> Unit,
-  publish : async (String, Bytes) -> Result[Unit, String],
-) -> Result[UInt64, String] {
+  publish : async (String, Bytes) -> Result[Unit, @errors.RosError],
+) -> Result[UInt64, @errors.RosError] {
   let mut published = 0UL
   while true {
     let message = match source.next() {
@@ -121,18 +134,28 @@ async fn play_source(
         let delay_ms = target_ms - elapsed_ms
         if delay_ms > 0L {
           if delay_ms > 0x7FFFFFFFL {
-            return Err("playback wait exceeds the supported range")
+            return Err(
+              @errors.RosError::capacity_exceeded(
+                "playback wait exceeds the supported range",
+              ),
+            )
           }
           sleep_ms(delay_ms.to_int())
         }
         match publish(message.topic_name, message.payload) {
           Ok(_) => published += 1UL
-          Err(error) => return Err("failed to publish bag message: " + error)
+          Err(error) =>
+            return Err(
+              @errors.RosError::new(
+                error.kind(),
+                "failed to publish bag message: " + error.message(),
+              ),
+            )
         }
       }
     }
   } nobreak {
-    Err("bag playback stopped unexpectedly")
+    Err(@errors.RosError::invalid_state("bag playback stopped unexpectedly"))
   }
 }
 
@@ -145,9 +168,9 @@ async fn play_source(
 /// A loop that publishes no messages is rejected to prevent a busy loop.
 pub async fn play_repeatedly(
   loop_enabled : Bool,
-  play_pass : async () -> Result[UInt64, String],
+  play_pass : async () -> Result[UInt64, @errors.RosError],
   after_pass : async (UInt64) -> Unit,
-) -> Result[UInt64, String] {
+) -> Result[UInt64, @errors.RosError] {
   while true {
     let message_count = match play_pass() {
       Ok(value) => value
@@ -158,9 +181,15 @@ pub async fn play_repeatedly(
       return Ok(message_count)
     }
     if message_count == 0UL {
-      return Err("cannot loop a bag pass with no messages")
+      return Err(
+        @errors.RosError::invalid_state(
+          "cannot loop a bag pass with no messages",
+        ),
+      )
     }
   } nobreak {
-    Err("bag playback loop stopped unexpectedly")
+    Err(
+      @errors.RosError::invalid_state("bag playback loop stopped unexpectedly"),
+    )
   }
 }

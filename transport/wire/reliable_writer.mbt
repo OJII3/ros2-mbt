@@ -38,9 +38,13 @@ pub struct ReliableDataWriter {
 /// Create a reliable writer whose history is retained for retransmission.
 pub fn ReliableDataWriter::new(
   config : RtpsWriterConfig,
-) -> Result[ReliableDataWriter, String] {
+) -> Result[ReliableDataWriter, @errors.RosError] {
   if config.first_sequence_number < 1L {
-    return Err("an RTPS DATA sequence number must be positive")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS DATA sequence number must be positive",
+      ),
+    )
   }
   Ok({
     socket: config.socket,
@@ -61,10 +65,14 @@ pub fn ReliableDataWriter::new(
 /// Create a reliable writer targeting a discovered SEDP subscription.
 pub fn ReliableDataWriter::new_for_subscription(
   config : RtpsSubscriptionWriterConfig,
-) -> Result[ReliableDataWriter, String] {
+) -> Result[ReliableDataWriter, @errors.RosError] {
   let subscription = config.subscription
   if subscription.kind() != Subscription {
-    return Err("a reliable writer target must be an SEDP subscription")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a reliable writer target must be an SEDP subscription",
+      ),
+    )
   }
   let unicast_locators = subscription.unicast_locators()
   let locators = if unicast_locators.length() > 0 {
@@ -73,7 +81,11 @@ pub fn ReliableDataWriter::new_for_subscription(
     subscription.multicast_locators()
   }
   if locators.length() == 0 {
-    return Err("the discovered subscription has no UDP locators")
+    return Err(
+      @errors.RosError::not_found(
+        "the discovered subscription has no UDP locators",
+      ),
+    )
   }
   let destinations = match udp_locator_to_addrs(locators) {
     Ok(value) => value
@@ -191,7 +203,7 @@ pub async fn ReliableDataWriter::write(
   self : ReliableDataWriter,
   serialized_payload : Bytes,
   related_sample_identity? : @rtps.SampleIdentity,
-) -> Result[@rtps.SampleIdentity, String] {
+) -> Result[@rtps.SampleIdentity, @errors.RosError] {
   let sequence_number = self.next_sequence_number
   let data = @rtps.DataSubmessage::new(
     self.reader_id,
@@ -211,7 +223,7 @@ pub async fn ReliableDataWriter::write(
 async fn ReliableDataWriter::write_data(
   self : ReliableDataWriter,
   data : @rtps.DataSubmessage,
-) -> Result[@rtps.SampleIdentity, String] {
+) -> Result[@rtps.SampleIdentity, @errors.RosError] {
   if !reliable_writer_data_fits_datagram(data) {
     let fragments = match data.fragment_data(RELIABLE_WRITER_FRAGMENT_SIZE) {
       Ok(value) => value
@@ -265,7 +277,7 @@ async fn ReliableDataWriter::write_data(
 /// Announce the currently retained sequence range to the remote reader.
 pub async fn ReliableDataWriter::send_heartbeat(
   self : ReliableDataWriter,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.history.length() == 0 {
     return Ok(())
   }
@@ -330,12 +342,16 @@ pub async fn ReliableDataWriter::send_heartbeat(
 pub async fn ReliableDataWriter::handle_acknack(
   self : ReliableDataWriter,
   acknack : @rtps.AckNackSubmessage,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if acknack.writer_id() != self.writer_id {
-    return Err("the ACKNACK targets a different RTPS writer")
+    return Err(
+      @errors.RosError::protocol("the ACKNACK targets a different RTPS writer"),
+    )
   }
   if acknack.reader_id() != self.reader_id {
-    return Err("the ACKNACK targets a different RTPS reader")
+    return Err(
+      @errors.RosError::protocol("the ACKNACK targets a different RTPS reader"),
+    )
   }
   let bitmap = acknack.bitmap()
   let num_bits = acknack.num_bits().reinterpret_as_int()
@@ -393,12 +409,20 @@ pub async fn ReliableDataWriter::handle_acknack(
 pub async fn ReliableDataWriter::handle_nackfrag(
   self : ReliableDataWriter,
   nackfrag : @rtps.NackFragSubmessage,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if nackfrag.writer_id() != self.writer_id {
-    return Err("the NACK_FRAG targets a different RTPS writer")
+    return Err(
+      @errors.RosError::protocol(
+        "the NACK_FRAG targets a different RTPS writer",
+      ),
+    )
   }
   if nackfrag.reader_id() != self.reader_id {
-    return Err("the NACK_FRAG targets a different RTPS reader")
+    return Err(
+      @errors.RosError::protocol(
+        "the NACK_FRAG targets a different RTPS reader",
+      ),
+    )
   }
   let bitmap = nackfrag.bitmap()
   let num_bits = nackfrag.num_bits().reinterpret_as_int()
@@ -437,7 +461,7 @@ pub async fn ReliableDataWriter::handle_nackfrag(
 /// Receive one ACKNACK from the socket and retransmit its requested samples.
 pub async fn ReliableDataWriter::receive_acknack(
   self : ReliableDataWriter,
-) -> Result[(@rtps.AckNackSubmessage, @socket.Addr), String] {
+) -> Result[(@rtps.AckNackSubmessage, @socket.Addr), @errors.RosError] {
   while true {
     let (message, source) = match receive_rtps_message(self.socket) {
       Ok(value) => value
@@ -479,7 +503,7 @@ pub async fn ReliableDataWriter::receive_acknack(
       }
     }
   } nobreak {
-    Err("reliable writer stopped")
+    Err(@errors.RosError::invalid_state("reliable writer stopped"))
   }
 }
 
@@ -487,7 +511,7 @@ pub async fn ReliableDataWriter::receive_acknack(
 /// Receive one NACK_FRAG and retransmit its requested fragments.
 pub async fn ReliableDataWriter::receive_nackfrag(
   self : ReliableDataWriter,
-) -> Result[(@rtps.NackFragSubmessage, @socket.Addr), String] {
+) -> Result[(@rtps.NackFragSubmessage, @socket.Addr), @errors.RosError] {
   while true {
     let (message, source) = match receive_rtps_message(self.socket) {
       Ok(value) => value
@@ -529,7 +553,7 @@ pub async fn ReliableDataWriter::receive_nackfrag(
       }
     }
   } nobreak {
-    Err("reliable writer stopped")
+    Err(@errors.RosError::invalid_state("reliable writer stopped"))
   }
 }
 
@@ -540,7 +564,7 @@ pub async fn ReliableDataWriter::receive_nackfrag(
 /// writer: a fragmented sample may require both ACKNACK and NACK_FRAG handling.
 pub async fn ReliableDataWriter::receive_control(
   self : ReliableDataWriter,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   while true {
     let (message, _) = match receive_rtps_message(self.socket) {
       Ok(value) => value
@@ -552,7 +576,7 @@ pub async fn ReliableDataWriter::receive_control(
       Err(message) => return Err(message)
     }
   } nobreak {
-    Err("reliable writer stopped")
+    Err(@errors.RosError::invalid_state("reliable writer stopped"))
   }
 }
 
@@ -561,7 +585,7 @@ pub async fn ReliableDataWriter::receive_control(
 pub async fn ReliableDataWriter::handle_control_message(
   self : ReliableDataWriter,
   message : @rtps.Message,
-) -> Result[Bool, String] {
+) -> Result[Bool, @errors.RosError] {
   let destinations = match message.destination_contexts() {
     Ok(value) => value
     Err(_) => return Ok(false)

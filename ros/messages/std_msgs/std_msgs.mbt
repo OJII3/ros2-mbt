@@ -25,7 +25,7 @@ pub fn StringMessage::data(self : StringMessage) -> String {
 pub fn StringMessage::write_cdr(
   self : StringMessage,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   writer.write_string(self.data)
   Ok(())
 }
@@ -34,7 +34,7 @@ pub fn StringMessage::write_cdr(
 /// Read `std_msgs/msg/String` fields from an existing CDR stream.
 pub fn StringMessage::read_cdr(
   reader : @cdr.Reader,
-) -> Result[StringMessage, String] {
+) -> Result[StringMessage, @errors.RosError] {
   let data = match reader.read_string() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -54,7 +54,7 @@ pub fn StringMessage::to_cdr_bytes(self : StringMessage) -> Bytes {
 /// Parse a CDR little-endian `std_msgs/msg/String` message.
 pub fn StringMessage::from_cdr_bytes(
   input : Bytes,
-) -> Result[StringMessage, String] {
+) -> Result[StringMessage, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -64,7 +64,9 @@ pub fn StringMessage::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if !reader.remaining_is_zero_padding(4) {
-    return Err("trailing bytes after std_msgs/msg/String")
+    return Err(
+      @errors.RosError::invalid_data("trailing bytes after std_msgs/msg/String"),
+    )
   }
   Ok(value)
 }

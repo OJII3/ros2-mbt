@@ -2,6 +2,7 @@
 package "OJII3/ros2-mbt/mcap"
 
 import {
+  "OJII3/ros2-mbt/errors",
   "moonbitlang/core/async/io",
 }
 
@@ -13,8 +14,8 @@ import {
 pub struct Reader {
   // private fields
 }
-pub async fn Reader::new(&@io.BinaryReader) -> Result[Self, String]
-pub async fn Reader::next_record(Self) -> Result[Record?, String]
+pub async fn Reader::new(&@io.BinaryReader) -> Result[Self, @errors.RosError]
+pub async fn Reader::next_record(Self) -> Result[Record?, @errors.RosError]
 pub fn Reader::profile(Self) -> String
 
 pub enum Record {

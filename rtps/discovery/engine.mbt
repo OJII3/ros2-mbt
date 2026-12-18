@@ -65,7 +65,7 @@ pub struct DiscoveryEngine {
 /// Create a discovery engine for the local participant.
 pub fn DiscoveryEngine::new(
   config : DiscoveryEndpointConfig,
-) -> Result[DiscoveryEngine, String] {
+) -> Result[DiscoveryEngine, @errors.RosError] {
   let sender = match DiscoverySender::new(config) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -140,7 +140,7 @@ pub fn DiscoveryEngine::next_sequence_number(self : DiscoveryEngine) -> Int64 {
 pub fn DiscoveryEngine::announce_spdp(
   self : DiscoveryEngine,
   dispose : Bool,
-) -> Result[Array[DiscoveryOutput], String] {
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
   self.sender.announce_spdp(dispose)
 }
 
@@ -161,7 +161,7 @@ pub fn DiscoveryEngine::announce_sedp(
   endpoint : SedpEndpointData,
   remotes : Array[SpdpParticipantData],
   dispose : Bool,
-) -> Result[Array[DiscoveryOutput], String] {
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
   let result = self.sender.announce_sedp(endpoint, remotes, dispose)
   if result is Ok(_) && self.heartbeat_deadline is None {
     self.heartbeat_deadline = Some(0L)
@@ -192,6 +192,6 @@ fn discovery_guid_prefix_is_unknown(prefix : @core.GuidPrefix) -> Bool {
 pub fn DiscoveryEngine::replay_sedp(
   self : DiscoveryEngine,
   remote : SpdpParticipantData,
-) -> Result[Array[DiscoveryOutput], String] {
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
   self.sender.replay_sedp(remote)
 }

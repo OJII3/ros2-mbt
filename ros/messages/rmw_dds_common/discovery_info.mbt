@@ -7,9 +7,13 @@ pub struct Gid {
 
 ///|
 /// Create a ROS discovery GID.
-pub fn Gid::new(data : Bytes) -> Result[Gid, String] {
+pub fn Gid::new(data : Bytes) -> Result[Gid, @errors.RosError] {
   if data.length() != 16 {
-    return Err("a ROS discovery GID must contain exactly 16 bytes")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a ROS discovery GID must contain exactly 16 bytes",
+      ),
+    )
   }
   Ok({ data, })
 }
@@ -40,9 +44,13 @@ pub struct NodeEntitiesInfo {
 fn discovery_info_validate_string(
   value : String,
   label : String,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if value.length() > 256 {
-    Err("ROS discovery " + label + " exceeds 256 characters")
+    Err(
+      @errors.RosError::capacity_exceeded(
+        "ROS discovery " + label + " exceeds 256 characters",
+      ),
+    )
   } else {
     Ok(())
   }
@@ -53,7 +61,7 @@ fn discovery_info_validate_string(
 pub fn NodeEntitiesInfo::new(
   node_namespace : String,
   node_name : String,
-) -> Result[NodeEntitiesInfo, String] {
+) -> Result[NodeEntitiesInfo, @errors.RosError] {
   if discovery_info_validate_string(node_namespace, "namespace") is Err(message) {
     return Err(message)
   }
@@ -169,7 +177,7 @@ fn discovery_info_write_gid(writer : @cdr.Writer, gid : Gid) -> Unit {
 fn discovery_info_read_gid(
   reader : @cdr.Reader,
   gid_size : Int32,
-) -> Result[Gid, String] {
+) -> Result[Gid, @errors.RosError] {
   let data = match reader.read_byte_array(gid_size) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -194,13 +202,17 @@ fn discovery_info_write_gid_sequence(
 fn discovery_info_read_gid_sequence(
   reader : @cdr.Reader,
   gid_size : Int32,
-) -> Result[Array[Gid], String] {
+) -> Result[Array[Gid], @errors.RosError] {
   let length = match reader.read_u32() {
     Ok(value) => value.reinterpret_as_int()
     Err(message) => return Err(message)
   }
   if length < 0 || length > reader.remaining() / gid_size {
-    return Err("a ROS discovery GID sequence is truncated")
+    return Err(
+      @errors.RosError::invalid_data(
+        "a ROS discovery GID sequence is truncated",
+      ),
+    )
   }
   let result : Array[Gid] = []
   for _ in 0..<length {
@@ -229,7 +241,7 @@ fn discovery_info_write_node(
 fn discovery_info_read_node(
   reader : @cdr.Reader,
   gid_size : Int32,
-) -> Result[NodeEntitiesInfo, String] {
+) -> Result[NodeEntitiesInfo, @errors.RosError] {
   let node_namespace = match reader.read_string() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -273,7 +285,7 @@ pub fn NodeEntitiesInfo::to_cdr_bytes(self : NodeEntitiesInfo) -> Bytes {
 /// Parse `NodeEntitiesInfo` from CDR little-endian.
 pub fn NodeEntitiesInfo::from_cdr_bytes(
   input : Bytes,
-) -> Result[NodeEntitiesInfo, String] {
+) -> Result[NodeEntitiesInfo, @errors.RosError] {
   match discovery_info_read_node_from_cdr_bytes(input, 16) {
     Ok(node) => Ok(node)
     Err(message) =>
@@ -288,7 +300,7 @@ pub fn NodeEntitiesInfo::from_cdr_bytes(
 fn discovery_info_read_node_from_cdr_bytes(
   input : Bytes,
   gid_size : Int32,
-) -> Result[NodeEntitiesInfo, String] {
+) -> Result[NodeEntitiesInfo, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -298,7 +310,11 @@ fn discovery_info_read_node_from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if !reader.remaining_is_zero_padding(4) {
-    return Err("trailing bytes after ROS NodeEntitiesInfo")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after ROS NodeEntitiesInfo",
+      ),
+    )
   }
   Ok(node)
 }
@@ -321,7 +337,7 @@ pub fn ParticipantEntitiesInfo::to_cdr_bytes(
 /// Parse `ParticipantEntitiesInfo` from CDR little-endian.
 pub fn ParticipantEntitiesInfo::from_cdr_bytes(
   input : Bytes,
-) -> Result[ParticipantEntitiesInfo, String] {
+) -> Result[ParticipantEntitiesInfo, @errors.RosError] {
   match discovery_info_read_participant_from_cdr_bytes(input, 16) {
     Ok(info) => Ok(info)
     Err(message) =>
@@ -336,7 +352,7 @@ pub fn ParticipantEntitiesInfo::from_cdr_bytes(
 fn discovery_info_read_participant_from_cdr_bytes(
   input : Bytes,
   gid_size : Int32,
-) -> Result[ParticipantEntitiesInfo, String] {
+) -> Result[ParticipantEntitiesInfo, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -350,7 +366,11 @@ fn discovery_info_read_participant_from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if length < 0 || length > reader.remaining() {
-    return Err("a ROS discovery node sequence is truncated")
+    return Err(
+      @errors.RosError::invalid_data(
+        "a ROS discovery node sequence is truncated",
+      ),
+    )
   }
   let result = ParticipantEntitiesInfo::new(gid)
   for _ in 0..<length {
@@ -362,7 +382,11 @@ fn discovery_info_read_participant_from_cdr_bytes(
     )
   }
   if !reader.remaining_is_zero_padding(4) {
-    return Err("trailing bytes after ROS ParticipantEntitiesInfo")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after ROS ParticipantEntitiesInfo",
+      ),
+    )
   }
   Ok(result)
 }

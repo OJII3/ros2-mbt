@@ -138,7 +138,7 @@ pub async fn RosParameterEndpoints::discover(
   list_service : @ros_types.RosService,
   describe_service : @ros_types.RosService,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[RosParameterEndpoints, String] {
+) -> Result[RosParameterEndpoints, @errors.RosError] {
   let timeout_message = "timed out waiting for ROS parameter endpoints after " +
     timeout_ms.to_string() +
     " ms"
@@ -163,7 +163,7 @@ pub async fn RosParameterEndpoints::discover(
       list_service, describe_service,
     ) {
     Some(endpoints) => Ok(endpoints)
-    None => Err(timeout_message)
+    None => Err(@errors.RosError::timeout(timeout_message))
   }
 }
 
@@ -198,14 +198,16 @@ pub struct RosParameterClient {
 fn parameter_service_prefix(
   ros_name : String,
   expected_suffix : String,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let parts = ros_name.split("/").collect()
   if parts.length() < 2 || parts[parts.length() - 1] != expected_suffix {
     return Err(
-      "expected a parameter service ending in /" +
-      expected_suffix +
-      ", got " +
-      ros_name,
+      @errors.RosError::invalid_argument(
+        "expected a parameter service ending in /" +
+        expected_suffix +
+        ", got " +
+        ros_name,
+      ),
     )
   }
   Ok(parts[:parts.length() - 1].join("/"))
@@ -218,7 +220,7 @@ fn parameter_service_prefix(
 /// in the final `/get_parameters`-style suffix).
 pub fn RosParameterClient::new(
   config : RosParameterClientConfig,
-) -> Result[RosParameterClient, String] {
+) -> Result[RosParameterClient, @errors.RosError] {
   let prefix = match
     parameter_service_prefix(
       config.get_client.service().ros_name(),
@@ -241,7 +243,11 @@ pub fn RosParameterClient::new(
       Err(message) => return Err(message)
     }
     if other_prefix != prefix {
-      return Err("the parameter service clients belong to different nodes")
+      return Err(
+        @errors.RosError::invalid_argument(
+          "the parameter service clients belong to different nodes",
+        ),
+      )
     }
   }
   Ok({

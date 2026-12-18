@@ -9,12 +9,20 @@ fn validate_service_endpoint(
   kind : @rtps.SedpEndpointKind,
   topic_name : String,
   type_name : String,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if endpoint.kind() != kind {
-    return Err("the discovered endpoint has the wrong service role")
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered endpoint has the wrong service role",
+      ),
+    )
   }
   if endpoint.topic_name() != topic_name || endpoint.type_name() != type_name {
-    return Err("the discovered endpoint does not match the ROS service")
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered endpoint does not match the ROS service",
+      ),
+    )
   }
   let qos = match endpoint.qos() {
     Ok(value) => value
@@ -22,7 +30,11 @@ fn validate_service_endpoint(
   }
   if qos.reliability() != @rtps.RELIABILITY_RELIABLE ||
     qos.durability() != @rtps.DURABILITY_VOLATILE {
-    return Err("the discovered service endpoint has incompatible QoS")
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered service endpoint has incompatible QoS",
+      ),
+    )
   }
   Ok(())
 }
@@ -31,7 +43,7 @@ fn validate_service_endpoint(
 /// Read the optional DDS-RPC related endpoint GUID from SEDP metadata.
 fn related_endpoint_guid(
   endpoint : @rtps.SedpEndpointData,
-) -> Result[@rtps.Guid?, String] {
+) -> Result[@rtps.Guid?, @errors.RosError] {
   let parameters = match endpoint.to_parameter_list() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -43,7 +55,12 @@ fn related_endpoint_guid(
     let guid = match @rtps.Guid::from_bytes(parameter.value()) {
       Ok(value) => value
       Err(message) =>
-        return Err("invalid related service endpoint GUID: " + message)
+        return Err(
+          @errors.RosError::new(
+            message.kind(),
+            "invalid related service endpoint GUID: " + message.message(),
+          ),
+        )
     }
     return Ok(Some(guid))
   }
@@ -55,7 +72,7 @@ fn related_endpoint_guid(
 fn validate_service_endpoint_pair(
   request_endpoint : @rtps.SedpEndpointData,
   response_endpoint : @rtps.SedpEndpointData,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let request_related = match related_endpoint_guid(request_endpoint) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -63,7 +80,9 @@ fn validate_service_endpoint_pair(
   match request_related {
     Some(guid) if guid != response_endpoint.endpoint_guid() =>
       return Err(
-        "the service request endpoint links to a different response endpoint",
+        @errors.RosError::invalid_argument(
+          "the service request endpoint links to a different response endpoint",
+        ),
       )
     _ => ()
   }
@@ -74,7 +93,9 @@ fn validate_service_endpoint_pair(
   match response_related {
     Some(guid) if guid != request_endpoint.endpoint_guid() =>
       return Err(
-        "the service response endpoint links to a different request endpoint",
+        @errors.RosError::invalid_argument(
+          "the service response endpoint links to a different request endpoint",
+        ),
       )
     _ => ()
   }
@@ -139,7 +160,7 @@ pub struct RosServiceClient {
 pub fn RosServiceClient::new(
   config : RosServiceClientConfig,
   wire_format~ : RosServiceWireFormat = DdsRpcInline,
-) -> Result[RosServiceClient, String] {
+) -> Result[RosServiceClient, @errors.RosError] {
   let middleware = match MiddlewareServiceClient::new(config, wire_format) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -163,9 +184,13 @@ pub async fn[Req, Res] RosServiceClient::call(
   self : RosServiceClient,
   service_type : @ros_types.RosServiceType[Req, Res],
   request : Req,
-) -> Result[Res, String] {
+) -> Result[Res, @errors.RosError] {
   if self.service() != service_type.service() {
-    return Err("the service type does not match the service client")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the service type does not match the service client",
+      ),
+    )
   }
   let payload = match service_type.encode_request(request) {
     Ok(value) => value
@@ -190,7 +215,7 @@ pub async fn[Req, Res] RosServiceClient::call(
 pub async fn RosServiceClient::request(
   self : RosServiceClient,
   serialized_request : Bytes,
-) -> Result[@rtps.SampleIdentity, String] {
+) -> Result[@rtps.SampleIdentity, @errors.RosError] {
   self.middleware.request(serialized_request)
 }
 
@@ -204,9 +229,9 @@ pub async fn RosServiceClient::request(
 pub async fn RosServiceClient::receive_response(
   self : RosServiceClient,
   request_identity : @rtps.SampleIdentity,
-) -> Result[(Bytes, @socket.Addr), String] {
-  let mut result : Result[(Bytes, @socket.Addr), String] = Err(
-    "the service response reader stopped",
+) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
+  let mut result : Result[(Bytes, @socket.Addr), @errors.RosError] = Err(
+    @errors.RosError::invalid_state("the service response reader stopped"),
   )
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
@@ -229,7 +254,7 @@ pub async fn RosServiceClient::receive_response(
 /// With shared sockets, do not run it concurrently with `receive_response`.
 pub async fn RosServiceClient::receive_request_control(
   self : RosServiceClient,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.middleware.receive_request_control()
 }
 
@@ -267,7 +292,7 @@ pub struct RosServiceServer {
 pub fn RosServiceServer::new(
   config : RosServiceServerConfig,
   wire_format~ : RosServiceWireFormat = DdsRpcInline,
-) -> Result[RosServiceServer, String] {
+) -> Result[RosServiceServer, @errors.RosError] {
   let middleware = match MiddlewareServiceServer::new(config, wire_format) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -290,9 +315,13 @@ pub fn RosServiceServer::service(
 pub async fn[Req, Res] RosServiceServer::receive_request_for(
   self : RosServiceServer,
   service_type : @ros_types.RosServiceType[Req, Res],
-) -> Result[(Req, @rtps.SampleIdentity, @socket.Addr), String] {
+) -> Result[(Req, @rtps.SampleIdentity, @socket.Addr), @errors.RosError] {
   if self.service() != service_type.service() {
-    return Err("the service type does not match the service server")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the service type does not match the service server",
+      ),
+    )
   }
   let (payload, identity, source) = match self.receive_request() {
     Ok(value) => value
@@ -312,7 +341,7 @@ pub async fn[Req, Res] RosServiceServer::receive_request_for(
 /// `take_request_for` with a `RosServiceType`.
 pub async fn RosServiceServer::receive_request(
   self : RosServiceServer,
-) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), String] {
+) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), @errors.RosError] {
   self.middleware.receive_request()
 }
 
@@ -325,7 +354,7 @@ pub async fn RosServiceServer::respond(
   self : RosServiceServer,
   request_identity : @rtps.SampleIdentity,
   serialized_response : Bytes,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.middleware.respond(request_identity, serialized_response)
 }
 
@@ -338,9 +367,13 @@ pub async fn[Req, Res] RosServiceServer::respond_for(
   service_type : @ros_types.RosServiceType[Req, Res],
   request_identity : @rtps.SampleIdentity,
   response : Res,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.service() != service_type.service() {
-    return Err("the service type does not match the service server")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the service type does not match the service server",
+      ),
+    )
   }
   let payload = match service_type.encode_response(response) {
     Ok(value) => value
@@ -354,7 +387,7 @@ pub async fn[Req, Res] RosServiceServer::respond_for(
 /// separate sockets.
 pub async fn RosServiceServer::receive_response_control(
   self : RosServiceServer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.middleware.receive_response_control()
 }
 
@@ -365,7 +398,7 @@ pub async fn RosServiceServer::handle_message(
   self : RosServiceServer,
   message : @rtps.Message,
   source : @socket.Addr,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.middleware.handle_message(message, source)
 }
 
@@ -375,7 +408,7 @@ pub async fn RosServiceServer::handle_message(
 /// This is the low-level raw payload API; prefer `take_request_for`.
 pub fn RosServiceServer::take_request(
   self : RosServiceServer,
-) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr)?, String] {
+) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr)?, @errors.RosError] {
   self.middleware.take_request()
 }
 
@@ -386,9 +419,13 @@ pub fn RosServiceServer::take_request(
 pub fn[Req, Res] RosServiceServer::take_request_for(
   self : RosServiceServer,
   service_type : @ros_types.RosServiceType[Req, Res],
-) -> Result[(Req, @rtps.SampleIdentity, @socket.Addr)?, String] {
+) -> Result[(Req, @rtps.SampleIdentity, @socket.Addr)?, @errors.RosError] {
   if self.service() != service_type.service() {
-    return Err("the service type does not match the service server")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the service type does not match the service server",
+      ),
+    )
   }
   let request = match self.take_request() {
     Ok(Some(value)) => value

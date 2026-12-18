@@ -23,20 +23,28 @@ pub const ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND : Byte = 0x04
 pub fn validate_ros_discovery_info_endpoint(
   endpoint : @rtps.SedpEndpointData,
   kind : @rtps.SedpEndpointKind,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if endpoint.kind() != kind {
-    return Err("the ROS discovery endpoint has the wrong SEDP kind")
+    return Err(
+      @errors.RosError::protocol(
+        "the ROS discovery endpoint has the wrong SEDP kind",
+      ),
+    )
   }
   if endpoint.topic_name() != ROS_DISCOVERY_INFO_TOPIC_NAME ||
     endpoint.type_name() != ROS_DISCOVERY_INFO_TYPE_NAME {
-    return Err("the endpoint is not ros_discovery_info")
+    return Err(
+      @errors.RosError::protocol("the endpoint is not ros_discovery_info"),
+    )
   }
   let qos = match endpoint.qos() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if qos.reliability() != @rtps.RELIABILITY_RELIABLE {
-    return Err("the ROS discovery endpoint is not reliable")
+    return Err(
+      @errors.RosError::protocol("the ROS discovery endpoint is not reliable"),
+    )
   }
   Ok(())
 }
@@ -46,7 +54,7 @@ pub fn validate_ros_discovery_info_endpoint(
 pub fn ros_discovery_info_to_sedp(
   kind : @rtps.SedpEndpointKind,
   endpoint_guid : @rtps.Guid,
-) -> Result[@rtps.SedpEndpointData, String] {
+) -> Result[@rtps.SedpEndpointData, @errors.RosError] {
   let endpoint = match
     @rtps.SedpEndpointData::new(
       kind,

@@ -5,9 +5,10 @@ test "generated bounded sequence codec round trips and enforces bounds" {
   assert_eq(@codegen_fixture.Bounded::from_cdr_bytes(encoded), Ok(message))
 
   let writer = @cdr.Writer::new()
-  assert_true(
-    @codegen_fixture.Bounded::new([10, 20, 30, 40]).write_cdr(writer) is Err(_),
-  )
+  match @codegen_fixture.Bounded::new([10, 20, 30, 40]).write_cdr(writer) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("expected bounded sequence to reject writing past its bound")
+  }
   assert_eq(writer.length(), @cdr.ENCAPSULATION_LENGTH)
 
   let over_bound = @cdr.Writer::new()
@@ -16,9 +17,10 @@ test "generated bounded sequence codec round trips and enforces bounds" {
   over_bound.write_i32(20)
   over_bound.write_i32(30)
   over_bound.write_i32(40)
-  assert_true(
-    @codegen_fixture.Bounded::from_cdr_bytes(over_bound.to_bytes()) is Err(_),
-  )
+  match @codegen_fixture.Bounded::from_cdr_bytes(over_bound.to_bytes()) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("expected bounded sequence to reject reading past its bound")
+  }
 }
 
 ///|
@@ -52,13 +54,15 @@ test "generated bounded string codec round trips Unicode and enforces bounds" {
     @codegen_fixture.BoundedString::from_cdr_bytes(encoded),
     Ok(message),
   )
-  assert_true(
-    @codegen_fixture.BoundedString::new("猫犬鳥魚").to_cdr_bytes() is Err(_),
-  )
+  match @codegen_fixture.BoundedString::new("猫犬鳥魚").to_cdr_bytes() {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("expected bounded string to reject writing past its bound")
+  }
 
   let writer = @cdr.Writer::new()
   writer.write_string("猫犬鳥魚")
-  assert_true(
-    @codegen_fixture.BoundedString::from_cdr_bytes(writer.to_bytes()) is Err(_),
-  )
+  match @codegen_fixture.BoundedString::from_cdr_bytes(writer.to_bytes()) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("expected bounded string to reject reading past its bound")
+  }
 }

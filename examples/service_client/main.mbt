@@ -9,7 +9,7 @@ async fn main {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -19,7 +19,7 @@ async fn main {
     ]) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -28,21 +28,21 @@ async fn main {
     @ros.RosService::new("/add_two_ints", "example_interfaces", "AddTwoInts") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   let request_writer_id = match @rtps.EntityId::new(b"\x00\x00\x2E", 0x03) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   let response_reader_id = match @rtps.EntityId::new(b"\x00\x00\x2F", 0x04) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -61,14 +61,14 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   match participant.set_ros_node_identity("/demo", "moon_add_two_ints_client") {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -76,7 +76,7 @@ async fn main {
   match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -91,20 +91,20 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
   }
   let mut discovered_endpoints : Result[
     (@rtps.SedpEndpointData, @rtps.SedpEndpointData),
-    String,
-  ] = Err("service discovery did not run")
+    @errors.RosError,
+  ] = Err(@errors.RosError::invalid_state("service discovery did not run"))
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match participant.announce_spdp_forever(1000) {
         Ok(_) => ()
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
     discovered_endpoints = participant.wait_for_service_endpoints(
@@ -117,7 +117,7 @@ async fn main {
     discovered_endpoints {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -148,7 +148,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -160,12 +160,12 @@ async fn main {
   // server may not have discovered this client when the request is sent, and
   // it cannot deliver a response before the response reader is matched.
   let mut response_payload : Bytes? = None
-  let mut call_error : String? = None
+  let mut call_error : @errors.RosError? = None
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match participant.announce_spdp_forever(1000) {
         Ok(_) => ()
-        Err(message) => println(message)
+        Err(message) => println(message.to_string())
       }
     }
     group.spawn_bg(no_wait=true) <| () => {
@@ -193,7 +193,7 @@ async fn main {
     Some(value) => value
     None => {
       match call_error {
-        Some(message) => println(message)
+        Some(message) => println(message.to_string())
         None => println("the service call did not run")
       }
       participant.close()
@@ -203,14 +203,14 @@ async fn main {
   let response_reader = match @cdr.Reader::from_bytes(response_payload) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
   }
   match response_reader.read_i64() {
     Ok(value) => println("AddTwoInts result: " + value.to_string())
-    Err(message) => println(message)
+    Err(message) => println(message.to_string())
   }
   participant.close()
 }

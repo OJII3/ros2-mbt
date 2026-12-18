@@ -3,7 +3,7 @@ test "ROS primitive message type hash matches the RIHS01 reference" {
   let definition = match
     @compiler.parse_message("std_msgs", "msg", "String", "string data") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(
     definition.type_hash(),
@@ -54,12 +54,12 @@ test "ROS workspace type hash includes sorted nested message descriptions" {
       "demo_msgs", "msg", "Vector3", "float64 x\nfloat64 y\nfloat64 z",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let pose = match
     @compiler.MessageSource::new("demo_msgs", "msg", "Pose", "Vector3 position") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_true(workspace.add_source(vector) is Ok(_))
   assert_true(workspace.add_source(pose) is Ok(_))
@@ -71,7 +71,7 @@ test "ROS workspace type hash includes sorted nested message descriptions" {
   )
   let generated = match workspace.generate_moonbit("demo_msgs", "msg") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_true(
     generated.contains(
@@ -92,7 +92,7 @@ test "ROS primitive type hash rejects unresolved nested fields" {
       @compiler.MessageTypeReference::new("Vector3", "Vector3"),
     ]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_true(definition.type_hash() is Err(_))
 }

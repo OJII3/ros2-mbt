@@ -247,7 +247,7 @@ pub fn DiscoveryGraph::find_subscriptions(
 pub fn DiscoveryGraph::find_compatible_publications(
   self : DiscoveryGraph,
   subscription : @rtps.SedpEndpointData,
-) -> Result[Array[@rtps.SedpEndpointData], String] {
+) -> Result[Array[@rtps.SedpEndpointData], @errors.RosError] {
   let result : Array[@rtps.SedpEndpointData] = []
   for publication in self.publications {
     if publication.topic_name() != subscription.topic_name() ||

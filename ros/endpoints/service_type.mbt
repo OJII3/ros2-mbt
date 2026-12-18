@@ -14,7 +14,7 @@ pub fn[Req, Res] RosServiceType::new(
   service : RosService,
   request_type : RosMessageType[Req],
   response_type : RosMessageType[Res],
-) -> Result[RosServiceType[Req, Res], String] {
+) -> Result[RosServiceType[Req, Res], @errors.RosError] {
   let request_type_name = match
     @names.ros_type_to_dds(
       request_type.package_name(),
@@ -26,7 +26,9 @@ pub fn[Req, Res] RosServiceType::new(
   }
   if request_type_name != service.dds_request_type_name() {
     return Err(
-      "the service request message type does not match the service descriptor",
+      @errors.RosError::invalid_argument(
+        "the service request message type does not match the service descriptor",
+      ),
     )
   }
   let response_type_name = match
@@ -40,7 +42,9 @@ pub fn[Req, Res] RosServiceType::new(
   }
   if response_type_name != service.dds_response_type_name() {
     return Err(
-      "the service response message type does not match the service descriptor",
+      @errors.RosError::invalid_argument(
+        "the service response message type does not match the service descriptor",
+      ),
     )
   }
   Ok({ service, request_type, response_type, })
@@ -56,7 +60,7 @@ pub fn[Req, Res] RosServiceType::from_name(
   request_type : RosMessageType[Req],
   response_type : RosMessageType[Res],
   interface_namespace~ : String = "srv",
-) -> Result[RosServiceType[Req, Res], String] {
+) -> Result[RosServiceType[Req, Res], @errors.RosError] {
   let service = match
     RosService::new(ros_name, package_name, service_name, interface_namespace~) {
     Ok(value) => value
@@ -94,7 +98,7 @@ pub fn[Req, Res] RosServiceType::response_type(
 pub fn[Req, Res] RosServiceType::encode_request(
   self : RosServiceType[Req, Res],
   request : Req,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   self.request_type.encode(request)
 }
 
@@ -103,7 +107,7 @@ pub fn[Req, Res] RosServiceType::encode_request(
 pub fn[Req, Res] RosServiceType::decode_request(
   self : RosServiceType[Req, Res],
   payload : Bytes,
-) -> Result[Req, String] {
+) -> Result[Req, @errors.RosError] {
   self.request_type.decode(payload)
 }
 
@@ -112,7 +116,7 @@ pub fn[Req, Res] RosServiceType::decode_request(
 pub fn[Req, Res] RosServiceType::encode_response(
   self : RosServiceType[Req, Res],
   response : Res,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   self.response_type.encode(response)
 }
 
@@ -121,6 +125,6 @@ pub fn[Req, Res] RosServiceType::encode_response(
 pub fn[Req, Res] RosServiceType::decode_response(
   self : RosServiceType[Req, Res],
   payload : Bytes,
-) -> Result[Res, String] {
+) -> Result[Res, @errors.RosError] {
   self.response_type.decode(payload)
 }

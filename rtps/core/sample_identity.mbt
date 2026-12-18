@@ -21,13 +21,17 @@ pub extend SampleIdentity with @moonbitlang/core/debug.Debug::{to_repr}
 pub fn SampleIdentity::new(
   writer_guid : Guid,
   sequence_number : Int64,
-) -> Result[SampleIdentity, String] {
+) -> Result[SampleIdentity, @errors.RosError] {
   if sequence_number == 0L ||
     (
       sequence_number < 0L &&
       sequence_number != SAMPLE_IDENTITY_UNKNOWN_SEQUENCE
     ) {
-    return Err("an RTPS sample identity sequence number is invalid")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS sample identity sequence number is invalid",
+      ),
+    )
   }
   Ok({ writer_guid, sequence_number, })
 }
@@ -69,7 +73,7 @@ pub fn SampleIdentity::to_bytes(self : SampleIdentity) -> Bytes {
 /// header.
 pub fn SampleIdentity::from_bytes(
   input : Bytes,
-) -> Result[SampleIdentity, String] {
+) -> Result[SampleIdentity, @errors.RosError] {
   SampleIdentity::from_bytes_with_endianness(input, true)
 }
 
@@ -77,9 +81,11 @@ pub fn SampleIdentity::from_bytes(
 fn SampleIdentity::from_bytes_with_endianness(
   input : Bytes,
   little_endian : Bool,
-) -> Result[SampleIdentity, String] {
+) -> Result[SampleIdentity, @errors.RosError] {
   if input.length() != 24 {
-    return Err("an RTPS sample identity is 24 bytes")
+    return Err(
+      @errors.RosError::protocol("an RTPS sample identity is 24 bytes"),
+    )
   }
   let writer_guid = match Guid::from_bytes(bytes_from(input, 0, 16)) {
     Ok(value) => value

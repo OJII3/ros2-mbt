@@ -2,7 +2,7 @@
 test "RTPS IPv4 locator round trip" {
   let locator = match @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7400) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(locator.kind(), @core.LOCATOR_KIND_UDP_V4)
   assert_eq(locator.port(), 7400)
@@ -12,7 +12,7 @@ test "RTPS IPv4 locator round trip" {
   )
   let decoded = match @core.Locator::from_bytes(locator.to_bytes()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded, locator)
 }
@@ -26,11 +26,11 @@ test "RTPS locator preserves signed kind bits" {
       Bytes::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let decoded = match @core.Locator::from_bytes(locator.to_bytes()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.kind(), -1)
   assert_eq(decoded.port(), 0xFFFFFFFF)

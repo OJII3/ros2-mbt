@@ -36,9 +36,13 @@ pub fn HeartbeatFragSubmessage::new(
   writer_sequence_number : Int64,
   last_fragment_number : UInt32,
   count : UInt32,
-) -> Result[HeartbeatFragSubmessage, String] {
+) -> Result[HeartbeatFragSubmessage, @errors.RosError] {
   if writer_sequence_number < 1L || last_fragment_number < 1U {
-    return Err("an RTPS HEARTBEAT_FRAG sequence number must be positive")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS HEARTBEAT_FRAG sequence number must be positive",
+      ),
+    )
   }
   Ok({
     flags: HEARTBEAT_FRAG_FLAG_LITTLE_ENDIAN,
@@ -134,12 +138,16 @@ pub fn HeartbeatFragSubmessage::to_message(
 /// Decode a HEARTBEAT_FRAG from an RTPS submessage.
 pub fn HeartbeatFragSubmessage::from_submessage(
   submessage : Submessage,
-) -> Result[HeartbeatFragSubmessage, String] {
+) -> Result[HeartbeatFragSubmessage, @errors.RosError] {
   if submessage.id() != HeartbeatFrag {
-    return Err("expected an RTPS HEARTBEAT_FRAG submessage")
+    return Err(
+      @errors.RosError::protocol("expected an RTPS HEARTBEAT_FRAG submessage"),
+    )
   }
   if submessage.payload.length() != HEARTBEAT_FRAG_BODY_LENGTH {
-    return Err("an RTPS HEARTBEAT_FRAG body must be 24 bytes")
+    return Err(
+      @errors.RosError::protocol("an RTPS HEARTBEAT_FRAG body must be 24 bytes"),
+    )
   }
   let reader_id = match
     EntityId::from_bytes(bytes_from(submessage.payload, 0, 4)) {
@@ -200,16 +208,28 @@ pub fn NackFragSubmessage::new(
   num_bits : UInt32,
   bitmap : Array[UInt32],
   count : UInt32,
-) -> Result[NackFragSubmessage, String] {
+) -> Result[NackFragSubmessage, @errors.RosError] {
   if writer_sequence_number < 1L || bitmap_base < 1U {
-    return Err("an RTPS NACK_FRAG sequence number must be positive")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS NACK_FRAG sequence number must be positive",
+      ),
+    )
   }
   if num_bits > 256U {
-    return Err("an RTPS NACK_FRAG bitmap cannot exceed 256 bits")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "an RTPS NACK_FRAG bitmap cannot exceed 256 bits",
+      ),
+    )
   }
   let expected_words = (num_bits.reinterpret_as_int() + 31) / 32
   if bitmap.length() != expected_words {
-    return Err("an RTPS NACK_FRAG bitmap has the wrong number of words")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS NACK_FRAG bitmap has the wrong number of words",
+      ),
+    )
   }
   Ok({
     flags: NACK_FRAG_FLAG_LITTLE_ENDIAN,
@@ -315,12 +335,18 @@ pub fn NackFragSubmessage::to_message(
 /// Decode a NACK_FRAG from an RTPS submessage.
 pub fn NackFragSubmessage::from_submessage(
   submessage : Submessage,
-) -> Result[NackFragSubmessage, String] {
+) -> Result[NackFragSubmessage, @errors.RosError] {
   if submessage.id() != NackFrag {
-    return Err("expected an RTPS NACK_FRAG submessage")
+    return Err(
+      @errors.RosError::protocol("expected an RTPS NACK_FRAG submessage"),
+    )
   }
   if submessage.payload.length() < 28 {
-    return Err("an RTPS NACK_FRAG body is shorter than its fixed fields")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS NACK_FRAG body is shorter than its fixed fields",
+      ),
+    )
   }
   let reader_id = match
     EntityId::from_bytes(bytes_from(submessage.payload, 0, 4)) {
@@ -345,12 +371,20 @@ pub fn NackFragSubmessage::from_submessage(
   )
   let num_bits = read_u32_with_endianness(submessage.payload, 20, little_endian)
   if num_bits > 256U {
-    return Err("an RTPS NACK_FRAG bitmap cannot exceed 256 bits")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "an RTPS NACK_FRAG bitmap cannot exceed 256 bits",
+      ),
+    )
   }
   let word_count = (num_bits.reinterpret_as_int() + 31) / 32
   let expected_length = 28 + word_count * 4
   if submessage.payload.length() != expected_length {
-    return Err("an RTPS NACK_FRAG body has an invalid bitmap length")
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS NACK_FRAG body has an invalid bitmap length",
+      ),
+    )
   }
   let bitmap : Array[UInt32] = []
   for i in 0..<word_count {
@@ -386,10 +420,14 @@ pub fn NackFragSubmessage::from_submessage(
 pub fn DataSubmessage::fragment_data(
   self : DataSubmessage,
   fragment_size : Int32,
-) -> Result[Array[DataFragSubmessage], String] {
+) -> Result[Array[DataFragSubmessage], @errors.RosError] {
   let payload = self.serialized_payload()
   if payload.length() == 0 {
-    return Err("cannot fragment an empty RTPS DATA payload")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "cannot fragment an empty RTPS DATA payload",
+      ),
+    )
   }
   let fragment_count = (payload.length() + fragment_size - 1) / fragment_size
   let fragments : Array[DataFragSubmessage] = []

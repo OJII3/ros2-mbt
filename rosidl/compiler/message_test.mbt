@@ -5,7 +5,7 @@ test "ROS message parser ignores comments and generates a primitive CDR codec" {
       "demo_msgs", "msg", "Pose", "# position\nbool valid\nchar sign\nint8 i8\nuint8 u8\nint16 i16\nuint16 u16\nint32 x\nuint32 y\nint64 timestamp\nuint64 sequence\nfloat32 weight\nfloat64 height # inline comment\nstring frame_id\n",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(definition.package_name(), "demo_msgs")
   assert_eq(definition.interface_namespace(), "msg")
@@ -41,7 +41,7 @@ test "ROS service parser generates request and response codecs" {
       "example_interfaces", "AddTwoInts", "int64 a\nint64 b\n---\nint64 sum\n",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(definition.package_name(), "example_interfaces")
   assert_eq(definition.service_name(), "AddTwoInts")
@@ -54,6 +54,8 @@ test "ROS service parser generates request and response codecs" {
   assert_true(generated.contains("pub struct AddTwoInts_Response"))
   assert_true(generated.contains("writer.write_i64(self.a)"))
   assert_true(generated.contains("writer.write_i64(self.sum)"))
+  assert_true(generated.contains("-> Result[Unit, @errors.RosError]"))
+  assert_true(generated.contains("-> Result[Bytes, @errors.RosError]"))
   assert_true(
     generated.contains(
       "pub const AddTwoInts_TYPE_HASH : String = \"RIHS01_baab5d12c15b0dbfdde3e778fa22481c0ef1c02268debebacff3ef350edce27e\"",
@@ -229,7 +231,7 @@ test "ROS message parser and generator handle scalar constants" {
       "demo", "msg", "Limits", "bool ENABLED=1\nbool DISABLED=0\nint32 MAX=42\nfloat64 SCALE=1.5\nstring LABEL=\"demo\"\nint32 value",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(definition.constants().length(), 5)
   assert_eq(definition.constants()[0].name(), "ENABLED")
@@ -394,7 +396,7 @@ test "ROS message generator handles fixed arrays and sequences" {
       "demo", "msg", "Arrays", "int32[3] values\nfloat64[] samples",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(definition.fields()[0].collection(), FixedArray(3))
   assert_eq(definition.fields()[1].collection(), Sequence)
@@ -447,7 +449,7 @@ test "ROS message generator handles bounded sequences" {
   let definition = match
     @compiler.parse_message("demo", "msg", "Bounded", "int32[<=3] values") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(definition.fields()[0].collection(), BoundedSequence(3))
   let generated = definition.generate_moonbit().unwrap()
@@ -455,6 +457,11 @@ test "ROS message generator handles bounded sequences" {
   assert_true(generated.contains("if self.values.length() > 3"))
   assert_true(
     generated.contains("generated ROS bounded sequence exceeds its bound"),
+  )
+  assert_true(
+    generated.contains(
+      "@errors.RosError::capacity_exceeded(\"generated ROS bounded sequence exceeds its bound\")",
+    ),
   )
   assert_true(generated.contains("values_length > 3"))
 }
@@ -475,8 +482,13 @@ test "ROS message parser preserves bounded string metadata and array shapes" {
   assert_true(generated.contains("labels : Array[String]"))
   assert_true(generated.contains("writer.write_bounded_string(self.text, 12)"))
   assert_true(generated.contains("reader.read_bounded_string(12)"))
-  assert_true(generated.contains("-> Result[Unit, String]"))
-  assert_true(generated.contains("-> Result[Bytes, String]"))
+  assert_true(generated.contains("-> Result[Unit, @errors.RosError]"))
+  assert_true(generated.contains("-> Result[Bytes, @errors.RosError]"))
+  assert_true(
+    generated.contains(
+      "@errors.RosError::invalid_data(\"trailing bytes after generated ROS message\")",
+    ),
+  )
   assert_true(generated.contains("writer.write_bounded_string(value, 8)"))
   assert_true(generated.contains("reader.read_bounded_string(8)"))
 
@@ -522,7 +534,7 @@ test "ROS message generator handles nested message fields" {
       nested_types~,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(definition.nested_types().length(), 1)
   assert_eq(definition.fields()[0].type_name(), "geometry_msgs/msg/Vector3")
@@ -545,34 +557,34 @@ test "ROS message workspace resolves local dependencies in dependency order" {
       "demo_msgs", "msg", "Vector3", "float64 x\nfloat64 y\nfloat64 z\n",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let pose = match
     @compiler.MessageSource::new(
       "demo_msgs", "msg", "Pose", "Vector3 position\nVector3[] history\n",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let workspace = @compiler.MessageWorkspace::new()
   match workspace.add_source(pose) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match workspace.add_source(vector) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let ordered = match workspace.dependency_order("demo_msgs", "msg") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(ordered.length(), 2)
   assert_eq(ordered[0].type_name(), "Vector3")
   assert_eq(ordered[1].type_name(), "Pose")
   let generated = match workspace.generate_moonbit("demo_msgs", "msg") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_true(generated.contains("pub struct Vector3"))
   assert_true(generated.contains("pub struct Pose"))
@@ -587,28 +599,28 @@ test "ROS message workspace generates qualified external imports" {
       "geometry_msgs", "vendor/geometry_msgs/msg", "geometry",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let pose = match
     @compiler.MessageSource::new(
       "demo_msgs", "msg", "Pose", "geometry_msgs/Vector3 position\n",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let workspace = @compiler.MessageWorkspace::new()
   match workspace.add_import(mapping) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match workspace.add_source(pose) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let generated = match
     workspace.generate_message_moonbit("demo_msgs", "msg", "Pose") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_true(generated.contains("\"vendor/geometry_msgs/msg\" @geometry"))
   assert_true(generated.contains("position : @geometry.Vector3"))
@@ -622,12 +634,12 @@ test "ROS message workspace rejects missing imports and cycles" {
       "demo_msgs", "msg", "Pose", "geometry_msgs/Vector3 position\n",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let missing_workspace = @compiler.MessageWorkspace::new()
   match missing_workspace.add_source(missing) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_true(
     missing_workspace.generate_message_moonbit("demo_msgs", "msg", "Pose")
@@ -637,21 +649,21 @@ test "ROS message workspace rejects missing imports and cycles" {
   let first = match
     @compiler.MessageSource::new("demo_msgs", "msg", "First", "Second value\n") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let second = match
     @compiler.MessageSource::new("demo_msgs", "msg", "Second", "First value\n") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let cyclic_workspace = @compiler.MessageWorkspace::new()
   match cyclic_workspace.add_source(first) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match cyclic_workspace.add_source(second) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_true(cyclic_workspace.dependency_order("demo_msgs", "msg") is Err(_))
 }

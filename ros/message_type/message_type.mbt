@@ -8,10 +8,10 @@ pub struct RosMessageType[T] {
   interface_namespace : String
   type_name : String
   type_hash : String
-  encoder : (T) -> Result[Bytes, String]
-  decoder : (Bytes) -> Result[T, String]
-  body_encoder : ((T, @cdr.Writer) -> Result[Unit, String])?
-  body_decoder : ((@cdr.Reader) -> Result[T, String])?
+  encoder : (T) -> Result[Bytes, @errors.RosError]
+  decoder : (Bytes) -> Result[T, @errors.RosError]
+  body_encoder : ((T, @cdr.Writer) -> Result[Unit, @errors.RosError])?
+  body_decoder : ((@cdr.Reader) -> Result[T, @errors.RosError])?
 }
 
 ///|
@@ -25,10 +25,10 @@ pub fn[T] RosMessageType::new(
   interface_namespace : String,
   type_name : String,
   type_hash : String,
-  encoder : (T) -> Result[Bytes, String],
-  decoder : (Bytes) -> Result[T, String],
-  write_cdr? : (T, @cdr.Writer) -> Result[Unit, String],
-  read_cdr? : (@cdr.Reader) -> Result[T, String],
+  encoder : (T) -> Result[Bytes, @errors.RosError],
+  decoder : (Bytes) -> Result[T, @errors.RosError],
+  write_cdr? : (T, @cdr.Writer) -> Result[Unit, @errors.RosError],
+  read_cdr? : (@cdr.Reader) -> Result[T, @errors.RosError],
 ) -> RosMessageType[T] {
   {
     package_name,
@@ -73,7 +73,7 @@ pub fn[T] RosMessageType::type_hash(self : RosMessageType[T]) -> String {
 pub fn[T] RosMessageType::encode(
   self : RosMessageType[T],
   message : T,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   (self.encoder)(message)
 }
 
@@ -82,7 +82,7 @@ pub fn[T] RosMessageType::encode(
 pub fn[T] RosMessageType::decode(
   self : RosMessageType[T],
   payload : Bytes,
-) -> Result[T, String] {
+) -> Result[T, @errors.RosError] {
   (self.decoder)(payload)
 }
 
@@ -92,18 +92,20 @@ pub fn[T] RosMessageType::write_body(
   self : RosMessageType[T],
   writer : @cdr.Writer,
   message : T,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   match self.body_encoder {
     Some(encode) => encode(message, writer)
     None =>
       Err(
-        "message type " +
-        self.package_name +
-        "/" +
-        self.interface_namespace +
-        "/" +
-        self.type_name +
-        " has no nested CDR writer",
+        @errors.RosError::unsupported(
+          "message type " +
+          self.package_name +
+          "/" +
+          self.interface_namespace +
+          "/" +
+          self.type_name +
+          " has no nested CDR writer",
+        ),
       )
   }
 }
@@ -113,18 +115,20 @@ pub fn[T] RosMessageType::write_body(
 pub fn[T] RosMessageType::read_body(
   self : RosMessageType[T],
   reader : @cdr.Reader,
-) -> Result[T, String] {
+) -> Result[T, @errors.RosError] {
   match self.body_decoder {
     Some(decode) => decode(reader)
     None =>
       Err(
-        "message type " +
-        self.package_name +
-        "/" +
-        self.interface_namespace +
-        "/" +
-        self.type_name +
-        " has no nested CDR reader",
+        @errors.RosError::unsupported(
+          "message type " +
+          self.package_name +
+          "/" +
+          self.interface_namespace +
+          "/" +
+          self.type_name +
+          " has no nested CDR reader",
+        ),
       )
   }
 }

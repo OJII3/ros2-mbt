@@ -25,7 +25,7 @@ priv struct BagMetadata {
 ///
 /// A bag directory must contain metadata.yaml. Its relative file paths are
 /// played in the listed order. A path to one MCAP file is scanned directly.
-pub async fn scan_bag(path : String) -> Result[BagRecording, String] {
+pub async fn scan_bag(path : String) -> Result[BagRecording, @errors.RosError] {
   let paths = match bag_file_paths(path) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -51,9 +51,9 @@ pub async fn scan_bag(path : String) -> Result[BagRecording, String] {
 }
 
 ///|
-async fn scan_bag_file(path : String) -> Result[BagCatalog, String] {
+async fn scan_bag_file(path : String) -> Result[BagCatalog, @errors.RosError] {
   let file = @fs.open(path, mode=ReadOnly) catch {
-    _ => return Err("could not open MCAP file: " + path)
+    _ => return Err(@errors.RosError::io("could not open MCAP file: " + path))
   }
   defer file.close()
   let reader = match @mcap.Reader::new(file) {
@@ -64,9 +64,11 @@ async fn scan_bag_file(path : String) -> Result[BagCatalog, String] {
 }
 
 ///|
-async fn bag_file_paths(path : String) -> Result[Array[String], String] {
+async fn bag_file_paths(
+  path : String,
+) -> Result[Array[String], @errors.RosError] {
   let kind = @fs.kind(path) catch {
-    _ => return Err("could not access bag path: " + path)
+    _ => return Err(@errors.RosError::io("could not access bag path: " + path))
   }
   match kind {
     Directory => bag_directory_files(path)
@@ -77,12 +79,15 @@ async fn bag_file_paths(path : String) -> Result[Array[String], String] {
 ///|
 async fn bag_directory_files(
   directory : String,
-) -> Result[Array[String], String] {
+) -> Result[Array[String], @errors.RosError] {
   let metadata_path = join_bag_path(directory, "metadata.yaml")
   let metadata_text = @fs.read_text(metadata_path) catch {
     _ =>
       return Err(
-        "bag directory does not contain a readable metadata.yaml: " + directory,
+        @errors.RosError::io(
+          "bag directory does not contain a readable metadata.yaml: " +
+          directory,
+        ),
       )
   }
   let metadata = match parse_bag_metadata(metadata_text) {
@@ -90,13 +95,25 @@ async fn bag_directory_files(
     Err(message) => return Err(message)
   }
   if metadata.storage_identifier != "mcap" {
-    return Err("bag storage is not MCAP: " + metadata.storage_identifier)
+    return Err(
+      @errors.RosError::unsupported(
+        "bag storage is not MCAP: " + metadata.storage_identifier,
+      ),
+    )
   }
   if metadata.compression_mode.length() > 0 {
-    return Err("rosbag2-compressed bags are not supported: " + directory)
+    return Err(
+      @errors.RosError::unsupported(
+        "rosbag2-compressed bags are not supported: " + directory,
+      ),
+    )
   }
   if metadata.relative_file_paths.length() == 0 {
-    return Err("metadata.yaml lists no bag files: " + directory)
+    return Err(
+      @errors.RosError::not_found(
+        "metadata.yaml lists no bag files: " + directory,
+      ),
+    )
   }
   Ok(
     metadata.relative_file_paths.map(fn(path) { join_bag_path(directory, path) }),
@@ -114,7 +131,7 @@ fn join_bag_path(directory : String, relative : String) -> String {
 
 ///|
 /// Read the playback-relevant fields from a rosbag2 metadata.yaml.
-fn parse_bag_metadata(text : String) -> Result[BagMetadata, String] {
+fn parse_bag_metadata(text : String) -> Result[BagMetadata, @errors.RosError] {
   let mut storage_identifier = ""
   let mut compression_mode = ""
   let relative_file_paths : Array[String] = []
@@ -131,7 +148,11 @@ fn parse_bag_metadata(text : String) -> Result[BagMetadata, String] {
         let item = trimmed.after("-").unwrap().trim(chars=" \t\r")
         let path = decode_yaml_scalar(item)
         if path.length() == 0 {
-          return Err("metadata.yaml contains an empty file path")
+          return Err(
+            @errors.RosError::invalid_data(
+              "metadata.yaml contains an empty file path",
+            ),
+          )
         }
         relative_file_paths.push(path)
         continue
@@ -155,14 +176,20 @@ fn parse_bag_metadata(text : String) -> Result[BagMetadata, String] {
         .trim(chars=" \t\r")
       if inline.length() > 0 {
         return Err(
-          "metadata.yaml relative_file_paths must use a block sequence",
+          @errors.RosError::invalid_data(
+            "metadata.yaml relative_file_paths must use a block sequence",
+          ),
         )
       }
       list_indent = indent
     }
   }
   if storage_identifier.length() == 0 {
-    return Err("metadata.yaml does not declare storage_identifier")
+    return Err(
+      @errors.RosError::invalid_data(
+        "metadata.yaml does not declare storage_identifier",
+      ),
+    )
   }
   Ok({ storage_identifier, compression_mode, relative_file_paths, })
 }
@@ -199,18 +226,26 @@ fn decode_yaml_scalar(value : StringView) -> String {
 fn merge_bag_topics(
   topics : Array[BagTopic],
   incoming : Array[BagTopic],
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   for topic in incoming {
     match bag_topic_index(topics, topic.name) {
       Some(index) => {
         if topics[index].type_name != topic.type_name {
-          return Err("ROS topic has more than one message type: " + topic.name)
+          return Err(
+            @errors.RosError::invalid_data(
+              "ROS topic has more than one message type: " + topic.name,
+            ),
+          )
         }
         let type_hash = topic.type_hash
         if type_hash.length() > 0 {
           let existing_hash = topics[index].type_hash
           if existing_hash.length() > 0 && existing_hash != type_hash {
-            return Err("ROS topic has conflicting type hashes: " + topic.name)
+            return Err(
+              @errors.RosError::invalid_data(
+                "ROS topic has conflicting type hashes: " + topic.name,
+              ),
+            )
           }
           if existing_hash.length() == 0 {
             topics[index] = { ..topics[index], type_hash, }
@@ -240,7 +275,7 @@ pub fn BagRecording::topics(self : BagRecording) -> Array[BagTopic] {
 pub fn BagRecording::select_topics(
   self : BagRecording,
   requested : Array[String],
-) -> Result[Array[BagTopic], String] {
+) -> Result[Array[BagTopic], @errors.RosError] {
   if requested.length() == 0 {
     return Ok(self.topics())
   }
@@ -248,7 +283,12 @@ pub fn BagRecording::select_topics(
   for name in requested {
     let topic = match bag_topic_by_name(self.topics, name) {
       Some(value) => value
-      None => return Err("topic is not present in the bag: " + name)
+      None =>
+        return Err(
+          @errors.RosError::not_found(
+            "topic is not present in the bag: " + name,
+          ),
+        )
     }
     if !contains_topic_name(selected, name) {
       selected.push(topic)

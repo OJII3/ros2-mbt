@@ -1,5 +1,8 @@
 ///|
-fn reliability_test_ids() -> Result[(@core.EntityId, @core.EntityId), String] {
+fn reliability_test_ids() -> Result[
+  (@core.EntityId, @core.EntityId),
+  @errors.RosError,
+] {
   let reader_id = match @core.EntityId::new(b"rdr", 0xC7) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -55,16 +58,16 @@ fn reliability_test_decode_big_endian_submessage(
 test "RTPS HEARTBEAT round trip" {
   let (reader_id, writer_id) = match reliability_test_ids() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let heartbeat = match
     @core.HeartbeatSubmessage::new(reader_id, writer_id, 1L, 3L, 7U) {
     Ok(value) => value.with_final()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let encoded = match heartbeat.to_submessage().to_bytes() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(encoded[0], 0x07)
   assert_eq(
@@ -73,11 +76,11 @@ test "RTPS HEARTBEAT round trip" {
   )
   let submessage = match @core.Submessage::from_bytes(encoded) {
     Ok((value, _)) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let decoded = match @core.HeartbeatSubmessage::from_submessage(submessage) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.first_sequence_number(), 1L)
   assert_eq(decoded.last_sequence_number(), 3L)
@@ -191,7 +194,7 @@ test "RTPS reliability parsers accept big-endian submessages" {
 test "RTPS ACKNACK round trips a partial bitmap" {
   let (reader_id, writer_id) = match reliability_test_ids() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let acknack = match
     @core.AckNackSubmessage::new(
@@ -203,21 +206,21 @@ test "RTPS ACKNACK round trips a partial bitmap" {
       4U,
     ) {
     Ok(value) => value.with_final()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let submessage = match
     @core.Submessage::from_bytes(
       match acknack.to_submessage().to_bytes() {
         Ok(value) => value
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       },
     ) {
     Ok((value, _)) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let decoded = match @core.AckNackSubmessage::from_submessage(submessage) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.bitmap_base(), 5L)
   assert_eq(decoded.num_bits(), 33U)
@@ -250,26 +253,26 @@ test "RTPS ACKNACK accepts an empty preemptive bitmap" {
 test "RTPS GAP round trips range and bitmap gaps" {
   let (reader_id, writer_id) = match reliability_test_ids() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let gap = match
     @core.GapSubmessage::new(reader_id, writer_id, 2L, 4L, 5U, [0x90000000U]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let submessage = match
     @core.Submessage::from_bytes(
       match gap.to_submessage().to_bytes() {
         Ok(value) => value
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       },
     ) {
     Ok((value, _)) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let decoded = match @core.GapSubmessage::from_submessage(submessage) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.gap_start(), 2L)
   assert_eq(decoded.gap_list_base(), 4L)
@@ -289,7 +292,7 @@ test "RTPS GAP round trips range and bitmap gaps" {
 test "RTPS reliability codecs reject invalid ranges" {
   let (reader_id, writer_id) = match reliability_test_ids() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_true(
     @core.HeartbeatSubmessage::new(reader_id, writer_id, 3L, 2L, 1U) is Err(_),

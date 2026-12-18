@@ -2,6 +2,7 @@
 package "OJII3/ros2-mbt/transport/wire"
 
 import {
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/rtps/core",
   "OJII3/ros2-mbt/rtps/discovery",
   "moonbitlang/core/async/socket",
@@ -26,35 +27,35 @@ pub const DDSI_USER_UNICAST_OFFSET : Int32 = 11
 
 pub const MAX_DATAGRAM_SIZE : Int32 = 65535
 
-pub fn ddsi_default_spdp_multicast_addr(UInt32) -> Result[@socket.Addr, String]
+pub fn ddsi_default_spdp_multicast_addr(UInt32) -> Result[@socket.Addr, @errors.RosError]
 
-pub fn ddsi_default_spdp_unicast_addr(UInt32, UInt32, UInt32) -> Result[@socket.Addr, String]
+pub fn ddsi_default_spdp_unicast_addr(UInt32, UInt32, UInt32) -> Result[@socket.Addr, @errors.RosError]
 
-pub fn ddsi_default_user_multicast_addr(UInt32) -> Result[@socket.Addr, String]
+pub fn ddsi_default_user_multicast_addr(UInt32) -> Result[@socket.Addr, @errors.RosError]
 
-pub fn ddsi_default_user_unicast_addr(UInt32, UInt32, UInt32) -> Result[@socket.Addr, String]
+pub fn ddsi_default_user_unicast_addr(UInt32, UInt32, UInt32) -> Result[@socket.Addr, @errors.RosError]
 
-pub fn ddsi_spdp_multicast_port(UInt32) -> Result[Int32, String]
+pub fn ddsi_spdp_multicast_port(UInt32) -> Result[Int32, @errors.RosError]
 
-pub fn ddsi_spdp_unicast_port(UInt32, UInt32) -> Result[Int32, String]
+pub fn ddsi_spdp_unicast_port(UInt32, UInt32) -> Result[Int32, @errors.RosError]
 
-pub fn ddsi_udp_locator(@socket.Addr) -> Result[@core.Locator, String]
+pub fn ddsi_udp_locator(@socket.Addr) -> Result[@core.Locator, @errors.RosError]
 
-pub fn ddsi_user_multicast_port(UInt32) -> Result[Int32, String]
+pub fn ddsi_user_multicast_port(UInt32) -> Result[Int32, @errors.RosError]
 
-pub fn ddsi_user_unicast_port(UInt32, UInt32) -> Result[Int32, String]
+pub fn ddsi_user_unicast_port(UInt32, UInt32) -> Result[Int32, @errors.RosError]
 
-pub fn new_ddsi_participant(DdsiParticipantConfig) -> Result[@discovery.SpdpParticipantData, String]
+pub fn new_ddsi_participant(DdsiParticipantConfig) -> Result[@discovery.SpdpParticipantData, @errors.RosError]
 
-pub async fn receive_rtps_datagram(Udp) -> Result[(RtpsDatagram, @socket.Addr), String]
+pub async fn receive_rtps_datagram(Udp) -> Result[(RtpsDatagram, @socket.Addr), @errors.RosError]
 
-pub async fn receive_rtps_message(Udp) -> Result[(@core.Message, @socket.Addr), String]
+pub async fn receive_rtps_message(Udp) -> Result[(@core.Message, @socket.Addr), @errors.RosError]
 
-pub async fn send_rtps_message(Udp, @core.Message, @socket.Addr) -> Result[Unit, String]
+pub async fn send_rtps_message(Udp, @core.Message, @socket.Addr) -> Result[Unit, @errors.RosError]
 
 pub fn udp_ipv4_addr(UInt32, Int32) -> @socket.Addr
 
-pub fn udp_locator_to_addr(@core.Locator) -> Result[@socket.Addr, String]
+pub fn udp_locator_to_addr(@core.Locator) -> Result[@socket.Addr, @errors.RosError]
 
 // Errors
 
@@ -62,33 +63,33 @@ pub fn udp_locator_to_addr(@core.Locator) -> Result[@socket.Addr, String]
 pub struct DataReader {
   // private fields
 }
-pub fn DataReader::handle_message(Self, @core.Message, @socket.Addr) -> Result[(@core.DataSubmessage, @socket.Addr)?, String]
+pub fn DataReader::handle_message(Self, @core.Message, @socket.Addr) -> Result[(@core.DataSubmessage, @socket.Addr)?, @errors.RosError]
 pub fn DataReader::local_addr(Self) -> @socket.Addr
 pub fn DataReader::new(Udp, @core.EntityId, @core.EntityId) -> Self
-pub fn DataReader::new_for_publication(Udp, @core.EntityId, @discovery.SedpEndpointData, participant_prefix? : @core.GuidPrefix) -> Result[Self, String]
-pub async fn DataReader::receive(Self) -> Result[(@core.DataSubmessage, @socket.Addr), String]
+pub fn DataReader::new_for_publication(Udp, @core.EntityId, @discovery.SedpEndpointData, participant_prefix? : @core.GuidPrefix) -> Result[Self, @errors.RosError]
+pub async fn DataReader::receive(Self) -> Result[(@core.DataSubmessage, @socket.Addr), @errors.RosError]
 
 pub struct DataReaderState {
   // private fields
 }
-pub fn DataReaderState::handle_message(Self, @core.Message) -> Result[@core.DataSubmessage?, String]
+pub fn DataReaderState::handle_message(Self, @core.Message) -> Result[@core.DataSubmessage?, @errors.RosError]
 pub fn DataReaderState::new(@core.EntityId, @core.EntityId) -> Self
-pub fn DataReaderState::new_for_publication(@core.EntityId, @discovery.SedpEndpointData, participant_prefix? : @core.GuidPrefix) -> Result[Self, String]
+pub fn DataReaderState::new_for_publication(@core.EntityId, @discovery.SedpEndpointData, participant_prefix? : @core.GuidPrefix) -> Result[Self, @errors.RosError]
 
 pub struct DataWriter {
   // private fields
 }
-pub fn DataWriter::new(RtpsWriterConfig) -> Result[Self, String]
-pub fn DataWriter::new_for_subscription(RtpsSubscriptionWriterConfig) -> Result[Self, String]
+pub fn DataWriter::new(RtpsWriterConfig) -> Result[Self, @errors.RosError]
+pub fn DataWriter::new_for_subscription(RtpsSubscriptionWriterConfig) -> Result[Self, @errors.RosError]
 pub fn DataWriter::next_sequence_number(Self) -> Int64
-pub async fn DataWriter::write(Self, Bytes) -> Result[Unit, String]
+pub async fn DataWriter::write(Self, Bytes) -> Result[Unit, @errors.RosError]
 
 pub struct DataWriterState {
   // private fields
 }
 pub fn DataWriterState::commit_write(Self) -> Unit
-pub fn DataWriterState::messages_for_write(Self, Bytes) -> Result[Array[@core.Message], String]
-pub fn DataWriterState::new(RtpsWriterStateConfig) -> Result[Self, String]
+pub fn DataWriterState::messages_for_write(Self, Bytes) -> Result[Array[@core.Message], @errors.RosError]
+pub fn DataWriterState::new(RtpsWriterStateConfig) -> Result[Self, @errors.RosError]
 pub fn DataWriterState::next_sequence_number(Self) -> Int64
 pub fn DataWriterState::with_reader_prefix(Self, @core.GuidPrefix) -> Self
 
@@ -104,37 +105,37 @@ pub(all) struct DdsiParticipantConfig {
 pub struct ReliableDataReaderSession {
   // private fields
 }
-pub async fn ReliableDataReaderSession::handle_message(Self, @core.Message, @socket.Addr) -> Result[Array[(@core.DataSubmessage, @socket.Addr)], String]
-pub fn ReliableDataReaderSession::new_for_publication(RtpsPublicationReaderConfig) -> Result[Self, String]
-pub async fn ReliableDataReaderSession::receive_data(Self, writer? : ReliableDataWriter) -> Result[(@core.DataSubmessage, @core.SampleIdentity, @socket.Addr), String]
-pub async fn ReliableDataReaderSession::receive_heartbeat(Self) -> Result[(@core.HeartbeatSubmessage, @socket.Addr), String]
-pub async fn ReliableDataReaderSession::receive_related_data(Self, @core.SampleIdentity, writer? : ReliableDataWriter) -> Result[(@core.DataSubmessage, @socket.Addr), String]
+pub async fn ReliableDataReaderSession::handle_message(Self, @core.Message, @socket.Addr) -> Result[Array[(@core.DataSubmessage, @socket.Addr)], @errors.RosError]
+pub fn ReliableDataReaderSession::new_for_publication(RtpsPublicationReaderConfig) -> Result[Self, @errors.RosError]
+pub async fn ReliableDataReaderSession::receive_data(Self, writer? : ReliableDataWriter) -> Result[(@core.DataSubmessage, @core.SampleIdentity, @socket.Addr), @errors.RosError]
+pub async fn ReliableDataReaderSession::receive_heartbeat(Self) -> Result[(@core.HeartbeatSubmessage, @socket.Addr), @errors.RosError]
+pub async fn ReliableDataReaderSession::receive_related_data(Self, @core.SampleIdentity, writer? : ReliableDataWriter) -> Result[(@core.DataSubmessage, @socket.Addr), @errors.RosError]
 pub fn ReliableDataReaderSession::retained_sample_count(Self) -> Int32
 pub fn ReliableDataReaderSession::sample_count(Self) -> Int32
 
 pub struct ReliableDataWriter {
   // private fields
 }
-pub async fn ReliableDataWriter::handle_acknack(Self, @core.AckNackSubmessage) -> Result[Unit, String]
-pub async fn ReliableDataWriter::handle_control_message(Self, @core.Message) -> Result[Bool, String]
-pub async fn ReliableDataWriter::handle_nackfrag(Self, @core.NackFragSubmessage) -> Result[Unit, String]
+pub async fn ReliableDataWriter::handle_acknack(Self, @core.AckNackSubmessage) -> Result[Unit, @errors.RosError]
+pub async fn ReliableDataWriter::handle_control_message(Self, @core.Message) -> Result[Bool, @errors.RosError]
+pub async fn ReliableDataWriter::handle_nackfrag(Self, @core.NackFragSubmessage) -> Result[Unit, @errors.RosError]
 pub fn ReliableDataWriter::history_length(Self) -> Int32
-pub fn ReliableDataWriter::new(RtpsWriterConfig) -> Result[Self, String]
-pub fn ReliableDataWriter::new_for_subscription(RtpsSubscriptionWriterConfig) -> Result[Self, String]
+pub fn ReliableDataWriter::new(RtpsWriterConfig) -> Result[Self, @errors.RosError]
+pub fn ReliableDataWriter::new_for_subscription(RtpsSubscriptionWriterConfig) -> Result[Self, @errors.RosError]
 pub fn ReliableDataWriter::next_heartbeat_count(Self) -> UInt32
 pub fn ReliableDataWriter::next_sequence_number(Self) -> Int64
-pub async fn ReliableDataWriter::receive_acknack(Self) -> Result[(@core.AckNackSubmessage, @socket.Addr), String]
-pub async fn ReliableDataWriter::receive_control(Self) -> Result[Unit, String]
-pub async fn ReliableDataWriter::receive_nackfrag(Self) -> Result[(@core.NackFragSubmessage, @socket.Addr), String]
-pub async fn ReliableDataWriter::send_heartbeat(Self) -> Result[Unit, String]
+pub async fn ReliableDataWriter::receive_acknack(Self) -> Result[(@core.AckNackSubmessage, @socket.Addr), @errors.RosError]
+pub async fn ReliableDataWriter::receive_control(Self) -> Result[Unit, @errors.RosError]
+pub async fn ReliableDataWriter::receive_nackfrag(Self) -> Result[(@core.NackFragSubmessage, @socket.Addr), @errors.RosError]
+pub async fn ReliableDataWriter::send_heartbeat(Self) -> Result[Unit, @errors.RosError]
 pub fn ReliableDataWriter::vendor_id(Self) -> @core.VendorId
-pub async fn ReliableDataWriter::write(Self, Bytes, related_sample_identity? : @core.SampleIdentity) -> Result[@core.SampleIdentity, String]
+pub async fn ReliableDataWriter::write(Self, Bytes, related_sample_identity? : @core.SampleIdentity) -> Result[@core.SampleIdentity, @errors.RosError]
 
 type ReliableFragmentedWrite
 
 pub(all) enum RtpsDatagram {
   Decoded(@core.Message)
-  Malformed(String)
+  Malformed(@errors.RosError)
 }
 
 pub(all) struct RtpsPublicationReaderConfig {
@@ -175,19 +176,19 @@ pub(all) struct RtpsWriterStateConfig {
 pub struct Udp {
   // private fields
 }
-pub async fn Udp::bind(@socket.Addr) -> Result[Self, String]
+pub async fn Udp::bind(@socket.Addr) -> Result[Self, @errors.RosError]
 pub fn Udp::close(Self) -> Unit
-pub async fn Udp::ddsi_spdp_multicast(UInt32, interface_addr? : @socket.IpAddr) -> Result[Self, String]
-pub async fn Udp::ddsi_spdp_unicast(UInt32, UInt32, UInt32) -> Result[Self, String]
-pub async fn Udp::ddsi_user_multicast(UInt32, interface_addr? : @socket.IpAddr) -> Result[Self, String]
-pub async fn Udp::ddsi_user_unicast(UInt32, UInt32, UInt32) -> Result[Self, String]
-pub fn Udp::join_multicast_group(Self, @socket.IpAddr) -> Unit raise
+pub async fn Udp::ddsi_spdp_multicast(UInt32, interface_addr? : @socket.IpAddr) -> Result[Self, @errors.RosError]
+pub async fn Udp::ddsi_spdp_unicast(UInt32, UInt32, UInt32) -> Result[Self, @errors.RosError]
+pub async fn Udp::ddsi_user_multicast(UInt32, interface_addr? : @socket.IpAddr) -> Result[Self, @errors.RosError]
+pub async fn Udp::ddsi_user_unicast(UInt32, UInt32, UInt32) -> Result[Self, @errors.RosError]
+pub fn Udp::join_multicast_group(Self, @socket.IpAddr) -> Result[Unit, @errors.RosError]
 pub fn Udp::local_addr(Self) -> @socket.Addr
-pub fn Udp::local_unicast_locator(Self) -> Result[@core.Locator, String]
-pub async fn Udp::multicast(@socket.Addr, interface_addr? : @socket.IpAddr) -> Result[Self, String]
+pub fn Udp::local_unicast_locator(Self) -> Result[@core.Locator, @errors.RosError]
+pub async fn Udp::multicast(@socket.Addr, interface_addr? : @socket.IpAddr) -> Result[Self, @errors.RosError]
 pub async fn Udp::receive(Self) -> (Bytes, @socket.Addr)
 pub async fn Udp::send_to(Self, Bytes, @socket.Addr) -> Unit
-pub fn Udp::set_multicast_interface(Self, @socket.IpAddr) -> Result[Unit, String]
+pub fn Udp::set_multicast_interface(Self, @socket.IpAddr) -> Result[Unit, @errors.RosError]
 
 // Type aliases
 pub using @core {type ReliableDataReader}

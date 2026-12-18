@@ -6,8 +6,8 @@
 /// `action_tutorials_interfaces` variant selected by
 /// `ROS2_MBT_ACTION_PACKAGE`) for the MoonBit action client example.
 priv enum ServerEvent {
-  Incoming(Result[(@rtps.Message, @socket.Addr), String])
-  Discovered(Result[@transport.RosActionServerEndpoints, String])
+  Incoming(Result[(@rtps.Message, @socket.Addr), @errors.RosError])
+  Discovered(Result[@transport.RosActionServerEndpoints, @errors.RosError])
   Tick
 }
 
@@ -27,7 +27,7 @@ async fn respond_pending_result(
   identity : @rtps.SampleIdentity,
   status : Int32,
   sequence : Array[Int32],
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   server.respond_get_result_payload(
     identity,
     status,
@@ -86,7 +86,7 @@ async fn main {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -96,7 +96,7 @@ async fn main {
     ]) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -105,7 +105,7 @@ async fn main {
     @ros.RosAction::new("/fibonacci", action_package, "Fibonacci") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -137,7 +137,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -145,7 +145,7 @@ async fn main {
     participant.set_ros_node_identity("/demo", "moon_fibonacci_action_server") {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -153,7 +153,7 @@ async fn main {
   match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -168,7 +168,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -183,7 +183,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -198,7 +198,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -218,7 +218,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -238,14 +238,14 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
   }
 
-  let mut result : Result[Unit, String] = Err(
-    "action server dispatcher stopped",
+  let mut result : Result[Unit, @errors.RosError] = Err(
+    @errors.RosError::invalid_state("action server dispatcher stopped"),
   )
   @async.with_task_group() <| group => {
     let events : @aqueue.Queue[ServerEvent] = Queue(kind=Unbounded)
@@ -722,7 +722,7 @@ async fn main {
   }
   match result {
     Ok(_) => ()
-    Err(message) => println(message)
+    Err(message) => println(message.to_string())
   }
   participant.close()
 }

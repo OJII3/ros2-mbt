@@ -1,7 +1,7 @@
 ///|
 async fn wait_test_participant() -> Result[
   (@ros.RosParticipant, @wire.Udp, @wire.Udp, @socket.Addr, @rtps.GuidPrefix),
-  String,
+  @errors.RosError,
 ] {
   let local_prefix = @rtps.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
@@ -47,7 +47,7 @@ async test "discovery wait times out promptly and remains usable" {
   let (participant, sender, user_socket, destination, remote_prefix) = match
     wait_test_participant() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let started = @async.now()
   match
@@ -56,7 +56,10 @@ async test "discovery wait times out promptly and remains usable" {
       timeout_ms=60,
     ) {
     Ok(_) => fail("discovery wait succeeded without any peer")
-    Err(message) => assert_true(message.contains("timed out after 60 ms"))
+    Err(message) => {
+      assert_eq(message.kind(), Timeout)
+      assert_true(message.to_string().contains("timed out after 60 ms"))
+    }
   }
   assert_true(@async.now() - started < 1000L)
   let publication = @rtps.SedpEndpointData::new(
@@ -85,7 +88,7 @@ async test "discovery wait times out promptly and remains usable" {
       timeout_ms=1000,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(graph.publication_count(), 1)
   assert_eq(graph.publications()[0].topic_name(), "rt/after_timeout")
@@ -99,7 +102,7 @@ async test "concurrent discovery waiters share graph updates without stealing ev
   let (participant, sender, user_socket, destination, remote_prefix) = match
     wait_test_participant() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let vendor_id = @rtps.VendorId::new(1, 15)
   let publication = @rtps.SedpEndpointData::new(
@@ -130,7 +133,7 @@ async test "concurrent discovery waiters share graph updates without stealing ev
           timeout_ms=1000,
         ) {
         Ok(_) => publication_waiter_a = true
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
     group.spawn_bg() <| () => {
@@ -145,7 +148,7 @@ async test "concurrent discovery waiters share graph updates without stealing ev
           timeout_ms=1000,
         ) {
         Ok(_) => publication_waiter_b = true
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
     group.spawn_bg() <| () => {
@@ -160,7 +163,7 @@ async test "concurrent discovery waiters share graph updates without stealing ev
           timeout_ms=1000,
         ) {
         Ok(_) => ()
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
       subscription_waiter = true
     }
@@ -210,7 +213,7 @@ async test "concurrent discovery waiters share graph updates without stealing ev
 async test "service and parameter endpoint discovery report clear timeouts" {
   let (participant, sender, user_socket, _, _) = match wait_test_participant() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let action = @ros_types.RosAction::new(
     "/fibonacci", "example_interfaces", "Fibonacci",
@@ -218,10 +221,14 @@ async test "service and parameter endpoint discovery report clear timeouts" {
   let started = @async.now()
   match @ros.RosActionEndpoints::discover(participant, action, timeout_ms=50) {
     Ok(_) => fail("action discovery succeeded without any peer")
-    Err(message) =>
+    Err(message) => {
+      assert_eq(message.kind(), Timeout)
       assert_true(
-        message.contains("timed out waiting for ROS action endpoints"),
+        message
+        .to_string()
+        .contains("timed out waiting for ROS action endpoints"),
       )
+    }
   }
   assert_true(@async.now() - started < 1000L)
   let get_service = @ros_types.RosService::new(
@@ -254,10 +261,14 @@ async test "service and parameter endpoint discovery report clear timeouts" {
       timeout_ms=50,
     ) {
     Ok(_) => fail("parameter discovery succeeded without any peer")
-    Err(message) =>
+    Err(message) => {
+      assert_eq(message.kind(), Timeout)
       assert_true(
-        message.contains("timed out waiting for ROS parameter endpoints"),
+        message
+        .to_string()
+        .contains("timed out waiting for ROS parameter endpoints"),
       )
+    }
   }
   participant.close()
   user_socket.close()

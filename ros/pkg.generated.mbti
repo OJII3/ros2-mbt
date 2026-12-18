@@ -2,6 +2,7 @@
 package "OJII3/ros2-mbt/ros"
 
 import {
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/ros/endpoints",
   "OJII3/ros2-mbt/ros/message_type",
   "OJII3/ros2-mbt/ros/messages/action_msgs",
@@ -120,23 +121,23 @@ pub const Twist_TYPE_HASH : String = "RIHS01_9c45bf16fe0983d80e3cfe750d6835843d2
 
 pub const Vector3_TYPE_HASH : String = "RIHS01_cc12fe83e4c02719f1ce8070bfd14aecd40f75a96696a67a2a1f37f7dbb0765d"
 
-pub fn ros_discovery_info_to_sedp(@discovery.SedpEndpointKind, @core.Guid) -> Result[@discovery.SedpEndpointData, String]
+pub fn ros_discovery_info_to_sedp(@discovery.SedpEndpointKind, @core.Guid) -> Result[@discovery.SedpEndpointData, @errors.RosError]
 
-pub fn ros_name_to_dds(String, @names.DdsTopicKind) -> Result[String, String]
+pub fn ros_name_to_dds(String, @names.DdsTopicKind) -> Result[String, @errors.RosError]
 
-pub fn ros_service_payload_from_cdr(Bytes) -> Result[(@endpoints.RosServicePayloadHeader, Bytes), String]
+pub fn ros_service_payload_from_cdr(Bytes) -> Result[(@endpoints.RosServicePayloadHeader, Bytes), @errors.RosError]
 
-pub fn ros_service_request_to_dds(String) -> Result[String, String]
+pub fn ros_service_request_to_dds(String) -> Result[String, @errors.RosError]
 
-pub fn ros_service_response_to_dds(String) -> Result[String, String]
+pub fn ros_service_response_to_dds(String) -> Result[String, @errors.RosError]
 
-pub fn ros_topic_to_dds(String) -> Result[String, String]
+pub fn ros_topic_to_dds(String) -> Result[String, @errors.RosError]
 
-pub fn ros_type_path_to_dds(String) -> Result[String, String]
+pub fn ros_type_path_to_dds(String) -> Result[String, @errors.RosError]
 
-pub fn ros_type_to_dds(String, String, String) -> Result[String, String]
+pub fn ros_type_to_dds(String, String, String) -> Result[String, @errors.RosError]
 
-pub fn validate_ros_discovery_info_endpoint(@discovery.SedpEndpointData, @discovery.SedpEndpointKind) -> Result[Unit, String]
+pub fn validate_ros_discovery_info_endpoint(@discovery.SedpEndpointData, @discovery.SedpEndpointKind) -> Result[Unit, @errors.RosError]
 
 // Errors
 

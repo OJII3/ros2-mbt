@@ -2,21 +2,22 @@
 package "OJII3/ros2-mbt/ros/names"
 
 import {
+  "OJII3/ros2-mbt/errors",
   "moonbitlang/core/debug",
 }
 
 // Values
-pub fn ros_name_to_dds(String, DdsTopicKind) -> Result[String, String]
+pub fn ros_name_to_dds(String, DdsTopicKind) -> Result[String, @errors.RosError]
 
-pub fn ros_service_request_to_dds(String) -> Result[String, String]
+pub fn ros_service_request_to_dds(String) -> Result[String, @errors.RosError]
 
-pub fn ros_service_response_to_dds(String) -> Result[String, String]
+pub fn ros_service_response_to_dds(String) -> Result[String, @errors.RosError]
 
-pub fn ros_topic_to_dds(String) -> Result[String, String]
+pub fn ros_topic_to_dds(String) -> Result[String, @errors.RosError]
 
-pub fn ros_type_path_to_dds(String) -> Result[String, String]
+pub fn ros_type_path_to_dds(String) -> Result[String, @errors.RosError]
 
-pub fn ros_type_to_dds(String, String, String) -> Result[String, String]
+pub fn ros_type_to_dds(String, String, String) -> Result[String, @errors.RosError]
 
 // Errors
 

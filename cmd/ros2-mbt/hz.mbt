@@ -17,8 +17,8 @@ fn print_hz_stats(stats : HzStats, duration_ms : Int32) -> Unit {
 async fn collect_hz_stats(
   duration_ms : Int32,
   now_ms : () -> Int64,
-  receive_sample : async (Int32) -> Result[Bool, String],
-) -> Result[HzStats, String] {
+  receive_sample : async (Int32) -> Result[Bool, @errors.RosError],
+) -> Result[HzStats, @errors.RosError] {
   let deadline = now_ms() + duration_ms.to_int64()
   let stats = HzStats::{ samples: 0, intervals: [], }
   let mut previous_sample_ms : Int64? = None
@@ -37,15 +37,15 @@ async fn collect_hz_stats(
       Err(message) => return Err(message)
     }
   } nobreak {
-    Err("measurement loop stopped")
+    Err(@errors.RosError::invalid_state("measurement loop stopped"))
   }
 }
 
 ///|
 async fn[T] receive_with_timeout(
-  receive : async () -> Result[T, String],
+  receive : async () -> Result[T, @errors.RosError],
   timeout_ms : Int32,
-) -> Result[Bool, String] {
+) -> Result[Bool, @errors.RosError] {
   match @async.with_timeout_opt(timeout_ms, receive) {
     None => Ok(false)
     Some(Ok(_)) => Ok(true)
@@ -57,7 +57,7 @@ async fn[T] receive_with_timeout(
 async fn measure_best_effort(
   subscription : @transport.RosSubscription,
   duration_ms : Int32,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let stats = match
     collect_hz_stats(duration_ms, fn() { @async.now() }, async fn(timeout_ms) {
       receive_with_timeout(async fn() { subscription.receive() }, timeout_ms)
@@ -73,7 +73,7 @@ async fn measure_best_effort(
 async fn measure_reliable(
   subscription : @transport.ReliableRosSubscription,
   duration_ms : Int32,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let stats = match
     collect_hz_stats(duration_ms, fn() { @async.now() }, async fn(timeout_ms) {
       receive_with_timeout(async fn() { subscription.receive() }, timeout_ms)
@@ -90,27 +90,33 @@ async fn run_topic_hz(
   topic_name : String,
   spin_time_ms : Int32,
   duration_ms : Int32,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let ros_name = match normalize_ros_topic_name(topic_name) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if duration_ms <= 0 {
-    return Err("the measurement duration must be positive")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the measurement duration must be positive",
+      ),
+    )
   }
   let cli = match new_cli_participant(false) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let mut publication_result : Result[@rtps.SedpEndpointData, String] = Err(
-    "no publication was discovered",
+  let mut publication_result : Result[@rtps.SedpEndpointData, @errors.RosError] = Err(
+    @errors.RosError::not_found("no publication was discovered"),
   )
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match cli.participant.announce_spdp_forever(CLI_DISCOVERY_INTERVAL_MS) {
         Ok(_) => ()
         Err(message) =>
-          println("error: discovery announcement failed: " + message)
+          println(
+            "error: discovery announcement failed: " + message.to_string(),
+          )
       }
     }
     publication_result = match

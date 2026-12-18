@@ -87,22 +87,34 @@ pub fn[GoalMsg] RosActionSendGoalRequest::goal(
 /// Combine the five transport endpoints for one ROS 2 action server.
 pub fn RosActionServer::new(
   config : RosActionServerConfig,
-) -> Result[RosActionServer, String] {
+) -> Result[RosActionServer, @errors.RosError] {
   let action = config.action
   if config.send_goal_server.service() != action.send_goal_service() ||
     config.get_result_server.service() != action.get_result_service() ||
     config.cancel_goal_server.service() != action.cancel_goal_service() {
-    return Err("the action service servers do not match the action descriptor")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the action service servers do not match the action descriptor",
+      ),
+    )
   }
   let feedback_topic = config.feedback_publisher.topic()
   if feedback_topic.dds_name() != action.feedback_topic().dds_name() ||
     feedback_topic.dds_type_name() != action.feedback_topic().dds_type_name() {
-    return Err("the action feedback publisher does not match the action")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the action feedback publisher does not match the action",
+      ),
+    )
   }
   let status_topic = config.status_publisher.topic()
   if status_topic.dds_name() != action.status_topic().dds_name() ||
     status_topic.dds_type_name() != action.status_topic().dds_type_name() {
-    return Err("the action status publisher does not match the action")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the action status publisher does not match the action",
+      ),
+    )
   }
   Ok({
     action,
@@ -124,9 +136,13 @@ pub fn RosActionServer::action(self : RosActionServer) -> @ros_types.RosAction {
 fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::ensure_action_type(
   self : RosActionServer,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if !ros_action_matches(self.action, action_type.action()) {
-    return Err("the action type does not match the action server")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the action type does not match the action server",
+      ),
+    )
   }
   Ok(())
 }
@@ -139,7 +155,7 @@ pub async fn RosActionServer::handle_message(
   self : RosActionServer,
   message : @rtps.Message,
   source : @socket.Addr,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.send_goal_server.handle_message(message, source) is Err(message) {
     return Err(message)
   }
@@ -160,7 +176,10 @@ pub async fn RosActionServer::handle_message(
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
   self : RosActionServer,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
-) -> Result[(RosActionSendGoalRequest[GoalMsg], @rtps.SampleIdentity)?, String] {
+) -> Result[
+  (RosActionSendGoalRequest[GoalMsg], @rtps.SampleIdentity)?,
+  @errors.RosError,
+] {
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
@@ -184,7 +203,7 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
 /// `RosActionType`.
 pub fn RosActionServer::take_send_goal_request_payload(
   self : RosActionServer,
-) -> Result[(RosActionSendGoalPayload, @rtps.SampleIdentity)?, String] {
+) -> Result[(RosActionSendGoalPayload, @rtps.SampleIdentity)?, @errors.RosError] {
   let request = match self.send_goal_server.take_request() {
     Ok(Some(value)) => value
     Ok(None) => return Ok(None)
@@ -207,7 +226,7 @@ pub async fn RosActionServer::respond_send_goal(
   accepted : Bool,
   stamp_sec : Int32,
   stamp_nanosec : UInt32,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let writer = @cdr.Writer::new()
   writer.write_bool(accepted)
   writer.write_i32(stamp_sec)
@@ -220,9 +239,13 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_typed_feedback_message(
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal_id : Bytes,
   feedback : FeedbackMsg,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   if goal_id.length() != 16 {
-    return Err("an action goal ID must contain exactly 16 bytes")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an action goal ID must contain exactly 16 bytes",
+      ),
+    )
   }
   let writer = @cdr.Writer::new()
   writer.write_byte_array(goal_id)
@@ -238,9 +261,11 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_typed_get_result_response(
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   status : Int32,
   result : ResultMsg,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   if status < -128 || status > 127 {
-    return Err("a GetResult status must fit in int8")
+    return Err(
+      @errors.RosError::invalid_argument("a GetResult status must fit in int8"),
+    )
   }
   let writer = @cdr.Writer::new()
   writer.write_i8(status)
@@ -258,7 +283,7 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::publish_feedback(
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal_id : Bytes,
   feedback : FeedbackMsg,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
@@ -279,7 +304,7 @@ pub async fn RosActionServer::publish_feedback_payload(
   self : RosActionServer,
   goal_id : Bytes,
   serialized_feedback : Bytes,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let payload = match
     ros_action_feedback_payload(goal_id, serialized_feedback) {
     Ok(value) => value
@@ -296,7 +321,7 @@ pub async fn RosActionServer::publish_goal_status(
   status : Int32,
   stamp_sec : Int32,
   stamp_nanosec : UInt32,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let goal_info = match
     @ros_types.RosActionGoalInfo::new(goal_id, stamp_sec, stamp_nanosec) {
     Ok(value) => value
@@ -316,7 +341,7 @@ pub async fn RosActionServer::publish_goal_status(
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_get_result_request(
   self : RosActionServer,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
-) -> Result[(Bytes, @rtps.SampleIdentity)?, String] {
+) -> Result[(Bytes, @rtps.SampleIdentity)?, @errors.RosError] {
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
@@ -330,7 +355,7 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_get_result_request
 /// `RosActionType`.
 pub fn RosActionServer::take_get_result_request_payload(
   self : RosActionServer,
-) -> Result[(Bytes, @rtps.SampleIdentity)?, String] {
+) -> Result[(Bytes, @rtps.SampleIdentity)?, @errors.RosError] {
   let request = match self.get_result_server.take_request() {
     Ok(Some(value)) => value
     Ok(None) => return Ok(None)
@@ -352,7 +377,7 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::respond_get_resul
   request_identity : @rtps.SampleIdentity,
   status : Int32,
   result : ResultMsg,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
@@ -375,7 +400,7 @@ pub async fn RosActionServer::respond_get_result_payload(
   request_identity : @rtps.SampleIdentity,
   status : Int32,
   serialized_result : Bytes,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let payload = match
     ros_action_get_result_response(status, serialized_result) {
     Ok(value) => value
@@ -390,7 +415,10 @@ pub async fn RosActionServer::respond_get_result_payload(
 /// CancelGoal already uses the typed `action_msgs` request/response messages.
 pub fn RosActionServer::take_cancel_goal_request(
   self : RosActionServer,
-) -> Result[(@ros_types.RosCancelGoalRequest, @rtps.SampleIdentity)?, String] {
+) -> Result[
+  (@ros_types.RosCancelGoalRequest, @rtps.SampleIdentity)?,
+  @errors.RosError,
+] {
   let request = match self.cancel_goal_server.take_request() {
     Ok(Some(value)) => value
     Ok(None) => return Ok(None)
@@ -411,16 +439,16 @@ pub async fn RosActionServer::respond_cancel_goal(
   self : RosActionServer,
   request_identity : @rtps.SampleIdentity,
   response : @ros_types.RosCancelGoalResponse,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.cancel_goal_server.respond(request_identity, response.to_cdr_bytes())
 }
 
 ///|
 fn ros_action_parse_send_goal_request(
   payload : Bytes,
-) -> Result[(Bytes, Bytes), String] {
+) -> Result[(Bytes, Bytes), @errors.RosError] {
   if payload.length() < 4 {
-    return Err("truncated SendGoal request")
+    return Err(@errors.RosError::invalid_data("truncated SendGoal request"))
   }
   let reader = match @cdr.Reader::from_bytes(payload) {
     Ok(value) => value
@@ -438,7 +466,9 @@ fn ros_action_parse_send_goal_request(
 }
 
 ///|
-fn ros_action_goal_id_from_request(payload : Bytes) -> Result[Bytes, String] {
+fn ros_action_goal_id_from_request(
+  payload : Bytes,
+) -> Result[Bytes, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -450,14 +480,22 @@ fn ros_action_goal_id_from_request(payload : Bytes) -> Result[Bytes, String] {
 fn ros_action_feedback_payload(
   goal_id : Bytes,
   serialized_feedback : Bytes,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   if goal_id.length() != 16 {
-    return Err("an action goal ID must contain exactly 16 bytes")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an action goal ID must contain exactly 16 bytes",
+      ),
+    )
   }
   if serialized_feedback.length() < 4 ||
     serialized_feedback[0] != 0 ||
     serialized_feedback[1] != 1 {
-    return Err("an action feedback payload must use little-endian ROS CDR")
+    return Err(
+      @errors.RosError::invalid_data(
+        "an action feedback payload must use little-endian ROS CDR",
+      ),
+    )
   }
   let writer = @cdr.Writer::new()
   writer.write_byte_array(goal_id)
@@ -469,14 +507,20 @@ fn ros_action_feedback_payload(
 fn ros_action_get_result_response(
   status : Int32,
   serialized_result : Bytes,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   if status < -128 || status > 127 {
-    return Err("a GetResult status must fit in int8")
+    return Err(
+      @errors.RosError::invalid_argument("a GetResult status must fit in int8"),
+    )
   }
   if serialized_result.length() < 4 ||
     serialized_result[0] != 0 ||
     serialized_result[1] != 1 {
-    return Err("an action result payload must use little-endian ROS CDR")
+    return Err(
+      @errors.RosError::invalid_data(
+        "an action result payload must use little-endian ROS CDR",
+      ),
+    )
   }
   let writer = @cdr.Writer::new()
   writer.write_i8(status)
@@ -580,7 +624,7 @@ pub async fn RosActionServerEndpoints::discover(
   participant : RosParticipant,
   action : @ros_types.RosAction,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[RosActionServerEndpoints, String] {
+) -> Result[RosActionServerEndpoints, @errors.RosError] {
   let timeout_message = "timed out waiting for ROS action server endpoints after " +
     timeout_ms.to_string() +
     " ms"
@@ -597,7 +641,7 @@ pub async fn RosActionServerEndpoints::discover(
   }
   match RosActionServerEndpoints::from_graph(graph, action) {
     Some(endpoints) => Ok(endpoints)
-    None => Err(timeout_message)
+    None => Err(@errors.RosError::timeout(timeout_message))
   }
 }
 

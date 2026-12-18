@@ -2,19 +2,20 @@
 package "OJII3/ros2-mbt/rosidl"
 
 import {
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/rosidl/compiler",
 }
 
 // Values
 pub const RIHS01_PREFIX : String = "RIHS01_"
 
-pub fn message_referenced_types(String) -> Result[Array[String], String]
+pub fn message_referenced_types(String) -> Result[Array[String], @errors.RosError]
 
-pub fn parse_action(String, String, String, nested_types? : Array[@compiler.MessageTypeReference]) -> Result[@compiler.ActionDefinition, String]
+pub fn parse_action(String, String, String, nested_types? : Array[@compiler.MessageTypeReference]) -> Result[@compiler.ActionDefinition, @errors.RosError]
 
-pub fn parse_message(String, String, String, String, nested_types? : Array[@compiler.MessageTypeReference]) -> Result[@compiler.MessageDefinition, String]
+pub fn parse_message(String, String, String, String, nested_types? : Array[@compiler.MessageTypeReference]) -> Result[@compiler.MessageDefinition, @errors.RosError]
 
-pub fn parse_service(String, String, String, nested_types? : Array[@compiler.MessageTypeReference]) -> Result[@compiler.ServiceDefinition, String]
+pub fn parse_service(String, String, String, nested_types? : Array[@compiler.MessageTypeReference]) -> Result[@compiler.ServiceDefinition, @errors.RosError]
 
 // Errors
 

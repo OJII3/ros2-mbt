@@ -47,9 +47,13 @@ pub fn Bounded::values(self : Bounded) -> Array[Int32] {
 pub fn Bounded::write_cdr(
   self : Bounded,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.values.length() > 3 {
-    return Err("generated ROS bounded sequence exceeds its bound")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "generated ROS bounded sequence exceeds its bound",
+      ),
+    )
   }
   writer.write_u32(self.values.length().reinterpret_as_uint())
   for value in self.values {
@@ -60,16 +64,24 @@ pub fn Bounded::write_cdr(
 
 ///|
 /// Parse a bounded message from ROS 2 CDR.
-pub fn Bounded::read_cdr(reader : @cdr.Reader) -> Result[Bounded, String] {
+pub fn Bounded::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[Bounded, @errors.RosError] {
   let values_length = match reader.read_u32() {
     Ok(value) => value.reinterpret_as_int()
     Err(message) => return Err(message)
   }
   if values_length < 0 || values_length > 3 {
-    return Err("generated ROS bounded sequence exceeds its bound")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "generated ROS bounded sequence exceeds its bound",
+      ),
+    )
   }
   if values_length > reader.remaining() {
-    return Err("generated ROS sequence is truncated")
+    return Err(
+      @errors.RosError::invalid_data("generated ROS sequence is truncated"),
+    )
   }
   let values : Array[Int32] = []
   for _ in 0..<values_length {
@@ -85,7 +97,7 @@ pub fn Bounded::read_cdr(reader : @cdr.Reader) -> Result[Bounded, String] {
 
 ///|
 /// Serialize the bounded message as CDR bytes.
-pub fn Bounded::to_cdr_bytes(self : Bounded) -> Result[Bytes, String] {
+pub fn Bounded::to_cdr_bytes(self : Bounded) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -95,7 +107,9 @@ pub fn Bounded::to_cdr_bytes(self : Bounded) -> Result[Bytes, String] {
 
 ///|
 /// Parse a bounded message from CDR bytes.
-pub fn Bounded::from_cdr_bytes(input : Bytes) -> Result[Bounded, String] {
+pub fn Bounded::from_cdr_bytes(
+  input : Bytes,
+) -> Result[Bounded, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -105,7 +119,11 @@ pub fn Bounded::from_cdr_bytes(input : Bytes) -> Result[Bounded, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }

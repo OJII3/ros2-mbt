@@ -46,7 +46,7 @@ fn build_participant_entities_info(
   endpoints : Array[@rtps.SedpEndpointData],
   node_namespace : String,
   node_name : String,
-) -> Result[@ros_types.ParticipantEntitiesInfo, String] {
+) -> Result[@ros_types.ParticipantEntitiesInfo, @errors.RosError] {
   let node = match @ros_types.NodeEntitiesInfo::new(node_namespace, node_name) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -74,13 +74,18 @@ fn RosGraph::configured_info(
   self : RosGraph,
   participant_guid : @rtps.Guid,
   endpoints : Array[@rtps.SedpEndpointData],
-) -> Result[@ros_types.ParticipantEntitiesInfo, String] {
+) -> Result[@ros_types.ParticipantEntitiesInfo, @errors.RosError] {
   match (self.ros_node_namespace, self.ros_node_name) {
     (Some(node_namespace), Some(name)) =>
       build_participant_entities_info(
         participant_guid, endpoints, node_namespace, name,
       )
-    _ => Err("the ROS node identity has not been configured")
+    _ =>
+      Err(
+        @errors.RosError::invalid_state(
+          "the ROS node identity has not been configured",
+        ),
+      )
   }
 }
 
@@ -89,7 +94,7 @@ fn RosGraph::configured_info(
 async fn RosGraph::publish(
   self : RosGraph,
   info : @ros_types.ParticipantEntitiesInfo,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.latest_graph_info = Some(info)
   for entry in self.graph_publishers {
     if entry.publisher.announce_once(info) is Err(message) {
@@ -105,13 +110,13 @@ async fn RosGraph::refresh(
   self : RosGraph,
   participant_guid : @rtps.Guid,
   endpoints : Array[@rtps.SedpEndpointData],
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
+  if self.ros_node_namespace is None || self.ros_node_name is None {
+    self.latest_graph_info = None
+    return Ok(())
+  }
   let info = match self.configured_info(participant_guid, endpoints) {
     Ok(value) => value
-    Err(message) if message == "the ROS node identity has not been configured" => {
-      self.latest_graph_info = None
-      return Ok(())
-    }
     Err(message) => return Err(message)
   }
   if self.graph_publication_id is None {
@@ -148,7 +153,7 @@ fn RosGraph::match_publication(
   socket : @wire.Udp,
   participant_guid : @rtps.Guid,
   vendor_id : @rtps.VendorId,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if publication.topic_name() != @ros_types.ROS_DISCOVERY_INFO_TOPIC_NAME ||
     publication.type_name() != @ros_types.ROS_DISCOVERY_INFO_TYPE_NAME {
     return Ok(())
@@ -199,7 +204,7 @@ async fn RosGraph::match_subscription(
   vendor_id : @rtps.VendorId,
   announce_initial : Bool,
   current_info : @ros_types.ParticipantEntitiesInfo?,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if subscription.topic_name() != @ros_types.ROS_DISCOVERY_INFO_TOPIC_NAME ||
     subscription.type_name() != @ros_types.ROS_DISCOVERY_INFO_TYPE_NAME {
     return Ok(())
@@ -260,7 +265,7 @@ async fn RosGraph::reconcile_endpoints(
   socket : @wire.Udp,
   participant_guid : @rtps.Guid,
   vendor_id : @rtps.VendorId,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   for publication in publications {
     match
       self.match_publication(publication, socket, participant_guid, vendor_id) {

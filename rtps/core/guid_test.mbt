@@ -3,11 +3,11 @@ test "RTPS GUID round trip" {
   let prefix = match
     @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let entity_id = match @core.EntityId::new(b"abc", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let guid = @core.Guid::new(prefix, entity_id)
   assert_eq(
@@ -16,7 +16,7 @@ test "RTPS GUID round trip" {
   )
   let decoded = match @core.Guid::from_bytes(guid.to_bytes()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded, guid)
   assert_eq(decoded.entity_id().kind(), 0xC2)

@@ -1,6 +1,7 @@
 import {
   "moonbitlang/core/env",
   "moonbitlang/core/string",
+  "OJII3/ros2-mbt/errors",
 }
 
 supported_targets = "native"

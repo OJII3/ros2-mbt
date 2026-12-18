@@ -26,7 +26,7 @@ async fn register_action_topic_subscription(
   qos : @rtps.SedpQos,
   type_hash : String,
   locator : @rtps.Locator,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let endpoint = match
     topic.to_sedp(
       Subscription,
@@ -45,7 +45,7 @@ async fn register_action_topic_subscription(
 async fn receive_fibonacci_feedback(
   client : @transport.RosActionClient,
   goal : @transport.RosActionGoalHandle,
-) -> Result[Array[Int32], String] {
+) -> Result[Array[Int32], @errors.RosError] {
   let payload = match client.receive_goal_feedback_payload(goal) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -59,7 +59,11 @@ async fn receive_fibonacci_feedback(
     Err(message) => return Err(message)
   }
   if sequence_length < 0 || sequence_length > reader.remaining() / 4 {
-    return Err("invalid Fibonacci feedback sequence length")
+    return Err(
+      @errors.RosError::invalid_data(
+        "invalid Fibonacci feedback sequence length",
+      ),
+    )
   }
   let sequence : Array[Int32] = []
   for _ in 0..<sequence_length {
@@ -114,7 +118,7 @@ async fn main {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -139,7 +143,7 @@ async fn main {
     ]) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -148,7 +152,7 @@ async fn main {
     @ros.RosAction::new("/fibonacci", action_package, "Fibonacci") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -178,7 +182,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -186,7 +190,7 @@ async fn main {
     participant.set_ros_node_identity("/demo", "moon_fibonacci_action_client") {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -194,7 +198,7 @@ async fn main {
   match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -205,7 +209,7 @@ async fn main {
     @transport.Udp::bind(@transport.udp_ipv4_addr(config.ip, 0)) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -214,7 +218,7 @@ async fn main {
     @transport.Udp::bind(@transport.udp_ipv4_addr(config.ip, 0)) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       participant.close()
       return
@@ -223,7 +227,7 @@ async fn main {
   let feedback_locator = match feedback_socket.local_unicast_locator() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -233,7 +237,7 @@ async fn main {
   let status_locator = match status_socket.local_unicast_locator() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -257,7 +261,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -281,7 +285,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -298,7 +302,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -315,7 +319,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -332,21 +336,22 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
       return
     }
   }
-  let mut discovered_endpoints : Result[@transport.RosActionEndpoints, String] = Err(
-    "action discovery did not run",
-  )
+  let mut discovered_endpoints : Result[
+    @transport.RosActionEndpoints,
+    @errors.RosError,
+  ] = Err(@errors.RosError::invalid_state("action discovery did not run"))
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match participant.announce_spdp_forever(1000) {
         Ok(_) => ()
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
     discovered_endpoints = @transport.RosActionEndpoints::discover(
@@ -356,7 +361,7 @@ async fn main {
   let endpoints = match discovered_endpoints {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -394,7 +399,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -419,7 +424,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -444,7 +449,7 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -462,7 +467,7 @@ async fn main {
     }) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -480,7 +485,7 @@ async fn main {
     }) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -498,7 +503,7 @@ async fn main {
     }) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       feedback_socket.close()
       status_socket.close()
       participant.close()
@@ -513,7 +518,7 @@ async fn main {
     group.spawn_bg(no_wait=true) <| () => {
       match participant.announce_spdp_forever(1000) {
         Ok(_) => ()
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
     group.spawn_bg(no_wait=true) <| () => {
@@ -555,7 +560,7 @@ async fn main {
       action_client.send_goal_payload(goal_id, send_goal_writer.to_bytes()) {
       Ok(value) => value
       Err(message) => {
-        println(message)
+        println(message.to_string())
         return
       }
     }
@@ -568,7 +573,7 @@ async fn main {
       receive_fibonacci_feedback(action_client, goal) {
       Ok(value) => value
       Err(message) => {
-        println(message)
+        println(message.to_string())
         return
       }
     }
@@ -581,7 +586,7 @@ async fn main {
         action_client.request_cancel_goal(goal.goal_id()) {
         Ok(value) => value
         Err(message) => {
-          println(message)
+          println(message.to_string())
           return
         }
       }
@@ -602,28 +607,28 @@ async fn main {
     let get_result_payload = match action_client.get_result_payload(goal) {
       Ok(value) => value
       Err(message) => {
-        println(message)
+        println(message.to_string())
         return
       }
     }
     let get_result_reader = match @cdr.Reader::from_bytes(get_result_payload) {
       Ok(value) => value
       Err(message) => {
-        println(message)
+        println(message.to_string())
         return
       }
     }
     let status = match get_result_reader.read_i8() {
       Ok(value) => value
       Err(message) => {
-        println(message)
+        println(message.to_string())
         return
       }
     }
     let sequence_length = match get_result_reader.read_u32() {
       Ok(value) => value.reinterpret_as_int()
       Err(message) => {
-        println(message)
+        println(message.to_string())
         return
       }
     }
@@ -637,7 +642,7 @@ async fn main {
       match get_result_reader.read_i32() {
         Ok(value) => sequence.push(value)
         Err(message) => {
-          println(message)
+          println(message.to_string())
           return
         }
       }
@@ -648,7 +653,7 @@ async fn main {
       action_client.receive_goal_terminal_status(goal) {
       Ok(value) => value
       Err(message) => {
-        println(message)
+        println(message.to_string())
         return
       }
     }

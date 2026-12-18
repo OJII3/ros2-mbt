@@ -1,6 +1,7 @@
 import {
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
+  "OJII3/ros2-mbt/errors",
 }
 
 import {

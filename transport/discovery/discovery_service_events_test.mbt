@@ -3,12 +3,12 @@ async test "discovery service ingests received participant events" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant_id = match
     @rtps.EntityId::new(b"abc", @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant = @rtps.SpdpParticipantData::new(
     @rtps.Guid::new(prefix, participant_id),
@@ -25,7 +25,7 @@ async test "discovery service ingests received participant events" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match
     @rtps.EntityId::new(
@@ -33,7 +33,7 @@ async test "discovery service ingests received participant events" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
@@ -50,17 +50,17 @@ async test "discovery service ingests received participant events" {
       first_sequence_number: 1L,
     }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let service = @discovery.DiscoveryService::new(session)
   match
     send_spdp(sender, participant, reader_id, writer_id, 1L, receiver_address) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (_, _) = match test_receive(() => service.receive_once()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(service.graph().participant_count(), 1)
   service.close()
@@ -308,7 +308,10 @@ async test "discovery service wait timeouts stay usable and share concurrent eve
       timeout_ms=50,
     ) {
     Ok(_) => fail("discovery wait succeeded without any peer")
-    Err(message) => assert_true(message.contains("timed out after 50 ms"))
+    Err(message) => {
+      assert_eq(message.kind(), Timeout)
+      assert_true(message.to_string().contains("timed out after 50 ms"))
+    }
   }
   assert_true(@async.now() - started < 1000L)
   let publication = @rtps.SedpEndpointData::new(
@@ -327,7 +330,7 @@ async test "discovery service wait timeouts stay usable and share concurrent eve
           timeout_ms=1000,
         ) {
         Ok(_) => participant_waiter = true
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
     group.spawn_bg() <| () => {
@@ -337,7 +340,7 @@ async test "discovery service wait timeouts stay usable and share concurrent eve
           timeout_ms=1000,
         ) {
         Ok(_) => publication_waiter = true
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
     group.spawn_bg() <| () => {

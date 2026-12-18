@@ -4,7 +4,7 @@ async fn main {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -14,7 +14,7 @@ async fn main {
     ]) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -23,21 +23,21 @@ async fn main {
     @ros.RosService::new("/add_two_ints", "example_interfaces", "AddTwoInts") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   let request_reader_id = match @rtps.EntityId::new(b"\x00\x00\x2C", 0x04) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   let response_writer_id = match @rtps.EntityId::new(b"\x00\x00\x2D", 0x03) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -56,14 +56,14 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   match participant.set_ros_node_identity("/demo", "moon_add_two_ints_server") {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -71,7 +71,7 @@ async fn main {
   match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -86,7 +86,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -97,15 +97,17 @@ async fn main {
       participant, service, prefix, vendor_id, request_reader_id, response_writer_id,
     ) {
     Ok(_) => println("served AddTwoInts request")
-    Err(message) => println(message)
+    Err(message) => println(message.to_string())
   }
   participant.close()
 }
 
 ///|
 priv enum ServerEvent {
-  Incoming(Result[(@rtps.Message, @socket.Addr), String])
-  Discovered(Result[(@rtps.SedpEndpointData, @rtps.SedpEndpointData), String])
+  Incoming(Result[(@rtps.Message, @socket.Addr), @errors.RosError])
+  Discovered(
+    Result[(@rtps.SedpEndpointData, @rtps.SedpEndpointData), @errors.RosError],
+  )
   Heartbeat
 }
 
@@ -117,8 +119,10 @@ async fn serve_once(
   vendor_id : @rtps.VendorId,
   request_reader_id : @rtps.EntityId,
   response_writer_id : @rtps.EntityId,
-) -> Result[Unit, String] {
-  let mut result : Result[Unit, String] = Err("service dispatcher stopped")
+) -> Result[Unit, @errors.RosError] {
+  let mut result : Result[Unit, @errors.RosError] = Err(
+    @errors.RosError::invalid_state("service dispatcher stopped"),
+  )
   @async.with_task_group() <| group => {
     let events : @aqueue.Queue[ServerEvent] = Queue(kind=Unbounded)
     group.spawn_bg(no_wait=true) <| () => {
@@ -300,7 +304,9 @@ async fn serve_once(
         None => ()
       }
     } nobreak {
-      result = Err("service dispatcher stopped")
+      result = Err(
+        @errors.RosError::invalid_state("service dispatcher stopped"),
+      )
     }
   }
   result

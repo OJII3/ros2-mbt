@@ -45,9 +45,12 @@ fn Cursor::remaining(self : Cursor) -> Int32 {
 }
 
 ///|
-fn Cursor::take(self : Cursor, count : Int32) -> Result[Bytes, String] {
+fn Cursor::take(
+  self : Cursor,
+  count : Int32,
+) -> Result[Bytes, @errors.RosError] {
   if count < 0 || count > self.remaining() {
-    return Err("truncated MCAP record")
+    return Err(@errors.RosError::invalid_data("truncated MCAP record"))
   }
   let start = self.offset
   self.offset += count
@@ -55,7 +58,7 @@ fn Cursor::take(self : Cursor, count : Int32) -> Result[Bytes, String] {
 }
 
 ///|
-fn Cursor::read_u8(self : Cursor) -> Result[Byte, String] {
+fn Cursor::read_u8(self : Cursor) -> Result[Byte, @errors.RosError] {
   match self.take(1) {
     Ok(bytes) => Ok(bytes[0])
     Err(message) => Err(message)
@@ -63,7 +66,7 @@ fn Cursor::read_u8(self : Cursor) -> Result[Byte, String] {
 }
 
 ///|
-fn Cursor::read_u16(self : Cursor) -> Result[UInt16, String] {
+fn Cursor::read_u16(self : Cursor) -> Result[UInt16, @errors.RosError] {
   let bytes = match self.take(2) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -75,7 +78,7 @@ fn Cursor::read_u16(self : Cursor) -> Result[UInt16, String] {
 }
 
 ///|
-fn Cursor::read_u32(self : Cursor) -> Result[UInt32, String] {
+fn Cursor::read_u32(self : Cursor) -> Result[UInt32, @errors.RosError] {
   let bytes = match self.take(4) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -89,7 +92,7 @@ fn Cursor::read_u32(self : Cursor) -> Result[UInt32, String] {
 }
 
 ///|
-fn Cursor::read_u64(self : Cursor) -> Result[UInt64, String] {
+fn Cursor::read_u64(self : Cursor) -> Result[UInt64, @errors.RosError] {
   let bytes = match self.take(8) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -102,27 +105,33 @@ fn Cursor::read_u64(self : Cursor) -> Result[UInt64, String] {
 }
 
 ///|
-fn Cursor::read_string(self : Cursor) -> Result[String, String] {
+fn Cursor::read_string(self : Cursor) -> Result[String, @errors.RosError] {
   let length = match self.read_u32() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if length > MCAP_MAX_STRING_BYTES.reinterpret_as_uint() {
-    return Err("MCAP string exceeds the supported size limit")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "MCAP string exceeds the supported size limit",
+      ),
+    )
   }
   let bytes = match self.take(length.reinterpret_as_int()) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   Ok(@utf8.decode(bytes)) catch {
-    _ => Err("MCAP string is not valid UTF-8")
+    _ => Err(@errors.RosError::invalid_data("MCAP string is not valid UTF-8"))
   }
 }
 
 ///|
-fn Cursor::finish(self : Cursor) -> Result[Unit, String] {
+fn Cursor::finish(self : Cursor) -> Result[Unit, @errors.RosError] {
   if self.remaining() != 0 {
-    return Err("unexpected trailing bytes in MCAP record")
+    return Err(
+      @errors.RosError::invalid_data("unexpected trailing bytes in MCAP record"),
+    )
   }
   Ok(())
 }
@@ -132,16 +141,16 @@ async fn read_exactly(
   source : &@io.BinaryReader,
   count : Int32,
   context : String,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   Ok(source.read_exactly(count)) catch {
-    _ => Err("truncated MCAP " + context)
+    _ => Err(@errors.RosError::invalid_data("truncated MCAP " + context))
   }
 }
 
 ///|
 async fn read_raw_record(
   source : &@io.BinaryReader,
-) -> Result[(Byte, Bytes), String] {
+) -> Result[(Byte, Bytes), @errors.RosError] {
   let opcode = match read_exactly(source, 1, "record opcode") {
     Ok(value) => value[0]
     Err(message) => return Err(message)
@@ -155,7 +164,11 @@ async fn read_raw_record(
     Err(message) => return Err(message)
   }
   if length > MCAP_MAX_RECORD_BYTES.to_uint64() {
-    return Err("MCAP record exceeds the 256 MiB size limit")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "MCAP record exceeds the 256 MiB size limit",
+      ),
+    )
   }
   let payload = match read_exactly(source, length.to_int(), "record payload") {
     Ok(value) => value
@@ -167,20 +180,26 @@ async fn read_raw_record(
 ///|
 async fn read_required_header(
   source : &@io.BinaryReader,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let magic = match read_exactly(source, MCAP_MAGIC.length(), "header magic") {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if magic != MCAP_MAGIC {
-    return Err("input does not start with MCAP magic")
+    return Err(
+      @errors.RosError::invalid_data("input does not start with MCAP magic"),
+    )
   }
   let (opcode, payload) = match read_raw_record(source) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if opcode != 0x01 {
-    return Err("MCAP Header record must be the first record")
+    return Err(
+      @errors.RosError::invalid_data(
+        "MCAP Header record must be the first record",
+      ),
+    )
   }
   let cursor = Cursor::new(payload)
   let profile = match cursor.read_string() {
@@ -198,7 +217,9 @@ async fn read_required_header(
 
 ///|
 /// Open an MCAP stream from any async reader, including a file or memory reader.
-pub async fn Reader::new(source : &@io.BinaryReader) -> Result[Reader, String] {
+pub async fn Reader::new(
+  source : &@io.BinaryReader,
+) -> Result[Reader, @errors.RosError] {
   let profile = match read_required_header(source) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -213,7 +234,10 @@ pub fn Reader::profile(self : Reader) -> String {
 }
 
 ///|
-fn parse_record(opcode : Byte, payload : Bytes) -> Result[Record?, String] {
+fn parse_record(
+  opcode : Byte,
+  payload : Bytes,
+) -> Result[Record?, @errors.RosError] {
   let cursor = Cursor::new(payload)
   match opcode {
     0x03 => {
@@ -355,7 +379,7 @@ fn parse_record(opcode : Byte, payload : Bytes) -> Result[Record?, String] {
 }
 
 ///|
-fn parse_chunk(payload : Bytes) -> Result[Bytes, String] {
+fn parse_chunk(payload : Bytes) -> Result[Bytes, @errors.RosError] {
   let cursor = Cursor::new(payload)
   for _ in 0..<2 {
     if cursor.read_u64() is Err(message) {
@@ -379,13 +403,25 @@ fn parse_chunk(payload : Bytes) -> Result[Bytes, String] {
     Err(message) => return Err(message)
   }
   if compression != "" {
-    return Err("unsupported MCAP chunk compression: " + compression)
+    return Err(
+      @errors.RosError::unsupported(
+        "unsupported MCAP chunk compression: " + compression,
+      ),
+    )
   }
   if compressed_size > MCAP_MAX_RECORD_BYTES.to_uint64() {
-    return Err("MCAP chunk exceeds the 256 MiB size limit")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "MCAP chunk exceeds the 256 MiB size limit",
+      ),
+    )
   }
   if uncompressed_size != compressed_size {
-    return Err("MCAP uncompressed chunk size does not match its record data")
+    return Err(
+      @errors.RosError::invalid_data(
+        "MCAP uncompressed chunk size does not match its record data",
+      ),
+    )
   }
   let records = match cursor.take(compressed_size.to_int()) {
     Ok(value) => value
@@ -395,7 +431,7 @@ fn parse_chunk(payload : Bytes) -> Result[Bytes, String] {
     return Err(message)
   }
   if expected_crc != 0 && crc32(records) != expected_crc {
-    return Err("MCAP chunk CRC32 mismatch")
+    return Err(@errors.RosError::invalid_data("MCAP chunk CRC32 mismatch"))
   }
   Ok(records)
 }
@@ -416,7 +452,7 @@ fn crc32(bytes : Bytes) -> UInt32 {
 fn next_record_in_chunk(
   bytes : Bytes,
   offset : Int32,
-) -> Result[(Byte, Bytes, Int32), String] {
+) -> Result[(Byte, Bytes, Int32), @errors.RosError] {
   let cursor = Cursor::new(bytes)
   cursor.offset = offset
   let opcode = match cursor.read_u8() {
@@ -428,7 +464,11 @@ fn next_record_in_chunk(
     Err(message) => return Err(message)
   }
   if length > MCAP_MAX_RECORD_BYTES.to_uint64() {
-    return Err("MCAP record inside chunk exceeds the size limit")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "MCAP record inside chunk exceeds the size limit",
+      ),
+    )
   }
   let payload = match cursor.take(length.to_int()) {
     Ok(value) => value
@@ -440,7 +480,9 @@ fn next_record_in_chunk(
 ///|
 /// Read the next Schema, Channel, Message, or DataEnd record.
 /// Unknown MCAP records are skipped. Chunks are flattened into this stream.
-pub async fn Reader::next_record(self : Reader) -> Result[Record?, String] {
+pub async fn Reader::next_record(
+  self : Reader,
+) -> Result[Record?, @errors.RosError] {
   if self.ended {
     return Ok(None)
   }
@@ -493,6 +535,6 @@ pub async fn Reader::next_record(self : Reader) -> Result[Record?, String] {
       }
     }
   } nobreak {
-    Err("MCAP reader stopped unexpectedly")
+    Err(@errors.RosError::invalid_state("MCAP reader stopped unexpectedly"))
   }
 }

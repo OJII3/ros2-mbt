@@ -2,19 +2,20 @@
 package "OJII3/ros2-mbt/rosbag"
 
 import {
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/mcap",
 }
 
 // Values
-pub async fn play(BagRecording, Array[String], UInt32, () -> Int64, async (Int32) -> Unit, async (String, Bytes) -> Result[Unit, String]) -> Result[UInt64, String]
+pub async fn play(BagRecording, Array[String], UInt32, () -> Int64, async (Int32) -> Unit, async (String, Bytes) -> Result[Unit, @errors.RosError]) -> Result[UInt64, @errors.RosError]
 
-pub async fn play_repeatedly(Bool, async () -> Result[UInt64, String], async (UInt64) -> Unit) -> Result[UInt64, String]
+pub async fn play_repeatedly(Bool, async () -> Result[UInt64, @errors.RosError], async (UInt64) -> Unit) -> Result[UInt64, @errors.RosError]
 
-pub fn playback_target_ms(UInt64, UInt64, UInt32) -> Result[Int64, String]
+pub fn playback_target_ms(UInt64, UInt64, UInt32) -> Result[Int64, @errors.RosError]
 
-pub async fn scan_bag(String) -> Result[BagRecording, String]
+pub async fn scan_bag(String) -> Result[BagRecording, @errors.RosError]
 
-pub async fn scan_mcap_catalog(@mcap.Reader) -> Result[BagCatalog, String]
+pub async fn scan_mcap_catalog(@mcap.Reader) -> Result[BagCatalog, @errors.RosError]
 
 // Errors
 
@@ -34,7 +35,7 @@ pub fn BagMessage::topic_name(Self) -> String
 pub struct BagRecording {
   // private fields
 }
-pub fn BagRecording::select_topics(Self, Array[String]) -> Result[Array[BagTopic], String]
+pub fn BagRecording::select_topics(Self, Array[String]) -> Result[Array[BagTopic], @errors.RosError]
 pub fn BagRecording::topics(Self) -> Array[BagTopic]
 
 pub struct BagTopic {
@@ -48,8 +49,8 @@ pub fn BagTopic::type_name(Self) -> String
 pub struct McapMessageSource {
   // private fields
 }
-pub fn McapMessageSource::new(@mcap.Reader, BagCatalog) -> Result[Self, String]
-pub async fn McapMessageSource::next(Self) -> Result[BagMessage?, String]
+pub fn McapMessageSource::new(@mcap.Reader, BagCatalog) -> Result[Self, @errors.RosError]
+pub async fn McapMessageSource::next(Self) -> Result[BagMessage?, @errors.RosError]
 
 // Type aliases
 

@@ -22,7 +22,7 @@ pub extend Value with @moonbitlang/core/debug.Debug::{to_repr}
 pub fn decode(
   schema : @introspection.MessageSchema,
   payload : Bytes,
-) -> Result[Value, String] {
+) -> Result[Value, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -32,7 +32,9 @@ pub fn decode(
     Err(message) => return Err(message)
   }
   if !reader.remaining_is_zero_padding(4) {
-    return Err("trailing bytes after ROS message")
+    return Err(
+      @errors.RosError::invalid_data("trailing bytes after ROS message"),
+    )
   }
   Ok(value)
 }
@@ -43,9 +45,13 @@ fn decode_definition(
   definition : @rosidl.MessageDefinition,
   reader : @cdr.Reader,
   depth : Int32,
-) -> Result[Value, String] {
+) -> Result[Value, @errors.RosError] {
   if depth > 128 {
-    return Err("ROS message nesting exceeds 128 levels")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "ROS message nesting exceeds 128 levels",
+      ),
+    )
   }
   let values : Array[(String, Value)] = []
   for field in definition.fields() {
@@ -65,7 +71,7 @@ fn decode_field(
   field : @rosidl.MessageField,
   reader : @cdr.Reader,
   depth : Int32,
-) -> Result[Value, String] {
+) -> Result[Value, @errors.RosError] {
   let collection = field.collection()
   match collection.fixed_array_length() {
     Some(length) => {
@@ -84,11 +90,19 @@ fn decode_field(
         Err(message) => return Err(message)
       }
       if length < 0 || length > 1_000_000 {
-        return Err("ROS sequence length is outside the supported range")
+        return Err(
+          @errors.RosError::capacity_exceeded(
+            "ROS sequence length is outside the supported range",
+          ),
+        )
       }
       match collection.sequence_bound() {
         Some(bound) if length > bound =>
-          return Err("ROS sequence exceeds its declared bound")
+          return Err(
+            @errors.RosError::capacity_exceeded(
+              "ROS sequence exceeds its declared bound",
+            ),
+          )
         _ => ()
       }
       let values : Array[Value] = []
@@ -111,7 +125,7 @@ fn decode_scalar(
   field : @rosidl.MessageField,
   reader : @cdr.Reader,
   depth : Int32,
-) -> Result[Value, String] {
+) -> Result[Value, @errors.RosError] {
   match field.type_name() {
     "bool" => reader.read_bool().map(fn(value) { BoolValue(value) })
     "int8" => reader.read_i8().map(fn(value) { SignedValue(value.to_int64()) })
@@ -155,7 +169,11 @@ fn decode_scalar(
       let nested = match schema.find(package_name, nested_name) {
         Some(value) => value
         None =>
-          return Err("missing nested ROS message definition: " + type_name)
+          return Err(
+            @errors.RosError::not_found(
+              "missing nested ROS message definition: " + type_name,
+            ),
+          )
       }
       decode_definition(schema, nested, reader, depth + 1)
     }
@@ -166,7 +184,7 @@ fn decode_scalar(
 fn dynamic_nested_type(
   owner_package : String,
   type_name : String,
-) -> Result[(String, String), String] {
+) -> Result[(String, String), @errors.RosError] {
   let parts = type_name.split("/").collect()
   if parts.length() == 1 {
     return Ok((owner_package, type_name))
@@ -177,12 +195,16 @@ fn dynamic_nested_type(
   if parts.length() == 3 && parts[1] == "msg" {
     return Ok((parts[0].to_owned(), parts[2].to_owned()))
   }
-  Err("invalid nested ROS message type: " + type_name)
+  Err(
+    @errors.RosError::invalid_argument(
+      "invalid nested ROS message type: " + type_name,
+    ),
+  )
 }
 
 ///|
 /// Format a dynamically decoded ROS message as YAML.
-pub fn to_yaml(value : Value) -> Result[String, String] {
+pub fn to_yaml(value : Value) -> Result[String, @errors.RosError] {
   match value {
     ObjectValue(fields) => {
       if fields.length() == 0 {
@@ -194,7 +216,12 @@ pub fn to_yaml(value : Value) -> Result[String, String] {
       }
       Ok(lines.join("\n") + "\n")
     }
-    _ => Err("a ROS message root must be a mapping")
+    _ =>
+      Err(
+        @errors.RosError::invalid_argument(
+          "a ROS message root must be a mapping",
+        ),
+      )
   }
 }
 

@@ -3,15 +3,15 @@ async test "reliable ROS graph facade exchanges participant entities" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match @rtps.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let reader_id = match @rtps.EntityId::new(b"sub", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
@@ -19,11 +19,11 @@ async test "reliable ROS graph facade exchanges participant entities" {
   defer sender.close()
   let receiver_locator = match receiver.local_unicast_locator() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let sender_locator = match sender.local_unicast_locator() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let publication = match
     @ros_types.ros_discovery_info_to_sedp(
@@ -31,7 +31,7 @@ async test "reliable ROS graph facade exchanges participant entities" {
       @rtps.Guid::new(prefix, writer_id),
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   publication.add_unicast_locator(sender_locator)
   let subscription = match
@@ -40,7 +40,7 @@ async test "reliable ROS graph facade exchanges participant entities" {
       @rtps.Guid::new(prefix, reader_id),
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   subscription.add_unicast_locator(receiver_locator)
   let publisher = match
@@ -53,7 +53,7 @@ async test "reliable ROS graph facade exchanges participant entities" {
       first_sequence_number: 1L,
     }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let subscriber = match
     @ros.ReliableRosDiscoverySubscription::new_for_publication({
@@ -64,16 +64,16 @@ async test "reliable ROS graph facade exchanges participant entities" {
       publication,
     }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let gid = match @ros_types.Gid::new(b"0123456789abcdef") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
   let node = match @ros_types.NodeEntitiesInfo::new("/demo", "talker") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   node.add_writer_gid(
     @ros_types.Gid::from_guid(@rtps.Guid::new(prefix, writer_id)),
@@ -81,20 +81,20 @@ async test "reliable ROS graph facade exchanges participant entities" {
   info.add_node(node)
   match publisher.announce_once(info) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (decoded, source) = match test_receive(() => subscriber.receive()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (heartbeat, _) = match
     test_receive(() => subscriber.receive_heartbeat()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (acknack, _) = match test_receive(() => publisher.receive_acknack()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.to_cdr_bytes(), info.to_cdr_bytes())
   assert_eq(decoded.node_entities_info_seq().length(), 1)
@@ -112,11 +112,11 @@ test "ROS graph endpoint validation requires reliable matching SEDP data" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match @rtps.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let endpoint = match
     @rtps.SedpEndpointData::new(
@@ -126,7 +126,7 @@ test "ROS graph endpoint validation requires reliable matching SEDP data" {
       @ros_types.ROS_DISCOVERY_INFO_TYPE_NAME,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   endpoint.add_parameter(
     @rtps.qos_reliability(@rtps.RELIABILITY_BEST_EFFORT, 0, 0),

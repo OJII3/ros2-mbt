@@ -60,7 +60,7 @@ pub(all) struct RosParticipantSocketConfig {
 /// DDSI multicast address for `domain_id`.
 pub fn RosParticipant::from_sockets(
   config : RosParticipantSocketConfig,
-) -> Result[RosParticipant, String] {
+) -> Result[RosParticipant, @errors.RosError] {
   let session = match
     @discovery.DiscoverySession::new_default({
       socket: config.discovery_socket,
@@ -84,7 +84,7 @@ pub fn RosParticipant::from_sockets(
 pub fn RosParticipant::from_discovery_session(
   session : @discovery.DiscoverySession,
   user_socket : @wire.Udp,
-) -> Result[RosParticipant, String] {
+) -> Result[RosParticipant, @errors.RosError] {
   RosParticipant::from_discovery_session_with_socket(
     session,
     Borrowed(user_socket),
@@ -95,7 +95,7 @@ pub fn RosParticipant::from_discovery_session(
 fn RosParticipant::from_discovery_session_with_socket(
   session : @discovery.DiscoverySession,
   user_socket : RosParticipantUserSocket,
-) -> Result[RosParticipant, String] {
+) -> Result[RosParticipant, @errors.RosError] {
   let user_locator = match user_socket.socket().local_unicast_locator() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -142,7 +142,7 @@ pub(all) struct RosParticipantDdsiConfig {
 pub async fn RosParticipant::new_ddsi(
   config : RosParticipantDdsiConfig,
   multicast_interface? : UInt32,
-) -> Result[RosParticipant, String] {
+) -> Result[RosParticipant, @errors.RosError] {
   let guid_prefix = config.guid_prefix
   let vendor_id = config.vendor_id
   let domain_id = config.domain_id
@@ -306,7 +306,7 @@ pub fn RosParticipant::participant_entities_info(
   self : RosParticipant,
   node_namespace : String,
   node_name : String,
-) -> Result[@ros_types.ParticipantEntitiesInfo, String] {
+) -> Result[@ros_types.ParticipantEntitiesInfo, @errors.RosError] {
   build_participant_entities_info(
     self.participant.participant_guid(),
     self.local_endpoints,
@@ -319,7 +319,7 @@ pub fn RosParticipant::participant_entities_info(
 /// Refresh the cached graph-discovery sample and publish it when possible.
 async fn RosParticipant::refresh_ros_discovery_info(
   self : RosParticipant,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.ros_graph.refresh(
     self.participant.participant_guid(),
     self.local_endpoints,
@@ -335,7 +335,7 @@ pub async fn RosParticipant::set_ros_node_identity(
   self : RosParticipant,
   node_namespace : String,
   node_name : String,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if @ros_types.NodeEntitiesInfo::new(node_namespace, node_name) is Err(message) {
     return Err(message)
   }
@@ -353,13 +353,17 @@ pub async fn RosParticipant::set_ros_node_identity(
 pub async fn RosParticipant::register_endpoint(
   self : RosParticipant,
   endpoint : @rtps.SedpEndpointData,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let registered = endpoint.with_participant_guid(
     self.participant.participant_guid(),
   )
   for existing in self.local_endpoints {
     if existing.endpoint_guid() == registered.endpoint_guid() {
-      return Err("the SEDP endpoint is already registered")
+      return Err(
+        @errors.RosError::invalid_state(
+          "the SEDP endpoint is already registered",
+        ),
+      )
     }
   }
   if self.discovery.queue_sedp_to_all(registered) is Err(message) {
@@ -402,13 +406,16 @@ fn RosParticipant::forget_ros_graph_endpoint_metadata(
 pub async fn RosParticipant::unregister_endpoint(
   self : RosParticipant,
   endpoint_guid : @rtps.Guid,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let endpoint_index = match
     self.local_endpoints.search_by(fn(endpoint) {
       endpoint.endpoint_guid() == endpoint_guid
     }) {
     Some(index) => index
-    None => return Err("the SEDP endpoint is not registered")
+    None =>
+      return Err(
+        @errors.RosError::invalid_state("the SEDP endpoint is not registered"),
+      )
   }
   let endpoint = self.local_endpoints[endpoint_index]
   if self.discovery.dispose_sedp_to_all(endpoint) is Err(message) {
@@ -455,7 +462,7 @@ pub async fn RosParticipant::register_topic_endpoint(
   endpoint_id : @rtps.EntityId,
   qos : @rtps.SedpQos,
   type_hash? : String,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let endpoint = match
     topic.to_sedp(
       kind,
@@ -482,7 +489,7 @@ pub async fn RosParticipant::register_service_server(
   response_writer_id : @rtps.EntityId,
   request_type_hash? : String,
   response_type_hash? : String,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let prefix = self.participant.participant_guid().prefix()
   let request_guid = @rtps.Guid::new(prefix, request_reader_id)
   let response_guid = @rtps.Guid::new(prefix, response_writer_id)
@@ -526,7 +533,7 @@ pub async fn RosParticipant::register_service_client(
   response_reader_id : @rtps.EntityId,
   request_type_hash? : String,
   response_type_hash? : String,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let prefix = self.participant.participant_guid().prefix()
   let request_guid = @rtps.Guid::new(prefix, request_writer_id)
   let response_guid = @rtps.Guid::new(prefix, response_reader_id)
@@ -564,7 +571,7 @@ pub async fn RosParticipant::register_ros_discovery_info(
   self : RosParticipant,
   publication_id : @rtps.EntityId,
   subscription_id : @rtps.EntityId,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let prefix = self.participant.participant_guid().prefix()
   let publication = match
     @ros_types.ros_discovery_info_to_sedp(
@@ -605,7 +612,7 @@ pub async fn RosParticipant::register_ros_discovery_info(
 /// call site before calling `register_ros_discovery_info`.
 pub async fn RosParticipant::register_default_ros_discovery_info(
   self : RosParticipant,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let publication_id = match
     @rtps.EntityId::new(b"gph", @ros_types.ROS_GRAPH_PUBLICATION_ENTITY_KIND) {
     Ok(value) => value
@@ -640,10 +647,14 @@ pub fn RosParticipant::ros_discovery_subscription_count(
 pub async fn RosParticipant::publish_ros_discovery_info(
   self : RosParticipant,
   info : @ros_types.ParticipantEntitiesInfo,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.ros_graph.graph_publishers.length() == 0 {
     self.ros_graph.latest_graph_info = Some(info)
-    return Err("no remote ROS graph subscriptions have been discovered")
+    return Err(
+      @errors.RosError::not_found(
+        "no remote ROS graph subscriptions have been discovered",
+      ),
+    )
   }
   self.ros_graph.publish(info)
 }
@@ -658,9 +669,16 @@ pub async fn RosParticipant::publish_ros_discovery_info(
 pub async fn RosParticipant::receive_ros_discovery_info(
   self : RosParticipant,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)?, String] {
+) -> Result[
+  (@ros_types.ParticipantEntitiesInfo, @socket.Addr)?,
+  @errors.RosError,
+] {
   if timeout_ms <= 0 {
-    return Err("the ROS graph discovery receive timeout must be positive")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the ROS graph discovery receive timeout must be positive",
+      ),
+    )
   }
   if self.ros_graph.graph_subscriptions.length() == 0 {
     return Ok(None)
@@ -689,7 +707,9 @@ pub async fn RosParticipant::receive_ros_discovery_info(
         return Ok(infos[0])
       }
     } nobreak {
-      Err("ROS graph discovery receive stopped")
+      Err(
+        @errors.RosError::invalid_state("ROS graph discovery receive stopped"),
+      )
     }
   })
   match result {
@@ -706,7 +726,10 @@ async fn RosParticipant::dispatch_user_message(
   self : RosParticipant,
   message : @rtps.Message,
   source : @socket.Addr,
-) -> Result[Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)], String] {
+) -> Result[
+  Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)],
+  @errors.RosError,
+] {
   let decoded : Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)] = []
   for entry in self.ros_graph.graph_subscriptions {
     match entry.subscription.handle_message(message, source) {
@@ -734,7 +757,7 @@ async fn RosParticipant::dispatch_user_message(
 /// valid datagram; operational receive and dispatch failures are returned.
 pub async fn RosParticipant::receive_user_message(
   self : RosParticipant,
-) -> Result[(@rtps.Message, @socket.Addr), String] {
+) -> Result[(@rtps.Message, @socket.Addr), @errors.RosError] {
   self.user_receive_lock.acquire()
   defer self.user_receive_lock.release()
   while true {
@@ -755,7 +778,7 @@ pub async fn RosParticipant::receive_user_message(
       Err(message) => return Err(message)
     }
   } nobreak {
-    Err("user message receive loop stopped")
+    Err(@errors.RosError::invalid_state("user message receive loop stopped"))
   }
 }
 
@@ -763,7 +786,7 @@ pub async fn RosParticipant::receive_user_message(
 /// Send periodic HEARTBEATs for active ROS graph writers.
 pub async fn RosParticipant::send_ros_discovery_heartbeats(
   self : RosParticipant,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   for entry in self.ros_graph.graph_publishers {
     if entry.publisher.writer.send_heartbeat() is Err(message) {
       return Err(message)
@@ -776,7 +799,7 @@ pub async fn RosParticipant::send_ros_discovery_heartbeats(
 /// Send one SPDP participant announcement.
 pub async fn RosParticipant::announce_spdp_once(
   self : RosParticipant,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   match self.spdp_socket {
     Some(socket) => self.discovery.announce_once_on(socket)
     None => self.discovery.announce_once()
@@ -788,9 +811,13 @@ pub async fn RosParticipant::announce_spdp_once(
 pub async fn RosParticipant::announce_spdp_forever(
   self : RosParticipant,
   interval_ms : Int32,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if interval_ms <= 0 {
-    return Err("the discovery announcement interval must be positive")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the discovery announcement interval must be positive",
+      ),
+    )
   }
   while true {
     if self.announce_spdp_once() is Err(message) {
@@ -806,7 +833,7 @@ pub async fn RosParticipant::announce_spdp_forever(
 /// Send SEDP/SPDP disposal samples and close all participant sockets.
 pub async fn RosParticipant::dispose_and_close(
   self : RosParticipant,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   for endpoint in self.local_endpoints {
     match self.discovery.dispose_sedp_to_all(endpoint) {
       Ok(_) => ()
@@ -836,7 +863,7 @@ pub async fn RosParticipant::dispose_and_close(
 /// Reconcile graph endpoints received before local graph endpoints were set up.
 async fn RosParticipant::reconcile_ros_discovery_endpoints(
   self : RosParticipant,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let graph = self.graph()
   match
     self.ros_graph.reconcile_endpoints(
@@ -859,7 +886,7 @@ async fn RosParticipant::reconcile_ros_discovery_endpoints(
 /// shared graph before releasing the lock.
 pub async fn RosParticipant::receive_discovery_once(
   self : RosParticipant,
-) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), String] {
+) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), @errors.RosError] {
   self.receive_lock.acquire()
   defer self.receive_lock.release()
   self.receive_discovery_once_unlocked()
@@ -868,7 +895,7 @@ pub async fn RosParticipant::receive_discovery_once(
 ///|
 async fn RosParticipant::receive_discovery_once_unlocked(
   self : RosParticipant,
-) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), String] {
+) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), @errors.RosError] {
   let previous_participants = self.discovery.graph().participants()
   let (source, event) = match self.discovery.receive_once() {
     Ok(value) => value
@@ -889,7 +916,7 @@ async fn RosParticipant::process_discovery_event(
   self : RosParticipant,
   event : @rtps.DiscoveryEvent,
   previous_participants : Array[@rtps.SpdpParticipantData],
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   match event {
     Participant(remote_participant) =>
       if remote_participant.participant_guid() !=
@@ -963,7 +990,7 @@ pub async fn RosParticipant::wait_for_discovery(
   self : RosParticipant,
   predicate : (@discovery.DiscoveryGraph) -> Bool,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[@discovery.DiscoveryGraph, String] {
+) -> Result[@discovery.DiscoveryGraph, @errors.RosError] {
   let timeout_message = "discovery wait timed out after " +
     timeout_ms.to_string() +
     " ms"
@@ -974,7 +1001,7 @@ pub async fn RosParticipant::wait_for_discovery(
 async fn RosParticipant::receive_for_wait(
   self : RosParticipant,
   predicate : (@discovery.DiscoveryGraph) -> Bool,
-) -> Result[@discovery.DiscoveryGraph?, String] {
+) -> Result[@discovery.DiscoveryGraph?, @errors.RosError] {
   self.receive_lock.acquire()
   defer self.receive_lock.release()
   let snapshot = self.graph()
@@ -993,9 +1020,13 @@ async fn RosParticipant::wait_for_discovery_until(
   predicate : (@discovery.DiscoveryGraph) -> Bool,
   timeout_ms : Int32,
   timeout_message : String,
-) -> Result[@discovery.DiscoveryGraph, String] {
+) -> Result[@discovery.DiscoveryGraph, @errors.RosError] {
   if timeout_ms <= 0 {
-    return Err("the discovery wait timeout must be positive")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the discovery wait timeout must be positive",
+      ),
+    )
   }
   let snapshot = self.graph()
   if predicate(snapshot) {
@@ -1014,7 +1045,7 @@ async fn RosParticipant::wait_for_discovery_until(
         Err(message) => return Err(message)
       }
     } nobreak {
-      Err("discovery wait stopped")
+      Err(@errors.RosError::invalid_state("discovery wait stopped"))
     }
   })
   match result {
@@ -1025,7 +1056,7 @@ async fn RosParticipant::wait_for_discovery_until(
       if predicate(snapshot) {
         Ok(snapshot)
       } else {
-        Err(timeout_message)
+        Err(@errors.RosError::timeout(timeout_message))
       }
     }
   }

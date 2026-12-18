@@ -4,11 +4,11 @@ test "discovery graph upserts and matches endpoints" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant_id = match @rtps.EntityId::new(b"abc", 0xC1) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant_guid = @rtps.Guid::new(prefix, participant_id)
   let participant = @rtps.SpdpParticipantData::new(
@@ -25,7 +25,7 @@ test "discovery graph upserts and matches endpoints" {
 
   let publication_id = match @rtps.EntityId::new(b"pub", 0x02) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let publication = match
     @rtps.SedpEndpointData::new(
@@ -35,11 +35,11 @@ test "discovery graph upserts and matches endpoints" {
       "std_msgs::msg::dds_::String_",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let locator = match @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 9000) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   publication.add_unicast_locator(locator)
   graph.ingest(Publication(publication))
@@ -121,20 +121,20 @@ test "discovery graph removes a participant and its endpoints" {
 test "discovery graph upserts ROS participant entities" {
   let gid = match @rmw_dds_common.Gid::new(b"0123456789abcdef") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let first = @rmw_dds_common.ParticipantEntitiesInfo::new(gid)
   let first_node = match
     @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   first.add_node(first_node)
   let second = @rmw_dds_common.ParticipantEntitiesInfo::new(gid)
   let second_node = match
     @rmw_dds_common.NodeEntitiesInfo::new("/demo", "listener") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   second.add_node(second_node)
   let graph = @discovery.DiscoveryGraph::new()
@@ -153,15 +153,15 @@ test "discovery graph filters publications by basic QoS" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let publication_id = match @rtps.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let subscription_id = match @rtps.EntityId::new(b"sub", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let publication = match
     @rtps.SedpEndpointData::new(
@@ -171,7 +171,7 @@ test "discovery graph filters publications by basic QoS" {
       "std_msgs::msg::dds_::String_",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   publication.add_parameter(
     @rtps.qos_reliability(@rtps.RELIABILITY_RELIABLE, 0, 0),
@@ -184,7 +184,7 @@ test "discovery graph filters publications by basic QoS" {
       "std_msgs::msg::dds_::String_",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   subscription.add_parameter(
     @rtps.qos_reliability(@rtps.RELIABILITY_RELIABLE, 0, 0),
@@ -192,7 +192,7 @@ test "discovery graph filters publications by basic QoS" {
   graph.ingest(Publication(publication))
   let matched = match graph.find_compatible_publications(subscription) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(matched.length(), 1)
 }

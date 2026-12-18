@@ -59,7 +59,7 @@ pub fn RosServicePayloadHeader::sequence_number(
 pub fn RosServicePayloadHeader::to_cdr_payload(
   self : RosServicePayloadHeader,
   payload : Bytes,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   match @cdr.Reader::from_bytes(payload) {
     Err(message) => Err(message)
     Ok(_) => {
@@ -77,7 +77,7 @@ pub fn RosServicePayloadHeader::to_cdr_payload(
 /// to the ordinary ROS 2 CDR shape expected by the application.
 pub fn ros_service_payload_from_cdr(
   payload : Bytes,
-) -> Result[(RosServicePayloadHeader, Bytes), String] {
+) -> Result[(RosServicePayloadHeader, Bytes), @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -114,7 +114,7 @@ pub fn RosService::new(
   package_name : String,
   service_name : String,
   interface_namespace~ : String = "srv",
-) -> Result[RosService, String] {
+) -> Result[RosService, @errors.RosError] {
   let dds_request_name = match @names.ros_service_request_to_dds(ros_name) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -194,7 +194,7 @@ pub fn RosService::request_to_sedp(
   qos~ : @discovery.SedpQos = @discovery.SedpQos::reliable(),
   type_hash? : String,
   related_endpoint? : @core.Guid,
-) -> Result[@discovery.SedpEndpointData, String] {
+) -> Result[@discovery.SedpEndpointData, @errors.RosError] {
   service_endpoint_to_sedp(
     kind,
     endpoint_guid,
@@ -220,7 +220,7 @@ pub fn RosService::response_to_sedp(
   qos~ : @discovery.SedpQos = @discovery.SedpQos::reliable(),
   type_hash? : String,
   related_endpoint? : @core.Guid,
-) -> Result[@discovery.SedpEndpointData, String] {
+) -> Result[@discovery.SedpEndpointData, @errors.RosError] {
   service_endpoint_to_sedp(
     kind,
     endpoint_guid,
@@ -241,15 +241,27 @@ fn service_endpoint_to_sedp(
   qos : @discovery.SedpQos,
   type_hash : String?,
   related_endpoint_guid : @core.Guid?,
-) -> Result[@discovery.SedpEndpointData, String] {
+) -> Result[@discovery.SedpEndpointData, @errors.RosError] {
   if qos.reliability() != @discovery.RELIABILITY_RELIABLE {
-    return Err("ROS service reliability QoS must be reliable")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS service reliability QoS must be reliable",
+      ),
+    )
   }
   if qos.durability() != @discovery.DURABILITY_VOLATILE {
-    return Err("ROS service durability QoS must be volatile")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS service durability QoS must be volatile",
+      ),
+    )
   }
   if qos.history() != @discovery.HISTORY_KEEP_LAST || qos.depth() <= 0 {
-    return Err("ROS service history must be positive KEEP_LAST")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS service history must be positive KEEP_LAST",
+      ),
+    )
   }
   @discovery.SedpEndpointData::new(kind, endpoint_guid, topic_name, type_name).map(fn(
       endpoint,

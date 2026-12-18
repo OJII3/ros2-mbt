@@ -2,6 +2,7 @@
 package "OJII3/ros2-mbt/ros/discovery"
 
 import {
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/rtps/core",
 }
 
@@ -16,9 +17,9 @@ pub const ROS_GRAPH_PUBLICATION_ENTITY_KIND : Byte = 0x03
 
 pub const ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND : Byte = 0x04
 
-pub fn ros_discovery_info_to_sedp(@OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind, @core.Guid) -> Result[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, String]
+pub fn ros_discovery_info_to_sedp(@OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind, @core.Guid) -> Result[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, @errors.RosError]
 
-pub fn validate_ros_discovery_info_endpoint(@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind) -> Result[Unit, String]
+pub fn validate_ros_discovery_info_endpoint(@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind) -> Result[Unit, @errors.RosError]
 
 // Errors
 

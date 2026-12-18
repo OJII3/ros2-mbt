@@ -2,4 +2,5 @@ import {
   "moonbitlang/core/debug",
   "OJII3/ros2-mbt/rtps/core",
   "moonbitlang/core/encoding/utf8",
+  "OJII3/ros2-mbt/errors",
 }

@@ -41,9 +41,13 @@ pub fn RosActionGoalInfo::new(
   goal_id : Bytes,
   stamp_sec : Int32,
   stamp_nanosec : UInt32,
-) -> Result[RosActionGoalInfo, String] {
+) -> Result[RosActionGoalInfo, @errors.RosError] {
   if goal_id.length() != 16 {
-    return Err("an action goal ID must contain exactly 16 bytes")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an action goal ID must contain exactly 16 bytes",
+      ),
+    )
   }
   Ok({ goal_id, stamp_sec, stamp_nanosec, })
 }
@@ -79,9 +83,13 @@ pub struct RosActionGoalStatus {
 pub fn RosActionGoalStatus::new(
   goal_info : RosActionGoalInfo,
   status : Int32,
-) -> Result[RosActionGoalStatus, String] {
+) -> Result[RosActionGoalStatus, @errors.RosError] {
   if status < -128 || status > 127 {
-    return Err("an action goal status must fit in int8")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an action goal status must fit in int8",
+      ),
+    )
   }
   Ok({ goal_info, status, })
 }
@@ -149,7 +157,7 @@ pub fn RosActionGoalStatusArray::to_cdr_bytes(
 /// Parse `action_msgs/msg/GoalStatusArray` from ROS 2 CDR.
 pub fn RosActionGoalStatusArray::from_cdr_bytes(
   input : Bytes,
-) -> Result[RosActionGoalStatusArray, String] {
+) -> Result[RosActionGoalStatusArray, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -159,7 +167,11 @@ pub fn RosActionGoalStatusArray::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if count < 0 || count > reader.remaining() / 25 {
-    return Err("invalid GoalStatusArray status_list sequence length")
+    return Err(
+      @errors.RosError::invalid_data(
+        "invalid GoalStatusArray status_list sequence length",
+      ),
+    )
   }
   let status_list : Array[RosActionGoalStatus] = []
   for _ in 0..<count {
@@ -174,7 +186,9 @@ pub fn RosActionGoalStatusArray::from_cdr_bytes(
     status_list.push({ goal_info, status, })
   }
   if !reader.remaining_is_zero_padding(4) {
-    return Err("trailing bytes after GoalStatusArray")
+    return Err(
+      @errors.RosError::invalid_data("trailing bytes after GoalStatusArray"),
+    )
   }
   Ok({ status_list, })
 }
@@ -214,7 +228,7 @@ pub fn RosCancelGoalRequest::to_cdr_bytes(self : RosCancelGoalRequest) -> Bytes 
 /// Parse `action_msgs/srv/CancelGoal`'s request.
 pub fn RosCancelGoalRequest::from_cdr_bytes(
   input : Bytes,
-) -> Result[RosCancelGoalRequest, String] {
+) -> Result[RosCancelGoalRequest, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -224,7 +238,9 @@ pub fn RosCancelGoalRequest::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if !reader.remaining_is_zero_padding(4) {
-    return Err("trailing bytes after CancelGoal request")
+    return Err(
+      @errors.RosError::invalid_data("trailing bytes after CancelGoal request"),
+    )
   }
   Ok({ goal_info, })
 }
@@ -274,9 +290,13 @@ pub extend RosCancelGoalResponse with @moonbitlang/core/debug.Debug::{to_repr}
 pub fn RosCancelGoalResponse::new(
   return_code : Int32,
   goals_canceling : Array[RosActionGoalInfo],
-) -> Result[RosCancelGoalResponse, String] {
+) -> Result[RosCancelGoalResponse, @errors.RosError] {
   if return_code < -128 || return_code > 127 {
-    return Err("a CancelGoal return code must fit in int8")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a CancelGoal return code must fit in int8",
+      ),
+    )
   }
   Ok({ return_code, goals_canceling, })
 }
@@ -315,7 +335,7 @@ pub fn RosCancelGoalResponse::to_cdr_bytes(
 /// Parse `action_msgs/srv/CancelGoal`'s response.
 pub fn RosCancelGoalResponse::from_cdr_bytes(
   input : Bytes,
-) -> Result[RosCancelGoalResponse, String] {
+) -> Result[RosCancelGoalResponse, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -329,7 +349,11 @@ pub fn RosCancelGoalResponse::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if count < 0 || count > reader.remaining() / 24 {
-    return Err("invalid CancelGoal goals_canceling sequence length")
+    return Err(
+      @errors.RosError::invalid_data(
+        "invalid CancelGoal goals_canceling sequence length",
+      ),
+    )
   }
   let goals_canceling : Array[RosActionGoalInfo] = []
   for _ in 0..<count {
@@ -339,7 +363,9 @@ pub fn RosCancelGoalResponse::from_cdr_bytes(
     }
   }
   if !reader.remaining_is_zero_padding(4) {
-    return Err("trailing bytes after CancelGoal response")
+    return Err(
+      @errors.RosError::invalid_data("trailing bytes after CancelGoal response"),
+    )
   }
   Ok({ return_code, goals_canceling, })
 }
@@ -357,7 +383,7 @@ fn ros_action_goal_info_write(
 ///|
 fn ros_action_goal_info_read(
   reader : @cdr.Reader,
-) -> Result[RosActionGoalInfo, String] {
+) -> Result[RosActionGoalInfo, @errors.RosError] {
   let goal_id = match reader.read_byte_array(16) {
     Ok(value) => value
     Err(message) => return Err(message)

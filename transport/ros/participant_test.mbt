@@ -3,7 +3,7 @@ async test "ROS participant owns discovery and user-data sockets" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant = match
     @wire.new_ddsi_participant({
@@ -15,7 +15,7 @@ async test "ROS participant owns discovery and user-data sockets" {
       lease_seconds: 60,
     }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer discovery_socket.close()
@@ -30,7 +30,7 @@ async test "ROS participant owns discovery and user-data sockets" {
       first_sequence_number: 1L,
     }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(
     node.participant().participant_guid(),
@@ -148,7 +148,7 @@ async test "ROS participant rejects an invalid DDSI domain before binding" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_true(
     @ros.RosParticipant::new_ddsi({
@@ -375,7 +375,7 @@ async test "ROS participant registers and retains local SEDP endpoints" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant = match
     @wire.new_ddsi_participant({
@@ -387,7 +387,7 @@ async test "ROS participant registers and retains local SEDP endpoints" {
       lease_seconds: 60,
     }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer discovery_socket.close()
@@ -402,20 +402,20 @@ async test "ROS participant registers and retains local SEDP endpoints" {
       first_sequence_number: 1L,
     }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match node.set_ros_node_identity("/demo", "talker") {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match @rtps.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let topic = match
     @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match
     node.register_topic_endpoint(
@@ -425,7 +425,7 @@ async test "ROS participant registers and retains local SEDP endpoints" {
       @rtps.SedpQos::default(),
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(node.local_endpoints().length(), 1)
   let local_endpoints = node.local_endpoints()
@@ -438,36 +438,36 @@ async test "ROS participant registers and retains local SEDP endpoints" {
   assert_eq(node.local_endpoints()[0].unicast_locators().length(), 1)
   let info = match node.participant_entities_info("/demo", "talker") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(info.node_entities_info_seq().length(), 1)
   assert_eq(info.node_entities_info_seq()[0].writer_gid_seq().length(), 1)
   assert_eq(info.node_entities_info_seq()[0].reader_gid_seq().length(), 0)
   let graph_publication_id = match @rtps.EntityId::new(b"gph", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let graph_subscription_id = match @rtps.EntityId::new(b"gph", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match
     node.register_ros_discovery_info(
       graph_publication_id, graph_subscription_id,
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(node.local_endpoints().length(), 3)
   let graph_qos = match node.local_endpoints()[1].qos() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(graph_qos.reliability(), @rtps.RELIABILITY_RELIABLE)
   let info_after_graph_registration = match
     node.participant_entities_info("/demo", "talker") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(
     info_after_graph_registration.node_entities_info_seq()[0]
@@ -478,7 +478,7 @@ async test "ROS participant registers and retains local SEDP endpoints" {
   assert_true(node.register_endpoint(node.local_endpoints()[0]) is Err(_))
   match node.unregister_endpoint(@rtps.Guid::new(prefix, writer_id)) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(node.local_endpoints().length(), 2)
   assert_true(
@@ -486,7 +486,7 @@ async test "ROS participant registers and retains local SEDP endpoints" {
   )
   let cleared_info = match node.participant_entities_info("/demo", "talker") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(
     cleared_info.node_entities_info_seq()[0].writer_gid_seq().length(),
@@ -531,7 +531,7 @@ async test "ROS participant registers a topic endpoint with its type hash" {
       type_hash~,
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(node.local_endpoints().length(), 1)
   let mut found = false
@@ -585,7 +585,7 @@ async test "ROS participant registers service endpoints with optional type hashe
       response_type_hash=response_hash,
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(node.local_endpoints().length(), 2)
   assert_eq(node.local_endpoints()[0].topic_name(), "rq/add_two_intsRequest")
@@ -610,7 +610,7 @@ async test "ROS participant registers service endpoints with optional type hashe
       request_type_hash=server_request_hash,
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(node.local_endpoints().length(), 4)
   assert_eq(node.local_endpoints()[2].kind(), Subscription)
@@ -791,16 +791,16 @@ async test "ROS participant automatically announces endpoints after SPDP" {
   let publisher_prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let subscriber_prefix = match
     @rtps.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant_id = match @rtps.EntityId::new(b"prt", 0xC1) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let spdp_reader = match
     @rtps.EntityId::new(
@@ -808,7 +808,7 @@ async test "ROS participant automatically announces endpoints after SPDP" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let spdp_writer = match
     @rtps.EntityId::new(
@@ -816,7 +816,7 @@ async test "ROS participant automatically announces endpoints after SPDP" {
       @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let publisher_discovery = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer publisher_discovery.close()
@@ -846,11 +846,11 @@ async test "ROS participant automatically announces endpoints after SPDP" {
   )
   let publisher_locator = match publisher_discovery.local_unicast_locator() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let subscriber_locator = match subscriber_discovery.local_unicast_locator() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   publisher_data.add_metatraffic_unicast(publisher_locator)
   subscriber_data.add_metatraffic_unicast(subscriber_locator)
@@ -867,7 +867,7 @@ async test "ROS participant automatically announces endpoints after SPDP" {
       first_sequence_number: 1L,
     }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let subscriber_session = match
     @discovery.DiscoverySession::new({
@@ -882,34 +882,34 @@ async test "ROS participant automatically announces endpoints after SPDP" {
       first_sequence_number: 1L,
     }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let publisher = match
     @ros.RosParticipant::from_discovery_session(
       publisher_session, publisher_user,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let subscriber = match
     @ros.RosParticipant::from_discovery_session(
       subscriber_session, subscriber_user,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match publisher.set_ros_node_identity("/demo", "talker") {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match @rtps.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let topic = match
     @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match
     publisher.register_topic_endpoint(
@@ -919,47 +919,47 @@ async test "ROS participant automatically announces endpoints after SPDP" {
       @rtps.SedpQos::default(),
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let graph_publication_id = match @rtps.EntityId::new(b"gph", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let graph_subscription_id = match @rtps.EntityId::new(b"gph", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match
     subscriber.register_ros_discovery_info(
       graph_publication_id, graph_subscription_id,
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let info = match publisher.participant_entities_info("/demo", "talker") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match publisher.announce_spdp_once() {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match subscriber.announce_spdp_once() {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match test_receive(() => publisher.receive_discovery_once()) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match test_receive(() => subscriber.receive_discovery_once()) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   for _ in 0..<2 {
     match test_receive(() => publisher.receive_discovery_once()) {
       Ok(_) => ()
-      Err(message) => fail(message)
+      Err(message) => fail(message.to_string())
     }
   }
   assert_eq(publisher.graph().publication_count(), 1)
@@ -971,12 +971,12 @@ async test "ROS participant automatically announces endpoints after SPDP" {
       graph_publication_id, graph_subscription_id,
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   for _ in 0..<3 {
     match test_receive(() => subscriber.receive_discovery_once()) {
       Ok(_) => ()
-      Err(message) => fail(message)
+      Err(message) => fail(message.to_string())
     }
   }
   assert_eq(subscriber.graph().participant_count(), 1)
@@ -989,7 +989,7 @@ async test "ROS participant automatically announces endpoints after SPDP" {
     test_receive(() => subscriber.receive_ros_discovery_info(timeout_ms=1000)) {
     Ok(Some(value)) => value
     Ok(None) => fail("no ros_discovery_info sample was received")
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.to_cdr_bytes(), info.to_cdr_bytes())
   assert_eq(subscriber.graph().ros_participant_count(), 1)
@@ -1009,12 +1009,12 @@ async test "ROS participant automatically announces endpoints after SPDP" {
     Ok((_, Publication(publication))) =>
       assert_eq(publication.topic_name(), "rt/late_topic")
     Ok(_) => fail("expected the late SEDP publication")
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let refreshed_info = match
     publisher.participant_entities_info("/demo", "talker") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(
     refreshed_info.node_entities_info_seq()[0].writer_gid_seq().length(),
@@ -1024,7 +1024,7 @@ async test "ROS participant automatically announces endpoints after SPDP" {
     test_receive(() => subscriber.receive_ros_discovery_info(timeout_ms=1000)) {
     Ok(Some(value)) => value
     Ok(None) => fail("no refreshed ros_discovery_info sample was received")
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(
     decoded_refreshed.node_entities_info_seq()[0].writer_gid_seq().length(),
@@ -1043,7 +1043,7 @@ async test "ROS participant automatically announces endpoints after SPDP" {
     Ok(Some(value)) => value
     Ok(None) =>
       fail("no removed-endpoint ros_discovery_info sample was received")
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(
     decoded_removed.node_entities_info_seq()[0].writer_gid_seq().length(),

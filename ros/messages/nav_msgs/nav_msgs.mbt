@@ -58,7 +58,7 @@ pub fn Odometry::twist(self : Odometry) -> @geometry_msgs.TwistWithCovariance {
 pub fn Odometry::write_cdr(
   self : Odometry,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.header.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -74,7 +74,9 @@ pub fn Odometry::write_cdr(
 
 ///|
 /// Parse odometry from ROS 2 CDR.
-pub fn Odometry::read_cdr(reader : @cdr.Reader) -> Result[Odometry, String] {
+pub fn Odometry::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[Odometry, @errors.RosError] {
   let header = match @std_msgs.Header::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -96,7 +98,9 @@ pub fn Odometry::read_cdr(reader : @cdr.Reader) -> Result[Odometry, String] {
 
 ///|
 /// Serialize odometry as CDR bytes.
-pub fn Odometry::to_cdr_bytes(self : Odometry) -> Result[Bytes, String] {
+pub fn Odometry::to_cdr_bytes(
+  self : Odometry,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -106,7 +110,9 @@ pub fn Odometry::to_cdr_bytes(self : Odometry) -> Result[Bytes, String] {
 
 ///|
 /// Parse odometry from CDR bytes.
-pub fn Odometry::from_cdr_bytes(input : Bytes) -> Result[Odometry, String] {
+pub fn Odometry::from_cdr_bytes(
+  input : Bytes,
+) -> Result[Odometry, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -116,7 +122,11 @@ pub fn Odometry::from_cdr_bytes(input : Bytes) -> Result[Odometry, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -167,7 +177,7 @@ pub fn Path::poses(self : Path) -> Array[@geometry_msgs.PoseStamped] {
 pub fn Path::write_cdr(
   self : Path,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.header.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -182,7 +192,7 @@ pub fn Path::write_cdr(
 
 ///|
 /// Parse a path from ROS 2 CDR.
-pub fn Path::read_cdr(reader : @cdr.Reader) -> Result[Path, String] {
+pub fn Path::read_cdr(reader : @cdr.Reader) -> Result[Path, @errors.RosError] {
   let header = match @std_msgs.Header::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -192,10 +202,14 @@ pub fn Path::read_cdr(reader : @cdr.Reader) -> Result[Path, String] {
     Err(message) => return Err(message)
   }
   if poses_length < 0 {
-    return Err("generated ROS sequence is truncated")
+    return Err(
+      @errors.RosError::invalid_data("generated ROS sequence is truncated"),
+    )
   }
   if poses_length > reader.remaining() {
-    return Err("generated ROS sequence is truncated")
+    return Err(
+      @errors.RosError::invalid_data("generated ROS sequence is truncated"),
+    )
   }
   let poses : Array[@geometry_msgs.PoseStamped] = []
   for _ in 0..<poses_length {
@@ -211,7 +225,7 @@ pub fn Path::read_cdr(reader : @cdr.Reader) -> Result[Path, String] {
 
 ///|
 /// Serialize the path as CDR bytes.
-pub fn Path::to_cdr_bytes(self : Path) -> Result[Bytes, String] {
+pub fn Path::to_cdr_bytes(self : Path) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -221,7 +235,7 @@ pub fn Path::to_cdr_bytes(self : Path) -> Result[Bytes, String] {
 
 ///|
 /// Parse a path from CDR bytes.
-pub fn Path::from_cdr_bytes(input : Bytes) -> Result[Path, String] {
+pub fn Path::from_cdr_bytes(input : Bytes) -> Result[Path, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -231,7 +245,11 @@ pub fn Path::from_cdr_bytes(input : Bytes) -> Result[Path, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -311,7 +329,7 @@ pub fn MapMetaData::origin(self : MapMetaData) -> @geometry_msgs.Pose {
 pub fn MapMetaData::write_cdr(
   self : MapMetaData,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.map_load_time.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -328,7 +346,7 @@ pub fn MapMetaData::write_cdr(
 /// Parse map metadata from ROS 2 CDR.
 pub fn MapMetaData::read_cdr(
   reader : @cdr.Reader,
-) -> Result[MapMetaData, String] {
+) -> Result[MapMetaData, @errors.RosError] {
   let map_load_time = match @builtin_interfaces.Time::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -354,7 +372,9 @@ pub fn MapMetaData::read_cdr(
 
 ///|
 /// Serialize map metadata as CDR bytes.
-pub fn MapMetaData::to_cdr_bytes(self : MapMetaData) -> Result[Bytes, String] {
+pub fn MapMetaData::to_cdr_bytes(
+  self : MapMetaData,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -366,7 +386,7 @@ pub fn MapMetaData::to_cdr_bytes(self : MapMetaData) -> Result[Bytes, String] {
 /// Parse map metadata from CDR bytes.
 pub fn MapMetaData::from_cdr_bytes(
   input : Bytes,
-) -> Result[MapMetaData, String] {
+) -> Result[MapMetaData, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -376,7 +396,11 @@ pub fn MapMetaData::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -460,7 +484,7 @@ pub fn OccupancyGrid::data(self : OccupancyGrid) -> Array[Int32] {
 pub fn OccupancyGrid::write_cdr(
   self : OccupancyGrid,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.header.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -470,7 +494,11 @@ pub fn OccupancyGrid::write_cdr(
   writer.write_u32(self.data.length().reinterpret_as_uint())
   for value in self.data {
     if value < -128 || value > 127 {
-      return Err("generated ROS int8 value is out of range")
+      return Err(
+        @errors.RosError::invalid_argument(
+          "generated ROS int8 value is out of range",
+        ),
+      )
     }
     writer.write_i8(value)
   }
@@ -481,7 +509,7 @@ pub fn OccupancyGrid::write_cdr(
 /// Parse an occupancy grid from ROS 2 CDR.
 pub fn OccupancyGrid::read_cdr(
   reader : @cdr.Reader,
-) -> Result[OccupancyGrid, String] {
+) -> Result[OccupancyGrid, @errors.RosError] {
   let header = match @std_msgs.Header::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -495,7 +523,9 @@ pub fn OccupancyGrid::read_cdr(
     Err(message) => return Err(message)
   }
   if data_length < 0 || data_length > reader.remaining() {
-    return Err("generated ROS sequence is truncated")
+    return Err(
+      @errors.RosError::invalid_data("generated ROS sequence is truncated"),
+    )
   }
   let data : Array[Int32] = []
   for _ in 0..<data_length {
@@ -513,7 +543,7 @@ pub fn OccupancyGrid::read_cdr(
 /// Serialize the occupancy grid as CDR bytes.
 pub fn OccupancyGrid::to_cdr_bytes(
   self : OccupancyGrid,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -525,7 +555,7 @@ pub fn OccupancyGrid::to_cdr_bytes(
 /// Parse an occupancy grid from CDR bytes.
 pub fn OccupancyGrid::from_cdr_bytes(
   input : Bytes,
-) -> Result[OccupancyGrid, String] {
+) -> Result[OccupancyGrid, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -535,7 +565,11 @@ pub fn OccupancyGrid::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }

@@ -3,6 +3,7 @@ package "OJII3/ros2-mbt/ros/messages/sensor_msgs"
 
 import {
   "OJII3/ros2-mbt/cdr",
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/ros/message_type",
   "OJII3/ros2-mbt/ros/messages/geometry_msgs",
   "OJII3/ros2-mbt/ros/messages/std_msgs",
@@ -99,7 +100,7 @@ pub fn CameraInfo::d(Self) -> Array[Double]
 pub fn CameraInfo::default() -> Self
 pub fn CameraInfo::distortion_model(Self) -> String
 pub fn CameraInfo::equal(Self, Self) -> Bool
-pub fn CameraInfo::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn CameraInfo::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn CameraInfo::header(Self) -> @std_msgs.Header
 pub fn CameraInfo::height(Self) -> UInt32
 pub fn CameraInfo::k(Self) -> Array[Double]
@@ -107,13 +108,13 @@ pub fn CameraInfo::new(@std_msgs.Header, UInt32, UInt32, String, Array[Double], 
 pub fn CameraInfo::not_equal(Self, Self) -> Bool
 pub fn CameraInfo::p(Self) -> Array[Double]
 pub fn CameraInfo::r(Self) -> Array[Double]
-pub fn CameraInfo::read_cdr(@cdr.Reader) -> Result[Self, String]
+pub fn CameraInfo::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn CameraInfo::roi(Self) -> RegionOfInterest
-pub fn CameraInfo::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn CameraInfo::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn CameraInfo::to_repr(Self) -> @debug.Repr
 pub fn CameraInfo::type_support() -> @message_type.RosMessageType[Self]
 pub fn CameraInfo::width(Self) -> UInt32
-pub fn CameraInfo::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn CameraInfo::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct CompressedImage {
@@ -125,15 +126,15 @@ pub fn CompressedImage::data(Self) -> Array[Byte]
 pub fn CompressedImage::default() -> Self
 pub fn CompressedImage::equal(Self, Self) -> Bool
 pub fn CompressedImage::format(Self) -> String
-pub fn CompressedImage::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn CompressedImage::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn CompressedImage::header(Self) -> @std_msgs.Header
 pub fn CompressedImage::new(@std_msgs.Header, String, Array[Byte]) -> Self
 pub fn CompressedImage::not_equal(Self, Self) -> Bool
-pub fn CompressedImage::read_cdr(@cdr.Reader) -> Result[Self, String]
-pub fn CompressedImage::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn CompressedImage::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn CompressedImage::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn CompressedImage::to_repr(Self) -> @debug.Repr
 pub fn CompressedImage::type_support() -> @message_type.RosMessageType[Self]
-pub fn CompressedImage::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn CompressedImage::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct Image {
@@ -149,19 +150,19 @@ pub fn Image::data(Self) -> Array[Byte]
 pub fn Image::default() -> Self
 pub fn Image::encoding(Self) -> String
 pub fn Image::equal(Self, Self) -> Bool
-pub fn Image::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn Image::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn Image::header(Self) -> @std_msgs.Header
 pub fn Image::height(Self) -> UInt32
 pub fn Image::is_bigendian(Self) -> Byte
 pub fn Image::new(@std_msgs.Header, UInt32, UInt32, String, Byte, UInt32, Array[Byte]) -> Self
 pub fn Image::not_equal(Self, Self) -> Bool
-pub fn Image::read_cdr(@cdr.Reader) -> Result[Self, String]
+pub fn Image::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn Image::step(Self) -> UInt32
-pub fn Image::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn Image::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Image::to_repr(Self) -> @debug.Repr
 pub fn Image::type_support() -> @message_type.RosMessageType[Self]
 pub fn Image::width(Self) -> UInt32
-pub fn Image::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn Image::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct Imu {
@@ -177,7 +178,7 @@ pub fn Imu::angular_velocity(Self) -> @geometry_msgs.Vector3
 pub fn Imu::angular_velocity_covariance(Self) -> Array[Double]
 pub fn Imu::default() -> Self
 pub fn Imu::equal(Self, Self) -> Bool
-pub fn Imu::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn Imu::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn Imu::header(Self) -> @std_msgs.Header
 pub fn Imu::linear_acceleration(Self) -> @geometry_msgs.Vector3
 pub fn Imu::linear_acceleration_covariance(Self) -> Array[Double]
@@ -185,11 +186,11 @@ pub fn Imu::new(@std_msgs.Header, @geometry_msgs.Quaternion, Array[Double], @geo
 pub fn Imu::not_equal(Self, Self) -> Bool
 pub fn Imu::orientation(Self) -> @geometry_msgs.Quaternion
 pub fn Imu::orientation_covariance(Self) -> Array[Double]
-pub fn Imu::read_cdr(@cdr.Reader) -> Result[Self, String]
-pub fn Imu::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn Imu::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn Imu::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Imu::to_repr(Self) -> @debug.Repr
 pub fn Imu::type_support() -> @message_type.RosMessageType[Self]
-pub fn Imu::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn Imu::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct JointState {
@@ -202,18 +203,18 @@ pub struct JointState {
 pub fn JointState::default() -> Self
 pub fn JointState::effort(Self) -> Array[Double]
 pub fn JointState::equal(Self, Self) -> Bool
-pub fn JointState::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn JointState::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn JointState::header(Self) -> @std_msgs.Header
 pub fn JointState::name(Self) -> Array[String]
 pub fn JointState::new(@std_msgs.Header, Array[String], Array[Double], Array[Double], Array[Double]) -> Self
 pub fn JointState::not_equal(Self, Self) -> Bool
 pub fn JointState::position(Self) -> Array[Double]
-pub fn JointState::read_cdr(@cdr.Reader) -> Result[Self, String]
-pub fn JointState::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn JointState::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn JointState::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn JointState::to_repr(Self) -> @debug.Repr
 pub fn JointState::type_support() -> @message_type.RosMessageType[Self]
 pub fn JointState::velocity(Self) -> Array[Double]
-pub fn JointState::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn JointState::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct LaserScan {
@@ -233,7 +234,7 @@ pub fn LaserScan::angle_max(Self) -> Float
 pub fn LaserScan::angle_min(Self) -> Float
 pub fn LaserScan::default() -> Self
 pub fn LaserScan::equal(Self, Self) -> Bool
-pub fn LaserScan::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn LaserScan::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn LaserScan::header(Self) -> @std_msgs.Header
 pub fn LaserScan::intensities(Self) -> Array[Float]
 pub fn LaserScan::new(@std_msgs.Header, Float, Float, Float, Float, Float, Float, Float, Array[Float], Array[Float]) -> Self
@@ -241,13 +242,13 @@ pub fn LaserScan::not_equal(Self, Self) -> Bool
 pub fn LaserScan::range_max(Self) -> Float
 pub fn LaserScan::range_min(Self) -> Float
 pub fn LaserScan::ranges(Self) -> Array[Float]
-pub fn LaserScan::read_cdr(@cdr.Reader) -> Result[Self, String]
+pub fn LaserScan::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn LaserScan::scan_time(Self) -> Float
 pub fn LaserScan::time_increment(Self) -> Float
-pub fn LaserScan::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn LaserScan::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn LaserScan::to_repr(Self) -> @debug.Repr
 pub fn LaserScan::type_support() -> @message_type.RosMessageType[Self]
-pub fn LaserScan::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn LaserScan::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct NavSatFix {
@@ -262,7 +263,7 @@ pub struct NavSatFix {
 pub fn NavSatFix::altitude(Self) -> Double
 pub fn NavSatFix::default() -> Self
 pub fn NavSatFix::equal(Self, Self) -> Bool
-pub fn NavSatFix::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn NavSatFix::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn NavSatFix::header(Self) -> @std_msgs.Header
 pub fn NavSatFix::latitude(Self) -> Double
 pub fn NavSatFix::longitude(Self) -> Double
@@ -270,12 +271,12 @@ pub fn NavSatFix::new(@std_msgs.Header, NavSatStatus, Double, Double, Double, Ar
 pub fn NavSatFix::not_equal(Self, Self) -> Bool
 pub fn NavSatFix::position_covariance(Self) -> Array[Double]
 pub fn NavSatFix::position_covariance_type(Self) -> Byte
-pub fn NavSatFix::read_cdr(@cdr.Reader) -> Result[Self, String]
+pub fn NavSatFix::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn NavSatFix::status(Self) -> NavSatStatus
-pub fn NavSatFix::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn NavSatFix::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn NavSatFix::to_repr(Self) -> @debug.Repr
 pub fn NavSatFix::type_support() -> @message_type.RosMessageType[Self]
-pub fn NavSatFix::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn NavSatFix::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct NavSatStatus {
@@ -284,16 +285,16 @@ pub struct NavSatStatus {
 }
 pub fn NavSatStatus::default() -> Self
 pub fn NavSatStatus::equal(Self, Self) -> Bool
-pub fn NavSatStatus::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn NavSatStatus::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn NavSatStatus::new(Int32, UInt32) -> Self
 pub fn NavSatStatus::not_equal(Self, Self) -> Bool
-pub fn NavSatStatus::read_cdr(@cdr.Reader) -> Result[Self, String]
+pub fn NavSatStatus::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn NavSatStatus::service(Self) -> UInt32
 pub fn NavSatStatus::status(Self) -> Int32
-pub fn NavSatStatus::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn NavSatStatus::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn NavSatStatus::to_repr(Self) -> @debug.Repr
 pub fn NavSatStatus::type_support() -> @message_type.RosMessageType[Self]
-pub fn NavSatStatus::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn NavSatStatus::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct PointCloud2 {
@@ -311,7 +312,7 @@ pub fn PointCloud2::data(Self) -> Array[Byte]
 pub fn PointCloud2::default() -> Self
 pub fn PointCloud2::equal(Self, Self) -> Bool
 pub fn PointCloud2::fields(Self) -> Array[PointField]
-pub fn PointCloud2::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn PointCloud2::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn PointCloud2::header(Self) -> @std_msgs.Header
 pub fn PointCloud2::height(Self) -> UInt32
 pub fn PointCloud2::is_bigendian(Self) -> Bool
@@ -319,13 +320,13 @@ pub fn PointCloud2::is_dense(Self) -> Bool
 pub fn PointCloud2::new(@std_msgs.Header, UInt32, UInt32, Array[PointField], Bool, UInt32, UInt32, Array[Byte], Bool) -> Self
 pub fn PointCloud2::not_equal(Self, Self) -> Bool
 pub fn PointCloud2::point_step(Self) -> UInt32
-pub fn PointCloud2::read_cdr(@cdr.Reader) -> Result[Self, String]
+pub fn PointCloud2::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn PointCloud2::row_step(Self) -> UInt32
-pub fn PointCloud2::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn PointCloud2::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn PointCloud2::to_repr(Self) -> @debug.Repr
 pub fn PointCloud2::type_support() -> @message_type.RosMessageType[Self]
 pub fn PointCloud2::width(Self) -> UInt32
-pub fn PointCloud2::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn PointCloud2::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct PointField {
@@ -338,16 +339,16 @@ pub fn PointField::count(Self) -> UInt32
 pub fn PointField::datatype(Self) -> Byte
 pub fn PointField::default() -> Self
 pub fn PointField::equal(Self, Self) -> Bool
-pub fn PointField::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn PointField::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn PointField::name(Self) -> String
 pub fn PointField::new(String, UInt32, Byte, UInt32) -> Self
 pub fn PointField::not_equal(Self, Self) -> Bool
 pub fn PointField::offset(Self) -> UInt32
-pub fn PointField::read_cdr(@cdr.Reader) -> Result[Self, String]
-pub fn PointField::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn PointField::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn PointField::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn PointField::to_repr(Self) -> @debug.Repr
 pub fn PointField::type_support() -> @message_type.RosMessageType[Self]
-pub fn PointField::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn PointField::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct RegionOfInterest {
@@ -360,16 +361,16 @@ pub struct RegionOfInterest {
 pub fn RegionOfInterest::default() -> Self
 pub fn RegionOfInterest::do_rectify(Self) -> Bool
 pub fn RegionOfInterest::equal(Self, Self) -> Bool
-pub fn RegionOfInterest::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn RegionOfInterest::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn RegionOfInterest::height(Self) -> UInt32
 pub fn RegionOfInterest::new(UInt32, UInt32, UInt32, UInt32, Bool) -> Self
 pub fn RegionOfInterest::not_equal(Self, Self) -> Bool
-pub fn RegionOfInterest::read_cdr(@cdr.Reader) -> Result[Self, String]
-pub fn RegionOfInterest::to_cdr_bytes(Self) -> Result[Bytes, String]
+pub fn RegionOfInterest::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn RegionOfInterest::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn RegionOfInterest::to_repr(Self) -> @debug.Repr
 pub fn RegionOfInterest::type_support() -> @message_type.RosMessageType[Self]
 pub fn RegionOfInterest::width(Self) -> UInt32
-pub fn RegionOfInterest::write_cdr(Self, @cdr.Writer) -> Result[Unit, String]
+pub fn RegionOfInterest::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 pub fn RegionOfInterest::x_offset(Self) -> UInt32
 pub fn RegionOfInterest::y_offset(Self) -> UInt32
 

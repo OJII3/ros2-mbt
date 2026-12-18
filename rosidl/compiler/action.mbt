@@ -24,16 +24,24 @@ pub fn ActionDefinition::new(
   goal : MessageDefinition,
   result : MessageDefinition,
   feedback : MessageDefinition,
-) -> Result[ActionDefinition, String] {
+) -> Result[ActionDefinition, @errors.RosError] {
   if !rosidl_identifier(package_name) || !rosidl_identifier(action_name) {
-    return Err("ROS action package and type must be identifiers")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS action package and type must be identifiers",
+      ),
+    )
   }
   if !rosidl_action_message_identity(goal, package_name, action_name, "Goal") ||
     !rosidl_action_message_identity(result, package_name, action_name, "Result") ||
     !rosidl_action_message_identity(
       feedback, package_name, action_name, "Feedback",
     ) {
-    return Err("ROS action message definitions have the wrong identity")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS action message definitions have the wrong identity",
+      ),
+    )
   }
   Ok({ package_name, action_name, goal, result, feedback, })
 }
@@ -85,7 +93,7 @@ pub fn ActionDefinition::feedback(self : ActionDefinition) -> MessageDefinition 
 /// messages. ROS action service wrappers and transport are separate layers.
 pub fn ActionDefinition::generate_moonbit(
   self : ActionDefinition,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let goal = match self.goal.generate_moonbit() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -109,7 +117,7 @@ fn ActionDefinition::protocol_messages(
   self : ActionDefinition,
   uuid_moon_type : String,
   time_moon_type : String,
-) -> Result[Array[MessageDefinition], String] {
+) -> Result[Array[MessageDefinition], @errors.RosError] {
   let uuid_ros_type = "unique_identifier_msgs/UUID"
   let time_ros_type = "builtin_interfaces/Time"
   let goal_name = self.goal.type_name()
@@ -205,7 +213,7 @@ pub fn parse_action(
   action_name : String,
   source : String,
   nested_types~ : Array[MessageTypeReference] = [],
-) -> Result[ActionDefinition, String] {
+) -> Result[ActionDefinition, @errors.RosError] {
   let (goal_source, result_source, feedback_source) = match
     rosidl_action_sections(source) {
     Ok(value) => value
@@ -250,13 +258,17 @@ pub fn parse_action(
 ///|
 fn rosidl_action_sections(
   source : String,
-) -> Result[(String, String, String), String] {
+) -> Result[(String, String, String), @errors.RosError] {
   let sections : FixedArray[String] = ["", "", ""]
   let mut section_index = 0
   for raw_line in source.split("\n") {
     if rosidl_trim(raw_line.to_owned()) == "---" {
       if section_index >= 2 {
-        return Err("ROS action definitions must contain two --- separators")
+        return Err(
+          @errors.RosError::invalid_data(
+            "ROS action definitions must contain two --- separators",
+          ),
+        )
       }
       section_index += 1
       continue
@@ -266,7 +278,11 @@ fn rosidl_action_sections(
       "\n"
   }
   if section_index != 2 {
-    return Err("ROS action definitions must contain two --- separators")
+    return Err(
+      @errors.RosError::invalid_data(
+        "ROS action definitions must contain two --- separators",
+      ),
+    )
   }
   Ok((sections[0], sections[1], sections[2]))
 }

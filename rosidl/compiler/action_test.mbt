@@ -17,6 +17,7 @@ test "ROS action parser splits goal, result, and feedback messages" {
   assert_true(generated.contains("pub struct Fibonacci_Feedback"))
   assert_true(generated.contains("writer.write_i32(self.order)"))
   assert_true(generated.contains("pub const Fibonacci_Goal_TYPE_HASH"))
+  assert_true(generated.contains("-> Result[Unit, @errors.RosError]"))
 }
 
 ///|
@@ -246,7 +247,7 @@ test "ROS CancelGoal request and response hashes match their nested messages" {
     ] {
     match source {
       Ok(value) => assert_true(workspace.add_source(value) is Ok(_))
-      Err(message) => fail(message)
+      Err(message) => fail(message.to_string())
     }
   }
   assert_true(
@@ -274,12 +275,12 @@ test "ROS CancelGoal request and response hashes match their nested messages" {
   let request_hash = match
     workspace.type_hash_for_definition(service.request()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let response_hash = match
     workspace.type_hash_for_definition(service.response()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(
     request_hash, "RIHS01_3d3c84653c1f96918086887e1dcb236faec88b81a5b14fd4cf4840065bcdf8af",
@@ -312,7 +313,7 @@ test "ROS Jazzy GoalStatusArray hash includes its nested message definitions" {
     ] {
     match source {
       Ok(value) => assert_true(workspace.add_source(value) is Ok(_))
-      Err(message) => fail(message)
+      Err(message) => fail(message.to_string())
     }
   }
   workspace
@@ -332,7 +333,7 @@ test "ROS Jazzy GoalStatusArray hash includes its nested message definitions" {
   let hash = match
     workspace.type_hash("action_msgs", "msg", "GoalStatusArray") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(
     hash, "RIHS01_6c1684b00f177d37438febe6e709fc4e2b0d4248dca4854946f9ed8b30cda83e",

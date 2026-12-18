@@ -28,7 +28,7 @@ test "ROS discovery topic uses the standard DDS identity and writer QoS" {
       discovery_topic_test_guid(0xC2),
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(endpoint.topic_name(), "ros_discovery_info")
   assert_eq(
@@ -65,7 +65,7 @@ test "ROS discovery topic uses keep-all for the reader" {
       discovery_topic_test_guid(0xC7),
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(
     discovery_topic_test_parameter(endpoint, @rtps.PID_HISTORY).value(),

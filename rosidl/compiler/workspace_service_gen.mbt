@@ -7,7 +7,7 @@ pub fn MessageWorkspace::generate_service_moonbit(
   package_name : String,
   service_name : String,
   source : String,
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   let (request_source, response_source) = match
     rosidl_service_request_response(source) {
     Ok(value) => value

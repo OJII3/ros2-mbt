@@ -60,9 +60,13 @@ pub struct DiscoverySession {
 pub fn DiscoverySession::new(
   config : DiscoverySessionConfig,
   receive_sockets~ : Array[@wire.Udp] = [],
-) -> Result[DiscoverySession, String] {
+) -> Result[DiscoverySession, @errors.RosError] {
   if config.first_sequence_number < 1L {
-    return Err("an SPDP sequence number must be positive")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an SPDP sequence number must be positive",
+      ),
+    )
   }
   let destination_locator = match @wire.ddsi_udp_locator(config.destination) {
     Ok(value) => value
@@ -97,7 +101,7 @@ pub fn DiscoverySession::new(
 ///|
 fn default_spdp_endpoints(
   domain_id : UInt32,
-) -> Result[(@socket.Addr, @rtps.EntityId, @rtps.EntityId), String] {
+) -> Result[(@socket.Addr, @rtps.EntityId, @rtps.EntityId), @errors.RosError] {
   let destination = match @wire.ddsi_default_spdp_multicast_addr(domain_id) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -129,7 +133,7 @@ fn default_spdp_endpoints(
 pub fn DiscoverySession::new_default(
   config : DiscoverySessionDefaultConfig,
   receive_sockets~ : Array[@wire.Udp] = [],
-) -> Result[DiscoverySession, String] {
+) -> Result[DiscoverySession, @errors.RosError] {
   let (destination, reader_id, writer_id) = match
     default_spdp_endpoints(config.domain_id) {
     Ok(value) => value
@@ -172,7 +176,7 @@ pub fn DiscoverySession::participant(
 /// Send one SPDP participant announcement and advance its sequence number.
 pub async fn DiscoverySession::announce_once(
   self : DiscoverySession,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.announce_once_on(self.socket)
 }
 
@@ -181,7 +185,7 @@ pub async fn DiscoverySession::announce_once(
 async fn DiscoverySession::dispose_once_on(
   self : DiscoverySession,
   socket : @wire.Udp,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let outgoing = match self.engine.announce_spdp(true) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -194,7 +198,7 @@ async fn DiscoverySession::dispose_once_on(
 /// Send a key-only SPDP dispose sample for the local participant.
 pub async fn DiscoverySession::dispose_once(
   self : DiscoverySession,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   self.dispose_once_on(self.socket)
 }
 
@@ -203,7 +207,7 @@ pub async fn DiscoverySession::dispose_once(
 async fn DiscoverySession::announce_once_on(
   self : DiscoverySession,
   socket : @wire.Udp,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let outgoing = match self.engine.announce_spdp(false) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -218,12 +222,20 @@ pub async fn DiscoverySession::announce_n(
   self : DiscoverySession,
   interval_ms : Int32,
   count : Int32,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if interval_ms <= 0 {
-    return Err("the discovery announcement interval must be positive")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the discovery announcement interval must be positive",
+      ),
+    )
   }
   if count < 0 {
-    return Err("the discovery announcement count must not be negative")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the discovery announcement count must not be negative",
+      ),
+    )
   }
   for index in 0..<count {
     if index > 0 {
@@ -244,9 +256,13 @@ pub async fn DiscoverySession::announce_n(
 pub async fn DiscoverySession::announce_forever(
   self : DiscoverySession,
   interval_ms : Int32,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if interval_ms <= 0 {
-    return Err("the discovery announcement interval must be positive")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the discovery announcement interval must be positive",
+      ),
+    )
   }
   while true {
     if self.announce_once() is Err(message) {
@@ -263,7 +279,7 @@ pub async fn DiscoverySession::announce_forever(
 /// A participant-lease expiry has no packet source and uses `0.0.0.0:0`.
 pub async fn DiscoverySession::receive_once(
   self : DiscoverySession,
-) -> Result[(@rtps.DiscoveryEvent, @socket.Addr), String] {
+) -> Result[(@rtps.DiscoveryEvent, @socket.Addr), @errors.RosError] {
   while true {
     if self.pending_event_index < self.pending_events.length() {
       let event = self.pending_events[self.pending_event_index]
@@ -307,7 +323,7 @@ pub async fn DiscoverySession::receive_once(
       Err(message) => return Err(message)
     }
   } nobreak {
-    Err("discovery receive loop stopped")
+    Err(@errors.RosError::invalid_state("discovery receive loop stopped"))
   }
 }
 

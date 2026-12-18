@@ -12,14 +12,14 @@ async fn send_message(
   socket : @wire.Udp,
   message : @rtps.Message,
   destination : @socket.Addr,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   @wire.send_rtps_message(socket, message, destination)
 }
 
 ///|
 async fn receive_message(
   socket : @wire.Udp,
-) -> Result[(@rtps.Message, @socket.Addr), String] {
+) -> Result[(@rtps.Message, @socket.Addr), @errors.RosError] {
   @wire.receive_rtps_message(socket)
 }
 
@@ -30,7 +30,7 @@ async fn send_data(
   guid_prefix : @rtps.GuidPrefix,
   vendor_id : @rtps.VendorId,
   destination : @socket.Addr,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   send_message(socket, data.to_message(guid_prefix, vendor_id), destination)
 }
 
@@ -41,14 +41,14 @@ async fn send_acknack(
   guid_prefix : @rtps.GuidPrefix,
   vendor_id : @rtps.VendorId,
   destination : @socket.Addr,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   send_message(socket, acknack.to_message(guid_prefix, vendor_id), destination)
 }
 
 ///|
 async fn receive_heartbeat(
   socket : @wire.Udp,
-) -> Result[(@rtps.HeartbeatSubmessage, @socket.Addr), String] {
+) -> Result[(@rtps.HeartbeatSubmessage, @socket.Addr), @errors.RosError] {
   let (message, source) = match receive_message(socket) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -64,14 +64,18 @@ async fn receive_heartbeat(
     }
     return Ok((heartbeat, source))
   }
-  Err("RTPS datagram does not contain a HEARTBEAT submessage")
+  Err(
+    @errors.RosError::not_found(
+      "RTPS datagram does not contain a HEARTBEAT submessage",
+    ),
+  )
 }
 
 ///|
 /// Receive and classify the first recognized SPDP or SEDP sample in a datagram.
 async fn receive_discovery(
   socket : @wire.Udp,
-) -> Result[(@rtps.DiscoveryEvent, @socket.Addr), String] {
+) -> Result[(@rtps.DiscoveryEvent, @socket.Addr), @errors.RosError] {
   while true {
     let (message, source) = match receive_message(socket) {
       Ok(value) => value
@@ -150,7 +154,7 @@ async fn receive_discovery(
       }
     }
   } nobreak {
-    Err("discovery receive loop stopped")
+    Err(@errors.RosError::invalid_state("discovery receive loop stopped"))
   }
 }
 
@@ -197,7 +201,9 @@ fn test_add_two_ints_service_type() -> @ros_types.RosServiceType[
         Err(message) => return Err(message)
       }
       if !reader.remaining_is_zero_filled() {
-        return Err("trailing bytes after test request")
+        return Err(
+          @errors.RosError::invalid_data("trailing bytes after test request"),
+        )
       }
       Ok({ a, b, })
     },
@@ -222,7 +228,9 @@ fn test_add_two_ints_service_type() -> @ros_types.RosServiceType[
         Err(message) => return Err(message)
       }
       if !reader.remaining_is_zero_filled() {
-        return Err("trailing bytes after test response")
+        return Err(
+          @errors.RosError::invalid_data("trailing bytes after test response"),
+        )
       }
       Ok({ sum, })
     },

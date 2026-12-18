@@ -54,7 +54,7 @@ pub fn DataReader::new_for_publication(
   reader_id : @rtps.EntityId,
   publication : @rtps.SedpEndpointData,
   participant_prefix? : @rtps.GuidPrefix,
-) -> Result[DataReader, String] {
+) -> Result[DataReader, @errors.RosError] {
   match
     DataReaderState::new_for_publication(
       reader_id,
@@ -72,9 +72,13 @@ pub fn DataReaderState::new_for_publication(
   reader_id : @rtps.EntityId,
   publication : @rtps.SedpEndpointData,
   participant_prefix? : @rtps.GuidPrefix,
-) -> Result[DataReaderState, String] {
+) -> Result[DataReaderState, @errors.RosError] {
   if publication.kind() != Publication {
-    return Err("a DataReader target must be an SEDP publication")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a DataReader target must be an SEDP publication",
+      ),
+    )
   }
   Ok({
     ..DataReaderState::new(reader_id, publication.endpoint_guid().entity_id()),
@@ -93,7 +97,7 @@ pub fn DataReader::local_addr(self : DataReader) -> @socket.Addr {
 /// Receive one sample from the configured remote writer.
 pub async fn DataReader::receive(
   self : DataReader,
-) -> Result[(@rtps.DataSubmessage, @socket.Addr), String] {
+) -> Result[(@rtps.DataSubmessage, @socket.Addr), @errors.RosError] {
   while true {
     let (message, source) = match receive_rtps_message(self.socket) {
       Ok(value) => value
@@ -105,7 +109,7 @@ pub async fn DataReader::receive(
       Err(message) => return Err(message)
     }
   } nobreak {
-    Err("best-effort reader stopped")
+    Err(@errors.RosError::invalid_state("best-effort reader stopped"))
   }
 }
 
@@ -115,7 +119,7 @@ pub fn DataReader::handle_message(
   self : DataReader,
   message : @rtps.Message,
   source : @socket.Addr,
-) -> Result[(@rtps.DataSubmessage, @socket.Addr)?, String] {
+) -> Result[(@rtps.DataSubmessage, @socket.Addr)?, @errors.RosError] {
   match self.state.handle_message(message) {
     Ok(Some(data)) => Ok(Some((data, source)))
     Ok(None) => Ok(None)
@@ -128,7 +132,7 @@ pub fn DataReader::handle_message(
 pub fn DataReaderState::handle_message(
   self : DataReaderState,
   message : @rtps.Message,
-) -> Result[@rtps.DataSubmessage?, String] {
+) -> Result[@rtps.DataSubmessage?, @errors.RosError] {
   let submessages = message.submessages()
   let destinations = match transport_destination_contexts(message) {
     Ok(value) => value

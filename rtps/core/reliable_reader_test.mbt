@@ -2,26 +2,26 @@
 test "reliable reader creates an ACKNACK for missing samples" {
   let reader_id = match @core.EntityId::new(b"rdr", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match @core.EntityId::new(b"wrt", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let reader = @core.ReliableDataReader::new(reader_id, writer_id)
   let first = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"first")
   match reader.accept_data(first) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let heartbeat = match
     @core.HeartbeatSubmessage::new(reader_id, writer_id, 1L, 3L, 1U) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let acknack = match reader.acknack_for_heartbeat(heartbeat) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(reader.sample_count(), 1)
   assert_eq(reader.next_acknack_count(), 2U)
@@ -180,7 +180,7 @@ test "reliable reader reassembles DATA_FRAG samples out of order" {
   let data = match reader.accept_data_frag(second_fragment) {
     Ok(Some(value)) => value
     Ok(None) => fail("the final DATA_FRAG did not complete the sample")
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(data.writer_sequence_number(), 9L)
   assert_eq(data.serialized_payload(), b"abcdefghij")
@@ -267,7 +267,7 @@ test "reliable reader preserves KEY flag when reassembling DATA_FRAG" {
   let data = match reader.accept_data_frag(decoded_second) {
     Ok(Some(value)) => value
     Ok(None) => fail("the final key DATA_FRAG did not complete the sample")
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_true((data.flags() & @core.DATA_FLAG_KEY) != 0)
   assert_eq(data.serialized_payload(), b"abcd")

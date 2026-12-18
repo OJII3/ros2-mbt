@@ -2,4 +2,5 @@ import {
   "OJII3/ros2-mbt/ros/message_type",
   "moonbitlang/core/debug",
   "OJII3/ros2-mbt/cdr",
+  "OJII3/ros2-mbt/errors",
 }

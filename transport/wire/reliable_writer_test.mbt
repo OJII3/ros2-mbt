@@ -55,15 +55,15 @@ async test "reliable writer retransmits ACKNACK-selected samples" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let reader_id = match @rtps.EntityId::new(b"rdr", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match @rtps.EntityId::new(b"wrt", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
@@ -80,32 +80,32 @@ async test "reliable writer retransmits ACKNACK-selected samples" {
       first_sequence_number: 1L,
     }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match writer.write(b"first") {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match writer.write(b"second") {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(writer.history_length(), 2)
   match writer.send_heartbeat() {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (first, _) = match test_receive(() => receive_data(receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (second, _) = match test_receive(() => receive_data(receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (heartbeat, _) = match test_receive(() => receive_heartbeat(receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(first.writer_sequence_number(), 1L)
   assert_eq(second.writer_sequence_number(), 2L)
@@ -122,15 +122,15 @@ async test "reliable writer retransmits ACKNACK-selected samples" {
       1U,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match writer.handle_acknack(acknack) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (retransmitted, _) = match test_receive(() => receive_data(receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(retransmitted.writer_sequence_number(), 2L)
   assert_eq(retransmitted.serialized_payload(), b"second")
@@ -183,7 +183,7 @@ async test "reliable writer directs discovered endpoint traffic" {
   }).unwrap()
   match writer.write(b"payload") {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (message, _) = test_receive(() => receive_message(receiver)).unwrap()
   assert_eq(message.destination_contexts().unwrap()[0], Some(remote_prefix))
@@ -196,15 +196,15 @@ async test "reliable writer receives ACKNACK from its socket" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let reader_id = match @rtps.EntityId::new(b"rdr", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match @rtps.EntityId::new(b"wrt", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer writer_socket.close()
@@ -224,25 +224,25 @@ async test "reliable writer receives ACKNACK from its socket" {
       first_sequence_number: 1L,
     }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match writer.write(b"first") {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match
     send_heartbeat(
       ack_sender,
       match @rtps.HeartbeatSubmessage::new(reader_id, writer_id, 1L, 1L, 1U) {
         Ok(value) => value
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       },
       prefix,
       @rtps.VendorId::new(1, 15),
       writer_address,
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let acknack = match
     @rtps.AckNackSubmessage::new(
@@ -254,7 +254,7 @@ async test "reliable writer receives ACKNACK from its socket" {
       1U,
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match
     send_acknack(
@@ -265,17 +265,17 @@ async test "reliable writer receives ACKNACK from its socket" {
       writer_address,
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (decoded_acknack, _) = match
     test_receive(() => writer.receive_acknack()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded_acknack.count(), 1U)
   let (retransmitted, _) = match test_receive(() => receive_data(receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(retransmitted.writer_sequence_number(), 1L)
 }
@@ -306,7 +306,7 @@ async test "reliable writer fragments large samples and handles NACK_FRAG" {
   }
   match writer.write(Bytes::from_array(payload)) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(writer.history_length(), 1)
   let (first_message, _) = test_receive(() => receive_message(receiver)).unwrap()
@@ -329,7 +329,7 @@ async test "reliable writer fragments large samples and handles NACK_FRAG" {
   assert_eq(third_fragment.serialized_payload().length(), 610)
   match writer.send_heartbeat() {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (heartbeat, _) = test_receive(() => receive_heartbeat(receiver)).unwrap()
   assert_eq(heartbeat.first_sequence_number(), 1L)
@@ -356,11 +356,11 @@ async test "reliable writer fragments large samples and handles NACK_FRAG" {
       sender.local_addr(),
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match test_receive(() => writer.receive_control()) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (retransmitted_message, _) = test_receive(() => receive_message(receiver)).unwrap()
   let retransmitted = @rtps.DataFragSubmessage::from_submessage(

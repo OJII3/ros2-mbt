@@ -2,6 +2,7 @@
 package "OJII3/ros2-mbt/rtps/discovery"
 
 import {
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/rtps/core",
   "moonbitlang/core/debug",
 }
@@ -117,15 +118,15 @@ pub struct DiscoveryEngine {
   // private fields
 }
 pub fn DiscoveryEngine::advance(Self, Int64) -> DiscoveryEffects
-pub fn DiscoveryEngine::announce_sedp(Self, SedpEndpointData, Array[SpdpParticipantData], Bool) -> Result[Array[DiscoveryOutput], String]
-pub fn DiscoveryEngine::announce_spdp(Self, Bool) -> Result[Array[DiscoveryOutput], String]
-pub fn DiscoveryEngine::new(DiscoveryEndpointConfig) -> Result[Self, String]
+pub fn DiscoveryEngine::announce_sedp(Self, SedpEndpointData, Array[SpdpParticipantData], Bool) -> Result[Array[DiscoveryOutput], @errors.RosError]
+pub fn DiscoveryEngine::announce_spdp(Self, Bool) -> Result[Array[DiscoveryOutput], @errors.RosError]
+pub fn DiscoveryEngine::new(DiscoveryEndpointConfig) -> Result[Self, @errors.RosError]
 pub fn DiscoveryEngine::next_deadline(Self) -> Int64?
 pub fn DiscoveryEngine::next_sedp_sequence_number(Self, SedpEndpointKind) -> Int64
 pub fn DiscoveryEngine::next_sequence_number(Self) -> Int64
 pub fn DiscoveryEngine::participants(Self) -> Array[SpdpParticipantData]
-pub fn DiscoveryEngine::receive(Self, @core.Message, @core.Locator, Int64) -> Result[DiscoveryEffects, String]
-pub fn DiscoveryEngine::replay_sedp(Self, SpdpParticipantData) -> Result[Array[DiscoveryOutput], String]
+pub fn DiscoveryEngine::receive(Self, @core.Message, @core.Locator, Int64) -> Result[DiscoveryEffects, @errors.RosError]
+pub fn DiscoveryEngine::replay_sedp(Self, SpdpParticipantData) -> Result[Array[DiscoveryOutput], @errors.RosError]
 
 pub(all) enum DiscoveryEvent {
   Participant(SpdpParticipantData)
@@ -147,16 +148,16 @@ type DiscoveryRemoteDataReader
 pub struct DiscoverySender {
   // private fields
 }
-pub fn DiscoverySender::announce_sedp(Self, SedpEndpointData, Array[SpdpParticipantData], Bool) -> Result[Array[DiscoveryOutput], String]
-pub fn DiscoverySender::announce_spdp(Self, Bool) -> Result[Array[DiscoveryOutput], String]
+pub fn DiscoverySender::announce_sedp(Self, SedpEndpointData, Array[SpdpParticipantData], Bool) -> Result[Array[DiscoveryOutput], @errors.RosError]
+pub fn DiscoverySender::announce_spdp(Self, Bool) -> Result[Array[DiscoveryOutput], @errors.RosError]
 pub fn DiscoverySender::forget_remote_participant(Self, @core.GuidPrefix) -> Unit
 pub fn DiscoverySender::heartbeats(Self, Array[SpdpParticipantData]) -> Array[DiscoveryOutput]
-pub fn DiscoverySender::new(DiscoveryEndpointConfig) -> Result[Self, String]
+pub fn DiscoverySender::new(DiscoveryEndpointConfig) -> Result[Self, @errors.RosError]
 pub fn DiscoverySender::next_sedp_sequence_number(Self, SedpEndpointKind) -> Int64
 pub fn DiscoverySender::next_sequence_number(Self) -> Int64
-pub fn DiscoverySender::replay_sedp(Self, SpdpParticipantData) -> Result[Array[DiscoveryOutput], String]
-pub fn DiscoverySender::retransmit_acknack(Self, @core.GuidPrefix, @core.AckNackSubmessage, @core.Locator) -> Result[Array[DiscoveryOutput], String]
-pub fn DiscoverySender::retransmit_nackfrag(Self, @core.GuidPrefix, @core.NackFragSubmessage, @core.Locator) -> Result[Array[DiscoveryOutput], String]
+pub fn DiscoverySender::replay_sedp(Self, SpdpParticipantData) -> Result[Array[DiscoveryOutput], @errors.RosError]
+pub fn DiscoverySender::retransmit_acknack(Self, @core.GuidPrefix, @core.AckNackSubmessage, @core.Locator) -> Result[Array[DiscoveryOutput], @errors.RosError]
+pub fn DiscoverySender::retransmit_nackfrag(Self, @core.GuidPrefix, @core.NackFragSubmessage, @core.Locator) -> Result[Array[DiscoveryOutput], @errors.RosError]
 
 type DiscoverySpdpWriterSequence
 
@@ -175,27 +176,27 @@ pub fn SedpEndpointData::add_multicast_locator(Self, @core.Locator) -> Unit
 pub fn SedpEndpointData::add_parameter(Self, @core.Parameter) -> Unit
 pub fn SedpEndpointData::add_unicast_locator(Self, @core.Locator) -> Unit
 pub fn SedpEndpointData::endpoint_guid(Self) -> @core.Guid
-pub fn SedpEndpointData::endpoint_guid_from_key_data(@core.DataSubmessage) -> Result[@core.Guid, String]
+pub fn SedpEndpointData::endpoint_guid_from_key_data(@core.DataSubmessage) -> Result[@core.Guid, @errors.RosError]
 pub fn SedpEndpointData::equal(Self, Self) -> Bool
 pub fn SedpEndpointData::extra_parameters(Self) -> Array[@core.Parameter]
-pub fn SedpEndpointData::from_cdr_bytes(SedpEndpointKind, Bytes) -> Result[Self, String]
-pub fn SedpEndpointData::from_data_submessage(SedpEndpointKind, @core.DataSubmessage) -> Result[Self, String]
-pub fn SedpEndpointData::from_parameter_list(SedpEndpointKind, @core.ParameterList) -> Result[Self, String]
+pub fn SedpEndpointData::from_cdr_bytes(SedpEndpointKind, Bytes) -> Result[Self, @errors.RosError]
+pub fn SedpEndpointData::from_data_submessage(SedpEndpointKind, @core.DataSubmessage) -> Result[Self, @errors.RosError]
+pub fn SedpEndpointData::from_parameter_list(SedpEndpointKind, @core.ParameterList) -> Result[Self, @errors.RosError]
 pub fn SedpEndpointData::kind(Self) -> SedpEndpointKind
 pub fn SedpEndpointData::multicast_locators(Self) -> Array[@core.Locator]
-pub fn SedpEndpointData::new(SedpEndpointKind, @core.Guid, String, String) -> Result[Self, String]
+pub fn SedpEndpointData::new(SedpEndpointKind, @core.Guid, String, String) -> Result[Self, @errors.RosError]
 pub fn SedpEndpointData::not_equal(Self, Self) -> Bool
 pub fn SedpEndpointData::participant_guid(Self) -> @core.Guid
-pub fn SedpEndpointData::qos(Self) -> Result[SedpQos, String]
-pub fn SedpEndpointData::qos_compatible_with(Self, Self) -> Result[Bool, String]
-pub fn SedpEndpointData::to_cdr_bytes(Self, vendor_id? : @core.VendorId) -> Result[Bytes, String]
-pub fn SedpEndpointData::to_data_submessage(Self, @core.EntityId, @core.EntityId, Int64, vendor_id? : @core.VendorId) -> Result[@core.DataSubmessage, String]
+pub fn SedpEndpointData::qos(Self) -> Result[SedpQos, @errors.RosError]
+pub fn SedpEndpointData::qos_compatible_with(Self, Self) -> Result[Bool, @errors.RosError]
+pub fn SedpEndpointData::to_cdr_bytes(Self, vendor_id? : @core.VendorId) -> Result[Bytes, @errors.RosError]
+pub fn SedpEndpointData::to_data_submessage(Self, @core.EntityId, @core.EntityId, Int64, vendor_id? : @core.VendorId) -> Result[@core.DataSubmessage, @errors.RosError]
 pub fn SedpEndpointData::to_dispose_data_submessage(Self, @core.EntityId, @core.EntityId, Int64) -> @core.DataSubmessage
-pub fn SedpEndpointData::to_message(Self, @core.VendorId, @core.EntityId, @core.EntityId, Int64) -> Result[@core.Message, String]
-pub fn SedpEndpointData::to_parameter_list(Self, vendor_id? : @core.VendorId) -> Result[@core.ParameterList, String]
+pub fn SedpEndpointData::to_message(Self, @core.VendorId, @core.EntityId, @core.EntityId, Int64) -> Result[@core.Message, @errors.RosError]
+pub fn SedpEndpointData::to_parameter_list(Self, vendor_id? : @core.VendorId) -> Result[@core.ParameterList, @errors.RosError]
 pub fn SedpEndpointData::to_repr(Self) -> @debug.Repr
 pub fn SedpEndpointData::topic_name(Self) -> String
-pub fn SedpEndpointData::type_hash(Self) -> Result[String?, String]
+pub fn SedpEndpointData::type_hash(Self) -> Result[String?, @errors.RosError]
 pub fn SedpEndpointData::type_name(Self) -> String
 pub fn SedpEndpointData::unicast_locators(Self) -> Array[@core.Locator]
 pub fn SedpEndpointData::with_participant_guid(Self, @core.Guid) -> Self
@@ -209,7 +210,7 @@ pub(all) enum SedpEndpointKind {
 pub fn SedpEndpointKind::builtin_reader_id(Self) -> @core.EntityId
 pub fn SedpEndpointKind::builtin_writer_id(Self) -> @core.EntityId
 pub fn SedpEndpointKind::equal(Self, Self) -> Bool
-pub fn SedpEndpointKind::from_builtin_writer_id(@core.EntityId) -> Result[Self, String]
+pub fn SedpEndpointKind::from_builtin_writer_id(@core.EntityId) -> Result[Self, @errors.RosError]
 pub fn SedpEndpointKind::not_equal(Self, Self) -> Bool
 pub fn SedpEndpointKind::to_repr(Self) -> @debug.Repr
 
@@ -238,8 +239,8 @@ pub fn SedpQos::reliability(Self) -> UInt32
 pub fn SedpQos::reliable(depth? : Int32) -> Self
 pub fn SedpQos::to_repr(Self) -> @debug.Repr
 pub fn SedpQos::with_data_representation(Self, Array[UInt16]) -> Self
-pub fn SedpQos::with_deadline(Self, Int32, UInt32) -> Result[Self, String]
-pub fn SedpQos::with_liveliness(Self, UInt32, Int32, UInt32) -> Result[Self, String]
+pub fn SedpQos::with_deadline(Self, Int32, UInt32) -> Result[Self, @errors.RosError]
+pub fn SedpQos::with_liveliness(Self, UInt32, Int32, UInt32) -> Result[Self, @errors.RosError]
 
 pub struct SpdpParticipantData {
   // private fields
@@ -252,16 +253,16 @@ pub fn SpdpParticipantData::builtin_endpoint_set(Self) -> UInt32
 pub fn SpdpParticipantData::default_multicast_locators(Self) -> Array[@core.Locator]
 pub fn SpdpParticipantData::default_unicast_locators(Self) -> Array[@core.Locator]
 pub fn SpdpParticipantData::domain_id(Self) -> UInt32
-pub fn SpdpParticipantData::from_cdr_bytes(Bytes) -> Result[Self, String]
-pub fn SpdpParticipantData::from_data_submessage(@core.DataSubmessage, default_domain_id? : UInt32) -> Result[Self, String]
-pub fn SpdpParticipantData::from_parameter_list(@core.ParameterList, default_domain_id? : UInt32) -> Result[Self, String]
+pub fn SpdpParticipantData::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
+pub fn SpdpParticipantData::from_data_submessage(@core.DataSubmessage, default_domain_id? : UInt32) -> Result[Self, @errors.RosError]
+pub fn SpdpParticipantData::from_parameter_list(@core.ParameterList, default_domain_id? : UInt32) -> Result[Self, @errors.RosError]
 pub fn SpdpParticipantData::lease_nanoseconds(Self) -> UInt32
 pub fn SpdpParticipantData::lease_seconds(Self) -> Int32
 pub fn SpdpParticipantData::metatraffic_multicast_locators(Self) -> Array[@core.Locator]
 pub fn SpdpParticipantData::metatraffic_unicast_locators(Self) -> Array[@core.Locator]
 pub fn SpdpParticipantData::new(@core.Guid, @core.VendorId, UInt32, Int32, UInt32, UInt32) -> Self
 pub fn SpdpParticipantData::participant_guid(Self) -> @core.Guid
-pub fn SpdpParticipantData::participant_guid_from_key_data(@core.DataSubmessage) -> Result[@core.Guid, String]
+pub fn SpdpParticipantData::participant_guid_from_key_data(@core.DataSubmessage) -> Result[@core.Guid, @errors.RosError]
 pub fn SpdpParticipantData::to_cdr_bytes(Self) -> Bytes
 pub fn SpdpParticipantData::to_data_submessage(Self, @core.EntityId, @core.EntityId, Int64) -> @core.DataSubmessage
 pub fn SpdpParticipantData::to_dispose_data_submessage(Self, @core.EntityId, @core.EntityId, Int64) -> @core.DataSubmessage

@@ -40,7 +40,7 @@ async test "executor discards malformed RTPS datagrams before valid data" {
         if payload == b"valid" {
           Ok("valid")
         } else {
-          Err("invalid test payload")
+          Err(@errors.RosError::invalid_data("invalid test payload"))
         }
       },
       async fn(value) {
@@ -373,7 +373,7 @@ async test "periodic graph HEARTBEAT recovers a missed initial DATA sample" {
     group.spawn_bg(no_wait=true) <| () => {
       match executor.spin() {
         Ok(_) => ()
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
     let (heartbeat, _) = @async.with_timeout(3000, () => {
@@ -653,7 +653,7 @@ async test "reliable RosNode publisher recovers dropped DATA sample via HEARTBEA
     group.spawn_bg(no_wait=true) <| () => {
       match executor.spin() {
         Ok(_) => ()
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
 

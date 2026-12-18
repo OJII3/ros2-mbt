@@ -22,12 +22,12 @@ pub struct Udp {
 ///|
 /// Bind a UDP socket to an address.
 /// Return bind failures as `Err`.
-pub async fn Udp::bind(addr : @socket.Addr) -> Result[Udp, String] {
+pub async fn Udp::bind(addr : @socket.Addr) -> Result[Udp, @errors.RosError] {
   Ok({
     server: UdpServer(addr),
     receive_buffer: FixedArray::make(MAX_DATAGRAM_SIZE, 0),
   }) catch {
-    _ => Err("could not bind UDP socket")
+    _ => Err(@errors.RosError::io("could not bind UDP socket"))
   }
 }
 
@@ -37,12 +37,12 @@ pub async fn Udp::bind(addr : @socket.Addr) -> Result[Udp, String] {
 pub async fn Udp::multicast(
   group : @socket.Addr,
   interface_addr? : @socket.IpAddr,
-) -> Result[Udp, String] {
+) -> Result[Udp, @errors.RosError] {
   Ok({
     server: @socket.UdpServer::multicast(group, interface_addr?),
     receive_buffer: FixedArray::make(MAX_DATAGRAM_SIZE, 0),
   }) catch {
-    _ => Err("could not bind UDP multicast socket")
+    _ => Err(@errors.RosError::io("could not bind UDP multicast socket"))
   }
 }
 
@@ -51,12 +51,13 @@ pub async fn Udp::multicast(
 pub fn Udp::set_multicast_interface(
   self : Udp,
   interface_addr : @socket.IpAddr,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   try {
     self.server.set_multicast_interface(interface_addr)
     Ok(())
   } catch {
-    _ => Err("could not select the UDP multicast interface")
+    _ =>
+      Err(@errors.RosError::io("could not select the UDP multicast interface"))
   }
 }
 
@@ -68,7 +69,9 @@ pub fn Udp::local_addr(self : Udp) -> @socket.Addr {
 
 ///|
 /// Return the bound IPv4 address as an RTPS UDP locator.
-pub fn Udp::local_unicast_locator(self : Udp) -> Result[@rtps.Locator, String] {
+pub fn Udp::local_unicast_locator(
+  self : Udp,
+) -> Result[@rtps.Locator, @errors.RosError] {
   ddsi_udp_locator(self.local_addr())
 }
 
@@ -77,8 +80,13 @@ pub fn Udp::local_unicast_locator(self : Udp) -> Result[@rtps.Locator, String] {
 pub fn Udp::join_multicast_group(
   self : Udp,
   group : @socket.IpAddr,
-) -> Unit raise {
-  self.server.join_multicast_group(group)
+) -> Result[Unit, @errors.RosError] {
+  try {
+    self.server.join_multicast_group(group)
+    Ok(())
+  } catch {
+    _ => Err(@errors.RosError::io("could not join UDP multicast group"))
+  }
 }
 
 ///|
@@ -116,12 +124,16 @@ pub fn Udp::close(self : Udp) -> Unit {
 /// (zero or above 65535) are rejected.
 pub fn udp_locator_to_addr(
   locator : @rtps.Locator,
-) -> Result[@socket.Addr, String] {
+) -> Result[@socket.Addr, @errors.RosError] {
   if locator.kind() != @rtps.LOCATOR_KIND_UDP_V4 {
-    return Err("only UDP/IPv4 RTPS locators are supported")
+    return Err(
+      @errors.RosError::unsupported("only UDP/IPv4 RTPS locators are supported"),
+    )
   }
   if locator.port() == 0U || locator.port() > 65535U {
-    return Err("invalid UDP destination port")
+    return Err(
+      @errors.RosError::invalid_argument("invalid UDP destination port"),
+    )
   }
   let address = locator.address()
   let ip : UInt32 = (address[12].to_int().reinterpret_as_uint() << 24) |
@@ -135,7 +147,7 @@ pub fn udp_locator_to_addr(
 /// Convert all supported UDP/IPv4 locators, ignoring other transport kinds.
 fn udp_locator_to_addrs(
   locators : Array[@rtps.Locator],
-) -> Result[Array[@socket.Addr], String] {
+) -> Result[Array[@socket.Addr], @errors.RosError] {
   let addresses : Array[@socket.Addr] = []
   for locator in locators {
     if locator.kind() != @rtps.LOCATOR_KIND_UDP_V4 {
@@ -149,7 +161,11 @@ fn udp_locator_to_addrs(
     )
   }
   if addresses.length() == 0 {
-    return Err("no supported UDP/IPv4 locators were advertised")
+    return Err(
+      @errors.RosError::not_found(
+        "no supported UDP/IPv4 locators were advertised",
+      ),
+    )
   }
   Ok(addresses)
 }

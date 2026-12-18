@@ -2,6 +2,7 @@
 package "OJII3/ros2-mbt/rtps/core"
 
 import {
+  "OJII3/ros2-mbt/errors",
   "moonbitlang/core/debug",
 }
 
@@ -174,8 +175,8 @@ pub fn AckNackSubmessage::bitmap_base(Self) -> Int64
 pub fn AckNackSubmessage::count(Self) -> UInt32
 pub fn AckNackSubmessage::equal(Self, Self) -> Bool
 pub fn AckNackSubmessage::flags(Self) -> Byte
-pub fn AckNackSubmessage::from_submessage(Submessage) -> Result[Self, String]
-pub fn AckNackSubmessage::new(EntityId, EntityId, Int64, UInt32, Array[UInt32], UInt32) -> Result[Self, String]
+pub fn AckNackSubmessage::from_submessage(Submessage) -> Result[Self, @errors.RosError]
+pub fn AckNackSubmessage::new(EntityId, EntityId, Int64, UInt32, Array[UInt32], UInt32) -> Result[Self, @errors.RosError]
 pub fn AckNackSubmessage::not_equal(Self, Self) -> Bool
 pub fn AckNackSubmessage::num_bits(Self) -> UInt32
 pub fn AckNackSubmessage::reader_id(Self) -> EntityId
@@ -206,9 +207,9 @@ pub fn DataFragSubmessage::flags(Self) -> Byte
 pub fn DataFragSubmessage::fragment_size(Self) -> UInt16
 pub fn DataFragSubmessage::fragment_starting_number(Self) -> UInt32
 pub fn DataFragSubmessage::fragments_in_submessage(Self) -> UInt16
-pub fn DataFragSubmessage::from_submessage(Submessage) -> Result[Self, String]
+pub fn DataFragSubmessage::from_submessage(Submessage) -> Result[Self, @errors.RosError]
 pub fn DataFragSubmessage::inline_qos(Self) -> Bytes
-pub fn DataFragSubmessage::new(EntityId, EntityId, Int64, UInt32, UInt16, UInt16, UInt32, Bytes) -> Result[Self, String]
+pub fn DataFragSubmessage::new(EntityId, EntityId, Int64, UInt32, UInt16, UInt16, UInt32, Bytes) -> Result[Self, @errors.RosError]
 pub fn DataFragSubmessage::not_equal(Self, Self) -> Bool
 pub fn DataFragSubmessage::reader_id(Self) -> EntityId
 pub fn DataFragSubmessage::sample_size(Self) -> UInt32
@@ -234,16 +235,16 @@ pub struct DataSubmessage {
 }
 pub fn DataSubmessage::equal(Self, Self) -> Bool
 pub fn DataSubmessage::flags(Self) -> Byte
-pub fn DataSubmessage::fragment_data(Self, Int32) -> Result[Array[DataFragSubmessage], String]
-pub fn DataSubmessage::from_submessage(Submessage) -> Result[Self, String]
+pub fn DataSubmessage::fragment_data(Self, Int32) -> Result[Array[DataFragSubmessage], @errors.RosError]
+pub fn DataSubmessage::from_submessage(Submessage) -> Result[Self, @errors.RosError]
 pub fn DataSubmessage::inline_qos(Self) -> Bytes
 pub fn DataSubmessage::new(EntityId, EntityId, Int64, Bytes) -> Self
 pub fn DataSubmessage::not_equal(Self, Self) -> Bool
 pub fn DataSubmessage::reader_id(Self) -> EntityId
-pub fn DataSubmessage::related_sample_identity(Self) -> Result[SampleIdentity?, String]
-pub fn DataSubmessage::sample_identity(Self, GuidPrefix) -> Result[SampleIdentity, String]
+pub fn DataSubmessage::related_sample_identity(Self) -> Result[SampleIdentity?, @errors.RosError]
+pub fn DataSubmessage::sample_identity(Self, GuidPrefix) -> Result[SampleIdentity, @errors.RosError]
 pub fn DataSubmessage::serialized_payload(Self) -> Bytes
-pub fn DataSubmessage::status_info(Self) -> Result[UInt32?, String]
+pub fn DataSubmessage::status_info(Self) -> Result[UInt32?, @errors.RosError]
 pub fn DataSubmessage::to_message(Self, GuidPrefix, VendorId) -> Message
 pub fn DataSubmessage::to_payload(Self) -> Bytes
 pub fn DataSubmessage::to_repr(Self) -> @debug.Repr
@@ -261,10 +262,10 @@ pub struct EntityId {
   kind : Byte
 }
 pub fn EntityId::equal(Self, Self) -> Bool
-pub fn EntityId::from_bytes(Bytes) -> Result[Self, String]
+pub fn EntityId::from_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn EntityId::key(Self) -> Bytes
 pub fn EntityId::kind(Self) -> Byte
-pub fn EntityId::new(Bytes, Byte) -> Result[Self, String]
+pub fn EntityId::new(Bytes, Byte) -> Result[Self, @errors.RosError]
 pub fn EntityId::not_equal(Self, Self) -> Bool
 pub fn EntityId::to_bytes(Self) -> Bytes
 pub fn EntityId::to_repr(Self) -> @debug.Repr
@@ -283,12 +284,12 @@ pub struct GapSubmessage {
 pub fn GapSubmessage::contains_sequence(Self, Int64) -> Bool
 pub fn GapSubmessage::equal(Self, Self) -> Bool
 pub fn GapSubmessage::flags(Self) -> Byte
-pub fn GapSubmessage::from_submessage(Submessage) -> Result[Self, String]
+pub fn GapSubmessage::from_submessage(Submessage) -> Result[Self, @errors.RosError]
 pub fn GapSubmessage::gap_list_base(Self) -> Int64
 pub fn GapSubmessage::gap_list_bitmap(Self) -> Array[UInt32]
 pub fn GapSubmessage::gap_list_num_bits(Self) -> UInt32
 pub fn GapSubmessage::gap_start(Self) -> Int64
-pub fn GapSubmessage::new(EntityId, EntityId, Int64, Int64, UInt32, Array[UInt32]) -> Result[Self, String]
+pub fn GapSubmessage::new(EntityId, EntityId, Int64, Int64, UInt32, Array[UInt32]) -> Result[Self, @errors.RosError]
 pub fn GapSubmessage::not_equal(Self, Self) -> Bool
 pub fn GapSubmessage::reader_id(Self) -> EntityId
 pub fn GapSubmessage::to_message(Self, GuidPrefix, VendorId) -> Message
@@ -304,7 +305,7 @@ pub struct Guid {
 }
 pub fn Guid::entity_id(Self) -> EntityId
 pub fn Guid::equal(Self, Self) -> Bool
-pub fn Guid::from_bytes(Bytes) -> Result[Self, String]
+pub fn Guid::from_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn Guid::new(GuidPrefix, EntityId) -> Self
 pub fn Guid::not_equal(Self, Self) -> Bool
 pub fn Guid::prefix(Self) -> GuidPrefix
@@ -317,8 +318,8 @@ pub struct GuidPrefix {
 }
 pub fn GuidPrefix::as_bytes(Self) -> Bytes
 pub fn GuidPrefix::equal(Self, Self) -> Bool
-pub fn GuidPrefix::from_array(Array[Byte]) -> Result[Self, String]
-pub fn GuidPrefix::new(Bytes) -> Result[Self, String]
+pub fn GuidPrefix::from_array(Array[Byte]) -> Result[Self, @errors.RosError]
+pub fn GuidPrefix::new(Bytes) -> Result[Self, @errors.RosError]
 pub fn GuidPrefix::not_equal(Self, Self) -> Bool
 pub fn GuidPrefix::to_repr(Self) -> @debug.Repr
 
@@ -329,7 +330,7 @@ pub struct Header {
   guid_prefix : GuidPrefix
 }
 pub fn Header::equal(Self, Self) -> Bool
-pub fn Header::from_bytes(Bytes) -> Result[Self, String]
+pub fn Header::from_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn Header::guid_prefix(Self) -> GuidPrefix
 pub fn Header::new(GuidPrefix, VendorId) -> Self
 pub fn Header::not_equal(Self, Self) -> Bool
@@ -348,9 +349,9 @@ pub struct HeartbeatFragSubmessage {
 pub fn HeartbeatFragSubmessage::count(Self) -> UInt32
 pub fn HeartbeatFragSubmessage::equal(Self, Self) -> Bool
 pub fn HeartbeatFragSubmessage::flags(Self) -> Byte
-pub fn HeartbeatFragSubmessage::from_submessage(Submessage) -> Result[Self, String]
+pub fn HeartbeatFragSubmessage::from_submessage(Submessage) -> Result[Self, @errors.RosError]
 pub fn HeartbeatFragSubmessage::last_fragment_number(Self) -> UInt32
-pub fn HeartbeatFragSubmessage::new(EntityId, EntityId, Int64, UInt32, UInt32) -> Result[Self, String]
+pub fn HeartbeatFragSubmessage::new(EntityId, EntityId, Int64, UInt32, UInt32) -> Result[Self, @errors.RosError]
 pub fn HeartbeatFragSubmessage::not_equal(Self, Self) -> Bool
 pub fn HeartbeatFragSubmessage::reader_id(Self) -> EntityId
 pub fn HeartbeatFragSubmessage::to_message(Self, GuidPrefix, VendorId) -> Message
@@ -373,9 +374,9 @@ pub fn HeartbeatSubmessage::count(Self) -> UInt32
 pub fn HeartbeatSubmessage::equal(Self, Self) -> Bool
 pub fn HeartbeatSubmessage::first_sequence_number(Self) -> Int64
 pub fn HeartbeatSubmessage::flags(Self) -> Byte
-pub fn HeartbeatSubmessage::from_submessage(Submessage) -> Result[Self, String]
+pub fn HeartbeatSubmessage::from_submessage(Submessage) -> Result[Self, @errors.RosError]
 pub fn HeartbeatSubmessage::last_sequence_number(Self) -> Int64
-pub fn HeartbeatSubmessage::new(EntityId, EntityId, Int64, Int64, UInt32) -> Result[Self, String]
+pub fn HeartbeatSubmessage::new(EntityId, EntityId, Int64, Int64, UInt32) -> Result[Self, @errors.RosError]
 pub fn HeartbeatSubmessage::not_equal(Self, Self) -> Bool
 pub fn HeartbeatSubmessage::reader_id(Self) -> EntityId
 pub fn HeartbeatSubmessage::to_message(Self, GuidPrefix, VendorId) -> Message
@@ -392,7 +393,7 @@ pub struct InfoDestinationSubmessage {
 }
 pub fn InfoDestinationSubmessage::equal(Self, Self) -> Bool
 pub fn InfoDestinationSubmessage::flags(Self) -> Byte
-pub fn InfoDestinationSubmessage::from_submessage(Submessage) -> Result[Self, String]
+pub fn InfoDestinationSubmessage::from_submessage(Submessage) -> Result[Self, @errors.RosError]
 pub fn InfoDestinationSubmessage::guid_prefix(Self) -> GuidPrefix
 pub fn InfoDestinationSubmessage::new(GuidPrefix) -> Self
 pub fn InfoDestinationSubmessage::not_equal(Self, Self) -> Bool
@@ -411,7 +412,7 @@ pub struct InfoTimestampSubmessage {
 pub fn InfoTimestampSubmessage::equal(Self, Self) -> Bool
 pub fn InfoTimestampSubmessage::flags(Self) -> Byte
 pub fn InfoTimestampSubmessage::fraction(Self) -> UInt32
-pub fn InfoTimestampSubmessage::from_submessage(Submessage) -> Result[Self, String]
+pub fn InfoTimestampSubmessage::from_submessage(Submessage) -> Result[Self, @errors.RosError]
 pub fn InfoTimestampSubmessage::invalid() -> Self
 pub fn InfoTimestampSubmessage::is_valid(Self) -> Bool
 pub fn InfoTimestampSubmessage::new(Int32, UInt32) -> Self
@@ -430,28 +431,28 @@ pub struct Locator {
 }
 pub fn Locator::address(Self) -> Bytes
 pub fn Locator::equal(Self, Self) -> Bool
-pub fn Locator::from_bytes(Bytes) -> Result[Self, String]
+pub fn Locator::from_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn Locator::kind(Self) -> Int32
-pub fn Locator::new(Int32, UInt32, Bytes) -> Result[Self, String]
+pub fn Locator::new(Int32, UInt32, Bytes) -> Result[Self, @errors.RosError]
 pub fn Locator::not_equal(Self, Self) -> Bool
 pub fn Locator::port(Self) -> UInt32
 pub fn Locator::to_bytes(Self) -> Bytes
 pub fn Locator::to_repr(Self) -> @debug.Repr
-pub fn Locator::udp_v4(Bytes, UInt32) -> Result[Self, String]
+pub fn Locator::udp_v4(Bytes, UInt32) -> Result[Self, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct Message {
   // private fields
 }
 pub fn Message::add(Self, Submessage) -> Unit
-pub fn Message::destination_contexts(Self) -> Result[Array[GuidPrefix?], String]
+pub fn Message::destination_contexts(Self) -> Result[Array[GuidPrefix?], @errors.RosError]
 pub fn Message::equal(Self, Self) -> Bool
-pub fn Message::from_bytes(Bytes) -> Result[Self, String]
+pub fn Message::from_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn Message::header(Self) -> Header
 pub fn Message::new(Header) -> Self
 pub fn Message::not_equal(Self, Self) -> Bool
 pub fn Message::submessages(Self) -> Array[Submessage]
-pub fn Message::to_bytes(Self) -> Result[Bytes, String]
+pub fn Message::to_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Message::to_repr(Self) -> @debug.Repr
 pub fn Message::with_destination_guid_prefix(Self, GuidPrefix) -> Self
 
@@ -471,8 +472,8 @@ pub fn NackFragSubmessage::bitmap_base(Self) -> UInt32
 pub fn NackFragSubmessage::count(Self) -> UInt32
 pub fn NackFragSubmessage::equal(Self, Self) -> Bool
 pub fn NackFragSubmessage::flags(Self) -> Byte
-pub fn NackFragSubmessage::from_submessage(Submessage) -> Result[Self, String]
-pub fn NackFragSubmessage::new(EntityId, EntityId, Int64, UInt32, UInt32, Array[UInt32], UInt32) -> Result[Self, String]
+pub fn NackFragSubmessage::from_submessage(Submessage) -> Result[Self, @errors.RosError]
+pub fn NackFragSubmessage::new(EntityId, EntityId, Int64, UInt32, UInt32, Array[UInt32], UInt32) -> Result[Self, @errors.RosError]
 pub fn NackFragSubmessage::not_equal(Self, Self) -> Bool
 pub fn NackFragSubmessage::num_bits(Self) -> UInt32
 pub fn NackFragSubmessage::reader_id(Self) -> EntityId
@@ -499,9 +500,9 @@ pub struct ParameterList {
   // private fields
 }
 pub fn ParameterList::add(Self, Parameter) -> Unit
-pub fn ParameterList::from_bytes(Bytes) -> Result[(Self, Int32), String]
-pub fn ParameterList::from_cdr_bytes(Bytes) -> Result[Self, String]
-pub fn ParameterList::from_data_bytes(Bytes) -> Result[Self, String]
+pub fn ParameterList::from_bytes(Bytes) -> Result[(Self, Int32), @errors.RosError]
+pub fn ParameterList::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
+pub fn ParameterList::from_data_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn ParameterList::new() -> Self
 pub fn ParameterList::to_bytes(Self) -> Bytes
 pub fn ParameterList::to_cdr_bytes(Self) -> Bytes
@@ -520,20 +521,20 @@ pub fn ProtocolVersion::to_repr(Self) -> @debug.Repr
 pub struct ReliableDataReader {
   // private fields
 }
-pub fn ReliableDataReader::accept_best_effort_fragment(Self, DataFragSubmessage) -> Result[DataSubmessage?, String]
-pub fn ReliableDataReader::accept_data(Self, DataSubmessage) -> Result[Unit, String]
-pub fn ReliableDataReader::accept_data_frag(Self, DataFragSubmessage) -> Result[DataSubmessage?, String]
-pub fn ReliableDataReader::accept_gap(Self, GapSubmessage) -> Result[Unit, String]
-pub fn ReliableDataReader::acknack_for_heartbeat(Self, HeartbeatSubmessage) -> Result[AckNackSubmessage, String]
-pub fn ReliableDataReader::acknacks_for_heartbeat(Self, HeartbeatSubmessage) -> Result[Array[AckNackSubmessage], String]
+pub fn ReliableDataReader::accept_best_effort_fragment(Self, DataFragSubmessage) -> Result[DataSubmessage?, @errors.RosError]
+pub fn ReliableDataReader::accept_data(Self, DataSubmessage) -> Result[Unit, @errors.RosError]
+pub fn ReliableDataReader::accept_data_frag(Self, DataFragSubmessage) -> Result[DataSubmessage?, @errors.RosError]
+pub fn ReliableDataReader::accept_gap(Self, GapSubmessage) -> Result[Unit, @errors.RosError]
+pub fn ReliableDataReader::acknack_for_heartbeat(Self, HeartbeatSubmessage) -> Result[AckNackSubmessage, @errors.RosError]
+pub fn ReliableDataReader::acknacks_for_heartbeat(Self, HeartbeatSubmessage) -> Result[Array[AckNackSubmessage], @errors.RosError]
 pub fn ReliableDataReader::acknowledged_through(Self) -> Int64
 pub fn ReliableDataReader::fragment_receive_usage(Self) -> (Int32, Int32)
 pub fn ReliableDataReader::has_incomplete_fragment(Self, Int64) -> Bool
 pub fn ReliableDataReader::has_received_sequence(Self, Int64) -> Bool
 pub fn ReliableDataReader::incomplete_fragment_payload_bytes(Self) -> Int32
 pub fn ReliableDataReader::incomplete_fragment_sequences(Self) -> Array[Int64]
-pub fn ReliableDataReader::nackfrag_for_heartbeat_frag(Self, HeartbeatFragSubmessage) -> Result[NackFragSubmessage, String]
-pub fn ReliableDataReader::nackfrags_for_heartbeat_frag(Self, HeartbeatFragSubmessage) -> Result[Array[NackFragSubmessage], String]
+pub fn ReliableDataReader::nackfrag_for_heartbeat_frag(Self, HeartbeatFragSubmessage) -> Result[NackFragSubmessage, @errors.RosError]
+pub fn ReliableDataReader::nackfrags_for_heartbeat_frag(Self, HeartbeatFragSubmessage) -> Result[Array[NackFragSubmessage], @errors.RosError]
 pub fn ReliableDataReader::new(EntityId, EntityId) -> Self
 pub fn ReliableDataReader::next_acknack_count(Self) -> UInt32
 pub fn ReliableDataReader::next_nackfrag_count(Self) -> UInt32
@@ -554,8 +555,8 @@ pub struct SampleIdentity {
   sequence_number : Int64
 }
 pub fn SampleIdentity::equal(Self, Self) -> Bool
-pub fn SampleIdentity::from_bytes(Bytes) -> Result[Self, String]
-pub fn SampleIdentity::new(Guid, Int64) -> Result[Self, String]
+pub fn SampleIdentity::from_bytes(Bytes) -> Result[Self, @errors.RosError]
+pub fn SampleIdentity::new(Guid, Int64) -> Result[Self, @errors.RosError]
 pub fn SampleIdentity::not_equal(Self, Self) -> Bool
 pub fn SampleIdentity::sequence_number(Self) -> Int64
 pub fn SampleIdentity::to_bytes(Self) -> Bytes
@@ -571,12 +572,12 @@ pub struct Submessage {
 }
 pub fn Submessage::equal(Self, Self) -> Bool
 pub fn Submessage::flags(Self) -> Byte
-pub fn Submessage::from_bytes(Bytes) -> Result[(Self, Int32), String]
+pub fn Submessage::from_bytes(Bytes) -> Result[(Self, Int32), @errors.RosError]
 pub fn Submessage::id(Self) -> SubmessageId
 pub fn Submessage::little_endian(Self) -> Self
 pub fn Submessage::new(SubmessageId, Byte, Bytes) -> Self
 pub fn Submessage::not_equal(Self, Self) -> Bool
-pub fn Submessage::to_bytes(Self) -> Result[Bytes, String]
+pub fn Submessage::to_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Submessage::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
@@ -595,7 +596,7 @@ pub(all) enum SubmessageId {
   Unknown(Byte)
 }
 pub fn SubmessageId::equal(Self, Self) -> Bool
-pub fn SubmessageId::from_byte(Byte) -> Result[Self, String]
+pub fn SubmessageId::from_byte(Byte) -> Result[Self, @errors.RosError]
 pub fn SubmessageId::not_equal(Self, Self) -> Bool
 pub fn SubmessageId::to_byte(Self) -> Byte
 pub fn SubmessageId::to_repr(Self) -> @debug.Repr

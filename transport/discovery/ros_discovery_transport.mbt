@@ -9,7 +9,7 @@ pub async fn send_ros_discovery_info(
   writer_id : @rtps.EntityId,
   writer_sequence_number : Int64,
   destination : @socket.Addr,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let data = @rtps.DataSubmessage::new(
     reader_id,
     writer_id,
@@ -27,7 +27,10 @@ pub async fn send_ros_discovery_info(
 /// Receive and decode one ROS graph-discovery DATA sample.
 pub async fn receive_ros_discovery_info(
   socket : @wire.Udp,
-) -> Result[(@rmw_dds_common.ParticipantEntitiesInfo, @socket.Addr), String] {
+) -> Result[
+  (@rmw_dds_common.ParticipantEntitiesInfo, @socket.Addr),
+  @errors.RosError,
+] {
   let (message, source) = match @wire.receive_rtps_message(socket) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -49,5 +52,9 @@ pub async fn receive_ros_discovery_info(
     }
     return Ok((info, source))
   }
-  Err("RTPS datagram does not contain a DATA submessage")
+  Err(
+    @errors.RosError::not_found(
+      "RTPS datagram does not contain a DATA submessage",
+    ),
+  )
 }

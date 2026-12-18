@@ -1,5 +1,5 @@
 ///|
-fn sedp_test_guid(kind : Byte) -> Result[@core.Guid, String] {
+fn sedp_test_guid(kind : Byte) -> Result[@core.Guid, @errors.RosError] {
   match @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Err(message) => Err(message)
     Ok(prefix) =>
@@ -39,15 +39,15 @@ fn sedp_test_octet_sequence_be(value : Bytes) -> Bytes {
 test "SEDP endpoint data round trips required fields and locators" {
   let endpoint_guid = match sedp_test_guid(0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let participant_guid = match sedp_test_guid(0xC1) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let locator = match @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7410) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let endpoint = match
     @discovery.SedpEndpointData::new(
@@ -57,7 +57,7 @@ test "SEDP endpoint data round trips required fields and locators" {
       "std_msgs::msg::dds_::String_",
     ) {
     Ok(value) => value.with_participant_guid(participant_guid)
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   endpoint.add_unicast_locator(locator)
   endpoint.add_parameter(
@@ -71,11 +71,11 @@ test "SEDP endpoint data round trips required fields and locators" {
   )
   let encoded = match endpoint.to_cdr_bytes() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let encoded_parameters = match @core.ParameterList::from_cdr_bytes(encoded) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let mut key_hash_found = false
   let mut type_max_size_found = false
@@ -103,7 +103,7 @@ test "SEDP endpoint data round trips required fields and locators" {
   let decoded = match
     @discovery.SedpEndpointData::from_cdr_bytes(Publication, encoded) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.endpoint_guid(), endpoint_guid)
   assert_eq(decoded.participant_guid(), participant_guid)
@@ -122,18 +122,18 @@ test "SEDP endpoint data round trips required fields and locators" {
   assert_eq(decoded.type_hash(), Ok(Some("RIHS01_000102")))
   let reencoded = match decoded.to_cdr_bytes() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(reencoded, encoded)
   let vendor_encoded = match
     endpoint.to_cdr_bytes(vendor_id=@core.VendorId::new(1, 15)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let vendor_parameters = match
     @core.ParameterList::from_cdr_bytes(vendor_encoded) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let mut protocol_found = false
   let mut vendor_found = false
@@ -151,26 +151,26 @@ test "SEDP endpoint data round trips required fields and locators" {
   assert_true(vendor_found)
   let reader_id = match @core.EntityId::new(b"rdr", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match @core.EntityId::new(b"wrt", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let data = match endpoint.to_data_submessage(reader_id, writer_id, 1L) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let parsed = match
     @discovery.SedpEndpointData::from_data_submessage(Publication, data) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(parsed.topic_name(), endpoint.topic_name())
   let message = match
     endpoint.to_message(@core.VendorId::new(1, 15), reader_id, writer_id, 1L) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(message.submessages().length(), 1)
 }
@@ -337,15 +337,15 @@ test "SEDP parser rejects missing required fields" {
 test "SEDP resolves predefined builtin writer entity IDs" {
   let publication_writer = match @core.EntityId::new(b"\x00\x00\x03", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let subscription_writer = match @core.EntityId::new(b"\x00\x00\x04", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let unknown_writer = match @core.EntityId::new(b"\x00\x00\x05", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(
     @discovery.SedpEndpointKind::from_builtin_writer_id(publication_writer),
@@ -382,15 +382,15 @@ test "SEDP reads basic QoS and checks offered compatibility" {
   let prefix = match
     @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match @core.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let reader_id = match @core.EntityId::new(b"sub", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let publication = match
     @discovery.SedpEndpointData::new(
@@ -400,7 +400,7 @@ test "SEDP reads basic QoS and checks offered compatibility" {
       "std_msgs::msg::dds_::String_",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   publication.add_parameter(
     @discovery.qos_reliability(@discovery.RELIABILITY_RELIABLE, 0, 0),
@@ -419,7 +419,7 @@ test "SEDP reads basic QoS and checks offered compatibility" {
       "std_msgs::msg::dds_::String_",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   subscription.add_parameter(
     @discovery.qos_reliability(@discovery.RELIABILITY_BEST_EFFORT, 0, 0),
@@ -432,14 +432,14 @@ test "SEDP reads basic QoS and checks offered compatibility" {
   )
   let qos = match publication.qos() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(qos.reliability(), @discovery.RELIABILITY_RELIABLE)
   assert_eq(qos.durability(), @discovery.DURABILITY_TRANSIENT_LOCAL)
   assert_true(
     match publication.qos_compatible_with(subscription) {
       Ok(value) => value
-      Err(message) => fail(message)
+      Err(message) => fail(message.to_string())
     },
   )
   assert_true(subscription.qos_compatible_with(publication) is Err(_))
@@ -687,7 +687,7 @@ test "SEDP rejects overflowing variable-length fields" {
 test "SEDP subscription advertises that it does not expect inline QoS" {
   let endpoint_guid = match sedp_test_guid(0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let endpoint = match
     @discovery.SedpEndpointData::new(
@@ -697,11 +697,11 @@ test "SEDP subscription advertises that it does not expect inline QoS" {
       "std_msgs::msg::dds_::String_",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let parameters = match endpoint.to_parameter_list() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let mut expects_inline_qos_found = false
   for parameter in parameters.values() {
@@ -717,7 +717,7 @@ test "SEDP subscription advertises that it does not expect inline QoS" {
 test "SEDP does not duplicate direction-specific standard parameters" {
   let endpoint_guid = match sedp_test_guid(0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let endpoint = match
     @discovery.SedpEndpointData::new(
@@ -727,12 +727,12 @@ test "SEDP does not duplicate direction-specific standard parameters" {
       "std_msgs::msg::dds_::String_",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   endpoint.add_parameter(@discovery.qos_type_max_size_serialized(1024))
   let parameters = match endpoint.to_parameter_list() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let mut count = 0
   for parameter in parameters.values() {

@@ -6,6 +6,7 @@ import {
   "OJII3/ros2-mbt/transport",
   "moonbitlang/core/async",
   "moonbitlang/core/env",
+  "OJII3/ros2-mbt/errors",
 }
 
 supported_targets = "native"

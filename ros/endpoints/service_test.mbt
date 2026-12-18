@@ -26,7 +26,7 @@ test "ROS service descriptor maps request and response endpoints" {
       "/add_two_ints", "example_interfaces", "AddTwoInts",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(service.ros_name(), "/add_two_ints")
   assert_eq(service.dds_request_name(), "rq/add_two_intsRequest")
@@ -42,16 +42,16 @@ test "ROS service descriptor maps request and response endpoints" {
   let prefix = match
     @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let endpoint_id = match @core.EntityId::new(b"svc", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let request = match
     service.request_to_sedp(Publication, @core.Guid::new(prefix, endpoint_id)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(request.topic_name(), "rq/add_two_intsRequest")
   assert_eq(
@@ -60,14 +60,14 @@ test "ROS service descriptor maps request and response endpoints" {
   )
   let request_qos = match request.qos() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(request_qos.reliability(), @discovery.RELIABILITY_RELIABLE)
   assert_eq(request_qos.depth(), 10)
   let response = match
     service.response_to_sedp(Subscription, @core.Guid::new(prefix, endpoint_id)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(response.topic_name(), "rr/add_two_intsReply")
   assert_eq(
@@ -80,16 +80,16 @@ test "ROS service descriptor maps request and response endpoints" {
 test "ROS service rejects incompatible QoS" {
   let service = match @endpoints.RosService::new("/service", "pkg", "Type") {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let prefix = match
     @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let endpoint_id = match @core.EntityId::new(b"svc", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_true(
     service.request_to_sedp(

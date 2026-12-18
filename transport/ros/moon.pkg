@@ -9,6 +9,7 @@ import {
   "OJII3/ros2-mbt/rtps",
   "OJII3/ros2-mbt/transport/discovery",
   "OJII3/ros2-mbt/transport/wire",
+  "OJII3/ros2-mbt/errors",
 }
 
 max_concurrent_tests = 1

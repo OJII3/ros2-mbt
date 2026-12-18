@@ -50,7 +50,7 @@ pub fn Vector3::z(self : Vector3) -> Double {
 pub fn Vector3::write_cdr(
   self : Vector3,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   writer.write_f64(self.x)
   writer.write_f64(self.y)
   writer.write_f64(self.z)
@@ -59,7 +59,9 @@ pub fn Vector3::write_cdr(
 
 ///|
 /// Read a `geometry_msgs/msg/Vector3` value from an existing CDR stream.
-pub fn Vector3::read_cdr(reader : @cdr.Reader) -> Result[Vector3, String] {
+pub fn Vector3::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[Vector3, @errors.RosError] {
   let x = match reader.read_f64() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -85,7 +87,9 @@ pub fn Vector3::to_cdr_bytes(self : Vector3) -> Bytes {
 
 ///|
 /// Parse a CDR little-endian `geometry_msgs/msg/Vector3` message.
-pub fn Vector3::from_cdr_bytes(input : Bytes) -> Result[Vector3, String] {
+pub fn Vector3::from_cdr_bytes(
+  input : Bytes,
+) -> Result[Vector3, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -95,7 +99,11 @@ pub fn Vector3::from_cdr_bytes(input : Bytes) -> Result[Vector3, String] {
     Err(message) => return Err(message)
   }
   if !reader.remaining_is_zero_padding(8) {
-    return Err("trailing bytes after geometry_msgs/msg/Vector3")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after geometry_msgs/msg/Vector3",
+      ),
+    )
   }
   Ok(vector)
 }
@@ -137,7 +145,7 @@ pub fn Twist::angular(self : Twist) -> Vector3 {
 pub fn Twist::write_cdr(
   self : Twist,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.linear.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -146,7 +154,7 @@ pub fn Twist::write_cdr(
 
 ///|
 /// Read a `geometry_msgs/msg/Twist` value from an existing CDR stream.
-pub fn Twist::read_cdr(reader : @cdr.Reader) -> Result[Twist, String] {
+pub fn Twist::read_cdr(reader : @cdr.Reader) -> Result[Twist, @errors.RosError] {
   let linear = match Vector3::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -168,7 +176,7 @@ pub fn Twist::to_cdr_bytes(self : Twist) -> Bytes {
 
 ///|
 /// Parse a CDR little-endian `geometry_msgs/msg/Twist` message.
-pub fn Twist::from_cdr_bytes(input : Bytes) -> Result[Twist, String] {
+pub fn Twist::from_cdr_bytes(input : Bytes) -> Result[Twist, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -178,7 +186,11 @@ pub fn Twist::from_cdr_bytes(input : Bytes) -> Result[Twist, String] {
     Err(message) => return Err(message)
   }
   if !reader.remaining_is_zero_padding(8) {
-    return Err("trailing bytes after geometry_msgs/msg/Twist")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after geometry_msgs/msg/Twist",
+      ),
+    )
   }
   Ok(twist)
 }
@@ -234,7 +246,7 @@ pub fn Point::z(self : Point) -> Double {
 pub fn Point::write_cdr(
   self : Point,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   writer.write_f64(self.x)
   writer.write_f64(self.y)
   writer.write_f64(self.z)
@@ -243,7 +255,7 @@ pub fn Point::write_cdr(
 
 ///|
 /// Parse a point from ROS 2 CDR.
-pub fn Point::read_cdr(reader : @cdr.Reader) -> Result[Point, String] {
+pub fn Point::read_cdr(reader : @cdr.Reader) -> Result[Point, @errors.RosError] {
   let x = match reader.read_f64() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -261,7 +273,7 @@ pub fn Point::read_cdr(reader : @cdr.Reader) -> Result[Point, String] {
 
 ///|
 /// Serialize the point as CDR bytes.
-pub fn Point::to_cdr_bytes(self : Point) -> Result[Bytes, String] {
+pub fn Point::to_cdr_bytes(self : Point) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -271,7 +283,7 @@ pub fn Point::to_cdr_bytes(self : Point) -> Result[Bytes, String] {
 
 ///|
 /// Parse a point from CDR bytes.
-pub fn Point::from_cdr_bytes(input : Bytes) -> Result[Point, String] {
+pub fn Point::from_cdr_bytes(input : Bytes) -> Result[Point, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -281,7 +293,11 @@ pub fn Point::from_cdr_bytes(input : Bytes) -> Result[Point, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -350,7 +366,7 @@ pub fn Quaternion::w(self : Quaternion) -> Double {
 pub fn Quaternion::write_cdr(
   self : Quaternion,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   writer.write_f64(self.x)
   writer.write_f64(self.y)
   writer.write_f64(self.z)
@@ -360,7 +376,9 @@ pub fn Quaternion::write_cdr(
 
 ///|
 /// Parse a quaternion from ROS 2 CDR.
-pub fn Quaternion::read_cdr(reader : @cdr.Reader) -> Result[Quaternion, String] {
+pub fn Quaternion::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[Quaternion, @errors.RosError] {
   let x = match reader.read_f64() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -382,7 +400,9 @@ pub fn Quaternion::read_cdr(reader : @cdr.Reader) -> Result[Quaternion, String] 
 
 ///|
 /// Serialize the quaternion as CDR bytes.
-pub fn Quaternion::to_cdr_bytes(self : Quaternion) -> Result[Bytes, String] {
+pub fn Quaternion::to_cdr_bytes(
+  self : Quaternion,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -392,7 +412,9 @@ pub fn Quaternion::to_cdr_bytes(self : Quaternion) -> Result[Bytes, String] {
 
 ///|
 /// Parse a quaternion from CDR bytes.
-pub fn Quaternion::from_cdr_bytes(input : Bytes) -> Result[Quaternion, String] {
+pub fn Quaternion::from_cdr_bytes(
+  input : Bytes,
+) -> Result[Quaternion, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -402,7 +424,11 @@ pub fn Quaternion::from_cdr_bytes(input : Bytes) -> Result[Quaternion, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -446,7 +472,7 @@ pub fn Pose::orientation(self : Pose) -> Quaternion {
 pub fn Pose::write_cdr(
   self : Pose,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.position.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -458,7 +484,7 @@ pub fn Pose::write_cdr(
 
 ///|
 /// Parse a pose from ROS 2 CDR.
-pub fn Pose::read_cdr(reader : @cdr.Reader) -> Result[Pose, String] {
+pub fn Pose::read_cdr(reader : @cdr.Reader) -> Result[Pose, @errors.RosError] {
   let position = match Point::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -472,7 +498,7 @@ pub fn Pose::read_cdr(reader : @cdr.Reader) -> Result[Pose, String] {
 
 ///|
 /// Serialize the pose as CDR bytes.
-pub fn Pose::to_cdr_bytes(self : Pose) -> Result[Bytes, String] {
+pub fn Pose::to_cdr_bytes(self : Pose) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -482,7 +508,7 @@ pub fn Pose::to_cdr_bytes(self : Pose) -> Result[Bytes, String] {
 
 ///|
 /// Parse a pose from CDR bytes.
-pub fn Pose::from_cdr_bytes(input : Bytes) -> Result[Pose, String] {
+pub fn Pose::from_cdr_bytes(input : Bytes) -> Result[Pose, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -492,7 +518,11 @@ pub fn Pose::from_cdr_bytes(input : Bytes) -> Result[Pose, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -543,7 +573,7 @@ pub fn Transform::rotation(self : Transform) -> Quaternion {
 pub fn Transform::write_cdr(
   self : Transform,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.translation.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -555,7 +585,9 @@ pub fn Transform::write_cdr(
 
 ///|
 /// Parse a transform from ROS 2 CDR.
-pub fn Transform::read_cdr(reader : @cdr.Reader) -> Result[Transform, String] {
+pub fn Transform::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[Transform, @errors.RosError] {
   let translation = match Vector3::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -569,7 +601,9 @@ pub fn Transform::read_cdr(reader : @cdr.Reader) -> Result[Transform, String] {
 
 ///|
 /// Serialize the transform as CDR bytes.
-pub fn Transform::to_cdr_bytes(self : Transform) -> Result[Bytes, String] {
+pub fn Transform::to_cdr_bytes(
+  self : Transform,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -579,7 +613,9 @@ pub fn Transform::to_cdr_bytes(self : Transform) -> Result[Bytes, String] {
 
 ///|
 /// Parse a transform from CDR bytes.
-pub fn Transform::from_cdr_bytes(input : Bytes) -> Result[Transform, String] {
+pub fn Transform::from_cdr_bytes(
+  input : Bytes,
+) -> Result[Transform, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -589,7 +625,11 @@ pub fn Transform::from_cdr_bytes(input : Bytes) -> Result[Transform, String] {
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -649,7 +689,7 @@ pub fn TransformStamped::transform(self : TransformStamped) -> Transform {
 pub fn TransformStamped::write_cdr(
   self : TransformStamped,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.header.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -664,7 +704,7 @@ pub fn TransformStamped::write_cdr(
 /// Parse a stamped transform from ROS 2 CDR.
 pub fn TransformStamped::read_cdr(
   reader : @cdr.Reader,
-) -> Result[TransformStamped, String] {
+) -> Result[TransformStamped, @errors.RosError] {
   let header = match @std_msgs.Header::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -684,7 +724,7 @@ pub fn TransformStamped::read_cdr(
 /// Serialize the stamped transform as CDR bytes.
 pub fn TransformStamped::to_cdr_bytes(
   self : TransformStamped,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -696,7 +736,7 @@ pub fn TransformStamped::to_cdr_bytes(
 /// Parse a stamped transform from CDR bytes.
 pub fn TransformStamped::from_cdr_bytes(
   input : Bytes,
-) -> Result[TransformStamped, String] {
+) -> Result[TransformStamped, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -706,7 +746,11 @@ pub fn TransformStamped::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -754,7 +798,7 @@ pub fn PoseStamped::pose(self : PoseStamped) -> Pose {
 pub fn PoseStamped::write_cdr(
   self : PoseStamped,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.header.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -768,7 +812,7 @@ pub fn PoseStamped::write_cdr(
 /// Parse a stamped pose from ROS 2 CDR.
 pub fn PoseStamped::read_cdr(
   reader : @cdr.Reader,
-) -> Result[PoseStamped, String] {
+) -> Result[PoseStamped, @errors.RosError] {
   let header = match @std_msgs.Header::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -782,7 +826,9 @@ pub fn PoseStamped::read_cdr(
 
 ///|
 /// Serialize the stamped pose as CDR bytes.
-pub fn PoseStamped::to_cdr_bytes(self : PoseStamped) -> Result[Bytes, String] {
+pub fn PoseStamped::to_cdr_bytes(
+  self : PoseStamped,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -794,7 +840,7 @@ pub fn PoseStamped::to_cdr_bytes(self : PoseStamped) -> Result[Bytes, String] {
 /// Parse a stamped pose from CDR bytes.
 pub fn PoseStamped::from_cdr_bytes(
   input : Bytes,
-) -> Result[PoseStamped, String] {
+) -> Result[PoseStamped, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -804,7 +850,11 @@ pub fn PoseStamped::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -857,9 +907,13 @@ pub fn PoseWithCovariance::covariance(
 pub fn PoseWithCovariance::write_cdr(
   self : PoseWithCovariance,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.covariance.length() != 36 {
-    return Err("PoseWithCovariance covariance must contain exactly 36 values")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "PoseWithCovariance covariance must contain exactly 36 values",
+      ),
+    )
   }
   if self.pose.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -872,7 +926,7 @@ pub fn PoseWithCovariance::write_cdr(
 /// Parse a pose with covariance from ROS 2 CDR.
 pub fn PoseWithCovariance::read_cdr(
   reader : @cdr.Reader,
-) -> Result[PoseWithCovariance, String] {
+) -> Result[PoseWithCovariance, @errors.RosError] {
   let pose = match Pose::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -888,7 +942,7 @@ pub fn PoseWithCovariance::read_cdr(
 /// Serialize the pose with covariance as CDR bytes.
 pub fn PoseWithCovariance::to_cdr_bytes(
   self : PoseWithCovariance,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -900,7 +954,7 @@ pub fn PoseWithCovariance::to_cdr_bytes(
 /// Parse a pose with covariance from CDR bytes.
 pub fn PoseWithCovariance::from_cdr_bytes(
   input : Bytes,
-) -> Result[PoseWithCovariance, String] {
+) -> Result[PoseWithCovariance, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -910,7 +964,11 @@ pub fn PoseWithCovariance::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }
@@ -1023,9 +1081,13 @@ pub fn TwistWithCovariance::covariance(
 pub fn TwistWithCovariance::write_cdr(
   self : TwistWithCovariance,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if self.covariance.length() != 36 {
-    return Err("TwistWithCovariance covariance must contain exactly 36 values")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "TwistWithCovariance covariance must contain exactly 36 values",
+      ),
+    )
   }
   if self.twist.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -1038,7 +1100,7 @@ pub fn TwistWithCovariance::write_cdr(
 /// Parse a twist with covariance from ROS 2 CDR.
 pub fn TwistWithCovariance::read_cdr(
   reader : @cdr.Reader,
-) -> Result[TwistWithCovariance, String] {
+) -> Result[TwistWithCovariance, @errors.RosError] {
   let twist = match Twist::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -1054,7 +1116,7 @@ pub fn TwistWithCovariance::read_cdr(
 /// Serialize the twist with covariance as CDR bytes.
 pub fn TwistWithCovariance::to_cdr_bytes(
   self : TwistWithCovariance,
-) -> Result[Bytes, String] {
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
@@ -1066,7 +1128,7 @@ pub fn TwistWithCovariance::to_cdr_bytes(
 /// Parse a twist with covariance from CDR bytes.
 pub fn TwistWithCovariance::from_cdr_bytes(
   input : Bytes,
-) -> Result[TwistWithCovariance, String] {
+) -> Result[TwistWithCovariance, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -1076,7 +1138,11 @@ pub fn TwistWithCovariance::from_cdr_bytes(
     Err(message) => return Err(message)
   }
   if reader.remaining() != 0 {
-    return Err("trailing bytes after generated ROS message")
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after generated ROS message",
+      ),
+    )
   }
   Ok(value)
 }

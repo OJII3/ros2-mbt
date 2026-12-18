@@ -3,6 +3,7 @@ package "OJII3/ros2-mbt/ros/messages/rcl_interfaces"
 
 import {
   "OJII3/ros2-mbt/cdr",
+  "OJII3/ros2-mbt/errors",
   "moonbitlang/core/debug",
 }
 
@@ -50,10 +51,10 @@ pub fn RosParameterDescriptor::equal(Self, Self) -> Bool
 pub fn RosParameterDescriptor::floating_point_range(Self) -> RosParameterFloatingPointRange?
 pub fn RosParameterDescriptor::integer_range(Self) -> RosParameterIntegerRange?
 pub fn RosParameterDescriptor::name(Self) -> String
-pub fn RosParameterDescriptor::new(String, Int32, String, String, Bool, Bool, floating_point_range? : RosParameterFloatingPointRange, integer_range? : RosParameterIntegerRange) -> Result[Self, String]
+pub fn RosParameterDescriptor::new(String, Int32, String, String, Bool, Bool, floating_point_range? : RosParameterFloatingPointRange, integer_range? : RosParameterIntegerRange) -> Result[Self, @errors.RosError]
 pub fn RosParameterDescriptor::not_equal(Self, Self) -> Bool
 pub fn RosParameterDescriptor::parameter_type(Self) -> Int32
-pub fn RosParameterDescriptor::read_cdr(@cdr.Reader) -> Result[Self, String]
+pub fn RosParameterDescriptor::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn RosParameterDescriptor::read_only(Self) -> Bool
 pub fn RosParameterDescriptor::to_repr(Self) -> @debug.Repr
 pub fn RosParameterDescriptor::write_cdr(Self, @cdr.Writer) -> Unit
@@ -96,7 +97,7 @@ pub fn RosParameterListResult::names(Self) -> Array[String]
 pub fn RosParameterListResult::new(Array[String], Array[String]) -> Self
 pub fn RosParameterListResult::not_equal(Self, Self) -> Bool
 pub fn RosParameterListResult::prefixes(Self) -> Array[String]
-pub fn RosParameterListResult::read_cdr(@cdr.Reader) -> Result[Self, String]
+pub fn RosParameterListResult::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn RosParameterListResult::to_repr(Self) -> @debug.Repr
 pub fn RosParameterListResult::write_cdr(Self, @cdr.Writer) -> Unit
 
@@ -108,7 +109,7 @@ pub struct RosParameterSetResult {
 pub fn RosParameterSetResult::equal(Self, Self) -> Bool
 pub fn RosParameterSetResult::new(Bool, String) -> Self
 pub fn RosParameterSetResult::not_equal(Self, Self) -> Bool
-pub fn RosParameterSetResult::read_cdr(@cdr.Reader) -> Result[Self, String]
+pub fn RosParameterSetResult::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn RosParameterSetResult::reason(Self) -> String
 pub fn RosParameterSetResult::successful(Self) -> Bool
 pub fn RosParameterSetResult::to_repr(Self) -> @debug.Repr
@@ -128,11 +129,11 @@ pub(all) enum RosParameterValue {
   StringArrayValue(Array[String])
 }
 pub fn RosParameterValue::equal(Self, Self) -> Bool
-pub fn RosParameterValue::from_cdr_bytes(Bytes) -> Result[Self, String]
+pub fn RosParameterValue::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn RosParameterValue::is_unset(Self) -> Bool
 pub fn RosParameterValue::not_equal(Self, Self) -> Bool
 pub fn RosParameterValue::parameter_type(Self) -> Int32
-pub fn RosParameterValue::read_cdr(@cdr.Reader) -> Result[Self, String]
+pub fn RosParameterValue::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn RosParameterValue::to_cdr_bytes(Self) -> Bytes
 pub fn RosParameterValue::to_repr(Self) -> @debug.Repr
 pub fn RosParameterValue::write_cdr(Self, @cdr.Writer) -> Unit

@@ -58,24 +58,24 @@ async test "reliable reader session receives discovered publication data" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let other_prefix = match
     @rtps.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let reader_id = match @rtps.EntityId::new(b"rdr", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let writer_id = match @rtps.EntityId::new(b"wrt", 0xC2) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let other_reader_id = match @rtps.EntityId::new(b"oth", 0xC7) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
@@ -87,7 +87,7 @@ async test "reliable reader session receives discovered publication data" {
       sender.local_addr().port.to_uint(),
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let publication = match
     @rtps.SedpEndpointData::new(
@@ -97,7 +97,7 @@ async test "reliable reader session receives discovered publication data" {
       "std_msgs::msg::dds_::String_",
     ) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   publication.add_unicast_locator(locator)
   let reader = match
@@ -109,7 +109,7 @@ async test "reliable reader session receives discovered publication data" {
       publication,
     }) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let data = @rtps.DataSubmessage::new(reader_id, writer_id, 1L, b"payload")
   match
@@ -121,7 +121,7 @@ async test "reliable reader session receives discovered publication data" {
       receiver.local_addr(),
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match
     send_data(
@@ -132,7 +132,7 @@ async test "reliable reader session receives discovered publication data" {
       receiver.local_addr(),
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match
     send_data(
@@ -143,21 +143,21 @@ async test "reliable reader session receives discovered publication data" {
       receiver.local_addr(),
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match
     send_heartbeat(
       sender,
       match @rtps.HeartbeatSubmessage::new(reader_id, writer_id, 1L, 1L, 99U) {
         Ok(value) => value
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       },
       other_prefix,
       @rtps.VendorId::new(1, 15),
       receiver.local_addr(),
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   match
     send_heartbeat(
@@ -171,32 +171,32 @@ async test "reliable reader session receives discovered publication data" {
           1U,
         ) {
         Ok(value) => value
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       },
       prefix,
       @rtps.VendorId::new(1, 15),
       receiver.local_addr(),
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (heartbeat, _) = match test_receive(() => reader.receive_heartbeat()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (decoded, _, source) = match test_receive(() => reader.receive_data()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (ack_message, _) = match test_receive(() => receive_message(sender)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(ack_message.destination_contexts().unwrap()[0], Some(prefix))
   let acknack = match
     @rtps.AckNackSubmessage::from_submessage(ack_message.submessages()[1]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.serialized_payload(), b"payload")
   assert_eq(heartbeat.last_sequence_number(), 1L)
@@ -248,7 +248,7 @@ async test "reliable reader session applies GAP before acknowledging HEARTBEAT" 
       receiver.local_addr(),
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let heartbeat = @rtps.HeartbeatSubmessage::new(
     reader_id, writer_id, 1L, 5L, 1U,
@@ -262,7 +262,7 @@ async test "reliable reader session applies GAP before acknowledging HEARTBEAT" 
       receiver.local_addr(),
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (received, _) = test_receive(() => reader.receive_heartbeat()).unwrap()
   let (acknack, _) = test_receive(() => receive_acknack(sender)).unwrap()
@@ -421,7 +421,7 @@ async test "reliable reader session reassembles DATA_FRAG over UDP" {
       receiver.local_addr(),
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let heartbeat = @rtps.HeartbeatFragSubmessage::new(
     reader_id, writer_id, 4L, 3U, 1U,
@@ -435,7 +435,7 @@ async test "reliable reader session reassembles DATA_FRAG over UDP" {
       receiver.local_addr(),
     ) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let remaining_fragments = [
     @rtps.DataFragSubmessage::new(
@@ -467,7 +467,7 @@ async test "reliable reader session reassembles DATA_FRAG over UDP" {
         receiver.local_addr(),
       ) {
       Ok(_) => ()
-      Err(message) => fail(message)
+      Err(message) => fail(message.to_string())
     }
   }
   let (data, identity, _) = test_receive(() => reader.receive_data()).unwrap()

@@ -21,7 +21,7 @@ async test "UDP exposes its bound address as an RTPS locator" {
   defer socket.close()
   let locator = match socket.local_unicast_locator() {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(locator.kind(), @rtps.LOCATOR_KIND_UDP_V4)
   assert_eq(locator.port(), socket.local_addr().port.to_uint())
@@ -67,11 +67,47 @@ async test "UDP sends and receives one datagram" {
 }
 
 ///|
+test "UDP locator conversion reports structured errors" {
+  let unsupported = @rtps.Locator::new(
+    @rtps.LOCATOR_KIND_UDP_V6,
+    7400U,
+    Bytes::make(16, 0),
+  ).unwrap()
+  match @wire.udp_locator_to_addr(unsupported) {
+    Err(error) => assert_eq(error.kind(), Unsupported)
+    Ok(_) => fail("expected non-UDP locator to be unsupported")
+  }
+  let invalid_port = @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 0U).unwrap()
+  match @wire.udp_locator_to_addr(invalid_port) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("expected zero UDP port to fail")
+  }
+}
+
+///|
+async test "malformed RTPS datagrams preserve structured protocol errors" {
+  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer receiver.close()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  sender.send_to(b"not RTPS", receiver.local_addr())
+  let (datagram, _) = match
+    test_receive(() => @wire.receive_rtps_datagram(receiver)) {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
+  match datagram {
+    Malformed(error) => assert_eq(error.kind(), Protocol)
+    Decoded(_) => fail("expected malformed datagram to be classified")
+  }
+}
+
+///|
 async test "UDP sends and receives one RTPS message" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let header = @rtps.Header::new(prefix, @rtps.VendorId::new(1, 15))
   let message = @rtps.Message::new(header)
@@ -82,12 +118,12 @@ async test "UDP sends and receives one RTPS message" {
   defer sender.close()
   match @wire.send_rtps_message(sender, message, receiver.local_addr()) {
     Ok(_) => ()
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   let (decoded, source) = match
     test_receive(() => @wire.receive_rtps_message(receiver)) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded, message)
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))

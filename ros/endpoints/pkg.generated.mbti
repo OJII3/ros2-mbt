@@ -2,6 +2,7 @@
 package "OJII3/ros2-mbt/ros/endpoints"
 
 import {
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/ros/message_type",
   "OJII3/ros2-mbt/rtps/core",
   "OJII3/ros2-mbt/rtps/discovery",
@@ -9,7 +10,7 @@ import {
 }
 
 // Values
-pub fn ros_service_payload_from_cdr(Bytes) -> Result[(RosServicePayloadHeader, Bytes), String]
+pub fn ros_service_payload_from_cdr(Bytes) -> Result[(RosServicePayloadHeader, Bytes), @errors.RosError]
 
 // Errors
 
@@ -28,7 +29,7 @@ pub fn RosAction::action_name(Self) -> String
 pub fn RosAction::cancel_goal_service(Self) -> RosService
 pub fn RosAction::feedback_topic(Self) -> RosTopic
 pub fn RosAction::get_result_service(Self) -> RosService
-pub fn RosAction::new(String, String, String) -> Result[Self, String]
+pub fn RosAction::new(String, String, String) -> Result[Self, @errors.RosError]
 pub fn RosAction::package_name(Self) -> String
 pub fn RosAction::ros_name(Self) -> String
 pub fn RosAction::send_goal_service(Self) -> RosService
@@ -41,16 +42,16 @@ pub struct RosActionType[GoalMsg, ResultMsg, FeedbackMsg] {
   feedback_type : @message_type.RosMessageType[FeedbackMsg]
 }
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::action(Self[GoalMsg, ResultMsg, FeedbackMsg]) -> RosAction
-pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_feedback(Self[GoalMsg, ResultMsg, FeedbackMsg], Bytes) -> Result[FeedbackMsg, String]
-pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_goal(Self[GoalMsg, ResultMsg, FeedbackMsg], Bytes) -> Result[GoalMsg, String]
-pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_result(Self[GoalMsg, ResultMsg, FeedbackMsg], Bytes) -> Result[ResultMsg, String]
-pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_feedback(Self[GoalMsg, ResultMsg, FeedbackMsg], FeedbackMsg) -> Result[Bytes, String]
-pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_goal(Self[GoalMsg, ResultMsg, FeedbackMsg], GoalMsg) -> Result[Bytes, String]
-pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_result(Self[GoalMsg, ResultMsg, FeedbackMsg], ResultMsg) -> Result[Bytes, String]
+pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_feedback(Self[GoalMsg, ResultMsg, FeedbackMsg], Bytes) -> Result[FeedbackMsg, @errors.RosError]
+pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_goal(Self[GoalMsg, ResultMsg, FeedbackMsg], Bytes) -> Result[GoalMsg, @errors.RosError]
+pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_result(Self[GoalMsg, ResultMsg, FeedbackMsg], Bytes) -> Result[ResultMsg, @errors.RosError]
+pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_feedback(Self[GoalMsg, ResultMsg, FeedbackMsg], FeedbackMsg) -> Result[Bytes, @errors.RosError]
+pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_goal(Self[GoalMsg, ResultMsg, FeedbackMsg], GoalMsg) -> Result[Bytes, @errors.RosError]
+pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_result(Self[GoalMsg, ResultMsg, FeedbackMsg], ResultMsg) -> Result[Bytes, @errors.RosError]
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::feedback_type(Self[GoalMsg, ResultMsg, FeedbackMsg]) -> @message_type.RosMessageType[FeedbackMsg]
-pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::from_name(String, String, String, @message_type.RosMessageType[GoalMsg], @message_type.RosMessageType[ResultMsg], @message_type.RosMessageType[FeedbackMsg]) -> Result[Self[GoalMsg, ResultMsg, FeedbackMsg], String]
+pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::from_name(String, String, String, @message_type.RosMessageType[GoalMsg], @message_type.RosMessageType[ResultMsg], @message_type.RosMessageType[FeedbackMsg]) -> Result[Self[GoalMsg, ResultMsg, FeedbackMsg], @errors.RosError]
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::goal_type(Self[GoalMsg, ResultMsg, FeedbackMsg]) -> @message_type.RosMessageType[GoalMsg]
-pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::new(RosAction, @message_type.RosMessageType[GoalMsg], @message_type.RosMessageType[ResultMsg], @message_type.RosMessageType[FeedbackMsg]) -> Result[Self[GoalMsg, ResultMsg, FeedbackMsg], String]
+pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::new(RosAction, @message_type.RosMessageType[GoalMsg], @message_type.RosMessageType[ResultMsg], @message_type.RosMessageType[FeedbackMsg]) -> Result[Self[GoalMsg, ResultMsg, FeedbackMsg], @errors.RosError]
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::result_type(Self[GoalMsg, ResultMsg, FeedbackMsg]) -> @message_type.RosMessageType[ResultMsg]
 
 #derive(Eq, @debug.Debug)
@@ -66,10 +67,10 @@ pub fn RosService::dds_request_type_name(Self) -> String
 pub fn RosService::dds_response_name(Self) -> String
 pub fn RosService::dds_response_type_name(Self) -> String
 pub fn RosService::equal(Self, Self) -> Bool
-pub fn RosService::new(String, String, String, interface_namespace? : String) -> Result[Self, String]
+pub fn RosService::new(String, String, String, interface_namespace? : String) -> Result[Self, @errors.RosError]
 pub fn RosService::not_equal(Self, Self) -> Bool
-pub fn RosService::request_to_sedp(Self, @discovery.SedpEndpointKind, @core.Guid, qos? : @discovery.SedpQos, type_hash? : String, related_endpoint? : @core.Guid) -> Result[@discovery.SedpEndpointData, String]
-pub fn RosService::response_to_sedp(Self, @discovery.SedpEndpointKind, @core.Guid, qos? : @discovery.SedpQos, type_hash? : String, related_endpoint? : @core.Guid) -> Result[@discovery.SedpEndpointData, String]
+pub fn RosService::request_to_sedp(Self, @discovery.SedpEndpointKind, @core.Guid, qos? : @discovery.SedpQos, type_hash? : String, related_endpoint? : @core.Guid) -> Result[@discovery.SedpEndpointData, @errors.RosError]
+pub fn RosService::response_to_sedp(Self, @discovery.SedpEndpointKind, @core.Guid, qos? : @discovery.SedpQos, type_hash? : String, related_endpoint? : @core.Guid) -> Result[@discovery.SedpEndpointData, @errors.RosError]
 pub fn RosService::ros_name(Self) -> String
 pub fn RosService::to_repr(Self) -> @debug.Repr
 
@@ -83,7 +84,7 @@ pub fn RosServicePayloadHeader::equal(Self, Self) -> Bool
 pub fn RosServicePayloadHeader::new(UInt64, Int64) -> Self
 pub fn RosServicePayloadHeader::not_equal(Self, Self) -> Bool
 pub fn RosServicePayloadHeader::sequence_number(Self) -> Int64
-pub fn RosServicePayloadHeader::to_cdr_payload(Self, Bytes) -> Result[Bytes, String]
+pub fn RosServicePayloadHeader::to_cdr_payload(Self, Bytes) -> Result[Bytes, @errors.RosError]
 pub fn RosServicePayloadHeader::to_repr(Self) -> @debug.Repr
 
 pub struct RosServiceType[Req, Res] {
@@ -91,12 +92,12 @@ pub struct RosServiceType[Req, Res] {
   request_type : @message_type.RosMessageType[Req]
   response_type : @message_type.RosMessageType[Res]
 }
-pub fn[Req, Res] RosServiceType::decode_request(Self[Req, Res], Bytes) -> Result[Req, String]
-pub fn[Req, Res] RosServiceType::decode_response(Self[Req, Res], Bytes) -> Result[Res, String]
-pub fn[Req, Res] RosServiceType::encode_request(Self[Req, Res], Req) -> Result[Bytes, String]
-pub fn[Req, Res] RosServiceType::encode_response(Self[Req, Res], Res) -> Result[Bytes, String]
-pub fn[Req, Res] RosServiceType::from_name(String, String, String, @message_type.RosMessageType[Req], @message_type.RosMessageType[Res], interface_namespace? : String) -> Result[Self[Req, Res], String]
-pub fn[Req, Res] RosServiceType::new(RosService, @message_type.RosMessageType[Req], @message_type.RosMessageType[Res]) -> Result[Self[Req, Res], String]
+pub fn[Req, Res] RosServiceType::decode_request(Self[Req, Res], Bytes) -> Result[Req, @errors.RosError]
+pub fn[Req, Res] RosServiceType::decode_response(Self[Req, Res], Bytes) -> Result[Res, @errors.RosError]
+pub fn[Req, Res] RosServiceType::encode_request(Self[Req, Res], Req) -> Result[Bytes, @errors.RosError]
+pub fn[Req, Res] RosServiceType::encode_response(Self[Req, Res], Res) -> Result[Bytes, @errors.RosError]
+pub fn[Req, Res] RosServiceType::from_name(String, String, String, @message_type.RosMessageType[Req], @message_type.RosMessageType[Res], interface_namespace? : String) -> Result[Self[Req, Res], @errors.RosError]
+pub fn[Req, Res] RosServiceType::new(RosService, @message_type.RosMessageType[Req], @message_type.RosMessageType[Res]) -> Result[Self[Req, Res], @errors.RosError]
 pub fn[Req, Res] RosServiceType::request_type(Self[Req, Res]) -> @message_type.RosMessageType[Req]
 pub fn[Req, Res] RosServiceType::response_type(Self[Req, Res]) -> @message_type.RosMessageType[Res]
 pub fn[Req, Res] RosServiceType::service(Self[Req, Res]) -> RosService
@@ -108,10 +109,10 @@ pub struct RosTopic {
 }
 pub fn RosTopic::dds_name(Self) -> String
 pub fn RosTopic::dds_type_name(Self) -> String
-pub fn RosTopic::from_dds(String, String, String) -> Result[Self, String]
-pub fn RosTopic::new(String, String, String, String) -> Result[Self, String]
+pub fn RosTopic::from_dds(String, String, String) -> Result[Self, @errors.RosError]
+pub fn RosTopic::new(String, String, String, String) -> Result[Self, @errors.RosError]
 pub fn RosTopic::ros_name(Self) -> String
-pub fn RosTopic::to_sedp(Self, @discovery.SedpEndpointKind, @core.Guid, qos? : @discovery.SedpQos, type_hash? : String) -> Result[@discovery.SedpEndpointData, String]
+pub fn RosTopic::to_sedp(Self, @discovery.SedpEndpointKind, @core.Guid, qos? : @discovery.SedpQos, type_hash? : String) -> Result[@discovery.SedpEndpointData, @errors.RosError]
 
 // Type aliases
 pub using @message_type {type RosMessageType}

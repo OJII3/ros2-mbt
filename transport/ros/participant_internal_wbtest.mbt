@@ -9,7 +9,7 @@ async fn[T] wbtest_receive(receive : async () -> T) -> T {
 ///|
 async fn wbtest_receive_message(
   socket : @wire.Udp,
-) -> Result[(@rtps.Message, @socket.Addr), String] {
+) -> Result[(@rtps.Message, @socket.Addr), @errors.RosError] {
   @wire.receive_rtps_message(socket)
 }
 
@@ -20,7 +20,7 @@ async fn wbtest_send_data(
   guid_prefix : @rtps.GuidPrefix,
   vendor_id : @rtps.VendorId,
   destination : @socket.Addr,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   @wire.send_rtps_message(
     socket,
     data.to_message(guid_prefix, vendor_id),
@@ -180,7 +180,7 @@ async test "SPDP refresh reuses registered history and new or rediscovered peers
   ).unwrap()
   let received = match wbtest_receive(() => node.receive_discovery_once()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_true(received.1 is Participant(_))
   assert_eq(wbtest_participant_history_sequences(remote1_socket), [1L, 2L])
@@ -304,7 +304,7 @@ async test "endpoint registration separates admission from send failures" {
   ).unwrap()
   let received = match wbtest_receive(() => node.receive_discovery_once()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_true(received.1 is Participant(_))
   let second = @rtps.SedpEndpointData::new(

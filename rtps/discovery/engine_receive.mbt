@@ -5,7 +5,7 @@ pub fn DiscoveryEngine::receive(
   message : @core.Message,
   source : @core.Locator,
   now_ms : Int64,
-) -> Result[DiscoveryEffects, String] {
+) -> Result[DiscoveryEffects, @errors.RosError] {
   let effects = self.advance(now_ms)
   let events = effects.events
   let outgoing = effects.outgoing

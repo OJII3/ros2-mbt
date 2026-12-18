@@ -20,7 +20,7 @@ struct TestActionFeedback {
 fn test_action_goal_write(
   goal : TestActionGoal,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   writer.write_i32(goal.order)
   Ok(())
 }
@@ -28,7 +28,7 @@ fn test_action_goal_write(
 ///|
 fn test_action_goal_read(
   reader : @cdr.Reader,
-) -> Result[TestActionGoal, String] {
+) -> Result[TestActionGoal, @errors.RosError] {
   let order = match reader.read_i32() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -40,7 +40,7 @@ fn test_action_goal_read(
 fn test_action_result_write(
   result : TestActionResult,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   writer.write_i64(result.total)
   Ok(())
 }
@@ -48,7 +48,7 @@ fn test_action_result_write(
 ///|
 fn test_action_result_read(
   reader : @cdr.Reader,
-) -> Result[TestActionResult, String] {
+) -> Result[TestActionResult, @errors.RosError] {
   let total = match reader.read_i64() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -60,7 +60,7 @@ fn test_action_result_read(
 fn test_action_feedback_write(
   feedback : TestActionFeedback,
   writer : @cdr.Writer,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   writer.write_u32(feedback.sequence.length().reinterpret_as_uint())
   for value in feedback.sequence {
     writer.write_i32(value)
@@ -71,13 +71,15 @@ fn test_action_feedback_write(
 ///|
 fn test_action_feedback_read(
   reader : @cdr.Reader,
-) -> Result[TestActionFeedback, String] {
+) -> Result[TestActionFeedback, @errors.RosError] {
   let length = match reader.read_u32() {
     Ok(value) => value.reinterpret_as_int()
     Err(message) => return Err(message)
   }
   if length < 0 || length > reader.remaining() / 4 {
-    return Err("truncated test action feedback sequence")
+    return Err(
+      @errors.RosError::invalid_data("truncated test action feedback sequence"),
+    )
   }
   let sequence : Array[Int32] = []
   for _ in 0..<length {
@@ -92,8 +94,8 @@ fn test_action_feedback_read(
 ///|
 fn[T] test_action_message_type(
   type_name : String,
-  write : (T, @cdr.Writer) -> Result[Unit, String],
-  read : (@cdr.Reader) -> Result[T, String],
+  write : (T, @cdr.Writer) -> Result[Unit, @errors.RosError],
+  read : (@cdr.Reader) -> Result[T, @errors.RosError],
 ) -> @ros_types.RosMessageType[T] {
   @ros_types.RosMessageType::new(
     "example_interfaces",
@@ -117,7 +119,11 @@ fn[T] test_action_message_type(
         Err(message) => return Err(message)
       }
       if !reader.remaining_is_zero_filled() {
-        return Err("trailing bytes after test action message")
+        return Err(
+          @errors.RosError::invalid_data(
+            "trailing bytes after test action message",
+          ),
+        )
       }
       Ok(value)
     },

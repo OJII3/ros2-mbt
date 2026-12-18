@@ -15,11 +15,15 @@ pub fn MessageSource::new(
   interface_namespace : String,
   type_name : String,
   source : String,
-) -> Result[MessageSource, String] {
+) -> Result[MessageSource, @errors.RosError] {
   if !rosidl_identifier(package_name) ||
     !rosidl_identifier(interface_namespace) ||
     !rosidl_identifier(type_name) {
-    return Err("ROS message source names must be identifiers")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS message source names must be identifiers",
+      ),
+    )
   }
   Ok({ package_name, interface_namespace, type_name, source, })
 }
@@ -75,15 +79,27 @@ pub fn MessageImport::new(
   ros_package_name : String,
   moon_package_path : String,
   moon_alias : String,
-) -> Result[MessageImport, String] {
+) -> Result[MessageImport, @errors.RosError] {
   if !rosidl_identifier(ros_package_name) {
-    return Err("ROS import package names must be identifiers")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS import package names must be identifiers",
+      ),
+    )
   }
   if !rosidl_package_path(moon_package_path) {
-    return Err("MoonBit import paths must contain identifiers separated by /")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "MoonBit import paths must contain identifiers separated by /",
+      ),
+    )
   }
   if !rosidl_identifier(moon_alias) {
-    return Err("MoonBit import aliases must be identifiers")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "MoonBit import aliases must be identifiers",
+      ),
+    )
   }
   Ok({ ros_package_name, moon_package_path, moon_alias, })
 }
@@ -124,12 +140,16 @@ pub fn MessageWorkspace::new() -> MessageWorkspace {
 pub fn MessageWorkspace::add_source(
   self : MessageWorkspace,
   source : MessageSource,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   for existing in self.sources {
     if existing.package_name == source.package_name &&
       existing.interface_namespace == source.interface_namespace &&
       existing.type_name == source.type_name {
-      return Err("the ROS message source is already registered")
+      return Err(
+        @errors.RosError::invalid_state(
+          "the ROS message source is already registered",
+        ),
+      )
     }
   }
   self.sources.push(source)
@@ -141,17 +161,25 @@ pub fn MessageWorkspace::add_source(
 pub fn MessageWorkspace::add_import(
   self : MessageWorkspace,
   mapping : MessageImport,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   for existing in self.imports {
     if existing.ros_package_name == mapping.ros_package_name {
       if existing == mapping {
         return Ok(())
       }
-      return Err("the ROS package already has a different import mapping")
+      return Err(
+        @errors.RosError::invalid_state(
+          "the ROS package already has a different import mapping",
+        ),
+      )
     }
     if existing.moon_alias == mapping.moon_alias ||
       existing.moon_package_path == mapping.moon_package_path {
-      return Err("the MoonBit import alias or path is already in use")
+      return Err(
+        @errors.RosError::invalid_state(
+          "the MoonBit import alias or path is already in use",
+        ),
+      )
     }
   }
   self.imports.push(mapping)
@@ -178,7 +206,7 @@ pub fn MessageWorkspace::resolve(
   package_name : String,
   interface_namespace : String,
   type_name : String,
-) -> Result[MessageDefinition, String] {
+) -> Result[MessageDefinition, @errors.RosError] {
   let source_index = rosidl_workspace_source_index(
     self.sources,
     package_name,
@@ -186,7 +214,9 @@ pub fn MessageWorkspace::resolve(
     type_name,
   )
   if source_index < 0 {
-    return Err("the ROS message source was not found")
+    return Err(
+      @errors.RosError::not_found("the ROS message source was not found"),
+    )
   }
   let source = self.sources[source_index]
   let nested_types = match self.nested_types_for(source) {
@@ -208,7 +238,7 @@ pub fn MessageWorkspace::dependency_order(
   self : MessageWorkspace,
   package_name : String,
   interface_namespace : String,
-) -> Result[Array[MessageSource], String] {
+) -> Result[Array[MessageSource], @errors.RosError] {
   let candidates : Array[Int32] = []
   for index in 0..<self.sources.length() {
     let source = self.sources[index]
@@ -218,7 +248,9 @@ pub fn MessageWorkspace::dependency_order(
     }
   }
   if candidates.length() == 0 {
-    return Err("the ROS message package was not found")
+    return Err(
+      @errors.RosError::not_found("the ROS message package was not found"),
+    )
   }
   let resolved_indices : Array[Int32] = []
   while resolved_indices.length() < candidates.length() {
@@ -245,7 +277,9 @@ pub fn MessageWorkspace::dependency_order(
       }
     }
     if !progress {
-      return Err("cyclic ROS message dependency")
+      return Err(
+        @errors.RosError::invalid_argument("cyclic ROS message dependency"),
+      )
     }
   }
   let ordered : Array[MessageSource] = []
@@ -259,7 +293,7 @@ pub fn MessageWorkspace::dependency_order(
 fn MessageWorkspace::nested_types_for(
   self : MessageWorkspace,
   source : MessageSource,
-) -> Result[Array[MessageTypeReference], String] {
+) -> Result[Array[MessageTypeReference], @errors.RosError] {
   let referenced_types = match
     rosidl_workspace_referenced_types(source.source) {
     Ok(value) => value
@@ -281,7 +315,7 @@ fn MessageWorkspace::reference_for(
   self : MessageWorkspace,
   owner : MessageSource,
   type_name : String,
-) -> Result[MessageTypeReference, String] {
+) -> Result[MessageTypeReference, @errors.RosError] {
   let (package_name, referenced_type, qualified) = match
     rosidl_workspace_reference_parts(type_name) {
     Ok(value) => value
@@ -317,14 +351,22 @@ fn MessageWorkspace::reference_for(
       referenced_type,
     )
     if source_index < 0 {
-      return Err("unresolved ROS message dependency: " + type_name)
+      return Err(
+        @errors.RosError::not_found(
+          "unresolved ROS message dependency: " + type_name,
+        ),
+      )
     }
     return Ok(MessageTypeReference::new(type_name, referenced_type))
   }
   let mapping = match self.import_for(resolved_package) {
     Some(value) => value
     None =>
-      return Err("missing MoonBit import for ROS package: " + resolved_package)
+      return Err(
+        @errors.RosError::not_found(
+          "missing MoonBit import for ROS package: " + resolved_package,
+        ),
+      )
   }
   Ok(
     MessageTypeReference::new(
@@ -338,7 +380,7 @@ fn MessageWorkspace::reference_for(
 fn MessageWorkspace::local_dependencies(
   self : MessageWorkspace,
   source : MessageSource,
-) -> Result[Array[Int32], String] {
+) -> Result[Array[Int32], @errors.RosError] {
   let referenced_types = match
     rosidl_workspace_referenced_types(source.source) {
     Ok(value) => value
@@ -369,7 +411,11 @@ fn MessageWorkspace::local_dependencies(
     )
     if resolved_package == source.package_name {
       if dependency < 0 {
-        return Err("unresolved ROS message dependency: " + referenced_type)
+        return Err(
+          @errors.RosError::not_found(
+            "unresolved ROS message dependency: " + referenced_type,
+          ),
+        )
       }
       if !rosidl_workspace_contains_index(dependencies, dependency) {
         dependencies.push(dependency)
@@ -379,7 +425,9 @@ fn MessageWorkspace::local_dependencies(
         Some(_) => ()
         None =>
           return Err(
-            "missing MoonBit import for ROS package: " + resolved_package,
+            @errors.RosError::not_found(
+              "missing MoonBit import for ROS package: " + resolved_package,
+            ),
           )
       }
     }
@@ -391,7 +439,7 @@ fn MessageWorkspace::local_dependencies(
 fn MessageWorkspace::imports_for_source(
   self : MessageWorkspace,
   source : MessageSource,
-) -> Result[Array[MessageImport], String] {
+) -> Result[Array[MessageImport], @errors.RosError] {
   let referenced_types = match
     rosidl_workspace_referenced_types(source.source) {
     Ok(value) => value
@@ -410,7 +458,11 @@ fn MessageWorkspace::imports_for_source(
     let mapping = match self.import_for(package_name) {
       Some(value) => value
       None =>
-        return Err("missing MoonBit import for ROS package: " + package_name)
+        return Err(
+          @errors.RosError::not_found(
+            "missing MoonBit import for ROS package: " + package_name,
+          ),
+        )
     }
     if !rosidl_workspace_contains_import(imports, package_name) {
       imports.push(mapping)
@@ -453,7 +505,7 @@ fn rosidl_workspace_source_index(
 ///|
 fn rosidl_workspace_referenced_types(
   source : String,
-) -> Result[Array[String], String] {
+) -> Result[Array[String], @errors.RosError] {
   let referenced_types : Array[String] = []
   for raw_line in source.split("\n") {
     let line = rosidl_trim(rosidl_without_comment(raw_line.to_owned()))
@@ -465,7 +517,11 @@ fn rosidl_workspace_referenced_types(
     }
     let words = rosidl_words(line)
     if words.length() < 2 {
-      return Err("ROS message fields must have a type and a name")
+      return Err(
+        @errors.RosError::invalid_argument(
+          "ROS message fields must have a type and a name",
+        ),
+      )
     }
     let (base_type, _, _) = match rosidl_parse_field_type(words[0]) {
       Ok(value) => value
@@ -485,14 +541,14 @@ fn rosidl_workspace_referenced_types(
 /// Return the non-primitive message types referenced by a ROS `.msg` source.
 pub fn message_referenced_types(
   source : String,
-) -> Result[Array[String], String] {
+) -> Result[Array[String], @errors.RosError] {
   rosidl_workspace_referenced_types(source)
 }
 
 ///|
 fn rosidl_workspace_reference_parts(
   type_name : String,
-) -> Result[(String, String, Bool), String] {
+) -> Result[(String, String, Bool), @errors.RosError] {
   let parts = type_name.split("/").collect()
   if parts.length() == 1 && rosidl_identifier(type_name) {
     return Ok(("", type_name, false))
@@ -509,7 +565,9 @@ fn rosidl_workspace_reference_parts(
     return Ok((parts[0].to_owned(), parts[2].to_owned(), true))
   }
   Err(
-    "ROS message type references must be Type, package/Type, or package/msg/Type",
+    @errors.RosError::invalid_argument(
+      "ROS message type references must be Type, package/Type, or package/msg/Type",
+    ),
   )
 }
 

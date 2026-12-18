@@ -144,6 +144,9 @@ async test "scan bag rejects a directory without metadata" {
   defer cleanup_test_bag(directory)
   match scan_bag(directory) {
     Ok(_) => fail("expected a missing metadata.yaml error")
-    Err(message) => assert_true(message.contains("metadata.yaml"))
+    Err(message) => {
+      assert_eq(message.kind(), Io)
+      assert_true(message.to_string().contains("metadata.yaml"))
+    }
   }
 }

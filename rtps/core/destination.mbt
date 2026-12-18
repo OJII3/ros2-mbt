@@ -74,12 +74,16 @@ pub fn InfoDestinationSubmessage::to_message(
 /// Parse an RTPS INFO_DST submessage.
 pub fn InfoDestinationSubmessage::from_submessage(
   submessage : Submessage,
-) -> Result[InfoDestinationSubmessage, String] {
+) -> Result[InfoDestinationSubmessage, @errors.RosError] {
   if submessage.id() != InfoDestination {
-    return Err("expected an RTPS INFO_DST submessage")
+    return Err(
+      @errors.RosError::protocol("expected an RTPS INFO_DST submessage"),
+    )
   }
   if submessage.payload.length() != 12 {
-    return Err("an RTPS INFO_DST body must be 12 bytes")
+    return Err(
+      @errors.RosError::protocol("an RTPS INFO_DST body must be 12 bytes"),
+    )
   }
   let guid_prefix = match GuidPrefix::new(submessage.payload) {
     Ok(value) => value

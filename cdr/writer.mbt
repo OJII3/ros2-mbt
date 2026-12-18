@@ -191,12 +191,20 @@ pub fn Writer::write_bounded_string(
   self : Writer,
   value : String,
   maximum_length : Int32,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if maximum_length < 0 {
-    return Err("a CDR string bound must not be negative")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a CDR string bound must not be negative",
+      ),
+    )
   }
   if cdr_utf8_character_count(value) > maximum_length {
-    return Err("CDR string exceeds its character bound")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "CDR string exceeds its character bound",
+      ),
+    )
   }
   self.write_string(value)
   Ok(())
@@ -207,7 +215,7 @@ pub fn Writer::write_bounded_string(
 pub fn Writer::write_wstring(
   self : Writer,
   value : String,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let units = match cdr_utf16_code_units(value) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -230,23 +238,33 @@ pub fn Writer::write_bounded_wstring(
   self : Writer,
   value : String,
   maximum_length : Int32,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   if maximum_length < 0 {
-    return Err("a CDR wide-string bound must not be negative")
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a CDR wide-string bound must not be negative",
+      ),
+    )
   }
   let units = match cdr_utf16_code_units(value) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if units.length() > maximum_length {
-    return Err("CDR wide string exceeds its code-unit bound")
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "CDR wide string exceeds its code-unit bound",
+      ),
+    )
   }
   self.write_code_units(units)
   Ok(())
 }
 
 ///|
-fn cdr_utf16_code_units(value : String) -> Result[Array[UInt32], String] {
+fn cdr_utf16_code_units(
+  value : String,
+) -> Result[Array[UInt32], @errors.RosError] {
   let bytes = @utf8.encode(value)
   let units : Array[UInt32] = []
   let mut index = 0
@@ -257,7 +275,9 @@ fn cdr_utf16_code_units(value : String) -> Result[Array[UInt32], String] {
     } else if first >= 0xC2 && first <= 0xDF && index + 1 < bytes.length() {
       let second = bytes[index + 1].to_int()
       if second < 0x80 || second > 0xBF {
-        return Err("invalid UTF-8 in CDR wide string")
+        return Err(
+          @errors.RosError::invalid_data("invalid UTF-8 in CDR wide string"),
+        )
       }
       (((first & 0x1F) << 6) | (second & 0x3F), 2)
     } else if first >= 0xE0 && first <= 0xEF && index + 2 < bytes.length() {
@@ -269,7 +289,9 @@ fn cdr_utf16_code_units(value : String) -> Result[Array[UInt32], String] {
         third > 0xBF ||
         (first == 0xE0 && second < 0xA0) ||
         (first == 0xED && second >= 0xA0) {
-        return Err("invalid UTF-8 in CDR wide string")
+        return Err(
+          @errors.RosError::invalid_data("invalid UTF-8 in CDR wide string"),
+        )
       }
       (((first & 0x0F) << 12) | ((second & 0x3F) << 6) | (third & 0x3F), 3)
     } else if first >= 0xF0 && first <= 0xF4 && index + 3 < bytes.length() {
@@ -284,7 +306,9 @@ fn cdr_utf16_code_units(value : String) -> Result[Array[UInt32], String] {
         fourth > 0xBF ||
         (first == 0xF0 && second < 0x90) ||
         (first == 0xF4 && second > 0x8F) {
-        return Err("invalid UTF-8 in CDR wide string")
+        return Err(
+          @errors.RosError::invalid_data("invalid UTF-8 in CDR wide string"),
+        )
       }
       (
         ((first & 0x07) << 18) |
@@ -294,10 +318,16 @@ fn cdr_utf16_code_units(value : String) -> Result[Array[UInt32], String] {
         4,
       )
     } else {
-      return Err("invalid UTF-8 in CDR wide string")
+      return Err(
+        @errors.RosError::invalid_data("invalid UTF-8 in CDR wide string"),
+      )
     }
     if codepoint == 0 {
-      return Err("CDR wide strings must not contain NUL")
+      return Err(
+        @errors.RosError::invalid_argument(
+          "CDR wide strings must not contain NUL",
+        ),
+      )
     }
     if codepoint <= 0xFFFF {
       units.push(codepoint.reinterpret_as_uint())

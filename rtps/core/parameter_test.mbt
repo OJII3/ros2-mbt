@@ -34,7 +34,7 @@ test "RTPS parameter list round trip" {
   )
   let decoded = match @core.ParameterList::from_cdr_bytes(encoded) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.values(), parameters.values())
 }
@@ -72,7 +72,7 @@ test "RTPS DATA parameter list accepts a payload without encapsulation" {
   let decoded = match
     @core.ParameterList::from_data_bytes(encoded[4:].to_owned()) {
     Ok(value) => value
-    Err(message) => fail(message)
+    Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.values(), parameters.values())
 }

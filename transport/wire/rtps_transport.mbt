@@ -4,7 +4,7 @@ pub async fn send_rtps_message(
   socket : Udp,
   message : @rtps.Message,
   destination : @socket.Addr,
-) -> Result[Unit, String] {
+) -> Result[Unit, @errors.RosError] {
   let payload = match message.to_bytes() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -17,7 +17,7 @@ pub async fn send_rtps_message(
 /// Outcome of receiving one RTPS datagram from a socket.
 pub(all) enum RtpsDatagram {
   Decoded(@rtps.Message)
-  Malformed(String)
+  Malformed(@errors.RosError)
 }
 
 ///|
@@ -25,9 +25,9 @@ pub(all) enum RtpsDatagram {
 /// failures, so callers can discard malformed input deliberately.
 pub async fn receive_rtps_datagram(
   socket : Udp,
-) -> Result[(RtpsDatagram, @socket.Addr), String] {
+) -> Result[(RtpsDatagram, @socket.Addr), @errors.RosError] {
   let (payload, source) = socket.receive() catch {
-    _ => return Err("could not receive an RTPS datagram")
+    _ => return Err(@errors.RosError::io("could not receive an RTPS datagram"))
   }
   match @rtps.Message::from_bytes(payload) {
     Ok(message) => Ok((Decoded(message), source))
@@ -39,7 +39,7 @@ pub async fn receive_rtps_datagram(
 /// Receive one RTPS message and its source address from a UDP datagram.
 pub async fn receive_rtps_message(
   socket : Udp,
-) -> Result[(@rtps.Message, @socket.Addr), String] {
+) -> Result[(@rtps.Message, @socket.Addr), @errors.RosError] {
   let (datagram, source) = match receive_rtps_datagram(socket) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -79,7 +79,7 @@ fn transport_destination_matches(
 /// callers avoid allocating one array entry per fragment.
 fn transport_destination_contexts(
   message : @rtps.Message,
-) -> Result[Array[@rtps.GuidPrefix?], String] {
+) -> Result[Array[@rtps.GuidPrefix?], @errors.RosError] {
   let submessages = message.submessages()
   if submessages.any(fn(submessage) { submessage.id() == InfoDestination }) {
     message.destination_contexts()

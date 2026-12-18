@@ -1,0 +1,47 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "OJII3/ros2-mbt/errors"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum ErrorKind {
+  InvalidArgument
+  NotFound
+  InvalidData
+  Unsupported
+  CapacityExceeded
+  Io
+  Protocol
+  Timeout
+  InvalidState
+}
+
+#derive(Eq, @debug.Debug)
+pub struct RosError {
+  // private fields
+}
+pub fn RosError::capacity_exceeded(String) -> Self
+pub fn RosError::invalid_argument(String) -> Self
+pub fn RosError::invalid_data(String) -> Self
+pub fn RosError::invalid_state(String) -> Self
+pub fn RosError::io(String) -> Self
+pub fn RosError::kind(Self) -> ErrorKind
+pub fn RosError::message(Self) -> String
+pub fn RosError::new(ErrorKind, String) -> Self
+pub fn RosError::not_found(String) -> Self
+pub fn RosError::protocol(String) -> Self
+pub fn RosError::timeout(String) -> Self
+pub fn RosError::to_string(Self) -> String
+pub fn RosError::unsupported(String) -> Self
+pub impl Show for RosError
+
+// Type aliases
+
+// Traits

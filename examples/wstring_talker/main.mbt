@@ -1,5 +1,5 @@
 ///|
-fn wide_string_payload(index : Int32) -> Result[Bytes, String] {
+fn wide_string_payload(index : Int32) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   match
     writer.write_wstring("wide こんにちは 🙂 #" + index.to_string()) {
@@ -28,7 +28,7 @@ async fn publish_reliable(
     }) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -36,7 +36,7 @@ async fn publish_reliable(
     group.spawn_bg(no_wait=true) <| () => {
       match participant.announce_spdp_forever(1000) {
         Ok(_) => ()
-        Err(message) => fail(message)
+        Err(message) => fail(message.to_string())
       }
     }
     group.spawn_bg(no_wait=true) <| () => {
@@ -57,7 +57,7 @@ async fn publish_reliable(
                   subscription.type_name() == topic.dds_type_name() {
                   match publisher.add_subscription(subscription) {
                     Ok(_) => ()
-                    Err(message) => println(message)
+                    Err(message) => println(message.to_string())
                   }
                 }
               EndpointRemoved(Subscription, endpoint_guid) =>
@@ -69,7 +69,7 @@ async fn publish_reliable(
               _ => ()
             }
           Err(message) => {
-            println(message)
+            println(message.to_string())
             return
           }
         }
@@ -79,21 +79,21 @@ async fn publish_reliable(
       let payload = match wide_string_payload(index) {
         Ok(value) => value
         Err(message) => {
-          println(message)
+          println(message.to_string())
           return
         }
       }
       match publisher.publish(payload) {
         Ok(_) => ()
         Err(message) => {
-          println(message)
+          println(message.to_string())
           return
         }
       }
       match publisher.send_heartbeat() {
         Ok(_) => ()
         Err(message) => {
-          println(message)
+          println(message.to_string())
           return
         }
       }
@@ -108,7 +108,7 @@ async fn main {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -118,7 +118,7 @@ async fn main {
     ]) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -127,14 +127,14 @@ async fn main {
     @ros.RosTopic::new("/wide_chatter", "example_interfaces", "msg", "WString") {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   let writer_id = match @rtps.EntityId::new(b"\x00\x00\x2C", 0x03) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
@@ -153,14 +153,14 @@ async fn main {
     ) {
     Ok(value) => value
     Err(message) => {
-      println(message)
+      println(message.to_string())
       return
     }
   }
   match participant.set_ros_node_identity("/demo", "moon_wstring_talker") {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -174,7 +174,7 @@ async fn main {
   match participant.register_default_ros_discovery_info() {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }
@@ -189,7 +189,7 @@ async fn main {
     ) {
     Ok(_) => ()
     Err(message) => {
-      println(message)
+      println(message.to_string())
       participant.close()
       return
     }

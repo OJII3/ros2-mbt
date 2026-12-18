@@ -4,6 +4,7 @@ import {
   "OJII3/ros2-mbt/cdr",
   "OJII3/ros2-mbt/ros/messages/geometry_msgs" @geometry,
   "OJII3/ros2-mbt/ros/messages/std_msgs" @std,
+  "OJII3/ros2-mbt/errors",
 }
 
 import {

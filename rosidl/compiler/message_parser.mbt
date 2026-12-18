@@ -12,7 +12,7 @@ pub fn parse_message(
   type_name : String,
   source : String,
   nested_types~ : Array[MessageTypeReference] = [],
-) -> Result[MessageDefinition, String] {
+) -> Result[MessageDefinition, @errors.RosError] {
   let fields : Array[MessageField] = []
   let constants : Array[MessageConstant] = []
   for raw_line in source.split("\n") {
@@ -28,7 +28,11 @@ pub fn parse_message(
       }
       let declaration = rosidl_words(declaration_source)
       if declaration.length() != 2 {
-        return Err("ROS message constants must have a type and a name")
+        return Err(
+          @errors.RosError::invalid_data(
+            "ROS message constants must have a type and a name",
+          ),
+        )
       }
       let value = rosidl_trim(
         @utf8.decode(bytes[assignment_index + 1:]) catch {
@@ -45,7 +49,11 @@ pub fn parse_message(
     }
     let words = rosidl_words(line)
     if words.length() < 2 {
-      return Err("ROS message fields must have a type and a name")
+      return Err(
+        @errors.RosError::invalid_data(
+          "ROS message fields must have a type and a name",
+        ),
+      )
     }
     let (base_type, string_upper_bound, collection) = match
       rosidl_parse_field_type(words[0]) {
@@ -53,7 +61,11 @@ pub fn parse_message(
       Err(message) => return Err(message)
     }
     if !rosidl_identifier(words[1]) {
-      return Err("ROS message field names must be identifiers")
+      return Err(
+        @errors.RosError::invalid_data(
+          "ROS message field names must be identifiers",
+        ),
+      )
     }
     let mut field = MessageField::new(base_type, words[1]).with_collection(
       collection,
@@ -99,7 +111,7 @@ pub fn parse_service(
   service_name : String,
   source : String,
   nested_types~ : Array[MessageTypeReference] = [],
-) -> Result[ServiceDefinition, String] {
+) -> Result[ServiceDefinition, @errors.RosError] {
   let (request_source, response_source) = match
     rosidl_service_request_response(source) {
     Ok(value) => value
@@ -133,14 +145,18 @@ pub fn parse_service(
 ///|
 fn rosidl_service_request_response(
   source : String,
-) -> Result[(String, String), String] {
+) -> Result[(String, String), @errors.RosError] {
   let mut request_source = ""
   let mut response_source = ""
   let mut has_separator = false
   for raw_line in source.split("\n") {
     if rosidl_trim(raw_line.to_owned()) == "---" {
       if has_separator {
-        return Err("ROS service definitions must contain one --- separator")
+        return Err(
+          @errors.RosError::invalid_data(
+            "ROS service definitions must contain one --- separator",
+          ),
+        )
       }
       has_separator = true
       continue
@@ -152,7 +168,11 @@ fn rosidl_service_request_response(
     }
   }
   if !has_separator {
-    return Err("ROS service definitions must contain one --- separator")
+    return Err(
+      @errors.RosError::invalid_data(
+        "ROS service definitions must contain one --- separator",
+      ),
+    )
   }
   Ok((request_source, response_source))
 }
@@ -218,10 +238,14 @@ fn rosidl_assignment_index(line : String) -> Int32 {
 ///|
 fn rosidl_parse_field_type(
   type_spec : String,
-) -> Result[(String, Int32?, MessageFieldCollection), String] {
+) -> Result[(String, Int32?, MessageFieldCollection), @errors.RosError] {
   let parts = type_spec.split("[").collect()
   if parts.length() > 2 {
-    return Err("ROS message field type has an invalid collection suffix")
+    return Err(
+      @errors.RosError::invalid_data(
+        "ROS message field type has an invalid collection suffix",
+      ),
+    )
   }
   let (base_type, string_upper_bound) = match
     rosidl_parse_base_field_type(parts[0].to_owned()) {
@@ -233,14 +257,22 @@ fn rosidl_parse_field_type(
   } else {
     let suffix = parts[1].to_owned()
     if suffix.length() == 0 || suffix[suffix.length() - 1] != ']' {
-      return Err("ROS message collection type must end with ]")
+      return Err(
+        @errors.RosError::invalid_data(
+          "ROS message collection type must end with ]",
+        ),
+      )
     }
     let inner = suffix[0:suffix.length() - 1].to_owned()
     if inner.length() == 0 {
       Ok((base_type, string_upper_bound, Sequence))
     } else if inner[0] == '<' {
       if inner.length() <= 2 || inner[1] != '=' {
-        return Err("ROS bounded sequence must use the <=N form")
+        return Err(
+          @errors.RosError::invalid_data(
+            "ROS bounded sequence must use the <=N form",
+          ),
+        )
       }
       let bound = match rosidl_positive_int(inner[2:].to_owned()) {
         Ok(value) => value
@@ -260,39 +292,60 @@ fn rosidl_parse_field_type(
 ///|
 fn rosidl_parse_base_field_type(
   type_spec : String,
-) -> Result[(String, Int32?), String] {
+) -> Result[(String, Int32?), @errors.RosError] {
   let parts = type_spec.split("<=").collect()
   if parts.length() == 1 {
     return Ok((type_spec, None))
   }
   if parts.length() != 2 || (parts[0] != "string" && parts[0] != "wstring") {
-    return Err("ROS bounded strings must use the string<=N or wstring<=N form")
+    return Err(
+      @errors.RosError::invalid_data(
+        "ROS bounded strings must use the string<=N or wstring<=N form",
+      ),
+    )
   }
   let bound = match rosidl_positive_int(parts[1].to_owned()) {
     Ok(value) => value
-    Err(_) => return Err("ROS string upper bounds must be positive integers")
+    Err(_) =>
+      return Err(
+        @errors.RosError::invalid_data(
+          "ROS string upper bounds must be positive integers",
+        ),
+      )
   }
   Ok((parts[0].to_owned(), Some(bound)))
 }
 
 ///|
-fn rosidl_positive_int(value : String) -> Result[Int32, String] {
+fn rosidl_positive_int(value : String) -> Result[Int32, @errors.RosError] {
   let bytes = @utf8.encode(value)
   if bytes.length() == 0 {
-    return Err("ROS fixed array length must not be empty")
+    return Err(
+      @errors.RosError::invalid_data("ROS fixed array length must not be empty"),
+    )
   }
   let mut result = 0
   for byte in bytes {
     if byte < 48 || byte > 57 {
-      return Err("ROS fixed array length must be a positive integer")
+      return Err(
+        @errors.RosError::invalid_data(
+          "ROS fixed array length must be a positive integer",
+        ),
+      )
     }
     if result > 1000000 {
-      return Err("ROS fixed array length is too large")
+      return Err(
+        @errors.RosError::capacity_exceeded(
+          "ROS fixed array length is too large",
+        ),
+      )
     }
     result = result * 10 + (byte.to_int() - 48)
   }
   if result <= 0 {
-    return Err("ROS fixed array length must be positive")
+    return Err(
+      @errors.RosError::invalid_data("ROS fixed array length must be positive"),
+    )
   }
   Ok(result)
 }
@@ -396,7 +449,7 @@ fn rosidl_moon_type_reference_name(value : String) -> Bool {
 }
 
 ///|
-fn rosidl_moon_type(type_name : String) -> Result[String, String] {
+fn rosidl_moon_type(type_name : String) -> Result[String, @errors.RosError] {
   match type_name {
     "bool" => Ok("Bool")
     "byte" => Ok("Byte")
@@ -412,7 +465,12 @@ fn rosidl_moon_type(type_name : String) -> Result[String, String] {
     "float32" => Ok("Float")
     "float64" => Ok("Double")
     "string" | "wstring" => Ok("String")
-    _ => Err("unsupported ROS message field type: " + type_name)
+    _ =>
+      Err(
+        @errors.RosError::unsupported(
+          "unsupported ROS message field type: " + type_name,
+        ),
+      )
   }
 }
 
@@ -420,7 +478,7 @@ fn rosidl_moon_type(type_name : String) -> Result[String, String] {
 fn rosidl_moon_type_for_field(
   type_name : String,
   nested_types : Array[MessageTypeReference],
-) -> Result[String, String] {
+) -> Result[String, @errors.RosError] {
   match rosidl_moon_type(type_name) {
     Ok(value) => Ok(value)
     Err(message) => {
