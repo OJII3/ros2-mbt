@@ -1,5 +1,4 @@
 ///|
-/// Test receive operations must fail instead of waiting forever.
 const TEST_RECEIVE_TIMEOUT_MS : Int32 = 5_000
 
 ///|

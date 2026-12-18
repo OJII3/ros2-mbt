@@ -1,5 +1,4 @@
 ///|
-/// Return the first discovered SEDP endpoint matching a DDS topic and type.
 fn find_discovered_endpoint(
   graph : @discovery.DiscoveryGraph,
   kind : @rtps.SedpEndpointKind,
@@ -21,7 +20,6 @@ fn find_discovered_endpoint(
 }
 
 ///|
-/// Return a discovered ROS service request endpoint for the requested SEDP role.
 fn find_service_request_endpoint(
   graph : @discovery.DiscoveryGraph,
   service : @ros_types.RosService,
@@ -36,7 +34,6 @@ fn find_service_request_endpoint(
 }
 
 ///|
-/// Return a discovered ROS service response endpoint for the requested SEDP role.
 fn find_service_response_endpoint(
   graph : @discovery.DiscoveryGraph,
   service : @ros_types.RosService,
@@ -51,7 +48,6 @@ fn find_service_response_endpoint(
 }
 
 ///|
-/// Return the discovered ROS topic endpoint for the requested SEDP role.
 fn find_topic_endpoint(
   graph : @discovery.DiscoveryGraph,
   topic : @ros_types.RosTopic,
@@ -61,7 +57,6 @@ fn find_topic_endpoint(
 }
 
 ///|
-/// The eight discovered endpoints shared by action clients and servers.
 priv struct RosActionEndpointSet {
   send_goal_request : @rtps.SedpEndpointData
   send_goal_response : @rtps.SedpEndpointData
@@ -74,7 +69,6 @@ priv struct RosActionEndpointSet {
 }
 
 ///|
-/// Match all action service and topic endpoints from a graph snapshot.
 fn find_action_endpoints(
   graph : @discovery.DiscoveryGraph,
   action : @ros_types.RosAction,
@@ -161,8 +155,6 @@ pub async fn RosParticipant::wait_for_topic_endpoint(
 }
 
 ///|
-/// Wait until matching ROS service request and response endpoints are discovered.
-///
 /// `request_kind` and `response_kind` select the SEDP roles of the remote
 /// service side: `(Subscription, Publication)` for a service server and
 /// `(Publication, Subscription)` for a service client.

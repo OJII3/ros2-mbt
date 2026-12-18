@@ -73,9 +73,6 @@ fn transport_destination_matches(
 }
 
 ///|
-/// Return per-submessage destination contexts, or an empty array when the
-/// message has no INFO_DST. Most user-data datagrams take the empty path, so
-/// callers avoid allocating one array entry per fragment.
 fn transport_destination_contexts(
   message : @rtps.Message,
 ) -> Result[Array[@rtps.GuidPrefix?], @errors.RosError] {

@@ -1,5 +1,4 @@
 ///|
-/// Serve one `example_interfaces/srv/AddTwoInts` request over ROS 2 DDS.
 async fn main {
   let config = match @config.load() {
     Ok(value) => value
@@ -237,7 +236,6 @@ async fn serve_once(
                 }
               }
             None => {
-              // Preserve requests that arrive before both client endpoints.
               let mut is_request = false
               for submessage in message.submessages() {
                 match submessage.id() {

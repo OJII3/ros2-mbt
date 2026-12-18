@@ -145,7 +145,6 @@ async test "best-effort caps incomplete samples and preserves out-of-order fragm
   }
   assert_eq(reader.state.state.incomplete_fragment_sequences().length(), 4)
   assert_eq(reader.state.state.incomplete_fragment_sequences()[0], 997L)
-  // An older sample cannot evict any of the four newer pending samples.
   assert_true(
     best_effort_test_handle(
       reader,
@@ -167,13 +166,11 @@ async test "best-effort caps incomplete samples and preserves out-of-order fragm
     )
     is None,
   )
-  // Completing a sample with unfragmented DATA also frees its partial assembly.
   assert_true(
     best_effort_test_handle(reader, best_effort_test_data(reader, 999L))
     is Some(_),
   )
   assert_eq(reader.state.state.incomplete_fragment_sequences().length(), 2)
-  // A large sequence jump expires the remaining partial samples.
   assert_true(
     best_effort_test_handle(reader, best_effort_test_data(reader, 1255L))
     is Some(_),

@@ -15,9 +15,6 @@ pub const RELIABLE_READER_MAX_FRAGMENTED_BYTES : Int32 = 64 * 1024 * 1024
 
 ///|
 /// Maximum fragment-presence slots one sample may reserve.
-///
-/// A tiny fragment size with a large sample would otherwise allocate more
-/// bitmap storage than payload.
 pub const RELIABLE_READER_MAX_FRAGMENTS_PER_SAMPLE : Int32 = 65536
 
 ///|
@@ -156,8 +153,6 @@ pub struct ReliableDataReader {
   priv mut samples : Array[Int64]
   priv mut gaps : Array[GapSubmessage]
   priv mut fragments : Array[ReliableFragmentedSample]
-  // Sequences abandoned by best-effort eviction. Ignoring their remaining
-  // fragments avoids allocating the same incomplete sample again.
   priv mut abandoned_fragments : Array[Int64]
   priv mut acknowledged_through : Int64
   priv mut max_received_sequence : Int64
@@ -268,7 +263,6 @@ pub fn ReliableDataReader::has_received_sequence(
 }
 
 ///|
-/// Release receive state covered by a successful cumulative ACKNACK base.
 fn ReliableDataReader::advance_acknowledged_through(
   self : ReliableDataReader,
   sequence_number : Int64,
@@ -308,7 +302,6 @@ fn ReliableDataReader::advance_acknowledged_through(
 }
 
 ///|
-/// Record a completed sample in the receive history.
 fn ReliableDataReader::record_received_sequence(
   self : ReliableDataReader,
   sequence_number : Int64,
@@ -439,8 +432,6 @@ pub fn ReliableDataReader::accept_data_frag(
   if !self.fragments[index].is_complete() {
     return Ok(None)
   }
-  // Remove the assembly before converting it so the payload buffer is the
-  // only reference and `Bytes::from_array` can reuse it without a copy.
   let sample = self.fragments.remove(index)
   let data = sample.to_data()
   self.record_received_sequence(data.writer_sequence_number())
@@ -448,7 +439,6 @@ pub fn ReliableDataReader::accept_data_frag(
 }
 
 ///|
-/// Build NACK_FRAG windows for fragments missing from a HEARTBEAT_FRAG range.
 /// FragmentNumberSet has the same 256-bit limit as SequenceNumberSet.
 pub fn ReliableDataReader::nackfrags_for_heartbeat_frag(
   self : ReliableDataReader,
@@ -553,7 +543,6 @@ fn reliable_reader_has_sequence(
 }
 
 ///|
-/// Check whether a GAP's entire sequence range is cumulatively acknowledged.
 fn reliable_reader_gap_is_covered_through(
   gap : GapSubmessage,
   acknowledged_through : Int64,
@@ -576,7 +565,6 @@ fn reliable_reader_gap_contains_sequence(
 }
 
 ///|
-/// Build an ACKNACK whose base is the first missing sample in the heartbeat.
 /// RTPS SequenceNumberSet carries at most 256 bits; later gaps are requested
 /// after an ensuing HEARTBEAT advances the first missing sequence number.
 pub fn ReliableDataReader::acknacks_for_heartbeat(
@@ -602,8 +590,6 @@ pub fn ReliableDataReader::acknacks_for_heartbeat(
   let mut first_missing : Int64? = None
   let mut sequence_number = heartbeat.first_sequence_number()
   while sequence_number <= last_sequence_number && first_missing is None {
-    // GAP's contiguous prefix may span almost the entire Int64 range. Jump
-    // over it rather than scanning every sequence; inspect bitmap holes below.
     let mut covered_through = self.acknowledged_through
     for gap in self.gaps {
       if gap.gap_start() <= sequence_number &&
@@ -703,8 +689,6 @@ pub fn ReliableDataReader::prune_best_effort_receive_state(
 }
 
 ///|
-/// Remember an evicted sequence so its remaining fragments are ignored. The
-/// list is bounded by the duplicate-detection window.
 fn ReliableDataReader::remember_abandoned_fragment(
   self : ReliableDataReader,
   sequence : Int64,

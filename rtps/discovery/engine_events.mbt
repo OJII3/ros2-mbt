@@ -1,5 +1,4 @@
 ///|
-/// Dispatch one parsed SEDP sample as a publication, subscription, or removal.
 fn DiscoveryEngine::dispatch_sedp_data(
   self : DiscoveryEngine,
   events : Array[DiscoveryEvent],
@@ -54,12 +53,41 @@ fn DiscoveryEngine::dispatch_sedp_data(
 }
 
 ///|
-/// Dispatch a parsed SPDP announcement or participant removal.
-///
-/// A retransmitted announcement means the peer recreated its view of this
-/// participant, so replay the retained SEDP samples and accept control counts
-/// from the peer's fresh EDP readers. A lower sequence means the peer restarted
-/// with the same prefix; its SEDP writers restarted too.
+fn DiscoveryEngine::apply_spdp_announcement(
+  self : DiscoveryEngine,
+  writer_prefix : @core.GuidPrefix,
+  announcement : DiscoverySpdpAnnouncement,
+) -> Unit {
+  match announcement {
+    New => ()
+    Retransmitted => self.sender.forget_remote_participant(writer_prefix)
+    Restarted => self.forget_remote_participant_reliability(writer_prefix)
+  }
+}
+
+///|
+fn DiscoveryEngine::replay_participant_sedp(
+  self : DiscoveryEngine,
+  outgoing : Array[DiscoveryOutput],
+  writer_prefix : @core.GuidPrefix,
+  event : ParticipantEvent,
+) -> Unit {
+  match event {
+    Participant(participant) =>
+      if participant.participant_guid().prefix() == writer_prefix {
+        match self.replay_sedp(participant) {
+          Ok(outputs) =>
+            for output in outputs {
+              outgoing.push(output)
+            }
+          Err(_) => ()
+        }
+      }
+    ParticipantRemoved(_) => ()
+  }
+}
+
+///|
 fn DiscoveryEngine::dispatch_spdp_data(
   self : DiscoveryEngine,
   events : Array[DiscoveryEvent],
@@ -76,37 +104,17 @@ fn DiscoveryEngine::dispatch_spdp_data(
     writer_prefix,
     data.writer_sequence_number(),
   )
-  match announcement {
-    New => ()
-    Retransmitted => self.sender.forget_remote_participant(writer_prefix)
-    Restarted => self.forget_remote_participant_reliability(writer_prefix)
-  }
-  let replayed = match announcement {
-    New => false
-    Retransmitted | Restarted => true
-  }
+  self.apply_spdp_announcement(writer_prefix, announcement)
+  let replayed = announcement.replays_sedp()
   for event in participant_events {
     if replayed {
-      match event {
-        Participant(participant) =>
-          if participant.participant_guid().prefix() == writer_prefix {
-            match self.replay_sedp(participant) {
-              Ok(outputs) =>
-                for output in outputs {
-                  outgoing.push(output)
-                }
-              Err(_) => ()
-            }
-          }
-        ParticipantRemoved(_) => ()
-      }
+      self.replay_participant_sedp(outgoing, writer_prefix, event)
     }
     events.push(self.map_participant_event(event))
   }
 }
 
 ///|
-/// Remember a received SEDP GAP for later ACKNACK generation.
 fn DiscoveryEngine::record_sedp_gap(
   self : DiscoveryEngine,
   writer_prefix : @core.GuidPrefix,
@@ -120,7 +128,6 @@ fn DiscoveryEngine::record_sedp_gap(
 }
 
 ///|
-/// Apply reliability cleanup while mapping the pure participant event.
 fn DiscoveryEngine::map_participant_event(
   self : DiscoveryEngine,
   event : ParticipantEvent,

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# MoonBit Fibonacci action server (examples/action_server) against an
-# rclpy action client, for both supported Fibonacci interface packages.
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

@@ -129,8 +129,6 @@ pub fn Reader::remaining_is_zero_filled(self : Reader) -> Bool {
 }
 
 ///|
-// Perf: compute the aligned start without allocating an intermediate
-// `Result[Unit, @errors.RosError]`. The CDR header is not part of the aligned stream.
 #inline
 fn Reader::aligned_offset(self : Reader, alignment : Int32) -> Int32 {
   let remainder = (self.offset - ENCAPSULATION_LENGTH) % alignment
@@ -139,7 +137,6 @@ fn Reader::aligned_offset(self : Reader, alignment : Int32) -> Int32 {
 
 ///|
 /// Read an unaligned CDR octet.
-// Perf: one bounds check and one `Ok` instead of `take`'s boxed byte view.
 pub fn Reader::read_u8(self : Reader) -> Result[Byte, @errors.RosError] {
   let offset = self.offset
   if offset >= self.bytes.length() {
@@ -291,7 +288,6 @@ pub fn Reader::read_byte_array(
 
 ///|
 /// Read a fixed-size byte array into a mutable array.
-// Perf: bulk-copy byte payloads instead of pushing one octet at a time.
 pub fn Reader::read_byte_array_to_array(
   self : Reader,
   length : Int32,

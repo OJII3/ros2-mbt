@@ -74,8 +74,6 @@ test "best-effort eviction ignores remaining fragments of the evicted sample" {
   let completed = reader.accept_best_effort_fragment(second_fragment).unwrap()
   assert_true(completed is Some(_))
   assert_eq(reader.fragments.length(), 3)
-  // The evicted sequence now has room again, but its remaining fragments must
-  // not allocate a new reassembly buffer.
   let late = DataFragSubmessage::new(
     reader_id,
     writer_id,

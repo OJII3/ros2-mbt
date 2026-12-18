@@ -486,7 +486,6 @@ async test "service client and server use separate request and response sockets"
     Err(message) => fail(message.to_string())
   }
   assert_eq(response, b"separate response")
-  // The endpoints borrowed all four sockets; the owner closes them explicitly.
   client_request_socket.close()
   client_response_socket.close()
   server_request_socket.close()

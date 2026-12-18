@@ -1,7 +1,5 @@
-# direnv
 /.direnv/
 .envrc
 
-# MoonBit build artifacts
 /_build/
 /.mooncakes/

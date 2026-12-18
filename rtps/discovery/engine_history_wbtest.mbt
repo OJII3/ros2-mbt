@@ -176,7 +176,6 @@ test "repeated endpoint updates keep bounded history and endpoint admission is a
   let sequence = sender.next_sedp_sequence_number(Publication)
   assert_true(sender.announce_sedp(extra, [], false) is Err(_))
   assert_eq(sender.next_sedp_sequence_number(Publication), sequence)
-  // Replacing an existing endpoint remains allowed when entry capacity is full.
   ignore(sender.announce_sedp(endpoint, [], true).unwrap())
   assert_eq(sender.writers[0].history.length(), DISCOVERY_HISTORY_MAX_ENDPOINTS)
 }

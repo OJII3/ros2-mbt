@@ -39,7 +39,6 @@ async fn new_cli_participant(
     Err(message) => return Err(message)
   }
   let vendor_id = @rtps.VendorId::new(1, 15)
-  // Keep discovery multicast on the same interface as the advertised locators.
   let multicast_interface = match config.multicast_interface {
     Some(ip) => Some(ip)
     None => Some(config.ip)
@@ -87,7 +86,6 @@ async fn receive_graph_samples(
 }
 
 ///|
-/// Process discovery traffic for a bounded amount of time.
 async fn spin_discovery(
   participant : @transport.RosParticipant,
   duration_ms : Int32,

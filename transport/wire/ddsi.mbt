@@ -255,8 +255,6 @@ pub(all) struct DdsiParticipantConfig {
 }
 
 ///|
-/// Create a participant with the standard DDSI-RTPS locators for IPv4.
-///
 /// The returned participant advertises both unicast and domain multicast
 /// metatraffic/user-data locators and all six standard builtin endpoint bits.
 pub fn new_ddsi_participant(

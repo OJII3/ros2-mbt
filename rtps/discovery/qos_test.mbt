@@ -109,15 +109,12 @@ test "SedpQos compatible_with checks DDS offered and requested rules" {
   let reliable = @discovery.SedpQos::reliable()
   let best_effort = @discovery.SedpQos::best_effort()
 
-  // Reliable writer satisfies both reliable and best-effort readers
   assert_true(reliable.compatible_with(reliable))
   assert_true(reliable.compatible_with(best_effort))
 
-  // Best-effort writer satisfies only best-effort readers
   assert_true(best_effort.compatible_with(best_effort))
   assert_false(best_effort.compatible_with(reliable))
 
-  // Durability: transient-local writer satisfies volatile reader, but volatile writer cannot satisfy transient-local reader
   let transient_local = @discovery.SedpQos::new(
     @discovery.RELIABILITY_RELIABLE,
     @discovery.DURABILITY_TRANSIENT_LOCAL,

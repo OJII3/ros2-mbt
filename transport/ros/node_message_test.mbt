@@ -66,7 +66,6 @@ async test "typed message endpoints advertise the descriptor identity" {
   }
   assert_eq(string_count, 2)
   assert_eq(pose_count, 2)
-  // The remaining two endpoints are the node's ROS graph endpoints.
   assert_eq(string_publisher.publish(string_message), Ok(()))
   assert_eq(pose_publisher.publish(pose_message), Ok(()))
 }

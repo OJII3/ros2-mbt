@@ -225,7 +225,6 @@ test "lost discovery samples repair through periodic full history heartbeat and 
     kind.builtin_reader_id(),
     kind.builtin_writer_id(),
   )
-  // Drop all initial DATA and HEARTBEAT packets, then write another sample.
   ignore(sender.announce_sedp(endpoint, [remote], false).unwrap())
   let large = @discovery.SedpEndpointData::new(
     Publication,
@@ -244,7 +243,6 @@ test "lost discovery samples repair through periodic full history heartbeat and 
     for submessage in effect.message.submessages() {
       if submessage.id() == DataFrag {
         let fragment = @core.DataFragSubmessage::from_submessage(submessage).unwrap()
-        // Lose fragment two; keep all other fragments of sequence two.
         if fragment.fragment_starting_number() != 2U {
           assert_eq(reader.accept_data_frag(fragment).unwrap(), None)
         }

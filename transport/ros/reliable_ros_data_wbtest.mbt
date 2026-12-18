@@ -145,7 +145,6 @@ async test "reliable ROS publisher retains each target history after partial fai
   assert_eq(publisher.history_length(), 2)
   assert_eq(reliable_ros_wbtest_history(publisher.writers[0]), 2)
   assert_eq(reliable_ros_wbtest_history(publisher.writers[1]), 2)
-  // The late subscription starts at the next shared sequence and retains one.
   assert_eq(reliable_ros_wbtest_history(publisher.writers[2]), 1)
   let (first_second, _) = reliable_ros_wbtest_receive(() => {
     reliable_ros_wbtest_receive_data(first_receiver)

@@ -227,7 +227,6 @@ async test "reliable ROS publisher keeps sequences and later subscriptions coher
     b"\x7F\x00\x00\x01",
     second_receiver.local_addr().port.to_uint(),
   ).unwrap()
-  // Broadcast sends without SO_BROADCAST fail after earlier targets are tried.
   let failed_locator = @rtps.Locator::udp_v4(b"\xFF\xFF\xFF\xFF", 9000U).unwrap()
   let failed_subscription = reliable_ros_test_subscription(
     topic, prefix, failed_reader_id, failed_locator,
@@ -259,8 +258,6 @@ async test "reliable ROS publisher keeps sequences and later subscriptions coher
   assert_eq(first.writer_sequence_number(), 1L)
   assert_eq(first.serialized_payload(), b"first")
 
-  // The subscription added after the failed publish starts at the next shared
-  // sequence rather than reusing the failed sequence or observing a gap.
   publisher.add_subscription(second_subscription).unwrap()
   assert_true(publisher.publish(b"second") is Err(_))
   assert_eq(publisher.next_sequence_number(), 3L)

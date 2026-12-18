@@ -1,11 +1,7 @@
 ///|
-/// Parse the primitive-field subset of a ROS `.msg` definition.
-///
 /// Blank lines and `#` comments are ignored. Fixed arrays (`type[N]`),
 /// unbounded sequences (`type[]`), bounded sequences (`type[<=N]`), bounded
 /// strings (`string<=N` / `wstring<=N`), and scalar constants are supported.
-/// Supplying `nested_types` enables nested message fields; it defaults to an
-/// empty list.
 pub fn parse_message(
   package_name : String,
   interface_namespace : String,
@@ -199,7 +195,6 @@ fn rosidl_words(line : String) -> Array[String] {
 }
 
 ///|
-/// Return the trimmed suffix after a fixed number of whitespace-delimited words.
 fn rosidl_text_after_words(line : String, word_count : Int32) -> String {
   let bytes = @utf8.encode(line)
   let mut completed_words = 0
@@ -221,7 +216,6 @@ fn rosidl_text_after_words(line : String, word_count : Int32) -> String {
 }
 
 ///|
-/// Find an assignment separator before any field default value.
 fn rosidl_assignment_index(line : String) -> Int32 {
   let bytes = @utf8.encode(line)
   for index in 0..<bytes.length() {

@@ -382,7 +382,6 @@ test "ACKNACK skips enormous GAP prefixes without overflowing the final sequence
   assert_eq(ack.bitmap_base(), last)
   assert_eq(ack.num_bits(), 1U)
   assert_eq(ack.bitmap(), [0U])
-  // The cumulative cutoff itself must also be skipped on subsequent heartbeats.
   assert_eq(reader.acknack_for_heartbeat(heartbeat).unwrap().bitmap(), [0U])
 }
 
@@ -391,7 +390,6 @@ test "ACKNACK skips overlapping GAP prefixes but preserves unset bitmap holes" {
   let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
   let reader = @core.ReliableDataReader::new(reader_id, writer_id)
-  // Reverse interval order forces another lookup after jumping the first range.
   reader
   .accept_gap(
     @core.GapSubmessage::new(reader_id, writer_id, 500000L, 1000000L, 3U, [
@@ -411,7 +409,6 @@ test "ACKNACK skips overlapping GAP prefixes but preserves unset bitmap holes" {
   assert_eq(ack.bitmap_base(), 1000001L)
   assert_eq(ack.num_bits(), 3U)
   assert_eq(ack.bitmap(), [0xA0000000U])
-  // A third GAP fills the bitmap hole and joins the next interval.
   reader
   .accept_gap(
     @core.GapSubmessage::new(reader_id, writer_id, 1000001L, 1000004L, 0U, []).unwrap(),

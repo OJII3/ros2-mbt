@@ -9,8 +9,6 @@ priv enum DiscoveryReceiveOutcome {
 const DISCOVERY_MAX_TIMER_MILLISECONDS : Int32 = 0x7FFFFFFF
 
 ///|
-/// Socket and SPDP endpoint settings for a `DiscoverySession`.
-///
 /// The primary `socket` is used for sending and receiving; all sockets are
 /// borrowed by the session and closed by `DiscoverySession::close`.
 pub(all) struct DiscoverySessionConfig {
@@ -23,8 +21,6 @@ pub(all) struct DiscoverySessionConfig {
 }
 
 ///|
-/// Socket and local participant settings for a default DDSI-RTPS session.
-///
 /// The DDSI multicast destination and builtin SPDP reader/writer entity IDs
 /// are derived from `domain_id`.
 pub(all) struct DiscoverySessionDefaultConfig {
@@ -51,8 +47,6 @@ pub struct DiscoverySession {
 }
 
 ///|
-/// Create a discovery session with the first SPDP sequence number to send.
-///
 /// `receive_sockets` are additional metatraffic receive sockets raced alongside
 /// the primary send/receive socket. The primary socket remains the send socket;
 /// all sockets are raced when receiving discovery events. The default is an
@@ -127,8 +121,6 @@ fn default_spdp_endpoints(
 }
 
 ///|
-/// Create an SPDP session using the DDSI-RTPS default multicast destination.
-///
 /// `receive_sockets` are additional metatraffic receive sockets raced alongside
 /// the primary socket and default to an empty array.
 pub fn DiscoverySession::new_default(
@@ -182,7 +174,6 @@ pub async fn DiscoverySession::announce_once(
 }
 
 ///|
-/// Send the local participant dispose through a caller-provided socket.
 async fn DiscoverySession::dispose_once_on(
   self : DiscoverySession,
   socket : @wire.Udp,
@@ -204,7 +195,6 @@ pub async fn DiscoverySession::dispose_once(
 }
 
 ///|
-/// Send one SPDP announcement through a caller-provided socket.
 async fn DiscoverySession::announce_once_on(
   self : DiscoverySession,
   socket : @wire.Udp,
@@ -250,8 +240,6 @@ pub async fn DiscoverySession::announce_n(
 }
 
 ///|
-/// Announce the local participant until the surrounding async task is stopped.
-///
 /// Cancellation is intentionally left to the caller's task group so the same
 /// session can be used in a receive loop owned by the application.
 pub async fn DiscoverySession::announce_forever(

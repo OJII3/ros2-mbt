@@ -1,5 +1,4 @@
 ///|
-/// Return whether two descriptors identify the same ROS action.
 fn ros_action_matches(
   left : @ros_types.RosAction,
   right : @ros_types.RosAction,
@@ -23,7 +22,6 @@ pub struct RosActionEndpoints {
 }
 
 ///|
-/// Build the action client endpoints from a current discovery graph snapshot.
 fn RosActionEndpoints::from_graph(
   graph : @discovery.DiscoveryGraph,
   action : @ros_types.RosAction,

@@ -470,9 +470,6 @@ async test "reliable writer retries failed samples to healthy destinations" {
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
-  // Broadcast sends without SO_BROADCAST fail. The failing destination comes
-  // first so every write, heartbeat, and retransmission must still attempt
-  // the healthy destination.
   subscription.add_unicast_locator(
     @rtps.Locator::udp_v4(b"\xFF\xFF\xFF\xFF", 9000U).unwrap(),
   )
@@ -545,8 +542,6 @@ async test "reliable writer keeps fragment history and fresh sequences after par
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
-  // Broadcast sends without SO_BROADCAST fail. The failing destination comes
-  // first so fragments must still be delivered to the healthy destination.
   subscription.add_unicast_locator(
     @rtps.Locator::udp_v4(b"\xFF\xFF\xFF\xFF", 9000U).unwrap(),
   )

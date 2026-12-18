@@ -3,8 +3,6 @@
 pub const DEFAULT_DISCOVERY_TIMEOUT_MS : Int32 = 10_000
 
 ///|
-/// Coordinates a discovery session with an in-memory discovery graph.
-///
 /// The service owns the discovery graph and serializes all event receives so
 /// concurrent waiters observe one shared, fully ingested graph.
 pub struct DiscoveryService {
@@ -94,8 +92,6 @@ fn DiscoveryService::queue_sedp(
 }
 
 ///|
-/// Queue one local SEDP endpoint sample to every discovered participant,
-/// borrowing participants only for the synchronous admission call.
 fn DiscoveryService::queue_sedp_to_discovered(
   self : DiscoveryService,
   endpoint : @rtps.SedpEndpointData,
@@ -226,8 +222,6 @@ async fn DiscoveryService::receive_once_unlocked(
 }
 
 ///|
-/// Wait until `predicate` accepts the current discovery graph snapshot.
-///
 /// The current snapshot is checked before waiting. Event receives are
 /// serialized and always ingested into the shared graph; waiters recheck the
 /// graph after acquiring the receive lock so no waiter loses another waiter's
@@ -309,7 +303,6 @@ async fn DiscoveryService::wait_for_graph_until(
 }
 
 ///|
-/// Return whether a UDP locator has an unspecified address.
 fn discovery_locator_has_unspecified_address(locator : @rtps.Locator) -> Bool {
   let address = locator.address()
   if locator.kind() == @rtps.LOCATOR_KIND_UDP_V4 {
@@ -329,7 +322,6 @@ fn discovery_locator_has_unspecified_address(locator : @rtps.Locator) -> Bool {
 }
 
 ///|
-/// Resolve unspecified endpoint locators and use participant defaults when absent.
 fn DiscoveryService::endpoint_with_participant_locator(
   self : DiscoveryService,
   endpoint : @rtps.SedpEndpointData,

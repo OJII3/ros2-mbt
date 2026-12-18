@@ -103,7 +103,6 @@ async fn publish_reliable(
 }
 
 ///|
-/// Publish WString samples on `/wide_chatter` without waiting for a reader.
 async fn main {
   let config = match @config.load() {
     Ok(value) => value

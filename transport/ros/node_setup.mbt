@@ -1,6 +1,4 @@
 ///|
-/// Create a ROS node with a fresh DDSI-RTPS participant.
-///
 /// Participant IDs must be unique among participants on the same host and
 /// domain. The node uses vendor ID 0x010F and a 60-second participant lease.
 pub async fn RosNode::new_ddsi(

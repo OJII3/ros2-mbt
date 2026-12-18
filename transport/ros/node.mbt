@@ -64,8 +64,6 @@ pub struct RosTimerHandle {
 }
 
 ///|
-/// Create a ROS node around a fresh DDSI participant.
-///
 /// This configures the ROS node identity and builtin ROS graph endpoints.
 pub async fn RosNode::new(
   participant : RosParticipant,
@@ -102,7 +100,6 @@ pub async fn RosNode::new(
 }
 
 ///|
-/// Allocate a user-defined topic endpoint identifier.
 fn RosNode::next_entity_id(
   self : RosNode,
   kind : Byte,
@@ -130,8 +127,6 @@ fn RosNode::next_entity_id(
 }
 
 ///|
-/// Create a ROS topic publisher.
-///
 /// The encoder converts a message value to its serialized CDR payload.
 /// Creation is transactional: any failure after participant registration
 /// rolls back the local endpoint before returning the error.
@@ -150,48 +145,33 @@ pub async fn[T] RosNode::create_publisher(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let middleware_publisher = match
-    self.middleware.prepare_publisher(
+  let registration = match
+    self.middleware.begin_publisher_registration(
       topic, type_hash, middleware_qos, writer_id,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let endpoint_existed = self.middleware.has_local_endpoint(writer_id)
-  match
-    self.middleware.register_publisher(
-      topic, type_hash, middleware_qos, writer_id,
-    ) {
-    Ok(_) => ()
-    Err(message) => {
-      if !endpoint_existed {
-        self.middleware.rollback_endpoint(writer_id)
-      }
-      return Err(message)
-    }
-  }
   for subscription in self.middleware.subscriptions_for_topic(topic) {
-    if middleware_publisher.matches(subscription) {
-      match middleware_publisher.add_subscription(subscription) {
+    if registration.publisher.matches(subscription) {
+      match registration.publisher.add_subscription(subscription) {
         Ok(_) => ()
         Err(message) => {
-          if !endpoint_existed {
-            self.middleware.rollback_endpoint(writer_id)
-          }
+          registration.rollback(self.middleware)
           return Err(message)
         }
       }
     }
   }
+  registration.commit()
+  let publisher = registration.publisher
   self.lock.acquire()
-  self.publishers.push({ publisher: middleware_publisher, })
+  self.publishers.push({ publisher, })
   self.lock.release()
-  Ok({ publisher: middleware_publisher, encoder, lock: self.lock, })
+  Ok({ publisher, encoder, lock: self.lock, })
 }
 
 ///|
-/// Return the number of remote subscriptions matched to this publisher.
-///
 /// Discovery events are processed by the executor, so the count reaches its
 /// final value only after the executor has delivered them.
 pub fn[T] RosNodePublisher::subscriber_count(
@@ -201,8 +181,6 @@ pub fn[T] RosNodePublisher::subscriber_count(
 }
 
 ///|
-/// Return the number of published samples retained for retransmission.
-///
 /// Reliable writers keep samples until a matching reader acknowledges them.
 /// A zero count means every sample is either acknowledged or had no reliable
 /// reader to receive it.
@@ -247,9 +225,6 @@ pub async fn[T] RosNodePublisher::publish_without_heartbeat(
 }
 
 ///|
-/// Create a subscription with a typed message callback.
-///
-/// The decoder converts the serialized CDR payload to a message value.
 /// Decoder errors and callback errors propagate out of `Executor::spin`.
 /// Creation is transactional: failures roll back the node subscription and
 /// participant endpoint registration before returning the original error.
@@ -362,7 +337,6 @@ pub async fn RosSubscriptionHandle::cancel(
 }
 
 ///|
-/// Add a discovered publication to matching local subscriptions.
 fn RosNode::add_publication(
   self : RosNode,
   publication : @rtps.SedpEndpointData,
@@ -401,8 +375,6 @@ fn RosNode::add_publication(
 }
 
 ///|
-/// Create a periodic callback driven by the executor.
-///
 /// Timer callbacks return a `Result`; errors propagate out of `Executor::spin`.
 pub fn RosNode::create_timer(
   self : RosNode,
@@ -439,8 +411,6 @@ pub fn RosTimerHandle::is_active(self : RosTimerHandle) -> Bool {
 }
 
 ///|
-/// Cancel this timer and remove it from the node.
-///
 /// Cancellation wakes any waiting executor task immediately, is idempotent,
 /// and remains safe after the node or executor has shut down.
 pub fn RosTimerHandle::cancel(
@@ -587,32 +557,44 @@ fn RosNode::cancel_all_timers(self : RosNode) -> Unit {
 }
 
 ///|
-/// Acknowledgment gate for one executor event source.
-///
-/// A socket pump waits on its gate after enqueuing an event, so it reads the
-/// next datagram only after the executor loop has finished processing the
-/// previous one. This bounds in-flight work independently of the bounded event
-/// queue itself.
+priv enum RosExecutorPumpGateState {
+  ReadyForNextRead
+  AwaitingEventProcessing
+}
+
+///|
 priv struct RosExecutorPumpGate {
-  processed : @aqueue.Queue[Unit]
+  mut state : RosExecutorPumpGateState
+  state_changed : @aqueue.Queue[RosExecutorPumpGateState]
 }
 
 ///|
 fn RosExecutorPumpGate::new() -> RosExecutorPumpGate {
-  { processed: Queue(kind=DiscardLatest(1)), }
+  { state: ReadyForNextRead, state_changed: Queue(kind=DiscardLatest(1)), }
 }
 
 ///|
-async fn RosExecutorPumpGate::wait_processed(
+async fn RosExecutorPumpGate::wait_for_read_turn(
   self : RosExecutorPumpGate,
 ) -> Unit {
-  self.processed.get()
+  while self.state is AwaitingEventProcessing {
+    ignore(self.state_changed.get())
+  }
+  self.state = AwaitingEventProcessing
 }
 
 ///|
-fn RosExecutorPumpGate::mark_processed(self : RosExecutorPumpGate) -> Unit {
-  ignore(self.processed.try_put(())) catch {
-    _ => ()
+fn RosExecutorPumpGate::mark_event_processed(
+  self : RosExecutorPumpGate,
+) -> Unit {
+  match self.state {
+    AwaitingEventProcessing => {
+      self.state = ReadyForNextRead
+      ignore(self.state_changed.try_put(ReadyForNextRead)) catch {
+        _ => ()
+      }
+    }
+    ReadyForNextRead => ()
   }
 }
 
@@ -620,7 +602,6 @@ fn RosExecutorPumpGate::mark_processed(self : RosExecutorPumpGate) -> Unit {
 const ROS_EXECUTOR_EVENT_CAPACITY : Int32 = 1
 
 ///|
-/// One event selected by the executor's asynchronous wait loop.
 priv enum RosExecutorEvent {
   Discovery(Int32, MiddlewareDiscovery, RosExecutorPumpGate)
   Datagram(Int32, MiddlewareIncoming, RosExecutorPumpGate)
@@ -645,7 +626,6 @@ async fn enqueue_executor_event(
 }
 
 ///|
-/// Executor-facing view of a node's event sources and event handlers.
 priv struct RosNodeExecutorInterface {
   node : RosNode
 }
@@ -719,11 +699,10 @@ async fn RosNodeExecutorInterface::pump_discovery(
 ) -> Unit {
   let gate = RosExecutorPumpGate::new()
   while true {
+    gate.wait_for_read_turn()
     match self.receive_discovery() {
-      Ok(event) => {
+      Ok(event) =>
         enqueue_executor_event(events, Discovery(node_index, event, gate))
-        gate.wait_processed()
-      }
       Err(message) => {
         enqueue_executor_event(events, Failure(message))
         return
@@ -740,11 +719,10 @@ async fn RosNodeExecutorInterface::pump_datagrams(
 ) -> Unit {
   let gate = RosExecutorPumpGate::new()
   while true {
+    gate.wait_for_read_turn()
     match self.receive_datagram() {
-      Ok(incoming) => {
+      Ok(incoming) =>
         enqueue_executor_event(events, Datagram(node_index, incoming, gate))
-        gate.wait_processed()
-      }
       Err(message) => {
         enqueue_executor_event(events, Failure(message))
         return
@@ -917,7 +895,6 @@ pub fn Executor::shutdown(self : Executor) -> Unit {
 }
 
 ///|
-/// Release nodes after the executor has stopped.
 fn Executor::detach_nodes(self : Executor) -> Unit {
   for node in self.nodes {
     node.detach()
@@ -1013,7 +990,6 @@ pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
 }
 
 ///|
-/// Wait for queued events and execute callbacks sequentially.
 async fn Executor::spin_loop(
   self : Executor,
   events : @aqueue.Queue[RosExecutorEvent],
@@ -1025,12 +1001,12 @@ async fn Executor::spin_loop(
       Failure(message) => return Err(message)
       Discovery(node_index, discovery, gate) =>
         match self.nodes[node_index].handle_discovery_event(discovery) {
-          Ok(_) => gate.mark_processed()
+          Ok(_) => gate.mark_event_processed()
           Err(message) => return Err(message)
         }
       Datagram(node_index, incoming, gate) =>
         match self.nodes[node_index].handle_message(incoming) {
-          Ok(_) => gate.mark_processed()
+          Ok(_) => gate.mark_event_processed()
           Err(message) => return Err(message)
         }
       Timer(node_index, timer_id) =>

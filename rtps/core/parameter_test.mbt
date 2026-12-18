@@ -40,6 +40,23 @@ test "RTPS parameter list round trip" {
 }
 
 ///|
+test "RTPS parameter list uses PL_CDR_LE rather than ordinary CDR_LE" {
+  let parameters = @core.ParameterList::new()
+  parameters.add(
+    @core.Parameter::new(@core.PID_PROTOCOL_VERSION, b"\x02\x03\x00\x00"),
+  )
+  let encoded = parameters.to_cdr_bytes()
+  assert_eq(encoded[0:4].to_owned(), b"\x00\x03\x00\x00")
+  assert_eq(@cdr.CDR_LE, 0x0001)
+  let ordinary_cdr_le : Array[Byte] = [0, 1, 0, 0]
+  ordinary_cdr_le.push_iter(encoded[4:].iter())
+  assert_true(
+    @core.ParameterList::from_cdr_bytes(Bytes::from_array(ordinary_cdr_le))
+    is Err(_),
+  )
+}
+
+///|
 test "RTPS PL_CDR_BE decodes parameter headers and normalizes known fields" {
   let encoded : Array[Byte] = [0, 2, 0x12, 0x34]
   parameter_test_append_be_parameter(

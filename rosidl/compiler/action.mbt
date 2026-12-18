@@ -110,9 +110,6 @@ pub fn ActionDefinition::generate_moonbit(
 }
 
 ///|
-/// Build the action-specific message types used by SendGoal, GetResult, and
-/// feedback. The supplied MoonBit type names identify the imported UUID and
-/// Time message types.
 fn ActionDefinition::protocol_messages(
   self : ActionDefinition,
   uuid_moon_type : String,

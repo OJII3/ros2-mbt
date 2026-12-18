@@ -10,16 +10,6 @@ pub(all) struct RosActionServerConfig {
 }
 
 ///|
-/// A ROS 2 action server composed from its three service servers and two
-/// reliable topic publishers. This mirrors `RosActionClient` on the server
-/// side.
-///
-/// The typed methods (`take_send_goal_request`, `publish_feedback`,
-/// `respond_get_result`, and `take_get_result_request`) take a `RosActionType`
-/// and exchange typed goal, result, and feedback values. The `*_payload`
-/// methods are low-level escape hatches for callers that already hold
-/// serialized CDR.
-///
 /// Requests are consumed with the non-blocking `take_*` methods after
 /// `handle_message` has dispatched a received datagram, which is the
 /// shared-socket flow used by `RosServiceServer`. The intended loop is:
@@ -524,11 +514,6 @@ fn ros_action_get_result_response(
   }
   let writer = @cdr.Writer::new()
   writer.write_i8(status)
-  // The result body was serialized standalone, aligned from its own start.
-  // Align to a 4-byte boundary so its first field (typically a sequence
-  // length) lands where the response reader expects it. Results whose
-  // first field needs 8-byte alignment are not supported by this raw
-  // transplant.
   writer.align_to(4)
   writer.write_byte_array(serialized_result[4:].to_owned())
   Ok(writer.to_bytes())
@@ -590,7 +575,6 @@ pub struct RosActionServerEndpoints {
 }
 
 ///|
-/// Build the action server endpoints from a current discovery graph snapshot.
 fn RosActionServerEndpoints::from_graph(
   graph : @discovery.DiscoveryGraph,
   action : @ros_types.RosAction,

@@ -232,8 +232,6 @@ async test "best-effort writer keeps fresh sequence numbers after partial send" 
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
-  // Broadcast sends without SO_BROADCAST fail. The failing destination comes
-  // first so the writer must still attempt the later healthy destination.
   subscription.add_unicast_locator(
     @rtps.Locator::udp_v4(b"\xFF\xFF\xFF\xFF", 9000U).unwrap(),
   )

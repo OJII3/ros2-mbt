@@ -62,8 +62,6 @@ pub fn SpdpState::expire(
 }
 
 ///|
-/// Parse announcements and key disposals. Repeated announcements refresh the
-/// lease and still emit Participant, including local loopback announcements.
 fn SpdpState::receive_sample(
   self : SpdpState,
   data : @core.DataSubmessage,
@@ -156,7 +154,6 @@ pub fn SpdpState::participants(self : SpdpState) -> Array[SpdpParticipantData] {
 }
 
 ///|
-/// Borrow remote participants for read-only internal processing without copies.
 fn SpdpState::participants_for_read(
   self : SpdpState,
 ) -> Array[SpdpParticipantData] {

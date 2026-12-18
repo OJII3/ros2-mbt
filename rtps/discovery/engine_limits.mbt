@@ -1,7 +1,4 @@
 ///|
-/// Fixed discovery receive bounds shared by SPDP and SEDP, including writers
-/// not yet announced by SPDP. Admission rejects new work without marking its
-/// sequence received, so reliable retransmission can succeed after capacity frees.
 const DISCOVERY_MAX_RECEIVE_WRITERS : Int32 = 128
 
 ///|
@@ -14,7 +11,6 @@ const DISCOVERY_MAX_FRAGMENTS : Int32 = 4096
 const DISCOVERY_MAX_INCOMPLETE_SAMPLES : Int32 = 16
 
 ///|
-/// Payload bytes plus eight bytes per fragment-presence slot, across the engine.
 const DISCOVERY_MAX_FRAGMENT_BYTES : Int32 = 4 * 1024 * 1024
 
 ///|
@@ -75,7 +71,4 @@ fn DiscoveryEngine::can_receive_discovery_fragment(
 }
 
 ///|
-/// Fixed lifetime, not extended by incoming fragments: unknown writers cannot
-/// retain global assembly slots forever by trickling packets. SPDP is periodic
-/// best effort; expired assemblies and duplicate tracking can safely be retried.
-const DISCOVERY_SPDP_FRAGMENT_LIFETIME_MS : Int64 = 5000L
+const DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS : Int64 = 5000L

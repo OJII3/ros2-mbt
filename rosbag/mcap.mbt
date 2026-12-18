@@ -41,7 +41,6 @@ pub struct BagMessage {
 }
 
 ///|
-/// Scan a ROS 2 MCAP stream and validate its channel and schema references.
 /// This pass retains topic metadata only, not message payloads.
 pub async fn scan_mcap_catalog(
   reader : @mcap.Reader,
@@ -274,8 +273,6 @@ pub struct McapMessageSource {
 }
 
 ///|
-/// Open a message source over an MCAP reader and its scanned catalog.
-///
 /// The reader must belong to an MCAP file whose profile is `ros2`.
 pub fn McapMessageSource::new(
   reader : @mcap.Reader,
@@ -288,7 +285,7 @@ pub fn McapMessageSource::new(
 }
 
 ///|
-/// Return the next message in file order.
+/// Messages are yielded in file order.
 pub async fn McapMessageSource::next(
   self : McapMessageSource,
 ) -> Result[BagMessage?, @errors.RosError] {
@@ -325,7 +322,6 @@ pub async fn McapMessageSource::next(
 }
 
 ///|
-/// Return a deep copy of the topic metadata.
 fn BagTopic::copy(self : BagTopic) -> BagTopic {
   { ..self, qos_profiles: self.qos_profiles.copy(), }
 }
@@ -343,7 +339,7 @@ pub fn BagTopic::name(self : BagTopic) -> String {
 }
 
 ///|
-/// Return the ROS message type path such as `std_msgs/msg/String`.
+/// ROS message type path, for example `std_msgs/msg/String`.
 pub fn BagTopic::type_name(self : BagTopic) -> String {
   self.type_name
 }
@@ -355,7 +351,7 @@ pub fn BagTopic::type_hash(self : BagTopic) -> String {
 }
 
 ///|
-/// Return recorded QoS profiles as their original YAML strings.
+/// Recorded QoS profiles as their original YAML strings.
 pub fn BagTopic::qos_profiles(self : BagTopic) -> Array[String] {
   self.qos_profiles.copy()
 }
@@ -367,13 +363,13 @@ pub fn BagMessage::topic_name(self : BagMessage) -> String {
 }
 
 ///|
-/// Return the recording log timestamp in nanoseconds.
+/// Recording log timestamp in nanoseconds.
 pub fn BagMessage::log_time_ns(self : BagMessage) -> UInt64 {
   self.log_time_ns
 }
 
 ///|
-/// Return the raw serialized CDR payload.
+/// Raw serialized CDR payload.
 pub fn BagMessage::payload(self : BagMessage) -> Bytes {
   self.payload
 }

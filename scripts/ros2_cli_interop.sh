@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# scenario_directory is assigned inside each scenario subshell. ShellCheck
-# cannot see that the scenario functions run in the same subshell.
 # shellcheck disable=SC2030,SC2031
 set -euo pipefail
 
@@ -284,8 +282,6 @@ assert_log_contains() {
   fi
 }
 
-# A ROS 2 publisher endpoint must be discovered by two successive ros2-mbt CLI
-# invocations that each start after the previous one exited.
 run_topic_list() {
   begin_scenario
   local talker_log="$scenario_directory/ros2-topic-list-talker.log"
@@ -293,9 +289,6 @@ run_topic_list() {
   local talker_pid=$last_bg_pid
   wait_for_marker "$talker_log" "Publishing:" "$talker_pid"
 
-  # Wait until a ROS 2 participant can match the talker's topic endpoint.
-  # Otherwise the bounded ros2-mbt discovery window can start before the
-  # talker has announced /chatter and the CLI would legitimately see nothing.
   local readiness_log="$scenario_directory/topic-readiness-probe.log"
   start_bg "$readiness_log" python3 -u "$script_dir/ros2_topic_probe.py" \
     --topic /chatter --type string --expected-prefix "Hello World"
@@ -315,9 +308,6 @@ run_topic_list() {
   stop_bg "$talker_pid"
 }
 
-# A ROS 2 reliable subscription and the ROS graph must both observe a MoonBit
-# talker. The graph observer is ready before the talker starts, so the test
-# measures discovery instead of racing Python process startup.
 run_moonbit_talker() {
   begin_scenario
   local probe_log="$scenario_directory/topic-probe.log"
@@ -352,8 +342,6 @@ run_moonbit_talker() {
   fi
 }
 
-# One ROS 2 publisher endpoint must deliver the same topic stream to two
-# independently discovered subscriptions with different reliability.
 run_two_subscribers() {
   begin_scenario
   local reliable_log="$scenario_directory/topic-probe.log"
@@ -383,8 +371,6 @@ run_two_subscribers() {
     "The best-effort ROS 2 subscriber probe did not receive a sample"
 }
 
-# A publisher that starts before its subscribers must keep announcing until a
-# later subscriber is discovered, rather than relying on startup order.
 run_publisher_first() {
   begin_scenario
   local talker_log="$scenario_directory/moonbit-talker.log"
@@ -412,8 +398,6 @@ run_publisher_first() {
     "A later ROS 2 subscriber probe did not receive a subsequent sample"
 }
 
-# A ROS 2 publisher waits for a MoonBit listener that starts later, then every
-# post-match sample must arrive.
 run_ros_publisher_to_listener() {
   begin_scenario
   local publisher_log="$scenario_directory/ros2-topic-pub.log"
@@ -438,7 +422,6 @@ run_ros_publisher_to_listener() {
   fi
 }
 
-# The MoonBit WString talker must satisfy a ROS 2 WString subscription.
 run_wstring_talker() {
   begin_scenario
   local probe_log="$scenario_directory/wstring-topic-probe.log"
@@ -459,7 +442,6 @@ run_wstring_talker() {
     "ROS 2 subscriber probe did not receive a MoonBit WString sample"
 }
 
-# A ROS 2 WString publisher must satisfy a MoonBit WString subscription.
 run_wstring_listener() {
   begin_scenario
   local listener_log="$scenario_directory/moonbit-wstring-listener.log"
@@ -483,8 +465,6 @@ run_wstring_listener() {
   fi
 }
 
-# The MoonBit service server must serve a ROS 2 CLI call and expose its ROS
-# graph identity before the call.
 run_moonbit_service_server() {
   begin_scenario
   local observer_log="$scenario_directory/ros-service-graph-observer.log"
@@ -514,7 +494,6 @@ run_moonbit_service_server() {
     "The MoonBit service server did not report a served request"
 }
 
-# A MoonBit service client must discover and call a ROS 2 service server.
 run_ros_service_server() {
   begin_scenario
   local server_log="$scenario_directory/ros2-service-server.log"
@@ -531,7 +510,6 @@ run_ros_service_server() {
     "MoonBit service client did not receive the expected ROS 2 response"
 }
 
-# Exercise the high-level node API, including its reliable ROS graph traffic.
 run_node_talker() {
   begin_scenario
   local probe_log="$scenario_directory/node-interop-probe.log"
@@ -543,8 +521,6 @@ run_node_talker() {
     "The high-level ROS node API did not publish or expose the expected graph"
 }
 
-# A MoonBit Image publisher must wait for the discovered subscriber, then stream
-# the whole camera-sized set.
 run_moonbit_image_talker() {
   begin_scenario
   local probe_log="$scenario_directory/image-probe.log"
@@ -565,7 +541,6 @@ run_moonbit_image_talker() {
     "The ROS 2 image probe did not receive the complete MoonBit stream"
 }
 
-# A ROS 2 camera-sized Image stream must satisfy a MoonBit Image subscription.
 run_ros_image_publisher() {
   begin_scenario
   local listener_log="$scenario_directory/moonbit-image-listener.log"

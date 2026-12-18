@@ -602,6 +602,56 @@ async test "failed publisher creation rolls back endpoint and node state" {
 }
 
 ///|
+async test "failed publisher registration rolls back new endpoint" {
+  let helper = lifecycle_node("publisher_registration_rollback")
+  defer {
+    helper.node.close()
+    helper.user_socket.close()
+    helper.discovery_socket.close()
+  }
+  let topic = lifecycle_topic()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let spdp_writer_id = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+  ).unwrap()
+  let spdp_reader_id = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+  ).unwrap()
+  let vendor_id = @rtps.VendorId::new(1, 15)
+  let remote = @rtps.SpdpParticipantData::new(
+    @rtps.Guid::new(lifecycle_remote_prefix(), spdp_writer_id),
+    vendor_id,
+    0U,
+    60,
+    0U,
+    3U,
+  )
+  remote.add_metatraffic_unicast(sender.local_unicast_locator().unwrap())
+  @wire.send_rtps_message(
+    sender,
+    remote
+    .to_data_submessage(spdp_reader_id, spdp_writer_id, 1L)
+    .to_message(lifecycle_remote_prefix(), vendor_id),
+    helper.discovery_addr,
+  ).unwrap()
+  ignore(helper.participant.receive_discovery_once().unwrap())
+  assert_eq(helper.participant.graph().participant_count(), 1)
+  assert_eq(helper.participant.local_endpoints().length(), 2)
+  helper.discovery_socket.close()
+  let result = helper.node.create_publisher(topic, "test_hash", fn(
+    _value : String,
+  ) {
+    Ok(b"data")
+  })
+  assert_true(result is Err(_))
+  assert_eq(helper.node.publishers.length(), 0)
+  assert_eq(helper.participant.local_endpoints().length(), 2)
+}
+
+///|
 async test "malformed discovery datagram is discarded before a valid SEDP endpoint" {
   let helper = lifecycle_node("malformed_discovery")
   defer {
@@ -905,6 +955,120 @@ async test "concurrent publishers serialize writer state and deliver every sampl
   for index in 0..<total {
     assert_true(seen[index])
   }
+}
+
+///|
+async test "pump gate allows next read only after event processing" {
+  let gate = RosExecutorPumpGate::new()
+  gate.wait_for_read_turn()
+  let mut next_read_allowed = false
+  @async.with_timeout(1000, async fn() {
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        gate.wait_for_read_turn()
+        next_read_allowed = true
+      }
+      @async.sleep(20)
+      assert_false(next_read_allowed)
+      gate.mark_event_processed()
+      while !next_read_allowed {
+        @async.sleep(1)
+      }
+    }
+  })
+  gate.mark_event_processed()
+  gate.wait_for_read_turn()
+  gate.mark_event_processed()
+}
+
+///|
+async test "pump gate delays next datagram until previous callback completes" {
+  let helper = lifecycle_node("pump_gate_backpressure")
+  defer {
+    helper.node.close()
+    helper.user_socket.close()
+    helper.discovery_socket.close()
+  }
+  let topic = lifecycle_topic()
+  let mut callback_started = false
+  let mut release_first = false
+  let release = @async.Cond()
+  let mut callback_count = 0
+  let subscription = helper.node
+    .create_subscription(
+      topic,
+      "test_hash",
+      fn(payload) { Ok(payload) },
+      async fn(_payload : Bytes) {
+        callback_count += 1
+        if callback_count == 1 {
+          callback_started = true
+          while !release_first {
+            release.wait()
+          }
+        }
+        Ok(())
+      },
+      qos=@rtps.SedpQos::best_effort(),
+    )
+    .unwrap()
+  let reader_id = subscription.reader_id
+  let writer_id = @rtps.EntityId::new(b"pub", 0x03).unwrap()
+  helper.node
+  .add_publication(
+    lifecycle_remote_publication(
+      topic,
+      @rtps.SedpQos::best_effort(),
+      @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+    ),
+  )
+  .unwrap()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let executor = Executor::new()
+  executor.add_node(helper.node).unwrap()
+  let mut spin_done = false
+  let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+  @async.with_timeout(3000, async fn() {
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      lifecycle_send_payload(
+        sender,
+        helper.user_addr,
+        reader_id,
+        writer_id,
+        1L,
+        b"first",
+      )
+      lifecycle_send_payload(
+        sender,
+        helper.user_addr,
+        reader_id,
+        writer_id,
+        2L,
+        b"second",
+      )
+      while !callback_started {
+        @async.sleep(1)
+      }
+      @async.sleep(30)
+      assert_eq(callback_count, 1)
+      release_first = true
+      release.broadcast()
+      while callback_count < 2 {
+        @async.sleep(1)
+      }
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+  })
+  assert_eq(spin_result, Ok(()))
+  assert_eq(callback_count, 2)
 }
 
 ///|

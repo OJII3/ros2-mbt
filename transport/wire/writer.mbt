@@ -1,6 +1,4 @@
 ///|
-/// A minimal best-effort RTPS DataWriter.
-///
 /// Reliable delivery, history, and discovery matching are intentionally kept
 /// outside this helper. The writer only owns RTPS DATA sequence numbering.
 pub struct DataWriter {
@@ -21,8 +19,6 @@ pub struct DataWriterState {
 }
 
 ///|
-/// Socket and RTPS identity settings for a direct-target writer.
-///
 /// `socket` is borrowed; the caller retains ownership and closes it.
 pub(all) struct RtpsWriterConfig {
   socket : Udp
@@ -35,9 +31,6 @@ pub(all) struct RtpsWriterConfig {
 }
 
 ///|
-/// Socket and RTPS identity settings for a writer targeting one discovered
-/// SEDP subscription.
-///
 /// `socket` is borrowed; the caller retains ownership and closes it.
 pub(all) struct RtpsSubscriptionWriterConfig {
   socket : Udp
@@ -161,7 +154,6 @@ pub fn DataWriterState::with_reader_prefix(
 }
 
 ///|
-/// Add the remote participant destination when this writer targets a discovered endpoint.
 fn DataWriterState::message_for_reader(
   self : DataWriterState,
   message : @rtps.Message,
@@ -224,14 +216,11 @@ pub fn DataWriterState::commit_write(self : DataWriterState) -> Unit {
 }
 
 ///|
-/// Send one best-effort serialized payload and advance its sequence number.
-///
 /// The sequence number is consumed before the first send attempt. Every
 /// destination and fragment is attempted even if an earlier send fails, so one
 /// unreachable destination does not prevent delivery to the others. If a send
 /// fails, `Err` reports the first failure and some destinations or fragments
 /// may already have received the payload; a retry uses a fresh sequence number.
-/// Preparation failures before any send attempt leave the sequence unchanged.
 pub async fn DataWriter::write(
   self : DataWriter,
   serialized_payload : Bytes,

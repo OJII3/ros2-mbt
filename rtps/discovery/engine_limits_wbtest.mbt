@@ -50,6 +50,45 @@ test "discovery rejects oversized payload and bitmap claims before creating read
 }
 
 ///|
+test "discovery fragment declared limits admit the exact maximum before allocation" {
+  let kind = SedpEndpointKind::Publication
+  let remote = engine_test_participant(1, 60)
+  let at_limit_size = DISCOVERY_MAX_FRAGMENTS.reinterpret_as_uint()
+  let at_limit = limits_test_fragment(
+    kind.builtin_writer_id(),
+    kind.builtin_reader_id(),
+    1L,
+    at_limit_size,
+    1,
+    1U,
+  )
+  let engine = engine_test_new()
+  ignore(engine_test_receive(engine, remote, at_limit.to_submessage(), 0L))
+  assert_eq(engine.sedp_readers.length(), 1)
+  assert_true(engine.sedp_readers[0].reader.has_incomplete_fragment(1L))
+  assert_eq(
+    engine.fragment_receive_usage(),
+    (
+      1,
+      at_limit_size.reinterpret_as_int() +
+      at_limit_size.reinterpret_as_int() * 8,
+    ),
+  )
+  let over_limit = limits_test_fragment(
+    kind.builtin_writer_id(),
+    kind.builtin_reader_id(),
+    1L,
+    at_limit_size + 1U,
+    1,
+    1U,
+  )
+  let fresh = engine_test_new()
+  ignore(engine_test_receive(fresh, remote, over_limit.to_submessage(), 0L))
+  assert_eq(fresh.sedp_readers.length(), 0)
+  assert_eq(fresh.fragment_receive_usage(), (0, 0))
+}
+
+///|
 test "discovery incomplete sample count is shared across writers and rejected sequences remain retryable" {
   let engine = engine_test_new()
   let kind = SedpEndpointKind::Publication
@@ -183,6 +222,16 @@ test "undiscovered writer cap includes SPDP fragment state and heartbeat-only SE
   }
   assert_eq(engine.sedp_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS - 1)
   assert_eq(engine.spdp_fragment_readers.length(), 1)
+  assert_eq(engine.participants().length(), 0)
+  let existing = engine_test_receive(
+    engine,
+    engine_test_participant(1, 60),
+    heartbeat.to_submessage(),
+    0L,
+  )
+  assert_true(existing.outgoing.length() > 0)
+  assert_eq(engine.sedp_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS - 1)
+  assert_eq(engine.spdp_fragment_readers.length(), 1)
   let overflow = engine_test_receive(
     engine,
     engine_test_participant(201, 60),
@@ -269,7 +318,7 @@ test "reliable sample admission retries a rejected sequence after another sample
 test "unknown SPDP partial samples expire without traffic and free shared capacity" {
   let engine = engine_test_new()
   for cycle in 0..<3 {
-    let now = cycle.to_int64() * DISCOVERY_SPDP_FRAGMENT_LIFETIME_MS
+    let now = cycle.to_int64() * DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS
     for index in 1..<=DISCOVERY_MAX_INCOMPLETE_SAMPLES {
       let remote = engine_test_participant(index.to_byte(), 60)
       let first = limits_test_fragment(
@@ -289,9 +338,8 @@ test "unknown SPDP partial samples expire without traffic and free shared capaci
     )
     assert_eq(
       engine.next_deadline(),
-      Some(now + DISCOVERY_SPDP_FRAGMENT_LIFETIME_MS),
+      Some(now + DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS),
     )
-    // Repeated traffic must not extend the fixed deadline.
     let first = limits_test_fragment(
       engine.writer_id,
       engine.reader_id,
@@ -310,15 +358,22 @@ test "unknown SPDP partial samples expire without traffic and free shared capaci
     )
     assert_eq(
       engine.next_deadline(),
-      Some(now + DISCOVERY_SPDP_FRAGMENT_LIFETIME_MS),
+      Some(now + DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS),
     )
-    ignore(engine.advance(now + DISCOVERY_SPDP_FRAGMENT_LIFETIME_MS))
+    ignore(engine.advance(now + DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS - 1L))
+    assert_eq(
+      engine.spdp_fragment_readers.length(),
+      DISCOVERY_MAX_INCOMPLETE_SAMPLES,
+    )
+    assert_eq(
+      engine.fragment_receive_usage().0,
+      DISCOVERY_MAX_INCOMPLETE_SAMPLES,
+    )
+    ignore(engine.advance(now + DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS))
     assert_eq(engine.fragment_receive_usage(), (0, 0))
     assert_eq(engine.spdp_fragment_readers.length(), 0)
     assert_eq(engine.next_deadline(), None)
   }
-  // Expiration also makes capacity available to a reliable SEDP writer, without
-  // falsely acknowledging any of its sequences.
   let kind = SedpEndpointKind::Publication
   let remote = engine_test_participant(100, 60)
   let first = limits_test_fragment(
@@ -329,9 +384,10 @@ test "unknown SPDP partial samples expire without traffic and free shared capaci
     1,
     1U,
   )
-  ignore(engine_test_receive(engine, remote, first.to_submessage(), 15000L))
+  let sedp_now = 3L * DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS
+  ignore(engine_test_receive(engine, remote, first.to_submessage(), sedp_now))
   assert_true(engine.sedp_readers[0].reader.has_incomplete_fragment(1L))
-  ignore(engine.advance(20000L))
+  ignore(engine.advance(sedp_now + DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS))
   assert_true(engine.sedp_readers[0].reader.has_incomplete_fragment(1L))
   assert_false(engine.sedp_readers[0].reader.has_received_sequence(1L))
 }
@@ -361,7 +417,6 @@ test "repeated fragmented SPDP completions use bounded best effort sequence trac
   }
   assert_eq(engine.participants().length(), 1)
   let reader = engine.spdp_fragment_readers[0].reader
-  // Best-effort's bounded cutoff discards old holes as well as received samples.
   assert_true(reader.has_received_sequence(1L))
   assert_true(reader.has_received_sequence(2048L))
   assert_false(reader.has_received_sequence(2047L))

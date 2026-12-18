@@ -136,7 +136,7 @@ pub fn MessageWorkspace::new() -> MessageWorkspace {
 }
 
 ///|
-/// Add one source, rejecting duplicate ROS message identities.
+/// Rejects duplicate ROS message identities.
 pub fn MessageWorkspace::add_source(
   self : MessageWorkspace,
   source : MessageSource,
@@ -233,7 +233,7 @@ pub fn MessageWorkspace::resolve(
 }
 
 ///|
-/// Return local message sources in dependency-first order.
+/// Local message sources are returned in dependency-first order.
 pub fn MessageWorkspace::dependency_order(
   self : MessageWorkspace,
   package_name : String,
