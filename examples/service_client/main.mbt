@@ -4,37 +4,6 @@
 const SERVICE_CLIENT_SETTLE_MS : Int32 = 1000
 
 ///|
-/// Discover the service endpoints.
-async fn discover_service(
-  participant : @transport.RosParticipant,
-  service : @ros.RosService,
-) -> Result[(@rtps.SedpEndpointData, @rtps.SedpEndpointData), String] {
-  let mut request_subscription : @rtps.SedpEndpointData? = None
-  let mut response_publication : @rtps.SedpEndpointData? = None
-  while request_subscription is None || response_publication is None {
-    match participant.receive_discovery_once() {
-      Ok((_, Publication(publication))) =>
-        if publication.topic_name() == service.dds_response_name() &&
-          publication.type_name() == service.dds_response_type_name() {
-          response_publication = Some(publication)
-        }
-      Ok((_, Subscription(subscription))) =>
-        if subscription.topic_name() == service.dds_request_name() &&
-          subscription.type_name() == service.dds_request_type_name() {
-          request_subscription = Some(subscription)
-        }
-      Ok(_) => ()
-      Err(message) => return Err(message)
-    }
-  }
-  match (request_subscription, response_publication) {
-    (Some(request_subscription), Some(response_publication)) =>
-      Ok((request_subscription, response_publication))
-    _ => Err("discovery ended without matching service endpoints")
-  }
-}
-
-///|
 /// Call one `example_interfaces/srv/AddTwoInts` service over ROS 2 DDS.
 async fn main {
   let config = match @config.load() {
@@ -133,7 +102,11 @@ async fn main {
         Err(message) => fail(message)
       }
     }
-    discovered_endpoints = discover_service(participant, service)
+    discovered_endpoints = participant.wait_for_service_endpoints(
+      service,
+      Subscription,
+      Publication,
+    )
   }
   let (request_subscription, response_publication) = match
     discovered_endpoints {

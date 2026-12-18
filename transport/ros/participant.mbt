@@ -23,13 +23,19 @@ fn RosParticipantUserSocket::socket(
 /// already-bound user socket borrow it and never close it; its creator owns
 /// the socket lifecycle. Discovery sessions own the discovery sockets handed
 /// to them.
+///
+/// `DiscoveryService` owns the remote `DiscoveryGraph` and the discovery
+/// session; `RosGraph` owns the reliable ROS graph endpoints and cached graph
+/// publication state derived from that graph. This participant owns the local
+/// endpoint list, socket lifecycle, and serialized event processing.
 pub struct RosParticipant {
   priv participant : @rtps.SpdpParticipantData
   priv discovery : @discovery.DiscoveryService
   priv user_socket : RosParticipantUserSocket
   priv user_locator : @rtps.Locator
   priv local_endpoints : Array[@rtps.SedpEndpointData]
-  priv mut announced_participants : Array[@rtps.SpdpParticipantData]
+  priv receive_lock : @async.Mutex
+  priv user_receive_lock : @async.Mutex
   priv mut spdp_socket : @wire.Udp?
   priv ros_graph : RosGraph
 }
@@ -92,7 +98,8 @@ fn RosParticipant::from_discovery_session_with_socket(
     user_socket,
     user_locator,
     local_endpoints: [],
-    announced_participants: [],
+    receive_lock: Mutex(),
+    user_receive_lock: Mutex(),
     spdp_socket: None,
     ros_graph: RosGraph::new(),
   })
@@ -679,71 +686,67 @@ pub async fn RosParticipant::publish_ros_discovery_info(
 }
 
 ///|
-/// Receive one graph-discovery sample from a discovered publication.
+/// Receive one `ros_discovery_info` sample with a bounded timeout.
+///
+/// Returns `Ok(None)` when no graph sample arrives within `timeout_ms` or when
+/// no graph publication is currently discovered. User-socket datagrams are
+/// dispatched to all reliable ROS graph endpoints together, so one graph
+/// subscription cannot consume datagrams intended for another.
 pub async fn RosParticipant::receive_ros_discovery_info(
   self : RosParticipant,
-  index : Int32,
-) -> Result[(@ros_types.ParticipantEntitiesInfo, @socket.Addr), String] {
-  if index < 0 || index >= self.ros_graph.graph_subscriptions.length() {
-    return Err("ROS graph subscription index is out of range")
+  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+) -> Result[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)?, String] {
+  if timeout_ms <= 0 {
+    return Err("the ROS graph discovery receive timeout must be positive")
   }
-  let (info, source) = match
-    self.ros_graph.graph_subscriptions[index].subscription.receive() {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  if self.ros_graph.graph_subscriptions.length() == 0 {
+    return Ok(None)
   }
-  self.discovery.ingest_ros_discovery_info(info)
-  Ok((info, source))
+  self.user_receive_lock.acquire()
+  defer self.user_receive_lock.release()
+  let result = @async.with_timeout_opt(timeout_ms, async fn() {
+    while true {
+      let (message, source) = match
+        @wire.receive_rtps_message(self.user_socket.socket()) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let infos = match
+        @async.protect_from_cancel(async fn() {
+          self.dispatch_user_message(message, source)
+        }) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      if infos.length() > 0 {
+        return Ok(infos[0])
+      }
+    } nobreak {
+      Err("ROS graph discovery receive stopped")
+    }
+  })
+  match result {
+    None => Ok(None)
+    Some(Ok(value)) => Ok(Some(value))
+    Some(Err(message)) => Err(message)
+  }
 }
 
 ///|
-/// Receive and acknowledge one graph-discovery HEARTBEAT.
-pub async fn RosParticipant::receive_ros_discovery_heartbeat(
-  self : RosParticipant,
-  index : Int32,
-) -> Result[(@rtps.HeartbeatSubmessage, @socket.Addr), String] {
-  if index < 0 || index >= self.ros_graph.graph_subscriptions.length() {
-    return Err("ROS graph subscription index is out of range")
-  }
-  self.ros_graph.graph_subscriptions[index].subscription.receive_heartbeat()
-}
-
-///|
-/// Receive an ACKNACK for one graph publisher and retransmit requested data.
-pub async fn RosParticipant::receive_ros_discovery_acknack(
-  self : RosParticipant,
-  index : Int32,
-) -> Result[(@rtps.AckNackSubmessage, @socket.Addr), String] {
-  if index < 0 || index >= self.ros_graph.graph_publishers.length() {
-    return Err("ROS graph publisher index is out of range")
-  }
-  self.ros_graph.graph_publishers[index].publisher.receive_acknack()
-}
-
-///|
-/// Receive a NACK_FRAG for one graph publisher and retransmit its fragments.
-pub async fn RosParticipant::receive_ros_discovery_nackfrag(
-  self : RosParticipant,
-  index : Int32,
-) -> Result[(@rtps.NackFragSubmessage, @socket.Addr), String] {
-  if index < 0 || index >= self.ros_graph.graph_publishers.length() {
-    return Err("ROS graph publisher index is out of range")
-  }
-  self.ros_graph.graph_publishers[index].publisher.receive_nackfrag()
-}
-
-///|
-/// Dispatch one user-socket datagram to the reliable ROS graph endpoints.
-pub async fn RosParticipant::handle_user_message(
+/// Dispatch one user-socket datagram to the reliable ROS graph endpoints and
+/// return the decoded `ros_discovery_info` samples it carried.
+async fn RosParticipant::dispatch_user_message(
   self : RosParticipant,
   message : @rtps.Message,
   source : @socket.Addr,
-) -> Result[Unit, String] {
+) -> Result[Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)], String] {
+  let decoded : Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)] = []
   for entry in self.ros_graph.graph_subscriptions {
     match entry.subscription.handle_message(message, source) {
       Ok(infos) =>
         for info in infos {
           self.discovery.ingest_ros_discovery_info(info)
+          decoded.push((info, source))
         }
       Err(message) => return Err(message)
     }
@@ -753,7 +756,29 @@ pub async fn RosParticipant::handle_user_message(
       return Err(message)
     }
   }
-  Ok(())
+  Ok(decoded)
+}
+
+///|
+/// Receive one user-socket datagram, dispatch it to the reliable ROS graph
+/// endpoints, and return it for the caller's application endpoints.
+pub async fn RosParticipant::receive_user_message(
+  self : RosParticipant,
+) -> Result[(@rtps.Message, @socket.Addr), String] {
+  self.user_receive_lock.acquire()
+  defer self.user_receive_lock.release()
+  let (message, source) = match
+    @wire.receive_rtps_message(self.user_socket.socket()) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  match
+    @async.protect_from_cancel(async fn() {
+      self.dispatch_user_message(message, source)
+    }) {
+    Ok(_) => Ok((message, source))
+    Err(message) => Err(message)
+  }
 }
 
 ///|
@@ -767,18 +792,6 @@ pub async fn RosParticipant::send_ros_discovery_heartbeats(
     }
   }
   Ok(())
-}
-
-///|
-/// Receive either reliable control message for one graph publisher.
-pub async fn RosParticipant::receive_ros_discovery_control(
-  self : RosParticipant,
-  index : Int32,
-) -> Result[Unit, String] {
-  if index < 0 || index >= self.ros_graph.graph_publishers.length() {
-    return Err("ROS graph publisher index is out of range")
-  }
-  self.ros_graph.graph_publishers[index].publisher.receive_control()
 }
 
 ///|
@@ -862,36 +875,59 @@ async fn RosParticipant::reconcile_ros_discovery_endpoints(
 }
 
 ///|
-/// Receive one SPDP or SEDP event and ingest it into the graph.
+/// Receive one SPDP or SEDP event and apply it to the discovery and ROS graphs.
+///
+/// Concurrent receivers are serialized and always publish the event into the
+/// shared graph before releasing the lock.
 pub async fn RosParticipant::receive_discovery_once(
   self : RosParticipant,
 ) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), String] {
+  self.receive_lock.acquire()
+  defer self.receive_lock.release()
+  self.receive_discovery_once_unlocked()
+}
+
+///|
+async fn RosParticipant::receive_discovery_once_unlocked(
+  self : RosParticipant,
+) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), String] {
+  let previous_participants = self.discovery.graph().participants()
   let (source, event) = match self.discovery.receive_once() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  match
+    @async.protect_from_cancel(async fn() {
+      self.process_discovery_event(event, previous_participants)
+    }) {
+    Ok(_) => Ok((source, event))
+    Err(message) => Err(message)
+  }
+}
+
+///|
+/// Apply one ingested discovery event to the ROS graph state.
+async fn RosParticipant::process_discovery_event(
+  self : RosParticipant,
+  event : @rtps.DiscoveryEvent,
+  previous_participants : Array[@rtps.SpdpParticipantData],
+) -> Result[Unit, String] {
   match event {
     Participant(remote_participant) =>
       if remote_participant.participant_guid() !=
         self.participant.participant_guid() {
-        let changed = self.announced_participants
+        let changed = previous_participants
           .search_by(fn(remote) {
             remote.participant_guid() == remote_participant.participant_guid()
           })
           .map_or(true, fn(index) {
-            self.announced_participants[index].to_cdr_bytes() !=
+            previous_participants[index].to_cdr_bytes() !=
             remote_participant.to_cdr_bytes()
           })
         if changed {
           if self.discovery.replay_sedp(remote_participant) is Err(message) {
             return Err(message)
           }
-          self.announced_participants = self.announced_participants.filter(fn(
-            remote,
-          ) {
-            remote.participant_guid() != remote_participant.participant_guid()
-          })
-          self.announced_participants.push(remote_participant)
         }
       }
     Publication(publication) =>
@@ -932,16 +968,89 @@ pub async fn RosParticipant::receive_discovery_once(
         Subscription =>
           self.ros_graph.forget_endpoint(Subscription, endpoint_guid)
       }
-    ParticipantRemoved(participant_guid) => {
-      self.announced_participants = self.announced_participants.filter(fn(
-        remote,
-      ) {
-        remote.participant_guid() != participant_guid
-      })
+    ParticipantRemoved(participant_guid) =>
       self.ros_graph.forget_participant(participant_guid.prefix())
+  }
+  Ok(())
+}
+
+///|
+/// Wait until `predicate` accepts the current discovery graph snapshot.
+///
+/// The current snapshot is checked before waiting. Event receives are
+/// serialized with other receivers and every event is applied to the shared
+/// graph before another waiter can observe it, so no waiter loses events.
+/// Returns an error after `timeout_ms`.
+pub async fn RosParticipant::wait_for_discovery(
+  self : RosParticipant,
+  predicate : (@discovery.DiscoveryGraph) -> Bool,
+  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+) -> Result[@discovery.DiscoveryGraph, String] {
+  let timeout_message = "discovery wait timed out after " +
+    timeout_ms.to_string() +
+    " ms"
+  self.wait_for_discovery_until(predicate, timeout_ms, timeout_message)
+}
+
+///|
+async fn RosParticipant::receive_for_wait(
+  self : RosParticipant,
+  predicate : (@discovery.DiscoveryGraph) -> Bool,
+) -> Result[@discovery.DiscoveryGraph?, String] {
+  self.receive_lock.acquire()
+  defer self.receive_lock.release()
+  let snapshot = self.graph()
+  if predicate(snapshot) {
+    return Ok(Some(snapshot))
+  }
+  match self.receive_discovery_once_unlocked() {
+    Ok(_) => Ok(None)
+    Err(message) => Err(message)
+  }
+}
+
+///|
+async fn RosParticipant::wait_for_discovery_until(
+  self : RosParticipant,
+  predicate : (@discovery.DiscoveryGraph) -> Bool,
+  timeout_ms : Int32,
+  timeout_message : String,
+) -> Result[@discovery.DiscoveryGraph, String] {
+  if timeout_ms <= 0 {
+    return Err("the discovery wait timeout must be positive")
+  }
+  let snapshot = self.graph()
+  if predicate(snapshot) {
+    return Ok(snapshot)
+  }
+  let result = @async.with_timeout_opt(timeout_ms, async fn() {
+    while true {
+      match self.receive_for_wait(predicate) {
+        Ok(Some(snapshot)) => return Ok(snapshot)
+        Ok(None) => {
+          let updated = self.graph()
+          if predicate(updated) {
+            return Ok(updated)
+          }
+        }
+        Err(message) => return Err(message)
+      }
+    } nobreak {
+      Err("discovery wait stopped")
+    }
+  })
+  match result {
+    Some(Ok(snapshot)) => Ok(snapshot)
+    Some(Err(message)) => Err(message)
+    None => {
+      let snapshot = self.graph()
+      if predicate(snapshot) {
+        Ok(snapshot)
+      } else {
+        Err(timeout_message)
+      }
     }
   }
-  Ok((source, event))
 }
 
 ///|
@@ -964,19 +1073,13 @@ pub fn RosParticipant::into_parts(
 ///
 /// A borrowed user-data socket is left open for its owner to close.
 pub fn RosParticipant::close(self : RosParticipant) -> Unit {
-  self.close_discovery()
-  match self.user_socket {
-    Owned(socket) => socket.close()
-    Borrowed(_) => ()
-  }
-}
-
-///|
-/// Close discovery sockets while leaving the user-data socket to its owner.
-pub fn RosParticipant::close_discovery(self : RosParticipant) -> Unit {
   self.discovery.close()
   match self.spdp_socket {
     Some(socket) => socket.close()
     None => ()
+  }
+  match self.user_socket {
+    Owned(socket) => socket.close()
+    Borrowed(_) => ()
   }
 }

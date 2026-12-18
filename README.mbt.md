@@ -85,6 +85,18 @@ remains available independently of acknowledgements from other peers. Peers
 without a supported metatraffic locator are skipped when announcing endpoints;
 local registration and retained history remain available for supported peers.
 
+`DiscoveryService` owns the decoded `DiscoveryGraph`, and `RosParticipant`
+derives ROS graph changes from that single graph rather than mirroring a
+participant list. `DiscoveryService::wait_for_graph` and
+`RosParticipant::wait_for_discovery` check the current snapshot before waiting,
+serialize event receives, and always ingest each event into the shared graph
+before releasing the receive lock, so concurrent waiters cannot steal events
+from one another. Both waits require a bounded timeout. Endpoint discovery
+helpers (`RosActionEndpoints::discover`, `RosParameterEndpoints::discover`,
+`RosParticipant::wait_for_service_endpoints`, and
+`RosParticipant::wait_for_topic_endpoint`) use these bounded waits and accept a
+`timeout_ms` label with a finite default.
+
 Discovery fragment admission is bounded before allocation: 128 receive writers
 across SPDP/SEDP (including undiscovered GUIDs), 16 incomplete samples, 1 MiB and
 4096 fragments per sample, and 4 MiB aggregate payload plus fragment-presence

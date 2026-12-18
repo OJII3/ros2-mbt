@@ -1,14 +1,22 @@
 ///|
+/// Default timeout for waiting on discovery graph state.
+pub const DEFAULT_DISCOVERY_TIMEOUT_MS : Int32 = 10_000
+
+///|
 /// Coordinates a discovery session with an in-memory discovery graph.
+///
+/// The service owns the discovery graph and serializes all event receives so
+/// concurrent waiters observe one shared, fully ingested graph.
 pub struct DiscoveryService {
   priv session : DiscoverySession
   priv graph : DiscoveryGraph
+  priv receive_lock : @async.Mutex
 }
 
 ///|
 /// Create a discovery service from a discovery session.
 pub fn DiscoveryService::new(session : DiscoverySession) -> DiscoveryService {
-  { session, graph: DiscoveryGraph::new(), }
+  { session, graph: DiscoveryGraph::new(), receive_lock: Mutex(), }
 }
 
 ///|
@@ -162,6 +170,15 @@ pub fn DiscoveryService::next_sedp_sequence_number(
 pub async fn DiscoveryService::receive_once(
   self : DiscoveryService,
 ) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), String] {
+  self.receive_lock.acquire()
+  defer self.receive_lock.release()
+  self.receive_once_unlocked()
+}
+
+///|
+async fn DiscoveryService::receive_once_unlocked(
+  self : DiscoveryService,
+) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), String] {
   let (received_event, source) = match self.session.receive_once() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -177,6 +194,85 @@ pub async fn DiscoveryService::receive_once(
   }
   self.graph.ingest(event)
   Ok((source, event))
+}
+
+///|
+/// Wait until `predicate` accepts the current discovery graph snapshot.
+///
+/// The current snapshot is checked before waiting. Event receives are
+/// serialized and always ingested into the shared graph; waiters recheck the
+/// graph after acquiring the receive lock so no waiter loses another waiter's
+/// event. Returns an error after `timeout_ms`.
+pub async fn DiscoveryService::wait_for_graph(
+  self : DiscoveryService,
+  predicate : (DiscoveryGraph) -> Bool,
+  timeout_ms~ : Int32 = DEFAULT_DISCOVERY_TIMEOUT_MS,
+) -> Result[DiscoveryGraph, String] {
+  let timeout_message = "discovery wait timed out after " +
+    timeout_ms.to_string() +
+    " ms"
+  self.wait_for_graph_until(predicate, timeout_ms, timeout_message)
+}
+
+///|
+async fn DiscoveryService::receive_for_wait(
+  self : DiscoveryService,
+  predicate : (DiscoveryGraph) -> Bool,
+) -> Result[DiscoveryGraph?, String] {
+  self.receive_lock.acquire()
+  defer self.receive_lock.release()
+  let snapshot = self.graph()
+  if predicate(snapshot) {
+    return Ok(Some(snapshot))
+  }
+  match self.receive_once_unlocked() {
+    Ok(_) => Ok(None)
+    Err(message) => Err(message)
+  }
+}
+
+///|
+async fn DiscoveryService::wait_for_graph_until(
+  self : DiscoveryService,
+  predicate : (DiscoveryGraph) -> Bool,
+  timeout_ms : Int32,
+  timeout_message : String,
+) -> Result[DiscoveryGraph, String] {
+  if timeout_ms <= 0 {
+    return Err("the discovery wait timeout must be positive")
+  }
+  let snapshot = self.graph()
+  if predicate(snapshot) {
+    return Ok(snapshot)
+  }
+  let result = @async.with_timeout_opt(timeout_ms, async fn() {
+    while true {
+      match self.receive_for_wait(predicate) {
+        Ok(Some(snapshot)) => return Ok(snapshot)
+        Ok(None) => {
+          let updated = self.graph()
+          if predicate(updated) {
+            return Ok(updated)
+          }
+        }
+        Err(message) => return Err(message)
+      }
+    } nobreak {
+      Err("discovery wait stopped")
+    }
+  })
+  match result {
+    Some(Ok(snapshot)) => Ok(snapshot)
+    Some(Err(message)) => Err(message)
+    None => {
+      let snapshot = self.graph()
+      if predicate(snapshot) {
+        Ok(snapshot)
+      } else {
+        Err(timeout_message)
+      }
+    }
+  }
 }
 
 ///|

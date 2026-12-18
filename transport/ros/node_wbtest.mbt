@@ -243,15 +243,21 @@ async test "shared user socket dispatches reliable ROS graph DATA and ACKNACK" {
   let (data_message, data_source) = @async.with_timeout(2000, () => {
     @wire.receive_rtps_message(user_socket)
   }).unwrap()
-  participant.handle_user_message(data_message, data_source).unwrap()
+  ignore(participant.dispatch_user_message(data_message, data_source).unwrap())
   let (heartbeat_message, heartbeat_source) = @async.with_timeout(2000, () => {
     @wire.receive_rtps_message(user_socket)
   }).unwrap()
-  participant.handle_user_message(heartbeat_message, heartbeat_source).unwrap()
+  ignore(
+    participant
+    .dispatch_user_message(heartbeat_message, heartbeat_source)
+    .unwrap(),
+  )
   let (acknack_message, acknack_source) = @async.with_timeout(2000, () => {
     @wire.receive_rtps_message(sender)
   }).unwrap()
-  participant.handle_user_message(acknack_message, acknack_source).unwrap()
+  ignore(
+    participant.dispatch_user_message(acknack_message, acknack_source).unwrap(),
+  )
   assert_eq(participant.graph().ros_participant_count(), 1)
   assert_eq(
     participant.ros_graph.graph_subscriptions[0].subscription.sample_count(),

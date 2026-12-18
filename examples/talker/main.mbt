@@ -39,17 +39,9 @@ async fn publish_reliable(
     }
     group.spawn_bg(no_wait=true) <| () => {
       while true {
-        let (message, source) = match
-          @transport.receive_rtps_message(participant.user_socket()) {
+        let (message, _) = match participant.receive_user_message() {
           Ok(value) => value
           Err(_) => return
-        }
-        match participant.handle_user_message(message, source) {
-          Ok(_) => ()
-          Err(message) => {
-            println(message)
-            return
-          }
         }
         match publisher.handle_message(message) {
           Ok(_) => ()

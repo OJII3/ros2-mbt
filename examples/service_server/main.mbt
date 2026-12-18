@@ -1,48 +1,4 @@
 ///|
-/// Discover the service endpoints.
-async fn discover_service(
-  participant : @transport.RosParticipant,
-  service : @ros.RosService,
-) -> Result[(@rtps.SedpEndpointData, @rtps.SedpEndpointData), String] {
-  let mut request_publication : @rtps.SedpEndpointData? = None
-  let mut response_subscription : @rtps.SedpEndpointData? = None
-  // Graph discovery may already have consumed these SEDP events.
-  for publication in participant.graph().publications() {
-    if publication.topic_name() == service.dds_request_name() &&
-      publication.type_name() == service.dds_request_type_name() {
-      request_publication = Some(publication)
-    }
-  }
-  for subscription in participant.graph().subscriptions() {
-    if subscription.topic_name() == service.dds_response_name() &&
-      subscription.type_name() == service.dds_response_type_name() {
-      response_subscription = Some(subscription)
-    }
-  }
-  while request_publication is None || response_subscription is None {
-    match participant.receive_discovery_once() {
-      Ok((_, Publication(publication))) =>
-        if publication.topic_name() == service.dds_request_name() &&
-          publication.type_name() == service.dds_request_type_name() {
-          request_publication = Some(publication)
-        }
-      Ok((_, Subscription(subscription))) =>
-        if subscription.topic_name() == service.dds_response_name() &&
-          subscription.type_name() == service.dds_response_type_name() {
-          response_subscription = Some(subscription)
-        }
-      Ok(_) => ()
-      Err(message) => return Err(message)
-    }
-  }
-  match (request_publication, response_subscription) {
-    (Some(request_publication), Some(response_subscription)) =>
-      Ok((request_publication, response_subscription))
-    _ => Err("discovery ended without matching service endpoints")
-  }
-}
-
-///|
 /// Serve one `example_interfaces/srv/AddTwoInts` request over ROS 2 DDS.
 async fn main {
   let config = match @config.load() {
@@ -161,7 +117,11 @@ async fn serve_once(
   @async.with_task_group() <| group => {
     let events : @aqueue.Queue[ServerEvent] = Queue(kind=Unbounded)
     group.spawn_bg(no_wait=true) <| () => {
-      let result = discover_service(participant, service)
+      let result = participant.wait_for_service_endpoints(
+        service,
+        Publication,
+        Subscription,
+      )
       events.put(Discovered(result))
       if result is Ok(_) {
         while true {
@@ -177,9 +137,7 @@ async fn serve_once(
     }
     group.spawn_bg(no_wait=true) <| () => {
       while true {
-        let incoming = @transport.receive_rtps_message(
-          participant.user_socket(),
-        )
+        let incoming = participant.receive_user_message()
         events.put(Incoming(incoming))
         if incoming is Err(_) {
           break
@@ -257,14 +215,7 @@ async fn serve_once(
           early_requests.clear()
           server = Some(ready)
         }
-        Incoming(Ok((message, source))) => {
-          match participant.handle_user_message(message, source) {
-            Ok(_) => ()
-            Err(message) => {
-              result = Err(message)
-              return
-            }
-          }
+        Incoming(Ok((message, source))) =>
           match server {
             Some(server) =>
               match server.handle_message(message, source) {
@@ -302,7 +253,6 @@ async fn serve_once(
               }
             }
           }
-        }
       }
       match server {
         Some(server) =>

@@ -257,9 +257,7 @@ async fn main {
     }
     group.spawn_bg(no_wait=true) <| () => {
       while true {
-        let incoming = @transport.receive_rtps_message(
-          participant.user_socket(),
-        )
+        let incoming = participant.receive_user_message()
         events.put(Incoming(incoming))
         if incoming is Err(_) {
           break
@@ -526,14 +524,7 @@ async fn main {
           early_messages.clear()
           server = Some(ready)
         }
-        Incoming(Ok((message, source))) => {
-          match participant.handle_user_message(message, source) {
-            Ok(_) => ()
-            Err(message) => {
-              result = Err(message)
-              return
-            }
-          }
+        Incoming(Ok((message, source))) =>
           match server {
             Some(action_server) => {
               match action_server.handle_message(message, source) {
@@ -701,7 +692,6 @@ async fn main {
             }
             None => early_messages.push((message, source))
           }
-        }
       }
     }
   }

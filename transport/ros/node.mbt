@@ -656,9 +656,6 @@ async fn RosNode::handle_message(
   self : RosNode,
   incoming : MiddlewareIncoming,
 ) -> Result[Unit, String] {
-  if self.middleware.handle_datagram(incoming) is Err(message) {
-    return Err(message)
-  }
   for entry in self.publishers {
     if entry.publisher.handle_incoming(incoming) is Err(message) {
       return Err(message)

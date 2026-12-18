@@ -7,8 +7,8 @@
 /// Requests are consumed with the non-blocking `take_*` methods after
 /// `handle_message` has dispatched a received datagram, which is the
 /// shared-socket flow used by `RosServiceServer`. The intended loop is:
-/// receive a user-socket datagram, call `participant.handle_user_message`
-/// and `server.handle_message`, then take and answer any pending request.
+/// receive a user-socket datagram with `participant.receive_user_message`
+/// and call `server.handle_message`, then take and answer any pending request.
 pub struct RosActionServer {
   priv send_goal_server : RosServiceServer
   priv get_result_server : RosServiceServer
@@ -365,100 +365,58 @@ pub struct RosActionServerEndpoints {
 }
 
 ///|
-/// Discover the service and topic endpoints for a ROS 2 action server.
+/// Build the action server endpoints from a current discovery graph snapshot.
+fn RosActionServerEndpoints::from_graph(
+  graph : @discovery.DiscoveryGraph,
+  action : @ros_types.RosAction,
+) -> RosActionServerEndpoints? {
+  let endpoints = match
+    find_action_endpoints(
+      graph,
+      action,
+      Publication,
+      Subscription,
+      Subscription,
+    ) {
+    Some(value) => value
+    None => return None
+  }
+  Some({
+    send_goal_request_publication: endpoints.send_goal_request,
+    send_goal_response_subscription: endpoints.send_goal_response,
+    get_result_request_publication: endpoints.get_result_request,
+    get_result_response_subscription: endpoints.get_result_response,
+    cancel_goal_request_publication: endpoints.cancel_goal_request,
+    cancel_goal_response_subscription: endpoints.cancel_goal_response,
+    feedback_subscription: endpoints.feedback,
+    status_subscription: endpoints.status,
+  })
+}
+
+///|
+/// Discover the service and topic endpoints for a ROS 2 action server within a bounded timeout.
 pub async fn RosActionServerEndpoints::discover(
   participant : RosParticipant,
   action : @ros_types.RosAction,
+  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionServerEndpoints, String] {
-  let send_goal = action.send_goal_service()
-  let get_result = action.get_result_service()
-  let cancel_goal = action.cancel_goal_service()
-  let feedback_topic = action.feedback_topic()
-  let status_topic = action.status_topic()
-  let mut send_goal_request_publication : @rtps.SedpEndpointData? = None
-  let mut send_goal_response_subscription : @rtps.SedpEndpointData? = None
-  let mut get_result_request_publication : @rtps.SedpEndpointData? = None
-  let mut get_result_response_subscription : @rtps.SedpEndpointData? = None
-  let mut cancel_goal_request_publication : @rtps.SedpEndpointData? = None
-  let mut cancel_goal_response_subscription : @rtps.SedpEndpointData? = None
-  let mut feedback_subscription : @rtps.SedpEndpointData? = None
-  let mut status_subscription : @rtps.SedpEndpointData? = None
-  while send_goal_request_publication is None ||
-        send_goal_response_subscription is None ||
-        get_result_request_publication is None ||
-        get_result_response_subscription is None ||
-        cancel_goal_request_publication is None ||
-        cancel_goal_response_subscription is None ||
-        feedback_subscription is None ||
-        status_subscription is None {
-    match participant.receive_discovery_once() {
-      Ok((_, Publication(publication))) => {
-        if publication.topic_name() == send_goal.dds_request_name() &&
-          publication.type_name() == send_goal.dds_request_type_name() {
-          send_goal_request_publication = Some(publication)
-        }
-        if publication.topic_name() == get_result.dds_request_name() &&
-          publication.type_name() == get_result.dds_request_type_name() {
-          get_result_request_publication = Some(publication)
-        }
-        if publication.topic_name() == cancel_goal.dds_request_name() &&
-          publication.type_name() == cancel_goal.dds_request_type_name() {
-          cancel_goal_request_publication = Some(publication)
-        }
-      }
-      Ok((_, Subscription(subscription))) => {
-        if subscription.topic_name() == send_goal.dds_response_name() &&
-          subscription.type_name() == send_goal.dds_response_type_name() {
-          send_goal_response_subscription = Some(subscription)
-        }
-        if subscription.topic_name() == get_result.dds_response_name() &&
-          subscription.type_name() == get_result.dds_response_type_name() {
-          get_result_response_subscription = Some(subscription)
-        }
-        if subscription.topic_name() == cancel_goal.dds_response_name() &&
-          subscription.type_name() == cancel_goal.dds_response_type_name() {
-          cancel_goal_response_subscription = Some(subscription)
-        }
-        if subscription.topic_name() == feedback_topic.dds_name() &&
-          subscription.type_name() == feedback_topic.dds_type_name() {
-          feedback_subscription = Some(subscription)
-        }
-        if subscription.topic_name() == status_topic.dds_name() &&
-          subscription.type_name() == status_topic.dds_type_name() {
-          status_subscription = Some(subscription)
-        }
-      }
-      Ok(_) => ()
-      Err(message) => return Err(message)
-    }
-  }
-  match
-    (
-      send_goal_request_publication, send_goal_response_subscription, get_result_request_publication,
-      get_result_response_subscription, cancel_goal_request_publication, cancel_goal_response_subscription,
-      feedback_subscription, status_subscription,
+  let timeout_message = "timed out waiting for ROS action server endpoints after " +
+    timeout_ms.to_string() +
+    " ms"
+  let graph = match
+    participant.wait_for_discovery_until(
+      fn(graph) {
+        RosActionServerEndpoints::from_graph(graph, action) is Some(_)
+      },
+      timeout_ms,
+      timeout_message,
     ) {
-    (
-      Some(send_goal_request_publication),
-      Some(send_goal_response_subscription),
-      Some(get_result_request_publication),
-      Some(get_result_response_subscription),
-      Some(cancel_goal_request_publication),
-      Some(cancel_goal_response_subscription),
-      Some(feedback_subscription),
-      Some(status_subscription),
-    ) =>
-      Ok({
-        send_goal_request_publication,
-        send_goal_response_subscription,
-        get_result_request_publication,
-        get_result_response_subscription,
-        cancel_goal_request_publication,
-        cancel_goal_response_subscription,
-        feedback_subscription,
-        status_subscription,
-      })
-    _ => Err("discovery ended without matching ROS action client endpoints")
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  match RosActionServerEndpoints::from_graph(graph, action) {
+    Some(endpoints) => Ok(endpoints)
+    None => Err(timeout_message)
   }
 }
 

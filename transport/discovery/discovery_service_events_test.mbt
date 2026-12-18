@@ -241,3 +241,104 @@ async test "discovery service expires participants after the SPDP lease" {
 }
 
 ///|
+async test "discovery service wait timeouts stay usable and share concurrent events" {
+  let local_prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let remote_prefix = @rtps.GuidPrefix::from_array([
+    11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
+  ]).unwrap()
+  let participant_entity = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+  ).unwrap()
+  let reader_id = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+  ).unwrap()
+  let local_participant = @rtps.SpdpParticipantData::new(
+    @rtps.Guid::new(local_prefix, participant_entity),
+    @rtps.VendorId::new(1, 15),
+    0,
+    60,
+    0,
+    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
+  )
+  let remote_participant = @rtps.SpdpParticipantData::new(
+    @rtps.Guid::new(remote_prefix, participant_entity),
+    @rtps.VendorId::new(1, 15),
+    0,
+    60,
+    0,
+    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
+  )
+  let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer socket.close()
+  let receiver_address = socket.local_addr()
+  let session = @discovery.DiscoverySession::new(
+    socket, local_participant, reader_id, participant_entity, receiver_address, 1L,
+  ).unwrap()
+  let service = @discovery.DiscoveryService::new(session)
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let started = @async.now()
+  match
+    service.wait_for_graph(
+      fn(graph) { graph.participant_count() > 0 },
+      timeout_ms=50,
+    ) {
+    Ok(_) => fail("discovery wait succeeded without any peer")
+    Err(message) => assert_true(message.contains("timed out after 50 ms"))
+  }
+  assert_true(@async.now() - started < 1000L)
+  let publication = @rtps.SedpEndpointData::new(
+    Publication,
+    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"pub", 0xC2).unwrap()),
+    "rt/waiter_chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  let mut participant_waiter = false
+  let mut publication_waiter = false
+  @async.with_task_group() <| group => {
+    group.spawn_bg() <| () => {
+      match
+        service.wait_for_graph(
+          fn(graph) { graph.participant_count() > 0 },
+          timeout_ms=1000,
+        ) {
+        Ok(_) => participant_waiter = true
+        Err(message) => fail(message)
+      }
+    }
+    group.spawn_bg() <| () => {
+      match
+        service.wait_for_graph(
+          fn(graph) { graph.publication_count() > 0 },
+          timeout_ms=1000,
+        ) {
+        Ok(_) => publication_waiter = true
+        Err(message) => fail(message)
+      }
+    }
+    group.spawn_bg() <| () => {
+      @async.sleep(20)
+      send_spdp(
+        sender, remote_participant, reader_id, participant_entity, 1L, receiver_address,
+      ).unwrap()
+      send_sedp(
+        sender,
+        publication,
+        @rtps.VendorId::new(1, 15),
+        @rtps.SedpEndpointKind::Publication.builtin_reader_id(),
+        @rtps.SedpEndpointKind::Publication.builtin_writer_id(),
+        1L,
+        receiver_address,
+      ).unwrap()
+    }
+  }
+  assert_true(participant_waiter)
+  assert_true(publication_waiter)
+  assert_eq(service.graph().participant_count(), 1)
+  assert_eq(service.graph().publication_count(), 1)
+  service.close()
+}

@@ -322,3 +322,112 @@ async test "endpoint registration separates admission from send failures" {
   assert_true(node.discovery.flush_outgoing() is Err(_))
   node.close()
 }
+
+///|
+async test "SPDP metadata changes replay retained SEDP from graph state" {
+  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer user_socket.close()
+  let remote_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer remote_socket.close()
+  let local_prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let remote_prefix = @rtps.GuidPrefix::from_array([
+    11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
+  ]).unwrap()
+  let vendor_id = @rtps.VendorId::new(1, 15)
+  let participant_id = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+  ).unwrap()
+  let reader_id = @rtps.EntityId::new(
+    b"\x00\x01\x00",
+    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+  ).unwrap()
+  let local_participant = @rtps.SpdpParticipantData::new(
+    @rtps.Guid::new(local_prefix, participant_id),
+    vendor_id,
+    0,
+    60,
+    0,
+    0,
+  )
+  let remote_participant = @rtps.SpdpParticipantData::new(
+    @rtps.Guid::new(remote_prefix, participant_id),
+    vendor_id,
+    0,
+    60,
+    0,
+    0,
+  )
+  remote_participant.add_metatraffic_unicast(
+    remote_socket.local_unicast_locator().unwrap(),
+  )
+  let session = @discovery.DiscoverySession::new(
+    discovery_socket,
+    local_participant,
+    reader_id,
+    participant_id,
+    remote_socket.local_addr(),
+    1L,
+  ).unwrap()
+  let node = RosParticipant::from_discovery_session(session, user_socket).unwrap()
+  defer node.close()
+  for id in 1..<3 {
+    node
+    .register_endpoint(
+      @rtps.SedpEndpointData::new(
+        Publication,
+        @rtps.Guid::new(
+          local_prefix,
+          @rtps.EntityId::new(Bytes::from_array([id.to_byte(), 0, 0]), 0x02).unwrap(),
+        ),
+        "rt/chatter",
+        "std_msgs::msg::dds_::String_",
+      ).unwrap(),
+    )
+    .unwrap()
+  }
+  for sequence in 1L..<4L {
+    let participant = if sequence == 1L {
+      remote_participant
+    } else {
+      let changed = @rtps.SpdpParticipantData::new(
+        remote_participant.participant_guid(),
+        vendor_id,
+        0,
+        61,
+        0,
+        0,
+      )
+      changed.add_metatraffic_unicast(
+        remote_socket.local_unicast_locator().unwrap(),
+      )
+      changed
+    }
+    wbtest_send_data(
+      remote_socket,
+      participant.to_data_submessage(reader_id, participant_id, sequence),
+      remote_prefix,
+      vendor_id,
+      discovery_socket.local_addr(),
+    ).unwrap()
+    assert_true(
+      wbtest_receive(() => node.receive_discovery_once()).unwrap().1
+      is Participant(_),
+    )
+    match sequence {
+      1L | 2L =>
+        assert_eq(wbtest_participant_history_sequences(remote_socket), [1L, 2L])
+      _ =>
+        assert_true(
+          @async.with_timeout_opt(150, async fn() {
+            wbtest_participant_history_sequences(remote_socket)
+          })
+          is None,
+        )
+    }
+  }
+  assert_eq(node.graph().participant_count(), 1)
+}

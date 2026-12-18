@@ -1,43 +1,47 @@
 ///|
+const TOPIC_DISCOVERY_TIMEOUT_MS : Int32 = 10_000
+
+///|
+const TOPIC_DISCOVERY_SETTLE_TIMEOUT_MS : Int32 = 5_000
+
+///|
+const TOPIC_DISCOVERY_QUIET_POLL_MS : Int32 = 250
+
+///|
+/// Discover the remote publication and let ROS graph endpoints settle.
 async fn discover_publication(
   participant : @transport.RosParticipant,
   topic : @ros.RosTopic,
 ) -> Result[@rtps.SedpEndpointData, String] {
-  let mut remote_publication : @rtps.SedpEndpointData? = None
+  let publication = match
+    participant.wait_for_topic_endpoint(
+      topic,
+      Publication,
+      timeout_ms=TOPIC_DISCOVERY_TIMEOUT_MS,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let deadline = @async.now() + TOPIC_DISCOVERY_SETTLE_TIMEOUT_MS.to_int64()
   let mut quiet_periods = 0
-  while remote_publication is None ||
-        participant.ros_discovery_publisher_count() == 0 ||
-        quiet_periods < 12 {
-    let graph_publisher_count = participant.ros_discovery_publisher_count()
-    let received = if remote_publication is Some(_) && graph_publisher_count > 0 {
-      @async.with_timeout_opt(250, async fn() {
+  let mut graph_publisher_count = 0
+  while (graph_publisher_count == 0 || quiet_periods < 12) &&
+        @async.now() < deadline {
+    graph_publisher_count = participant.ros_discovery_publisher_count()
+    match
+      @async.with_timeout_opt(TOPIC_DISCOVERY_QUIET_POLL_MS, async fn() {
         participant.receive_discovery_once()
-      })
-    } else {
-      Some(participant.receive_discovery_once())
-    }
-    match received {
+      }) {
       None => quiet_periods += 1
-      Some(Ok((_, event))) => {
-        match event {
-          Publication(publication) =>
-            if publication.topic_name() == topic.dds_name() &&
-              publication.type_name() == topic.dds_type_name() {
-              remote_publication = Some(publication)
-            }
-          _ => ()
-        }
+      Some(Ok(_)) =>
         if participant.ros_discovery_publisher_count() > graph_publisher_count {
           quiet_periods = 0
+          graph_publisher_count = participant.ros_discovery_publisher_count()
         }
-      }
       Some(Err(message)) => return Err(message)
     }
   }
-  match remote_publication {
-    Some(value) => Ok(value)
-    None => Err("discovery ended without a matching publication")
-  }
+  Ok(publication)
 }
 
 ///|

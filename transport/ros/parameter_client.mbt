@@ -17,95 +17,76 @@ pub struct RosParameterEndpoints {
 }
 
 ///|
-/// Discover the endpoint pairs for the six parameter services from SEDP traffic.
-pub async fn RosParameterEndpoints::discover(
-  participant : RosParticipant,
+/// Build the parameter endpoint set from a current discovery graph snapshot.
+fn RosParameterEndpoints::from_graph(
+  graph : @discovery.DiscoveryGraph,
   get_service : @ros_types.RosService,
   get_parameter_types_service : @ros_types.RosService,
   set_service : @ros_types.RosService,
   set_atomically_service : @ros_types.RosService,
   list_service : @ros_types.RosService,
   describe_service : @ros_types.RosService,
-) -> Result[RosParameterEndpoints, String] {
-  let mut get_request_subscription : @rtps.SedpEndpointData? = None
-  let mut get_response_publication : @rtps.SedpEndpointData? = None
-  let mut get_parameter_types_request_subscription : @rtps.SedpEndpointData? = None
-  let mut get_parameter_types_response_publication : @rtps.SedpEndpointData? = None
-  let mut set_request_subscription : @rtps.SedpEndpointData? = None
-  let mut set_response_publication : @rtps.SedpEndpointData? = None
-  let mut set_atomically_request_subscription : @rtps.SedpEndpointData? = None
-  let mut set_atomically_response_publication : @rtps.SedpEndpointData? = None
-  let mut list_request_subscription : @rtps.SedpEndpointData? = None
-  let mut list_response_publication : @rtps.SedpEndpointData? = None
-  let mut describe_request_subscription : @rtps.SedpEndpointData? = None
-  let mut describe_response_publication : @rtps.SedpEndpointData? = None
-  while get_request_subscription is None ||
-        get_response_publication is None ||
-        get_parameter_types_request_subscription is None ||
-        get_parameter_types_response_publication is None ||
-        set_request_subscription is None ||
-        set_response_publication is None ||
-        set_atomically_request_subscription is None ||
-        set_atomically_response_publication is None ||
-        list_request_subscription is None ||
-        list_response_publication is None ||
-        describe_request_subscription is None ||
-        describe_response_publication is None {
-    match participant.receive_discovery_once() {
-      Ok((_, Publication(publication))) =>
-        if publication.topic_name() == get_service.dds_response_name() &&
-          publication.type_name() == get_service.dds_response_type_name() {
-          get_response_publication = Some(publication)
-        } else if publication.topic_name() ==
-          get_parameter_types_service.dds_response_name() &&
-          publication.type_name() ==
-          get_parameter_types_service.dds_response_type_name() {
-          get_parameter_types_response_publication = Some(publication)
-        } else if publication.topic_name() == set_service.dds_response_name() &&
-          publication.type_name() == set_service.dds_response_type_name() {
-          set_response_publication = Some(publication)
-        } else if publication.topic_name() ==
-          set_atomically_service.dds_response_name() &&
-          publication.type_name() ==
-          set_atomically_service.dds_response_type_name() {
-          set_atomically_response_publication = Some(publication)
-        } else if publication.topic_name() == list_service.dds_response_name() &&
-          publication.type_name() == list_service.dds_response_type_name() {
-          list_response_publication = Some(publication)
-        } else if publication.topic_name() ==
-          describe_service.dds_response_name() &&
-          publication.type_name() == describe_service.dds_response_type_name() {
-          describe_response_publication = Some(publication)
-        }
-      Ok((_, Subscription(subscription))) =>
-        if subscription.topic_name() == get_service.dds_request_name() &&
-          subscription.type_name() == get_service.dds_request_type_name() {
-          get_request_subscription = Some(subscription)
-        } else if subscription.topic_name() ==
-          get_parameter_types_service.dds_request_name() &&
-          subscription.type_name() ==
-          get_parameter_types_service.dds_request_type_name() {
-          get_parameter_types_request_subscription = Some(subscription)
-        } else if subscription.topic_name() == set_service.dds_request_name() &&
-          subscription.type_name() == set_service.dds_request_type_name() {
-          set_request_subscription = Some(subscription)
-        } else if subscription.topic_name() ==
-          set_atomically_service.dds_request_name() &&
-          subscription.type_name() ==
-          set_atomically_service.dds_request_type_name() {
-          set_atomically_request_subscription = Some(subscription)
-        } else if subscription.topic_name() == list_service.dds_request_name() &&
-          subscription.type_name() == list_service.dds_request_type_name() {
-          list_request_subscription = Some(subscription)
-        } else if subscription.topic_name() ==
-          describe_service.dds_request_name() &&
-          subscription.type_name() == describe_service.dds_request_type_name() {
-          describe_request_subscription = Some(subscription)
-        }
-      Ok(_) => ()
-      Err(message) => return Err(message)
-    }
-  }
+) -> RosParameterEndpoints? {
+  let get_request_subscription = find_service_request_endpoint(
+    graph,
+    get_service,
+    Subscription,
+  )
+  let get_response_publication = find_service_response_endpoint(
+    graph,
+    get_service,
+    Publication,
+  )
+  let get_parameter_types_request_subscription = find_service_request_endpoint(
+    graph,
+    get_parameter_types_service,
+    Subscription,
+  )
+  let get_parameter_types_response_publication = find_service_response_endpoint(
+    graph,
+    get_parameter_types_service,
+    Publication,
+  )
+  let set_request_subscription = find_service_request_endpoint(
+    graph,
+    set_service,
+    Subscription,
+  )
+  let set_response_publication = find_service_response_endpoint(
+    graph,
+    set_service,
+    Publication,
+  )
+  let set_atomically_request_subscription = find_service_request_endpoint(
+    graph,
+    set_atomically_service,
+    Subscription,
+  )
+  let set_atomically_response_publication = find_service_response_endpoint(
+    graph,
+    set_atomically_service,
+    Publication,
+  )
+  let list_request_subscription = find_service_request_endpoint(
+    graph,
+    list_service,
+    Subscription,
+  )
+  let list_response_publication = find_service_response_endpoint(
+    graph,
+    list_service,
+    Publication,
+  )
+  let describe_request_subscription = find_service_request_endpoint(
+    graph,
+    describe_service,
+    Subscription,
+  )
+  let describe_response_publication = find_service_response_endpoint(
+    graph,
+    describe_service,
+    Publication,
+  )
   match
     (
       get_request_subscription, get_response_publication, set_request_subscription,
@@ -128,7 +109,7 @@ pub async fn RosParameterEndpoints::discover(
       Some(describe_request_subscription),
       Some(describe_response_publication),
     ) =>
-      Ok({
+      Some({
         get_request_subscription,
         get_response_publication,
         get_parameter_types_request_subscription,
@@ -142,7 +123,47 @@ pub async fn RosParameterEndpoints::discover(
         describe_request_subscription,
         describe_response_publication,
       })
-    _ => Err("discovery ended without matching ROS parameter services")
+    _ => None
+  }
+}
+
+///|
+/// Discover the endpoint pairs for the six parameter services within a bounded timeout.
+pub async fn RosParameterEndpoints::discover(
+  participant : RosParticipant,
+  get_service : @ros_types.RosService,
+  get_parameter_types_service : @ros_types.RosService,
+  set_service : @ros_types.RosService,
+  set_atomically_service : @ros_types.RosService,
+  list_service : @ros_types.RosService,
+  describe_service : @ros_types.RosService,
+  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+) -> Result[RosParameterEndpoints, String] {
+  let timeout_message = "timed out waiting for ROS parameter endpoints after " +
+    timeout_ms.to_string() +
+    " ms"
+  let graph = match
+    participant.wait_for_discovery_until(
+      fn(graph) {
+        RosParameterEndpoints::from_graph(
+          graph, get_service, get_parameter_types_service, set_service, set_atomically_service,
+          list_service, describe_service,
+        )
+        is Some(_)
+      },
+      timeout_ms,
+      timeout_message,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  match
+    RosParameterEndpoints::from_graph(
+      graph, get_service, get_parameter_types_service, set_service, set_atomically_service,
+      list_service, describe_service,
+    ) {
+    Some(endpoints) => Ok(endpoints)
+    None => Err(timeout_message)
   }
 }
 

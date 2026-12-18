@@ -8,6 +8,9 @@ const CLI_DISCOVERY_INTERVAL_MS : Int32 = 1000
 const CLI_DISCOVERY_POLL_MS : Int32 = 100
 
 ///|
+const CLI_GRAPH_SAMPLE_POLL_MS : Int32 = 5
+
+///|
 struct CliParticipant {
   participant : @transport.RosParticipant
   prefix : @rtps.GuidPrefix
@@ -66,18 +69,14 @@ async fn new_cli_participant(
 async fn receive_graph_samples(
   participant : @transport.RosParticipant,
 ) -> Result[Unit, String] {
-  let subscription_count = participant.ros_discovery_subscription_count()
-  for index in 0..<subscription_count {
-    match
-      @async.with_timeout_opt(5, async fn() {
-        participant.receive_ros_discovery_info(index)
-      }) {
-      None => ()
-      Some(Ok(_)) => ()
-      Some(Err(message)) => return Err(message)
-    }
+  if participant.ros_discovery_subscription_count() == 0 {
+    return Ok(())
   }
-  Ok(())
+  match
+    participant.receive_ros_discovery_info(timeout_ms=CLI_GRAPH_SAMPLE_POLL_MS) {
+    Ok(_) => Ok(())
+    Err(message) => Err(message)
+  }
 }
 
 ///|

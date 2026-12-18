@@ -61,10 +61,7 @@ async test "participant dispatcher recovers a dropped graph announcement" {
   ignore(
     @async.with_timeout(3000, () => remote_reader.receive_heartbeat()).unwrap(),
   )
-  let (message, source) = @async.with_timeout(3000, () => {
-    @wire.receive_rtps_message(user_socket)
-  }).unwrap()
-  participant.handle_user_message(message, source).unwrap()
+  ignore(participant.receive_user_message().unwrap())
   let (recovered, _) = @async.with_timeout(3000, () => remote_reader.receive()).unwrap()
   assert_eq(recovered.to_cdr_bytes(), info.to_cdr_bytes())
 }

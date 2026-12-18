@@ -401,8 +401,7 @@ async fn RosMiddleware::receive_discovery_once(
 async fn RosMiddleware::wait_datagram(
   self : RosMiddleware,
 ) -> Result[MiddlewareIncoming, String] {
-  let (message, source) = match
-    @wire.receive_rtps_message(self.backend.user_socket()) {
+  let (message, source) = match self.backend.receive_user_message() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -414,14 +413,6 @@ async fn RosMiddleware::send_discovery_heartbeats(
   self : RosMiddleware,
 ) -> Result[Unit, String] {
   self.backend.send_ros_discovery_heartbeats()
-}
-
-///|
-async fn RosMiddleware::handle_datagram(
-  self : RosMiddleware,
-  incoming : MiddlewareIncoming,
-) -> Result[Unit, String] {
-  self.backend.handle_user_message(incoming.message, incoming.source)
 }
 
 ///|

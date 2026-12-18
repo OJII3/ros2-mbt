@@ -924,25 +924,12 @@ async test "ROS participant automatically announces endpoints after SPDP" {
   assert_eq(subscriber.ros_discovery_publisher_count(), 1)
   assert_eq(subscriber.ros_discovery_subscription_count(), 1)
   let (decoded, _) = match
-    test_receive(() => subscriber.receive_ros_discovery_info(0)) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let (heartbeat, _) = match
-    test_receive(() => subscriber.receive_ros_discovery_heartbeat(0)) {
-    Ok(value) => value
-    Err(message) => fail(message)
-  }
-  let (acknack, _) = match
-    test_receive(() => publisher.receive_ros_discovery_acknack(0)) {
-    Ok(value) => value
+    test_receive(() => subscriber.receive_ros_discovery_info(timeout_ms=1000)) {
+    Ok(Some(value)) => value
+    Ok(None) => fail("no ros_discovery_info sample was received")
     Err(message) => fail(message)
   }
   assert_eq(decoded.to_cdr_bytes(), info.to_cdr_bytes())
-  assert_eq(heartbeat.last_sequence_number(), 1L)
-  assert_eq(acknack.bitmap_base(), 2L)
-  assert_eq(acknack.num_bits(), 0U)
-  assert_eq(acknack.bitmap(), [])
   assert_eq(subscriber.graph().ros_participant_count(), 1)
   let late_writer_id = @rtps.EntityId::new(b"lat", 0xC2).unwrap()
   let late_topic = @ros_types.RosTopic::new(
@@ -972,8 +959,9 @@ async test "ROS participant automatically announces endpoints after SPDP" {
     2,
   )
   let (decoded_refreshed, _) = match
-    test_receive(() => subscriber.receive_ros_discovery_info(0)) {
-    Ok(value) => value
+    test_receive(() => subscriber.receive_ros_discovery_info(timeout_ms=1000)) {
+    Ok(Some(value)) => value
+    Ok(None) => fail("no refreshed ros_discovery_info sample was received")
     Err(message) => fail(message)
   }
   assert_eq(
@@ -989,8 +977,10 @@ async test "ROS participant automatically announces endpoints after SPDP" {
   )
   .unwrap()
   let (decoded_removed, _) = match
-    test_receive(() => subscriber.receive_ros_discovery_info(0)) {
-    Ok(value) => value
+    test_receive(() => subscriber.receive_ros_discovery_info(timeout_ms=1000)) {
+    Ok(Some(value)) => value
+    Ok(None) =>
+      fail("no removed-endpoint ros_discovery_info sample was received")
     Err(message) => fail(message)
   }
   assert_eq(
