@@ -191,7 +191,7 @@ async test "borrowed participant user socket survives participant close" {
   participant.close()
   let probe = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer probe.close()
-  probe.send_to(b"still open", user_socket.local_addr())
+  probe.send_to(b"still open", user_socket.local_addr()).unwrap()
   let (payload, _) = test_receive(() => user_socket.receive())
   assert_eq(payload, b"still open")
 }
@@ -225,8 +225,8 @@ async test "participant constructor failure leaves borrowed sockets open" {
   )
   let probe = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer probe.close()
-  probe.send_to(b"discovery open", discovery_socket.local_addr())
-  probe.send_to(b"user open", user_socket.local_addr())
+  probe.send_to(b"discovery open", discovery_socket.local_addr()).unwrap()
+  probe.send_to(b"user open", user_socket.local_addr()).unwrap()
   let (discovery_payload, _) = test_receive(() => discovery_socket.receive())
   assert_eq(discovery_payload, b"discovery open")
   let (user_payload, _) = test_receive(() => user_socket.receive())
@@ -1051,4 +1051,146 @@ async test "ROS participant automatically announces endpoints after SPDP" {
   )
   publisher.close()
   subscriber.close()
+}
+
+///|
+async test "concurrent participant graph mutations and dispatch stay consistent" {
+  let local_prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let remote_prefix = @rtps.GuidPrefix::from_array([
+    11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
+  ]).unwrap()
+  let participant = @wire.new_ddsi_participant({
+    guid_prefix: local_prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    domain_id: 0,
+    participant_id: 0,
+    ip: 0x7F000001U,
+    lease_seconds: 60,
+  }).unwrap()
+  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let node = @ros.RosParticipant::from_sockets({
+    discovery_socket,
+    user_socket,
+    participant,
+    domain_id: 0,
+    first_sequence_number: 1L,
+  }).unwrap()
+  defer node.close()
+  defer discovery_socket.close()
+  defer user_socket.close()
+  node
+  .register_ros_discovery_info(
+    @rtps.EntityId::new(b"gph", 0xC2).unwrap(),
+    @rtps.EntityId::new(b"gph", 0xC7).unwrap(),
+  )
+  .unwrap()
+  node.set_ros_node_identity("/stress", "talker").unwrap()
+  let remote_receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer remote_receiver.close()
+  let remote_subscription = @ros_types.ros_discovery_info_to_sedp(
+    Subscription,
+    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"sub", 0xC7).unwrap()),
+  ).unwrap()
+  remote_subscription.add_unicast_locator(
+    remote_receiver.local_unicast_locator().unwrap(),
+  )
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let vendor_id = @rtps.VendorId::new(1, 15)
+  let discovery_destination = discovery_socket.local_addr()
+  let subscription_reader_id = @rtps.SedpEndpointKind::Subscription.builtin_reader_id()
+  let subscription_writer_id = @rtps.SedpEndpointKind::Subscription.builtin_writer_id()
+  let event_count = 24
+  for index in 0..<event_count {
+    let sequence = (index + 1).to_int64()
+    let data = if index % 2 == 0 {
+      remote_subscription
+      .to_data_submessage(
+        subscription_reader_id,
+        subscription_writer_id,
+        sequence,
+        vendor_id~,
+      )
+      .unwrap()
+    } else {
+      @rtps.DataSubmessage::new(
+        subscription_reader_id, subscription_writer_id, sequence, b"",
+      )
+      .with_key(remote_subscription.endpoint_guid().to_bytes())
+      .with_status_info(@rtps.STATUS_INFO_DISPOSED)
+    }
+    send_data(sender, data, remote_prefix, vendor_id, discovery_destination).unwrap()
+  }
+  let user_sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer user_sender.close()
+  let noise_reader_id = @rtps.EntityId::new(b"noi", 0x04).unwrap()
+  let noise_writer_id = @rtps.EntityId::new(b"noi", 0x03).unwrap()
+  let noise_message = @rtps.DataSubmessage::new(
+    noise_reader_id, noise_writer_id, 1L, b"noise",
+  ).to_message(remote_prefix, vendor_id)
+  let user_message_count = 10
+  for _ in 0..<user_message_count {
+    send_message(user_sender, noise_message, user_socket.local_addr()).unwrap()
+  }
+  let info = node.participant_entities_info("/stress", "talker").unwrap()
+  let topic = @ros_types.RosTopic::new("/stress", "std_msgs", "msg", "String").unwrap()
+  let mut received_user_messages = 0
+  @async.with_timeout(8000, async fn() {
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=false) <| () => {
+        for _ in 0..<24 {
+          @async.pause()
+          ignore(node.publish_ros_discovery_info(info))
+        }
+      }
+      group.spawn_bg(no_wait=false) <| () => {
+        for _ in 0..<24 {
+          @async.pause()
+          node.send_ros_discovery_heartbeats().unwrap()
+        }
+      }
+      group.spawn_bg(no_wait=false) <| () => {
+        for _ in 0..<user_message_count {
+          match node.receive_user_message() {
+            Ok(_) => received_user_messages += 1
+            Err(message) => fail(message.to_string())
+          }
+        }
+      }
+      group.spawn_bg(no_wait=false) <| () => {
+        for _ in 0..<event_count {
+          match node.receive_discovery_once() {
+            Ok(_) => ()
+            Err(message) => fail(message.to_string())
+          }
+        }
+      }
+      group.spawn_bg(no_wait=false) <| () => {
+        for index in 0..<12 {
+          let endpoint_id = @rtps.EntityId::new(
+            Bytes::from_array([index.to_byte(), 1, 2]),
+            0x03,
+          ).unwrap()
+          node
+          .register_topic_endpoint(
+            topic,
+            Publication,
+            endpoint_id,
+            @rtps.SedpQos::default(),
+          )
+          .unwrap()
+          node
+          .unregister_endpoint(@rtps.Guid::new(local_prefix, endpoint_id))
+          .unwrap()
+        }
+      }
+    }
+  })
+  assert_eq(received_user_messages, user_message_count)
+  assert_eq(node.ros_discovery_publisher_count(), 0)
+  assert_eq(node.ros_discovery_subscription_count(), 0)
+  assert_eq(node.local_endpoints().length(), 2)
 }

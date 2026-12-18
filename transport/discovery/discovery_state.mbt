@@ -111,10 +111,7 @@ async fn DiscoverySession::flush_outgoing_on(
         continue
       }
     }
-    let sent = @wire.send_rtps_message(socket, output.message, destination) catch {
-      _ => Err(@errors.RosError::io("could not send discovery datagram"))
-    }
-    match sent {
+    match @wire.send_rtps_message(socket, output.message, destination) {
       Ok(_) => self.outgoing.remove(index) |> ignore
       Err(message) => {
         index += 1

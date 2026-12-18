@@ -10,7 +10,6 @@ pub async fn send_rtps_message(
     Err(message) => return Err(message)
   }
   socket.send_to(payload, destination)
-  Ok(())
 }
 
 ///|

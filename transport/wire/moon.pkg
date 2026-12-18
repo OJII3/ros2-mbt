@@ -1,17 +1,10 @@
 import {
+  "moonbitlang/core/async",
   "moonbitlang/core/async/socket",
   "OJII3/ros2-mbt/rtps",
   "OJII3/ros2-mbt/rtps/core",
   "OJII3/ros2-mbt/errors",
 }
-
-import {
-  "moonbitlang/core/async",
-} for "test"
-
-import {
-  "moonbitlang/core/async",
-} for "wbtest"
 
 max_concurrent_tests = 1
 

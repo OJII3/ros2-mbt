@@ -36,6 +36,7 @@ pub struct RosParticipant {
   priv local_endpoints : Array[@rtps.SedpEndpointData]
   priv receive_lock : @async.Mutex
   priv user_receive_lock : @async.Mutex
+  priv state_lock : @async.Mutex
   priv mut spdp_socket : @wire.Udp?
   priv ros_graph : RosGraph
 }
@@ -109,6 +110,7 @@ fn RosParticipant::from_discovery_session_with_socket(
     local_endpoints: [],
     receive_lock: Mutex(),
     user_receive_lock: Mutex(),
+    state_lock: Mutex(),
     spdp_socket: None,
     ros_graph: RosGraph::new(),
   })
@@ -317,7 +319,9 @@ pub fn RosParticipant::participant_entities_info(
 
 ///|
 /// Refresh the cached graph-discovery sample and publish it when possible.
-async fn RosParticipant::refresh_ros_discovery_info(
+///
+/// Callers must hold `state_lock`.
+async fn RosParticipant::refresh_ros_discovery_info_locked(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
   self.ros_graph.refresh(
@@ -339,9 +343,11 @@ pub async fn RosParticipant::set_ros_node_identity(
   if @ros_types.NodeEntitiesInfo::new(node_namespace, node_name) is Err(message) {
     return Err(message)
   }
+  self.state_lock.acquire()
+  defer self.state_lock.release()
   self.ros_graph.ros_node_namespace = Some(node_namespace)
   self.ros_graph.ros_node_name = Some(node_name)
-  self.refresh_ros_discovery_info()
+  self.refresh_ros_discovery_info_locked()
 }
 
 ///|
@@ -351,6 +357,17 @@ pub async fn RosParticipant::set_ros_node_identity(
 /// GUID. The endpoint is retained so it can be announced to participants that
 /// are discovered later.
 pub async fn RosParticipant::register_endpoint(
+  self : RosParticipant,
+  endpoint : @rtps.SedpEndpointData,
+) -> Result[Unit, @errors.RosError] {
+  self.state_lock.acquire()
+  defer self.state_lock.release()
+  self.register_endpoint_locked(endpoint)
+}
+
+///|
+/// Register one endpoint while holding `state_lock`.
+async fn RosParticipant::register_endpoint_locked(
   self : RosParticipant,
   endpoint : @rtps.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
@@ -374,7 +391,7 @@ pub async fn RosParticipant::register_endpoint(
   if self.discovery.flush_outgoing() is Err(message) {
     return Err(message)
   }
-  self.refresh_ros_discovery_info()
+  self.refresh_ros_discovery_info_locked()
 }
 
 ///|
@@ -407,6 +424,8 @@ pub async fn RosParticipant::unregister_endpoint(
   self : RosParticipant,
   endpoint_guid : @rtps.Guid,
 ) -> Result[Unit, @errors.RosError] {
+  self.state_lock.acquire()
+  defer self.state_lock.release()
   let endpoint_index = match
     self.local_endpoints.search_by(fn(endpoint) {
       endpoint.endpoint_guid() == endpoint_guid
@@ -423,7 +442,7 @@ pub async fn RosParticipant::unregister_endpoint(
   }
   ignore(self.local_endpoints.remove(endpoint_index))
   self.forget_ros_graph_endpoint_metadata(endpoint_guid)
-  self.refresh_ros_discovery_info()
+  self.refresh_ros_discovery_info_locked()
 }
 
 ///|
@@ -436,6 +455,8 @@ async fn RosParticipant::rollback_endpoint_registration(
   self : RosParticipant,
   endpoint_guid : @rtps.Guid,
 ) -> Unit {
+  self.state_lock.acquire()
+  defer self.state_lock.release()
   let endpoint_index = match
     self.local_endpoints.search_by(fn(endpoint) {
       endpoint.endpoint_guid() == endpoint_guid
@@ -447,7 +468,7 @@ async fn RosParticipant::rollback_endpoint_registration(
   ignore(self.discovery.dispose_sedp_to_all(endpoint))
   ignore(self.local_endpoints.remove(endpoint_index))
   self.forget_ros_graph_endpoint_metadata(endpoint_guid)
-  ignore(self.refresh_ros_discovery_info())
+  ignore(self.refresh_ros_discovery_info_locked())
 }
 
 ///|
@@ -490,6 +511,8 @@ pub async fn RosParticipant::register_service_server(
   request_type_hash? : String,
   response_type_hash? : String,
 ) -> Result[Unit, @errors.RosError] {
+  self.state_lock.acquire()
+  defer self.state_lock.release()
   let prefix = self.participant.participant_guid().prefix()
   let request_guid = @rtps.Guid::new(prefix, request_reader_id)
   let response_guid = @rtps.Guid::new(prefix, response_writer_id)
@@ -504,7 +527,7 @@ pub async fn RosParticipant::register_service_server(
     Err(message) => return Err(message)
   }
   request.add_unicast_locator(self.user_locator)
-  if self.register_endpoint(request) is Err(message) {
+  if self.register_endpoint_locked(request) is Err(message) {
     return Err(message)
   }
   let response = match
@@ -518,7 +541,7 @@ pub async fn RosParticipant::register_service_server(
     Err(message) => return Err(message)
   }
   response.add_unicast_locator(self.user_locator)
-  self.register_endpoint(response)
+  self.register_endpoint_locked(response)
 }
 
 ///|
@@ -534,6 +557,8 @@ pub async fn RosParticipant::register_service_client(
   request_type_hash? : String,
   response_type_hash? : String,
 ) -> Result[Unit, @errors.RosError] {
+  self.state_lock.acquire()
+  defer self.state_lock.release()
   let prefix = self.participant.participant_guid().prefix()
   let request_guid = @rtps.Guid::new(prefix, request_writer_id)
   let response_guid = @rtps.Guid::new(prefix, response_reader_id)
@@ -548,7 +573,7 @@ pub async fn RosParticipant::register_service_client(
     Err(message) => return Err(message)
   }
   request.add_unicast_locator(self.user_locator)
-  if self.register_endpoint(request) is Err(message) {
+  if self.register_endpoint_locked(request) is Err(message) {
     return Err(message)
   }
   let response = match
@@ -562,7 +587,7 @@ pub async fn RosParticipant::register_service_client(
     Err(message) => return Err(message)
   }
   response.add_unicast_locator(self.user_locator)
-  self.register_endpoint(response)
+  self.register_endpoint_locked(response)
 }
 
 ///|
@@ -572,6 +597,8 @@ pub async fn RosParticipant::register_ros_discovery_info(
   publication_id : @rtps.EntityId,
   subscription_id : @rtps.EntityId,
 ) -> Result[Unit, @errors.RosError] {
+  self.state_lock.acquire()
+  defer self.state_lock.release()
   let prefix = self.participant.participant_guid().prefix()
   let publication = match
     @ros_types.ros_discovery_info_to_sedp(
@@ -582,7 +609,7 @@ pub async fn RosParticipant::register_ros_discovery_info(
     Err(message) => return Err(message)
   }
   publication.add_unicast_locator(self.user_locator)
-  if self.register_endpoint(publication) is Err(message) {
+  if self.register_endpoint_locked(publication) is Err(message) {
     return Err(message)
   }
   let subscription = match
@@ -594,11 +621,11 @@ pub async fn RosParticipant::register_ros_discovery_info(
     Err(message) => return Err(message)
   }
   subscription.add_unicast_locator(self.user_locator)
-  match self.register_endpoint(subscription) {
+  match self.register_endpoint_locked(subscription) {
     Ok(_) => {
       self.ros_graph.graph_publication_id = Some(publication_id)
       self.ros_graph.graph_subscription_id = Some(subscription_id)
-      self.reconcile_ros_discovery_endpoints()
+      self.reconcile_ros_discovery_endpoints_locked()
     }
     Err(message) => Err(message)
   }
@@ -648,6 +675,8 @@ pub async fn RosParticipant::publish_ros_discovery_info(
   self : RosParticipant,
   info : @ros_types.ParticipantEntitiesInfo,
 ) -> Result[Unit, @errors.RosError] {
+  self.state_lock.acquire()
+  defer self.state_lock.release()
   if self.ros_graph.graph_publishers.length() == 0 {
     self.ros_graph.latest_graph_info = Some(info)
     return Err(
@@ -730,6 +759,8 @@ async fn RosParticipant::dispatch_user_message(
   Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)],
   @errors.RosError,
 ] {
+  self.state_lock.acquire()
+  defer self.state_lock.release()
   let decoded : Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)] = []
   for entry in self.ros_graph.graph_subscriptions {
     match entry.subscription.handle_message(message, source) {
@@ -787,6 +818,8 @@ pub async fn RosParticipant::receive_user_message(
 pub async fn RosParticipant::send_ros_discovery_heartbeats(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
+  self.state_lock.acquire()
+  defer self.state_lock.release()
   for entry in self.ros_graph.graph_publishers {
     if entry.publisher.writer.send_heartbeat() is Err(message) {
       return Err(message)
@@ -834,34 +867,31 @@ pub async fn RosParticipant::announce_spdp_forever(
 pub async fn RosParticipant::dispose_and_close(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
+  self.state_lock.acquire()
+  defer self.state_lock.release()
+  let mut result : Result[Unit, @errors.RosError] = Ok(())
   for endpoint in self.local_endpoints {
-    match self.discovery.dispose_sedp_to_all(endpoint) {
-      Ok(_) => ()
-      Err(message) => {
-        self.close()
-        return Err(message)
-      }
+    if self.discovery.dispose_sedp_to_all(endpoint) is Err(message) {
+      result = Err(message)
+      break
     }
   }
-  let spdp_result = match self.spdp_socket {
-    Some(socket) => self.discovery.dispose_once_on(socket)
-    None => self.discovery.dispose_once()
-  }
-  match spdp_result {
-    Ok(_) => {
-      self.close()
-      Ok(())
+  if result is Ok(_) {
+    let spdp_result = match self.spdp_socket {
+      Some(socket) => self.discovery.dispose_once_on(socket)
+      None => self.discovery.dispose_once()
     }
-    Err(message) => {
-      self.close()
-      Err(message)
-    }
+    result = spdp_result
   }
+  self.close()
+  result
 }
 
 ///|
 /// Reconcile graph endpoints received before local graph endpoints were set up.
-async fn RosParticipant::reconcile_ros_discovery_endpoints(
+///
+/// Callers must hold `state_lock`.
+async fn RosParticipant::reconcile_ros_discovery_endpoints_locked(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
   let graph = self.graph()
@@ -876,7 +906,7 @@ async fn RosParticipant::reconcile_ros_discovery_endpoints(
     Ok(_) => ()
     Err(message) => return Err(message)
   }
-  self.refresh_ros_discovery_info()
+  self.refresh_ros_discovery_info_locked()
 }
 
 ///|
@@ -903,6 +933,8 @@ async fn RosParticipant::receive_discovery_once_unlocked(
   }
   match
     @async.protect_from_cancel(async fn() {
+      self.state_lock.acquire()
+      defer self.state_lock.release()
       self.process_discovery_event(event, previous_participants)
     }) {
     Ok(_) => Ok((source, event))

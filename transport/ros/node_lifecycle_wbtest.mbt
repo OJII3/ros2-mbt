@@ -102,6 +102,26 @@ fn lifecycle_remote_publication(
 }
 
 ///|
+fn lifecycle_remote_subscription(
+  topic : @ros_types.RosTopic,
+  qos : @rtps.SedpQos,
+  locator : @rtps.Locator,
+) -> @rtps.SedpEndpointData {
+  let subscription = topic
+    .to_sedp(
+      Subscription,
+      @rtps.Guid::new(
+        lifecycle_remote_prefix(),
+        @rtps.EntityId::new(b"sub", 0x04).unwrap(),
+      ),
+      qos~,
+    )
+    .unwrap()
+  subscription.add_unicast_locator(locator)
+  subscription
+}
+
+///|
 async fn lifecycle_send_payload(
   sender : @wire.Udp,
   user_addr : @socket.Addr,
@@ -114,17 +134,6 @@ async fn lifecycle_send_payload(
     reader_id, writer_id, sequence, payload,
   ).to_message(lifecycle_remote_prefix(), @rtps.VendorId::new(1, 15))
   @wire.send_rtps_message(sender, message, user_addr).unwrap()
-}
-
-///|
-fn lifecycle_result_contains(
-  result : Result[Unit, @errors.RosError],
-  expected : String,
-) -> Bool {
-  match result {
-    Err(message) => message.to_string().contains(expected)
-    Ok(_) => false
-  }
 }
 
 ///|
@@ -351,7 +360,13 @@ async test "decoder and subscription callback errors propagate from spin" {
     b"bad payload",
   )
   let result = @async.with_timeout(2000, () => executor.spin())
-  assert_true(lifecycle_result_contains(result, "decoder rejected payload"))
+  match result {
+    Err(error) => {
+      assert_eq(error.kind(), InvalidData)
+      assert_eq(error.message(), "decoder rejected payload")
+    }
+    Ok(_) => fail("expected the decoder error to propagate")
+  }
   assert_eq(callback_calls, 0)
   assert_true(subscription.cancel() is Ok(_))
 }
@@ -400,7 +415,13 @@ async test "subscription callback error propagates from spin" {
     b"payload",
   )
   let result = @async.with_timeout(2000, () => executor.spin())
-  assert_true(lifecycle_result_contains(result, "subscription callback failed"))
+  match result {
+    Err(error) => {
+      assert_eq(error.kind(), InvalidState)
+      assert_eq(error.message(), "subscription callback failed")
+    }
+    Ok(_) => fail("expected the subscription callback error to propagate")
+  }
 }
 
 ///|
@@ -500,7 +521,13 @@ async test "timer callback error propagates from spin" {
   let executor = Executor::new()
   executor.add_node(helper.node).unwrap()
   let result = @async.with_timeout(1000, () => executor.spin())
-  assert_true(lifecycle_result_contains(result, "timer callback failed"))
+  match result {
+    Err(error) => {
+      assert_eq(error.kind(), InvalidState)
+      assert_eq(error.message(), "timer callback failed")
+    }
+    Ok(_) => fail("expected the timer callback error to propagate")
+  }
 }
 
 ///|
@@ -584,7 +611,7 @@ async test "malformed discovery datagram is discarded before a valid SEDP endpoi
   }
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  sender.send_to(b"malformed RTPS", helper.discovery_addr)
+  sender.send_to(b"malformed RTPS", helper.discovery_addr).unwrap()
   let topic = lifecycle_topic()
   let publication = lifecycle_remote_publication(
     topic,
@@ -638,4 +665,394 @@ async test "duplicate endpoint creation failure leaves no ghost publisher" {
   assert_true(result is Err(_))
   assert_eq(helper.node.publishers.length(), 1)
   assert_eq(helper.participant.local_endpoints().length(), 3)
+}
+
+///|
+async test "executor preserves subscription callback Io error kind and message" {
+  let helper = lifecycle_node("callback_io_error")
+  defer {
+    helper.node.close()
+    helper.user_socket.close()
+    helper.discovery_socket.close()
+  }
+  let topic = lifecycle_topic()
+  let subscription = helper.node
+    .create_subscription(
+      topic,
+      "test_hash",
+      fn(payload) { Ok(payload) },
+      fn(_payload : Bytes) {
+        Err(@errors.RosError::io("subscription callback io failure"))
+      },
+      qos=@rtps.SedpQos::best_effort(),
+    )
+    .unwrap()
+  let reader_id = subscription.reader_id
+  let writer_id = @rtps.EntityId::new(b"pub", 0x03).unwrap()
+  helper.node
+  .add_publication(
+    lifecycle_remote_publication(
+      topic,
+      @rtps.SedpQos::best_effort(),
+      @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+    ),
+  )
+  .unwrap()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let executor = Executor::new()
+  executor.add_node(helper.node).unwrap()
+  lifecycle_send_payload(
+    sender,
+    helper.user_addr,
+    reader_id,
+    writer_id,
+    1L,
+    b"payload",
+  )
+  let result = @async.with_timeout(2000, () => executor.spin())
+  match result {
+    Err(error) => {
+      assert_eq(error.kind(), Io)
+      assert_eq(error.message(), "subscription callback io failure")
+    }
+    Ok(_) => fail("expected the subscription callback error to propagate")
+  }
+}
+
+///|
+async test "executor preserves timer callback protocol error kind and message" {
+  let helper = lifecycle_node("timer_protocol_error")
+  defer {
+    helper.node.close()
+    helper.user_socket.close()
+    helper.discovery_socket.close()
+  }
+  let _timer = helper.node
+    .create_timer(5, fn() {
+      Err(@errors.RosError::protocol("timer protocol failure"))
+    })
+    .unwrap()
+  let executor = Executor::new()
+  executor.add_node(helper.node).unwrap()
+  let result = @async.with_timeout(1000, () => executor.spin())
+  match result {
+    Err(error) => {
+      assert_eq(error.kind(), Protocol)
+      assert_eq(error.message(), "timer protocol failure")
+    }
+    Ok(_) => fail("expected the timer callback error to propagate")
+  }
+}
+
+///|
+async test "executor preserves pump receive Io error kind and message" {
+  let helper = lifecycle_node("pump_receive_error")
+  defer {
+    helper.node.close()
+    helper.user_socket.close()
+    helper.discovery_socket.close()
+  }
+  helper.user_socket.close()
+  let executor = Executor::new()
+  executor.add_node(helper.node).unwrap()
+  let result = @async.with_timeout(2000, () => executor.spin())
+  match result {
+    Err(error) => {
+      assert_eq(error.kind(), Io)
+      assert_eq(error.message(), "could not receive an RTPS datagram")
+    }
+    Ok(_) => fail("expected the datagram pump receive failure to propagate")
+  }
+}
+
+///|
+async test "publisher send failures return structured Io errors" {
+  let helper = lifecycle_node("publish_closed_socket")
+  defer {
+    helper.node.close()
+    helper.user_socket.close()
+    helper.discovery_socket.close()
+  }
+  let topic = lifecycle_topic()
+  let publisher = helper.node
+    .create_publisher(
+      topic,
+      "test_hash",
+      fn(value : Bytes) { Ok(value) },
+      qos=@rtps.SedpQos::reliable(),
+    )
+    .unwrap()
+  helper.node
+  .handle_discovery_event(
+    Subscription(
+      lifecycle_remote_subscription(
+        topic,
+        @rtps.SedpQos::reliable(),
+        @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+      ),
+    ),
+  )
+  .unwrap()
+  helper.user_socket.close()
+  match publisher.publish(b"payload") {
+    Err(error) => {
+      assert_eq(error.kind(), Io)
+      assert_true(error.message().contains("UDP"))
+    }
+    Ok(_) => fail("expected publishing on a closed user socket to fail")
+  }
+}
+
+///|
+async test "concurrent publishers serialize writer state and deliver every sample" {
+  let helper = lifecycle_node("concurrent_publishers")
+  defer {
+    helper.node.close()
+    helper.user_socket.close()
+    helper.discovery_socket.close()
+  }
+  let topic = lifecycle_topic()
+  let publisher = helper.node
+    .create_publisher(
+      topic,
+      "test_hash",
+      fn(value : Bytes) { Ok(value) },
+      qos=@rtps.SedpQos::reliable(),
+    )
+    .unwrap()
+  let remote_receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer remote_receiver.close()
+  helper.node
+  .handle_discovery_event(
+    Subscription(
+      lifecycle_remote_subscription(
+        topic,
+        @rtps.SedpQos::reliable(),
+        remote_receiver.local_unicast_locator().unwrap(),
+      ),
+    ),
+  )
+  .unwrap()
+  let local_publication = topic
+    .to_sedp(
+      Publication,
+      @rtps.Guid::new(
+        helper.participant.participant().participant_guid().prefix(),
+        publisher.publisher.writer.writer_id,
+      ),
+      qos=@rtps.SedpQos::reliable(),
+    )
+    .unwrap()
+  local_publication.add_unicast_locator(helper.participant.user_locator())
+  let remote_subscription = ReliableRosSubscription::new_for_publication({
+    topic,
+    socket: remote_receiver,
+    guid_prefix: lifecycle_remote_prefix(),
+    vendor_id: @rtps.VendorId::new(1, 15),
+    reader_id: @rtps.EntityId::new(b"sub", 0x04).unwrap(),
+    publication: local_publication,
+  }).unwrap()
+  let task_count = 4
+  let messages_per_task = 10
+  let total = task_count * messages_per_task
+  let seen = Array::make(total, false)
+  let mut received_count = 0
+  @async.with_timeout(5000, async fn() {
+    @async.with_task_group() <| group => {
+      for task_index in 0..<task_count {
+        group.spawn_bg(no_wait=false) <| () => {
+          for message_index in 0..<messages_per_task {
+            let payload = Bytes::from_array([
+              task_index.to_byte(),
+              message_index.to_byte(),
+            ])
+            match publisher.publish(payload) {
+              Ok(_) => ()
+              Err(error) => fail(error.to_string())
+            }
+          }
+        }
+      }
+      group.spawn_bg(no_wait=false) <| () => {
+        for _ in 0..<20 {
+          @async.pause()
+          match helper.node.send_publisher_heartbeats() {
+            Ok(_) => ()
+            Err(error) => fail(error.to_string())
+          }
+        }
+      }
+      group.spawn_bg(no_wait=false) <| () => {
+        for _ in 0..<total {
+          let (payload, _) = @async.with_timeout(4000, () => {
+            remote_subscription.receive()
+          }).unwrap()
+          assert_eq(payload.length(), 2)
+          let task_index = payload[0].to_int()
+          let message_index = payload[1].to_int()
+          let index = task_index * messages_per_task + message_index
+          assert_true(task_index >= 0 && task_index < task_count)
+          assert_true(message_index >= 0 && message_index < messages_per_task)
+          assert_false(seen[index])
+          seen[index] = true
+          received_count += 1
+        }
+      }
+    }
+  })
+  assert_eq(received_count, total)
+  for index in 0..<total {
+    assert_true(seen[index])
+  }
+}
+
+///|
+async test "executor applies bounded backpressure while a callback is blocked" {
+  let helper = lifecycle_node("executor_backpressure")
+  defer {
+    helper.node.close()
+    helper.user_socket.close()
+    helper.discovery_socket.close()
+  }
+  let topic = lifecycle_topic()
+  let mut callback_started = false
+  let mut released = false
+  let release = @async.Cond()
+  let subscription = helper.node
+    .create_subscription(
+      topic,
+      "test_hash",
+      fn(payload) { Ok(payload) },
+      async fn(_payload : Bytes) {
+        callback_started = true
+        while !released {
+          release.wait()
+        }
+        Ok(())
+      },
+      qos=@rtps.SedpQos::best_effort(),
+    )
+    .unwrap()
+  let reader_id = subscription.reader_id
+  let writer_id = @rtps.EntityId::new(b"pub", 0x03).unwrap()
+  helper.node
+  .add_publication(
+    lifecycle_remote_publication(
+      topic,
+      @rtps.SedpQos::best_effort(),
+      @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+    ),
+  )
+  .unwrap()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let executor = Executor::new()
+  executor.add_node(helper.node).unwrap()
+  let mut spin_done = false
+  let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+  @async.with_timeout(3000, async fn() {
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      for sequence in 1..<21 {
+        lifecycle_send_payload(
+          sender,
+          helper.user_addr,
+          reader_id,
+          writer_id,
+          sequence.to_int64(),
+          b"burst",
+        )
+      }
+      while !callback_started {
+        @async.sleep(1)
+      }
+      @async.sleep(50)
+      executor.shutdown()
+      released = true
+      release.broadcast()
+      while !spin_done {
+        @async.sleep(5)
+      }
+    }
+  })
+  assert_eq(spin_result, Ok(()))
+  let mut remaining = 0
+  while remaining < 20 {
+    let received = @async.with_timeout_opt(100, async fn() {
+      match helper.participant.receive_user_message() {
+        Ok(_) => true
+        Err(_) => false
+      }
+    })
+    match received {
+      Some(true) => remaining += 1
+      _ => break
+    }
+  }
+  assert_true(remaining >= 10)
+}
+
+///|
+async test "bounded executor processes a datagram burst without loss" {
+  let helper = lifecycle_node("executor_burst")
+  defer {
+    helper.node.close()
+    helper.user_socket.close()
+    helper.discovery_socket.close()
+  }
+  let topic = lifecycle_topic()
+  let received_payloads : Array[Bytes] = []
+  let executor = Executor::new()
+  let subscription = helper.node
+    .create_subscription(
+      topic,
+      "test_hash",
+      fn(payload) { Ok(payload) },
+      fn(payload : Bytes) {
+        received_payloads.push(payload)
+        if received_payloads.length() == 20 {
+          executor.shutdown()
+        }
+        Ok(())
+      },
+      qos=@rtps.SedpQos::best_effort(),
+    )
+    .unwrap()
+  let reader_id = subscription.reader_id
+  let writer_id = @rtps.EntityId::new(b"pub", 0x03).unwrap()
+  helper.node
+  .add_publication(
+    lifecycle_remote_publication(
+      topic,
+      @rtps.SedpQos::best_effort(),
+      @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+    ),
+  )
+  .unwrap()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  for sequence in 1..<21 {
+    lifecycle_send_payload(
+      sender,
+      helper.user_addr,
+      reader_id,
+      writer_id,
+      sequence.to_int64(),
+      Bytes::from_array([sequence.to_byte()]),
+    )
+  }
+  executor.add_node(helper.node).unwrap()
+  let result = @async.with_timeout(3000, () => executor.spin())
+  assert_eq(result, Ok(()))
+  assert_eq(received_payloads.length(), 20)
+  for index in 0..<20 {
+    assert_eq(
+      received_payloads[index],
+      Bytes::from_array([(index + 1).to_byte()]),
+    )
+  }
 }

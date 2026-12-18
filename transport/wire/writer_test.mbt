@@ -152,7 +152,7 @@ async test "borrowed socket survives writer lifetime and stays open for its owne
   ).unwrap()
   let (data, _) = test_receive(() => receive_data(receiver)).unwrap()
   assert_eq(data.serialized_payload(), b"from borrowed writer")
-  receiver.send_to(b"owner probe", shared_socket.local_addr())
+  receiver.send_to(b"owner probe", shared_socket.local_addr()).unwrap()
   let (probe, _) = test_receive(() => shared_socket.receive())
   assert_eq(probe, b"owner probe")
 }

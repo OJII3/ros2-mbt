@@ -402,15 +402,23 @@ and publisher creation are transactional: a failed creation rolls back local
 node and participant registration before returning the original error.
 
 `Executor::spin` runs persistent per-node discovery, datagram, timer, and
-heartbeat pumps that feed a shared event queue, then executes subscription and
-timer callbacks sequentially on the executor loop. Subscription callbacks and
-timer callbacks return `Result[Unit, @errors.RosError]`; failures carry an
-`@errors.ErrorKind` category and a diagnostic message, and decoder failures and
-callback errors propagate out of `Executor::spin` as `Err`. Timer refresh
-happens after a successful callback. Malformed RTPS datagrams are discarded deliberately so
-later valid datagrams and samples continue to be processed, while operational
-receive, dispatch, and codec failures are reported. `Executor::shutdown()`
-stops all pumps and pending timer waits, including timers with long periods.
+heartbeat pumps that feed a bounded event queue, then executes subscription and
+timer callbacks sequentially on the executor loop. Each discovery and datagram
+pump waits until its previous event has been processed before reading the next
+socket message, so slow callbacks apply backpressure instead of growing an
+unbounded queue. Participant graph state, discovery updates, node endpoints,
+and socket sends are serialized so concurrent pumps and callbacks cannot race;
+subscription and timer callbacks still execute sequentially. Subscription
+callbacks and timer callbacks return `Result[Unit, @errors.RosError]`;
+failures carry an `@errors.ErrorKind` category and a diagnostic message, and
+decoder failures, callback errors, and pump failures propagate out of
+`Executor::spin` as `Err` with their original error category and message.
+Timer refresh happens after a successful callback. Malformed RTPS datagrams are
+discarded deliberately so later valid datagrams and samples continue to be
+processed, while operational receive, dispatch, and codec failures are
+reported. Socket send failures are returned as structured `Io` errors rather
+than escaping as exceptions. `Executor::shutdown()` stops all pumps and pending
+timer waits, including timers with long periods.
 
 The node API supports both reliable and best-effort topic QoS, with automatic
 HEARTBEAT/ACKNACK state handling on the shared user socket. A reliable publisher

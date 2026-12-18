@@ -58,7 +58,7 @@ async test "UDP sends and receives one datagram" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  sender.send_to(b"RTPS", receiver.local_addr())
+  sender.send_to(b"RTPS", receiver.local_addr()).unwrap()
   let (payload, source) = test_receive(() => receiver.receive())
   assert_eq(payload, b"RTPS")
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
@@ -90,7 +90,7 @@ async test "malformed RTPS datagrams preserve structured protocol errors" {
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  sender.send_to(b"not RTPS", receiver.local_addr())
+  sender.send_to(b"not RTPS", receiver.local_addr()).unwrap()
   let (datagram, _) = match
     test_receive(() => @wire.receive_rtps_datagram(receiver)) {
     Ok(value) => value
@@ -129,4 +129,33 @@ async test "UDP sends and receives one RTPS message" {
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
   sender.close()
   receiver.close()
+}
+
+///|
+async test "UDP send failures return structured Io errors" {
+  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer receiver.close()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  sender.close()
+  let destination = receiver.local_addr()
+  match sender.send_to(b"closed", destination) {
+    Err(error) => {
+      assert_eq(error.kind(), Io)
+      assert_true(error.message().contains("UDP"))
+    }
+    Ok(_) => fail("expected sending on a closed UDP socket to fail")
+  }
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let message = @rtps.Message::new(
+    @rtps.Header::new(prefix, @rtps.VendorId::new(1, 15)),
+  )
+  match @wire.send_rtps_message(sender, message, destination) {
+    Err(error) => {
+      assert_eq(error.kind(), Io)
+      assert_true(error.message().contains("UDP"))
+    }
+    Ok(_) => fail("expected sending an RTPS message on a closed socket to fail")
+  }
 }

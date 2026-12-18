@@ -187,7 +187,7 @@ pub fn Udp::local_addr(Self) -> @socket.Addr
 pub fn Udp::local_unicast_locator(Self) -> Result[@core.Locator, @errors.RosError]
 pub async fn Udp::multicast(@socket.Addr, interface_addr? : @socket.IpAddr) -> Result[Self, @errors.RosError]
 pub async fn Udp::receive(Self) -> (Bytes, @socket.Addr)
-pub async fn Udp::send_to(Self, Bytes, @socket.Addr) -> Unit
+pub async fn Udp::send_to(Self, Bytes, @socket.Addr) -> Result[Unit, @errors.RosError]
 pub fn Udp::set_multicast_interface(Self, @socket.IpAddr) -> Result[Unit, @errors.RosError]
 
 // Type aliases

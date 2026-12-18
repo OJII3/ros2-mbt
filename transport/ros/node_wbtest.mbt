@@ -123,7 +123,7 @@ async test "executor discards malformed RTPS datagrams before valid data" {
   )
   node.handle_discovery_event(Subscription(unsupported_reader)).unwrap()
   assert_eq(node_publisher.publisher.writer.writers.length(), 0)
-  sender.send_to(b"malformed RTPS", user_socket.local_addr())
+  sender.send_to(b"malformed RTPS", user_socket.local_addr()).unwrap()
   @wire.send_rtps_message(
     sender,
     @rtps.DataSubmessage::new(

@@ -17,6 +17,7 @@ pub fn udp_ipv4_addr(ip : UInt32, port : Int32) -> @socket.Addr {
 pub struct Udp {
   priv server : @socket.UdpServer
   priv receive_buffer : FixedArray[Byte]
+  priv send_lock : @async.Mutex
 }
 
 ///|
@@ -26,6 +27,7 @@ pub async fn Udp::bind(addr : @socket.Addr) -> Result[Udp, @errors.RosError] {
   Ok({
     server: UdpServer(addr),
     receive_buffer: FixedArray::make(MAX_DATAGRAM_SIZE, 0),
+    send_lock: Mutex(),
   }) catch {
     _ => Err(@errors.RosError::io("could not bind UDP socket"))
   }
@@ -41,6 +43,7 @@ pub async fn Udp::multicast(
   Ok({
     server: @socket.UdpServer::multicast(group, interface_addr?),
     receive_buffer: FixedArray::make(MAX_DATAGRAM_SIZE, 0),
+    send_lock: Mutex(),
   }) catch {
     _ => Err(@errors.RosError::io("could not bind UDP multicast socket"))
   }
@@ -91,12 +94,22 @@ pub fn Udp::join_multicast_group(
 
 ///|
 /// Send one complete UDP datagram.
+///
+/// Sends on the same socket are serialized. Operating-system or socket send
+/// failures are returned as structured `Io` errors.
 pub async fn Udp::send_to(
   self : Udp,
   payload : Bytes,
   destination : @socket.Addr,
-) -> Unit {
-  self.server.send(payload, destination)
+) -> Result[Unit, @errors.RosError] {
+  self.send_lock.acquire()
+  defer self.send_lock.release()
+  try {
+    self.server.send(payload, destination)
+    Ok(())
+  } catch {
+    _ => Err(@errors.RosError::io("could not send a UDP datagram"))
+  }
 }
 
 ///|
