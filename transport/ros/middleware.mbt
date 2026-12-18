@@ -1,7 +1,4 @@
 ///|
-/// Internal middleware-facing metadata for a ROS topic endpoint.
-/// It deliberately contains ROS names and serialized-message QoS only; the
-/// RTPS endpoint identifiers stay inside this package's adapter.
 priv struct MiddlewareEndpointInfo {
   topic_name : String
   type_name : String
@@ -10,34 +7,27 @@ priv struct MiddlewareEndpointInfo {
 }
 
 ///|
-/// QoS policies understood by the ROS-facing middleware boundary.
 priv struct MiddlewareQos {
   backend : @rtps.SedpQos
 }
 
 ///|
-/// Backend adapter owned by a ROS node. The RTPS participant remains private
-/// behind this boundary for lifecycle and local endpoint registration.
 priv struct RosMiddleware {
   backend : RosParticipant
 }
 
 ///|
-/// Received user data kept opaque to the executor and ROS node.
 priv struct MiddlewareIncoming {
   message : @rtps.Message
   source : @socket.Addr
 }
 
 ///|
-/// Discovery input kept opaque to the executor.
 priv struct MiddlewareDiscovery {
   event : @rtps.DiscoveryEvent
 }
 
 ///|
-/// Reliable service request/reply transport kept behind the middleware
-/// boundary. Public service clients delegate all wire I/O to this handle.
 priv struct MiddlewareServiceClient {
   service : @ros_types.RosService
   request_writer : @wire.ReliableDataWriter
@@ -256,9 +246,6 @@ async fn RosMiddleware::register_topic(
 }
 
 ///|
-/// Validate QoS and construct a publisher writer before participant
-/// registration. Registration is a separate fallible step so node creation can
-/// roll back atomically.
 fn RosMiddleware::prepare_publisher(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
@@ -289,7 +276,6 @@ fn RosMiddleware::prepare_publisher(
 }
 
 ///|
-/// Register a prepared publisher endpoint with the participant.
 async fn RosMiddleware::register_publisher(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
@@ -301,7 +287,6 @@ async fn RosMiddleware::register_publisher(
 }
 
 ///|
-/// Register a subscription endpoint with the participant.
 async fn RosMiddleware::register_subscription(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
@@ -313,7 +298,6 @@ async fn RosMiddleware::register_subscription(
 }
 
 ///|
-/// Unregister one local topic endpoint and announce its disposal.
 async fn RosMiddleware::unregister_endpoint(
   self : RosMiddleware,
   endpoint_id : @rtps.EntityId,
@@ -324,7 +308,6 @@ async fn RosMiddleware::unregister_endpoint(
 }
 
 ///|
-/// Return whether an endpoint identifier is already registered locally.
 fn RosMiddleware::has_local_endpoint(
   self : RosMiddleware,
   endpoint_id : @rtps.EntityId,
@@ -337,7 +320,6 @@ fn RosMiddleware::has_local_endpoint(
 }
 
 ///|
-/// Best-effort local rollback for an endpoint creation that failed.
 async fn RosMiddleware::rollback_endpoint(
   self : RosMiddleware,
   endpoint_id : @rtps.EntityId,
@@ -522,15 +504,12 @@ fn MiddlewareQos::compatible_with(
 }
 
 ///|
-/// A publisher handle at the internal middleware boundary.
-/// Callers exchange serialized payloads and do not need the RTPS writer type.
 priv struct MiddlewarePublisher {
   writer : ReliableRosPublisher
   info : MiddlewareEndpointInfo
 }
 
 ///|
-/// An attached remote writer as seen by a middleware subscription.
 priv struct MiddlewareReader {
   endpoint_guid : @rtps.Guid
   reader : MiddlewareReaderKind
@@ -710,10 +689,8 @@ async fn MiddlewarePublisher::handle_incoming(
 }
 
 ///|
-/// Reliable request/reply service server.
 
 ///|
-/// A ROS service server using reliable request/reply DATA endpoints.
 priv struct MiddlewareServiceServer {
   service : @ros_types.RosService
   request_reader : @wire.ReliableDataReaderSession
@@ -727,7 +704,6 @@ priv struct MiddlewareServiceServer {
 }
 
 ///|
-/// Create a service server from its endpoint configuration.
 fn MiddlewareServiceServer::new(
   config : RosServiceServerConfig,
   wire_format : RosServiceWireFormat,
@@ -796,7 +772,6 @@ fn MiddlewareServiceServer::new(
 }
 
 ///|
-/// Return the server service descriptor.
 fn MiddlewareServiceServer::service(
   self : MiddlewareServiceServer,
 ) -> @ros_types.RosService {
@@ -804,7 +779,6 @@ fn MiddlewareServiceServer::service(
 }
 
 ///|
-/// Receive a request and its RTPS sample identity.
 async fn MiddlewareServiceServer::receive_request(
   self : MiddlewareServiceServer,
 ) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), @errors.RosError] {
@@ -857,7 +831,6 @@ fn MiddlewareServiceServer::decode_request(
 }
 
 ///|
-/// Send a response correlated with the received request.
 async fn MiddlewareServiceServer::respond(
   self : MiddlewareServiceServer,
   request_identity : @rtps.SampleIdentity,
@@ -888,8 +861,6 @@ async fn MiddlewareServiceServer::respond(
 }
 
 ///|
-/// Receive response-writer control traffic when request and response use
-/// separate sockets.
 async fn MiddlewareServiceServer::receive_response_control(
   self : MiddlewareServiceServer,
 ) -> Result[Unit, @errors.RosError] {
@@ -897,8 +868,6 @@ async fn MiddlewareServiceServer::receive_response_control(
 }
 
 ///|
-/// Dispatch a datagram received by the owner of a shared service socket.
-/// Requests are retained until take_request or receive_request consumes them.
 async fn MiddlewareServiceServer::handle_message(
   self : MiddlewareServiceServer,
   message : @rtps.Message,
@@ -922,7 +891,6 @@ async fn MiddlewareServiceServer::handle_message(
 }
 
 ///|
-/// Consume one request retained by the shared-socket dispatcher, if available.
 fn MiddlewareServiceServer::take_request(
   self : MiddlewareServiceServer,
 ) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr)?, @errors.RosError] {

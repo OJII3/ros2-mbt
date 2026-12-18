@@ -1,6 +1,4 @@
 ///|
-/// A minimal best-effort RTPS DataReader for one discovered publication.
-///
 /// Receive history covers the latest 256 sequence numbers. Fragment reassembly
 /// retains at most four incomplete samples with 16 MiB of payload in total.
 /// Older samples are discarded in favor of newer ones when these limits apply.
@@ -45,8 +43,6 @@ pub fn DataReaderState::new(
 }
 
 ///|
-/// Create a reader targeting a discovered SEDP publication endpoint.
-///
 /// When `participant_prefix` is supplied, INFO_DST submessages addressed to
 /// another participant are filtered out.
 pub fn DataReader::new_for_publication(

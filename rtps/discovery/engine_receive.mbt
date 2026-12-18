@@ -72,7 +72,6 @@ pub fn DiscoveryEngine::receive(
           Ok(value) => value
           Err(_) => continue
         }
-        // Reject claimed sizes and aggregate allocations before creating a reader.
         if !self.can_receive_discovery_fragment(
             message.header().guid_prefix(),
             fragment,

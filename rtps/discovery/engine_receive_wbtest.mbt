@@ -102,7 +102,6 @@ test "SEDP suppresses duplicate and stale endpoint changes but acknowledges rece
     engine_test_receive(engine, remote, stale.to_submessage(), 0L).events.length(),
     0,
   )
-  // Sequence order is per endpoint: a different endpoint at sequence 2 is new.
   let other = engine_test_data(engine_test_endpoint(remote, 2), 2L)
   assert_eq(
     engine_test_receive(engine, remote, other.to_submessage(), 0L).events.length(),
@@ -150,7 +149,6 @@ test "SEDP suppresses duplicate and stale endpoint changes but acknowledges rece
   ).unwrap()
   assert_eq(ack.bitmap_base(), 6L)
   assert_eq(ack.num_bits(), 0U)
-  // An old dispose must not remove a subsequently updated endpoint.
   assert_eq(
     engine_test_receive(
       engine,
@@ -368,7 +366,6 @@ test "INFO_DST switches routing in submessage order including heartbeat response
   let message = @core.Message::new(
     @core.Header::new(remote.participant_guid().prefix(), remote.vendor_id()),
   )
-  // Foreign contexts must neither deliver DATA nor change ACK receive state.
   for
     (destination, sequence) in [
       (foreign, 1L),
@@ -432,7 +429,6 @@ test "INFO_DST switches routing in submessage order including heartbeat response
       },
     )
   }
-  // INFO_DST context does not leak into the following datagram.
   let ending_foreign = @core.Message::new(
     @core.Header::new(remote.participant_guid().prefix(), remote.vendor_id()),
   )
@@ -523,7 +519,6 @@ test "virtual engines recover dropped history and fragments through clock-driven
     ),
   )
   let first = engine_test_endpoint(local_participant, 1)
-  // Lose the first sample and all of its initial heartbeats.
   let lost = writer.announce_sedp(first, [remote], false).unwrap()
   let large = engine_test_endpoint(local_participant, 2)
   large.add_parameter(qos_user_data(Bytes::from_array(Array::make(4000, 0x41))))
@@ -552,7 +547,6 @@ test "virtual engines recover dropped history and fragments through clock-driven
     }
   }
   let recovered : Array[DiscoveryEvent] = []
-  // Repair the missing fragment first, then repair the entirely lost DATA.
   for control_kind in [@core.SubmessageId::NackFrag, AckNack] {
     for control in controls {
       if !control.message
@@ -724,8 +718,6 @@ test "repeated SPDP announcement resets peer reliability and replays SEDP" {
   assert_eq(engine.sender.controls.length(), 1)
   assert_eq(engine.sender.controls[0].acknack_count, Some(1U))
 
-  // The peer retransmits the same announcement after recreating its view of
-  // this participant. Its fresh EDP reader restarts its ACKNACK count at one.
   let effects = engine_test_receive(engine, remote, spdp, 1L)
   assert_true(effects.events[0] is Participant(_))
   assert_eq(engine.sender.controls.length(), 0)
@@ -733,7 +725,6 @@ test "repeated SPDP announcement resets peer reliability and replays SEDP" {
   let effects = engine_test_receive(engine, remote, request.to_submessage(), 1L)
   assert_true(effects.outgoing.length() > 0)
 
-  // A normal periodic announcement is not a repeat and must not reset state.
   ignore(engine.announce_sedp(endpoint, [remote], false).unwrap())
   let later_request = @core.AckNackSubmessage::new(
     kind.builtin_reader_id(),
@@ -786,13 +777,8 @@ test "restarted SPDP announcement allows a peer to restart its SEDP writer" {
   )
   assert_true(effects.outgoing.length() > 0)
   assert_eq(engine.sedp_readers[0].reader.acknowledged_through(), 10L)
-  // A retransmitted announcement only recreates the peer's EDP readers; the
-  // peer's SEDP writers keep their sequence numbers.
   ignore(engine_test_receive(engine, remote, spdp, 1L))
   assert_eq(engine.sedp_readers.length(), 1)
-  // A lower announcement sequence means the peer restarted with the same GUID
-  // prefix, so its SEDP writers start again at sequence one and the stale
-  // receive state would otherwise classify them as duplicates.
   let restarted_spdp = remote
     .to_data_submessage(engine.reader_id, engine.writer_id, 4L)
     .to_submessage()

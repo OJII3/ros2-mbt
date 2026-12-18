@@ -70,8 +70,6 @@ pub fn EntityId::to_bytes(self : EntityId) -> Bytes {
 }
 
 ///|
-// Perf: append directly into an existing buffer so DATA serialization does not
-// allocate a temporary entity-id array per submessage.
 fn EntityId::write_to(self : EntityId, buffer : @buffer.Buffer) -> Unit {
   buffer.write_bytesview(self.key)
   buffer.write_byte(self.kind)

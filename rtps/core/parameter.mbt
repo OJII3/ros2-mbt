@@ -248,7 +248,6 @@ fn parameter_normalize_data_representation(value : Bytes) -> Bytes {
 ///|
 
 ///|
-/// Normalize known CDR fields for parsers that use little-endian values.
 fn parameter_normalize_big_endian_value(id : UInt16, value : Bytes) -> Bytes {
   if id == PID_DATA_REPRESENTATION {
     return parameter_normalize_data_representation(value)
@@ -316,8 +315,6 @@ pub fn ParameterList::to_bytes(self : ParameterList) -> Bytes {
 /// Serialize the parameter list with a CDR little-endian encapsulation header.
 pub fn ParameterList::to_cdr_bytes(self : ParameterList) -> Bytes {
   let body = self.to_bytes()
-  // RTPS ParameterList CDR uses the PL_CDR_LE encapsulation identifier
-  // (0x0003), distinct from the regular CDR_LE identifier (0x0001).
   let bytes : Array[Byte] = [0, 3, 0, 0]
   bytes.push_iter(body.iter())
   Bytes::from_array(bytes)
@@ -332,7 +329,6 @@ pub fn ParameterList::from_bytes(
 }
 
 ///|
-/// Parse a parameter list body using the enclosing DATA submessage byte order.
 fn ParameterList::from_bytes_with_endianness(
   input : Bytes,
   little_endian : Bool,

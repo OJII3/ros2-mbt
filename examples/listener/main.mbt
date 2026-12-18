@@ -8,7 +8,6 @@ const TOPIC_DISCOVERY_SETTLE_TIMEOUT_MS : Int32 = 5_000
 const TOPIC_DISCOVERY_QUIET_POLL_MS : Int32 = 250
 
 ///|
-/// Discover the remote publication and let ROS graph endpoints settle.
 async fn discover_publication(
   participant : @transport.RosParticipant,
   topic : @ros.RosTopic,
@@ -129,7 +128,6 @@ async fn receive_best_effort(
 }
 
 ///|
-/// Receive String samples after discovering a ROS 2 publication on `/chatter`.
 async fn main {
   let config = match @config.load() {
     Ok(value) => value

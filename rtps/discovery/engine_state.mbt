@@ -5,7 +5,6 @@ priv struct DiscoveryEndpointSequence {
 }
 
 ///|
-/// Locate or create reliable receive state for one remote SEDP writer.
 fn DiscoveryEngine::sedp_reader_index(
   self : DiscoveryEngine,
   writer_prefix : @core.GuidPrefix,
@@ -39,7 +38,6 @@ fn DiscoveryEngine::sedp_reader_index(
 }
 
 ///|
-/// Locate or create fragment assembly state for one remote SPDP writer.
 fn DiscoveryEngine::spdp_fragment_reader_index(
   self : DiscoveryEngine,
   writer_prefix : @core.GuidPrefix,
@@ -68,7 +66,6 @@ fn DiscoveryEngine::spdp_fragment_reader_index(
 }
 
 ///|
-/// Drop reliability state for one remote participant incarnation.
 fn DiscoveryEngine::forget_remote_participant_reliability(
   self : DiscoveryEngine,
   participant_prefix : @core.GuidPrefix,
@@ -83,13 +80,6 @@ fn DiscoveryEngine::forget_remote_participant_reliability(
 }
 
 ///|
-/// Record one SPDP sequence and classify the announcement.
-///
-/// A retransmitted sequence means the peer recreated its view of this
-/// participant (for example after dropping it), so its fresh EDP readers
-/// restart their ACKNACK/NACK_FRAG counts. A lower sequence means the peer
-/// restarted with the same GUID prefix, so both its readers and writers start
-/// over and this side must also drop the stale receive high-water marks.
 fn DiscoveryEngine::record_spdp_writer_sequence(
   self : DiscoveryEngine,
   writer_prefix : @core.GuidPrefix,
@@ -110,7 +100,6 @@ fn DiscoveryEngine::record_spdp_writer_sequence(
 }
 
 ///|
-/// Drop reliability receive state after a participant disappears.
 fn DiscoveryEngine::forget_remote_participant(
   self : DiscoveryEngine,
   participant_guid : @core.Guid,
@@ -140,8 +129,6 @@ fn DiscoveryEngine::acknowledgement_destination(
 }
 
 ///|
-/// Reject duplicate DATA while retaining every new sequence for reliable ACKs.
-/// Fragment completion already records its sequence in the shared reader.
 fn DiscoveryEngine::record_sedp_data(
   self : DiscoveryEngine,
   writer_prefix : @core.GuidPrefix,
@@ -163,7 +150,6 @@ fn DiscoveryEngine::record_sedp_data(
 }
 
 ///|
-/// Keep endpoint state monotonic without dropping older samples from ACK state.
 fn DiscoveryEngine::advance_endpoint_sequence(
   self : DiscoveryEngine,
   writer_prefix : @core.GuidPrefix,

@@ -317,8 +317,6 @@ pub fn Submessage::from_bytes(
 }
 
 ///|
-// Perf: parse at an absolute offset so a message with several submessages does
-// not copy the remaining input for every one of them.
 fn Submessage::from_bytes_at(
   input : Bytes,
   offset : Int32,

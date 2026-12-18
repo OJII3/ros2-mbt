@@ -6,8 +6,6 @@ pub const CDR_LE : UInt16 = 0x0001
 /// The four-byte CDR encapsulation header.
 pub const ENCAPSULATION_LENGTH : Int32 = 4
 
-///| A CDR little-endian writer.
-
 ///|
 /// The writer starts with a CDR encapsulation header, so `to_bytes()` returns
 /// a complete ROS 2 serialized payload rather than only the serialized body.
@@ -50,8 +48,6 @@ pub fn Writer::align_to(self : Writer, alignment : Int32) -> Unit {
 
 ///|
 fn Writer::align(self : Writer, alignment : Int32) -> Unit {
-  // The encapsulation header is not part of the CDR stream used for
-  // alignment. XCDR1 therefore aligns from the first byte after the header.
   let remainder = (self.buffer.length() - ENCAPSULATION_LENGTH) % alignment
   if remainder != 0 {
     let padding = alignment - remainder

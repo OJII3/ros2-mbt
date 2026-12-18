@@ -317,7 +317,6 @@ async test "endpoint registration separates admission from send failures" {
   assert_eq(node.local_endpoints().length(), 2)
   assert_eq(node.discovery.next_sedp_sequence_number(Publication), 3L)
   discovery_socket.close()
-  // Once admitted, a send failure preserves both registration and queued effects.
   let third = @rtps.SedpEndpointData::new(
     Publication,
     @rtps.Guid::new(prefix, @rtps.EntityId::new(b"tri", 0x02).unwrap()),

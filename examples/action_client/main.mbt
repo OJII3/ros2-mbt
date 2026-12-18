@@ -1,6 +1,4 @@
 ///|
-/// Give the action server time to discover this client before sending a goal.
-/// A goal accepted before the feedback reader is matched loses its feedback.
 const ACTION_CLIENT_SETTLE_MS : Int32 = 1000
 
 ///|
@@ -511,9 +509,6 @@ async fn main {
     }
   }
 
-  // Keep discovery alive while the goal runs. The server can only match the
-  // request machinery after receiving this client's SEDP samples, and retained
-  // samples are retransmitted only while discovery keeps receiving.
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match participant.announce_spdp_forever(1000) {

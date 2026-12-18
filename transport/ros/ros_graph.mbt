@@ -26,7 +26,6 @@ pub struct RosGraph {
 }
 
 ///|
-/// Create an empty ROS graph-discovery state.
 fn RosGraph::new() -> RosGraph {
   {
     graph_publication_id: None,
@@ -40,7 +39,6 @@ fn RosGraph::new() -> RosGraph {
 }
 
 ///|
-/// Build a participant graph sample from its registered local endpoints.
 fn build_participant_entities_info(
   participant_guid : @rtps.Guid,
   endpoints : Array[@rtps.SedpEndpointData],
@@ -69,7 +67,6 @@ fn build_participant_entities_info(
 }
 
 ///|
-/// Build a graph sample for the configured local ROS node identity.
 fn RosGraph::configured_info(
   self : RosGraph,
   participant_guid : @rtps.Guid,
@@ -90,7 +87,6 @@ fn RosGraph::configured_info(
 }
 
 ///|
-/// Publish and retain the current graph sample through every discovered writer.
 async fn RosGraph::publish(
   self : RosGraph,
   info : @ros_types.ParticipantEntitiesInfo,
@@ -105,7 +101,6 @@ async fn RosGraph::publish(
 }
 
 ///|
-/// Build and publish the graph sample for the configured local node, if any.
 async fn RosGraph::refresh(
   self : RosGraph,
   participant_guid : @rtps.Guid,
@@ -127,7 +122,6 @@ async fn RosGraph::refresh(
 }
 
 ///|
-/// Forget one removed graph endpoint and its corresponding reliable session.
 fn RosGraph::forget_endpoint(
   self : RosGraph,
   kind : @rtps.SedpEndpointKind,
@@ -146,7 +140,6 @@ fn RosGraph::forget_endpoint(
 }
 
 ///|
-/// Match a discovered ROS graph publication and create its reliable reader.
 fn RosGraph::match_publication(
   self : RosGraph,
   publication : @rtps.SedpEndpointData,
@@ -195,7 +188,6 @@ fn RosGraph::match_publication(
 }
 
 ///|
-/// Match a discovered ROS graph subscription and create its reliable writer.
 async fn RosGraph::match_subscription(
   self : RosGraph,
   subscription : @rtps.SedpEndpointData,
@@ -257,7 +249,6 @@ async fn RosGraph::match_subscription(
 }
 
 ///|
-/// Match all retained remote ROS graph endpoints against local graph endpoints.
 async fn RosGraph::reconcile_endpoints(
   self : RosGraph,
   publications : Array[@rtps.SedpEndpointData],
@@ -291,7 +282,6 @@ async fn RosGraph::reconcile_endpoints(
 }
 
 ///|
-/// Forget graph readers and writers whose remote participant left discovery.
 fn RosGraph::forget_participant(
   self : RosGraph,
   participant_prefix : @rtps.GuidPrefix,

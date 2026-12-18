@@ -1,10 +1,7 @@
 ///|
-/// Datagram payload budget, leaving room for RTPS and destination headers.
 const DISCOVERY_FRAGMENT_SIZE : Int32 = 1200
 
 ///|
-/// Keep the latest announcement or tombstone for each endpoint, with fixed
-/// writer-local admission limits. Replacing an endpoint does not grow history.
 const DISCOVERY_HISTORY_MAX_ENDPOINTS : Int32 = 1024
 
 ///|
@@ -119,11 +116,7 @@ fn DiscoverySender::spdp_outputs(
 }
 
 ///|
-/// Build SPDP datagrams for `dispose`.
-///
-/// Every call writes a new sample. Reusing one sequence number for periodic
-/// refreshes makes peers that de-duplicate announcements ignore the refresh,
-/// so the participant lease and metadata updates stop reaching them.
+/// Every call writes a new sample with a new sequence number.
 pub fn DiscoverySender::announce_spdp(
   self : DiscoverySender,
   dispose : Bool,
@@ -344,10 +337,6 @@ fn DiscoverySender::control(
 }
 
 ///|
-/// ACKNACK/NACK_FRAG counts only increase within one reader incarnation.
-/// A peer that rediscovers or restarts this participant creates fresh readers
-/// whose counts start over; those are handled by forgetting the control state
-/// from the participant announcement, not by accepting a lower count here.
 fn discovery_control_count_is_new(previous : UInt32?, count : UInt32) -> Bool {
   match previous {
     None => true
@@ -544,7 +533,6 @@ fn DiscoverySender::heartbeats_for_writer(
   let kind = writer.kind
   let first = writer.history[0].data.writer_sequence_number()
   let last = writer.history[writer.history.length() - 1].data.writer_sequence_number()
-  // Retained writes have positive, ordered sequences and nonempty fragments.
   let heartbeat = @core.HeartbeatSubmessage::new(
     kind.builtin_reader_id(),
     kind.builtin_writer_id(),

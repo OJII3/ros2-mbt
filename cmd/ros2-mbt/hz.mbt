@@ -12,8 +12,6 @@ fn print_hz_stats(stats : HzStats, duration_ms : Int32) -> Unit {
 }
 
 ///|
-// The receiver reports whether a sample arrived within the requested timeout.
-// Clock and receive effects are supplied by the transport adapters.
 async fn collect_hz_stats(
   duration_ms : Int32,
   now_ms : () -> Int64,

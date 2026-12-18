@@ -71,7 +71,6 @@ async test "discovery commits only accepted sends and retries the same sequence"
   closed.close()
   assert_true(session.flush_outgoing_on(closed) is Err(_))
   assert_eq(session.outgoing.length(), 1)
-  // A retry changes only delivery, never protocol production or sequence state.
   session.flush_outgoing().unwrap()
   let (message, _) = @async.with_timeout(1000, async fn() {
     @wire.receive_rtps_message(receiver).unwrap()
@@ -140,7 +139,6 @@ async test "a failed heartbeat response does not discard later discovery events"
       .to_submessage(),
     )
   }
-  // Feed one whole packet before attempting its effects, as the socket adapter does.
   let effects = session.engine
     .receive(message, @wire.ddsi_udp_locator(input.local_addr()).unwrap(), 0L)
     .unwrap()
@@ -247,7 +245,6 @@ async test "permanently invalid destinations are retained separately without blo
     )
     delivered_sequence += 2L
   }
-  // A permanent rejection reports once; it cannot poison subsequent flushes.
   session.flush_outgoing().unwrap()
   let rejected = session.take_rejected_outgoing()
   assert_eq(rejected.length(), 2)
@@ -278,7 +275,6 @@ async test "SEDP announcement wakes a receive sleeping on a long participant lea
   remote.add_metatraffic_unicast(
     @wire.ddsi_udp_locator(remote_socket.local_addr()).unwrap(),
   )
-  // Seed through the engine's actual builtin IDs, independent of participant entity ID.
   let remote_message = remote
     .to_data_submessage(
       @rtps.EntityId::new(
@@ -313,7 +309,6 @@ async test "SEDP announcement wakes a receive sleeping on a long participant lea
   @async.with_timeout(2000, async fn() {
     @async.with_task_group() <| group => {
       group.spawn_bg(no_wait=true) <| () => { ignore(session.receive_once()) }
-      // Let receive register its socket wait and the 60-second lease timer.
       @async.sleep(20)
       service.announce_sedp_once(endpoint, remote).unwrap()
       let mut repaired = false
@@ -324,7 +319,6 @@ async test "SEDP announcement wakes a receive sleeping on a long participant lea
             continue
           }
           let heartbeat = @rtps.HeartbeatSubmessage::from_submessage(submessage).unwrap()
-          // Drop the initial DATA and both immediate HEARTBEATs; no incoming traffic wakes the session.
           if heartbeat.count() <= 2U {
             continue
           }

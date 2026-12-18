@@ -1,10 +1,7 @@
 ///|
-/// A minimal reliable RTPS DataWriter with an in-memory history.
-///
 /// The caller drives HEARTBEAT transmission and passes decoded ACKNACKs to
 /// `handle_acknack`. This keeps scheduling and socket receive ownership in the
 /// application while providing the wire-level retransmission primitive.
-/// Keep each fragment below common UDP payload limits, including RTPS headers.
 const RELIABLE_WRITER_FRAGMENT_SIZE : Int32 = 1200
 
 ///|
@@ -112,7 +109,6 @@ pub fn ReliableDataWriter::new_for_subscription(
 }
 
 ///|
-/// Check the entity IDs before parsing a control message from a shared socket.
 fn ReliableDataWriter::acknack_targets(
   self : ReliableDataWriter,
   message : @rtps.Message,
@@ -167,7 +163,6 @@ pub fn ReliableDataWriter::history_length(self : ReliableDataWriter) -> Int32 {
 }
 
 ///|
-/// Add the remote participant destination when this writer targets a discovered endpoint.
 fn ReliableDataWriter::message_for_reader(
   self : ReliableDataWriter,
   message : @rtps.Message,
@@ -179,8 +174,6 @@ fn ReliableDataWriter::message_for_reader(
 }
 
 ///|
-/// Send one message to every destination, attempting all destinations even
-/// after a failure and returning the first send error.
 async fn ReliableDataWriter::send_to_all_destinations(
   self : ReliableDataWriter,
   message : @rtps.Message,
@@ -204,7 +197,6 @@ async fn ReliableDataWriter::send_to_all_destinations(
 }
 
 ///|
-/// Release samples cumulatively acknowledged before the ACKNACK bitmap base.
 fn ReliableDataWriter::discard_acknowledged(
   self : ReliableDataWriter,
   bitmap_base : Int64,
@@ -219,9 +211,6 @@ fn ReliableDataWriter::discard_acknowledged(
 }
 
 ///|
-/// Send one sample, retain it in the reliable writer history, and return its
-/// RTPS sample identity.
-///
 /// When `related_sample_identity` is supplied, the DATA submessage carries it
 /// as the DDS-RPC related request identity.
 ///
@@ -252,7 +241,6 @@ pub async fn ReliableDataWriter::write(
 }
 
 ///|
-/// Send a DATA sample and retain it for ACKNACK retransmission.
 async fn ReliableDataWriter::write_data(
   self : ReliableDataWriter,
   data : @rtps.DataSubmessage,
@@ -266,9 +254,6 @@ async fn ReliableDataWriter::write_data(
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    // Commit the complete sample before the first send attempt. A failure
-    // midway still leaves every fragment retransmittable and consumes the
-    // sequence number instead of reusing it for a different payload.
     self.history.push(data)
     self.fragmented_history.push({
       sequence_number: data.writer_sequence_number(),
@@ -292,9 +277,6 @@ async fn ReliableDataWriter::write_data(
       None => return Ok(identity)
     }
   }
-  // Record the sample and advance the sequence before sending so a partial
-  // send failure cannot reuse this sequence number or lose retransmission
-  // state.
   self.history.push(data)
   self.next_sequence_number = data.writer_sequence_number() + 1L
   match
@@ -307,8 +289,6 @@ async fn ReliableDataWriter::write_data(
 }
 
 ///|
-/// Announce the currently retained sequence range to every destination.
-///
 /// All destinations and fragment heartbeats are attempted even if an earlier
 /// send fails; the first send error is returned.
 pub async fn ReliableDataWriter::send_heartbeat(
@@ -369,9 +349,6 @@ pub async fn ReliableDataWriter::send_heartbeat(
 }
 
 ///|
-/// Retransmit the sequence numbers selected by an ACKNACK bitmap to every
-/// destination.
-///
 /// All requested retransmissions are attempted even if an earlier send fails;
 /// the first send error is returned without releasing acknowledged history.
 pub async fn ReliableDataWriter::handle_acknack(
@@ -438,8 +415,6 @@ pub async fn ReliableDataWriter::handle_acknack(
 }
 
 ///|
-/// Retransmit fragments selected by a NACK_FRAG bitmap to every destination.
-///
 /// All requested retransmissions are attempted even if an earlier send fails;
 /// the first send error is returned.
 pub async fn ReliableDataWriter::handle_nackfrag(

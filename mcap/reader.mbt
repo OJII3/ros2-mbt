@@ -478,8 +478,7 @@ fn next_record_in_chunk(
 }
 
 ///|
-/// Read the next Schema, Channel, Message, or DataEnd record.
-/// Unknown MCAP records are skipped. Chunks are flattened into this stream.
+/// Unknown MCAP records are skipped.
 pub async fn Reader::next_record(
   self : Reader,
 ) -> Result[Record?, @errors.RosError] {

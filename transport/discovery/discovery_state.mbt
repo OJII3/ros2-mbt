@@ -1,5 +1,4 @@
 ///|
-/// Receive one RTPS datagram while deliberately discarding malformed input.
 async fn receive_discovery_rtps_message(
   socket : @wire.Udp,
 ) -> Result[(@rtps.Message, @socket.Addr), @errors.RosError] {
@@ -18,7 +17,6 @@ async fn receive_discovery_rtps_message(
 }
 
 ///|
-/// Return the receive result from one of the session's discovery sockets.
 async fn DiscoverySession::receive_message(
   self : DiscoverySession,
 ) -> Result[(@rtps.Message, @socket.Addr), @errors.RosError] {
@@ -83,17 +81,12 @@ fn DiscoverySession::enqueue_outgoing(
 }
 
 ///|
-/// Commit accepted datagrams; retain send failures for retry. Destinations
-/// this adapter can never deliver are kept separately for caller inspection.
 async fn DiscoverySession::flush_outgoing_on(
   self : DiscoverySession,
   socket : @wire.Udp,
 ) -> Result[Unit, @errors.RosError] {
   self.send_lock.acquire()
   defer self.send_lock.release()
-  // Attempt each queued effect once. A failed destination must not prevent
-  // delivery to independent peers. New effects enqueued during a send are
-  // handled by the next flush, without changing the current retry set.
   let mut remaining = self.outgoing.length()
   let mut index = 0
   let mut first_error : @errors.RosError? = None
@@ -158,8 +151,6 @@ fn DiscoverySession::queue_expired_participants(
 }
 
 ///|
-/// Wake a receive already waiting without a heartbeat timer. Notifications are
-/// coalesced and remain pending even if there is no active receive yet.
 fn DiscoverySession::notify_deadline_change(self : DiscoverySession) -> Unit {
   ignore(self.deadline_changes.try_put(()) catch { _ => false })
 }

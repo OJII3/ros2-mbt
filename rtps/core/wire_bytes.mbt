@@ -1,5 +1,4 @@
 ///|
-/// Append a UInt32 in little-endian byte order.
 fn append_u32_le(bytes : Array[Byte], value : UInt32) -> Unit {
   bytes.push(value.to_byte())
   bytes.push((value >> 8).to_byte())
@@ -8,7 +7,6 @@ fn append_u32_le(bytes : Array[Byte], value : UInt32) -> Unit {
 }
 
 ///|
-/// Append a UInt32 in the requested byte order.
 fn append_u32(
   bytes : Array[Byte],
   value : UInt32,
@@ -25,7 +23,6 @@ fn append_u32(
 }
 
 ///|
-/// Serialize a UInt32 as four little-endian bytes.
 fn u32_le_bytes(value : UInt32) -> Bytes {
   Bytes::from_array([
     value.to_byte(),
@@ -36,7 +33,6 @@ fn u32_le_bytes(value : UInt32) -> Bytes {
 }
 
 ///|
-/// Append a UInt16 in little-endian byte order.
 fn append_u16_le(bytes : Array[Byte], value : UInt16) -> Unit {
   let int_value = value.to_int()
   bytes.push((int_value & 0xFF).to_byte())
@@ -44,7 +40,6 @@ fn append_u16_le(bytes : Array[Byte], value : UInt16) -> Unit {
 }
 
 ///|
-/// Read a UInt16 in the requested byte order.
 fn read_u16_with_endianness(
   input : Bytes,
   offset : Int32,
@@ -59,13 +54,11 @@ fn read_u16_with_endianness(
 }
 
 ///|
-/// Read a little-endian UInt32.
 fn read_u32_le(input : Bytes, offset : Int32) -> UInt32 {
   read_u32_with_endianness(input, offset, true)
 }
 
 ///|
-/// Read a UInt32 in the requested byte order.
 fn read_u32_with_endianness(
   input : Bytes,
   offset : Int32,

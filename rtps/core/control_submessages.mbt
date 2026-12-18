@@ -171,7 +171,6 @@ pub fn GapSubmessage::new(
 }
 
 ///|
-/// Create a GAP from a bitmap already owned by the message.
 fn GapSubmessage::new_owned(
   reader_id : EntityId,
   writer_id : EntityId,
@@ -282,7 +281,6 @@ pub fn GapSubmessage::contains_sequence(
 }
 
 ///|
-/// Create a little-endian ACKNACK with an RTPS SequenceNumberSet bitmap.
 /// An empty bitmap may use base zero for a preemptive ACKNACK.
 pub fn AckNackSubmessage::new(
   reader_id : EntityId,
@@ -303,7 +301,6 @@ pub fn AckNackSubmessage::new(
 }
 
 ///|
-/// Create an ACKNACK from a bitmap already owned by the message.
 fn AckNackSubmessage::new_owned(
   reader_id : EntityId,
   writer_id : EntityId,
@@ -390,8 +387,6 @@ pub fn AckNackSubmessage::bitmap(self : AckNackSubmessage) -> Array[UInt32] {
 }
 
 ///|
-/// Check whether `offset` is set in an RTPS sequence-number bitmap.
-///
 /// Bit zero is the most significant bit of the first bitmap word.
 pub fn bitmap_contains(bitmap : Array[UInt32], offset : Int32) -> Bool {
   (bitmap[offset / 32] & (0x80000000U >> (offset % 32))) != 0U

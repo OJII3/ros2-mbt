@@ -18,10 +18,6 @@ fn reliable_ros_target_new(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  // A transient-local subscriber (for example an action status reader)
-  // is served by the reliable writer's retained history: samples published
-  // after matching are delivered reliably, and retained samples are
-  // retransmitted when the reader acknowledges with a gap.
   if qos.durability() != @rtps.DURABILITY_VOLATILE &&
     qos.durability() != @rtps.DURABILITY_TRANSIENT_LOCAL {
     return Err(
@@ -70,8 +66,6 @@ fn reliable_ros_target_new(
 }
 
 ///|
-/// Socket and RTPS identity settings for a `ReliableRosPublisher`.
-///
 /// `socket` is borrowed; the caller retains ownership and closes it.
 pub(all) struct ReliableRosPublisherConfig {
   topic : @ros_types.RosTopic
@@ -95,8 +89,6 @@ pub struct ReliableRosPublisher {
 }
 
 ///|
-/// Create a reliable publisher.
-///
 /// When `subscription` is supplied, it must match the topic and is added as
 /// the initial discovered subscription; it defaults to no subscription.
 pub fn ReliableRosPublisher::new(
@@ -244,8 +236,6 @@ pub fn ReliableRosPublisher::history_length(
 }
 
 ///|
-/// Publish one CDR-serialized ROS message and retain it for retransmission.
-///
 /// If no matching subscriptions have been added, this advances the writer
 /// sequence number without sending the sample. Later subscriptions receive
 /// only subsequent samples.
@@ -464,8 +454,6 @@ pub async fn ReliableRosPublisher::handle_message(
 }
 
 ///|
-/// Socket and RTPS identity settings for a `ReliableRosSubscription`.
-///
 /// `socket` is borrowed; the caller retains ownership and closes it.
 pub(all) struct ReliableRosSubscriptionConfig {
   topic : @ros_types.RosTopic

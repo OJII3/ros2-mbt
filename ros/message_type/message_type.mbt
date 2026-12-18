@@ -15,8 +15,6 @@ pub struct RosMessageType[T] {
 }
 
 ///|
-/// Create a message type descriptor.
-///
 /// When `write_cdr` and `read_cdr` are supplied, the descriptor can also
 /// serialize and parse a message body at the current position of a shared
 /// CDR stream, preserving field alignment for nested messages.

@@ -392,8 +392,6 @@ pub fn SpdpParticipantData::to_parameter_list(
 }
 
 ///|
-/// Parse SPDP participant data from its RTPS parameter list.
-///
 /// `default_domain_id` is used when PID_DOMAIN_ID is omitted by the remote
 /// implementation and defaults to domain 0.
 pub fn SpdpParticipantData::from_parameter_list(
@@ -516,8 +514,6 @@ pub fn SpdpParticipantData::from_cdr_bytes(
 }
 
 ///|
-/// Parse an SPDP participant DATA submessage.
-///
 /// `default_domain_id` is used when PID_DOMAIN_ID is omitted by the remote
 /// implementation and defaults to domain 0.
 pub fn SpdpParticipantData::from_data_submessage(

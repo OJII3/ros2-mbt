@@ -1,6 +1,4 @@
 ///|
-/// Socket and RTPS identity settings for a graph-discovery publisher.
-///
 /// `socket` is borrowed; the caller retains ownership and closes it.
 pub(all) struct ReliableRosDiscoveryPublisherConfig {
   socket : @wire.Udp
@@ -131,8 +129,6 @@ pub async fn ReliableRosDiscoveryPublisher::handle_message(
 }
 
 ///|
-/// Socket and RTPS identity settings for a graph-discovery subscription.
-///
 /// `socket` is borrowed; the caller retains ownership and closes it.
 pub(all) struct ReliableRosDiscoverySubscriptionConfig {
   socket : @wire.Udp

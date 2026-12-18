@@ -1,5 +1,4 @@
 ///|
-/// Test receive operations must fail instead of waiting forever.
 const TEST_RECEIVE_TIMEOUT_MS : Int32 = 5_000
 
 ///|
@@ -72,7 +71,6 @@ async fn receive_heartbeat(
 }
 
 ///|
-/// Receive and classify the first recognized SPDP or SEDP sample in a datagram.
 async fn receive_discovery(
   socket : @wire.Udp,
 ) -> Result[(@rtps.DiscoveryEvent, @socket.Addr), @errors.RosError] {

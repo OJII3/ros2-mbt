@@ -1,5 +1,4 @@
 ///|
-/// Dispatch one parsed SEDP sample as a publication, subscription, or removal.
 fn DiscoveryEngine::dispatch_sedp_data(
   self : DiscoveryEngine,
   events : Array[DiscoveryEvent],
@@ -54,12 +53,6 @@ fn DiscoveryEngine::dispatch_sedp_data(
 }
 
 ///|
-/// Dispatch a parsed SPDP announcement or participant removal.
-///
-/// A retransmitted announcement means the peer recreated its view of this
-/// participant, so replay the retained SEDP samples and accept control counts
-/// from the peer's fresh EDP readers. A lower sequence means the peer restarted
-/// with the same prefix; its SEDP writers restarted too.
 fn DiscoveryEngine::dispatch_spdp_data(
   self : DiscoveryEngine,
   events : Array[DiscoveryEvent],
@@ -106,7 +99,6 @@ fn DiscoveryEngine::dispatch_spdp_data(
 }
 
 ///|
-/// Remember a received SEDP GAP for later ACKNACK generation.
 fn DiscoveryEngine::record_sedp_gap(
   self : DiscoveryEngine,
   writer_prefix : @core.GuidPrefix,
@@ -120,7 +112,6 @@ fn DiscoveryEngine::record_sedp_gap(
 }
 
 ///|
-/// Apply reliability cleanup while mapping the pure participant event.
 fn DiscoveryEngine::map_participant_event(
   self : DiscoveryEngine,
   event : ParticipantEvent,

@@ -879,7 +879,6 @@ async test "ROS participants discover service endpoints before request reply" {
   let request_identity = client_facade
     .request(service_type.encode_request(typed_request).unwrap())
     .unwrap()
-  // The socket owner dispatches the request before the server consumes it.
   let (message, source) = test_receive(() => receive_message(server_socket)).unwrap()
   server_facade.handle_message(message, source).unwrap()
   let (request, received_identity, _) = server_facade

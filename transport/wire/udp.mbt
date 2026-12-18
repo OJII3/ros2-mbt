@@ -93,8 +93,6 @@ pub fn Udp::join_multicast_group(
 }
 
 ///|
-/// Send one complete UDP datagram.
-///
 /// Sends on the same socket are serialized. Operating-system or socket send
 /// failures are returned as structured `Io` errors.
 pub async fn Udp::send_to(
@@ -120,19 +118,14 @@ pub async fn Udp::receive(self : Udp) -> (Bytes, @socket.Addr) {
 }
 
 ///|
-/// Close the underlying socket.
-///
 /// Only the code that bound or created the socket owns it and should call this.
 /// Protocol endpoints and sessions that receive a socket borrow it and never
 /// close it; `DiscoverySession`/`DiscoveryService` are the discovery-socket
-/// owners and close the sockets handed to them.
 pub fn Udp::close(self : Udp) -> Unit {
   self.server.close()
 }
 
 ///|
-/// Convert an RTPS UDP/IPv4 locator into a UDP address.
-///
 /// Locators of other transport kinds and locators with an invalid port
 /// (zero or above 65535) are rejected.
 pub fn udp_locator_to_addr(
@@ -157,7 +150,6 @@ pub fn udp_locator_to_addr(
 }
 
 ///|
-/// Convert all supported UDP/IPv4 locators, ignoring other transport kinds.
 fn udp_locator_to_addrs(
   locators : Array[@rtps.Locator],
 ) -> Result[Array[@socket.Addr], @errors.RosError] {

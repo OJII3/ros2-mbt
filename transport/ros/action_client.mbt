@@ -312,7 +312,6 @@ pub async fn RosActionClient::get_result_payload(
 }
 
 ///|
-/// Decode one raw GetResult response with a typed action descriptor.
 fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_decode_get_result_response(
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   payload : Bytes,

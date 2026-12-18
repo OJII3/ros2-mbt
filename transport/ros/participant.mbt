@@ -1,5 +1,4 @@
 ///|
-/// Ownership of the participant's user-data socket.
 priv enum RosParticipantUserSocket {
   Owned(@wire.Udp)
   Borrowed(@wire.Udp)
@@ -16,8 +15,6 @@ fn RosParticipantUserSocket::socket(
 }
 
 ///|
-/// A native UDP ROS 2 participant with discovery and user-data sockets.
-///
 /// `new_ddsi` binds and owns its discovery, SPDP, and user-data sockets and
 /// closes them on `close`/`dispose_and_close`. Constructors that accept an
 /// already-bound user socket borrow it and never close it; its creator owns
@@ -39,9 +36,7 @@ pub struct RosParticipant {
   priv state_lock : @async.Mutex
   priv mut spdp_socket : @wire.Udp?
   priv ros_graph : RosGraph
-  /// Last successfully replayed SPDP metadata per remote participant.
   priv mut replayed_sedp : Array[(@rtps.Guid, Bytes)]
-  /// Test-only hook: fail the next SEDP replay without altering metadata.
   priv mut inject_sedp_replay_failure : Bool
 }
 
@@ -56,8 +51,6 @@ pub(all) struct RosParticipantSocketConfig {
 }
 
 ///|
-/// Build a participant from already-bound sockets.
-///
 /// This constructor is useful when an application needs custom socket
 /// binding. The discovery session takes responsibility for the discovery
 /// socket, while `user_socket` remains owned by the caller and is only
@@ -82,8 +75,6 @@ pub fn RosParticipant::from_sockets(
 }
 
 ///|
-/// Build a participant from a caller-configured discovery session.
-///
 /// This is useful for custom discovery destinations and deterministic unicast
 /// tests. The session's participant data is used as the local identity. The
 /// participant borrows `user_socket`; the caller retains ownership and closes
@@ -129,7 +120,6 @@ fn RosParticipant::from_discovery_session_with_socket(
 }
 
 ///|
-/// Close every socket in `sockets`.
 fn close_sockets(sockets : Array[@wire.Udp]) -> Unit {
   for socket in sockets {
     socket.close()
@@ -149,8 +139,6 @@ pub(all) struct RosParticipantDdsiConfig {
 }
 
 ///|
-/// Build a participant using the standard DDSI-RTPS IPv4 ports.
-///
 /// `multicast_interface` optionally selects the IPv4 interface for multicast
 /// sends and defaults to no explicit interface.
 pub async fn RosParticipant::new_ddsi(
@@ -177,11 +165,6 @@ pub async fn RosParticipant::new_ddsi(
     Err(message) => return Err(message)
   }
   let interface_addr = multicast_interface.map(fn(ip) { @socket.IpAddr::v4(ip) })
-  // Sockets created so far that no successful constructor has taken over yet.
-  // Every failure path before session creation closes exactly this set. Once
-  // the discovery session exists, it owns its sockets and the participant
-  // constructor closes it on failure; `new_ddsi` then closes only the
-  // separately created user and SPDP sockets.
   let owned : Array[@wire.Udp] = []
   let discovery_receive_socket = match
     @wire.Udp::ddsi_spdp_multicast(domain_id, interface_addr?) {
@@ -284,21 +267,16 @@ pub fn RosParticipant::participant(
 }
 
 ///|
-/// Borrow the local participant GUID for internal hot paths without copying
-/// participant metadata or locator arrays.
 fn RosParticipant::local_participant_guid(self : RosParticipant) -> @rtps.Guid {
   self.participant.participant_guid()
 }
 
 ///|
-/// Borrow the local participant vendor ID for internal hot paths without
-/// copying participant metadata or locator arrays.
 fn RosParticipant::local_vendor_id(self : RosParticipant) -> @rtps.VendorId {
   self.participant.vendor_id()
 }
 
 ///|
-/// Check whether a local endpoint GUID is registered without copying endpoints.
 fn RosParticipant::has_local_endpoint_registered(
   self : RosParticipant,
   endpoint_guid : @rtps.Guid,
@@ -312,7 +290,6 @@ fn RosParticipant::has_local_endpoint_registered(
 }
 
 ///|
-/// Return isolated copies of only the discovered publications matching a topic.
 fn RosParticipant::discovered_publications_for_topic(
   self : RosParticipant,
   topic : @ros_types.RosTopic,
@@ -321,7 +298,6 @@ fn RosParticipant::discovered_publications_for_topic(
 }
 
 ///|
-/// Return isolated copies of only the discovered subscriptions matching a topic.
 fn RosParticipant::discovered_subscriptions_for_topic(
   self : RosParticipant,
   topic : @ros_types.RosTopic,
@@ -336,8 +312,6 @@ pub fn RosParticipant::user_locator(self : RosParticipant) -> @rtps.Locator {
 }
 
 ///|
-/// Return the user-data socket used by endpoints owned by this participant.
-///
 /// Endpoint objects borrow the socket; its owner (the participant for
 /// `new_ddsi`, otherwise the caller) is responsible for closing it.
 pub fn RosParticipant::user_socket(self : RosParticipant) -> @wire.Udp {
@@ -376,9 +350,6 @@ pub fn RosParticipant::participant_entities_info(
 }
 
 ///|
-/// Refresh the cached graph-discovery sample and publish it when possible.
-///
-/// Callers must hold `state_lock`.
 async fn RosParticipant::refresh_ros_discovery_info_locked(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
@@ -389,8 +360,6 @@ async fn RosParticipant::refresh_ros_discovery_info_locked(
 }
 
 ///|
-/// Configure the ROS node identity used for automatic graph discovery.
-///
 /// The current endpoint set is cached immediately. Subsequent endpoint
 /// registration and removal refresh this sample automatically.
 pub async fn RosParticipant::set_ros_node_identity(
@@ -409,8 +378,6 @@ pub async fn RosParticipant::set_ros_node_identity(
 }
 
 ///|
-/// Register and announce one local SEDP endpoint.
-///
 /// The participant GUID in the endpoint is normalized to the local participant
 /// GUID. The endpoint is retained so it can be announced to participants that
 /// are discovered later.
@@ -424,7 +391,6 @@ pub async fn RosParticipant::register_endpoint(
 }
 
 ///|
-/// Register one endpoint while holding `state_lock`.
 async fn RosParticipant::register_endpoint_locked(
   self : RosParticipant,
   endpoint : @rtps.SedpEndpointData,
@@ -444,7 +410,6 @@ async fn RosParticipant::register_endpoint_locked(
   if self.discovery.queue_sedp_to_all(registered) is Err(message) {
     return Err(message)
   }
-  // Both local registration and writer admission finish before the first await.
   self.local_endpoints.push(registered)
   if self.discovery.flush_outgoing() is Err(message) {
     return Err(message)
@@ -453,7 +418,6 @@ async fn RosParticipant::register_endpoint_locked(
 }
 
 ///|
-/// Remove local ROS graph metadata for an unregistered endpoint.
 fn RosParticipant::forget_ros_graph_endpoint_metadata(
   self : RosParticipant,
   endpoint_guid : @rtps.Guid,
@@ -504,11 +468,6 @@ pub async fn RosParticipant::unregister_endpoint(
 }
 
 ///|
-/// Best-effort rollback for a failed endpoint creation.
-///
-/// The local endpoint and graph metadata are always removed even when the
-/// disposal announcement cannot be delivered, preserving the original
-/// creation error for the caller.
 async fn RosParticipant::rollback_endpoint_registration(
   self : RosParticipant,
   endpoint_guid : @rtps.Guid,
@@ -530,8 +489,6 @@ async fn RosParticipant::rollback_endpoint_registration(
 }
 
 ///|
-/// Create, locate, register, and announce one ROS topic endpoint.
-///
 /// When `type_hash` is supplied, it is advertised in the SEDP USER_DATA
 /// parameter as the RIHS01 type hash.
 pub async fn RosParticipant::register_topic_endpoint(
@@ -557,8 +514,6 @@ pub async fn RosParticipant::register_topic_endpoint(
 }
 
 ///|
-/// Register the request reader and response writer for a ROS service server.
-///
 /// Optional `request_type_hash` and `response_type_hash` values are advertised
 /// in the corresponding SEDP USER_DATA parameters.
 pub async fn RosParticipant::register_service_server(
@@ -603,8 +558,6 @@ pub async fn RosParticipant::register_service_server(
 }
 
 ///|
-/// Register the request writer and response reader for a ROS service client.
-///
 /// Optional `request_type_hash` and `response_type_hash` values are advertised
 /// in the corresponding SEDP USER_DATA parameters.
 pub async fn RosParticipant::register_service_client(
@@ -692,9 +645,6 @@ pub async fn RosParticipant::register_ros_discovery_info(
 ///|
 /// Register the default ROS graph endpoints (`b"gph"` publication and
 /// subscription) and enable `ros_discovery_info` exchange.
-///
-/// This replaces the boilerplate of building both graph entity ids at every
-/// call site before calling `register_ros_discovery_info`.
 pub async fn RosParticipant::register_default_ros_discovery_info(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
@@ -747,8 +697,6 @@ pub async fn RosParticipant::publish_ros_discovery_info(
 }
 
 ///|
-/// Receive one `ros_discovery_info` sample with a bounded timeout.
-///
 /// Returns `Ok(None)` when no graph sample arrives within `timeout_ms` or when
 /// no graph publication is currently discovered. User-socket datagrams are
 /// dispatched to all reliable ROS graph endpoints together, so one graph
@@ -807,8 +755,6 @@ pub async fn RosParticipant::receive_ros_discovery_info(
 }
 
 ///|
-/// Dispatch one user-socket datagram to the reliable ROS graph endpoints and
-/// return the decoded `ros_discovery_info` samples it carried.
 async fn RosParticipant::dispatch_user_message(
   self : RosParticipant,
   message : @rtps.Message,
@@ -946,9 +892,6 @@ pub async fn RosParticipant::dispose_and_close(
 }
 
 ///|
-/// Reconcile graph endpoints received before local graph endpoints were set up.
-///
-/// Callers must hold `state_lock`.
 async fn RosParticipant::reconcile_ros_discovery_endpoints_locked(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
@@ -968,8 +911,6 @@ async fn RosParticipant::reconcile_ros_discovery_endpoints_locked(
 }
 
 ///|
-/// Receive one SPDP or SEDP event and apply it to the discovery and ROS graphs.
-///
 /// Concurrent receivers are serialized and always publish the event into the
 /// shared graph before releasing the lock.
 pub async fn RosParticipant::receive_discovery_once(
@@ -1000,7 +941,6 @@ async fn RosParticipant::receive_discovery_once_unlocked(
 }
 
 ///|
-/// Record that local SEDP endpoints were successfully replayed to a peer.
 fn RosParticipant::mark_sedp_replayed(
   self : RosParticipant,
   participant_guid : @rtps.Guid,
@@ -1014,7 +954,6 @@ fn RosParticipant::mark_sedp_replayed(
 }
 
 ///|
-/// Forget the replay delivery state for a departed remote participant.
 fn RosParticipant::forget_replayed_sedp(
   self : RosParticipant,
   participant_guid : @rtps.Guid,
@@ -1025,7 +964,6 @@ fn RosParticipant::forget_replayed_sedp(
 }
 
 ///|
-/// Apply one ingested discovery event to the ROS graph state.
 async fn RosParticipant::process_discovery_event(
   self : RosParticipant,
   event : @rtps.DiscoveryEvent,
@@ -1097,8 +1035,6 @@ async fn RosParticipant::process_discovery_event(
 }
 
 ///|
-/// Wait until `predicate` accepts the current discovery graph snapshot.
-///
 /// The current snapshot is checked before waiting. Event receives are
 /// serialized with other receivers and every event is applied to the shared
 /// graph before another waiter can observe it, so no waiter loses events.
@@ -1180,8 +1116,6 @@ async fn RosParticipant::wait_for_discovery_until(
 }
 
 ///|
-/// Transfer the discovery service and user socket to the caller.
-///
 /// The caller becomes responsible for closing both, including any socket
 /// previously owned by the participant.
 pub fn RosParticipant::into_parts(
@@ -1195,8 +1129,6 @@ pub fn RosParticipant::into_parts(
 }
 
 ///|
-/// Close discovery sockets and any participant-owned user-data socket.
-///
 /// A borrowed user-data socket is left open for its owner to close.
 pub fn RosParticipant::close(self : RosParticipant) -> Unit {
   self.discovery.close()

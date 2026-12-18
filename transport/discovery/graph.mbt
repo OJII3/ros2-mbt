@@ -8,7 +8,6 @@ pub struct DiscoveryGraph {
 }
 
 ///|
-/// Remove one endpoint GID from all retained ROS graph snapshots.
 fn DiscoveryGraph::remove_ros_endpoint(
   self : DiscoveryGraph,
   endpoint_guid : @rtps.Guid,
@@ -53,7 +52,6 @@ pub fn DiscoveryGraph::snapshot(self : DiscoveryGraph) -> DiscoveryGraph {
 }
 
 ///|
-/// Borrow participants for read-only internal processing without deep copies.
 fn DiscoveryGraph::participants_for_read(
   self : DiscoveryGraph,
 ) -> Array[@rtps.SpdpParticipantData] {
@@ -61,7 +59,6 @@ fn DiscoveryGraph::participants_for_read(
 }
 
 ///|
-/// Borrow publications for read-only internal processing without deep copies.
 fn DiscoveryGraph::publications_for_read(
   self : DiscoveryGraph,
 ) -> Array[@rtps.SedpEndpointData] {
@@ -69,7 +66,6 @@ fn DiscoveryGraph::publications_for_read(
 }
 
 ///|
-/// Borrow subscriptions for read-only internal processing without deep copies.
 fn DiscoveryGraph::subscriptions_for_read(
   self : DiscoveryGraph,
 ) -> Array[@rtps.SedpEndpointData] {

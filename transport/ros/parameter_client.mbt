@@ -17,7 +17,6 @@ pub struct RosParameterEndpoints {
 }
 
 ///|
-/// Build the parameter endpoint set from a current discovery graph snapshot.
 fn RosParameterEndpoints::from_graph(
   graph : @discovery.DiscoveryGraph,
   get_service : @ros_types.RosService,
@@ -214,8 +213,6 @@ fn parameter_service_prefix(
 }
 
 ///|
-/// Combine the six parameter service clients of one ROS 2 node.
-///
 /// All clients must belong to the same node (the service names differ only
 /// in the final `/get_parameters`-style suffix).
 pub fn RosParameterClient::new(

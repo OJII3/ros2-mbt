@@ -13,7 +13,6 @@ priv struct BagRecordingFile {
 }
 
 ///|
-/// The parts of a rosbag2 metadata.yaml that determine what to play.
 priv struct BagMetadata {
   storage_identifier : String
   compression_mode : String
@@ -21,8 +20,6 @@ priv struct BagMetadata {
 }
 
 ///|
-/// Scan a ROS 2 bag from a bag directory or a single MCAP file.
-///
 /// A bag directory must contain metadata.yaml. Its relative file paths are
 /// played in the listed order. A path to one MCAP file is scanned directly.
 pub async fn scan_bag(path : String) -> Result[BagRecording, @errors.RosError] {
@@ -130,7 +127,6 @@ fn join_bag_path(directory : String, relative : String) -> String {
 }
 
 ///|
-/// Read the playback-relevant fields from a rosbag2 metadata.yaml.
 fn parse_bag_metadata(text : String) -> Result[BagMetadata, @errors.RosError] {
   let mut storage_identifier = ""
   let mut compression_mode = ""
@@ -271,7 +267,7 @@ pub fn BagRecording::topics(self : BagRecording) -> Array[BagTopic] {
 }
 
 ///|
-/// Return catalog topics selected by name, or all topics when the list is empty.
+/// An empty name list selects all topics.
 pub fn BagRecording::select_topics(
   self : BagRecording,
   requested : Array[String],

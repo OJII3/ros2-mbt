@@ -355,7 +355,7 @@ fn rosidl_hash_with_references(
 }
 
 ///|
-/// Calculate a RIHS01 hash for a message containing only primitive fields.
+/// Only primitive-field messages are supported.
 pub fn MessageDefinition::type_hash(
   self : MessageDefinition,
 ) -> Result[String, @errors.RosError] {
@@ -379,7 +379,6 @@ pub fn MessageDefinition::type_hash(
 }
 
 ///|
-/// Build the synthetic ROS service, event, and service metadata definitions.
 fn rosidl_service_hash_definitions(
   service : ServiceDefinition,
 ) -> Result[(MessageDefinition, Array[MessageDefinition]), @errors.RosError] {
@@ -464,8 +463,6 @@ fn rosidl_service_hash_definitions(
 }
 
 ///|
-/// Calculate the RIHS01 hash for a primitive-field ROS service type.
-///
 /// ROS describes a service as a synthetic type containing its request,
 /// response, and event message types. The event message also contains the
 /// standard service event metadata and one request/response item each.
@@ -675,8 +672,7 @@ pub fn MessageWorkspace::service_type_hash(
 }
 
 ///|
-/// Calculate a RIHS01 hash for one message definition using nested sources in
-/// the workspace. This also accepts generated service request/response types.
+/// This also accepts generated service request/response types.
 pub fn MessageWorkspace::type_hash_for_definition(
   self : MessageWorkspace,
   root : MessageDefinition,

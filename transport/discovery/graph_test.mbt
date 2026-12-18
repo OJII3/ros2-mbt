@@ -304,7 +304,6 @@ test "discovery graph deep-copies nested arrays and ingest inputs" {
   node.add_reader_gid(reader_gid)
   info.add_node(node)
   assert_eq(info.node_entities_info_seq()[0].reader_gid_seq().length(), 1)
-  // Mutating the source objects after adding the node must not affect `info`.
   node.add_reader_gid(
     @rmw_dds_common.Gid::from_guid(subscription.endpoint_guid()),
   )

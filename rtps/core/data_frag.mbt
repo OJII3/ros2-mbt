@@ -205,7 +205,6 @@ pub fn DataFragSubmessage::to_payload(self : DataFragSubmessage) -> Bytes {
   buffer.write_uint16_le(self.octets_to_inline_qos)
   self.reader_id.write_to(buffer)
   self.writer_id.write_to(buffer)
-  // RTPS writes sequence numbers as a high word followed by a low word.
   let sequence_number = self.writer_sequence_number.reinterpret_as_uint64()
   buffer.write_uint_le((sequence_number >> 32).to_uint())
   buffer.write_uint_le(sequence_number.to_uint())

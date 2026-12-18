@@ -221,7 +221,6 @@ pub fn NackFragSubmessage::new(
 }
 
 ///|
-/// Create a NACK_FRAG from a bitmap already owned by the message.
 fn NackFragSubmessage::new_owned(
   reader_id : EntityId,
   writer_id : EntityId,
@@ -432,13 +431,11 @@ pub fn NackFragSubmessage::from_submessage(
 
 ///|
 /// Split this DATA sample's serialized payload into DATA_FRAG submessages
-/// of at most `fragment_size` bytes each.
+/// of at most `fragment_size` bytes each. Always fragments; the caller
+/// decides whether fragmentation is needed.
 ///
-/// The caller decides whether fragmentation is needed at all; this always
-/// fragments. The KEY flag of the DATA is propagated to every fragment and
-/// inline QoS is attached to the first fragment, matching the behavior the
-/// reliable writer and the discovery sender previously implemented
-/// separately.
+/// The KEY flag of the DATA is propagated to every fragment and inline QoS
+/// is attached to the first fragment.
 pub fn DataSubmessage::fragment_data(
   self : DataSubmessage,
   fragment_size : Int32,

@@ -1,21 +1,16 @@
 ///|
-/// Width of the camera-sized test frame.
 const IMAGE_WIDTH : Int32 = 640
 
 ///|
-/// Height of the camera-sized test frame.
 const IMAGE_HEIGHT : Int32 = 480
 
 ///|
-/// Serialized byte length of a tightly packed RGB8 frame.
 const IMAGE_BYTE_LENGTH : Int32 = IMAGE_WIDTH * IMAGE_HEIGHT * 3
 
 ///|
-/// Number of frames expected from one publisher run.
 const IMAGE_COUNT : Int32 = 10
 
 ///|
-/// A complete 10-frame stream must finish well before the scenario timeout.
 const IMAGE_STREAM_MAX_MS : Int64 = 10000L
 
 ///|
@@ -40,7 +35,6 @@ fn is_expected_image(image : @sensor_msgs.Image) -> Bool {
 }
 
 ///|
-/// Receive and validate a deterministic camera-sized Image stream.
 async fn main {
   let config = match @config.load() {
     Ok(value) => value

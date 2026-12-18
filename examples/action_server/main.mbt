@@ -1,10 +1,4 @@
 ///|
-/// A Fibonacci action server built on `RosActionServer`.
-///
-/// This is the MoonBit counterpart of `scripts/ros2_fibonacci_action_server.py`;
-/// it serves `example_interfaces/action/Fibonacci` (or the
-/// `action_tutorials_interfaces` variant selected by
-/// `ROS2_MBT_ACTION_PACKAGE`) for the MoonBit action client example.
 priv enum ServerEvent {
   Incoming(Result[(@rtps.Message, @socket.Addr), @errors.RosError])
   Discovered(Result[@transport.RosActionServerEndpoints, @errors.RosError])
@@ -290,8 +284,6 @@ async fn main {
     let mut sequence : Array[Int32] = []
     let mut finished_status : Int32? = None
     let mut cancel_requested = false
-    // GetResult requests that arrive before the goal finishes are retained
-    // and answered when the terminal status is published, like rclpy.
     let mut pending_result_goal_id : Bytes = b""
     let mut pending_result_identity : @rtps.SampleIdentity? = None
     eprintln("FIBONACCI_ACTION_SERVER_READY")
@@ -559,7 +551,6 @@ async fn main {
                   return
                 }
               }
-              // CancelGoal for the executing goal.
               match action_server.take_cancel_goal_request() {
                 Ok(Some((cancel_request, cancel_identity))) => {
                   let cancel_goal_info = cancel_request.goal_info()
@@ -592,7 +583,6 @@ async fn main {
                   return
                 }
               }
-              // GetResult for a finished goal.
               match action_server.take_get_result_request_payload() {
                 Ok(Some((result_goal_id, result_identity))) =>
                   match finished_status {
@@ -618,7 +608,6 @@ async fn main {
                   return
                 }
               }
-              // SendGoal when idle: accept and start executing.
               if !has_goal || finished_status is Some(_) {
                 match action_server.take_send_goal_request_payload() {
                   Ok(Some((send_goal_request, goal_identity))) => {

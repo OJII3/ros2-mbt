@@ -193,7 +193,6 @@ pub fn MessageDefinition::generate_moonbit(
 }
 
 ///|
-/// Generate a typed endpoint descriptor using a resolved RIHS01 hash.
 fn MessageDefinition::generate_type_support(
   self : MessageDefinition,
   type_hash : String,
@@ -253,7 +252,6 @@ fn rosidl_field_moon_type(
 }
 
 ///|
-/// Return whether a generated field is backed by a mutable Array.
 fn rosidl_field_is_array(field : MessageField) -> Bool {
   match field.collection {
     Scalar => false
@@ -262,7 +260,6 @@ fn rosidl_field_is_array(field : MessageField) -> Bool {
 }
 
 ///|
-/// Build the constructor field entry, copying caller-owned arrays.
 fn rosidl_generated_field_initializer(field : MessageField) -> String {
   if rosidl_field_is_array(field) {
     field.name + ": " + field.name + ".copy()"
@@ -272,7 +269,6 @@ fn rosidl_generated_field_initializer(field : MessageField) -> String {
 }
 
 ///|
-/// Build the getter expression, isolating array fields from internal storage.
 fn rosidl_generated_field_getter_value(field : MessageField) -> String {
   let value = "self." + field.name
   if rosidl_field_is_array(field) {
@@ -643,7 +639,6 @@ fn rosidl_generate_reader_with_base(
           "    Ok(value) => value\n" +
           "    Err(message) => return Err(message)\n" +
           "  }\n"
-      // Bounded sequences keep the scalar loop so the bound check stays exact.
       BoundedSequence(_) => ()
     }
   }

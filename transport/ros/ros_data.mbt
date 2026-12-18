@@ -6,8 +6,6 @@ pub struct RosSubscription {
 }
 
 ///|
-/// Create a subscription for a discovered publication with a matching topic.
-///
 /// When `participant_prefix` is supplied, INFO_DST submessages addressed to
 /// another participant are filtered out.
 pub fn RosSubscription::new_for_publication(
@@ -57,7 +55,6 @@ pub async fn RosSubscription::receive(
 }
 
 ///|
-/// Process one already-received RTPS message for this subscription.
 fn RosSubscription::handle_message(
   self : RosSubscription,
   message : @rtps.Message,

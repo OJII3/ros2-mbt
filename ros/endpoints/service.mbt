@@ -181,8 +181,6 @@ pub fn RosService::dds_response_type_name(self : RosService) -> String {
 }
 
 ///|
-/// Build the SEDP endpoint identity for a service request endpoint.
-///
 /// The default QoS is reliable, volatile, keep-last with depth 10. When
 /// `type_hash` is supplied it is advertised in USER_DATA, and when
 /// `related_endpoint` is supplied it is advertised as the paired response
@@ -207,8 +205,6 @@ pub fn RosService::request_to_sedp(
 }
 
 ///|
-/// Build the SEDP endpoint identity for a service response endpoint.
-///
 /// The default QoS is reliable, volatile, keep-last with depth 10. When
 /// `type_hash` is supplied it is advertised in USER_DATA, and when
 /// `related_endpoint` is supplied it is advertised as the paired request

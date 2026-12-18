@@ -29,8 +29,6 @@ pub fn playback_target_ms(
 }
 
 ///|
-/// Replay a recording using injected clock, sleep, and publisher functions.
-///
 /// MCAP files are played in recording order on one timeline. File order is
 /// preserved. Messages with decreasing timestamps are sent immediately once
 /// their target time has passed.
@@ -160,8 +158,6 @@ async fn play_source(
 }
 
 ///|
-/// Run a playback pass once or repeat it until it fails.
-///
 /// `after_pass` runs after every pass, including the final one, before the
 /// next pass starts or the result is returned. It can wait for downstream
 /// consumers so a repeated playback cannot outrun them.

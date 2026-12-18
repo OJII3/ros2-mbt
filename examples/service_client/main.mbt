@@ -1,10 +1,7 @@
 ///|
-/// Give the service server time to discover this client before requesting.
-/// A response written before the peer has matched this client is dropped.
 const SERVICE_CLIENT_SETTLE_MS : Int32 = 1000
 
 ///|
-/// Call one `example_interfaces/srv/AddTwoInts` service over ROS 2 DDS.
 async fn main {
   let config = match @config.load() {
     Ok(value) => value
@@ -156,9 +153,6 @@ async fn main {
   let request_writer = @cdr.Writer::new()
   request_writer.write_i64(2L)
   request_writer.write_i64(3L)
-  // Keep the client visible to discovery while the call is outstanding. The
-  // server may not have discovered this client when the request is sent, and
-  // it cannot deliver a response before the response reader is matched.
   let mut response_payload : Bytes? = None
   let mut call_error : @errors.RosError? = None
   @async.with_task_group() <| group => {

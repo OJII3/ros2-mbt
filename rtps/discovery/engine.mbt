@@ -1,5 +1,5 @@
 ///|
-/// A datagram to deliver. The caller owns serialization, sockets, and errors.
+/// The caller owns serialization, sockets, and errors.
 pub(all) struct DiscoveryOutput {
   message : @core.Message
   destination : @core.Locator
@@ -16,7 +16,7 @@ pub(all) enum DiscoveryEvent {
 }
 
 ///|
-/// Effects from one input. Expirations precede received events.
+/// Expirations precede received events.
 pub(all) struct DiscoveryEffects {
   outgoing : Array[DiscoveryOutput]
   events : Array[DiscoveryEvent]
@@ -32,14 +32,12 @@ struct DiscoveryRemoteDataReader {
 }
 
 ///|
-/// Latest SPDP sequence observed from one remote participant.
 struct DiscoverySpdpWriterSequence {
   writer_prefix : @core.GuidPrefix
   mut sequence_number : Int64
 }
 
 ///|
-/// How a new SPDP sample relates to the previous sample from that writer.
 priv enum DiscoverySpdpAnnouncement {
   New
   Retransmitted
@@ -47,8 +45,8 @@ priv enum DiscoverySpdpAnnouncement {
 }
 
 ///|
-/// Sans-I/O discovery. Callers supply nondecreasing milliseconds and decoded
-/// messages; no socket, clock, or async task is retained here.
+/// Callers supply nondecreasing milliseconds and decoded messages; no socket,
+/// clock, or async task is retained here.
 pub struct DiscoveryEngine {
   priv participant : SpdpParticipantData
   priv reader_id : @core.EntityId

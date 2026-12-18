@@ -3,7 +3,6 @@
 const SERVICE_REQUEST_HEARTBEAT_MS : Int32 = 200
 
 ///|
-/// Validate one discovered endpoint against a ROS service role.
 fn validate_service_endpoint(
   endpoint : @rtps.SedpEndpointData,
   kind : @rtps.SedpEndpointKind,
@@ -40,7 +39,6 @@ fn validate_service_endpoint(
 }
 
 ///|
-/// Read the optional DDS-RPC related endpoint GUID from SEDP metadata.
 fn related_endpoint_guid(
   endpoint : @rtps.SedpEndpointData,
 ) -> Result[@rtps.Guid?, @errors.RosError] {
@@ -68,7 +66,6 @@ fn related_endpoint_guid(
 }
 
 ///|
-/// Validate the optional cross-links in a service request/reply endpoint pair.
 fn validate_service_endpoint_pair(
   request_endpoint : @rtps.SedpEndpointData,
   response_endpoint : @rtps.SedpEndpointData,
@@ -127,8 +124,6 @@ fn service_payload_client_id(guid : @rtps.Guid) -> UInt64 {
 }
 
 ///|
-/// Endpoint and socket settings for a `RosServiceClient`.
-///
 /// The request socket sends requests and the response socket receives replies.
 /// Both sockets are borrowed; the caller retains ownership and must close them.
 /// Pass the same socket as `request_socket` and `response_socket` when requests
@@ -153,8 +148,6 @@ pub struct RosServiceClient {
 }
 
 ///|
-/// Create a client from its discovered service endpoints and borrowed sockets.
-///
 /// `wire_format` defaults to `DdsRpcInline`; use `CycloneDdsPayload` when the
 /// remote service implementation uses Cyclone DDS payload headers.
 pub fn RosServiceClient::new(
@@ -177,8 +170,6 @@ pub fn RosServiceClient::service(
 }
 
 ///|
-/// Encode and call a typed ROS 2 service, returning the decoded response.
-///
 /// The service type must describe the same service as this client.
 pub async fn[Req, Res] RosServiceClient::call(
   self : RosServiceClient,
@@ -220,8 +211,6 @@ pub async fn RosServiceClient::request(
 }
 
 ///|
-/// Receive the response associated with a previously sent request.
-///
 /// Request heartbeats continue while the response is outstanding so a service
 /// reader that starts after the initial request still asks for retransmission.
 /// With a shared socket, do not run `receive_request_control` concurrently
@@ -248,8 +237,6 @@ pub async fn RosServiceClient::receive_response(
 }
 
 ///|
-/// Receive one request-writer control message.
-///
 /// Call this when request and response processing are intentionally sequenced.
 /// With shared sockets, do not run it concurrently with `receive_response`.
 pub async fn RosServiceClient::receive_request_control(
@@ -259,8 +246,6 @@ pub async fn RosServiceClient::receive_request_control(
 }
 
 ///|
-/// Endpoint and socket settings for a `RosServiceServer`.
-///
 /// The request socket receives requests and the response socket sends replies.
 /// Both sockets are borrowed; the caller retains ownership and must close them.
 /// Pass the same socket as `request_socket` and `response_socket` when requests
@@ -285,8 +270,6 @@ pub struct RosServiceServer {
 }
 
 ///|
-/// Create a server from its discovered service endpoints and borrowed sockets.
-///
 /// `wire_format` defaults to `DdsRpcInline`; use `CycloneDdsPayload` when the
 /// remote service implementation uses Cyclone DDS payload headers.
 pub fn RosServiceServer::new(
@@ -309,8 +292,6 @@ pub fn RosServiceServer::service(
 }
 
 ///|
-/// Receive a request and decode it with a typed service descriptor.
-///
 /// The service type must describe the same service as this server.
 pub async fn[Req, Res] RosServiceServer::receive_request_for(
   self : RosServiceServer,
@@ -359,8 +340,6 @@ pub async fn RosServiceServer::respond(
 }
 
 ///|
-/// Encode and send a typed response correlated with the received request.
-///
 /// The service type must describe the same service as this server.
 pub async fn[Req, Res] RosServiceServer::respond_for(
   self : RosServiceServer,
@@ -392,7 +371,6 @@ pub async fn RosServiceServer::receive_response_control(
 }
 
 ///|
-/// Dispatch a datagram received by the owner of a shared service socket.
 /// Requests are retained until take_request or receive_request consumes them.
 pub async fn RosServiceServer::handle_message(
   self : RosServiceServer,
@@ -413,8 +391,6 @@ pub fn RosServiceServer::take_request(
 }
 
 ///|
-/// Consume and decode one request retained by the shared-socket dispatcher.
-///
 /// The service type must describe the same service as this server.
 pub fn[Req, Res] RosServiceServer::take_request_for(
   self : RosServiceServer,

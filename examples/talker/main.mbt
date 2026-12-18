@@ -111,7 +111,6 @@ async fn publish_reliable(
 }
 
 ///|
-/// Publish String samples on `/chatter` without waiting for a subscription.
 /// `ROS2_MBT_TALKER_PUBLISH_UNTIL_STOP=1` keeps publishing until stopped.
 async fn main {
   let config = match @config.load() {

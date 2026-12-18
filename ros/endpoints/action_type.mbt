@@ -9,8 +9,6 @@ pub struct RosActionType[GoalMsg, ResultMsg, FeedbackMsg] {
 }
 
 ///|
-/// Check that a message descriptor identifies one of an action's standard
-/// message types.
 fn[T] ros_action_message_type_matches(
   message_type : RosMessageType[T],
   package_name : String,

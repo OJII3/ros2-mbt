@@ -1,26 +1,19 @@
 ///|
-/// Width of the camera-sized test frame.
 const IMAGE_WIDTH : Int32 = 640
 
 ///|
-/// Height of the camera-sized test frame.
 const IMAGE_HEIGHT : Int32 = 480
 
 ///|
-/// Serialized byte length of a tightly packed RGB8 frame.
 const IMAGE_BYTE_LENGTH : Int32 = IMAGE_WIDTH * IMAGE_HEIGHT * 3
 
 ///|
-/// Number of frames sent by one run.
 const IMAGE_COUNT : Int32 = 10
 
 ///|
-/// Twenty frames per second at 640x480 RGB8 is about 18 MB/s.
 const IMAGE_PERIOD_MS : Int32 = 50
 
 ///|
-/// Stop when no subscriber appears; the stream itself should start as soon as
-/// discovery reports a match.
 const IMAGE_SUBSCRIBER_TIMEOUT_MS : Int64 = 30000L
 
 ///|
@@ -29,7 +22,6 @@ fn image_data() -> Array[Byte] {
 }
 
 ///|
-/// Publish a deterministic camera-sized Image stream through the node API.
 async fn main {
   let config = match @config.load() {
     Ok(value) => value

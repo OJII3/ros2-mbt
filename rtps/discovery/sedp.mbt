@@ -49,8 +49,6 @@ pub fn SedpEndpointKind::builtin_writer_id(
 }
 
 ///|
-/// Resolve the SEDP kind from a predefined builtin writer entity ID.
-///
 /// The publications and subscriptions writers use entity keys 0x000003 and
 /// 0x000004 respectively. The entity kind is the ordinary writer kind 0xC2.
 pub fn SedpEndpointKind::from_builtin_writer_id(
@@ -443,8 +441,6 @@ pub fn SedpEndpointData::extra_parameters(
 }
 
 ///|
-/// Read the ROS 2 RIHS01 type hash from the endpoint USER_DATA parameter.
-///
 /// A missing USER_DATA or typehash key is represented as `None` so endpoints
 /// from ROS 2 implementations predating type-hash advertisement remain usable.
 pub fn SedpEndpointData::type_hash(
@@ -616,8 +612,6 @@ pub fn SedpEndpointData::qos(
   self : SedpEndpointData,
 ) -> Result[SedpQos, @errors.RosError] {
   let defaults = SedpQos::default()
-  // DDSI-RTPS uses Reliable as the publication default and Best Effort as
-  // the subscription default, so Fast DDS may omit PID_RELIABILITY.
   let mut reliability = match self.kind {
     Publication => RELIABILITY_RELIABLE
     Subscription => defaults.reliability
@@ -879,7 +873,6 @@ fn sedp_string(value : String) -> Result[Bytes, @errors.RosError] {
 }
 
 ///|
-/// Encode a DDS octet sequence used by PID_USER_DATA.
 fn sedp_octet_sequence(value : Bytes) -> Bytes {
   let bytes : Array[Byte] = []
   let length = qos_u32_le(value.length().reinterpret_as_uint())
@@ -893,7 +886,6 @@ fn sedp_octet_sequence(value : Bytes) -> Bytes {
 }
 
 ///|
-/// Decode a DDS octet sequence used by PID_USER_DATA.
 fn sedp_read_octet_sequence(value : Bytes) -> Result[Bytes, @errors.RosError] {
   if value.length() < 4 {
     return Err(

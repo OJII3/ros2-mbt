@@ -1,6 +1,4 @@
 ///|
-/// A UDP-backed reliable reader for one discovered publication.
-///
 /// HEARTBEAT submessages are acknowledged internally. The caller receives
 /// only DATA samples, so unrelated RTPS traffic can share the same socket.
 pub struct ReliableDataReaderSession {
@@ -15,9 +13,6 @@ pub struct ReliableDataReaderSession {
 }
 
 ///|
-/// Socket and RTPS identity settings for a reliable reader session targeting
-/// one discovered SEDP publication.
-///
 /// `socket` is borrowed; the caller retains ownership and closes it.
 pub(all) struct RtpsPublicationReaderConfig {
   socket : Udp
@@ -188,8 +183,6 @@ pub async fn ReliableDataReaderSession::handle_message(
 }
 
 ///|
-/// Receive DATA and acknowledge any HEARTBEATs encountered on the socket.
-///
 /// Returns the DATA submessage, its RTPS sample identity, and the source
 /// address. When `writer` is supplied, ACKNACK/NACK_FRAG messages for that
 /// writer received on the same socket are handled while waiting.
@@ -204,7 +197,6 @@ pub async fn ReliableDataReaderSession::receive_data(
 }
 
 ///|
-/// Receive DATA while optionally servicing a reliable writer on the same socket.
 async fn ReliableDataReaderSession::receive_next_data(
   self : ReliableDataReaderSession,
   control_writer : ReliableDataWriter?,
@@ -381,8 +373,6 @@ async fn ReliableDataReaderSession::receive_next_data(
 }
 
 ///|
-/// Receive DATA until a reply referring to the requested sample arrives.
-///
 /// When `writer` is supplied, ACKNACK/NACK_FRAG messages for that writer
 /// received on the same socket are handled while waiting.
 pub async fn ReliableDataReaderSession::receive_related_data(
@@ -539,7 +529,6 @@ pub async fn ReliableDataReaderSession::receive_heartbeat(
 }
 
 ///|
-/// Return the next DATA sample consumed while servicing control traffic.
 fn ReliableDataReaderSession::take_pending_sample(
   self : ReliableDataReaderSession,
 ) -> (@rtps.DataSubmessage, @socket.Addr)? {

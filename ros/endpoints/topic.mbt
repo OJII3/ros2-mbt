@@ -67,8 +67,6 @@ pub fn RosTopic::dds_type_name(self : RosTopic) -> String {
 }
 
 ///|
-/// Build a ROS topic SEDP endpoint.
-///
 /// The default QoS is reliable, volatile, keep-last with depth 10, matching
 /// the ROS 2 publisher/subscription defaults. When `type_hash` is supplied it
 /// is advertised in the SEDP USER_DATA parameter.

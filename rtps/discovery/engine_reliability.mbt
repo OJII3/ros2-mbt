@@ -1,5 +1,4 @@
 ///|
-/// Produce ACKNACK effects for a reliable SEDP HEARTBEAT.
 fn DiscoveryEngine::acknowledge_sedp_heartbeat(
   self : DiscoveryEngine,
   writer_prefix : @core.GuidPrefix,
@@ -39,7 +38,6 @@ fn DiscoveryEngine::acknowledge_sedp_heartbeat(
 }
 
 ///|
-/// Send NACK_FRAG requests for missing fragments in a reliable SEDP sample.
 fn DiscoveryEngine::acknowledge_sedp_heartbeat_frag(
   self : DiscoveryEngine,
   writer_prefix : @core.GuidPrefix,
@@ -47,7 +45,6 @@ fn DiscoveryEngine::acknowledge_sedp_heartbeat_frag(
   source : @core.Locator,
   outgoing : Array[DiscoveryOutput],
 ) -> Result[Unit, @errors.RosError] {
-  // Bound NACK_FRAG response generation even before any DATA_FRAG arrives.
   if heartbeat.last_fragment_number() >
     DISCOVERY_MAX_FRAGMENTS.reinterpret_as_uint() {
     return Ok(())
@@ -97,7 +94,6 @@ fn discovery_acknack_bitmap_contains(
 }
 
 ///|
-/// Return whether an ACKNACK requests any missing samples.
 fn discovery_acknack_has_requests(acknack : @core.AckNackSubmessage) -> Bool {
   for offset in 0..<acknack.num_bits().reinterpret_as_int() {
     if discovery_acknack_bitmap_contains(acknack.bitmap(), offset) {

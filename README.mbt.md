@@ -10,17 +10,6 @@ and serialization.
 > **Status:** `0.16.0` — experimental. APIs and interoperability coverage may
 > change before `1.0.0`.
 
-## What you can do
-
-- Publish and subscribe to ROS 2 topics with best-effort or reliable QoS.
-- Call and implement ROS 2 services.
-- Use a ROS 2 Action client, including feedback, status, and cancellation.
-- Read and set ROS 2 parameters.
-- Encode and decode RTPS and CDR data in MoonBit.
-- Generate MoonBit codecs from `.msg`, `.srv`, and `.action` definitions.
-- Use codecs for a selection of common ROS 2 Jazzy messages out of the box.
-- Replay uncompressed ROS 2 MCAP recordings with the `ros2-mbt bag play` CLI.
-
 ## Installation
 
 Add the module to a MoonBit project:
@@ -191,10 +180,8 @@ examples send to every discovered matching subscription and continue
 processing discovery while publishing, so subscriptions that join later
 receive subsequent samples.
 
-The publisher publishes five samples without waiting for a ROS 2 subscriber.
-It continues processing discovery while publishing, so a compatible
-subscriber that joins while the example is running receives later samples.
-The examples exit after those five publishes. To test the opposite direction,
+The publisher publishes five samples without waiting for a ROS 2 subscriber
+and exits after those five publishes. To test the opposite direction,
 run a ROS 2 publisher and the MoonBit listener:
 
 ```sh

@@ -1,5 +1,4 @@
 ///|
-/// Encode a string sequence request shared by the parameter services.
 fn ros_parameter_encode_names_request(names : Array[String]) -> Bytes {
   let writer = @cdr.Writer::new()
   ros_parameter_write_names(writer, names)
@@ -18,7 +17,6 @@ fn ros_parameter_write_names(
 }
 
 ///|
-/// Encode a SetParameters or SetParametersAtomically request.
 fn ros_parameter_encode_parameters_request(
   parameters : Array[(String, @ros_types.RosParameterValue)],
 ) -> Bytes {
@@ -33,7 +31,6 @@ fn ros_parameter_encode_parameters_request(
 }
 
 ///|
-/// Encode a ListParameters request.
 fn ros_parameter_encode_list_request(
   prefixes : Array[String],
   depth : UInt64,
@@ -100,7 +97,6 @@ fn ros_parameter_read_response_count(
 }
 
 ///|
-/// Decode GetParameters response values and require the expected length.
 fn ros_parameter_decode_get_parameters_response(
   payload : Bytes,
   expected_count : Int32,
@@ -137,7 +133,6 @@ fn ros_parameter_decode_get_parameters_response(
 }
 
 ///|
-/// Decode SetParameters response results and require the expected length.
 fn ros_parameter_decode_set_parameters_response(
   payload : Bytes,
   expected_count : Int32,
@@ -174,7 +169,6 @@ fn ros_parameter_decode_set_parameters_response(
 }
 
 ///|
-/// Decode a SetParametersAtomically response.
 fn ros_parameter_decode_set_parameters_atomically_response(
   payload : Bytes,
 ) -> Result[@ros_types.RosParameterSetResult, @errors.RosError] {
@@ -194,7 +188,6 @@ fn ros_parameter_decode_set_parameters_atomically_response(
 }
 
 ///|
-/// Decode a GetParameterTypes response.
 fn ros_parameter_decode_get_parameter_types_response(
   payload : Bytes,
   expected_count : Int32,
@@ -239,7 +232,6 @@ fn ros_parameter_decode_get_parameter_types_response(
 }
 
 ///|
-/// Decode a ListParameters response.
 fn ros_parameter_decode_list_parameters_response(
   payload : Bytes,
 ) -> Result[@ros_types.RosParameterListResult, @errors.RosError] {
@@ -259,7 +251,6 @@ fn ros_parameter_decode_list_parameters_response(
 }
 
 ///|
-/// Decode a DescribeParameters response.
 fn ros_parameter_decode_describe_parameters_response(
   payload : Bytes,
   expected_count : Int32,

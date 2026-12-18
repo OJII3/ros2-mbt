@@ -291,7 +291,6 @@ test "unknown SPDP partial samples expire without traffic and free shared capaci
       engine.next_deadline(),
       Some(now + DISCOVERY_SPDP_FRAGMENT_LIFETIME_MS),
     )
-    // Repeated traffic must not extend the fixed deadline.
     let first = limits_test_fragment(
       engine.writer_id,
       engine.reader_id,
@@ -317,8 +316,6 @@ test "unknown SPDP partial samples expire without traffic and free shared capaci
     assert_eq(engine.spdp_fragment_readers.length(), 0)
     assert_eq(engine.next_deadline(), None)
   }
-  // Expiration also makes capacity available to a reliable SEDP writer, without
-  // falsely acknowledging any of its sequences.
   let kind = SedpEndpointKind::Publication
   let remote = engine_test_participant(100, 60)
   let first = limits_test_fragment(
@@ -361,7 +358,6 @@ test "repeated fragmented SPDP completions use bounded best effort sequence trac
   }
   assert_eq(engine.participants().length(), 1)
   let reader = engine.spdp_fragment_readers[0].reader
-  // Best-effort's bounded cutoff discards old holes as well as received samples.
   assert_true(reader.has_received_sequence(1L))
   assert_true(reader.has_received_sequence(2048L))
   assert_false(reader.has_received_sequence(2047L))

@@ -418,7 +418,6 @@ async test "RosNode enforces QoS compatibility for publishers and subscriptions"
     "/test_topic", "std_msgs", "msg", "String",
   ).unwrap()
 
-  // 1. Create a best-effort publisher
   let be_publisher = node
     .create_publisher(
       topic,
@@ -428,7 +427,6 @@ async test "RosNode enforces QoS compatibility for publishers and subscriptions"
     )
     .unwrap()
 
-  // 2. Create a reliable publisher (default QoS)
   let rel_publisher = node
     .create_publisher(topic, "test_hash", fn(_v : String) { Ok(b"data") })
     .unwrap()
@@ -456,19 +454,15 @@ async test "RosNode enforces QoS compatibility for publishers and subscriptions"
     .unwrap()
   remote_be_sub.add_unicast_locator(dummy_locator)
 
-  // Best-effort publisher does NOT match a reliable subscription
   node.handle_discovery_event(Subscription(remote_rel_sub)).unwrap()
   assert_eq(be_publisher.publisher.writer.writers.length(), 0)
 
-  // Reliable publisher DOES match reliable subscription
   assert_eq(rel_publisher.publisher.writer.writers.length(), 1)
 
-  // Discovered best-effort subscription matches both best-effort and reliable publishers
   node.handle_discovery_event(Subscription(remote_be_sub)).unwrap()
   assert_eq(be_publisher.publisher.writer.writers.length(), 1)
   assert_eq(rel_publisher.publisher.writer.writers.length(), 2)
 
-  // 3. Create a reliable subscription (default) and best-effort subscription on the node
   let mut sub_received = 0
   ignore(
     node
@@ -513,14 +507,10 @@ async test "RosNode enforces QoS compatibility for publishers and subscriptions"
     .unwrap()
   remote_rel_pub.add_unicast_locator(dummy_locator)
 
-  // Reliable subscription (index 0) does NOT match best-effort publication
-  // Best-effort subscription (index 1) DOES match best-effort publication
   node.handle_discovery_event(Publication(remote_be_pub)).unwrap()
   assert_eq(node.subscriptions[0].readers.length(), 0)
   assert_eq(node.subscriptions[1].readers.length(), 1)
 
-  // Reliable subscription DOES match reliable publication
-  // Best-effort subscription DOES match reliable publication
   node.handle_discovery_event(Publication(remote_rel_pub)).unwrap()
   assert_eq(node.subscriptions[0].readers.length(), 1)
   assert_eq(node.subscriptions[1].readers.length(), 2)
@@ -640,7 +630,6 @@ async test "reliable RosNode publisher recovers dropped DATA sample via HEARTBEA
     (datagram2, datagram1, source1)
   }
 
-  // Dropping initial DATA; deliver only HEARTBEAT to remote subscription
   let samples_from_hb = remote_subscription
     .handle_message(hb_msg, hb_source)
     .unwrap()
@@ -743,7 +732,6 @@ async test "two RosNodes exchange typed reliable messages through Executor" {
     .unwrap(),
   )
 
-  // Exchange local SEDP endpoints between the two nodes
   for endpoint in participant1.local_endpoints() {
     if endpoint.topic_name() == "rt/chatter" {
       node2.handle_discovery_event(Publication(endpoint)).unwrap()
@@ -758,7 +746,6 @@ async test "two RosNodes exchange typed reliable messages through Executor" {
   executor.add_node(node1).unwrap()
   executor.add_node(node2).unwrap()
 
-  // Publish typed message
   publisher.publish(@ros_types.StringMessage::new("hello from talker")).unwrap()
 
   @async.with_timeout(3000, () => executor.spin()).unwrap()
@@ -814,7 +801,6 @@ async test "RosNodePublisher reports the matched subscriber count" {
   node.handle_discovery_event(Subscription(subscription)).unwrap()
   assert_eq(publisher.subscriber_count(), 1)
 
-  // Rediscovery of the same subscription does not count twice.
   node.handle_discovery_event(Subscription(subscription)).unwrap()
   assert_eq(publisher.subscriber_count(), 1)
 
@@ -832,7 +818,6 @@ async test "RosNodePublisher reports the matched subscriber count" {
   node.handle_discovery_event(Subscription(other_subscription)).unwrap()
   assert_eq(publisher.subscriber_count(), 1)
 
-  // Reliable samples stay pending until the reader acknowledges them.
   publisher.publish("data").unwrap()
   assert_eq(publisher.pending_sample_count(), 1)
   let writer_id = publisher.publisher.writer.writer_id
@@ -847,7 +832,6 @@ async test "RosNodePublisher reports the matched subscriber count" {
   publisher.publisher.writer.handle_acknack(acknack).unwrap()
   assert_eq(publisher.pending_sample_count(), 0)
 
-  // Removing the matched subscription decreases the count.
   node
   .handle_discovery_event(
     EndpointRemoved(Subscription, subscription.endpoint_guid()),

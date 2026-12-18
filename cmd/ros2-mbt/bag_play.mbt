@@ -169,11 +169,6 @@ fn pending_bag_messages(publishers : Array[BagPlaybackPublisher]) -> Int32 {
 }
 
 ///|
-/// Wait for reliable subscribers to acknowledge the final samples.
-///
-/// A high-speed pass can overrun a subscriber's UDP receive buffer. Without a
-/// final heartbeat the reader cannot notice a missing tail because no later
-/// sample reveals the gap, so the samples are lost when the player exits.
 async fn drain_bag_publishers(
   node : @transport.RosNode,
   publishers : Array[BagPlaybackPublisher],
@@ -215,7 +210,6 @@ async fn play_bag_pass(
 }
 
 ///|
-/// Play a ROS 2 MCAP bag through the native ROS node transport.
 async fn run_bag_play(
   path : String,
   requested_topics : Array[String],
