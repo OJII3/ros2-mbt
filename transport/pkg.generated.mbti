@@ -119,6 +119,8 @@ pub using @ros {type RosActionServerConfig}
 
 pub using @ros {type RosActionServerEndpoints}
 
+pub using @ros {type RosDiscoveryGraph}
+
 pub using @ros {type RosNode}
 
 pub using @ros {type RosNodePublisher}

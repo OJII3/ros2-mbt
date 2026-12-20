@@ -19,6 +19,14 @@ pub const ROS_GRAPH_PUBLICATION_ENTITY_KIND : Byte = 0x03
 pub const ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND : Byte = 0x04
 
 ///|
+/// Build a ROS discovery GID from an RTPS GUID.
+pub fn gid_from_guid(
+  guid : @rtps.Guid,
+) -> Result[@rmw_dds_common.Gid, @errors.RosError] {
+  @rmw_dds_common.Gid::new(guid.to_bytes())
+}
+
+///|
 /// Validate an endpoint used for ROS graph discovery data.
 pub fn validate_ros_discovery_info_endpoint(
   endpoint : @rtps.SedpEndpointData,

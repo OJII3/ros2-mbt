@@ -18,7 +18,7 @@ pub struct RosParameterEndpoints {
 
 ///|
 fn RosParameterEndpoints::from_graph(
-  graph : @discovery.DiscoveryGraph,
+  graph : RosDiscoveryGraph,
   get_service : @ros_types.RosService,
   get_parameter_types_service : @ros_types.RosService,
   set_service : @ros_types.RosService,

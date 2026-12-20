@@ -69,6 +69,7 @@ pub using @ros_transport {
   type RosParticipant,
   type RosParticipantDdsiConfig,
   type RosParticipantSocketConfig,
+  type RosDiscoveryGraph,
   type RosNode,
   type RosNodePublisher,
   type RosSubscriptionHandle,

@@ -1,11 +1,11 @@
 ///|
 async test "ROS graph-discovery info round-trips over UDP" {
-  let gid = match @rmw_dds_common.Gid::new(b"0123456789abcdef") {
+  let gid = match @ros_types.Gid::new(b"0123456789abcdef") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let info = @rmw_dds_common.ParticipantEntitiesInfo::new(gid)
-  let node = match @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker") {
+  let info = @ros_types.ParticipantEntitiesInfo::new(gid)
+  let node = match @ros_types.NodeEntitiesInfo::new("/demo", "talker") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -28,7 +28,7 @@ async test "ROS graph-discovery info round-trips over UDP" {
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   match
-    @discovery.send_ros_discovery_info(
+    @ros.send_ros_discovery_info(
       sender,
       info,
       prefix,
@@ -42,7 +42,7 @@ async test "ROS graph-discovery info round-trips over UDP" {
     Err(message) => fail(message.to_string())
   }
   let (decoded, source) = match
-    test_receive(() => @discovery.receive_ros_discovery_info(receiver)) {
+    test_receive(() => @ros.receive_ros_discovery_info(receiver)) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }

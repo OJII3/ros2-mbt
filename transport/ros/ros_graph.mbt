@@ -53,15 +53,20 @@ fn build_participant_entities_info(
     if endpoint.topic_name() == @ros_types.ROS_DISCOVERY_INFO_TOPIC_NAME {
       continue
     }
-    let gid = @ros_types.Gid::from_guid(endpoint.endpoint_guid())
+    let gid = match @ros_types.gid_from_guid(endpoint.endpoint_guid()) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
     match endpoint.kind() {
       Publication => node.add_writer_gid(gid)
       Subscription => node.add_reader_gid(gid)
     }
   }
-  let info = @ros_types.ParticipantEntitiesInfo::new(
-    @ros_types.Gid::from_guid(participant_guid),
-  )
+  let participant_gid = match @ros_types.gid_from_guid(participant_guid) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let info = @ros_types.ParticipantEntitiesInfo::new(participant_gid)
   info.add_node(node)
   Ok(info)
 }

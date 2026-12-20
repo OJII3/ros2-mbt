@@ -23,7 +23,7 @@ pub struct RosActionEndpoints {
 
 ///|
 fn RosActionEndpoints::from_graph(
-  graph : @discovery.DiscoveryGraph,
+  graph : RosDiscoveryGraph,
   action : @ros_types.RosAction,
 ) -> RosActionEndpoints? {
   let endpoints = match

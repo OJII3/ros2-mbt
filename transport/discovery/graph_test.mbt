@@ -87,64 +87,14 @@ test "discovery graph removes a participant and its endpoints" {
   graph.ingest(Participant(participant))
   graph.ingest(Publication(publication))
   graph.ingest(Subscription(subscription))
-  let info = @rmw_dds_common.ParticipantEntitiesInfo::new(
-    @rmw_dds_common.Gid::from_guid(participant_guid),
-  )
-  let info_node = @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker").unwrap()
-  info_node.add_writer_gid(
-    @rmw_dds_common.Gid::from_guid(publication.endpoint_guid()),
-  )
-  info.add_node(info_node)
-  graph.ingest_ros_discovery_info(info)
-  assert_eq(
-    graph.ros_participants()[0].node_entities_info_seq()[0]
-    .writer_gid_seq()
-    .length(),
-    1,
-  )
   graph.ingest(EndpointRemoved(Publication, publication.endpoint_guid()))
-  assert_eq(
-    graph.ros_participants()[0].node_entities_info_seq()[0]
-    .writer_gid_seq()
-    .length(),
-    0,
-  )
-  assert_eq(graph.ros_participant_count(), 1)
+  assert_eq(graph.participant_count(), 1)
+  assert_eq(graph.publication_count(), 0)
+  assert_eq(graph.subscription_count(), 1)
   graph.ingest(ParticipantRemoved(participant_guid))
   assert_eq(graph.participant_count(), 0)
   assert_eq(graph.publication_count(), 0)
   assert_eq(graph.subscription_count(), 0)
-  assert_eq(graph.ros_participant_count(), 0)
-}
-
-///|
-test "discovery graph upserts ROS participant entities" {
-  let gid = match @rmw_dds_common.Gid::new(b"0123456789abcdef") {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
-  let first = @rmw_dds_common.ParticipantEntitiesInfo::new(gid)
-  let first_node = match
-    @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker") {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
-  first.add_node(first_node)
-  let second = @rmw_dds_common.ParticipantEntitiesInfo::new(gid)
-  let second_node = match
-    @rmw_dds_common.NodeEntitiesInfo::new("/demo", "listener") {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
-  second.add_node(second_node)
-  let graph = @discovery.DiscoveryGraph::new()
-  graph.ingest_ros_discovery_info(first)
-  graph.ingest_ros_discovery_info(second)
-  assert_eq(graph.ros_participant_count(), 1)
-  assert_eq(
-    graph.ros_participants()[0].node_entities_info_seq()[0].node_name(),
-    "listener",
-  )
 }
 
 ///|
@@ -230,13 +180,9 @@ test "discovery graph getters and snapshots are isolated from internal state" {
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
-  let info = @rmw_dds_common.ParticipantEntitiesInfo::new(
-    @rmw_dds_common.Gid::from_guid(participant_guid),
-  )
   graph.ingest(Participant(participant))
   graph.ingest(Publication(publication))
   graph.ingest(Subscription(subscription))
-  graph.ingest_ros_discovery_info(info)
 
   let participants = graph.participants()
   participants.clear()
@@ -247,9 +193,6 @@ test "discovery graph getters and snapshots are isolated from internal state" {
   let subscriptions = graph.subscriptions()
   subscriptions.clear()
   assert_eq(graph.subscription_count(), 1)
-  let ros_participants = graph.ros_participants()
-  ros_participants.clear()
-  assert_eq(graph.ros_participant_count(), 1)
   let locators = graph.publications()[0].unicast_locators()
   locators.clear()
   assert_eq(graph.publications()[0].unicast_locators().length(), 1)
@@ -259,7 +202,6 @@ test "discovery graph getters and snapshots are isolated from internal state" {
   assert_eq(graph.participant_count(), 1)
   assert_eq(graph.publication_count(), 1)
   assert_eq(graph.subscription_count(), 1)
-  assert_eq(graph.ros_participant_count(), 1)
 }
 
 ///|
@@ -296,54 +238,22 @@ test "discovery graph deep-copies nested arrays and ingest inputs" {
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
-  let info = @rmw_dds_common.ParticipantEntitiesInfo::new(
-    @rmw_dds_common.Gid::from_guid(participant_guid),
-  )
-  let node = @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker").unwrap()
-  let reader_gid = @rmw_dds_common.Gid::from_guid(publication.endpoint_guid())
-  node.add_reader_gid(reader_gid)
-  info.add_node(node)
-  assert_eq(info.node_entities_info_seq()[0].reader_gid_seq().length(), 1)
-  node.add_reader_gid(
-    @rmw_dds_common.Gid::from_guid(subscription.endpoint_guid()),
-  )
-  assert_eq(info.node_entities_info_seq()[0].reader_gid_seq().length(), 1)
-
   graph.ingest(Participant(participant))
   graph.ingest(Publication(publication))
   graph.ingest(Subscription(subscription))
-  graph.ingest_ros_discovery_info(info)
   participant.add_default_unicast(extra_locator)
   publication.add_unicast_locator(extra_locator)
   publication.add_parameter(
     @rtps.Parameter::new(@rtps.PID_DOMAIN_ID, b"\x00\x00\x00\x00"),
   )
-  info.node_entities_info_seq()[0].add_writer_gid(
-    @rmw_dds_common.Gid::from_guid(subscription.endpoint_guid()),
-  )
   assert_eq(graph.participants()[0].default_unicast_locators().length(), 1)
   assert_eq(graph.publications()[0].unicast_locators().length(), 1)
   assert_eq(graph.publications()[0].extra_parameters().length(), 0)
-  assert_eq(
-    graph.ros_participants()[0].node_entities_info_seq()[0]
-    .writer_gid_seq()
-    .length(),
-    0,
-  )
 
   graph.participants()[0].add_default_unicast(extra_locator)
   assert_eq(graph.participants()[0].default_unicast_locators().length(), 1)
   graph.publications()[0].add_unicast_locator(extra_locator)
   assert_eq(graph.publications()[0].unicast_locators().length(), 1)
-  graph.ros_participants()[0].node_entities_info_seq()[0].add_reader_gid(
-    @rmw_dds_common.Gid::from_guid(subscription.endpoint_guid()),
-  )
-  assert_eq(
-    graph.ros_participants()[0].node_entities_info_seq()[0]
-    .reader_gid_seq()
-    .length(),
-    1,
-  )
   let found = graph.find_publications(
     "rt/chatter", "std_msgs::msg::dds_::String_",
   )
@@ -351,14 +261,5 @@ test "discovery graph deep-copies nested arrays and ingest inputs" {
   assert_eq(graph.publications()[0].unicast_locators().length(), 1)
   let snapshot = graph.snapshot()
   snapshot.participants()[0].add_default_unicast(extra_locator)
-  snapshot.ros_participants()[0].node_entities_info_seq()[0].add_reader_gid(
-    @rmw_dds_common.Gid::from_guid(subscription.endpoint_guid()),
-  )
   assert_eq(graph.participants()[0].default_unicast_locators().length(), 1)
-  assert_eq(
-    graph.ros_participants()[0].node_entities_info_seq()[0]
-    .reader_gid_seq()
-    .length(),
-    1,
-  )
 }

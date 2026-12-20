@@ -57,6 +57,7 @@ pub struct RosParticipant {
   priv state_lock : @async.Mutex
   priv mut spdp_socket : @wire.Udp?
   priv ros_graph : RosGraph
+  priv ros_discovery : RosDiscoveryState
   priv mut replayed_sedp : Array[ReplayedSedpEntry]
   priv mut fail_next_sedp_replay : Bool
 }
@@ -135,6 +136,7 @@ fn RosParticipant::from_discovery_session_with_socket(
     state_lock: Mutex(),
     spdp_socket: None,
     ros_graph: RosGraph::new(),
+    ros_discovery: RosDiscoveryState::new(),
     replayed_sedp: [],
     fail_next_sedp_replay: false,
   })
@@ -343,10 +345,11 @@ pub fn RosParticipant::user_socket(self : RosParticipant) -> @wire.Udp {
 
 ///|
 /// Return a snapshot of the current discovery graph.
-pub fn RosParticipant::graph(
-  self : RosParticipant,
-) -> @discovery.DiscoveryGraph {
-  self.discovery.graph()
+pub fn RosParticipant::graph(self : RosParticipant) -> RosDiscoveryGraph {
+  RosDiscoveryGraph::from_parts(
+    self.discovery.graph(),
+    self.ros_discovery.snapshot(),
+  )
 }
 
 ///|
@@ -868,6 +871,46 @@ pub async fn RosParticipant::receive_ros_discovery_info(
 }
 
 ///|
+/// Receive one `ros_discovery_info` sample from an explicitly supplied
+/// user-data socket and ingest it into the ROS participant graph.
+pub async fn RosParticipant::receive_ros_discovery_info_from(
+  self : RosParticipant,
+  socket : @wire.Udp,
+) -> Result[
+  (@socket.Addr, @ros_types.ParticipantEntitiesInfo),
+  @errors.RosError,
+] {
+  let (info, source) = match receive_ros_discovery_info(socket) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.state_lock.acquire()
+  defer self.state_lock.release()
+  self.ros_discovery.ingest(info)
+  Ok((source, info))
+}
+
+///|
+/// Receive one graph sample from a reliable discovered publication and ingest
+/// it into the ROS participant graph.
+pub async fn RosParticipant::receive_ros_discovery_info_reliable(
+  self : RosParticipant,
+  reader : @wire.ReliableDataReaderSession,
+) -> Result[
+  (@socket.Addr, @ros_types.ParticipantEntitiesInfo),
+  @errors.RosError,
+] {
+  let (info, source) = match receive_ros_discovery_info_reliable(reader) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.state_lock.acquire()
+  defer self.state_lock.release()
+  self.ros_discovery.ingest(info)
+  Ok((source, info))
+}
+
+///|
 async fn RosParticipantLocked::dispatch_user_message(
   self : RosParticipantLocked,
   message : @rtps.Message,
@@ -882,7 +925,7 @@ async fn RosParticipantLocked::dispatch_user_message(
     match entry.subscription.handle_message(message, source) {
       Ok(infos) =>
         for info in infos {
-          participant.discovery.ingest_ros_discovery_info(info)
+          participant.ros_discovery.ingest(info)
           decoded.push((info, source))
         }
       Err(message) => return Err(message)
@@ -1164,16 +1207,19 @@ async fn RosParticipantLocked::process_discovery_event(
         Ok(_) => ()
         Err(message) => return Err(message)
       }
-    EndpointRemoved(kind, endpoint_guid) =>
+    EndpointRemoved(kind, endpoint_guid) => {
       match kind {
         Publication =>
           participant.ros_graph.forget_endpoint(Publication, endpoint_guid)
         Subscription =>
           participant.ros_graph.forget_endpoint(Subscription, endpoint_guid)
       }
+      participant.ros_discovery.remove_endpoint(endpoint_guid)
+    }
     ParticipantRemoved(participant_guid) => {
       self.forget_replayed_sedp(participant_guid)
       participant.ros_graph.forget_participant(participant_guid.prefix())
+      participant.ros_discovery.remove_participant(participant_guid)
     }
   }
   Ok(())
@@ -1186,9 +1232,9 @@ async fn RosParticipantLocked::process_discovery_event(
 /// Returns an error after `timeout_ms`.
 pub async fn RosParticipant::wait_for_discovery(
   self : RosParticipant,
-  predicate : (@discovery.DiscoveryGraph) -> Bool,
+  predicate : (RosDiscoveryGraph) -> Bool,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[@discovery.DiscoveryGraph, @errors.RosError] {
+) -> Result[RosDiscoveryGraph, @errors.RosError] {
   let timeout_message = "discovery wait timed out after " +
     timeout_ms.to_string() +
     " ms"
@@ -1198,8 +1244,8 @@ pub async fn RosParticipant::wait_for_discovery(
 ///|
 async fn RosParticipant::receive_for_wait(
   self : RosParticipant,
-  predicate : (@discovery.DiscoveryGraph) -> Bool,
-) -> Result[@discovery.DiscoveryGraph?, @errors.RosError] {
+  predicate : (RosDiscoveryGraph) -> Bool,
+) -> Result[RosDiscoveryGraph?, @errors.RosError] {
   self.receive_lock.acquire()
   defer self.receive_lock.release()
   let snapshot = self.graph()
@@ -1215,10 +1261,10 @@ async fn RosParticipant::receive_for_wait(
 ///|
 async fn RosParticipant::wait_for_discovery_until(
   self : RosParticipant,
-  predicate : (@discovery.DiscoveryGraph) -> Bool,
+  predicate : (RosDiscoveryGraph) -> Bool,
   timeout_ms : Int32,
   timeout_message : String,
-) -> Result[@discovery.DiscoveryGraph, @errors.RosError] {
+) -> Result[RosDiscoveryGraph, @errors.RosError] {
   if timeout_ms <= 0 {
     return Err(
       @errors.RosError::invalid_argument(

@@ -252,7 +252,7 @@ async test "shared user socket dispatches reliable ROS graph DATA and ACKNACK" {
     guid: subscription.endpoint_guid(),
     publisher: graph_writer,
   })
-  let gid = @ros_types.Gid::from_guid(@rtps.Guid::new(remote_prefix, writer_id))
+  let gid = @ros_types.gid_from_guid(@rtps.Guid::new(remote_prefix, writer_id)).unwrap()
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
   let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker").unwrap()
   graph_node.add_writer_gid(gid)
@@ -355,9 +355,9 @@ async test "periodic graph HEARTBEAT recovers a missed initial DATA sample" {
     guid: remote_subscription.endpoint_guid(),
     publisher: local_writer,
   })
-  let gid = @ros_types.Gid::from_guid(
+  let gid = @ros_types.gid_from_guid(
     @rtps.Guid::new(local_prefix, publication_id),
-  )
+  ).unwrap()
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
   let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker").unwrap()
   graph_node.add_writer_gid(gid)

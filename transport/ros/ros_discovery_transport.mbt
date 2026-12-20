@@ -2,7 +2,7 @@
 /// Serialize and send one ROS graph-discovery sample as RTPS DATA.
 pub async fn send_ros_discovery_info(
   socket : @wire.Udp,
-  info : @rmw_dds_common.ParticipantEntitiesInfo,
+  info : @ros_types.ParticipantEntitiesInfo,
   guid_prefix : @rtps.GuidPrefix,
   vendor_id : @rtps.VendorId,
   reader_id : @rtps.EntityId,
@@ -28,7 +28,7 @@ pub async fn send_ros_discovery_info(
 pub async fn receive_ros_discovery_info(
   socket : @wire.Udp,
 ) -> Result[
-  (@rmw_dds_common.ParticipantEntitiesInfo, @socket.Addr),
+  (@ros_types.ParticipantEntitiesInfo, @socket.Addr),
   @errors.RosError,
 ] {
   let (message, source) = match @wire.receive_rtps_message(socket) {
@@ -44,7 +44,7 @@ pub async fn receive_ros_discovery_info(
       Err(message) => return Err(message)
     }
     let info = match
-      @rmw_dds_common.ParticipantEntitiesInfo::from_cdr_bytes(
+      @ros_types.ParticipantEntitiesInfo::from_cdr_bytes(
         data.serialized_payload(),
       ) {
       Ok(value) => value
@@ -57,4 +57,26 @@ pub async fn receive_ros_discovery_info(
       "RTPS datagram does not contain a DATA submessage",
     ),
   )
+}
+
+///|
+/// Receive and decode one reliable ROS graph-discovery sample.
+pub async fn receive_ros_discovery_info_reliable(
+  reader : @wire.ReliableDataReaderSession,
+) -> Result[
+  (@ros_types.ParticipantEntitiesInfo, @socket.Addr),
+  @errors.RosError,
+] {
+  let (data, _, source) = match reader.receive_data() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let info = match
+    @ros_types.ParticipantEntitiesInfo::from_cdr_bytes(
+      data.serialized_payload(),
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok((info, source))
 }

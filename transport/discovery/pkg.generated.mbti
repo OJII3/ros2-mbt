@@ -3,7 +3,6 @@ package "OJII3/ros2-mbt/transport/discovery"
 
 import {
   "OJII3/ros2-mbt/errors",
-  "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
   "OJII3/ros2-mbt/rtps/core",
   "OJII3/ros2-mbt/transport/wire",
   "moonbitlang/core/async/socket",
@@ -11,10 +10,6 @@ import {
 
 // Values
 pub const DEFAULT_DISCOVERY_TIMEOUT_MS : Int32 = 10_000
-
-pub async fn receive_ros_discovery_info(@wire.Udp) -> Result[(@rmw_dds_common.ParticipantEntitiesInfo, @socket.Addr), @errors.RosError]
-
-pub async fn send_ros_discovery_info(@wire.Udp, @rmw_dds_common.ParticipantEntitiesInfo, @core.GuidPrefix, @core.VendorId, @core.EntityId, @core.EntityId, Int64, @socket.Addr) -> Result[Unit, @errors.RosError]
 
 // Errors
 
@@ -28,15 +23,12 @@ pub fn DiscoveryGraph::find_compatible_publications(Self, @OJII3/ros2-mbt/rtps/d
 pub fn DiscoveryGraph::find_publications(Self, String, String) -> Array[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData]
 pub fn DiscoveryGraph::find_subscriptions(Self, String, String) -> Array[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData]
 pub fn DiscoveryGraph::ingest(Self, @OJII3/ros2-mbt/rtps/discovery.DiscoveryEvent) -> Unit
-pub fn DiscoveryGraph::ingest_ros_discovery_info(Self, @rmw_dds_common.ParticipantEntitiesInfo) -> Unit
 pub fn DiscoveryGraph::new() -> Self
 pub fn DiscoveryGraph::participant_count(Self) -> Int32
 pub fn DiscoveryGraph::participant_vendor_id(Self, @core.Guid) -> @core.VendorId?
 pub fn DiscoveryGraph::participants(Self) -> Array[@OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData]
 pub fn DiscoveryGraph::publication_count(Self) -> Int32
 pub fn DiscoveryGraph::publications(Self) -> Array[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData]
-pub fn DiscoveryGraph::ros_participant_count(Self) -> Int32
-pub fn DiscoveryGraph::ros_participants(Self) -> Array[@rmw_dds_common.ParticipantEntitiesInfo]
 pub fn DiscoveryGraph::snapshot(Self) -> Self
 pub fn DiscoveryGraph::subscription_count(Self) -> Int32
 pub fn DiscoveryGraph::subscriptions(Self) -> Array[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData]
@@ -58,15 +50,11 @@ pub fn DiscoveryService::find_publications(Self, String, String) -> Array[@OJII3
 pub fn DiscoveryService::find_subscriptions(Self, String, String) -> Array[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData]
 pub async fn DiscoveryService::flush_outgoing(Self) -> Result[Unit, @errors.RosError]
 pub fn DiscoveryService::graph(Self) -> DiscoveryGraph
-pub fn DiscoveryService::ingest_ros_discovery_info(Self, @rmw_dds_common.ParticipantEntitiesInfo) -> Unit
 pub fn DiscoveryService::local_addr(Self) -> @socket.Addr
 pub fn DiscoveryService::new(DiscoverySession) -> Self
 pub fn DiscoveryService::next_sedp_sequence_number(Self, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind) -> Int64
 pub fn DiscoveryService::queue_sedp_to_all(Self, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[Unit, @errors.RosError]
 pub async fn DiscoveryService::receive_once(Self) -> Result[(@socket.Addr, @OJII3/ros2-mbt/rtps/discovery.DiscoveryEvent), @errors.RosError]
-pub async fn DiscoveryService::receive_ros_discovery_info(Self) -> Result[(@socket.Addr, @rmw_dds_common.ParticipantEntitiesInfo), @errors.RosError]
-pub async fn DiscoveryService::receive_ros_discovery_info_from(Self, @wire.Udp) -> Result[(@socket.Addr, @rmw_dds_common.ParticipantEntitiesInfo), @errors.RosError]
-pub async fn DiscoveryService::receive_ros_discovery_info_reliable(Self, @wire.ReliableDataReaderSession) -> Result[(@socket.Addr, @rmw_dds_common.ParticipantEntitiesInfo), @errors.RosError]
 pub async fn DiscoveryService::replay_sedp(Self, @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData) -> Result[Unit, @errors.RosError]
 pub async fn DiscoveryService::wait_for_graph(Self, (DiscoveryGraph) -> Bool, timeout_ms? : Int32) -> Result[DiscoveryGraph, @errors.RosError]
 

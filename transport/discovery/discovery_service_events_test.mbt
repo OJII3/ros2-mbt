@@ -136,6 +136,10 @@ async test "discovery service resolves unspecified SEDP endpoint locators" {
     "ros_discovery_info",
     "rmw_dds_common::msg::dds_::ParticipantEntitiesInfo_",
   ).unwrap()
+  endpoint.add_parameter(
+    @rtps.qos_reliability(@rtps.RELIABILITY_RELIABLE, 0, 0),
+  )
+  endpoint.add_parameter(@rtps.qos_durability(@rtps.DURABILITY_TRANSIENT_LOCAL))
   endpoint.add_unicast_locator(
     @rtps.Locator::udp_v4(Bytes::from_array([0, 0, 0, 0]), 7002U).unwrap(),
   )

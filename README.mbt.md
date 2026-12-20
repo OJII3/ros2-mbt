@@ -93,9 +93,13 @@ remains available independently of acknowledgements from other peers. Peers
 without a supported metatraffic locator are skipped when announcing endpoints;
 local registration and retained history remain available for supported peers.
 
-`DiscoveryService` owns the decoded `DiscoveryGraph`, and `RosParticipant`
-derives ROS graph changes from that single graph rather than mirroring a
-participant list. `DiscoveryService::wait_for_graph` and
+`transport/discovery` is a ROS-agnostic RTPS discovery runtime:
+`DiscoveryService` owns the decoded `DiscoveryGraph` of SPDP participants and
+SEDP endpoints. ROS-specific graph discovery (`ros_discovery_info` samples,
+codec, and receive paths) lives in `transport/ros`; `RosParticipant` maintains
+the ROS participant graph and combines it with the generic graph in its
+`RosDiscoveryGraph` snapshots. Endpoint and participant removals update both
+layers. `DiscoveryService::wait_for_graph` and
 `RosParticipant::wait_for_discovery` check the current snapshot before waiting,
 serialize event receives, and always ingest each event into the shared graph
 before releasing the receive lock, so concurrent waiters cannot steal events
