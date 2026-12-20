@@ -3,7 +3,6 @@ package "OJII3/ros2-mbt/ros/messages/rmw_dds_common"
 
 import {
   "OJII3/ros2-mbt/errors",
-  "OJII3/ros2-mbt/rtps/core",
   "moonbitlang/core/debug",
 }
 
@@ -18,7 +17,6 @@ pub struct Gid {
 }
 pub fn Gid::data(Self) -> Bytes
 pub fn Gid::equal(Self, Self) -> Bool
-pub fn Gid::from_guid(@core.Guid) -> Self
 pub fn Gid::new(Bytes) -> Result[Self, @errors.RosError]
 pub fn Gid::not_equal(Self, Self) -> Bool
 pub fn Gid::to_repr(Self) -> @debug.Repr

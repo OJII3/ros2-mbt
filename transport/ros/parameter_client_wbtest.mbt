@@ -216,3 +216,40 @@ test "parameter responses reject malformed and truncated payloads" {
     is Err(_),
   )
 }
+
+///|
+test "parameter service set derives the six standard rcl_interfaces services" {
+  let services = ros_parameter_services("/demo/node").unwrap()
+  assert_eq(services.get.service.ros_name(), "/demo/node/get_parameters")
+  assert_eq(
+    services.get.service.dds_request_type_name(),
+    "rcl_interfaces::srv::dds_::GetParameters_Request_",
+  )
+  assert_eq(
+    services.get_parameter_types.service.dds_request_name(),
+    "rq/demo/node/get_parameter_typesRequest",
+  )
+  assert_eq(services.set.service.ros_name(), "/demo/node/set_parameters")
+  assert_eq(
+    services.set_atomically.service.ros_name(),
+    "/demo/node/set_parameters_atomically",
+  )
+  assert_eq(
+    services.list.service.dds_response_type_name(),
+    "rcl_interfaces::srv::dds_::ListParameters_Response_",
+  )
+  assert_eq(
+    services.describe.service.ros_name(),
+    "/demo/node/describe_parameters",
+  )
+  assert_eq(
+    services.get.request_type_hash,
+    "RIHS01_135a9e1c3d7cebef792f6687d7ddf99949b21a0bd9a320d863a9110a3f5cf4d6",
+  )
+  assert_eq(
+    services.describe.response_type_hash,
+    "RIHS01_ad6747319613c6131589e062e095b469a46cc764f7d0f12a001a49e6cd893995",
+  )
+  assert_true(ros_parameter_services("") is Err(_))
+  assert_true(ros_parameter_services("/demo/node/") is Err(_))
+}

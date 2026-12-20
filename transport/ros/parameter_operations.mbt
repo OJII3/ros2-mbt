@@ -292,6 +292,9 @@ pub async fn RosParameterClient::get_parameters(
   self : RosParameterClient,
   names : Array[String],
 ) -> Result[Array[@ros_types.RosParameterValue], @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let request = ros_parameter_encode_names_request(names)
   let response = match ros_parameter_call(self.get_client, request) {
     Ok(value) => value
@@ -326,6 +329,9 @@ pub async fn RosParameterClient::set_parameters(
   self : RosParameterClient,
   parameters : Array[(String, @ros_types.RosParameterValue)],
 ) -> Result[Array[@ros_types.RosParameterSetResult], @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let request = ros_parameter_encode_parameters_request(parameters)
   let response = match ros_parameter_call(self.set_client, request) {
     Ok(value) => value
@@ -361,6 +367,9 @@ pub async fn RosParameterClient::set_parameters_atomically(
   self : RosParameterClient,
   parameters : Array[(String, @ros_types.RosParameterValue)],
 ) -> Result[@ros_types.RosParameterSetResult, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let request = ros_parameter_encode_parameters_request(parameters)
   let response = match ros_parameter_call(self.set_atomically_client, request) {
     Ok(value) => value
@@ -434,6 +443,9 @@ pub async fn RosParameterClient::get_parameter_types(
   self : RosParameterClient,
   names : Array[String],
 ) -> Result[Array[Int32], @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let request = ros_parameter_encode_names_request(names)
   let response = match
     ros_parameter_call(self.get_parameter_types_client, request) {
@@ -470,6 +482,9 @@ pub async fn RosParameterClient::list_parameters(
   prefixes : Array[String],
   depth~ : UInt64 = 0UL,
 ) -> Result[@ros_types.RosParameterListResult, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let request = ros_parameter_encode_list_request(prefixes, depth)
   let response = match ros_parameter_call(self.list_client, request) {
     Ok(value) => value
@@ -502,6 +517,9 @@ pub async fn RosParameterClient::describe_parameters(
   self : RosParameterClient,
   names : Array[String],
 ) -> Result[Array[@ros_types.RosParameterDescriptor], @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let request = ros_parameter_encode_names_request(names)
   let response = match ros_parameter_call(self.describe_client, request) {
     Ok(value) => value

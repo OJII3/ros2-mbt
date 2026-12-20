@@ -63,9 +63,9 @@ async test "participant dispatcher recovers a dropped graph announcement" {
     guid: remote_subscription.endpoint_guid(),
     publisher: local_writer,
   })
-  let gid = @ros_types.Gid::from_guid(
+  let gid = @ros_types.gid_from_guid(
     @rtps.Guid::new(local_prefix, publication_id),
-  )
+  ).unwrap()
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
   let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker").unwrap()
   graph_node.add_writer_gid(gid)

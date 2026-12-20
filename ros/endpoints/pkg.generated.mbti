@@ -54,6 +54,17 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::goal_type(Self[GoalMsg, R
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::new(RosAction, @message_type.RosMessageType[GoalMsg], @message_type.RosMessageType[ResultMsg], @message_type.RosMessageType[FeedbackMsg]) -> Result[Self[GoalMsg, ResultMsg, FeedbackMsg], @errors.RosError]
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::result_type(Self[GoalMsg, ResultMsg, FeedbackMsg]) -> @message_type.RosMessageType[ResultMsg]
 
+pub(all) struct RosActionTypeHashes {
+  send_goal_request : String
+  send_goal_response : String
+  get_result_request : String
+  get_result_response : String
+  cancel_goal_request : String
+  cancel_goal_response : String
+  feedback : String
+  status : String
+}
+
 #derive(Eq, @debug.Debug)
 pub struct RosService {
   ros_name : String

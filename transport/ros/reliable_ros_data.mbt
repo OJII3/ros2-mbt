@@ -469,6 +469,9 @@ pub(all) struct ReliableRosSubscriptionConfig {
 pub struct ReliableRosSubscription {
   priv topic : @ros_types.RosTopic
   priv reader : @wire.ReliableDataReaderSession
+  priv mut attached : Bool
+  priv queued : Array[(Bytes, @socket.Addr)]
+  priv signal : RosDispatchSignal
 }
 
 ///|
@@ -508,7 +511,13 @@ pub fn ReliableRosSubscription::new_for_publication(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok({ topic, reader, })
+  Ok({
+    topic,
+    reader,
+    attached: false,
+    queued: [],
+    signal: RosDispatchSignal::new(),
+  })
 }
 
 ///|
@@ -524,11 +533,75 @@ pub fn ReliableRosSubscription::topic(
 pub async fn ReliableRosSubscription::receive(
   self : ReliableRosSubscription,
 ) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
+  if self.attached {
+    return self.receive_queued()
+  }
   let (data, _, source) = match self.reader.receive_data() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   Ok((data.serialized_payload(), source))
+}
+
+///|
+async fn ReliableRosSubscription::receive_queued(
+  self : ReliableRosSubscription,
+) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
+  while true {
+    if self.signal.closed {
+      return Err(
+        @errors.RosError::invalid_state(
+          "the reliable ROS subscription dispatch is closed",
+        ),
+      )
+    }
+    let version = self.signal.version
+    if self.queued.length() > 0 {
+      return Ok(self.queued.remove(0))
+    }
+    self.signal.wait_after(version)
+  } nobreak {
+    Err(
+      @errors.RosError::invalid_state("the reliable ROS subscription stopped"),
+    )
+  }
+}
+
+///|
+fn ReliableRosSubscription::attach_queued(
+  self : ReliableRosSubscription,
+) -> Unit {
+  self.attached = true
+}
+
+///|
+fn ReliableRosSubscription::abort_dispatch(
+  self : ReliableRosSubscription,
+) -> Unit {
+  self.signal.close()
+}
+
+///|
+/// Process a datagram dispatched by the node executor and retain any accepted
+/// payloads for `receive`.
+async fn ReliableRosSubscription::dispatch_queued_message(
+  self : ReliableRosSubscription,
+  message : @rtps.Message,
+  source : @socket.Addr,
+) -> Result[Unit, @errors.RosError] {
+  let payloads = self.handle_message(message, source)
+  match payloads {
+    Ok(values) => {
+      if values.length() > 0 {
+        for payload in values {
+          self.queued.push((payload, source))
+        }
+        self.signal.notify()
+      }
+      Ok(())
+    }
+    Err(message) => Err(message)
+  }
 }
 
 ///|

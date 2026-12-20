@@ -121,6 +121,8 @@ pub const Twist_TYPE_HASH : String = "RIHS01_9c45bf16fe0983d80e3cfe750d6835843d2
 
 pub const Vector3_TYPE_HASH : String = "RIHS01_cc12fe83e4c02719f1ce8070bfd14aecd40f75a96696a67a2a1f37f7dbb0765d"
 
+pub fn gid_from_guid(@core.Guid) -> Result[@rmw_dds_common.Gid, @errors.RosError]
+
 pub fn ros_discovery_info_to_sedp(@discovery.SedpEndpointKind, @core.Guid) -> Result[@discovery.SedpEndpointData, @errors.RosError]
 
 pub fn ros_name_to_dds(String, @names.DdsTopicKind) -> Result[String, @errors.RosError]
@@ -205,6 +207,8 @@ pub using @action_msgs {type RosActionGoalStatus}
 pub using @action_msgs {type RosActionGoalStatusArray}
 
 pub using @endpoints {type RosActionType}
+
+pub using @endpoints {type RosActionTypeHashes}
 
 pub using @action_msgs {type RosCancelGoalRequest}
 

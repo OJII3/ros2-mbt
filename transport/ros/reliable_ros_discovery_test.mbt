@@ -76,7 +76,7 @@ async test "reliable ROS graph facade exchanges participant entities" {
     Err(message) => fail(message.to_string())
   }
   node.add_writer_gid(
-    @ros_types.Gid::from_guid(@rtps.Guid::new(prefix, writer_id)),
+    @ros_types.gid_from_guid(@rtps.Guid::new(prefix, writer_id)).unwrap(),
   )
   info.add_node(node)
   match publisher.announce_once(info) {

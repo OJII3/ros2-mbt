@@ -1,6 +1,6 @@
 ///|
 fn find_discovered_endpoint(
-  graph : @discovery.DiscoveryGraph,
+  graph : RosDiscoveryGraph,
   kind : @rtps.SedpEndpointKind,
   topic_name : String,
   type_name : String,
@@ -21,7 +21,7 @@ fn find_discovered_endpoint(
 
 ///|
 fn find_service_request_endpoint(
-  graph : @discovery.DiscoveryGraph,
+  graph : RosDiscoveryGraph,
   service : @ros_types.RosService,
   kind : @rtps.SedpEndpointKind,
 ) -> @rtps.SedpEndpointData? {
@@ -35,7 +35,7 @@ fn find_service_request_endpoint(
 
 ///|
 fn find_service_response_endpoint(
-  graph : @discovery.DiscoveryGraph,
+  graph : RosDiscoveryGraph,
   service : @ros_types.RosService,
   kind : @rtps.SedpEndpointKind,
 ) -> @rtps.SedpEndpointData? {
@@ -49,7 +49,7 @@ fn find_service_response_endpoint(
 
 ///|
 fn find_topic_endpoint(
-  graph : @discovery.DiscoveryGraph,
+  graph : RosDiscoveryGraph,
   topic : @ros_types.RosTopic,
   kind : @rtps.SedpEndpointKind,
 ) -> @rtps.SedpEndpointData? {
@@ -70,7 +70,7 @@ priv struct RosActionEndpointSet {
 
 ///|
 fn find_action_endpoints(
-  graph : @discovery.DiscoveryGraph,
+  graph : RosDiscoveryGraph,
   action : @ros_types.RosAction,
   request_kind : @rtps.SedpEndpointKind,
   response_kind : @rtps.SedpEndpointKind,

@@ -1,5 +1,5 @@
 ///|
-async test "discovery service ingests ros_discovery_info samples" {
+async test "ROS participant ingests ros_discovery_info samples" {
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
@@ -30,6 +30,8 @@ async test "discovery service ingests ros_discovery_info samples" {
   let receiver_address = receiver.local_addr()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
+  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer user_socket.close()
   let session = match
     @discovery.DiscoverySession::new({
       socket: receiver,
@@ -42,19 +44,23 @@ async test "discovery service ingests ros_discovery_info samples" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let service = @discovery.DiscoveryService::new(session)
-  let gid = match @rmw_dds_common.Gid::new(b"0123456789abcdef") {
+  let ros_participant = match
+    @ros.RosParticipant::from_discovery_session(session, user_socket) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let info = @rmw_dds_common.ParticipantEntitiesInfo::new(gid)
-  let node = match @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker") {
+  let gid = match @ros_types.Gid::new(b"0123456789abcdef") {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
+  let info = @ros_types.ParticipantEntitiesInfo::new(gid)
+  let node = match @ros_types.NodeEntitiesInfo::new("/demo", "talker") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   info.add_node(node)
   match
-    @discovery.send_ros_discovery_info(
+    @ros.send_ros_discovery_info(
       sender,
       info,
       prefix,
@@ -68,14 +74,14 @@ async test "discovery service ingests ros_discovery_info samples" {
     Err(message) => fail(message.to_string())
   }
   let (source, decoded) = match
-    test_receive(() => service.receive_ros_discovery_info_from(receiver)) {
+    test_receive(() => ros_participant.receive_ros_discovery_info_from(receiver)) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
   assert_eq(decoded.to_cdr_bytes(), info.to_cdr_bytes())
-  assert_eq(service.graph().ros_participant_count(), 1)
-  service.close()
+  assert_eq(ros_participant.graph().ros_participant_count(), 1)
+  ros_participant.close()
   sender.close()
 }
 
@@ -120,7 +126,7 @@ async test "reliable ros_discovery_info reaches a discovered reader" {
     Err(message) => fail(message.to_string())
   }
   let publication = match
-    @ros_discovery.ros_discovery_info_to_sedp(
+    @ros_types.ros_discovery_info_to_sedp(
       Publication,
       @rtps.Guid::new(publisher_prefix, publisher_id),
     ) {
@@ -128,7 +134,7 @@ async test "reliable ros_discovery_info reaches a discovered reader" {
     Err(message) => fail(message.to_string())
   }
   let subscription = match
-    @ros_discovery.ros_discovery_info_to_sedp(
+    @ros_types.ros_discovery_info_to_sedp(
       Subscription,
       @rtps.Guid::new(subscriber_prefix, subscriber_id),
     ) {
@@ -140,6 +146,8 @@ async test "reliable ros_discovery_info reaches a discovered reader" {
   let service_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer service_socket.close()
   let service_address = service_socket.local_addr()
+  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer user_socket.close()
   let service_participant_id = match @rtps.EntityId::new(b"gph", 0xC1) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
@@ -180,7 +188,11 @@ async test "reliable ros_discovery_info reaches a discovered reader" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let service = @discovery.DiscoveryService::new(service_session)
+  let ros_participant = match
+    @ros.RosParticipant::from_discovery_session(service_session, user_socket) {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
   let reader = match
     @wire.ReliableDataReaderSession::new_for_publication({
       socket: subscriber_socket,
@@ -204,18 +216,18 @@ async test "reliable ros_discovery_info reaches a discovered reader" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let gid = match @rmw_dds_common.Gid::new(b"0123456789abcdef") {
+  let gid = match @ros_types.Gid::new(b"0123456789abcdef") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let info = @rmw_dds_common.ParticipantEntitiesInfo::new(gid)
-  let node = match @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker") {
+  let info = @ros_types.ParticipantEntitiesInfo::new(gid)
+  let node = match @ros_types.NodeEntitiesInfo::new("/demo", "talker") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let writer_gid = @rmw_dds_common.Gid::from_guid(
+  let writer_gid = @ros_types.gid_from_guid(
     @rtps.Guid::new(publisher_prefix, publisher_id),
-  )
+  ).unwrap()
   node.add_writer_gid(writer_gid)
   info.add_node(node)
   match writer.write(info.to_cdr_bytes()) {
@@ -227,7 +239,9 @@ async test "reliable ros_discovery_info reaches a discovered reader" {
     Err(message) => fail(message.to_string())
   }
   let (source, decoded) = match
-    test_receive(() => service.receive_ros_discovery_info_reliable(reader)) {
+    test_receive(() => {
+      ros_participant.receive_ros_discovery_info_reliable(reader)
+    }) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -246,5 +260,6 @@ async test "reliable ros_discovery_info reaches a discovered reader" {
   assert_eq(acknack.num_bits(), 0U)
   assert_eq(acknack.bitmap(), [])
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  service.close()
+  assert_eq(ros_participant.graph().ros_participant_count(), 1)
+  ros_participant.close()
 }

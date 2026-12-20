@@ -4,38 +4,6 @@ pub struct DiscoveryGraph {
   priv mut participants : Array[@rtps.SpdpParticipantData]
   priv mut publications : Array[@rtps.SedpEndpointData]
   priv mut subscriptions : Array[@rtps.SedpEndpointData]
-  priv mut ros_participants : Array[@rmw_dds_common.ParticipantEntitiesInfo]
-}
-
-///|
-fn DiscoveryGraph::remove_ros_endpoint(
-  self : DiscoveryGraph,
-  endpoint_guid : @rtps.Guid,
-) -> Unit {
-  let endpoint_gid = @rmw_dds_common.Gid::from_guid(endpoint_guid)
-  let remaining : Array[@rmw_dds_common.ParticipantEntitiesInfo] = []
-  for info in self.ros_participants {
-    let updated = @rmw_dds_common.ParticipantEntitiesInfo::new(info.gid())
-    for node in info.node_entities_info_seq() {
-      let updated_node = @rmw_dds_common.NodeEntitiesInfo::new(
-        node.node_namespace(),
-        node.node_name(),
-      ).unwrap()
-      for gid in node.reader_gid_seq() {
-        if gid != endpoint_gid {
-          updated_node.add_reader_gid(gid)
-        }
-      }
-      for gid in node.writer_gid_seq() {
-        if gid != endpoint_gid {
-          updated_node.add_writer_gid(gid)
-        }
-      }
-      updated.add_node(updated_node)
-    }
-    remaining.push(updated)
-  }
-  self.ros_participants = remaining
 }
 
 ///|
@@ -47,7 +15,6 @@ pub fn DiscoveryGraph::snapshot(self : DiscoveryGraph) -> DiscoveryGraph {
     subscriptions: self.subscriptions.map(fn(subscription) {
       subscription.copy()
     }),
-    ros_participants: self.ros_participants.map(fn(info) { info.copy() }),
   }
 }
 
@@ -75,12 +42,7 @@ fn DiscoveryGraph::subscriptions_for_read(
 ///|
 /// Create an empty discovery graph.
 pub fn DiscoveryGraph::new() -> DiscoveryGraph {
-  {
-    participants: [],
-    publications: [],
-    subscriptions: [],
-    ros_participants: [],
-  }
+  { participants: [], publications: [], subscriptions: [], }
 }
 
 ///|
@@ -114,7 +76,7 @@ pub fn DiscoveryGraph::ingest(
         Some(index) => self.subscriptions[index] = subscription.copy()
         None => self.subscriptions.push(subscription.copy())
       }
-    EndpointRemoved(kind, endpoint_guid) => {
+    EndpointRemoved(kind, endpoint_guid) =>
       match kind {
         Publication =>
           self.publications = self.publications.filter(fn(publication) {
@@ -125,8 +87,6 @@ pub fn DiscoveryGraph::ingest(
             subscription.endpoint_guid() != endpoint_guid
           })
       }
-      self.remove_ros_endpoint(endpoint_guid)
-    }
     ParticipantRemoved(participant_guid) => {
       self.participants = self.participants.filter(fn(participant) {
         participant.participant_guid() != participant_guid
@@ -136,10 +96,6 @@ pub fn DiscoveryGraph::ingest(
       })
       self.subscriptions = self.subscriptions.filter(fn(subscription) {
         subscription.endpoint_guid().prefix() != participant_guid.prefix()
-      })
-      let participant_gid = @rmw_dds_common.Gid::from_guid(participant_guid)
-      self.ros_participants = self.ros_participants.filter(fn(info) {
-        info.gid() != participant_gid
       })
     }
   }
@@ -161,35 +117,6 @@ pub fn DiscoveryGraph::publication_count(self : DiscoveryGraph) -> Int32 {
 /// Return the number of discovered subscriptions.
 pub fn DiscoveryGraph::subscription_count(self : DiscoveryGraph) -> Int32 {
   self.subscriptions.length()
-}
-
-///|
-/// Insert or replace one ROS graph-discovery sample by participant GID.
-pub fn DiscoveryGraph::ingest_ros_discovery_info(
-  self : DiscoveryGraph,
-  info : @rmw_dds_common.ParticipantEntitiesInfo,
-) -> Unit {
-  match
-    self.ros_participants.search_by(fn(existing) {
-      existing.gid() == info.gid()
-    }) {
-    Some(index) => self.ros_participants[index] = info.copy()
-    None => self.ros_participants.push(info.copy())
-  }
-}
-
-///|
-/// Return the number of ROS graph participants.
-pub fn DiscoveryGraph::ros_participant_count(self : DiscoveryGraph) -> Int32 {
-  self.ros_participants.length()
-}
-
-///|
-/// Return the retained ROS graph participant information.
-pub fn DiscoveryGraph::ros_participants(
-  self : DiscoveryGraph,
-) -> Array[@rmw_dds_common.ParticipantEntitiesInfo] {
-  self.ros_participants.map(fn(info) { info.copy() })
 }
 
 ///|

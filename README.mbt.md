@@ -47,13 +47,45 @@ participant sockets; participants built from caller-provided sockets borrow the
 user-data socket, and `DiscoverySession`/`DiscoveryService` own and close the
 discovery sockets handed to them.
 
-Service clients and servers are configured with `RosServiceClientConfig` and
-`RosServiceServerConfig`, plus a `wire_format` label that defaults to
-`DdsRpcInline`. Transport endpoint, participant, action, parameter, and
-discovery constructors take descriptive `*Config` records instead of long
-positional argument lists; `DiscoverySession::new` and `new_default` also accept
-an optional `receive_sockets` label. Endpoint metadata helpers use labelled
-optional arguments with standard defaults: `RosTopic::to_sedp` and
+High-level managed factories on `RosParticipant` own endpoint allocation,
+SEDP registration, discovery, construction, and cleanup:
+`create_service_client`/`create_service_client_for`,
+`create_service_server`/`create_service_server_for`,
+`create_action_client`/`create_action_client_for`,
+`create_action_server`/`create_action_server_for`, and
+`create_parameter_client`. `RosNode` exposes the same managed factories; they
+attach the returned endpoints to the node executor so one active `Executor`
+pumps discovery, heartbeats, and user-socket datagrams for topics, services,
+actions, and parameters together. Dispatch broadcasts each user datagram to
+every registered consumer, and blocking client calls, action feedback/status
+subscriptions, and service/action server request taking are woken from queued
+dispatch rather than reading the socket directly. Callers drive service and
+action servers from timer callbacks or the non-blocking `take_*` / `respond*`
+APIs while the executor owns transport. The factories allocate entity IDs from
+the same participant allocator used by `RosNode`
+(`RosParticipant::allocate_endpoint_id`), roll back partial registrations on
+failure, and infer the remote service wire format when `wire_format` is omitted
+(`RosParticipant::service_wire_format_for` and
+`RosServiceWireFormat::from_vendor_id`). Managed service clients/servers,
+action clients/servers, and parameter clients own their local endpoints and
+unregister them on `close`. Closing a `RosNode` clears its managed endpoint
+registration lists and stops executor dispatch to them, while caller-held
+handles remain independently closeable. All managed endpoints, including
+action client feedback/status subscriptions, use the participant user socket. Raw
+`RosServiceClientConfig`, `RosServiceServerConfig`, `RosActionClientConfig`,
+`RosActionServerConfig`, and `RosParameterClientConfig` constructors remain
+unmanaged escape hatches whose `close` only stops use; direct-socket blocking
+receive behavior is preserved when an endpoint is not attached to a node
+executor. Action wire type hashes that cannot be derived from `RosActionType`
+are grouped in `RosActionTypeHashes`. The service client/server constructors
+accept a `wire_format` label that defaults to `DdsRpcInline`.
+Transport endpoint, participant, action, parameter, and discovery constructors
+take descriptive `*Config` records instead of long positional argument lists;
+`DiscoverySession::new` and `new_default` also accept an optional
+`receive_sockets` label. `RosParameterEndpoints::discover` takes the target node
+or parameter service prefix and derives the six standard `rcl_interfaces`
+parameter services. Endpoint metadata helpers use labelled optional arguments
+with standard defaults: `RosTopic::to_sedp` and
 `RosService::request_to_sedp`/`response_to_sedp` accept `qos`, `type_hash`, and
 `related_endpoint` options; `RosParticipant::register_*` methods accept
 optional type hashes; and `ReliableDataWriter::write` returns the written
@@ -93,13 +125,20 @@ remains available independently of acknowledgements from other peers. Peers
 without a supported metatraffic locator are skipped when announcing endpoints;
 local registration and retained history remain available for supported peers.
 
-`DiscoveryService` owns the decoded `DiscoveryGraph`, and `RosParticipant`
-derives ROS graph changes from that single graph rather than mirroring a
-participant list. `DiscoveryService::wait_for_graph` and
+`transport/discovery` is a ROS-agnostic RTPS discovery runtime:
+`DiscoveryService` owns the decoded `DiscoveryGraph` of SPDP participants and
+SEDP endpoints. ROS-specific graph discovery (`ros_discovery_info` samples,
+codec, and receive paths) lives in `transport/ros`; `RosParticipant` maintains
+the ROS participant graph and combines it with the generic graph in its
+`RosDiscoveryGraph` snapshots. Endpoint and participant removals update both
+layers. `DiscoveryService::wait_for_graph` and
 `RosParticipant::wait_for_discovery` check the current snapshot before waiting,
 serialize event receives, and always ingest each event into the shared graph
 before releasing the receive lock, so concurrent waiters cannot steal events
-from one another. Both waits require a bounded timeout. Endpoint discovery
+from one another. When an executor discovery pump is active, waits observe the
+shared graph-change notification and recheck their predicate instead of
+contending for the discovery socket, so managed node factories work while the
+executor is spinning. Both waits require a bounded timeout. Endpoint discovery
 helpers (`RosActionEndpoints::discover`, `RosParameterEndpoints::discover`,
 `RosParticipant::wait_for_service_endpoints`, and
 `RosParticipant::wait_for_topic_endpoint`) use these bounded waits and accept a
@@ -299,7 +338,7 @@ Services and actions compose message descriptors into typed interfaces:
   `RosServiceClient::call(service_type, request)` encodes a request, performs
   the call, and decodes the response. `RosServiceServer::receive_request_for`,
   `take_request_for`, and `respond_for` provide typed request decoding and
-  response encoding for both dedicated-socket and shared-socket flows. The
+  response encoding for both direct-socket and shared-socket executor flows. The
   raw `Bytes` methods (`request`, `receive_response`, `receive_request`,
   `take_request`, and `respond`) remain low-level escape hatches.
 - `RosActionType[Goal, Result, Feedback]` combines a `RosAction` descriptor with
@@ -385,14 +424,21 @@ async main {
 Run the finite publisher with `moon run examples/node_talker`; it reads
 `ROS_DOMAIN_ID`, `ROS2_MBT_IP`, and `ROS2_MBT_MULTICAST_IP` from the environment.
 
-`RosNode::create_subscription` and `create_subscription_for` return a
-`RosSubscriptionHandle`; `RosNode::create_timer` returns a `RosTimerHandle`.
-Both handles expose `is_active()` and an idempotent `cancel()` that stops future
-callbacks and remains safe after repeated cancellation or after the node or
-executor has shut down. Cancelling a subscription also unregisters its
-participant endpoint so SEDP discovery state stays consistent. Subscription
-and publisher creation are transactional: a failed creation rolls back local
-node and participant registration before returning the original error.
+`RosNode::create_publisher` and `create_publisher_for` return a
+`RosNodePublisher`; `RosNode::create_subscription` and
+`create_subscription_for` return a `RosSubscriptionHandle`;
+`RosNode::create_timer` returns a `RosTimerHandle`. All three handles expose
+`is_active()` and an idempotent `cancel()` that stops future work and remains
+safe after repeated cancellation or after the node or executor has shut down.
+Cancelling a publisher or subscription also unregisters its participant
+endpoint so SEDP discovery state stays consistent. Publishing through an
+inactive, cancelled, or closed publisher returns an `InvalidState` error
+before encoding or publishing, and inactive publishers report zero subscriber
+and pending-sample counts. Closing a node deactivates and clears all
+publishers, subscriptions, and timers, and stops executor dispatch to its
+managed endpoints. Subscription and publisher creation are transactional: a
+failed creation rolls back local node and participant registration before
+returning the original error.
 
 `Executor::spin` runs persistent per-node discovery, datagram, timer, and
 heartbeat pumps that feed a bounded event queue, then executes subscription and

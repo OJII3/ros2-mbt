@@ -3,6 +3,7 @@ package "OJII3/ros2-mbt/ros/discovery"
 
 import {
   "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
   "OJII3/ros2-mbt/rtps/core",
 }
 
@@ -16,6 +17,8 @@ pub const ROS_DISCOVERY_INFO_TYPE_NAME : String = "rmw_dds_common::msg::dds_::Pa
 pub const ROS_GRAPH_PUBLICATION_ENTITY_KIND : Byte = 0x03
 
 pub const ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND : Byte = 0x04
+
+pub fn gid_from_guid(@core.Guid) -> Result[@rmw_dds_common.Gid, @errors.RosError]
 
 pub fn ros_discovery_info_to_sedp(@OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind, @core.Guid) -> Result[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, @errors.RosError]
 

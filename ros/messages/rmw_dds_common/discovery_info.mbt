@@ -19,12 +19,6 @@ pub fn Gid::new(data : Bytes) -> Result[Gid, @errors.RosError] {
 }
 
 ///|
-/// Build a ROS discovery GID from an RTPS GUID.
-pub fn Gid::from_guid(guid : @rtps.Guid) -> Gid {
-  Gid::new(guid.to_bytes()).unwrap()
-}
-
-///|
 /// Return the GID bytes.
 pub fn Gid::data(self : Gid) -> Bytes {
   self.data

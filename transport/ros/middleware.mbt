@@ -28,6 +28,12 @@ priv struct MiddlewareDiscovery {
 }
 
 ///|
+priv struct RosServiceResponseSample {
+  data : @rtps.DataSubmessage
+  source : @socket.Addr
+}
+
+///|
 priv struct MiddlewareServiceClient {
   service : @ros_types.RosService
   request_writer : @wire.ReliableDataWriter
@@ -35,6 +41,10 @@ priv struct MiddlewareServiceClient {
   response_reader_guid : @rtps.Guid
   wire_format : RosServiceWireFormat
   payload_client_id : UInt64
+  mut attached : Bool
+  responses : Array[RosServiceResponseSample]
+  mut control_pending : Int32
+  signal : RosDispatchSignal
 }
 
 ///|
@@ -111,6 +121,10 @@ fn MiddlewareServiceClient::new(
     payload_client_id: service_payload_client_id(
       @rtps.Guid::new(config.guid_prefix, config.request_writer_id),
     ),
+    attached: false,
+    responses: [],
+    control_pending: 0,
+    signal: RosDispatchSignal::new(),
   })
 }
 
@@ -173,10 +187,152 @@ async fn MiddlewareServiceClient::send_request_heartbeat(
 }
 
 ///|
+fn MiddlewareServiceClient::find_matching_response(
+  self : MiddlewareServiceClient,
+  request_identity : @rtps.SampleIdentity,
+) -> Result[Int32?, @errors.RosError] {
+  let mut index = 0
+  while index < self.responses.length() {
+    let sample = self.responses[index]
+    match self.wire_format {
+      DdsRpcInline => {
+        let related = match sample.data.related_sample_identity() {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
+        match related {
+          Some(identity) if identity == request_identity =>
+            return Ok(Some(index))
+          _ => ()
+        }
+      }
+      CycloneDdsPayload =>
+        match
+          @ros_types.ros_service_payload_from_cdr(
+            sample.data.serialized_payload(),
+          ) {
+          Ok((header, _)) =>
+            if header.client_id() == self.payload_client_id &&
+              header.sequence_number() == request_identity.sequence_number() {
+              return Ok(Some(index))
+            }
+          Err(_) => {
+            ignore(self.responses.remove(index))
+            continue
+          }
+        }
+    }
+    index += 1
+  }
+  Ok(None)
+}
+
+///|
+fn MiddlewareServiceClient::take_queued_response(
+  self : MiddlewareServiceClient,
+  request_identity : @rtps.SampleIdentity,
+) -> Result[(Bytes, @socket.Addr)?, @errors.RosError] {
+  let index = match self.find_matching_response(request_identity) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  match index {
+    Some(index) => {
+      let sample = self.responses.remove(index)
+      match self.wire_format {
+        DdsRpcInline =>
+          Ok(Some((sample.data.serialized_payload(), sample.source)))
+        CycloneDdsPayload => {
+          let (_, payload) = match
+            @ros_types.ros_service_payload_from_cdr(
+              sample.data.serialized_payload(),
+            ) {
+            Ok(value) => value
+            Err(message) => return Err(message)
+          }
+          Ok(Some((payload, sample.source)))
+        }
+      }
+    }
+    None => Ok(None)
+  }
+}
+
+///|
+async fn MiddlewareServiceClient::handle_message(
+  self : MiddlewareServiceClient,
+  message : @rtps.Message,
+  source : @socket.Addr,
+) -> Result[Unit, @errors.RosError] {
+  let control_handled = match
+    self.request_writer.handle_control_message(message) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let samples = match self.response_reader.handle_message(message, source) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let mut changed = false
+  if control_handled {
+    self.control_pending += 1
+    changed = true
+  }
+  for (data, source) in samples {
+    self.responses.push({ data, source, })
+    changed = true
+  }
+  if changed {
+    self.signal.notify()
+  }
+  Ok(())
+}
+
+///|
+fn MiddlewareServiceClient::attach_dispatch(
+  self : MiddlewareServiceClient,
+) -> Unit {
+  self.attached = true
+}
+
+///|
+fn MiddlewareServiceClient::abort_dispatch(
+  self : MiddlewareServiceClient,
+) -> Unit {
+  self.signal.close()
+}
+
+///|
+async fn MiddlewareServiceClient::receive_response_queued(
+  self : MiddlewareServiceClient,
+  request_identity : @rtps.SampleIdentity,
+) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
+  while true {
+    if self.signal.closed {
+      return Err(
+        @errors.RosError::invalid_state("the ROS service client is closed"),
+      )
+    }
+    let version = self.signal.version
+    match self.take_queued_response(request_identity) {
+      Ok(Some(response)) => return Ok(response)
+      Ok(None) => ()
+      Err(message) => return Err(message)
+    }
+    self.signal.wait_after(version)
+  } nobreak {
+    Err(@errors.RosError::invalid_state("the service response reader stopped"))
+  }
+}
+
+///|
 async fn MiddlewareServiceClient::receive_response(
   self : MiddlewareServiceClient,
   request_identity : @rtps.SampleIdentity,
 ) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
+  if self.attached {
+    return self.receive_response_queued(request_identity)
+  }
   match self.wire_format {
     DdsRpcInline => {
       let received = self.response_reader.receive_related_data(
@@ -221,7 +377,24 @@ async fn MiddlewareServiceClient::receive_response(
 async fn MiddlewareServiceClient::receive_request_control(
   self : MiddlewareServiceClient,
 ) -> Result[Unit, @errors.RosError] {
-  self.request_writer.receive_control()
+  if !self.attached {
+    return self.request_writer.receive_control()
+  }
+  while true {
+    let version = self.signal.version
+    if self.control_pending > 0 {
+      self.control_pending -= 1
+      return Ok(())
+    }
+    if self.signal.closed {
+      return Err(
+        @errors.RosError::invalid_state("the ROS service client is closed"),
+      )
+    }
+    self.signal.wait_after(version)
+  } nobreak {
+    Err(@errors.RosError::invalid_state("the service control reader stopped"))
+  }
 }
 
 ///|
@@ -750,6 +923,9 @@ priv struct MiddlewareServiceServer {
     (@rtps.DataSubmessage, @rtps.SampleIdentity, @socket.Addr),
   ]
   mut pending_request_index : Int32
+  mut attached : Bool
+  mut control_pending : Int32
+  signal : RosDispatchSignal
 }
 
 ///|
@@ -817,6 +993,9 @@ fn MiddlewareServiceServer::new(
     pending_payload_header: None,
     pending_requests: [],
     pending_request_index: 0,
+    attached: false,
+    control_pending: 0,
+    signal: RosDispatchSignal::new(),
   })
 }
 
@@ -831,6 +1010,26 @@ fn MiddlewareServiceServer::service(
 async fn MiddlewareServiceServer::receive_request(
   self : MiddlewareServiceServer,
 ) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), @errors.RosError] {
+  if self.attached {
+    while true {
+      if self.signal.closed {
+        return Err(
+          @errors.RosError::invalid_state("the ROS service server is closed"),
+        )
+      }
+      let version = self.signal.version
+      match self.take_request() {
+        Ok(Some(request)) => return Ok(request)
+        Ok(None) => ()
+        Err(message) => return Err(message)
+      }
+      self.signal.wait_after(version)
+    } nobreak {
+      return Err(
+        @errors.RosError::invalid_state("the service request reader stopped"),
+      )
+    }
+  }
   match self.take_request() {
     Ok(Some(request)) => return Ok(request)
     Ok(None) => ()
@@ -913,7 +1112,24 @@ async fn MiddlewareServiceServer::respond(
 async fn MiddlewareServiceServer::receive_response_control(
   self : MiddlewareServiceServer,
 ) -> Result[Unit, @errors.RosError] {
-  self.response_writer.receive_control()
+  if !self.attached {
+    return self.response_writer.receive_control()
+  }
+  while true {
+    let version = self.signal.version
+    if self.control_pending > 0 {
+      self.control_pending -= 1
+      return Ok(())
+    }
+    if self.signal.closed {
+      return Err(
+        @errors.RosError::invalid_state("the ROS service server is closed"),
+      )
+    }
+    self.signal.wait_after(version)
+  } nobreak {
+    Err(@errors.RosError::invalid_state("the service control reader stopped"))
+  }
 }
 
 ///|
@@ -922,12 +1138,19 @@ async fn MiddlewareServiceServer::handle_message(
   message : @rtps.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
-  if self.response_writer.handle_control_message(message) is Err(message) {
-    return Err(message)
+  let control_handled = match
+    self.response_writer.handle_control_message(message) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   let samples = match self.request_reader.handle_message(message, source) {
     Ok(samples) => samples
     Err(message) => return Err(message)
+  }
+  let mut changed = false
+  if control_handled {
+    self.control_pending += 1
+    changed = true
   }
   for (data, source) in samples {
     let identity = match data.sample_identity(message.header().guid_prefix()) {
@@ -935,8 +1158,33 @@ async fn MiddlewareServiceServer::handle_message(
       Err(message) => return Err(message)
     }
     self.pending_requests.push((data, identity, source))
+    changed = true
+  }
+  if changed {
+    self.signal.notify()
   }
   Ok(())
+}
+
+///|
+fn MiddlewareServiceServer::attach_dispatch(
+  self : MiddlewareServiceServer,
+) -> Unit {
+  self.attached = true
+}
+
+///|
+fn MiddlewareServiceServer::abort_dispatch(
+  self : MiddlewareServiceServer,
+) -> Unit {
+  self.signal.close()
+}
+
+///|
+async fn MiddlewareServiceServer::send_heartbeats(
+  self : MiddlewareServiceServer,
+) -> Result[Unit, @errors.RosError] {
+  self.response_writer.send_heartbeat()
 }
 
 ///|
