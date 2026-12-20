@@ -231,35 +231,8 @@ async test "service and parameter endpoint discovery report clear timeouts" {
     }
   }
   assert_true(@async.now() - started < 1000L)
-  let get_service = @ros_types.RosService::new(
-    "/node/get_parameters", "rcl_interfaces", "GetParameters",
-  ).unwrap()
-  let get_types_service = @ros_types.RosService::new(
-    "/node/get_parameter_types", "rcl_interfaces", "GetParameterTypes",
-  ).unwrap()
-  let set_service = @ros_types.RosService::new(
-    "/node/set_parameters", "rcl_interfaces", "SetParameters",
-  ).unwrap()
-  let set_atomically_service = @ros_types.RosService::new(
-    "/node/set_parameters_atomically", "rcl_interfaces", "SetParametersAtomically",
-  ).unwrap()
-  let list_service = @ros_types.RosService::new(
-    "/node/list_parameters", "rcl_interfaces", "ListParameters",
-  ).unwrap()
-  let describe_service = @ros_types.RosService::new(
-    "/node/describe_parameters", "rcl_interfaces", "DescribeParameters",
-  ).unwrap()
   match
-    @ros.RosParameterEndpoints::discover(
-      participant,
-      get_service,
-      get_types_service,
-      set_service,
-      set_atomically_service,
-      list_service,
-      describe_service,
-      timeout_ms=50,
-    ) {
+    @ros.RosParameterEndpoints::discover(participant, "/node", timeout_ms=50) {
     Ok(_) => fail("parameter discovery succeeded without any peer")
     Err(message) => {
       assert_eq(message.kind(), Timeout)

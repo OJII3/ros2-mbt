@@ -5,19 +5,13 @@ import {
   "OJII3/ros2-mbt/rtps",
   "OJII3/ros2-mbt/transport",
   "moonbitlang/core/async",
-  "moonbitlang/core/async/aqueue",
-  "moonbitlang/core/async/socket",
   "OJII3/ros2-mbt/errors",
 }
 
 supported_targets = "native"
 
 options(
-  "allow-experimental-packages": [
-    "moonbitlang/core/async",
-    "moonbitlang/core/async/aqueue",
-    "moonbitlang/core/async/socket",
-  ],
+  "allow-experimental-packages": [ "moonbitlang/core/async" ],
 )
 
 pkgtype(kind: "executable")

@@ -24,10 +24,14 @@ async test "executor discards malformed RTPS datagrams before valid data" {
     first_sequence_number: 1L,
   }).unwrap()
   let node = RosNode::new(participant, "/node_test", "executor_test").unwrap()
-  node.next_entity_key = 0x677068U
+  node.middleware.backend.next_entity_key = 0x677068U
   let after_graph_key = node.next_entity_id(0x03).unwrap()
-  assert_true(after_graph_key != @rtps.EntityId::new(b"gph", 0x03).unwrap())
-  node.next_entity_key = 1U
+  assert_eq(after_graph_key.key(), b"\x67\x70\x69")
+  let participant_id = participant.allocate_endpoint_id(0x04).unwrap()
+  assert_eq(participant_id.key(), b"\x67\x70\x6A")
+  assert_true(participant_id.key() != after_graph_key.key())
+  assert_true(participant_id.key() != b"gph")
+  node.middleware.backend.next_entity_key = 1U
   let topic = @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String").unwrap()
   let executor = Executor::new()
   let mut received = 0

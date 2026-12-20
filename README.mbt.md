@@ -47,13 +47,32 @@ participant sockets; participants built from caller-provided sockets borrow the
 user-data socket, and `DiscoverySession`/`DiscoveryService` own and close the
 discovery sockets handed to them.
 
-Service clients and servers are configured with `RosServiceClientConfig` and
-`RosServiceServerConfig`, plus a `wire_format` label that defaults to
-`DdsRpcInline`. Transport endpoint, participant, action, parameter, and
-discovery constructors take descriptive `*Config` records instead of long
-positional argument lists; `DiscoverySession::new` and `new_default` also accept
-an optional `receive_sockets` label. Endpoint metadata helpers use labelled
-optional arguments with standard defaults: `RosTopic::to_sedp` and
+High-level managed factories on `RosParticipant` own endpoint allocation,
+SEDP registration, discovery, construction, and cleanup:
+`create_service_client`/`create_service_client_for`,
+`create_service_server`/`create_service_server_for`,
+`create_action_client`/`create_action_client_for`,
+`create_action_server`/`create_action_server_for`, and
+`create_parameter_client`. They allocate entity IDs from the same participant
+allocator used by `RosNode` (`RosParticipant::allocate_endpoint_id`), roll back
+partial registrations on failure, and infer the remote service wire format when
+`wire_format` is omitted (`RosParticipant::service_wire_format_for` and
+`RosServiceWireFormat::from_vendor_id`). Managed service clients/servers,
+action clients/servers, and parameter clients own their local endpoints and
+unregister them on `close`; managed action clients also own their dedicated
+feedback/status sockets. Raw `RosServiceClientConfig`,
+`RosServiceServerConfig`, `RosActionClientConfig`, `RosActionServerConfig`, and
+`RosParameterClientConfig` constructors remain unmanaged escape hatches whose
+`close` only stops use. Action wire type hashes that cannot be derived from
+`RosActionType` are grouped in `RosActionTypeHashes`. The service client/server
+constructors accept a `wire_format` label that defaults to `DdsRpcInline`.
+Transport endpoint, participant, action, parameter, and discovery constructors
+take descriptive `*Config` records instead of long positional argument lists;
+`DiscoverySession::new` and `new_default` also accept an optional
+`receive_sockets` label. `RosParameterEndpoints::discover` takes the target node
+or parameter service prefix and derives the six standard `rcl_interfaces`
+parameter services. Endpoint metadata helpers use labelled optional arguments
+with standard defaults: `RosTopic::to_sedp` and
 `RosService::request_to_sedp`/`response_to_sedp` accept `qos`, `type_hash`, and
 `related_endpoint` options; `RosParticipant::register_*` methods accept
 optional type hashes; and `ReliableDataWriter::write` returns the written

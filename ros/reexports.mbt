@@ -15,6 +15,7 @@ pub using @endpoints {
   ros_service_payload_from_cdr,
   type RosAction,
   type RosActionType,
+  type RosActionTypeHashes,
   type RosMessageType,
   type RosService,
   type RosServicePayloadHeader,

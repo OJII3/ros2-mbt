@@ -208,6 +208,8 @@ pub using @action_msgs {type RosActionGoalStatusArray}
 
 pub using @endpoints {type RosActionType}
 
+pub using @endpoints {type RosActionTypeHashes}
+
 pub using @action_msgs {type RosCancelGoalRequest}
 
 pub using @action_msgs {type RosCancelGoalResponse}

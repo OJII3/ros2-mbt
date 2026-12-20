@@ -706,7 +706,7 @@ async test "duplicate endpoint creation failure leaves no ghost publisher" {
     .unwrap()
   assert_eq(helper.node.publishers.length(), 1)
   assert_eq(helper.participant.local_endpoints().length(), 3)
-  helper.node.next_entity_key = 1U
+  helper.participant.next_entity_key = 1U
   let result = helper.node.create_publisher(topic, "test_hash", fn(
     _value : String,
   ) {

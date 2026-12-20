@@ -24,6 +24,8 @@ pub struct RosActionClient {
   priv cancel_goal_client : RosServiceClient
   priv feedback_subscription : ReliableRosSubscription
   priv status_subscription : ReliableRosSubscription
+  priv mut ownership : RosOwnedResources?
+  priv mut closed : Bool
 }
 
 ///|
@@ -129,7 +131,43 @@ pub fn RosActionClient::new(
     cancel_goal_client: config.cancel_goal_client,
     feedback_subscription: config.feedback_subscription,
     status_subscription: config.status_subscription,
+    ownership: None,
+    closed: false,
   })
+}
+
+///|
+fn RosActionClient::ensure_open(
+  self : RosActionClient,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    Err(@errors.RosError::invalid_state("the ROS action client is closed"))
+  } else {
+    Ok(())
+  }
+}
+
+///|
+/// Unregister all local endpoints owned by a managed action client, close any
+/// dedicated feedback/status sockets it created, and stop further use.
+///
+/// Closing an action client composed from `RosActionClientConfig` only stops
+/// action use; caller-owned endpoints, subscribers, and sockets remain
+/// untouched. Closing is idempotent.
+pub async fn RosActionClient::close(
+  self : RosActionClient,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Ok(())
+  }
+  self.closed = true
+  match self.ownership {
+    Some(ownership) => {
+      self.ownership = None
+      ownership.close()
+    }
+    None => Ok(())
+  }
 }
 
 ///|
@@ -162,6 +200,9 @@ pub async fn RosActionClient::request_send_goal_payload(
   self : RosActionClient,
   serialized_request : Bytes,
 ) -> Result[Bytes, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   ros_action_client_request(self.send_goal_client, serialized_request)
 }
 
@@ -231,6 +272,9 @@ pub async fn RosActionClient::request_get_result_payload(
   self : RosActionClient,
   serialized_request : Bytes,
 ) -> Result[Bytes, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   ros_action_client_request(self.get_result_client, serialized_request)
 }
 
@@ -240,6 +284,9 @@ pub async fn RosActionClient::request_cancel_goal(
   self : RosActionClient,
   goal_id : Bytes,
 ) -> Result[@ros_types.RosCancelGoalResponse, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let goal_info = match @ros_types.RosActionGoalInfo::new(goal_id, 0, 0U) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -345,6 +392,9 @@ pub async fn RosActionClient::receive_feedback_payload(
   self : RosActionClient,
   goal_id : Bytes,
 ) -> Result[Bytes, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   if goal_id.length() != 16 {
     return Err(
       @errors.RosError::invalid_argument(
@@ -468,6 +518,9 @@ pub async fn RosActionClient::receive_next_goal_status(
   self : RosActionClient,
   goal_id : Bytes,
 ) -> Result[@ros_types.RosActionGoalStatus, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   if goal_id.length() != 16 {
     return Err(
       @errors.RosError::invalid_argument(

@@ -5,7 +5,6 @@ pub struct RosNode {
   priv subscriptions : Array[RosNodeSubscriptionState]
   priv publishers : Array[RosNodePublisherEntry]
   priv timers : Array[RosNodeTimerState]
-  priv mut next_entity_key : UInt32
   priv mut executor_attached : Bool
   priv mut closed : Bool
   priv mut next_timer_id : UInt64
@@ -90,7 +89,6 @@ pub async fn RosNode::new(
     subscriptions: [],
     publishers: [],
     timers: [],
-    next_entity_key: 1U,
     executor_attached: false,
     closed: false,
     next_timer_id: 1UL,
@@ -104,26 +102,7 @@ fn RosNode::next_entity_id(
   self : RosNode,
   kind : Byte,
 ) -> Result[@rtps.EntityId, @errors.RosError] {
-  if self.next_entity_key > 0xFFFFFFU {
-    return Err(
-      @errors.RosError::capacity_exceeded(
-        "the ROS node exhausted its RTPS endpoint identifiers",
-      ),
-    )
-  }
-  if self.next_entity_key == 0x677068U {
-    self.next_entity_key += 1U
-  }
-  let key = self.next_entity_key
-  self.next_entity_key += 1U
-  @rtps.EntityId::new(
-    Bytes::from_array([
-      (key >> 16).to_byte(),
-      (key >> 8).to_byte(),
-      key.to_byte(),
-    ]),
-    kind,
-  )
+  self.middleware.backend.allocate_endpoint_id(kind)
 }
 
 ///|

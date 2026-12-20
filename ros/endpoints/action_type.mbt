@@ -155,6 +155,25 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_result(
 }
 
 ///|
+/// The RIHS01 type hashes needed to advertise all service and topic endpoints
+/// of one ROS 2 action.
+///
+/// `RosActionType` carries the goal, result, and feedback payload codecs, while
+/// the action protocol wraps them in generated request, response,
+/// `FeedbackMessage`, and `GoalStatusArray` types whose hashes cannot be derived
+/// from the payload descriptors alone.
+pub(all) struct RosActionTypeHashes {
+  send_goal_request : String
+  send_goal_response : String
+  get_result_request : String
+  get_result_response : String
+  cancel_goal_request : String
+  cancel_goal_response : String
+  feedback : String
+  status : String
+}
+
+///|
 /// Encode a feedback message.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_feedback(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],

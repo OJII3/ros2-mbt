@@ -275,18 +275,14 @@ pub async fn RosParticipant::register_topic_endpoint(
   qos : @rtps.SedpQos,
   type_hash? : String,
 ) -> Result[Unit, @errors.RosError] {
-  let endpoint = match
-    topic.to_sedp(
-      kind,
-      @rtps.Guid::new(self.participant.participant_guid().prefix(), endpoint_id),
-      qos~,
-      type_hash?,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  endpoint.add_unicast_locator(self.user_locator)
-  self.register_endpoint(endpoint)
+  self.register_topic_endpoint_at(
+    topic,
+    kind,
+    endpoint_id,
+    qos,
+    self.user_locator,
+    type_hash?,
+  )
 }
 
 ///|
@@ -313,9 +309,6 @@ async fn RosParticipantLocked::register_service_server(
     Err(message) => return Err(message)
   }
   request.add_unicast_locator(participant.user_locator)
-  if self.register_endpoint(request) is Err(message) {
-    return Err(message)
-  }
   let response = match
     service.response_to_sedp(
       Publication,
@@ -327,7 +320,24 @@ async fn RosParticipantLocked::register_service_server(
     Err(message) => return Err(message)
   }
   response.add_unicast_locator(participant.user_locator)
-  self.register_endpoint(response)
+  let request_existed = participant.has_local_endpoint_registered(request_guid)
+  if self.register_endpoint(request) is Err(message) {
+    if !request_existed {
+      self.rollback_endpoint_registration(request_guid)
+    }
+    return Err(message)
+  }
+  let response_existed = participant.has_local_endpoint_registered(
+    response_guid,
+  )
+  if self.register_endpoint(response) is Err(message) {
+    if !response_existed {
+      self.rollback_endpoint_registration(response_guid)
+    }
+    self.rollback_endpoint_registration(request_guid)
+    return Err(message)
+  }
+  Ok(())
 }
 
 ///|
@@ -372,9 +382,6 @@ async fn RosParticipantLocked::register_service_client(
     Err(message) => return Err(message)
   }
   request.add_unicast_locator(participant.user_locator)
-  if self.register_endpoint(request) is Err(message) {
-    return Err(message)
-  }
   let response = match
     service.response_to_sedp(
       Subscription,
@@ -386,7 +393,24 @@ async fn RosParticipantLocked::register_service_client(
     Err(message) => return Err(message)
   }
   response.add_unicast_locator(participant.user_locator)
-  self.register_endpoint(response)
+  let request_existed = participant.has_local_endpoint_registered(request_guid)
+  if self.register_endpoint(request) is Err(message) {
+    if !request_existed {
+      self.rollback_endpoint_registration(request_guid)
+    }
+    return Err(message)
+  }
+  let response_existed = participant.has_local_endpoint_registered(
+    response_guid,
+  )
+  if self.register_endpoint(response) is Err(message) {
+    if !response_existed {
+      self.rollback_endpoint_registration(response_guid)
+    }
+    self.rollback_endpoint_registration(request_guid)
+    return Err(message)
+  }
+  Ok(())
 }
 
 ///|

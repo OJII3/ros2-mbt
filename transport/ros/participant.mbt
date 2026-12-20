@@ -56,6 +56,7 @@ pub struct RosParticipant {
   priv mut spdp_socket : @wire.Udp?
   priv ros_graph : RosGraph
   priv discovery_state : ParticipantDiscoveryState
+  priv mut next_entity_key : UInt32
 }
 
 ///|
@@ -133,6 +134,7 @@ fn RosParticipant::from_discovery_session_with_socket(
     spdp_socket: None,
     ros_graph: RosGraph::new(),
     discovery_state: ParticipantDiscoveryState::new(),
+    next_entity_key: 1U,
   })
 }
 
@@ -293,6 +295,38 @@ fn RosParticipant::local_participant_guid(self : RosParticipant) -> @rtps.Guid {
 ///|
 fn RosParticipant::local_vendor_id(self : RosParticipant) -> @rtps.VendorId {
   self.participant.vendor_id()
+}
+
+///|
+/// Allocate a fresh local endpoint entity identifier for `kind`.
+///
+/// ROS nodes, managed services, actions, and parameter clients all allocate
+/// through this participant so endpoint identifiers cannot collide. The
+/// default ROS graph discovery key `b"gph"` is skipped.
+pub fn RosParticipant::allocate_endpoint_id(
+  self : RosParticipant,
+  kind : Byte,
+) -> Result[@rtps.EntityId, @errors.RosError] {
+  if self.next_entity_key > 0xFFFFFFU {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS participant exhausted its RTPS endpoint identifiers",
+      ),
+    )
+  }
+  if self.next_entity_key == 0x677068U {
+    self.next_entity_key += 1U
+  }
+  let key = self.next_entity_key
+  self.next_entity_key += 1U
+  @rtps.EntityId::new(
+    Bytes::from_array([
+      (key >> 16).to_byte(),
+      (key >> 8).to_byte(),
+      key.to_byte(),
+    ]),
+    kind,
+  )
 }
 
 ///|

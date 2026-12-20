@@ -22,6 +22,8 @@ pub struct RosActionServer {
   priv cancel_goal_server : RosServiceServer
   priv feedback_publisher : ReliableRosPublisher
   priv status_publisher : ReliableRosPublisher
+  priv mut ownership : RosOwnedResources?
+  priv mut closed : Bool
 }
 
 ///|
@@ -113,7 +115,43 @@ pub fn RosActionServer::new(
     cancel_goal_server: config.cancel_goal_server,
     feedback_publisher: config.feedback_publisher,
     status_publisher: config.status_publisher,
+    ownership: None,
+    closed: false,
   })
+}
+
+///|
+fn RosActionServer::ensure_open(
+  self : RosActionServer,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    Err(@errors.RosError::invalid_state("the ROS action server is closed"))
+  } else {
+    Ok(())
+  }
+}
+
+///|
+/// Unregister all local endpoints owned by a managed action server and stop
+/// further use.
+///
+/// Closing an action server composed from `RosActionServerConfig` only stops
+/// action use; caller-owned endpoints, publishers, and sockets remain
+/// untouched. Closing is idempotent.
+pub async fn RosActionServer::close(
+  self : RosActionServer,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Ok(())
+  }
+  self.closed = true
+  match self.ownership {
+    Some(ownership) => {
+      self.ownership = None
+      ownership.close()
+    }
+    None => Ok(())
+  }
 }
 
 ///|
@@ -146,6 +184,9 @@ pub async fn RosActionServer::handle_message(
   message : @rtps.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   if self.send_goal_server.handle_message(message, source) is Err(message) {
     return Err(message)
   }
@@ -194,6 +235,9 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
 pub fn RosActionServer::take_send_goal_request_payload(
   self : RosActionServer,
 ) -> Result[(RosActionSendGoalPayload, @rtps.SampleIdentity)?, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let request = match self.send_goal_server.take_request() {
     Ok(Some(value)) => value
     Ok(None) => return Ok(None)
@@ -217,6 +261,9 @@ pub async fn RosActionServer::respond_send_goal(
   stamp_sec : Int32,
   stamp_nanosec : UInt32,
 ) -> Result[Unit, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let writer = @cdr.Writer::new()
   writer.write_bool(accepted)
   writer.write_i32(stamp_sec)
@@ -295,6 +342,9 @@ pub async fn RosActionServer::publish_feedback_payload(
   goal_id : Bytes,
   serialized_feedback : Bytes,
 ) -> Result[Unit, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let payload = match
     ros_action_feedback_payload(goal_id, serialized_feedback) {
     Ok(value) => value
@@ -312,6 +362,9 @@ pub async fn RosActionServer::publish_goal_status(
   stamp_sec : Int32,
   stamp_nanosec : UInt32,
 ) -> Result[Unit, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let goal_info = match
     @ros_types.RosActionGoalInfo::new(goal_id, stamp_sec, stamp_nanosec) {
     Ok(value) => value
@@ -346,6 +399,9 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_get_result_request
 pub fn RosActionServer::take_get_result_request_payload(
   self : RosActionServer,
 ) -> Result[(Bytes, @rtps.SampleIdentity)?, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let request = match self.get_result_server.take_request() {
     Ok(Some(value)) => value
     Ok(None) => return Ok(None)
@@ -368,6 +424,9 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::respond_get_resul
   status : Int32,
   result : ResultMsg,
 ) -> Result[Unit, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
@@ -391,6 +450,9 @@ pub async fn RosActionServer::respond_get_result_payload(
   status : Int32,
   serialized_result : Bytes,
 ) -> Result[Unit, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let payload = match
     ros_action_get_result_response(status, serialized_result) {
     Ok(value) => value
@@ -409,6 +471,9 @@ pub fn RosActionServer::take_cancel_goal_request(
   (@ros_types.RosCancelGoalRequest, @rtps.SampleIdentity)?,
   @errors.RosError,
 ] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let request = match self.cancel_goal_server.take_request() {
     Ok(Some(value)) => value
     Ok(None) => return Ok(None)
@@ -430,6 +495,9 @@ pub async fn RosActionServer::respond_cancel_goal(
   request_identity : @rtps.SampleIdentity,
   response : @ros_types.RosCancelGoalResponse,
 ) -> Result[Unit, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   self.cancel_goal_server.respond(request_identity, response.to_cdr_bytes())
 }
 
