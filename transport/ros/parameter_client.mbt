@@ -2,18 +2,18 @@
 /// The matching remote endpoints for the six ROS 2 parameter services of
 /// one node.
 pub struct RosParameterEndpoints {
-  priv get_request_subscription : @rtps.SedpEndpointData
-  priv get_response_publication : @rtps.SedpEndpointData
-  priv get_parameter_types_request_subscription : @rtps.SedpEndpointData
-  priv get_parameter_types_response_publication : @rtps.SedpEndpointData
-  priv set_request_subscription : @rtps.SedpEndpointData
-  priv set_response_publication : @rtps.SedpEndpointData
-  priv set_atomically_request_subscription : @rtps.SedpEndpointData
-  priv set_atomically_response_publication : @rtps.SedpEndpointData
-  priv list_request_subscription : @rtps.SedpEndpointData
-  priv list_response_publication : @rtps.SedpEndpointData
-  priv describe_request_subscription : @rtps.SedpEndpointData
-  priv describe_response_publication : @rtps.SedpEndpointData
+  priv get_request_subscription : @rtps_discovery.SedpEndpointData
+  priv get_response_publication : @rtps_discovery.SedpEndpointData
+  priv get_parameter_types_request_subscription : @rtps_discovery.SedpEndpointData
+  priv get_parameter_types_response_publication : @rtps_discovery.SedpEndpointData
+  priv set_request_subscription : @rtps_discovery.SedpEndpointData
+  priv set_response_publication : @rtps_discovery.SedpEndpointData
+  priv set_atomically_request_subscription : @rtps_discovery.SedpEndpointData
+  priv set_atomically_response_publication : @rtps_discovery.SedpEndpointData
+  priv list_request_subscription : @rtps_discovery.SedpEndpointData
+  priv list_response_publication : @rtps_discovery.SedpEndpointData
+  priv describe_request_subscription : @rtps_discovery.SedpEndpointData
+  priv describe_response_publication : @rtps_discovery.SedpEndpointData
 }
 
 ///|
@@ -42,7 +42,7 @@ fn ros_parameter_service(
   response_type_hash : String,
 ) -> Result[RosParameterService, @errors.RosError] {
   let service = match
-    @ros_types.RosService::new(
+    @ros_types.RosService::from_name(
       prefix + "/" + suffix,
       "rcl_interfaces",
       type_name,
@@ -374,87 +374,94 @@ fn RosParameterClient::ensure_open(
 ///|
 /// Unregister all local endpoints owned by a managed parameter client and stop
 /// further use. Closing an unmanaged client only stops use of this parameter
-/// client; caller-owned service clients remain untouched. Closing is
-/// idempotent.
+/// client; caller-owned service clients remain untouched. The handle is marked
+/// closed immediately, while failed unregister attempts remain owned and are
+/// retried by a later `close`.
 pub async fn RosParameterClient::close(
   self : RosParameterClient,
 ) -> Result[Unit, @errors.RosError] {
-  if self.closed {
-    return Ok(())
+  if !self.closed {
+    self.closed = true
+    self.close_constituent_dispatch()
   }
-  self.closed = true
-  self.abort_dispatch()
   match self.ownership {
-    Some(ownership) => {
-      self.ownership = None
-      let clients = [
-        self.get_client,
-        self.get_parameter_types_client,
-        self.set_client,
-        self.set_atomically_client,
-        self.list_client,
-        self.describe_client,
-      ]
-      let mut first_error : @errors.RosError? = None
-      for client in clients {
-        match client.close() {
-          Ok(_) => ()
-          Err(message) => if first_error is None { first_error = Some(message) }
-        }
-      }
+    Some(ownership) =>
       match ownership.close() {
-        Ok(_) =>
-          match first_error {
-            Some(message) => Err(message)
-            None => Ok(())
-          }
-        Err(message) =>
-          match first_error {
-            Some(first) => Err(first)
-            None => Err(message)
-          }
+        Ok(_) => {
+          self.ownership = None
+          Ok(())
+        }
+        Err(message) => Err(message)
       }
-    }
     None => Ok(())
   }
 }
 
 ///|
-fn RosParameterClient::attach_dispatch(self : RosParameterClient) -> Unit {
-  self.get_client.attach_dispatch()
-  self.get_parameter_types_client.attach_dispatch()
-  self.set_client.attach_dispatch()
-  self.set_atomically_client.attach_dispatch()
-  self.list_client.attach_dispatch()
-  self.describe_client.attach_dispatch()
+async fn RosParameterClient::close_constituent_dispatch(
+  self : RosParameterClient,
+) -> Unit {
+  let clients = [
+    self.get_client,
+    self.get_parameter_types_client,
+    self.set_client,
+    self.set_atomically_client,
+    self.list_client,
+    self.describe_client,
+  ]
+  for client in clients {
+    ignore(client.close())
+  }
 }
 
 ///|
-fn RosParameterClient::abort_dispatch(self : RosParameterClient) -> Unit {
-  self.get_client.abort_dispatch()
-  self.get_parameter_types_client.abort_dispatch()
-  self.set_client.abort_dispatch()
-  self.set_atomically_client.abort_dispatch()
-  self.list_client.abort_dispatch()
-  self.describe_client.abort_dispatch()
+fn RosParameterClient::shutdown_with_node(self : RosParameterClient) -> Unit {
+  if self.closed {
+    return
+  }
+  self.closed = true
+  let clients = [
+    self.get_client,
+    self.get_parameter_types_client,
+    self.set_client,
+    self.set_atomically_client,
+    self.list_client,
+    self.describe_client,
+  ]
+  for client in clients {
+    client.shutdown_with_node()
+  }
+  self.ownership = None
 }
 
 ///|
-fn RosParameterClient::is_open(self : RosParameterClient) -> Bool {
-  !self.closed
+fn RosParameterClient::is_dispatched(self : RosParameterClient) -> Bool {
+  self.get_client.is_dispatched() ||
+  self.get_parameter_types_client.is_dispatched() ||
+  self.set_client.is_dispatched() ||
+  self.set_atomically_client.is_dispatched() ||
+  self.list_client.is_dispatched() ||
+  self.describe_client.is_dispatched()
 }
 
 ///|
-/// Dispatch one user-socket datagram to all six parameter service clients.
+/// Process one datagram in direct-socket mode without reading the socket.
+/// Dispatcher-owned parameter clients reject this public entry point.
 pub async fn RosParameterClient::handle_message(
   self : RosParameterClient,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  self.attach_dispatch()
+  if self.is_dispatched() {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the ROS parameter client is owned by an executor dispatcher",
+      ),
+    )
+  }
   for
     client in [
       self.get_client,
@@ -479,7 +486,7 @@ async fn RosParticipant::register_managed_parameter_service(
   self : RosParticipant,
   service : RosParameterService,
   ownership : RosOwnedResources,
-) -> Result[(@rtps.EntityId, @rtps.EntityId), @errors.RosError] {
+) -> Result[(@core.EntityId, @core.EntityId), @errors.RosError] {
   self.register_managed_service_client(
     service.service,
     ownership,
@@ -492,13 +499,14 @@ async fn RosParticipant::register_managed_parameter_service(
 fn RosParticipant::parameter_service_client(
   self : RosParticipant,
   service : RosParameterService,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
+  request_writer_id : @core.EntityId,
+  request_subscription : @rtps_discovery.SedpEndpointData,
+  response_reader_id : @core.EntityId,
+  response_publication : @rtps_discovery.SedpEndpointData,
+  dispatch : RosDispatchOwnership,
 ) -> Result[RosServiceClient, @errors.RosError] {
   let wire_format = self.service_wire_format_for(response_publication)
-  RosServiceClient::new(
+  RosServiceClient::new_with_dispatch(
     self.service_client_config(
       service.service,
       request_writer_id,
@@ -506,25 +514,22 @@ fn RosParticipant::parameter_service_client(
       response_reader_id,
       response_publication,
     ),
-    wire_format~,
+    wire_format,
+    dispatch,
   )
 }
 
 ///|
-/// Create a managed parameter client for the six standard parameter services
-/// of `target` (a fully qualified node name or parameter service prefix).
-///
-/// The factory allocates all twelve local entity IDs, registers all six
-/// service client endpoint pairs transactionally, discovers the remote
-/// endpoints, infers the wire format, and constructs the six service clients.
-/// Any failure rolls back every registered local endpoint. The returned client
-/// owns all twelve endpoints; `RosParameterClient::close` unregisters them and
-/// stops use.
-pub async fn RosParticipant::create_parameter_client(
+/// Create a managed parameter client bound to an explicit dispatch owner.
+async fn RosParticipant::create_parameter_client_with_dispatch(
   self : RosParticipant,
   target : String,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms : Int32,
+  dispatch : RosDispatchOwnership,
 ) -> Result[RosParameterClient, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   if timeout_ms <= 0 {
     return Err(
       @errors.RosError::invalid_argument(
@@ -537,7 +542,8 @@ pub async fn RosParticipant::create_parameter_client(
     Err(message) => return Err(message)
   }
   let ownership = RosOwnedResources::new(self)
-  ownership.complete_or_rollback(async fn() {
+  let built_clients : Array[RosServiceClient] = []
+  let result = ownership.complete_or_rollback(async fn() {
     let (get_request_id, get_response_id) = match
       self.register_managed_parameter_service(services.get, ownership) {
       Ok(value) => value
@@ -586,10 +592,12 @@ pub async fn RosParticipant::create_parameter_client(
         endpoints.get_request_subscription(),
         get_response_id,
         endpoints.get_response_publication(),
+        dispatch,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_clients.push(get_client)
     let get_parameter_types_client = match
       self.parameter_service_client(
         services.get_parameter_types,
@@ -597,10 +605,12 @@ pub async fn RosParticipant::create_parameter_client(
         endpoints.get_parameter_types_request_subscription(),
         get_types_response_id,
         endpoints.get_parameter_types_response_publication(),
+        dispatch,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_clients.push(get_parameter_types_client)
     let set_client = match
       self.parameter_service_client(
         services.set,
@@ -608,10 +618,12 @@ pub async fn RosParticipant::create_parameter_client(
         endpoints.set_request_subscription(),
         set_response_id,
         endpoints.set_response_publication(),
+        dispatch,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_clients.push(set_client)
     let set_atomically_client = match
       self.parameter_service_client(
         services.set_atomically,
@@ -619,10 +631,12 @@ pub async fn RosParticipant::create_parameter_client(
         endpoints.set_atomically_request_subscription(),
         set_atomically_response_id,
         endpoints.set_atomically_response_publication(),
+        dispatch,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_clients.push(set_atomically_client)
     let list_client = match
       self.parameter_service_client(
         services.list,
@@ -630,10 +644,12 @@ pub async fn RosParticipant::create_parameter_client(
         endpoints.list_request_subscription(),
         list_response_id,
         endpoints.list_response_publication(),
+        dispatch,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_clients.push(list_client)
     let describe_client = match
       self.parameter_service_client(
         services.describe,
@@ -641,10 +657,12 @@ pub async fn RosParticipant::create_parameter_client(
         endpoints.describe_request_subscription(),
         describe_response_id,
         endpoints.describe_response_publication(),
+        dispatch,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_clients.push(describe_client)
     let client = match
       RosParameterClient::new({
         get_client,
@@ -660,13 +678,45 @@ pub async fn RosParticipant::create_parameter_client(
     client.ownership = Some(ownership)
     Ok(client)
   })
+  match result {
+    Ok(client) => Ok(client)
+    Err(message) => {
+      for client in built_clients {
+        ignore(client.close())
+      }
+      Err(message)
+    }
+  }
+}
+
+///|
+/// Create a managed parameter client for the six standard parameter services
+/// of `target` (a fully qualified node name or parameter service prefix).
+///
+/// The factory allocates all twelve local entity IDs, registers all six
+/// service client endpoint pairs transactionally, discovers the remote
+/// endpoints, infers the wire format, and constructs the six service clients.
+/// Any failure rolls back every registered local endpoint. The returned client
+/// is bound to the participant dispatcher and owns all twelve endpoints;
+/// `RosParameterClient::close` unregisters them, retains failed releases for
+/// retry, and stops use.
+pub async fn RosParticipant::create_parameter_client(
+  self : RosParticipant,
+  target : String,
+  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+) -> Result[RosParameterClient, @errors.RosError] {
+  self.create_parameter_client_with_dispatch(
+    target,
+    timeout_ms,
+    self.dispatch_ownership(),
+  )
 }
 
 ///|
 /// Return the get_parameters request subscription.
 pub fn RosParameterEndpoints::get_request_subscription(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.get_request_subscription
 }
 
@@ -674,7 +724,7 @@ pub fn RosParameterEndpoints::get_request_subscription(
 /// Return the get_parameters response publication.
 pub fn RosParameterEndpoints::get_response_publication(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.get_response_publication
 }
 
@@ -682,7 +732,7 @@ pub fn RosParameterEndpoints::get_response_publication(
 /// Return the get_parameter_types request subscription.
 pub fn RosParameterEndpoints::get_parameter_types_request_subscription(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.get_parameter_types_request_subscription
 }
 
@@ -690,7 +740,7 @@ pub fn RosParameterEndpoints::get_parameter_types_request_subscription(
 /// Return the get_parameter_types response publication.
 pub fn RosParameterEndpoints::get_parameter_types_response_publication(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.get_parameter_types_response_publication
 }
 
@@ -698,7 +748,7 @@ pub fn RosParameterEndpoints::get_parameter_types_response_publication(
 /// Return the set_parameters request subscription.
 pub fn RosParameterEndpoints::set_request_subscription(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.set_request_subscription
 }
 
@@ -706,7 +756,7 @@ pub fn RosParameterEndpoints::set_request_subscription(
 /// Return the set_parameters response publication.
 pub fn RosParameterEndpoints::set_response_publication(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.set_response_publication
 }
 
@@ -714,7 +764,7 @@ pub fn RosParameterEndpoints::set_response_publication(
 /// Return the set_parameters_atomically request subscription.
 pub fn RosParameterEndpoints::set_atomically_request_subscription(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.set_atomically_request_subscription
 }
 
@@ -722,7 +772,7 @@ pub fn RosParameterEndpoints::set_atomically_request_subscription(
 /// Return the set_parameters_atomically response publication.
 pub fn RosParameterEndpoints::set_atomically_response_publication(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.set_atomically_response_publication
 }
 
@@ -730,7 +780,7 @@ pub fn RosParameterEndpoints::set_atomically_response_publication(
 /// Return the list_parameters request subscription.
 pub fn RosParameterEndpoints::list_request_subscription(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.list_request_subscription
 }
 
@@ -738,7 +788,7 @@ pub fn RosParameterEndpoints::list_request_subscription(
 /// Return the list_parameters response publication.
 pub fn RosParameterEndpoints::list_response_publication(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.list_response_publication
 }
 
@@ -746,7 +796,7 @@ pub fn RosParameterEndpoints::list_response_publication(
 /// Return the describe_parameters request subscription.
 pub fn RosParameterEndpoints::describe_request_subscription(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.describe_request_subscription
 }
 
@@ -754,6 +804,6 @@ pub fn RosParameterEndpoints::describe_request_subscription(
 /// Return the describe_parameters response publication.
 pub fn RosParameterEndpoints::describe_response_publication(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.describe_response_publication
 }

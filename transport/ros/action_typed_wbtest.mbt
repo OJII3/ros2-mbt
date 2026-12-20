@@ -97,11 +97,11 @@ fn[T] test_action_message_type(
   write : (T, @cdr.Writer) -> Result[Unit, @errors.RosError],
   read : (@cdr.Reader) -> Result[T, @errors.RosError],
 ) -> @ros_types.RosMessageType[T] {
-  @ros_types.RosMessageType::new(
+  @ros_types.RosMessageType::from_parts(
     "example_interfaces",
     "action",
     type_name,
-    "RIHS01_test_" + type_name,
+    "RIHS01_5555555555555555555555555555555555555555555555555555555555555555",
     fn(value) {
       let writer = @cdr.Writer::new()
       match write(value, writer) {
@@ -127,9 +127,9 @@ fn[T] test_action_message_type(
       }
       Ok(value)
     },
-    write_cdr=write,
-    read_cdr=read,
-  )
+    write,
+    read,
+  ).unwrap()
 }
 
 ///|

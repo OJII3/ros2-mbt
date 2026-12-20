@@ -32,21 +32,17 @@ fn RosDiscoveryState::ingest(
 ///|
 fn RosDiscoveryState::remove_endpoint(
   self : RosDiscoveryState,
-  endpoint_guid : @rtps.Guid,
+  endpoint_guid : @core.Guid,
 ) -> Unit {
   let endpoint_gid_bytes = endpoint_guid.to_bytes()
   let remaining : Array[@ros_types.ParticipantEntitiesInfo] = []
   for info in self.ros_participants {
     let updated = @ros_types.ParticipantEntitiesInfo::new(info.gid())
     for node in info.node_entities_info_seq() {
-      let updated_node = match
-        @ros_types.NodeEntitiesInfo::new(
-          node.node_namespace(),
-          node.node_name(),
-        ) {
-        Ok(value) => value
-        Err(_) => continue
-      }
+      let updated_node = @ros_types.NodeEntitiesInfo::new(
+        node.node_namespace(),
+        node.node_name(),
+      )
       for gid in node.reader_gid_seq() {
         if gid.data() != endpoint_gid_bytes {
           updated_node.add_reader_gid(gid)
@@ -67,7 +63,7 @@ fn RosDiscoveryState::remove_endpoint(
 ///|
 fn RosDiscoveryState::remove_participant(
   self : RosDiscoveryState,
-  participant_guid : @rtps.Guid,
+  participant_guid : @core.Guid,
 ) -> Unit {
   let participant_gid_bytes = participant_guid.to_bytes()
   self.ros_participants = self.ros_participants.filter(fn(info) {
@@ -124,7 +120,7 @@ pub fn RosDiscoveryGraph::snapshot(
 /// Insert or replace one participant or endpoint discovery event.
 pub fn RosDiscoveryGraph::ingest(
   self : RosDiscoveryGraph,
-  event : @rtps.DiscoveryEvent,
+  event : @rtps_discovery.DiscoveryEvent,
 ) -> Unit {
   match event {
     EndpointRemoved(kind, endpoint_guid) => {
@@ -186,7 +182,7 @@ pub fn RosDiscoveryGraph::ros_participants(
 /// Return the discovered participants.
 pub fn RosDiscoveryGraph::participants(
   self : RosDiscoveryGraph,
-) -> Array[@rtps.SpdpParticipantData] {
+) -> Array[@rtps_discovery.SpdpParticipantData] {
   self.discovery.participants()
 }
 
@@ -194,8 +190,8 @@ pub fn RosDiscoveryGraph::participants(
 /// Return the vendor ID of the participant owning an endpoint GUID prefix.
 pub fn RosDiscoveryGraph::participant_vendor_id(
   self : RosDiscoveryGraph,
-  participant_guid : @rtps.Guid,
-) -> @rtps.VendorId? {
+  participant_guid : @core.Guid,
+) -> @core.VendorId? {
   self.discovery.participant_vendor_id(participant_guid)
 }
 
@@ -203,7 +199,7 @@ pub fn RosDiscoveryGraph::participant_vendor_id(
 /// Return the discovered publications.
 pub fn RosDiscoveryGraph::publications(
   self : RosDiscoveryGraph,
-) -> Array[@rtps.SedpEndpointData] {
+) -> Array[@rtps_discovery.SedpEndpointData] {
   self.discovery.publications()
 }
 
@@ -211,7 +207,7 @@ pub fn RosDiscoveryGraph::publications(
 /// Return the discovered subscriptions.
 pub fn RosDiscoveryGraph::subscriptions(
   self : RosDiscoveryGraph,
-) -> Array[@rtps.SedpEndpointData] {
+) -> Array[@rtps_discovery.SedpEndpointData] {
   self.discovery.subscriptions()
 }
 
@@ -221,7 +217,7 @@ pub fn RosDiscoveryGraph::find_publications(
   self : RosDiscoveryGraph,
   topic_name : String,
   type_name : String,
-) -> Array[@rtps.SedpEndpointData] {
+) -> Array[@rtps_discovery.SedpEndpointData] {
   self.discovery.find_publications(topic_name, type_name)
 }
 
@@ -231,7 +227,7 @@ pub fn RosDiscoveryGraph::find_subscriptions(
   self : RosDiscoveryGraph,
   topic_name : String,
   type_name : String,
-) -> Array[@rtps.SedpEndpointData] {
+) -> Array[@rtps_discovery.SedpEndpointData] {
   self.discovery.find_subscriptions(topic_name, type_name)
 }
 
@@ -239,7 +235,7 @@ pub fn RosDiscoveryGraph::find_subscriptions(
 /// Return publications matching a subscription's topic, type, and basic QoS.
 pub fn RosDiscoveryGraph::find_compatible_publications(
   self : RosDiscoveryGraph,
-  subscription : @rtps.SedpEndpointData,
-) -> Result[Array[@rtps.SedpEndpointData], @errors.RosError] {
+  subscription : @rtps_discovery.SedpEndpointData,
+) -> Result[Array[@rtps_discovery.SedpEndpointData], @errors.RosError] {
   self.discovery.find_compatible_publications(subscription)
 }

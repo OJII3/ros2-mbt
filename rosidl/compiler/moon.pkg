@@ -3,4 +3,5 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/string",
   "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/ros/names",
 }

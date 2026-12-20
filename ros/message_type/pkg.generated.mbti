@@ -4,6 +4,7 @@ package "OJII3/ros2-mbt/ros/message_type"
 import {
   "OJII3/ros2-mbt/cdr",
   "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/ros/names",
 }
 
 // Values
@@ -12,19 +13,15 @@ import {
 
 // Types and methods
 pub struct RosMessageType[T] {
-  package_name : String
-  interface_namespace : String
-  type_name : String
-  type_hash : String
-  encoder : (T) -> Result[Bytes, @errors.RosError]
-  decoder : (Bytes) -> Result[T, @errors.RosError]
-  body_encoder : ((T, @cdr.Writer) -> Result[Unit, @errors.RosError])?
-  body_decoder : ((@cdr.Reader) -> Result[T, @errors.RosError])?
+  // private fields
 }
 pub fn[T] RosMessageType::decode(Self[T], Bytes) -> Result[T, @errors.RosError]
 pub fn[T] RosMessageType::encode(Self[T], T) -> Result[Bytes, @errors.RosError]
+pub fn[T] RosMessageType::from_parts(String, String, String, String, (T) -> Result[Bytes, @errors.RosError], (Bytes) -> Result[T, @errors.RosError], (T, @cdr.Writer) -> Result[Unit, @errors.RosError], (@cdr.Reader) -> Result[T, @errors.RosError]) -> Result[Self[T], @errors.RosError]
+pub fn[T] RosMessageType::hash(Self[T]) -> @names.RosTypeHash
+pub fn[T] RosMessageType::identity(Self[T]) -> @names.RosTypeIdentity
 pub fn[T] RosMessageType::interface_namespace(Self[T]) -> String
-pub fn[T] RosMessageType::new(String, String, String, String, (T) -> Result[Bytes, @errors.RosError], (Bytes) -> Result[T, @errors.RosError], write_cdr? : (T, @cdr.Writer) -> Result[Unit, @errors.RosError], read_cdr? : (@cdr.Reader) -> Result[T, @errors.RosError]) -> Self[T]
+pub fn[T] RosMessageType::new(@names.RosTypeIdentity, @names.RosTypeHash, (T) -> Result[Bytes, @errors.RosError], (Bytes) -> Result[T, @errors.RosError], (T, @cdr.Writer) -> Result[Unit, @errors.RosError], (@cdr.Reader) -> Result[T, @errors.RosError]) -> Self[T]
 pub fn[T] RosMessageType::package_name(Self[T]) -> String
 pub fn[T] RosMessageType::read_body(Self[T], @cdr.Reader) -> Result[T, @errors.RosError]
 pub fn[T] RosMessageType::type_hash(Self[T]) -> String

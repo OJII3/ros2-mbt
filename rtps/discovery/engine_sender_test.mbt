@@ -269,7 +269,7 @@ test "lost discovery samples repair through periodic full history heartbeat and 
               if submessage.id() == Data {
                 let data = @core.DataSubmessage::from_submessage(submessage).unwrap()
                 assert_eq(data.writer_sequence_number(), 1L)
-                reader.accept_data(data).unwrap()
+                ignore(reader.accept_data(data).unwrap())
                 recovered_first_sample = true
               }
             }

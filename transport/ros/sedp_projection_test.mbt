@@ -1,0 +1,140 @@
+///|
+fn sedp_test_guid(kind : Byte) -> @core.Guid {
+  let prefix = @core.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let entity_id = @core.EntityId::new(b"abc", kind).unwrap()
+  @core.Guid::new(prefix, entity_id)
+}
+
+///|
+test "ROS topic projection maps names and QoS into SEDP metadata" {
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
+  let endpoint = @ros.ros_topic_to_sedp(
+    topic,
+    Publication,
+    sedp_test_guid(0xC2),
+  ).unwrap()
+  assert_eq(endpoint.topic_name(), "rt/chatter")
+  assert_eq(endpoint.type_name(), "std_msgs::msg::dds_::String_")
+  let qos = endpoint.qos().unwrap()
+  assert_eq(qos.reliability(), @rtps_discovery.RELIABILITY_RELIABLE)
+  assert_eq(qos.durability(), @rtps_discovery.DURABILITY_VOLATILE)
+  assert_eq(qos.history(), @rtps_discovery.HISTORY_KEEP_LAST)
+  assert_eq(qos.depth(), 10)
+  assert_eq(qos.deadline_seconds(), 0x7FFFFFFF)
+  assert_eq(qos.deadline_fraction(), 0xFFFFFFFFU)
+  assert_eq(qos.liveliness(), @rtps_discovery.LIVELINESS_AUTOMATIC)
+  assert_true(
+    @ros.ros_topic_to_sedp(
+      topic,
+      Publication,
+      sedp_test_guid(0xC2),
+      qos=@rtps_discovery.SedpQos::new(99U, 0U, 0U, 1),
+    )
+    is Err(_),
+  )
+  assert_true(
+    @ros.ros_topic_to_sedp(
+      topic,
+      Publication,
+      sedp_test_guid(0xC2),
+      qos=@rtps_discovery.SedpQos::new(
+        @rtps_discovery.RELIABILITY_RELIABLE,
+        @rtps_discovery.DURABILITY_VOLATILE,
+        @rtps_discovery.HISTORY_KEEP_LAST,
+        10,
+      ).with_data_representation([]),
+    )
+    is Err(_),
+  )
+}
+
+///|
+test "ROS topic projection advertises explicit type hashes and data representation" {
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
+  let type_hash = "RIHS01_df668c740482bbd48fb39d76a70dfd4bd59db1288021743503259e948f6b1a18"
+  let qos = @rtps_discovery.SedpQos::default()
+    .with_deadline(2, 500_000_000U)
+    .unwrap()
+    .with_liveliness(
+      @rtps_discovery.LIVELINESS_MANUAL_BY_TOPIC,
+      5,
+      250_000_000U,
+    )
+    .unwrap()
+  let endpoint = @ros.ros_topic_to_sedp(
+    topic,
+    Publication,
+    sedp_test_guid(0xC2),
+    qos~,
+    type_hash~,
+  ).unwrap()
+  let decoded_qos = endpoint.qos().unwrap()
+  assert_eq(decoded_qos.deadline_seconds(), 2)
+  assert_eq(
+    decoded_qos.liveliness(),
+    @rtps_discovery.LIVELINESS_MANUAL_BY_TOPIC,
+  )
+  assert_eq(endpoint.type_hash(), Ok(Some(type_hash)))
+}
+
+///|
+test "ROS service projection links request and response endpoints" {
+  let service = @ros_types.RosService::from_name(
+    "/add_two_ints", "example_interfaces", "AddTwoInts",
+  ).unwrap()
+  let request_guid = sedp_test_guid(0xC7)
+  let response_guid = sedp_test_guid(0xC2)
+  let request = @ros.ros_service_request_to_sedp(
+    service,
+    Subscription,
+    request_guid,
+    related_endpoint=response_guid,
+  ).unwrap()
+  let response = @ros.ros_service_response_to_sedp(
+    service,
+    Publication,
+    response_guid,
+    related_endpoint=request_guid,
+  ).unwrap()
+  assert_eq(request.topic_name(), "rq/add_two_intsRequest")
+  assert_eq(
+    request.type_name(),
+    "example_interfaces::srv::dds_::AddTwoInts_Request_",
+  )
+  assert_eq(response.topic_name(), "rr/add_two_intsReply")
+  assert_eq(
+    response.type_name(),
+    "example_interfaces::srv::dds_::AddTwoInts_Response_",
+  )
+  assert_eq(
+    request.qos().unwrap().reliability(),
+    @rtps_discovery.RELIABILITY_RELIABLE,
+  )
+  assert_eq(request.qos().unwrap().history(), @rtps_discovery.HISTORY_KEEP_LAST)
+  assert_eq(request.qos().unwrap().depth(), 10)
+  let decoded_request = @rtps_discovery.SedpEndpointData::from_cdr_bytes(
+    Subscription,
+    request.to_cdr_bytes().unwrap(),
+  ).unwrap()
+  assert_eq(decoded_request.type_hash(), Ok(None))
+  assert_true(
+    @ros.ros_service_request_to_sedp(
+      service,
+      Subscription,
+      request_guid,
+      qos=@rtps_discovery.SedpQos::new(
+        @rtps_discovery.RELIABILITY_BEST_EFFORT,
+        @rtps_discovery.DURABILITY_VOLATILE,
+        @rtps_discovery.HISTORY_KEEP_LAST,
+        10,
+      ),
+    )
+    is Err(_),
+  )
+}

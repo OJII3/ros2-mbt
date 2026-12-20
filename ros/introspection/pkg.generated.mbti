@@ -3,11 +3,14 @@ package "OJII3/ros2-mbt/ros/introspection"
 
 import {
   "OJII3/ros2-mbt/errors",
-  "OJII3/ros2-mbt/rosidl/compiler",
+  "OJII3/ros2-mbt/ros/names",
+  "moonbitlang/core/debug",
 }
 
 // Values
 pub async fn load_message_schema(String) -> Result[MessageSchema, @errors.RosError]
+
+pub async fn load_message_schema_for(@names.RosTypeIdentity) -> Result[MessageSchema, @errors.RosError]
 
 // Errors
 
@@ -15,8 +18,48 @@ pub async fn load_message_schema(String) -> Result[MessageSchema, @errors.RosErr
 pub struct MessageSchema {
   // private fields
 }
-pub fn MessageSchema::find(Self, String, String) -> @compiler.MessageDefinition?
-pub fn MessageSchema::root(Self) -> @compiler.MessageDefinition
+pub fn MessageSchema::definitions(Self) -> Array[SchemaMessage]
+pub fn MessageSchema::find(Self, @names.RosTypeIdentity) -> SchemaMessage?
+pub fn MessageSchema::root(Self) -> SchemaMessage
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SchemaCollection {
+  Scalar
+  FixedArray(Int32)
+  Sequence
+  BoundedSequence(Int32)
+}
+pub fn SchemaCollection::equal(Self, Self) -> Bool
+pub fn SchemaCollection::fixed_array_length(Self) -> Int32?
+pub fn SchemaCollection::is_sequence(Self) -> Bool
+pub fn SchemaCollection::not_equal(Self, Self) -> Bool
+pub fn SchemaCollection::sequence_bound(Self) -> Int32?
+pub fn SchemaCollection::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub struct SchemaField {
+  // private fields
+}
+pub fn SchemaField::collection(Self) -> SchemaCollection
+pub fn SchemaField::equal(Self, Self) -> Bool
+pub fn SchemaField::name(Self) -> String
+pub fn SchemaField::not_equal(Self, Self) -> Bool
+pub fn SchemaField::string_upper_bound(Self) -> Int32?
+pub fn SchemaField::to_repr(Self) -> @debug.Repr
+pub fn SchemaField::type_name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct SchemaMessage {
+  // private fields
+}
+pub fn SchemaMessage::equal(Self, Self) -> Bool
+pub fn SchemaMessage::fields(Self) -> Array[SchemaField]
+pub fn SchemaMessage::identity(Self) -> @names.RosTypeIdentity
+pub fn SchemaMessage::interface_namespace(Self) -> String
+pub fn SchemaMessage::not_equal(Self, Self) -> Bool
+pub fn SchemaMessage::package_name(Self) -> String
+pub fn SchemaMessage::to_repr(Self) -> @debug.Repr
+pub fn SchemaMessage::type_name(Self) -> String
 
 // Type aliases
 

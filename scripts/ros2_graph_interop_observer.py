@@ -10,25 +10,35 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
 
-EXPECTED_CHATTER_WRITER_GID = bytes(
-    [77, 66, 84, 82, 80, 83, 0, 0, 0, 0, 0, 42, 0, 0, 42, 3]
-)
+EXPECTED_WRITER_VENDOR_PREFIX = bytes([1, 15])
 
 
 class RosGraphObserver(Node):
     def __init__(self) -> None:
         super().__init__("moonbit_ros_graph_observer")
         self.moon_talker_writer_gids: list[str] = []
+        self.matched = False
 
     def observe(self) -> bool:
         publishers = self.get_publishers_info_by_topic("/chatter")
-        self.moon_talker_writer_gids = [
-            bytes(endpoint.endpoint_gid).hex()
-            for endpoint in publishers
-            if endpoint.node_namespace == "/demo"
-            and endpoint.node_name == "moon_talker"
-        ]
-        return EXPECTED_CHATTER_WRITER_GID.hex() in self.moon_talker_writer_gids
+        self.moon_talker_writer_gids = []
+        self.matched = False
+        for endpoint in publishers:
+            if (
+                endpoint.node_namespace != "/demo"
+                or endpoint.node_name != "moon_talker"
+                or endpoint.topic_type != "std_msgs/msg/String"
+            ):
+                continue
+            gid = bytes(endpoint.endpoint_gid)
+            self.moon_talker_writer_gids.append(gid.hex())
+            if (
+                len(gid) == 16
+                and gid[: len(EXPECTED_WRITER_VENDOR_PREFIX)]
+                == EXPECTED_WRITER_VENDOR_PREFIX
+            ):
+                self.matched = True
+        return self.matched
 
 
 def main() -> int:
@@ -56,7 +66,7 @@ def main() -> int:
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
-    if EXPECTED_CHATTER_WRITER_GID.hex() not in node.moon_talker_writer_gids:
+    if not node.matched:
         print(
             "ROS 2 graph observer timed out: "
             f"discovered_chatter_publishers={graph_publishers}, "

@@ -6,22 +6,69 @@ pub struct Gid {
 }
 
 ///|
-/// Create a ROS discovery GID.
-pub fn Gid::new(data : Bytes) -> Result[Gid, @errors.RosError] {
-  if data.length() != 16 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "a ROS discovery GID must contain exactly 16 bytes",
-      ),
-    )
-  }
-  Ok({ data, })
+/// Create a ROS discovery GID. The 16-byte length is enforced when writing.
+pub fn Gid::new(data : Bytes) -> Gid {
+  { data, }
 }
 
 ///|
 /// Return the GID bytes.
 pub fn Gid::data(self : Gid) -> Bytes {
   self.data
+}
+
+///|
+/// Write a GID into a CDR stream.
+pub fn Gid::write_cdr(
+  self : Gid,
+  writer : @cdr.Writer,
+) -> Result[Unit, @errors.RosError] {
+  if self.data.length() != 16 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a ROS discovery GID must contain exactly 16 bytes",
+      ),
+    )
+  }
+  writer.write_byte_array(self.data)
+  Ok(())
+}
+
+///|
+/// Read a GID from a CDR stream.
+pub fn Gid::read_cdr(reader : @cdr.Reader) -> Result[Gid, @errors.RosError] {
+  let data = match reader.read_byte_array(16) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok(Gid::new(data))
+}
+
+///|
+/// Serialize a GID as CDR bytes.
+pub fn Gid::to_cdr_bytes(self : Gid) -> Result[Bytes, @errors.RosError] {
+  let writer = @cdr.Writer::new()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
+}
+
+///|
+/// Parse a GID from CDR bytes.
+pub fn Gid::from_cdr_bytes(input : Bytes) -> Result[Gid, @errors.RosError] {
+  let reader = match @cdr.Reader::from_bytes(input) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let value = match Gid::read_cdr(reader) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if !reader.remaining_is_zero_filled() {
+    return Err(@errors.RosError::invalid_data("trailing bytes after Gid"))
+  }
+  Ok(value)
 }
 
 ///|
@@ -51,18 +98,13 @@ fn discovery_info_validate_string(
 }
 
 ///|
-/// Create node entity information.
+/// Create node entity information. Bounded string lengths are enforced when
+/// writing and reading the message.
 pub fn NodeEntitiesInfo::new(
   node_namespace : String,
   node_name : String,
-) -> Result[NodeEntitiesInfo, @errors.RosError] {
-  if discovery_info_validate_string(node_namespace, "namespace") is Err(message) {
-    return Err(message)
-  }
-  if discovery_info_validate_string(node_name, "name") is Err(message) {
-    return Err(message)
-  }
-  Ok({ node_namespace, node_name, reader_gid_seq: [], writer_gid_seq: [], })
+) -> NodeEntitiesInfo {
+  { node_namespace, node_name, reader_gid_seq: [], writer_gid_seq: [], }
 }
 
 ///|
@@ -186,36 +228,6 @@ pub fn ParticipantEntitiesInfo::add_node(
 }
 
 ///|
-fn discovery_info_write_gid(writer : @cdr.Writer, gid : Gid) -> Unit {
-  writer.write_byte_array(gid.data)
-}
-
-///|
-fn discovery_info_read_gid(
-  reader : @cdr.Reader,
-  gid_size : Int32,
-) -> Result[Gid, @errors.RosError] {
-  let data = match reader.read_byte_array(gid_size) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  // Humble serialized rmw_dds_common/Gid as 24 bytes. Its DDS GUID is the
-  // first 16 bytes; the remaining bytes are reserved by that version.
-  Gid::new(data[0:16].to_owned())
-}
-
-///|
-fn discovery_info_write_gid_sequence(
-  writer : @cdr.Writer,
-  gids : Array[Gid],
-) -> Unit {
-  writer.write_u32(gids.length().reinterpret_as_uint())
-  for gid in gids {
-    discovery_info_write_gid(writer, gid)
-  }
-}
-
-///|
 fn discovery_info_read_gid_sequence(
   reader : @cdr.Reader,
   gid_size : Int32,
@@ -224,7 +236,7 @@ fn discovery_info_read_gid_sequence(
     Ok(value) => value.reinterpret_as_int()
     Err(message) => return Err(message)
   }
-  if length < 0 || length > reader.remaining() / gid_size {
+  if length < 0 || gid_size <= 0 || length > reader.remaining() / gid_size {
     return Err(
       @errors.RosError::invalid_data(
         "a ROS discovery GID sequence is truncated",
@@ -233,12 +245,13 @@ fn discovery_info_read_gid_sequence(
   }
   let result : Array[Gid] = []
   for _ in 0..<length {
-    result.push(
-      match discovery_info_read_gid(reader, gid_size) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      },
-    )
+    let raw = match reader.read_byte_array(gid_size) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    // Humble serialized rmw_dds_common/Gid as 24 bytes. Its DDS GUID is the
+    // first 16 bytes; the remaining bytes are reserved by that version.
+    result.push(Gid::new(raw[0:16].to_owned()))
   }
   Ok(result)
 }
@@ -247,11 +260,29 @@ fn discovery_info_read_gid_sequence(
 fn discovery_info_write_node(
   writer : @cdr.Writer,
   node : NodeEntitiesInfo,
-) -> Unit {
+) -> Result[Unit, @errors.RosError] {
+  if discovery_info_validate_string(node.node_namespace, "namespace")
+    is Err(message) {
+    return Err(message)
+  }
+  if discovery_info_validate_string(node.node_name, "name") is Err(message) {
+    return Err(message)
+  }
   writer.write_string(node.node_namespace)
   writer.write_string(node.node_name)
-  discovery_info_write_gid_sequence(writer, node.reader_gid_seq)
-  discovery_info_write_gid_sequence(writer, node.writer_gid_seq)
+  writer.write_u32(node.reader_gid_seq.length().reinterpret_as_uint())
+  for gid in node.reader_gid_seq {
+    if gid.write_cdr(writer) is Err(message) {
+      return Err(message)
+    }
+  }
+  writer.write_u32(node.writer_gid_seq.length().reinterpret_as_uint())
+  for gid in node.writer_gid_seq {
+    if gid.write_cdr(writer) is Err(message) {
+      return Err(message)
+    }
+  }
+  Ok(())
 }
 
 ///|
@@ -263,9 +294,15 @@ fn discovery_info_read_node(
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  if discovery_info_validate_string(node_namespace, "namespace") is Err(message) {
+    return Err(message)
+  }
   let node_name = match reader.read_string() {
     Ok(value) => value
     Err(message) => return Err(message)
+  }
+  if discovery_info_validate_string(node_name, "name") is Err(message) {
+    return Err(message)
   }
   let reader_gid_seq = match
     discovery_info_read_gid_sequence(reader, gid_size) {
@@ -277,25 +314,36 @@ fn discovery_info_read_node(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let node = match NodeEntitiesInfo::new(node_namespace, node_name) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  for gid in reader_gid_seq {
-    node.reader_gid_seq.push(gid)
-  }
-  for gid in writer_gid_seq {
-    node.writer_gid_seq.push(gid)
-  }
-  Ok(node)
+  Ok({ node_namespace, node_name, reader_gid_seq, writer_gid_seq, })
+}
+
+///|
+/// Write `NodeEntitiesInfo` fields into a CDR stream.
+pub fn NodeEntitiesInfo::write_cdr(
+  self : NodeEntitiesInfo,
+  writer : @cdr.Writer,
+) -> Result[Unit, @errors.RosError] {
+  discovery_info_write_node(writer, self)
+}
+
+///|
+/// Read `NodeEntitiesInfo` fields from a CDR stream.
+pub fn NodeEntitiesInfo::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[NodeEntitiesInfo, @errors.RosError] {
+  discovery_info_read_node(reader, 16)
 }
 
 ///|
 /// Serialize `NodeEntitiesInfo` as CDR little-endian.
-pub fn NodeEntitiesInfo::to_cdr_bytes(self : NodeEntitiesInfo) -> Bytes {
+pub fn NodeEntitiesInfo::to_cdr_bytes(
+  self : NodeEntitiesInfo,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
-  discovery_info_write_node(writer, self)
-  writer.to_bytes()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
 }
 
 ///|
@@ -326,7 +374,7 @@ fn discovery_info_read_node_from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if !reader.remaining_is_zero_padding(4) {
+  if reader.remaining() != 0 {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after ROS NodeEntitiesInfo",
@@ -337,17 +385,41 @@ fn discovery_info_read_node_from_cdr_bytes(
 }
 
 ///|
+/// Write `ParticipantEntitiesInfo` fields into a CDR stream.
+pub fn ParticipantEntitiesInfo::write_cdr(
+  self : ParticipantEntitiesInfo,
+  writer : @cdr.Writer,
+) -> Result[Unit, @errors.RosError] {
+  if self.gid.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  writer.write_u32(self.node_entities_info_seq.length().reinterpret_as_uint())
+  for node in self.node_entities_info_seq {
+    if discovery_info_write_node(writer, node) is Err(message) {
+      return Err(message)
+    }
+  }
+  Ok(())
+}
+
+///|
+/// Read `ParticipantEntitiesInfo` fields from a CDR stream.
+pub fn ParticipantEntitiesInfo::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[ParticipantEntitiesInfo, @errors.RosError] {
+  discovery_info_read_participant(reader, 16)
+}
+
+///|
 /// Serialize `ParticipantEntitiesInfo` as CDR little-endian.
 pub fn ParticipantEntitiesInfo::to_cdr_bytes(
   self : ParticipantEntitiesInfo,
-) -> Bytes {
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
-  discovery_info_write_gid(writer, self.gid)
-  writer.write_u32(self.node_entities_info_seq.length().reinterpret_as_uint())
-  for node in self.node_entities_info_seq {
-    discovery_info_write_node(writer, node)
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
   }
-  writer.to_bytes()
+  Ok(writer.to_bytes())
 }
 
 ///|
@@ -366,18 +438,15 @@ pub fn ParticipantEntitiesInfo::from_cdr_bytes(
 }
 
 ///|
-fn discovery_info_read_participant_from_cdr_bytes(
-  input : Bytes,
+fn discovery_info_read_participant(
+  reader : @cdr.Reader,
   gid_size : Int32,
 ) -> Result[ParticipantEntitiesInfo, @errors.RosError] {
-  let reader = match @cdr.Reader::from_bytes(input) {
+  let raw_gid = match reader.read_byte_array(gid_size) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let gid = match discovery_info_read_gid(reader, gid_size) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
+  let gid = Gid::new(raw_gid[0:16].to_owned())
   let length = match reader.read_u32() {
     Ok(value) => value.reinterpret_as_int()
     Err(message) => return Err(message)
@@ -389,21 +458,37 @@ fn discovery_info_read_participant_from_cdr_bytes(
       ),
     )
   }
-  let result = ParticipantEntitiesInfo::new(gid)
+  let nodes : Array[NodeEntitiesInfo] = []
   for _ in 0..<length {
-    result.node_entities_info_seq.push(
+    nodes.push(
       match discovery_info_read_node(reader, gid_size) {
         Ok(value) => value
         Err(message) => return Err(message)
       },
     )
   }
-  if !reader.remaining_is_zero_padding(4) {
+  Ok({ gid, node_entities_info_seq: nodes, })
+}
+
+///|
+fn discovery_info_read_participant_from_cdr_bytes(
+  input : Bytes,
+  gid_size : Int32,
+) -> Result[ParticipantEntitiesInfo, @errors.RosError] {
+  let reader = match @cdr.Reader::from_bytes(input) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let value = match discovery_info_read_participant(reader, gid_size) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if reader.remaining() != 0 {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after ROS ParticipantEntitiesInfo",
       ),
     )
   }
-  Ok(result)
+  Ok(value)
 }

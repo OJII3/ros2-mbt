@@ -4,9 +4,12 @@ package "OJII3/ros2-mbt/cmd/ros2-mbt"
 // Values
 
 // Errors
+type BagExecutorFailure
 
 // Types and methods
 type CliParticipant
+
+type CliTopicSubscription
 
 type HzStats
 

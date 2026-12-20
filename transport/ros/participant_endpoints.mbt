@@ -5,7 +5,7 @@
 /// sample and ROS graph-discovery endpoint metadata in sync with endpoint
 /// registration, removal, and rollback.
 priv struct LocalEndpointRegistry {
-  endpoints : Array[@rtps.SedpEndpointData]
+  endpoints : Array[@rtps_discovery.SedpEndpointData]
 }
 
 ///|
@@ -16,7 +16,7 @@ fn LocalEndpointRegistry::new() -> LocalEndpointRegistry {
 ///|
 fn LocalEndpointRegistry::contains(
   self : LocalEndpointRegistry,
-  endpoint_guid : @rtps.Guid,
+  endpoint_guid : @core.Guid,
 ) -> Bool {
   self.endpoints.any(fn(endpoint) { endpoint.endpoint_guid() == endpoint_guid })
 }
@@ -24,21 +24,18 @@ fn LocalEndpointRegistry::contains(
 ///|
 fn LocalEndpointRegistry::snapshot(
   self : LocalEndpointRegistry,
-) -> Array[@rtps.SedpEndpointData] {
+) -> Array[@rtps_discovery.SedpEndpointData] {
   self.endpoints.map(fn(endpoint) { endpoint.copy() })
 }
 
 ///|
 fn LocalEndpointRegistry::participant_entities_info(
   self : LocalEndpointRegistry,
-  participant_guid : @rtps.Guid,
+  participant_guid : @core.Guid,
   node_namespace : String,
   node_name : String,
 ) -> Result[@ros_types.ParticipantEntitiesInfo, @errors.RosError] {
-  let node = match @ros_types.NodeEntitiesInfo::new(node_namespace, node_name) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
+  let node = @ros_types.NodeEntitiesInfo::new(node_namespace, node_name)
   for endpoint in self.endpoints {
     if endpoint.topic_name() == @ros_types.ROS_DISCOVERY_INFO_TOPIC_NAME {
       continue
@@ -62,11 +59,22 @@ fn LocalEndpointRegistry::participant_entities_info(
 }
 
 ///|
-fn LocalEndpointRegistry::admit(
+fn LocalEndpointRegistry::clear(self : LocalEndpointRegistry) -> Unit {
+  self.endpoints.clear()
+}
+
+///|
+/// Transactionally register one local SEDP endpoint.
+///
+/// Duplicate checks, SEDP announcement queueing, flush and graph refresh are
+/// rolled back if any step fails so no local registry or cached graph ghost
+/// remains on error.
+async fn LocalEndpointRegistry::register(
   self : LocalEndpointRegistry,
   discovery : @discovery.DiscoveryService,
-  participant_guid : @rtps.Guid,
-  endpoint : @rtps.SedpEndpointData,
+  ros_graph : RosGraph,
+  participant_guid : @core.Guid,
+  endpoint : @rtps_discovery.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
   let registered = endpoint.with_participant_guid(participant_guid)
   if self.contains(registered.endpoint_guid()) {
@@ -77,25 +85,32 @@ fn LocalEndpointRegistry::admit(
   if discovery.queue_sedp_to_all(registered) is Err(message) {
     return Err(message)
   }
-  self.endpoints.push(registered)
-  Ok(())
-}
-
-///|
-async fn LocalEndpointRegistry::register(
-  self : LocalEndpointRegistry,
-  discovery : @discovery.DiscoveryService,
-  ros_graph : RosGraph,
-  participant_guid : @rtps.Guid,
-  endpoint : @rtps.SedpEndpointData,
-) -> Result[Unit, @errors.RosError] {
-  if self.admit(discovery, participant_guid, endpoint) is Err(message) {
-    return Err(message)
-  }
   if discovery.flush_outgoing() is Err(message) {
+    // Tombstone the history entry admitted above so a later flush cannot
+    // announce an endpoint that was never locally registered.
+    ignore(discovery.dispose_sedp_to_all(registered))
     return Err(message)
   }
-  ros_graph.refresh(participant_guid, self)
+  self.endpoints.push(registered)
+  match ros_graph.refresh(participant_guid, self) {
+    Ok(_) => Ok(())
+    Err(message) => {
+      match
+        self.endpoints.search_by(fn(endpoint) {
+          endpoint.endpoint_guid() == registered.endpoint_guid()
+        }) {
+        Some(index) => ignore(self.endpoints.remove(index))
+        None => ()
+      }
+      ros_graph.forget_local_endpoint_metadata(
+        participant_guid,
+        registered.endpoint_guid(),
+      )
+      ignore(discovery.dispose_sedp_to_all(registered))
+      ignore(ros_graph.refresh(participant_guid, self))
+      Err(message)
+    }
+  }
 }
 
 ///|
@@ -103,8 +118,8 @@ async fn LocalEndpointRegistry::unregister(
   self : LocalEndpointRegistry,
   discovery : @discovery.DiscoveryService,
   ros_graph : RosGraph,
-  participant_guid : @rtps.Guid,
-  endpoint_guid : @rtps.Guid,
+  participant_guid : @core.Guid,
+  endpoint_guid : @core.Guid,
 ) -> Result[Unit, @errors.RosError] {
   let endpoint_index = match
     self.endpoints.search_by(fn(endpoint) {
@@ -118,6 +133,7 @@ async fn LocalEndpointRegistry::unregister(
   }
   let endpoint = self.endpoints[endpoint_index]
   if discovery.dispose_sedp_to_all(endpoint) is Err(message) {
+    // Keep the local entry so the caller can retry the release.
     return Err(message)
   }
   ignore(self.endpoints.remove(endpoint_index))
@@ -130,8 +146,8 @@ async fn LocalEndpointRegistry::rollback(
   self : LocalEndpointRegistry,
   discovery : @discovery.DiscoveryService,
   ros_graph : RosGraph,
-  participant_guid : @rtps.Guid,
-  endpoint_guid : @rtps.Guid,
+  participant_guid : @core.Guid,
+  endpoint_guid : @core.Guid,
 ) -> Unit {
   let endpoint_index = match
     self.endpoints.search_by(fn(endpoint) {
@@ -163,7 +179,7 @@ async fn LocalEndpointRegistry::dispose_all(
 ///|
 fn RosParticipant::has_local_endpoint_registered(
   self : RosParticipant,
-  endpoint_guid : @rtps.Guid,
+  endpoint_guid : @core.Guid,
 ) -> Bool {
   self.endpoints.contains(endpoint_guid)
 }
@@ -172,7 +188,7 @@ fn RosParticipant::has_local_endpoint_registered(
 /// Return a snapshot of the local SEDP endpoints registered with this participant.
 pub fn RosParticipant::local_endpoints(
   self : RosParticipant,
-) -> Array[@rtps.SedpEndpointData] {
+) -> Array[@rtps_discovery.SedpEndpointData] {
   self.endpoints.snapshot()
 }
 
@@ -193,9 +209,12 @@ pub fn RosParticipant::participant_entities_info(
 ///|
 async fn RosParticipantLocked::register_endpoint(
   self : RosParticipantLocked,
-  endpoint : @rtps.SedpEndpointData,
+  endpoint : @rtps_discovery.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
   let participant = self.participant
+  if participant.ensure_open_under_lock() is Err(message) {
+    return Err(message)
+  }
   participant.endpoints.register(
     participant.discovery,
     participant.ros_graph,
@@ -210,7 +229,7 @@ async fn RosParticipantLocked::register_endpoint(
 /// are discovered later.
 pub async fn RosParticipant::register_endpoint(
   self : RosParticipant,
-  endpoint : @rtps.SedpEndpointData,
+  endpoint : @rtps_discovery.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
   self.with_state_lock(async fn(state) { state.register_endpoint(endpoint) })
 }
@@ -218,9 +237,17 @@ pub async fn RosParticipant::register_endpoint(
 ///|
 async fn RosParticipantLocked::unregister_endpoint(
   self : RosParticipantLocked,
-  endpoint_guid : @rtps.Guid,
+  endpoint_guid : @core.Guid,
 ) -> Result[Unit, @errors.RosError] {
   let participant = self.participant
+  match participant.lifecycle {
+    Open => ()
+    Closed | Transferred => return Ok(())
+  }
+  if participant.fail_endpoint_unregisters > 0 {
+    participant.fail_endpoint_unregisters -= 1
+    return Err(@errors.RosError::io("injected endpoint unregister failure"))
+  }
   participant.endpoints.unregister(
     participant.discovery,
     participant.ros_graph,
@@ -233,7 +260,7 @@ async fn RosParticipantLocked::unregister_endpoint(
 /// Dispose and forget one locally registered SEDP endpoint.
 pub async fn RosParticipant::unregister_endpoint(
   self : RosParticipant,
-  endpoint_guid : @rtps.Guid,
+  endpoint_guid : @core.Guid,
 ) -> Result[Unit, @errors.RosError] {
   self.with_state_lock(async fn(state) {
     state.unregister_endpoint(endpoint_guid)
@@ -243,7 +270,7 @@ pub async fn RosParticipant::unregister_endpoint(
 ///|
 async fn RosParticipantLocked::rollback_endpoint_registration(
   self : RosParticipantLocked,
-  endpoint_guid : @rtps.Guid,
+  endpoint_guid : @core.Guid,
 ) -> Unit {
   let participant = self.participant
   participant.endpoints.rollback(
@@ -257,7 +284,7 @@ async fn RosParticipantLocked::rollback_endpoint_registration(
 ///|
 async fn RosParticipant::rollback_endpoint_registration(
   self : RosParticipant,
-  endpoint_guid : @rtps.Guid,
+  endpoint_guid : @core.Guid,
 ) -> Unit {
   self.with_state_lock(async fn(state) {
     state.rollback_endpoint_registration(endpoint_guid)
@@ -270,9 +297,9 @@ async fn RosParticipant::rollback_endpoint_registration(
 pub async fn RosParticipant::register_topic_endpoint(
   self : RosParticipant,
   topic : @ros_types.RosTopic,
-  kind : @rtps.SedpEndpointKind,
-  endpoint_id : @rtps.EntityId,
-  qos : @rtps.SedpQos,
+  kind : @rtps_discovery.SedpEndpointKind,
+  endpoint_id : @core.EntityId,
+  qos : @rtps_discovery.SedpQos,
   type_hash? : String,
 ) -> Result[Unit, @errors.RosError] {
   self.register_topic_endpoint_at(
@@ -289,17 +316,18 @@ pub async fn RosParticipant::register_topic_endpoint(
 async fn RosParticipantLocked::register_service_server(
   self : RosParticipantLocked,
   service : @ros_types.RosService,
-  request_reader_id : @rtps.EntityId,
-  response_writer_id : @rtps.EntityId,
+  request_reader_id : @core.EntityId,
+  response_writer_id : @core.EntityId,
   request_type_hash : String?,
   response_type_hash : String?,
 ) -> Result[Unit, @errors.RosError] {
   let participant = self.participant
   let prefix = participant.participant.participant_guid().prefix()
-  let request_guid = @rtps.Guid::new(prefix, request_reader_id)
-  let response_guid = @rtps.Guid::new(prefix, response_writer_id)
+  let request_guid = @core.Guid::new(prefix, request_reader_id)
+  let response_guid = @core.Guid::new(prefix, response_writer_id)
   let request = match
-    service.request_to_sedp(
+    ros_service_request_to_sedp(
+      service,
       Subscription,
       request_guid,
       related_endpoint=response_guid,
@@ -310,7 +338,8 @@ async fn RosParticipantLocked::register_service_server(
   }
   request.add_unicast_locator(participant.user_locator)
   let response = match
-    service.response_to_sedp(
+    ros_service_response_to_sedp(
+      service,
       Publication,
       response_guid,
       related_endpoint=request_guid,
@@ -334,7 +363,9 @@ async fn RosParticipantLocked::register_service_server(
     if !response_existed {
       self.rollback_endpoint_registration(response_guid)
     }
-    self.rollback_endpoint_registration(request_guid)
+    if !request_existed {
+      self.rollback_endpoint_registration(request_guid)
+    }
     return Err(message)
   }
   Ok(())
@@ -346,8 +377,8 @@ async fn RosParticipantLocked::register_service_server(
 pub async fn RosParticipant::register_service_server(
   self : RosParticipant,
   service : @ros_types.RosService,
-  request_reader_id : @rtps.EntityId,
-  response_writer_id : @rtps.EntityId,
+  request_reader_id : @core.EntityId,
+  response_writer_id : @core.EntityId,
   request_type_hash? : String,
   response_type_hash? : String,
 ) -> Result[Unit, @errors.RosError] {
@@ -362,17 +393,18 @@ pub async fn RosParticipant::register_service_server(
 async fn RosParticipantLocked::register_service_client(
   self : RosParticipantLocked,
   service : @ros_types.RosService,
-  request_writer_id : @rtps.EntityId,
-  response_reader_id : @rtps.EntityId,
+  request_writer_id : @core.EntityId,
+  response_reader_id : @core.EntityId,
   request_type_hash : String?,
   response_type_hash : String?,
 ) -> Result[Unit, @errors.RosError] {
   let participant = self.participant
   let prefix = participant.participant.participant_guid().prefix()
-  let request_guid = @rtps.Guid::new(prefix, request_writer_id)
-  let response_guid = @rtps.Guid::new(prefix, response_reader_id)
+  let request_guid = @core.Guid::new(prefix, request_writer_id)
+  let response_guid = @core.Guid::new(prefix, response_reader_id)
   let request = match
-    service.request_to_sedp(
+    ros_service_request_to_sedp(
+      service,
       Publication,
       request_guid,
       related_endpoint=response_guid,
@@ -383,7 +415,8 @@ async fn RosParticipantLocked::register_service_client(
   }
   request.add_unicast_locator(participant.user_locator)
   let response = match
-    service.response_to_sedp(
+    ros_service_response_to_sedp(
+      service,
       Subscription,
       response_guid,
       related_endpoint=request_guid,
@@ -407,7 +440,9 @@ async fn RosParticipantLocked::register_service_client(
     if !response_existed {
       self.rollback_endpoint_registration(response_guid)
     }
-    self.rollback_endpoint_registration(request_guid)
+    if !request_existed {
+      self.rollback_endpoint_registration(request_guid)
+    }
     return Err(message)
   }
   Ok(())
@@ -419,8 +454,8 @@ async fn RosParticipantLocked::register_service_client(
 pub async fn RosParticipant::register_service_client(
   self : RosParticipant,
   service : @ros_types.RosService,
-  request_writer_id : @rtps.EntityId,
-  response_reader_id : @rtps.EntityId,
+  request_writer_id : @core.EntityId,
+  response_reader_id : @core.EntityId,
   request_type_hash? : String,
   response_type_hash? : String,
 ) -> Result[Unit, @errors.RosError] {
@@ -434,40 +469,79 @@ pub async fn RosParticipant::register_service_client(
 ///|
 async fn RosParticipantLocked::register_ros_discovery_info(
   self : RosParticipantLocked,
-  publication_id : @rtps.EntityId,
-  subscription_id : @rtps.EntityId,
+  publication_id : @core.EntityId,
+  subscription_id : @core.EntityId,
 ) -> Result[Unit, @errors.RosError] {
   let participant = self.participant
+  if participant.ensure_open_under_lock() is Err(message) {
+    return Err(message)
+  }
   let prefix = participant.participant.participant_guid().prefix()
   let publication = match
     @ros_types.ros_discovery_info_to_sedp(
       Publication,
-      @rtps.Guid::new(prefix, publication_id),
+      @core.Guid::new(prefix, publication_id),
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   publication.add_unicast_locator(participant.user_locator)
+  let publication_existed = participant.has_local_endpoint_registered(
+    publication.endpoint_guid(),
+  )
   if self.register_endpoint(publication) is Err(message) {
     return Err(message)
   }
   let subscription = match
     @ros_types.ros_discovery_info_to_sedp(
       Subscription,
-      @rtps.Guid::new(prefix, subscription_id),
+      @core.Guid::new(prefix, subscription_id),
     ) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      if !publication_existed {
+        self.rollback_endpoint_registration(publication.endpoint_guid())
+      }
+      return Err(message)
+    }
   }
   subscription.add_unicast_locator(participant.user_locator)
-  match self.register_endpoint(subscription) {
-    Ok(_) => {
-      participant.ros_graph.set_graph_endpoint_ids(
-        publication_id, subscription_id,
-      )
-      self.reconcile_ros_discovery_endpoints()
+  let subscription_existed = participant.has_local_endpoint_registered(
+    subscription.endpoint_guid(),
+  )
+  if self.register_endpoint(subscription) is Err(message) {
+    if !publication_existed {
+      self.rollback_endpoint_registration(publication.endpoint_guid())
     }
-    Err(message) => Err(message)
+    return Err(message)
+  }
+  let old_publication_id = participant.ros_graph.graph_publication_id
+  let old_subscription_id = participant.ros_graph.graph_subscription_id
+  participant.ros_graph.set_graph_endpoint_ids(publication_id, subscription_id)
+  match self.reconcile_ros_discovery_endpoints() {
+    Ok(_) => Ok(())
+    Err(message) => {
+      participant.ros_graph.reset_ros_discovery_links()
+      match (old_publication_id, old_subscription_id) {
+        (Some(old_publication), Some(old_subscription)) =>
+          participant.ros_graph.set_graph_endpoint_ids(
+            old_publication, old_subscription,
+          )
+        _ => participant.ros_graph.clear_graph_endpoint_ids()
+      }
+      if !publication_existed {
+        self.rollback_endpoint_registration(publication.endpoint_guid())
+      }
+      if !subscription_existed {
+        self.rollback_endpoint_registration(subscription.endpoint_guid())
+      }
+      // Best-effort restore of any graph-discovery links for the previous
+      // graph endpoint identity.
+      if old_publication_id is Some(_) && old_subscription_id is Some(_) {
+        ignore(self.reconcile_ros_discovery_endpoints())
+      }
+      Err(message)
+    }
   }
 }
 
@@ -475,8 +549,8 @@ async fn RosParticipantLocked::register_ros_discovery_info(
 /// Register the reliable ROS graph-discovery publication and subscription.
 pub async fn RosParticipant::register_ros_discovery_info(
   self : RosParticipant,
-  publication_id : @rtps.EntityId,
-  subscription_id : @rtps.EntityId,
+  publication_id : @core.EntityId,
+  subscription_id : @core.EntityId,
 ) -> Result[Unit, @errors.RosError] {
   self.with_state_lock(async fn(state) {
     state.register_ros_discovery_info(publication_id, subscription_id)
@@ -490,12 +564,12 @@ pub async fn RosParticipant::register_default_ros_discovery_info(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
   let publication_id = match
-    @rtps.EntityId::new(b"gph", @ros_types.ROS_GRAPH_PUBLICATION_ENTITY_KIND) {
+    @core.EntityId::new(b"gph", @ros_types.ROS_GRAPH_PUBLICATION_ENTITY_KIND) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let subscription_id = match
-    @rtps.EntityId::new(b"gph", @ros_types.ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND) {
+    @core.EntityId::new(b"gph", @ros_types.ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

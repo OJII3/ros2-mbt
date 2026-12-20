@@ -11,27 +11,12 @@ const DISCOVERY_HISTORY_MAX_BYTES : Int32 = 16 * 1024 * 1024
 const DISCOVERY_MAX_READER_CONTROLS : Int32 = 256
 
 ///|
-priv struct DiscoveryWrite {
-  endpoint_guid : @core.Guid
-  data : @core.DataSubmessage
-  fragments : Array[@core.DataFragSubmessage]
-}
+const DISCOVERY_DATA_DATAGRAM_FIT_OVERHEAD : Int32 = 40
 
 ///|
 struct DiscoveryWriter {
   kind : SedpEndpointKind
-  mut next_sequence : Int64
-  mut sequence_exhausted : Bool
-  mut next_heartbeat : UInt32
-  mut history : Array[DiscoveryWrite]
-}
-
-///|
-struct DiscoveryReaderControl {
-  prefix : @core.GuidPrefix
-  kind : SedpEndpointKind
-  mut acknack_count : UInt32?
-  mut nackfrag_count : UInt32?
+  state : @core.ReliableDataWriterState
 }
 
 ///|
@@ -47,7 +32,6 @@ pub struct DiscoverySender {
   priv mut next_sequence : Int64
   priv mut sequence_exhausted : Bool
   priv writers : Array[DiscoveryWriter]
-  priv mut controls : Array[DiscoveryReaderControl]
 }
 
 ///|
@@ -73,6 +57,16 @@ pub fn DiscoverySender::new(
       ),
     )
   }
+  let publication = match
+    DiscoveryWriter::new(Publication, config.participant) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let subscription = match
+    DiscoveryWriter::new(Subscription, config.participant) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   Ok({
     participant: config.participant.copy(),
     reader_id: config.reader_id,
@@ -80,8 +74,7 @@ pub fn DiscoverySender::new(
     destination: config.destination,
     next_sequence: config.first_sequence_number,
     sequence_exhausted: false,
-    writers: [],
-    controls: [],
+    writers: [publication, subscription],
   })
 }
 
@@ -92,27 +85,111 @@ pub fn DiscoverySender::next_sequence_number(self : DiscoverySender) -> Int64 {
 }
 
 ///|
-fn DiscoverySender::data_messages(
+fn DiscoveryWriter::new(
+  kind : SedpEndpointKind,
+  participant : SpdpParticipantData,
+) -> Result[DiscoveryWriter, @errors.RosError] {
+  let base = @core.ReliableDataWriterStateConfig::new(
+    participant.participant_guid().prefix(),
+    participant.vendor_id(),
+    kind.builtin_reader_id(),
+    kind.builtin_writer_id(),
+    1L,
+  )
+  let state = match
+    @core.ReliableDataWriterState::new({
+      ..base,
+      fragment_size: DISCOVERY_FRAGMENT_SIZE,
+      datagram_fit_overhead: DISCOVERY_DATA_DATAGRAM_FIT_OVERHEAD,
+      history_policy: KeepAll,
+      max_history_samples: DISCOVERY_HISTORY_MAX_ENDPOINTS,
+      max_history_bytes: DISCOVERY_HISTORY_MAX_BYTES,
+      discard_acknowledged_history: false,
+      allow_multiple_reader_prefixes: true,
+      allow_unknown_reader_id: true,
+      track_empty_controls: false,
+      max_reader_controls: DISCOVERY_MAX_READER_CONTROLS,
+    }) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok({ kind, state, })
+}
+
+///|
+fn DiscoverySender::existing_writer(
   self : DiscoverySender,
-  write : DiscoveryWrite,
-) -> Array[@core.Message] {
-  let prefix = self.participant.participant_guid().prefix()
-  let vendor = self.participant.vendor_id()
-  if write.fragments.length() == 0 {
-    [write.data.to_message(prefix, vendor)]
-  } else {
-    write.fragments.map(fn(fragment) { fragment.to_message(prefix, vendor) })
+  kind : SedpEndpointKind,
+) -> @core.ReliableDataWriterState? {
+  for writer in self.writers {
+    if writer.kind == kind {
+      return Some(writer.state)
+    }
+  }
+  None
+}
+
+///|
+fn DiscoverySender::writer(
+  self : DiscoverySender,
+  kind : SedpEndpointKind,
+) -> @core.ReliableDataWriterState {
+  match kind {
+    Publication => self.writers[0].state
+    Subscription => self.writers[1].state
   }
 }
 
 ///|
-fn DiscoverySender::spdp_outputs(
+/// Return the next SEDP sequence number for `kind` without consuming it.
+pub fn DiscoverySender::next_sedp_sequence_number(
   self : DiscoverySender,
-  write : DiscoveryWrite,
+  kind : SedpEndpointKind,
+) -> Int64 {
+  self.writer(kind).next_sequence_number()
+}
+
+///|
+fn DiscoverySender::metatraffic_locators(
+  self : DiscoverySender,
+  participant : SpdpParticipantData,
+) -> Array[@core.Locator] {
+  let unicast = participant
+    .metatraffic_unicast_locators()
+    .filter(fn(locator) { locator.kind() == self.destination.kind() })
+  if unicast.length() > 0 {
+    unicast
+  } else {
+    participant
+    .metatraffic_multicast_locators()
+    .filter(fn(locator) { locator.kind() == self.destination.kind() })
+  }
+}
+
+///|
+fn DiscoverySender::data_outputs(
+  self : DiscoverySender,
+  messages : Array[@core.Message],
+  remotes : Array[SpdpParticipantData],
 ) -> Array[DiscoveryOutput] {
-  self
-  .data_messages(write)
-  .map(fn(message) { { message, destination: self.destination, } })
+  let outputs : Array[DiscoveryOutput] = []
+  for remote in remotes {
+    if remote.participant_guid() == self.participant.participant_guid() {
+      continue
+    }
+    let locators = self.metatraffic_locators(remote)
+    for destination in locators {
+      for message in messages {
+        outputs.push({
+          message: message.with_destination_guid_prefix(
+            remote.participant_guid().prefix(),
+          ),
+          destination,
+        })
+      }
+    }
+  }
+  outputs
 }
 
 ///|
@@ -141,458 +218,50 @@ pub fn DiscoverySender::announce_spdp(
       self.next_sequence,
     )
   }
-  let fragments : Array[@core.DataFragSubmessage] = if data
-    .to_payload()
-    .length() +
-    40 <=
+  let messages : Array[@core.Message] = if data.to_payload().length() + 40 <=
     DISCOVERY_FRAGMENT_SIZE {
-    []
+    [
+      data.to_message(
+        self.participant.participant_guid().prefix(),
+        self.participant.vendor_id(),
+      ),
+    ]
   } else {
-    match data.fragment_data(DISCOVERY_FRAGMENT_SIZE) {
+    let fragments = match data.fragment_data(DISCOVERY_FRAGMENT_SIZE) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
-  }
-  let write = DiscoveryWrite::{
-    endpoint_guid: self.participant.participant_guid(),
-    data,
-    fragments,
+    fragments.map(fn(fragment) {
+      fragment.to_message(
+        self.participant.participant_guid().prefix(),
+        self.participant.vendor_id(),
+      )
+    })
   }
   if self.next_sequence == 0x7FFFFFFFFFFFFFFFL {
     self.sequence_exhausted = true
   } else {
     self.next_sequence += 1L
   }
-  Ok(self.spdp_outputs(write))
-}
-
-///|
-fn DiscoverySender::writer(
-  self : DiscoverySender,
-  kind : SedpEndpointKind,
-) -> DiscoveryWriter {
-  for writer in self.writers {
-    if writer.kind == kind {
-      return writer
-    }
-  }
-  let writer = DiscoveryWriter::{
-    kind,
-    next_sequence: 1L,
-    sequence_exhausted: false,
-    next_heartbeat: 1U,
-    history: [],
-  }
-  self.writers.push(writer)
-  writer
-}
-
-///|
-/// Return the next SEDP sequence number for `kind` without consuming it.
-pub fn DiscoverySender::next_sedp_sequence_number(
-  self : DiscoverySender,
-  kind : SedpEndpointKind,
-) -> Int64 {
-  self.writer(kind).next_sequence
-}
-
-///|
-fn DiscoverySender::metatraffic_locators(
-  self : DiscoverySender,
-  participant : SpdpParticipantData,
-) -> Array[@core.Locator] {
-  let unicast = participant
-    .metatraffic_unicast_locators()
-    .filter(fn(locator) { locator.kind() == self.destination.kind() })
-  if unicast.length() > 0 {
-    unicast
-  } else {
-    participant
-    .metatraffic_multicast_locators()
-    .filter(fn(locator) { locator.kind() == self.destination.kind() })
-  }
-}
-
-///|
-/// Store `endpoint` in the transient-local SEDP history and build the
-/// announcement or disposal datagrams for `remotes`.
-pub fn DiscoverySender::announce_sedp(
-  self : DiscoverySender,
-  endpoint : SedpEndpointData,
-  remotes : Array[SpdpParticipantData],
-  dispose : Bool,
-) -> Result[Array[DiscoveryOutput], @errors.RosError] {
-  let kind = endpoint.kind()
-  let writer = self.writer(kind)
-  if writer.sequence_exhausted {
-    return Err(
-      @errors.RosError::capacity_exceeded(
-        "the SEDP sequence number space is exhausted",
-      ),
-    )
-  }
-  let data = if dispose {
-    endpoint.to_dispose_data_submessage(
-      kind.builtin_reader_id(),
-      kind.builtin_writer_id(),
-      writer.next_sequence,
-    )
-  } else {
-    match
-      endpoint.to_data_submessage(
-        kind.builtin_reader_id(),
-        kind.builtin_writer_id(),
-        writer.next_sequence,
-        vendor_id=self.participant.vendor_id(),
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-  }
-  let fragments : Array[@core.DataFragSubmessage] = if data
-    .to_payload()
-    .length() +
-    40 <=
-    DISCOVERY_FRAGMENT_SIZE {
-    []
-  } else {
-    match data.fragment_data(DISCOVERY_FRAGMENT_SIZE) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-  }
-  let write = DiscoveryWrite::{
-    endpoint_guid: endpoint.endpoint_guid(),
-    data,
-    fragments,
-  }
-  let retained = writer.history.filter(fn(previous) {
-    previous.endpoint_guid != endpoint.endpoint_guid()
-  })
-  let mut history_bytes = discovery_write_bytes(write)
-  for previous in retained {
-    history_bytes += discovery_write_bytes(previous)
-  }
-  if retained.length() >= DISCOVERY_HISTORY_MAX_ENDPOINTS ||
-    history_bytes > DISCOVERY_HISTORY_MAX_BYTES {
-    return Err(
-      @errors.RosError::capacity_exceeded(
-        "the SEDP retained history limit is exceeded",
-      ),
-    )
-  }
-  let messages = self.data_messages(write)
   let outputs : Array[DiscoveryOutput] = []
-  for remote in remotes {
-    if remote.participant_guid() == self.participant.participant_guid() {
-      continue
-    }
-    let locators = self.metatraffic_locators(remote)
-    for destination in locators {
-      for message in messages {
-        outputs.push({
-          message: message.with_destination_guid_prefix(
-            remote.participant_guid().prefix(),
-          ),
-          destination,
-        })
-      }
-    }
-  }
-  writer.history = retained
-  writer.history.push(write)
-  if writer.next_sequence == 0x7FFFFFFFFFFFFFFFL {
-    writer.sequence_exhausted = true
-  } else {
-    writer.next_sequence += 1L
-  }
-  for heartbeat in self.heartbeats_for_writer(writer, remotes) {
-    outputs.push(heartbeat)
+  for message in messages {
+    outputs.push({ message, destination: self.destination, })
   }
   Ok(outputs)
-}
-
-///|
-fn DiscoverySender::control(
-  self : DiscoverySender,
-  prefix : @core.GuidPrefix,
-  kind : SedpEndpointKind,
-) -> DiscoveryReaderControl? {
-  for control in self.controls {
-    if control.prefix == prefix && control.kind == kind {
-      return Some(control)
-    }
-  }
-  if self.controls.length() >= DISCOVERY_MAX_READER_CONTROLS {
-    return None
-  }
-  let control = DiscoveryReaderControl::{
-    prefix,
-    kind,
-    acknack_count: None,
-    nackfrag_count: None,
-  }
-  self.controls.push(control)
-  Some(control)
-}
-
-///|
-fn discovery_control_count_is_new(previous : UInt32?, count : UInt32) -> Bool {
-  match previous {
-    None => true
-    Some(previous) => (count - previous).reinterpret_as_int() > 0
-  }
-}
-
-///|
-/// Retransmit the SEDP samples requested by an ACKNACK and emit GAPs for
-/// sequence numbers no longer retained.
-pub fn DiscoverySender::retransmit_acknack(
-  self : DiscoverySender,
-  reader_prefix : @core.GuidPrefix,
-  acknack : @core.AckNackSubmessage,
-  source : @core.Locator,
-) -> Result[Array[DiscoveryOutput], @errors.RosError] {
-  let kind = match
-    SedpEndpointKind::from_builtin_writer_id(acknack.writer_id()) {
-    Ok(value) => value
-    Err(_) => return Ok([])
-  }
-  if acknack.reader_id() != kind.builtin_reader_id() &&
-    acknack.reader_id() != @core.EntityId::unknown() {
-    return Ok([])
-  }
-  let mut known_writer : DiscoveryWriter? = None
-  for writer in self.writers {
-    if writer.kind == kind {
-      known_writer = Some(writer)
-      break
-    }
-  }
-  let writer = match known_writer {
-    Some(value) if value.history.length() > 0 => value
-    _ => return Ok([])
-  }
-  let mut requested = false
-  for offset in 0..<acknack.num_bits().reinterpret_as_int() {
-    if @core.bitmap_contains(acknack.bitmap(), offset) &&
-      acknack.bitmap_base() <= 0x7FFFFFFFFFFFFFFFL - offset.to_int64() {
-      let sequence = acknack.bitmap_base() + offset.to_int64()
-      if sequence < writer.next_sequence || writer.sequence_exhausted {
-        requested = true
-        break
-      }
-    }
-  }
-  if !requested {
-    return Ok([])
-  }
-  let control = match self.control(reader_prefix, kind) {
-    Some(value) => value
-    None => return Ok([])
-  }
-  if !discovery_control_count_is_new(control.acknack_count, acknack.count()) {
-    return Ok([])
-  }
-  control.acknack_count = Some(acknack.count())
-  let outputs : Array[DiscoveryOutput] = []
-  for offset in 0..<acknack.num_bits().reinterpret_as_int() {
-    if !@core.bitmap_contains(acknack.bitmap(), offset) {
-      continue
-    }
-    if acknack.bitmap_base() > 0x7FFFFFFFFFFFFFFFL - offset.to_int64() {
-      continue
-    }
-    let sequence = acknack.bitmap_base() + offset.to_int64()
-    let mut found = false
-    for write in writer.history {
-      if write.data.writer_sequence_number() != sequence {
-        continue
-      }
-      found = true
-      for message in self.data_messages(write) {
-        outputs.push({
-          message: message.with_destination_guid_prefix(reader_prefix),
-          destination: source,
-        })
-      }
-    }
-    if !found && (sequence < writer.next_sequence || writer.sequence_exhausted) {
-      outputs.push(self.gap_output(writer, sequence, reader_prefix, source))
-    }
-  }
-  Ok(outputs)
-}
-
-///|
-/// Retransmit the SEDP fragments requested by a NACK_FRAG and emit a GAP when
-/// the sample is no longer retained.
-pub fn DiscoverySender::retransmit_nackfrag(
-  self : DiscoverySender,
-  reader_prefix : @core.GuidPrefix,
-  nackfrag : @core.NackFragSubmessage,
-  source : @core.Locator,
-) -> Result[Array[DiscoveryOutput], @errors.RosError] {
-  let kind = match
-    SedpEndpointKind::from_builtin_writer_id(nackfrag.writer_id()) {
-    Ok(value) => value
-    Err(_) => return Ok([])
-  }
-  if nackfrag.reader_id() != kind.builtin_reader_id() &&
-    nackfrag.reader_id() != @core.EntityId::unknown() {
-    return Ok([])
-  }
-  let mut known_writer : DiscoveryWriter? = None
-  for writer in self.writers {
-    if writer.kind == kind {
-      known_writer = Some(writer)
-      break
-    }
-  }
-  let writer = match known_writer {
-    Some(value) if value.history.length() > 0 => value
-    _ => return Ok([])
-  }
-  if !nackfrag.bitmap().any(fn(word) { word != 0U }) ||
-    (
-      nackfrag.writer_sequence_number() >= writer.next_sequence &&
-      !writer.sequence_exhausted
-    ) {
-    return Ok([])
-  }
-  let control = match self.control(reader_prefix, kind) {
-    Some(value) => value
-    None => return Ok([])
-  }
-  if !discovery_control_count_is_new(control.nackfrag_count, nackfrag.count()) {
-    return Ok([])
-  }
-  control.nackfrag_count = Some(nackfrag.count())
-  let outputs : Array[DiscoveryOutput] = []
-  let mut found = false
-  for write in writer.history {
-    if write.data.writer_sequence_number() != nackfrag.writer_sequence_number() {
-      continue
-    }
-    found = true
-    for offset in 0..<nackfrag.num_bits().reinterpret_as_int() {
-      if !@core.bitmap_contains(nackfrag.bitmap(), offset) {
-        continue
-      }
-      let number = nackfrag.bitmap_base().to_uint64() + offset.to_uint64()
-      if number < 1UL || number > write.fragments.length().to_uint64() {
-        continue
-      }
-      let fragment = write.fragments[number.to_int() - 1]
-      outputs.push({
-        message: fragment
-        .to_message(
-          self.participant.participant_guid().prefix(),
-          self.participant.vendor_id(),
-        )
-        .with_destination_guid_prefix(reader_prefix),
-        destination: source,
-      })
-    }
-  }
-  if !found &&
-    (
-      nackfrag.writer_sequence_number() < writer.next_sequence ||
-      writer.sequence_exhausted
-    ) {
-    outputs.push(
-      self.gap_output(
-        writer,
-        nackfrag.writer_sequence_number(),
-        reader_prefix,
-        source,
-      ),
-    )
-  }
-  Ok(outputs)
-}
-
-///|
-/// A participant restart must be allowed to restart its control-message counts.
-pub fn DiscoverySender::forget_remote_participant(
-  self : DiscoverySender,
-  prefix : @core.GuidPrefix,
-) -> Unit {
-  self.controls = self.controls.filter(fn(control) { control.prefix != prefix })
-}
-
-///|
-fn DiscoveryWriter::retained_sequence_bounds(
-  self : DiscoveryWriter,
-) -> (Int64, Int64)? {
-  if self.history.length() == 0 {
-    return None
-  }
-  let first = self.history[0].data.writer_sequence_number()
-  if first <= 0L {
-    abort("retained discovery sequences must be positive")
-  }
-  let mut last = first
-  for index in 1..<self.history.length() {
-    let sequence = self.history[index].data.writer_sequence_number()
-    if sequence <= last {
-      abort("retained discovery sequences must be ordered")
-    }
-    last = sequence
-  }
-  Some((first, last))
 }
 
 ///|
 fn DiscoverySender::heartbeats_for_writer(
   self : DiscoverySender,
-  writer : DiscoveryWriter,
+  writer : @core.ReliableDataWriterState,
   remotes : Array[SpdpParticipantData],
 ) -> Array[DiscoveryOutput] {
-  let (first, last) = match writer.retained_sequence_bounds() {
-    Some(bounds) => bounds
-    None => return []
+  let messages = match writer.heartbeat_messages() {
+    Ok(value) => value
+    Err(_) => return []
   }
-  let kind = writer.kind
-  let heartbeat = @core.HeartbeatSubmessage::new(
-    kind.builtin_reader_id(),
-    kind.builtin_writer_id(),
-    first,
-    last,
-    writer.next_heartbeat,
-  ).unwrap()
-  let prefix = self.participant.participant_guid().prefix()
-  let vendor = self.participant.vendor_id()
-  let messages : Array[@core.Message] = []
-  let mut previous = first
-  for write in writer.history {
-    let sequence = write.data.writer_sequence_number()
-    if sequence - previous > 1L {
-      let gap = @core.GapSubmessage::new(
-        kind.builtin_reader_id(),
-        kind.builtin_writer_id(),
-        previous + 1L,
-        sequence,
-        0U,
-        [],
-      ).unwrap()
-      messages.push(gap.to_message(prefix, vendor))
-    }
-    previous = sequence
-  }
-  messages.push(heartbeat.to_message(prefix, vendor))
-  for write in writer.history {
-    if write.fragments.length() == 0 {
-      continue
-    }
-    let heartbeat_frag = @core.HeartbeatFragSubmessage::new(
-      kind.builtin_reader_id(),
-      kind.builtin_writer_id(),
-      write.data.writer_sequence_number(),
-      write.fragments.length().reinterpret_as_uint(),
-      writer.next_heartbeat,
-    ).unwrap()
-    messages.push(heartbeat_frag.to_message(prefix, vendor))
+  if messages.length() == 0 {
+    return []
   }
   let outputs : Array[DiscoveryOutput] = []
   for remote in remotes {
@@ -611,8 +280,244 @@ fn DiscoverySender::heartbeats_for_writer(
       }
     }
   }
-  writer.next_heartbeat += 1U
+  writer.commit_heartbeat()
   outputs
+}
+
+///|
+/// Store `endpoint` in the transient-local SEDP history and build the
+/// announcement or disposal datagrams for `remotes`.
+pub fn DiscoverySender::announce_sedp(
+  self : DiscoverySender,
+  endpoint : SedpEndpointData,
+  remotes : Array[SpdpParticipantData],
+  dispose : Bool,
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
+  let kind = endpoint.kind()
+  let writer = self.writer(kind)
+  if writer.sequence_exhausted() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the SEDP sequence number space is exhausted",
+      ),
+    )
+  }
+  let sequence = writer.next_sequence_number()
+  let data = if dispose {
+    endpoint.to_dispose_data_submessage(
+      kind.builtin_reader_id(),
+      kind.builtin_writer_id(),
+      sequence,
+    )
+  } else {
+    match
+      endpoint.to_data_submessage(
+        kind.builtin_reader_id(),
+        kind.builtin_writer_id(),
+        sequence,
+        vendor_id=self.participant.vendor_id(),
+      ) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+  }
+  let prepared = match writer.prepare_data(data, key=endpoint.endpoint_guid()) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let messages = match writer.messages_for_prepared(prepared) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  match writer.commit_write(prepared) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let outputs = self.data_outputs(messages, remotes)
+  for heartbeat in self.heartbeats_for_writer(writer, remotes) {
+    outputs.push(heartbeat)
+  }
+  Ok(outputs)
+}
+
+///|
+/// Retransmit the SEDP samples requested by an ACKNACK and emit GAPs for
+/// sequence numbers no longer retained. Stale or duplicate control counts are
+/// ignored; control capacity exhaustion is reported as an error.
+fn DiscoverySender::retransmit_acknack_internal(
+  self : DiscoverySender,
+  reader_prefix : @core.GuidPrefix,
+  acknack : @core.AckNackSubmessage,
+  source : @core.Locator,
+  track_control : Bool,
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
+  let kind = match
+    SedpEndpointKind::from_builtin_writer_id(acknack.writer_id()) {
+    Ok(value) => value
+    Err(_) => return Ok([])
+  }
+  if acknack.reader_id() != kind.builtin_reader_id() &&
+    acknack.reader_id() != @core.EntityId::unknown() {
+    return Ok([])
+  }
+  let writer = match self.existing_writer(kind) {
+    Some(value) if value.history_length() > 0 => value
+    _ => return Ok([])
+  }
+  let plan = match
+    writer.plan_acknack(Some(reader_prefix), acknack, track_control~) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if !plan.handled() {
+    return Ok([])
+  }
+  let messages = plan.messages()
+  if track_control {
+    match writer.commit_control_plan(plan) {
+      Ok(_) => ()
+      Err(message) => return Err(message)
+    }
+  }
+  let outputs : Array[DiscoveryOutput] = []
+  for message in messages {
+    outputs.push({
+      message: message.with_destination_guid_prefix(reader_prefix),
+      destination: source,
+    })
+  }
+  Ok(outputs)
+}
+
+///|
+/// Retransmit requested SEDP samples. Control counts are tracked only for
+/// authenticated participants; unauthenticated requests still get data but
+/// cannot allocate persistent per-reader control state.
+pub fn DiscoverySender::retransmit_acknack(
+  self : DiscoverySender,
+  reader_prefix : @core.GuidPrefix,
+  acknack : @core.AckNackSubmessage,
+  source : @core.Locator,
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
+  self.retransmit_acknack_internal(reader_prefix, acknack, source, true)
+}
+
+///|
+fn DiscoverySender::retransmit_acknack_from_peer(
+  self : DiscoverySender,
+  reader_prefix : @core.GuidPrefix,
+  acknack : @core.AckNackSubmessage,
+  source : @core.Locator,
+  authenticated : Bool,
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
+  self.retransmit_acknack_internal(
+    reader_prefix, acknack, source, authenticated,
+  )
+}
+
+///|
+/// Retransmit the SEDP fragments requested by a NACK_FRAG and emit a GAP when
+/// the sample is no longer retained.
+fn DiscoverySender::retransmit_nackfrag_internal(
+  self : DiscoverySender,
+  reader_prefix : @core.GuidPrefix,
+  nackfrag : @core.NackFragSubmessage,
+  source : @core.Locator,
+  track_control : Bool,
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
+  let kind = match
+    SedpEndpointKind::from_builtin_writer_id(nackfrag.writer_id()) {
+    Ok(value) => value
+    Err(_) => return Ok([])
+  }
+  if nackfrag.reader_id() != kind.builtin_reader_id() &&
+    nackfrag.reader_id() != @core.EntityId::unknown() {
+    return Ok([])
+  }
+  let writer = match self.existing_writer(kind) {
+    Some(value) if value.history_length() > 0 => value
+    _ => return Ok([])
+  }
+  let plan = match
+    writer.plan_nackfrag(Some(reader_prefix), nackfrag, track_control~) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if !plan.handled() {
+    return Ok([])
+  }
+  let messages = plan.messages()
+  if track_control {
+    match writer.commit_control_plan(plan) {
+      Ok(_) => ()
+      Err(message) => return Err(message)
+    }
+  }
+  let outputs : Array[DiscoveryOutput] = []
+  for message in messages {
+    outputs.push({
+      message: message.with_destination_guid_prefix(reader_prefix),
+      destination: source,
+    })
+  }
+  Ok(outputs)
+}
+
+///|
+/// Retransmit requested SEDP fragments. Control counts are tracked only for
+/// authenticated participants.
+pub fn DiscoverySender::retransmit_nackfrag(
+  self : DiscoverySender,
+  reader_prefix : @core.GuidPrefix,
+  nackfrag : @core.NackFragSubmessage,
+  source : @core.Locator,
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
+  self.retransmit_nackfrag_internal(reader_prefix, nackfrag, source, true)
+}
+
+///|
+fn DiscoverySender::retransmit_nackfrag_from_peer(
+  self : DiscoverySender,
+  reader_prefix : @core.GuidPrefix,
+  nackfrag : @core.NackFragSubmessage,
+  source : @core.Locator,
+  authenticated : Bool,
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
+  self.retransmit_nackfrag_internal(
+    reader_prefix, nackfrag, source, authenticated,
+  )
+}
+
+///|
+/// A participant restart must be allowed to restart its control-message counts.
+pub fn DiscoverySender::forget_remote_participant(
+  self : DiscoverySender,
+  prefix : @core.GuidPrefix,
+) -> Unit {
+  for writer in self.writers {
+    writer.state.forget_reader_prefix(prefix)
+  }
+}
+
+///|
+/// Return the number of per-reader reliability control entries across writers.
+pub fn sender_control_count(self : DiscoverySender) -> Int32 {
+  self.writers.fold(init=0, fn(count, writer) {
+    count + writer.state.reader_control_count()
+  })
+}
+
+///|
+/// Return the last ACKNACK/NACK_FRAG counts for a reader prefix and kind.
+pub fn sender_control_counts(
+  self : DiscoverySender,
+  prefix : @core.GuidPrefix,
+  kind : SedpEndpointKind,
+) -> (UInt32?, UInt32?)? {
+  match self.existing_writer(kind) {
+    Some(state) => state.reader_control_counts(Some(prefix))
+    None => None
+  }
 }
 
 ///|
@@ -624,60 +529,11 @@ pub fn DiscoverySender::heartbeats(
 ) -> Array[DiscoveryOutput] {
   let outputs : Array[DiscoveryOutput] = []
   for writer in self.writers {
-    for heartbeat in self.heartbeats_for_writer(writer, remotes) {
+    for heartbeat in self.heartbeats_for_writer(writer.state, remotes) {
       outputs.push(heartbeat)
     }
   }
   outputs
-}
-
-///|
-fn discovery_write_bytes(write : DiscoveryWrite) -> Int32 {
-  let mut bytes = write.data.to_payload().length()
-  for fragment in write.fragments {
-    bytes += fragment.to_payload().length()
-  }
-  bytes
-}
-
-///|
-fn DiscoverySender::gap_output(
-  self : DiscoverySender,
-  writer : DiscoveryWriter,
-  sequence : Int64,
-  reader_prefix : @core.GuidPrefix,
-  destination : @core.Locator,
-) -> DiscoveryOutput {
-  let mut start = 1L
-  let mut end = writer.next_sequence
-  for write in writer.history {
-    let retained_sequence = write.data.writer_sequence_number()
-    if retained_sequence < sequence {
-      start = retained_sequence + 1L
-    }
-    if retained_sequence > sequence {
-      end = retained_sequence
-      break
-    }
-  }
-  let kind = writer.kind
-  let gap = @core.GapSubmessage::new(
-    kind.builtin_reader_id(),
-    kind.builtin_writer_id(),
-    start,
-    end,
-    0U,
-    [],
-  ).unwrap()
-  {
-    message: gap
-    .to_message(
-      self.participant.participant_guid().prefix(),
-      self.participant.vendor_id(),
-    )
-    .with_destination_guid_prefix(reader_prefix),
-    destination,
-  }
 }
 
 ///|
@@ -700,19 +556,21 @@ pub fn DiscoverySender::replay_sedp(
   }
   let outputs : Array[DiscoveryOutput] = []
   for writer in self.writers {
-    for write in writer.history {
-      for destination in destinations {
-        for message in self.data_messages(write) {
-          outputs.push({
-            message: message.with_destination_guid_prefix(
-              remote.participant_guid().prefix(),
-            ),
-            destination,
-          })
-        }
+    let messages = match writer.state.history_messages() {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    for destination in destinations {
+      for message in messages {
+        outputs.push({
+          message: message.with_destination_guid_prefix(
+            remote.participant_guid().prefix(),
+          ),
+          destination,
+        })
       }
     }
-    for heartbeat in self.heartbeats_for_writer(writer, [remote]) {
+    for heartbeat in self.heartbeats_for_writer(writer.state, [remote]) {
       outputs.push(heartbeat)
     }
   }

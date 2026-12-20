@@ -1,6 +1,6 @@
 ///|
 priv enum DiscoveryReceiveOutcome {
-  Message(@rtps.Message, @socket.Addr)
+  Message(@core.Message, @socket.Addr)
   ParticipantLeaseExpired
   DeadlineChanged
 }
@@ -13,9 +13,9 @@ const DISCOVERY_MAX_TIMER_MILLISECONDS : Int32 = 0x7FFFFFFF
 /// borrowed by the session and closed by `DiscoverySession::close`.
 pub(all) struct DiscoverySessionConfig {
   socket : @wire.Udp
-  participant : @rtps.SpdpParticipantData
-  reader_id : @rtps.EntityId
-  writer_id : @rtps.EntityId
+  participant : @participant_discovery.SpdpParticipantData
+  reader_id : @core.EntityId
+  writer_id : @core.EntityId
   destination : @socket.Addr
   first_sequence_number : Int64
 }
@@ -25,7 +25,7 @@ pub(all) struct DiscoverySessionConfig {
 /// are derived from `domain_id`.
 pub(all) struct DiscoverySessionDefaultConfig {
   socket : @wire.Udp
-  participant : @rtps.SpdpParticipantData
+  participant : @participant_discovery.SpdpParticipantData
   domain_id : UInt32
   first_sequence_number : Int64
 }
@@ -35,14 +35,16 @@ pub(all) struct DiscoverySessionDefaultConfig {
 pub struct DiscoverySession {
   priv socket : @wire.Udp
   priv receive_sockets : Array[@wire.Udp]
-  priv participant : @rtps.SpdpParticipantData
+  priv participant : @participant_discovery.SpdpParticipantData
   priv engine : @participant_discovery.DiscoveryEngine
   priv outgoing : Array[@participant_discovery.DiscoveryOutput]
   priv send_lock : @async.Mutex
   priv deadline_changes : @async.Queue[Unit]
   priv mut rejected_outgoing : Array[@participant_discovery.DiscoveryOutput]
   priv clock : DiscoveryClock
-  priv mut pending_events : Array[(@rtps.DiscoveryEvent, @socket.Addr)]
+  priv mut pending_events : Array[
+    (@participant_discovery.DiscoveryEvent, @socket.Addr),
+  ]
   priv mut pending_event_index : Int32
 }
 
@@ -96,23 +98,23 @@ pub fn DiscoverySession::new(
 ///|
 fn default_spdp_endpoints(
   domain_id : UInt32,
-) -> Result[(@socket.Addr, @rtps.EntityId, @rtps.EntityId), @errors.RosError] {
+) -> Result[(@socket.Addr, @core.EntityId, @core.EntityId), @errors.RosError] {
   let destination = match @wire.ddsi_default_spdp_multicast_addr(domain_id) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let reader_id = match
-    @rtps.EntityId::new(
+    @core.EntityId::new(
       b"\x00\x01\x00",
-      @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+      @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let writer_id = match
-    @rtps.EntityId::new(
+    @core.EntityId::new(
       b"\x00\x01\x00",
-      @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+      @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -161,7 +163,7 @@ pub fn DiscoverySession::next_sequence_number(self : DiscoverySession) -> Int64 
 /// Return a snapshot of the local participant announced by this session.
 pub fn DiscoverySession::participant(
   self : DiscoverySession,
-) -> @rtps.SpdpParticipantData {
+) -> @participant_discovery.SpdpParticipantData {
   self.participant.copy()
 }
 
@@ -268,7 +270,10 @@ pub async fn DiscoverySession::announce_forever(
 /// A participant-lease expiry has no packet source and uses `0.0.0.0:0`.
 pub async fn DiscoverySession::receive_once(
   self : DiscoverySession,
-) -> Result[(@rtps.DiscoveryEvent, @socket.Addr), @errors.RosError] {
+) -> Result[
+  (@participant_discovery.DiscoveryEvent, @socket.Addr),
+  @errors.RosError,
+] {
   while true {
     if self.pending_event_index < self.pending_events.length() {
       let event = self.pending_events[self.pending_event_index]

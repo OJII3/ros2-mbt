@@ -37,17 +37,12 @@ test "generated bounded sequence codec round trips and enforces bounds" {
 ///|
 test "generated message type support keeps identity and codecs together" {
   let message = @codegen_fixture.Bounded::new([1, 2, 3])
-  let support = @codegen_fixture.Bounded::type_support()
+  let support = @codegen_fixture.Bounded::type_support().unwrap()
   let encoded = support.encode(message).unwrap()
   assert_eq(support.decode(encoded).unwrap(), message)
-  let topic = @endpoints.RosTopic::new(
-    "/bounded",
-    support.package_name(),
-    support.interface_namespace(),
-    support.type_name(),
-  ).unwrap()
-  assert_eq(topic.dds_type_name(), "demo::msg::dds_::Bounded_")
-  assert_eq(topic.dds_name(), "rt/bounded")
+  assert_eq(support.package_name(), "demo")
+  assert_eq(support.interface_namespace(), "msg")
+  assert_eq(support.type_name(), "Bounded")
   assert_eq(support.type_hash(), @codegen_fixture.Bounded_TYPE_HASH)
 
   let writer = @cdr.Writer::new()
@@ -76,4 +71,23 @@ test "generated bounded string codec round trips Unicode and enforces bounds" {
     Err(error) => assert_eq(error.kind(), CapacityExceeded)
     Ok(_) => fail("expected bounded string to reject reading past its bound")
   }
+}
+
+///|
+test "fixture messages expose validated type support metadata" {
+  assert_eq(
+    @codegen_fixture.BoundedString::type_support()
+    .unwrap()
+    .identity()
+    .to_type_path(),
+    "demo/msg/BoundedString",
+  )
+  assert_eq(
+    @codegen_fixture.WideStrings::type_support().unwrap().type_hash(),
+    @codegen_fixture.WideStrings_TYPE_HASH,
+  )
+  let message = @codegen_fixture.Bounded::new([1, 2, 3])
+  let reader = @cdr.Reader::from_bytes(message.to_cdr_bytes().unwrap()).unwrap()
+  assert_eq(@codegen_fixture.Bounded::read_cdr(reader).unwrap(), message)
+  assert_true(reader.remaining_is_zero_filled())
 }

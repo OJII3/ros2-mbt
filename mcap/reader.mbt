@@ -121,9 +121,17 @@ fn Cursor::read_string(self : Cursor) -> Result[String, @errors.RosError] {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(@utf8.decode(bytes)) catch {
-    _ => Err(@errors.RosError::invalid_data("MCAP string is not valid UTF-8"))
+  let decoded = @utf8.decode(bytes) catch {
+    err =>
+      return Err(
+        @errors.RosError::wrap(
+          @errors.RosError::new(InvalidData, Error::to_string(err)),
+          InvalidData,
+          "MCAP string is not valid UTF-8",
+        ),
+      )
   }
+  Ok(decoded)
 }
 
 ///|
@@ -142,9 +150,25 @@ async fn read_exactly(
   count : Int32,
   context : String,
 ) -> Result[Bytes, @errors.RosError] {
-  Ok(source.read_exactly(count)) catch {
-    _ => Err(@errors.RosError::invalid_data("truncated MCAP " + context))
+  let bytes = source.read_exactly(count) catch {
+    UnexpectedEof =>
+      return Err(@errors.RosError::invalid_data("truncated MCAP " + context))
+    LengthLimitExceeded =>
+      return Err(
+        @errors.RosError::capacity_exceeded(
+          "MCAP " + context + " exceeds the supported size limit",
+        ),
+      )
+    err =>
+      return Err(
+        @errors.RosError::wrap(
+          @errors.RosError::new(Io, Error::to_string(err)),
+          Io,
+          "failed to read MCAP " + context,
+        ),
+      )
   }
+  Ok(bytes)
 }
 
 ///|

@@ -55,8 +55,8 @@ pub async fn DiscoveryService::dispose_once_on(
 /// Produce one reliable announcement using the engine's unique builtin writer.
 pub async fn DiscoveryService::announce_sedp_once(
   self : DiscoveryService,
-  endpoint : @rtps.SedpEndpointData,
-  remote_participant : @rtps.SpdpParticipantData,
+  endpoint : @participant_discovery.SedpEndpointData,
+  remote_participant : @participant_discovery.SpdpParticipantData,
 ) -> Result[Unit, @errors.RosError] {
   self.send_sedp(endpoint, [remote_participant], false)
 }
@@ -64,8 +64,8 @@ pub async fn DiscoveryService::announce_sedp_once(
 ///|
 async fn DiscoveryService::send_sedp(
   self : DiscoveryService,
-  endpoint : @rtps.SedpEndpointData,
-  remotes : Array[@rtps.SpdpParticipantData],
+  endpoint : @participant_discovery.SedpEndpointData,
+  remotes : Array[@participant_discovery.SpdpParticipantData],
   dispose : Bool,
 ) -> Result[Unit, @errors.RosError] {
   match self.queue_sedp(endpoint, remotes, dispose) {
@@ -77,8 +77,8 @@ async fn DiscoveryService::send_sedp(
 ///|
 fn DiscoveryService::queue_sedp(
   self : DiscoveryService,
-  endpoint : @rtps.SedpEndpointData,
-  remotes : Array[@rtps.SpdpParticipantData],
+  endpoint : @participant_discovery.SedpEndpointData,
+  remotes : Array[@participant_discovery.SpdpParticipantData],
   dispose : Bool,
 ) -> Result[Unit, @errors.RosError] {
   let outgoing = match
@@ -94,7 +94,7 @@ fn DiscoveryService::queue_sedp(
 ///|
 fn DiscoveryService::queue_sedp_to_discovered(
   self : DiscoveryService,
-  endpoint : @rtps.SedpEndpointData,
+  endpoint : @participant_discovery.SedpEndpointData,
   dispose : Bool,
 ) -> Result[Unit, @errors.RosError] {
   self.queue_sedp(endpoint, self.graph.participants_for_read(), dispose)
@@ -104,7 +104,7 @@ fn DiscoveryService::queue_sedp_to_discovered(
 /// Send one local SEDP endpoint announcement to every discovered participant.
 pub async fn DiscoveryService::announce_sedp_to_all(
   self : DiscoveryService,
-  endpoint : @rtps.SedpEndpointData,
+  endpoint : @participant_discovery.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
   match self.queue_sedp_to_discovered(endpoint, false) {
     Ok(_) => self.flush_outgoing()
@@ -116,7 +116,7 @@ pub async fn DiscoveryService::announce_sedp_to_all(
 /// Send a local SEDP endpoint dispose sample to every discovered participant.
 pub async fn DiscoveryService::dispose_sedp_to_all(
   self : DiscoveryService,
-  endpoint : @rtps.SedpEndpointData,
+  endpoint : @participant_discovery.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
   match self.queue_sedp_to_discovered(endpoint, true) {
     Ok(_) => self.flush_outgoing()
@@ -128,7 +128,7 @@ pub async fn DiscoveryService::dispose_sedp_to_all(
 /// Send a local SEDP endpoint announcement a finite number of times.
 pub async fn DiscoveryService::announce_sedp_n(
   self : DiscoveryService,
-  endpoint : @rtps.SedpEndpointData,
+  endpoint : @participant_discovery.SedpEndpointData,
   interval_ms : Int32,
   count : Int32,
 ) -> Result[Unit, @errors.RosError] {
@@ -161,7 +161,7 @@ pub async fn DiscoveryService::announce_sedp_n(
 /// Announce a local SEDP endpoint until the surrounding async task is stopped.
 pub async fn DiscoveryService::announce_sedp_forever(
   self : DiscoveryService,
-  endpoint : @rtps.SedpEndpointData,
+  endpoint : @participant_discovery.SedpEndpointData,
   interval_ms : Int32,
 ) -> Result[Unit, @errors.RosError] {
   if interval_ms <= 0 {
@@ -185,7 +185,7 @@ pub async fn DiscoveryService::announce_sedp_forever(
 /// Return the next sequence number for a local SEDP endpoint kind.
 pub fn DiscoveryService::next_sedp_sequence_number(
   self : DiscoveryService,
-  kind : @rtps.SedpEndpointKind,
+  kind : @participant_discovery.SedpEndpointKind,
 ) -> Int64 {
   self.session.engine.next_sedp_sequence_number(kind)
 }
@@ -194,7 +194,10 @@ pub fn DiscoveryService::next_sedp_sequence_number(
 /// Receive one SPDP or SEDP event and upsert it into the graph.
 pub async fn DiscoveryService::receive_once(
   self : DiscoveryService,
-) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), @errors.RosError] {
+) -> Result[
+  (@socket.Addr, @participant_discovery.DiscoveryEvent),
+  @errors.RosError,
+] {
   self.receive_lock.acquire()
   defer self.receive_lock.release()
   self.receive_once_unlocked()
@@ -203,14 +206,17 @@ pub async fn DiscoveryService::receive_once(
 ///|
 async fn DiscoveryService::receive_once_unlocked(
   self : DiscoveryService,
-) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), @errors.RosError] {
+) -> Result[
+  (@socket.Addr, @participant_discovery.DiscoveryEvent),
+  @errors.RosError,
+] {
   let (received_event, source) = match self.session.receive_once() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let event = match received_event {
     Publication(endpoint) =>
-      @rtps.DiscoveryEvent::Publication(
+      @participant_discovery.DiscoveryEvent::Publication(
         self.endpoint_with_participant_locator(endpoint),
       )
     Subscription(endpoint) =>
@@ -303,11 +309,11 @@ async fn DiscoveryService::wait_for_graph_until(
 }
 
 ///|
-fn discovery_locator_has_unspecified_address(locator : @rtps.Locator) -> Bool {
+fn discovery_locator_has_unspecified_address(locator : @core.Locator) -> Bool {
   let address = locator.address()
-  if locator.kind() == @rtps.LOCATOR_KIND_UDP_V4 {
+  if locator.kind() == @core.LOCATOR_KIND_UDP_V4 {
     address[12] == 0 && address[13] == 0 && address[14] == 0 && address[15] == 0
-  } else if locator.kind() == @rtps.LOCATOR_KIND_UDP_V6 {
+  } else if locator.kind() == @core.LOCATOR_KIND_UDP_V6 {
     let mut unspecified = true
     for byte in address {
       if byte != 0 {
@@ -324,8 +330,8 @@ fn discovery_locator_has_unspecified_address(locator : @rtps.Locator) -> Bool {
 ///|
 fn DiscoveryService::endpoint_with_participant_locator(
   self : DiscoveryService,
-  endpoint : @rtps.SedpEndpointData,
-) -> @rtps.SedpEndpointData {
+  endpoint : @participant_discovery.SedpEndpointData,
+) -> @participant_discovery.SedpEndpointData {
   for participant in self.graph.participants_for_read() {
     if participant.participant_guid().prefix() !=
       endpoint.endpoint_guid().prefix() {
@@ -333,7 +339,7 @@ fn DiscoveryService::endpoint_with_participant_locator(
     }
     let endpoint_locators = endpoint.unicast_locators()
     if endpoint_locators.length() > 0 {
-      let normalized_locators : Array[@rtps.Locator] = []
+      let normalized_locators : Array[@core.Locator] = []
       for locator in endpoint_locators {
         if !discovery_locator_has_unspecified_address(locator) {
           normalized_locators.push(locator)
@@ -346,7 +352,7 @@ fn DiscoveryService::endpoint_with_participant_locator(
             continue
           }
           normalized_locators.push(
-            @rtps.Locator::new(
+            @core.Locator::new(
               locator.kind(),
               locator.port(),
               default_locator.address(),
@@ -396,7 +402,7 @@ pub fn DiscoveryService::find_publications(
   self : DiscoveryService,
   topic_name : String,
   type_name : String,
-) -> Array[@rtps.SedpEndpointData] {
+) -> Array[@participant_discovery.SedpEndpointData] {
   self.graph.find_publications(topic_name, type_name)
 }
 
@@ -407,7 +413,7 @@ pub fn DiscoveryService::find_subscriptions(
   self : DiscoveryService,
   topic_name : String,
   type_name : String,
-) -> Array[@rtps.SedpEndpointData] {
+) -> Array[@participant_discovery.SedpEndpointData] {
   self.graph.find_subscriptions(topic_name, type_name)
 }
 
@@ -421,7 +427,7 @@ pub fn DiscoveryService::close(self : DiscoveryService) -> Unit {
 /// Replay the latest retained endpoint samples without registering new writes.
 pub async fn DiscoveryService::replay_sedp(
   self : DiscoveryService,
-  remote : @rtps.SpdpParticipantData,
+  remote : @participant_discovery.SpdpParticipantData,
 ) -> Result[Unit, @errors.RosError] {
   let outgoing = match self.session.engine.replay_sedp(remote) {
     Ok(value) => value
@@ -436,7 +442,7 @@ pub async fn DiscoveryService::replay_sedp(
 /// leaves writer history and sequence state unchanged; UDP sends happen later.
 pub fn DiscoveryService::queue_sedp_to_all(
   self : DiscoveryService,
-  endpoint : @rtps.SedpEndpointData,
+  endpoint : @participant_discovery.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
   self.queue_sedp(endpoint, self.graph.participants_for_read(), false)
 }

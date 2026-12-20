@@ -6,7 +6,7 @@
 /// unregisters every tracked endpoint.
 priv struct RosOwnedResources {
   participant : RosParticipant
-  endpoints : Array[@rtps.Guid]
+  endpoints : Array[@core.Guid]
 }
 
 ///|
@@ -17,9 +17,9 @@ fn RosOwnedResources::new(participant : RosParticipant) -> RosOwnedResources {
 ///|
 fn RosOwnedResources::track_endpoint(
   self : RosOwnedResources,
-  endpoint_id : @rtps.EntityId,
+  endpoint_id : @core.EntityId,
 ) -> Unit {
-  let guid = @rtps.Guid::new(
+  let guid = @core.Guid::new(
     self.participant.local_participant_guid().prefix(),
     endpoint_id,
   )
@@ -54,17 +54,28 @@ async fn RosOwnedResources::close(
   self : RosOwnedResources,
 ) -> Result[Unit, @errors.RosError] {
   let endpoints = self.endpoints.copy()
-  self.endpoints.clear()
-  let mut first_error : @errors.RosError? = None
+  let remaining : Array[@core.Guid] = []
+  let errors : Array[@errors.RosError] = []
   for guid in endpoints {
+    if !self.participant.has_local_endpoint_registered(guid) {
+      continue
+    }
     match self.participant.unregister_endpoint(guid) {
       Ok(_) => ()
-      Err(message) => if first_error is None { first_error = Some(message) }
+      Err(message) => {
+        remaining.push(guid)
+        errors.push(message)
+      }
     }
   }
-  match first_error {
-    Some(message) => Err(message)
-    None => Ok(())
+  self.endpoints.clear()
+  for guid in remaining {
+    self.endpoints.push(guid)
+  }
+  if errors.length() > 0 {
+    Err(ros_aggregate_errors("releasing ROS owned endpoints", errors))
+  } else {
+    Ok(())
   }
 }
 
@@ -72,16 +83,17 @@ async fn RosOwnedResources::close(
 async fn RosParticipant::register_topic_endpoint_at(
   self : RosParticipant,
   topic : @ros_types.RosTopic,
-  kind : @rtps.SedpEndpointKind,
-  endpoint_id : @rtps.EntityId,
-  qos : @rtps.SedpQos,
-  locator : @rtps.Locator,
+  kind : @rtps_discovery.SedpEndpointKind,
+  endpoint_id : @core.EntityId,
+  qos : @rtps_discovery.SedpQos,
+  locator : @core.Locator,
   type_hash? : String,
 ) -> Result[Unit, @errors.RosError] {
   let endpoint = match
-    topic.to_sedp(
+    ros_topic_to_sedp(
+      topic,
       kind,
-      @rtps.Guid::new(self.local_participant_guid().prefix(), endpoint_id),
+      @core.Guid::new(self.local_participant_guid().prefix(), endpoint_id),
       qos~,
       type_hash?,
     ) {

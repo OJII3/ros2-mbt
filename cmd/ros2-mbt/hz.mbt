@@ -52,24 +52,8 @@ async fn[T] receive_with_timeout(
 }
 
 ///|
-async fn measure_best_effort(
-  subscription : @transport.RosSubscription,
-  duration_ms : Int32,
-) -> Result[Unit, @errors.RosError] {
-  let stats = match
-    collect_hz_stats(duration_ms, fn() { @async.now() }, async fn(timeout_ms) {
-      receive_with_timeout(async fn() { subscription.receive() }, timeout_ms)
-    }) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  print_hz_stats(stats, duration_ms)
-  Ok(())
-}
-
-///|
-async fn measure_reliable(
-  subscription : @transport.ReliableRosSubscription,
+async fn measure_topic_subscription(
+  subscription : CliTopicSubscription,
   duration_ms : Int32,
 ) -> Result[Unit, @errors.RosError] {
   let stats = match
@@ -100,113 +84,13 @@ async fn run_topic_hz(
       ),
     )
   }
-  let cli = match new_cli_participant(false) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let mut publication_result : Result[@rtps.SedpEndpointData, @errors.RosError] = Err(
-    @errors.RosError::not_found("no publication was discovered"),
-  )
-  @async.with_task_group() <| group => {
-    group.spawn_bg(no_wait=true) <| () => {
-      match cli.participant.announce_spdp_forever(CLI_DISCOVERY_INTERVAL_MS) {
-        Ok(_) => ()
-        Err(message) =>
-          println(
-            "error: discovery announcement failed: " + message.to_string(),
-          )
-      }
+  with_cli_session(false, spin_time_ms, false, async fn(cli) {
+    let publication = match find_topic_publication(cli.participant, ros_name) {
+      Ok(value) => value
+      Err(message) => return Err(message)
     }
-    publication_result = match
-      spin_discovery(cli.participant, spin_time_ms, false) {
-      Ok(_) => find_publication(cli.participant, ros_name)
-      Err(message) => Err(message)
-    }
-  }
-  match publication_result {
-    Err(message) => {
-      cli.participant.close()
-      Err(message)
-    }
-    Ok(publication) => {
-      let topic = match
-        @ros.RosTopic::from_dds(
-          ros_name,
-          publication.topic_name(),
-          publication.type_name(),
-        ) {
-        Ok(value) => value
-        Err(message) => {
-          cli.participant.close()
-          return Err(message)
-        }
-      }
-      let publisher_qos = match publication.qos() {
-        Ok(qos) => qos
-        Err(message) => {
-          cli.participant.close()
-          return Err(message)
-        }
-      }
-      let reader_id = match @rtps.EntityId::new(b"hz1", 0x04) {
-        Ok(value) => value
-        Err(message) => {
-          cli.participant.close()
-          return Err(message)
-        }
-      }
-      let requested_qos = @rtps.SedpQos::new(
-        publisher_qos.reliability(),
-        publisher_qos.durability(),
-        publisher_qos.history(),
-        publisher_qos.depth(),
-      )
-      match
-        cli.participant.register_topic_endpoint(
-          topic,
-          Subscription,
-          reader_id,
-          requested_qos,
-        ) {
-        Ok(_) => ()
-        Err(message) => {
-          cli.participant.close()
-          return Err(message)
-        }
-      }
-      let (discovery, user_socket) = cli.participant.into_parts()
-      discovery.close()
-      defer user_socket.close()
-      let is_reliable = publisher_qos.reliability() ==
-        @rtps.RELIABILITY_RELIABLE
-      if is_reliable {
-        let subscription = match
-          @transport.ReliableRosSubscription::new_for_publication({
-            topic,
-            socket: user_socket,
-            guid_prefix: cli.prefix,
-            vendor_id: cli.vendor_id,
-            reader_id,
-            publication,
-          }) {
-          Ok(value) => value
-          Err(message) => return Err(message)
-        }
-        measure_reliable(subscription, duration_ms)
-      } else {
-        let subscription = match
-          @transport.RosSubscription::new_for_publication(
-            topic,
-            user_socket,
-            reader_id,
-            publication,
-            participant_prefix=cli.prefix,
-          ) {
-          Ok(value) => value
-          Err(message) => return Err(message)
-        }
-        measure_best_effort(subscription, duration_ms)
-      }
-    }
-  }
+    with_topic_subscription(cli, publication, ros_name, async fn(subscription) {
+      measure_topic_subscription(subscription, duration_ms)
+    })
+  })
 }

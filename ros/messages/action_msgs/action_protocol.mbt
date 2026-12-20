@@ -36,20 +36,19 @@ pub struct RosActionGoalInfo {
 }
 
 ///|
+pub extend RosActionGoalInfo with Eq::{not_equal, equal}
+
+///|
+pub extend RosActionGoalInfo with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
 /// Create action goal information.
 pub fn RosActionGoalInfo::new(
   goal_id : Bytes,
   stamp_sec : Int32,
   stamp_nanosec : UInt32,
-) -> Result[RosActionGoalInfo, @errors.RosError] {
-  if goal_id.length() != 16 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "an action goal ID must contain exactly 16 bytes",
-      ),
-    )
-  }
-  Ok({ goal_id, stamp_sec, stamp_nanosec, })
+) -> RosActionGoalInfo {
+  { goal_id, stamp_sec, stamp_nanosec, }
 }
 
 ///|
@@ -71,6 +70,76 @@ pub fn RosActionGoalInfo::stamp_nanosec(self : RosActionGoalInfo) -> UInt32 {
 }
 
 ///|
+/// Write `action_msgs/msg/GoalInfo` fields into a CDR stream.
+pub fn RosActionGoalInfo::write_cdr(
+  self : RosActionGoalInfo,
+  writer : @cdr.Writer,
+) -> Result[Unit, @errors.RosError] {
+  if self.goal_id.length() != 16 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an action goal ID must contain exactly 16 bytes",
+      ),
+    )
+  }
+  writer.write_byte_array(self.goal_id)
+  writer.write_i32(self.stamp_sec)
+  writer.write_u32(self.stamp_nanosec)
+  Ok(())
+}
+
+///|
+/// Read `action_msgs/msg/GoalInfo` fields from a CDR stream.
+pub fn RosActionGoalInfo::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[RosActionGoalInfo, @errors.RosError] {
+  let goal_id = match reader.read_byte_array(16) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let stamp_sec = match reader.read_i32() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let stamp_nanosec = match reader.read_u32() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok({ goal_id, stamp_sec, stamp_nanosec, })
+}
+
+///|
+/// Serialize `action_msgs/msg/GoalInfo` as CDR bytes.
+pub fn RosActionGoalInfo::to_cdr_bytes(
+  self : RosActionGoalInfo,
+) -> Result[Bytes, @errors.RosError] {
+  let writer = @cdr.Writer::new()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
+}
+
+///|
+/// Parse `action_msgs/msg/GoalInfo` from CDR bytes.
+pub fn RosActionGoalInfo::from_cdr_bytes(
+  input : Bytes,
+) -> Result[RosActionGoalInfo, @errors.RosError] {
+  let reader = match @cdr.Reader::from_bytes(input) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let value = match RosActionGoalInfo::read_cdr(reader) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if !reader.remaining_is_zero_filled() {
+    return Err(@errors.RosError::invalid_data("trailing bytes after GoalInfo"))
+  }
+  Ok(value)
+}
+
+///|
 /// A goal and its current status in `action_msgs/msg/GoalStatus`.
 #derive(Eq, Debug)
 pub struct RosActionGoalStatus {
@@ -79,19 +148,18 @@ pub struct RosActionGoalStatus {
 }
 
 ///|
+pub extend RosActionGoalStatus with Eq::{not_equal, equal}
+
+///|
+pub extend RosActionGoalStatus with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
 /// Create a goal status value.
 pub fn RosActionGoalStatus::new(
   goal_info : RosActionGoalInfo,
   status : Int32,
-) -> Result[RosActionGoalStatus, @errors.RosError] {
-  if status < -128 || status > 127 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "an action goal status must fit in int8",
-      ),
-    )
-  }
-  Ok({ goal_info, status, })
+) -> RosActionGoalStatus {
+  { goal_info, status, }
 }
 
 ///|
@@ -117,10 +185,87 @@ pub fn RosActionGoalStatus::is_terminal(self : RosActionGoalStatus) -> Bool {
 }
 
 ///|
+/// Write `action_msgs/msg/GoalStatus` fields into a CDR stream.
+pub fn RosActionGoalStatus::write_cdr(
+  self : RosActionGoalStatus,
+  writer : @cdr.Writer,
+) -> Result[Unit, @errors.RosError] {
+  if self.status < -128 || self.status > 127 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an action goal status must fit in int8",
+      ),
+    )
+  }
+  if self.goal_info.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  writer.write_i8(self.status)
+  Ok(())
+}
+
+///|
+/// Read `action_msgs/msg/GoalStatus` fields from a CDR stream.
+pub fn RosActionGoalStatus::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[RosActionGoalStatus, @errors.RosError] {
+  let goal_info = match RosActionGoalInfo::read_cdr(reader) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let status = match reader.read_i8() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok({ goal_info, status, })
+}
+
+///|
+/// Serialize `action_msgs/msg/GoalStatus` as CDR bytes.
+pub fn RosActionGoalStatus::to_cdr_bytes(
+  self : RosActionGoalStatus,
+) -> Result[Bytes, @errors.RosError] {
+  let writer = @cdr.Writer::new()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
+}
+
+///|
+/// Parse `action_msgs/msg/GoalStatus` from CDR bytes.
+pub fn RosActionGoalStatus::from_cdr_bytes(
+  input : Bytes,
+) -> Result[RosActionGoalStatus, @errors.RosError] {
+  let reader = match @cdr.Reader::from_bytes(input) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let value = match RosActionGoalStatus::read_cdr(reader) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if !reader.remaining_is_zero_filled() {
+    return Err(
+      @errors.RosError::invalid_data("trailing bytes after GoalStatus"),
+    )
+  }
+  Ok(value)
+}
+
+///|
 /// The status sequence published on a ROS 2 action's status topic.
 #derive(Eq, Debug)
 pub struct RosActionGoalStatusArray {
   status_list : Array[RosActionGoalStatus]
+}
+
+///|
+pub extend RosActionGoalStatusArray with Eq::{not_equal, equal}
+
+///|
+pub extend RosActionGoalStatusArray with @moonbitlang/core/debug.Debug::{
+  to_repr,
 }
 
 ///|
@@ -140,28 +285,25 @@ pub fn RosActionGoalStatusArray::status_list(
 }
 
 ///|
-/// Serialize `action_msgs/msg/GoalStatusArray` using ROS 2 CDR.
-pub fn RosActionGoalStatusArray::to_cdr_bytes(
+/// Write `action_msgs/msg/GoalStatusArray` fields into a CDR stream.
+pub fn RosActionGoalStatusArray::write_cdr(
   self : RosActionGoalStatusArray,
-) -> Bytes {
-  let writer = @cdr.Writer::new()
+  writer : @cdr.Writer,
+) -> Result[Unit, @errors.RosError] {
   writer.write_u32(self.status_list.length().reinterpret_as_uint())
   for status in self.status_list {
-    ros_action_goal_info_write(writer, status.goal_info)
-    writer.write_i8(status.status)
+    if status.write_cdr(writer) is Err(message) {
+      return Err(message)
+    }
   }
-  writer.to_bytes()
+  Ok(())
 }
 
 ///|
-/// Parse `action_msgs/msg/GoalStatusArray` from ROS 2 CDR.
-pub fn RosActionGoalStatusArray::from_cdr_bytes(
-  input : Bytes,
+/// Read `action_msgs/msg/GoalStatusArray` fields from a CDR stream.
+pub fn RosActionGoalStatusArray::read_cdr(
+  reader : @cdr.Reader,
 ) -> Result[RosActionGoalStatusArray, @errors.RosError] {
-  let reader = match @cdr.Reader::from_bytes(input) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
   let count = match reader.read_u32() {
     Ok(value) => value.reinterpret_as_int()
     Err(message) => return Err(message)
@@ -175,22 +317,47 @@ pub fn RosActionGoalStatusArray::from_cdr_bytes(
   }
   let status_list : Array[RosActionGoalStatus] = []
   for _ in 0..<count {
-    let goal_info = match ros_action_goal_info_read(reader) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    let status = match reader.read_i8() {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    status_list.push({ goal_info, status, })
+    status_list.push(
+      match RosActionGoalStatus::read_cdr(reader) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      },
+    )
   }
-  if !reader.remaining_is_zero_padding(4) {
+  Ok({ status_list, })
+}
+
+///|
+/// Serialize `action_msgs/msg/GoalStatusArray` using ROS 2 CDR.
+pub fn RosActionGoalStatusArray::to_cdr_bytes(
+  self : RosActionGoalStatusArray,
+) -> Result[Bytes, @errors.RosError] {
+  let writer = @cdr.Writer::new()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
+}
+
+///|
+/// Parse `action_msgs/msg/GoalStatusArray` from ROS 2 CDR.
+pub fn RosActionGoalStatusArray::from_cdr_bytes(
+  input : Bytes,
+) -> Result[RosActionGoalStatusArray, @errors.RosError] {
+  let reader = match @cdr.Reader::from_bytes(input) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let value = match RosActionGoalStatusArray::read_cdr(reader) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data("trailing bytes after GoalStatusArray"),
     )
   }
-  Ok({ status_list, })
+  Ok(value)
 }
 
 ///|
@@ -199,6 +366,12 @@ pub fn RosActionGoalStatusArray::from_cdr_bytes(
 pub struct RosCancelGoalRequest {
   goal_info : RosActionGoalInfo
 }
+
+///|
+pub extend RosCancelGoalRequest with Eq::{not_equal, equal}
+
+///|
+pub extend RosCancelGoalRequest with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
 /// Create a CancelGoal request.
@@ -217,11 +390,36 @@ pub fn RosCancelGoalRequest::goal_info(
 }
 
 ///|
+/// Write `action_msgs/srv/CancelGoal_Request` fields into a CDR stream.
+pub fn RosCancelGoalRequest::write_cdr(
+  self : RosCancelGoalRequest,
+  writer : @cdr.Writer,
+) -> Result[Unit, @errors.RosError] {
+  self.goal_info.write_cdr(writer)
+}
+
+///|
+/// Read `action_msgs/srv/CancelGoal_Request` fields from a CDR stream.
+pub fn RosCancelGoalRequest::read_cdr(
+  reader : @cdr.Reader,
+) -> Result[RosCancelGoalRequest, @errors.RosError] {
+  let goal_info = match RosActionGoalInfo::read_cdr(reader) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok({ goal_info, })
+}
+
+///|
 /// Serialize `action_msgs/srv/CancelGoal`'s request.
-pub fn RosCancelGoalRequest::to_cdr_bytes(self : RosCancelGoalRequest) -> Bytes {
+pub fn RosCancelGoalRequest::to_cdr_bytes(
+  self : RosCancelGoalRequest,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
-  ros_action_goal_info_write(writer, self.goal_info)
-  writer.to_bytes()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
 }
 
 ///|
@@ -233,16 +431,16 @@ pub fn RosCancelGoalRequest::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let goal_info = match ros_action_goal_info_read(reader) {
+  let value = match RosCancelGoalRequest::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if !reader.remaining_is_zero_padding(4) {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data("trailing bytes after CancelGoal request"),
     )
   }
-  Ok({ goal_info, })
+  Ok(value)
 }
 
 ///|
@@ -252,32 +450,6 @@ pub struct RosCancelGoalResponse {
   return_code : Int32
   goals_canceling : Array[RosActionGoalInfo]
 }
-
-///|
-pub extend RosActionGoalInfo with Eq::{not_equal, equal}
-
-///|
-pub extend RosActionGoalInfo with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend RosActionGoalStatus with Eq::{not_equal, equal}
-
-///|
-pub extend RosActionGoalStatus with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend RosActionGoalStatusArray with Eq::{not_equal, equal}
-
-///|
-pub extend RosActionGoalStatusArray with @moonbitlang/core/debug.Debug::{
-  to_repr,
-}
-
-///|
-pub extend RosCancelGoalRequest with Eq::{not_equal, equal}
-
-///|
-pub extend RosCancelGoalRequest with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
 pub extend RosCancelGoalResponse with Eq::{not_equal, equal}
@@ -290,15 +462,8 @@ pub extend RosCancelGoalResponse with @moonbitlang/core/debug.Debug::{to_repr}
 pub fn RosCancelGoalResponse::new(
   return_code : Int32,
   goals_canceling : Array[RosActionGoalInfo],
-) -> Result[RosCancelGoalResponse, @errors.RosError] {
-  if return_code < -128 || return_code > 127 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "a CancelGoal return code must fit in int8",
-      ),
-    )
-  }
-  Ok({ return_code, goals_canceling: goals_canceling.copy(), })
+) -> RosCancelGoalResponse {
+  { return_code, goals_canceling: goals_canceling.copy(), }
 }
 
 ///|
@@ -318,28 +483,33 @@ pub fn RosCancelGoalResponse::goals_canceling(
 }
 
 ///|
-/// Serialize `action_msgs/srv/CancelGoal`'s response.
-pub fn RosCancelGoalResponse::to_cdr_bytes(
+/// Write `action_msgs/srv/CancelGoal_Response` fields into a CDR stream.
+pub fn RosCancelGoalResponse::write_cdr(
   self : RosCancelGoalResponse,
-) -> Bytes {
-  let writer = @cdr.Writer::new()
+  writer : @cdr.Writer,
+) -> Result[Unit, @errors.RosError] {
+  if self.return_code < -128 || self.return_code > 127 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a CancelGoal return code must fit in int8",
+      ),
+    )
+  }
   writer.write_i8(self.return_code)
   writer.write_u32(self.goals_canceling.length().reinterpret_as_uint())
   for goal_info in self.goals_canceling {
-    ros_action_goal_info_write(writer, goal_info)
+    if goal_info.write_cdr(writer) is Err(message) {
+      return Err(message)
+    }
   }
-  writer.to_bytes()
+  Ok(())
 }
 
 ///|
-/// Parse `action_msgs/srv/CancelGoal`'s response.
-pub fn RosCancelGoalResponse::from_cdr_bytes(
-  input : Bytes,
+/// Read `action_msgs/srv/CancelGoal_Response` fields from a CDR stream.
+pub fn RosCancelGoalResponse::read_cdr(
+  reader : @cdr.Reader,
 ) -> Result[RosCancelGoalResponse, @errors.RosError] {
-  let reader = match @cdr.Reader::from_bytes(input) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
   let return_code = match reader.read_i8() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -357,44 +527,45 @@ pub fn RosCancelGoalResponse::from_cdr_bytes(
   }
   let goals_canceling : Array[RosActionGoalInfo] = []
   for _ in 0..<count {
-    match ros_action_goal_info_read(reader) {
-      Ok(value) => goals_canceling.push(value)
-      Err(message) => return Err(message)
-    }
-  }
-  if !reader.remaining_is_zero_padding(4) {
-    return Err(
-      @errors.RosError::invalid_data("trailing bytes after CancelGoal response"),
+    goals_canceling.push(
+      match RosActionGoalInfo::read_cdr(reader) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      },
     )
   }
   Ok({ return_code, goals_canceling, })
 }
 
 ///|
-fn ros_action_goal_info_write(
-  writer : @cdr.Writer,
-  goal_info : RosActionGoalInfo,
-) -> Unit {
-  writer.write_byte_array(goal_info.goal_id)
-  writer.write_i32(goal_info.stamp_sec)
-  writer.write_u32(goal_info.stamp_nanosec)
+/// Serialize `action_msgs/srv/CancelGoal`'s response.
+pub fn RosCancelGoalResponse::to_cdr_bytes(
+  self : RosCancelGoalResponse,
+) -> Result[Bytes, @errors.RosError] {
+  let writer = @cdr.Writer::new()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
 }
 
 ///|
-fn ros_action_goal_info_read(
-  reader : @cdr.Reader,
-) -> Result[RosActionGoalInfo, @errors.RosError] {
-  let goal_id = match reader.read_byte_array(16) {
+/// Parse `action_msgs/srv/CancelGoal`'s response.
+pub fn RosCancelGoalResponse::from_cdr_bytes(
+  input : Bytes,
+) -> Result[RosCancelGoalResponse, @errors.RosError] {
+  let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let stamp_sec = match reader.read_i32() {
+  let value = match RosCancelGoalResponse::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let stamp_nanosec = match reader.read_u32() {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  if !reader.remaining_is_zero_filled() {
+    return Err(
+      @errors.RosError::invalid_data("trailing bytes after CancelGoal response"),
+    )
   }
-  Ok({ goal_id, stamp_sec, stamp_nanosec, })
+  Ok(value)
 }

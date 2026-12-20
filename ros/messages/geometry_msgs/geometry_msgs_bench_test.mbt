@@ -4,7 +4,7 @@ test "bench Twist encode" (b : @bench.T) {
     @geometry_msgs.Vector3::new(1.5, -2.0, 3.25),
     @geometry_msgs.Vector3::new(-4.5, 5.0, 6.75),
   )
-  b.bench(fn() { b.keep(message.to_cdr_bytes()) })
+  b.bench(fn() { b.keep(message.to_cdr_bytes().unwrap()) })
 }
 
 ///|
@@ -13,7 +13,7 @@ test "bench Twist decode" (b : @bench.T) {
     @geometry_msgs.Vector3::new(1.5, -2.0, 3.25),
     @geometry_msgs.Vector3::new(-4.5, 5.0, 6.75),
   )
-  let encoded = message.to_cdr_bytes()
+  let encoded = message.to_cdr_bytes().unwrap()
   b.bench(fn() {
     b.keep(@geometry_msgs.Twist::from_cdr_bytes(encoded).unwrap())
   })

@@ -74,7 +74,7 @@ pub fn Udp::local_addr(self : Udp) -> @socket.Addr {
 /// Return the bound IPv4 address as an RTPS UDP locator.
 pub fn Udp::local_unicast_locator(
   self : Udp,
-) -> Result[@rtps.Locator, @errors.RosError] {
+) -> Result[@core.Locator, @errors.RosError] {
   ddsi_udp_locator(self.local_addr())
 }
 
@@ -129,9 +129,9 @@ pub fn Udp::close(self : Udp) -> Unit {
 /// Locators of other transport kinds and locators with an invalid port
 /// (zero or above 65535) are rejected.
 pub fn udp_locator_to_addr(
-  locator : @rtps.Locator,
+  locator : @core.Locator,
 ) -> Result[@socket.Addr, @errors.RosError] {
-  if locator.kind() != @rtps.LOCATOR_KIND_UDP_V4 {
+  if locator.kind() != @core.LOCATOR_KIND_UDP_V4 {
     return Err(
       @errors.RosError::unsupported("only UDP/IPv4 RTPS locators are supported"),
     )
@@ -150,12 +150,14 @@ pub fn udp_locator_to_addr(
 }
 
 ///|
-fn udp_locator_to_addrs(
-  locators : Array[@rtps.Locator],
+/// Convert every supported UDP/IPv4 locator to a socket address. Unsupported
+/// locator kinds are skipped; invalid ports are rejected.
+pub fn udp_locators_to_addrs(
+  locators : Array[@core.Locator],
 ) -> Result[Array[@socket.Addr], @errors.RosError] {
   let addresses : Array[@socket.Addr] = []
   for locator in locators {
-    if locator.kind() != @rtps.LOCATOR_KIND_UDP_V4 {
+    if locator.kind() != @core.LOCATOR_KIND_UDP_V4 {
       continue
     }
     addresses.push(

@@ -9,7 +9,7 @@ pub async fn RosNode::new_ddsi(
   ip~ : UInt32 = 0x7F000001U,
   multicast_interface? : UInt32,
 ) -> Result[RosNode, @errors.RosError] {
-  let vendor_id = @rtps.VendorId::new(1, 15)
+  let vendor_id = @core.VendorId::new(1, 15)
   guard @env.rand(12) is Some(random) else {
     return Err(
       @errors.RosError::io(
@@ -20,7 +20,7 @@ pub async fn RosNode::new_ddsi(
   let prefix_bytes = random.to_array()
   prefix_bytes[0] = 1
   prefix_bytes[1] = 15
-  let guid_prefix = match @rtps.GuidPrefix::from_array(prefix_bytes) {
+  let guid_prefix = match @core.GuidPrefix::from_array(prefix_bytes) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

@@ -1,28 +1,28 @@
 ///|
 async test "discovery session reassembles fragmented SPDP participant data" {
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let participant_id = @rtps.EntityId::new(
+  let vendor_id = @core.VendorId::new(1, 15)
+  let participant_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let reader_id = @rtps.EntityId::new(
+  let reader_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let local_participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(local_prefix, participant_id),
+  let local_participant = @participant_discovery.SpdpParticipantData::new(
+    @core.Guid::new(local_prefix, participant_id),
     vendor_id,
     0,
     60,
     0,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
   )
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
@@ -36,14 +36,14 @@ async test "discovery session reassembles fragmented SPDP participant data" {
     destination: sender.local_addr(),
     first_sequence_number: 1L,
   }).unwrap()
-  let remote_participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(remote_prefix, participant_id),
+  let remote_participant = @participant_discovery.SpdpParticipantData::new(
+    @core.Guid::new(remote_prefix, participant_id),
     vendor_id,
     0,
     60,
     0,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
   )
   let payload = remote_participant
     .to_data_submessage(reader_id, participant_id, 1L)
@@ -57,9 +57,9 @@ async test "discovery session reassembles fragmented SPDP participant data" {
   for index in fragment_size..<payload.length() {
     final_payload.push(payload[index])
   }
-  let message = @rtps.Message::new(@rtps.Header::new(remote_prefix, vendor_id))
+  let message = @core.Message::new(@core.Header::new(remote_prefix, vendor_id))
   message.add(
-    @rtps.DataFragSubmessage::new(
+    @core.DataFragSubmessage::new(
       reader_id,
       participant_id,
       1L,
@@ -73,7 +73,7 @@ async test "discovery session reassembles fragmented SPDP participant data" {
     .to_submessage(),
   )
   message.add(
-    @rtps.DataFragSubmessage::new(
+    @core.DataFragSubmessage::new(
       reader_id,
       participant_id,
       1L,
@@ -86,11 +86,14 @@ async test "discovery session reassembles fragmented SPDP participant data" {
     .unwrap()
     .to_submessage(),
   )
-  let marker = @rtps.SedpEndpointData::new(
+  let marker = @participant_discovery.SedpEndpointData::new(
     Publication,
-    @rtps.Guid::new(
+    @core.Guid::new(
       remote_prefix,
-      @rtps.EntityId::new(b"pub", @rtps.ENTITYID_SEDP_PUBLICATIONS_WRITER).unwrap(),
+      @core.EntityId::new(
+        b"pub",
+        @participant_discovery.ENTITYID_SEDP_PUBLICATIONS_WRITER,
+      ).unwrap(),
     ),
     "rt/marker",
     "std_msgs::msg::dds_::String_",
@@ -98,8 +101,8 @@ async test "discovery session reassembles fragmented SPDP participant data" {
   message.add(
     marker
     .to_data_submessage(
-      @rtps.EntityId::unknown(),
-      @rtps.SedpEndpointKind::Publication.builtin_writer_id(),
+      @core.EntityId::unknown(),
+      @participant_discovery.SedpEndpointKind::Publication.builtin_writer_id(),
       1L,
     )
     .unwrap()
@@ -128,7 +131,7 @@ async test "discovery session reassembles fragmented SPDP participant data" {
     first_key_payload.push(key_payload[index])
     final_key_payload.push(key_payload[index + 8])
   }
-  let final_key_fragment = @rtps.DataFragSubmessage::new(
+  let final_key_fragment = @core.DataFragSubmessage::new(
     reader_id,
     participant_id,
     2L,
@@ -138,7 +141,7 @@ async test "discovery session reassembles fragmented SPDP participant data" {
     key_payload.length().reinterpret_as_uint(),
     Bytes::from_array(final_key_payload),
   ).unwrap()
-  let first_key_fragment = @rtps.DataFragSubmessage::new(
+  let first_key_fragment = @core.DataFragSubmessage::new(
       reader_id,
       participant_id,
       2L,
@@ -150,20 +153,20 @@ async test "discovery session reassembles fragmented SPDP participant data" {
     )
     .unwrap()
     .with_inline_qos(dispose.inline_qos())
-  let fragmented_dispose = @rtps.Message::new(
-    @rtps.Header::new(remote_prefix, vendor_id),
+  let fragmented_dispose = @core.Message::new(
+    @core.Header::new(remote_prefix, vendor_id),
   )
   fragmented_dispose.add(
-    @rtps.Submessage::new(
+    @core.Submessage::new(
       DataFrag,
-      final_key_fragment.flags() | @rtps.DATA_FRAG_FLAG_KEY,
+      final_key_fragment.flags() | @core.DATA_FRAG_FLAG_KEY,
       final_key_fragment.to_payload(),
     ),
   )
   fragmented_dispose.add(
-    @rtps.Submessage::new(
+    @core.Submessage::new(
       DataFrag,
-      first_key_fragment.flags() | @rtps.DATA_FRAG_FLAG_KEY,
+      first_key_fragment.flags() | @core.DATA_FRAG_FLAG_KEY,
       first_key_fragment.to_payload(),
     ),
   )
@@ -179,27 +182,27 @@ async test "discovery session reassembles fragmented SPDP participant data" {
 
 ///|
 async test "discovery session filters SEDP data for another builtin reader" {
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let spdp_reader = @rtps.EntityId::new(
+  let spdp_reader = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let spdp_writer = @rtps.EntityId::new(
+  let spdp_writer = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(local_prefix, spdp_writer),
-    @rtps.VendorId::new(1, 15),
+  let participant = @participant_discovery.SpdpParticipantData::new(
+    @core.Guid::new(local_prefix, spdp_writer),
+    @core.VendorId::new(1, 15),
     0,
     60,
     0,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
   )
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
@@ -213,37 +216,37 @@ async test "discovery session filters SEDP data for another builtin reader" {
     destination: sender.local_addr(),
     first_sequence_number: 1L,
   }).unwrap()
-  let endpoint = @rtps.SedpEndpointData::new(
+  let endpoint = @participant_discovery.SedpEndpointData::new(
     Publication,
-    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"pub", 0xC2).unwrap()),
+    @core.Guid::new(remote_prefix, @core.EntityId::new(b"pub", 0xC2).unwrap()),
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
-  let wrong_reader = @rtps.EntityId::new(b"bad", 0xC7).unwrap()
+  let wrong_reader = @core.EntityId::new(b"bad", 0xC7).unwrap()
   send_data(
     sender,
     endpoint
     .to_data_submessage(
       wrong_reader,
-      @rtps.SedpEndpointKind::Publication.builtin_writer_id(),
+      @participant_discovery.SedpEndpointKind::Publication.builtin_writer_id(),
       1L,
     )
     .unwrap(),
     remote_prefix,
-    @rtps.VendorId::new(1, 15),
+    @core.VendorId::new(1, 15),
     session.local_addr(),
   ).unwrap()
   send_data(
     sender,
     endpoint
     .to_data_submessage(
-      @rtps.SedpEndpointKind::Publication.builtin_reader_id(),
-      @rtps.SedpEndpointKind::Publication.builtin_writer_id(),
+      @participant_discovery.SedpEndpointKind::Publication.builtin_reader_id(),
+      @participant_discovery.SedpEndpointKind::Publication.builtin_writer_id(),
       2L,
     )
     .unwrap(),
     remote_prefix,
-    @rtps.VendorId::new(1, 15),
+    @core.VendorId::new(1, 15),
     session.local_addr(),
   ).unwrap()
   let (event, _) = test_receive(() => session.receive_once()).unwrap()

@@ -2,12 +2,20 @@ import {
   "OJII3/ros2-mbt/mcap",
   "moonbitlang/core/async/fs",
   "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/ros/names",
 }
 
 import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
 } for "wbtest"
+
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+} for "test"
 
 options(
   "allow-experimental-packages": [
@@ -15,3 +23,5 @@ options(
     "moonbitlang/core/async/fs",
   ],
 )
+
+supported_targets = "native"

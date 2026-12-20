@@ -15,16 +15,25 @@ pub(all) enum ErrorKind {
 
 ///|
 /// Structured error returned by ROS 2, RTPS, CDR, and transport APIs.
+///
+/// `kind()` and `message()` describe the outermost error. `context()` adds an
+/// optional description of the operation that failed, and `cause()` preserves
+/// an underlying structured error. Wrapping with `with_context` keeps the
+/// original `kind()` so callers can still distinguish I/O, invalid-data, and
+/// capacity failures. `to_string()` renders the full context/cause chain,
+/// while equality compares the complete chain.
 #derive(Eq, Debug)
 pub struct RosError {
   priv kind : ErrorKind
   priv message : String
+  priv context : String?
+  priv cause : RosError?
 }
 
 ///|
 /// Create an error with an explicit category and message.
 pub fn RosError::new(kind : ErrorKind, message : String) -> RosError {
-  { kind, message, }
+  { kind, message, context: None, cause: None, }
 }
 
 ///|
@@ -82,6 +91,28 @@ pub fn RosError::invalid_state(message : String) -> RosError {
 }
 
 ///|
+/// Wrap this error with a description of the failing operation, preserving its
+/// category, message, and full cause chain.
+pub fn RosError::with_context(self : RosError, context : String) -> RosError {
+  {
+    kind: self.kind,
+    message: self.message,
+    context: Some(context),
+    cause: Some(self),
+  }
+}
+
+///|
+/// Wrap `cause` in a new error with an explicit category and message.
+pub fn RosError::wrap(
+  cause : RosError,
+  kind : ErrorKind,
+  message : String,
+) -> RosError {
+  { kind, message, context: None, cause: Some(cause), }
+}
+
+///|
 /// Return the error category.
 pub fn RosError::kind(self : RosError) -> ErrorKind {
   self.kind
@@ -94,9 +125,31 @@ pub fn RosError::message(self : RosError) -> String {
 }
 
 ///|
-/// Return the human-readable error message.
+/// Return the optional operation context added by `with_context`.
+pub fn RosError::context(self : RosError) -> String? {
+  self.context
+}
+
+///|
+/// Return the underlying structured cause, if any.
+pub fn RosError::cause(self : RosError) -> RosError? {
+  self.cause
+}
+
+///|
+/// Render this error together with its context and cause chain.
 pub fn RosError::to_string(self : RosError) -> String {
-  self.message
+  match (self.context, self.cause) {
+    (Some(context), Some(cause)) => context + ": " + cause.to_string()
+    (Some(context), None) => context + ": " + self.message
+    (None, Some(cause)) =>
+      if self.message.length() == 0 {
+        cause.to_string()
+      } else {
+        self.message + ": " + cause.to_string()
+      }
+    (None, None) => self.message
+  }
 }
 
 ///|

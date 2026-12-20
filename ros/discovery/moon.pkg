@@ -1,5 +1,11 @@
 import {
   "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
-  "OJII3/ros2-mbt/rtps",
+  "OJII3/ros2-mbt/rtps/core" @rtps_core,
+  "OJII3/ros2-mbt/rtps/discovery" @rtps_discovery,
   "OJII3/ros2-mbt/errors",
 }
+
+import {
+  "OJII3/ros2-mbt/rtps/core" @rtps_core,
+  "OJII3/ros2-mbt/rtps/discovery" @rtps_discovery,
+} for "test"

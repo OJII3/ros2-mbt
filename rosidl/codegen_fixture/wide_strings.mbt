@@ -14,6 +14,28 @@ pub extend WideStrings with Eq::{not_equal, equal}
 pub extend WideStrings with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
+/// Type hash for `demo/msg/WideStrings`.
+pub const WideStrings_TYPE_HASH : String = "RIHS01_50e40758e6627308224cb9408d673b3feae849efd98a771dc02977d7cfc156fb"
+
+///|
+/// Return the ROS message identity and CDR codecs for this type.
+pub fn WideStrings::type_support() -> Result[
+  @message_type.RosMessageType[WideStrings],
+  @errors.RosError,
+] {
+  @message_type.RosMessageType::from_parts(
+    "demo",
+    "msg",
+    "WideStrings",
+    WideStrings_TYPE_HASH,
+    WideStrings::to_cdr_bytes,
+    WideStrings::from_cdr_bytes,
+    WideStrings::write_cdr,
+    WideStrings::read_cdr,
+  )
+}
+
+///|
 /// Create a wide string message.
 pub fn WideStrings::new(
   data : String,
@@ -112,7 +134,7 @@ pub fn WideStrings::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",

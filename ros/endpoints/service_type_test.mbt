@@ -1,38 +1,54 @@
 ///|
-fn add_two_ints_request_type() -> @endpoints.RosMessageType[Int64] {
-  @endpoints.RosMessageType::new(
+fn add_two_ints_message_type(
+  interface_namespace : String,
+  type_name : String,
+  hash : String,
+) -> @message_type.RosMessageType[Int64] {
+  @message_type.RosMessageType::from_parts(
     "example_interfaces",
-    "srv",
-    "AddTwoInts_Request",
-    "RIHS01_request",
+    interface_namespace,
+    type_name,
+    hash,
     fn(value) {
       let writer = @cdr.Writer::new()
       writer.write_i64(value)
       Ok(writer.to_bytes())
     },
     fn(payload) {
-      let reader = @cdr.Reader::from_bytes(payload).unwrap()
-      reader.read_i64()
+      let reader = match @cdr.Reader::from_bytes(payload) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let value = match reader.read_i64() {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      if !reader.remaining_is_zero_filled() {
+        return Err(
+          @errors.RosError::invalid_data("trailing bytes after service test"),
+        )
+      }
+      Ok(value)
     },
+    fn(value, writer) {
+      writer.write_i64(value)
+      Ok(())
+    },
+    fn(reader) { reader.read_i64() },
+  ).unwrap()
+}
+
+///|
+fn add_two_ints_request_type() -> @message_type.RosMessageType[Int64] {
+  add_two_ints_message_type(
+    "srv", "AddTwoInts_Request", "RIHS01_0000000000000000000000000000000000000000000000000000000000000011",
   )
 }
 
 ///|
-fn add_two_ints_response_type() -> @endpoints.RosMessageType[Int64] {
-  @endpoints.RosMessageType::new(
-    "example_interfaces",
-    "srv",
-    "AddTwoInts_Response",
-    "RIHS01_response",
-    fn(value) {
-      let writer = @cdr.Writer::new()
-      writer.write_i64(value)
-      Ok(writer.to_bytes())
-    },
-    fn(payload) {
-      let reader = @cdr.Reader::from_bytes(payload).unwrap()
-      reader.read_i64()
-    },
+fn add_two_ints_response_type() -> @message_type.RosMessageType[Int64] {
+  add_two_ints_message_type(
+    "srv", "AddTwoInts_Response", "RIHS01_0000000000000000000000000000000000000000000000000000000000000012",
   )
 }
 
@@ -51,7 +67,7 @@ test "typed ROS service descriptor validates and encodes both messages" {
   let response_payload = service_type.encode_response(8L).unwrap()
   assert_eq(service_type.decode_response(response_payload), Ok(8L))
 
-  let descriptor = @endpoints.RosService::new(
+  let descriptor = @endpoints.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   assert_eq(
@@ -64,7 +80,7 @@ test "typed ROS service descriptor validates and encodes both messages" {
 
 ///|
 test "typed ROS service descriptor rejects mismatched message identities" {
-  let descriptor = @endpoints.RosService::new(
+  let descriptor = @endpoints.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   let request_type = add_two_ints_request_type()
@@ -73,38 +89,30 @@ test "typed ROS service descriptor rejects mismatched message identities" {
     @endpoints.RosServiceType::new(descriptor, response_type, request_type)
     is Err(_),
   )
-  let wrong_namespace = @endpoints.RosMessageType::new(
-    "example_interfaces",
-    "msg",
-    "AddTwoInts_Request",
-    "RIHS01_request",
-    fn(value) { request_type.encode(value) },
-    fn(payload) { request_type.decode(payload) },
+  let wrong_namespace = add_two_ints_message_type(
+    "msg", "AddTwoInts_Request", "RIHS01_0000000000000000000000000000000000000000000000000000000000000013",
   )
   assert_true(
     @endpoints.RosServiceType::new(descriptor, wrong_namespace, response_type)
     is Err(_),
   )
-  let wrong_name = @endpoints.RosMessageType::new(
-    "example_interfaces",
-    "srv",
-    "Other_Request",
-    "RIHS01_request",
-    fn(value) { request_type.encode(value) },
-    fn(payload) { request_type.decode(payload) },
+  let wrong_name = add_two_ints_message_type(
+    "srv", "Other_Request", "RIHS01_0000000000000000000000000000000000000000000000000000000000000014",
   )
   assert_true(
     @endpoints.RosServiceType::new(descriptor, wrong_name, response_type)
     is Err(_),
   )
-  let wrong_package = @endpoints.RosMessageType::new(
+  let wrong_package = @message_type.RosMessageType::from_parts(
     "other_interfaces",
     "srv",
     "AddTwoInts_Request",
-    "RIHS01_request",
+    "RIHS01_0000000000000000000000000000000000000000000000000000000000000015",
     fn(value) { request_type.encode(value) },
     fn(payload) { request_type.decode(payload) },
-  )
+    fn(value, writer) { request_type.write_body(writer, value) },
+    fn(reader) { request_type.read_body(reader) },
+  ).unwrap()
   assert_true(
     @endpoints.RosServiceType::new(descriptor, wrong_package, response_type)
     is Err(_),

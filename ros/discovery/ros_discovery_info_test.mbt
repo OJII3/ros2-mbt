@@ -1,17 +1,17 @@
 ///|
-fn discovery_topic_test_guid(kind : Byte) -> @rtps.Guid {
-  let prefix = @rtps.GuidPrefix::from_array([
+fn discovery_topic_test_guid(kind : Byte) -> @rtps_core.Guid {
+  let prefix = @rtps_core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let entity_id = @rtps.EntityId::new(b"abc", kind).unwrap()
-  @rtps.Guid::new(prefix, entity_id)
+  let entity_id = @rtps_core.EntityId::new(b"abc", kind).unwrap()
+  @rtps_core.Guid::new(prefix, entity_id)
 }
 
 ///|
 fn discovery_topic_test_parameter(
-  endpoint : @rtps.SedpEndpointData,
+  endpoint : @rtps_discovery.SedpEndpointData,
   id : UInt16,
-) -> @rtps.Parameter {
+) -> @rtps_core.Parameter {
   for parameter in endpoint.extra_parameters() {
     if parameter.id() == id {
       return parameter
@@ -40,19 +40,19 @@ test "ROS discovery topic uses the standard DDS identity and writer QoS" {
     Ok(Some(@discovery.ROS_DISCOVERY_INFO_TYPE_HASH)),
   )
   assert_eq(
-    discovery_topic_test_parameter(endpoint, @rtps.PID_RELIABILITY).value(),
+    discovery_topic_test_parameter(endpoint, @rtps_core.PID_RELIABILITY).value(),
     b"\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00",
   )
   assert_eq(
-    discovery_topic_test_parameter(endpoint, @rtps.PID_DURABILITY).value(),
+    discovery_topic_test_parameter(endpoint, @rtps_core.PID_DURABILITY).value(),
     b"\x01\x00\x00\x00",
   )
   assert_eq(
-    discovery_topic_test_parameter(endpoint, @rtps.PID_HISTORY).value(),
+    discovery_topic_test_parameter(endpoint, @rtps_core.PID_HISTORY).value(),
     b"\x00\x00\x00\x00\x01\x00\x00\x00",
   )
   assert_eq(
-    discovery_topic_test_parameter(endpoint, @rtps.PID_DATA_REPRESENTATION).value(),
+    discovery_topic_test_parameter(endpoint, @rtps_core.PID_DATA_REPRESENTATION).value(),
     b"\x01\x00\x00\x00\x00\x00",
   )
 }
@@ -68,7 +68,7 @@ test "ROS discovery topic uses keep-all for the reader" {
     Err(message) => fail(message.to_string())
   }
   assert_eq(
-    discovery_topic_test_parameter(endpoint, @rtps.PID_HISTORY).value(),
+    discovery_topic_test_parameter(endpoint, @rtps_core.PID_HISTORY).value(),
     b"\x01\x00\x00\x00\x01\x00\x00\x00",
   )
 }

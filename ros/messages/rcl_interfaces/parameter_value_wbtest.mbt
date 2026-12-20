@@ -20,7 +20,7 @@ test "ParameterValue round trips every ROS parameter value variant" {
     StringArrayValue([]),
   ]
   for value in values {
-    let payload = value.to_cdr_bytes()
+    let payload = value.to_cdr_bytes().unwrap()
     let decoded = RosParameterValue::from_cdr_bytes(payload).unwrap()
     assert_eq(decoded, value)
     assert_eq(decoded.parameter_type(), value.parameter_type())
@@ -31,7 +31,7 @@ test "ParameterValue round trips every ROS parameter value variant" {
 
 ///|
 test "ParameterValue uses the ROS CDR field layout" {
-  let integer_payload = IntegerValue(5L).to_cdr_bytes()
+  let integer_payload = IntegerValue(5L).to_cdr_bytes().unwrap()
   assert_eq(integer_payload.length(), 56)
   assert_eq(integer_payload[0], 0)
   assert_eq(integer_payload[1], 1)
@@ -45,7 +45,9 @@ test "ParameterValue uses the ROS CDR field layout" {
   assert_eq(integer_payload[48], 0)
   assert_eq(integer_payload[52], 0)
 
-  let double_array_payload = DoubleArrayValue([1.0, 2.0]).to_cdr_bytes()
+  let double_array_payload = DoubleArrayValue([1.0, 2.0])
+    .to_cdr_bytes()
+    .unwrap()
   assert_eq(double_array_payload.length(), 72)
   let reader = @cdr.Reader::from_bytes(double_array_payload).unwrap()
   assert_eq(
@@ -53,14 +55,14 @@ test "ParameterValue uses the ROS CDR field layout" {
     DoubleArrayValue([1.0, 2.0]),
   )
 
-  let empty_double_array_payload = DoubleArrayValue([]).to_cdr_bytes()
+  let empty_double_array_payload = DoubleArrayValue([]).to_cdr_bytes().unwrap()
   assert_eq(empty_double_array_payload.length(), 56)
 }
 
 ///|
 test "ParameterValue accepts zero-filled trailing padding" {
   let value = StringArrayValue(["a", ""])
-  let payload = value.to_cdr_bytes()
+  let payload = value.to_cdr_bytes().unwrap()
   let padded = payload + Bytes::from_array([0, 0, 0, 0, 0, 0, 0, 0])
   assert_eq(RosParameterValue::from_cdr_bytes(padded).unwrap(), value)
   let nonzero = payload + Bytes::from_array([0, 0, 1, 0])
@@ -70,7 +72,7 @@ test "ParameterValue accepts zero-filled trailing padding" {
 ///|
 test "ParameterValue rejects truncated and malformed payloads" {
   let value = IntegerArrayValue([1L, -2L])
-  let payload = value.to_cdr_bytes()
+  let payload = value.to_cdr_bytes().unwrap()
   for length in 0..<payload.length() {
     assert_true(
       RosParameterValue::from_cdr_bytes(payload[:length].to_owned()) is Err(_),
@@ -127,13 +129,13 @@ test "Parameter descriptor and result messages round trip" {
     false,
     floating_point_range=range,
     integer_range~,
-  ).unwrap()
+  )
   assert_eq(descriptor.name(), "gain")
   assert_eq(descriptor.parameter_type(), ROS_PARAMETER_TYPE_DOUBLE)
   assert_eq(descriptor.floating_point_range(), Some(range))
   assert_eq(descriptor.integer_range(), Some(integer_range))
   let writer = @cdr.Writer::new()
-  descriptor.write_cdr(writer)
+  descriptor.write_cdr(writer).unwrap()
   let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
   assert_eq(RosParameterDescriptor::read_cdr(reader).unwrap(), descriptor)
   assert_true(reader.remaining_is_zero_filled())
@@ -145,26 +147,29 @@ test "Parameter descriptor and result messages round trip" {
     "",
     false,
     false,
-  ).unwrap()
-  let writer = @cdr.Writer::new()
-  empty_descriptor.write_cdr(writer)
-  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
-  assert_eq(RosParameterDescriptor::read_cdr(reader).unwrap(), empty_descriptor)
+  )
+  assert_eq(
+    RosParameterDescriptor::from_cdr_bytes(
+      empty_descriptor.to_cdr_bytes().unwrap(),
+    ).unwrap(),
+    empty_descriptor,
+  )
   assert_true(
-    RosParameterDescriptor::new("bad", 10, "", "", false, false) is Err(_),
+    RosParameterDescriptor::new("bad", 10, "", "", false, false).to_cdr_bytes()
+    is Err(_),
   )
 
   let result = RosParameterSetResult::new(false, "read only")
-  let writer = @cdr.Writer::new()
-  result.write_cdr(writer)
-  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
-  assert_eq(RosParameterSetResult::read_cdr(reader).unwrap(), result)
+  assert_eq(
+    RosParameterSetResult::from_cdr_bytes(result.to_cdr_bytes().unwrap()).unwrap(),
+    result,
+  )
 
   let list_result = RosParameterListResult::new(["a", "b"], ["c"])
-  let writer = @cdr.Writer::new()
-  list_result.write_cdr(writer)
-  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
-  assert_eq(RosParameterListResult::read_cdr(reader).unwrap(), list_result)
+  assert_eq(
+    RosParameterListResult::from_cdr_bytes(list_result.to_cdr_bytes().unwrap()).unwrap(),
+    list_result,
+  )
 }
 
 ///|

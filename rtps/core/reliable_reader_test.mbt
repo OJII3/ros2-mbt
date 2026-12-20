@@ -364,12 +364,16 @@ test "ACKNACK skips enormous GAP prefixes without overflowing the final sequence
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
   let reader = @core.ReliableDataReader::new(reader_id, writer_id)
   let last = 0x7FFFFFFFFFFFFFFFL
-  reader
-  .accept_data(@core.DataSubmessage::new(reader_id, writer_id, 1L, b"first"))
-  .unwrap()
-  reader
-  .accept_data(@core.DataSubmessage::new(reader_id, writer_id, last, b"last"))
-  .unwrap()
+  ignore(
+    reader
+    .accept_data(@core.DataSubmessage::new(reader_id, writer_id, 1L, b"first"))
+    .unwrap(),
+  )
+  ignore(
+    reader
+    .accept_data(@core.DataSubmessage::new(reader_id, writer_id, last, b"last"))
+    .unwrap(),
+  )
   reader
   .accept_gap(
     @core.GapSubmessage::new(reader_id, writer_id, 2L, last, 0U, []).unwrap(),
@@ -417,4 +421,69 @@ test "ACKNACK skips overlapping GAP prefixes but preserves unset bitmap holes" {
   let ack = reader.acknack_for_heartbeat(heartbeat).unwrap()
   assert_eq(ack.bitmap_base(), 1000004L)
   assert_eq(ack.num_bits(), 0U)
+}
+
+///|
+test "late retransmission below the duplicate window is accepted and not acknowledged early" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let reader = @core.ReliableDataReader::new(reader_id, writer_id)
+  assert_eq(
+    reader.accept_data(
+      @core.DataSubmessage::new(reader_id, writer_id, 300L, b"late high"),
+    ),
+    Ok(Accepted),
+  )
+  let heartbeat = @core.HeartbeatSubmessage::new(
+    reader_id, writer_id, 1L, 300L, 1U,
+  ).unwrap()
+  let acknack = reader.acknack_for_heartbeat(heartbeat).unwrap()
+  assert_eq(acknack.bitmap_base(), 1L)
+  assert_eq(acknack.num_bits(), 256U)
+  assert_eq(acknack.bitmap()[0], 0xFFFFFFFFU)
+  assert_eq(reader.acknowledged_through(), 0L)
+  assert_eq(
+    reader.accept_data(
+      @core.DataSubmessage::new(reader_id, writer_id, 1L, b"late retransmit"),
+    ),
+    Ok(Accepted),
+  )
+  assert_eq(reader.sample_count(), 2)
+  assert_eq(
+    reader.accept_data(
+      @core.DataSubmessage::new(reader_id, writer_id, 1L, b"duplicate"),
+    ),
+    Ok(Duplicate),
+  )
+}
+
+///|
+test "retired received sequences stay covered without hiding earlier holes" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let reader = @core.ReliableDataReader::new(reader_id, writer_id)
+  assert_eq(
+    reader.accept_data(
+      @core.DataSubmessage::new(reader_id, writer_id, 1L, b"first"),
+    ),
+    Ok(Accepted),
+  )
+  assert_eq(
+    reader.accept_data(
+      @core.DataSubmessage::new(reader_id, writer_id, 300L, b"later"),
+    ),
+    Ok(Accepted),
+  )
+  let heartbeat = @core.HeartbeatSubmessage::new(
+    reader_id, writer_id, 1L, 300L, 1U,
+  ).unwrap()
+  let acknack = reader.acknack_for_heartbeat(heartbeat).unwrap()
+  assert_eq(acknack.bitmap_base(), 2L)
+  assert_eq(reader.acknowledged_through(), 1L)
+  assert_eq(
+    reader.accept_data(
+      @core.DataSubmessage::new(reader_id, writer_id, 1L, b"duplicate"),
+    ),
+    Ok(Duplicate),
+  )
 }

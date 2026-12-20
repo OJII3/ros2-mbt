@@ -1,14 +1,14 @@
 ///|
 async test "ROS participant owns discovery and user-data sockets" {
   let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   let participant = match
-    @wire.new_ddsi_participant({
+    @discovery.new_ddsi_participant({
       guid_prefix: prefix,
-      vendor_id: @rtps.VendorId::new(1, 15),
+      vendor_id: @core.VendorId::new(1, 15),
       domain_id: 0,
       participant_id: 0,
       ip: 0x7F000001U,
@@ -36,7 +36,7 @@ async test "ROS participant owns discovery and user-data sockets" {
     node.participant().participant_guid(),
     participant.participant_guid(),
   )
-  assert_eq(node.user_locator().kind(), @rtps.LOCATOR_KIND_UDP_V4)
+  assert_eq(node.user_locator().kind(), @core.LOCATOR_KIND_UDP_V4)
   assert_eq(node.user_locator().port(), user_socket.local_addr().port.to_uint())
   assert_eq(node.graph().participant_count(), 0)
   node.close()
@@ -44,29 +44,29 @@ async test "ROS participant owns discovery and user-data sockets" {
 
 ///|
 async test "ROS participant disposal removes its SEDP endpoints and SPDP participant" {
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let participant_id = @rtps.EntityId::new(
+  let vendor_id = @core.VendorId::new(1, 15)
+  let participant_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let spdp_reader = @rtps.EntityId::new(
+  let spdp_reader = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let local_participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(local_prefix, participant_id),
+  let local_participant = @rtps_discovery.SpdpParticipantData::new(
+    @core.Guid::new(local_prefix, participant_id),
     vendor_id,
     0,
     60,
     0,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
+    @rtps_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
+    @rtps_discovery.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
   )
   let remote_receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer remote_receiver.close()
@@ -76,14 +76,14 @@ async test "ROS participant disposal removes its SEDP endpoints and SPDP partici
   defer discovery_socket.close()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer user_socket.close()
-  let remote_participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(remote_prefix, participant_id),
+  let remote_participant = @rtps_discovery.SpdpParticipantData::new(
+    @core.Guid::new(remote_prefix, participant_id),
     vendor_id,
     0,
     60,
     0,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
+    @rtps_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
+    @rtps_discovery.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
   )
   remote_participant.add_metatraffic_unicast(
     remote_receiver.local_unicast_locator().unwrap(),
@@ -108,11 +108,14 @@ async test "ROS participant disposal removes its SEDP endpoints and SPDP partici
     Participant(_) => ()
     _ => fail("expected the remote SPDP participant")
   }
-  let endpoint = @rtps.SedpEndpointData::new(
+  let endpoint = @rtps_discovery.SedpEndpointData::new(
     Publication,
-    @rtps.Guid::new(
+    @core.Guid::new(
       local_prefix,
-      @rtps.EntityId::new(b"pub", @rtps.ENTITYID_SEDP_PUBLICATIONS_WRITER).unwrap(),
+      @core.EntityId::new(
+        b"pub",
+        @rtps_discovery.ENTITYID_SEDP_PUBLICATIONS_WRITER,
+      ).unwrap(),
     ),
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
@@ -146,14 +149,14 @@ async test "ROS participant disposal removes its SEDP endpoints and SPDP partici
 ///|
 async test "ROS participant rejects an invalid DDSI domain before binding" {
   let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   assert_true(
     @ros.RosParticipant::new_ddsi({
       guid_prefix: prefix,
-      vendor_id: @rtps.VendorId::new(1, 15),
+      vendor_id: @core.VendorId::new(1, 15),
       domain_id: 0xFFFFFFFFU,
       participant_id: 0,
       ip: 0x7F000001U,
@@ -166,12 +169,12 @@ async test "ROS participant rejects an invalid DDSI domain before binding" {
 
 ///|
 async test "borrowed participant user socket survives participant close" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant_data = @wire.new_ddsi_participant({
+  let participant_data = @discovery.new_ddsi_participant({
     guid_prefix: prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
@@ -198,12 +201,12 @@ async test "borrowed participant user socket survives participant close" {
 
 ///|
 async test "participant constructor failure leaves borrowed sockets open" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant_data = @wire.new_ddsi_participant({
+  let participant_data = @discovery.new_ddsi_participant({
     guid_prefix: prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
@@ -235,12 +238,12 @@ async test "participant constructor failure leaves borrowed sockets open" {
 
 ///|
 async test "participant constructor failure closes discovery socket and keeps borrowed user socket open" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant_data = @wire.new_ddsi_participant({
+  let participant_data = @discovery.new_ddsi_participant({
     guid_prefix: prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
@@ -274,24 +277,24 @@ async test "participant constructor failure closes discovery socket and keeps bo
 
 ///|
 async test "from_discovery_session failure closes session sockets and keeps borrowed user socket open" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant_data = @wire.new_ddsi_participant({
+  let participant_data = @discovery.new_ddsi_participant({
     guid_prefix: prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
     lease_seconds: 60,
   }).unwrap()
-  let reader_id = @rtps.EntityId::new(
+  let reader_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let writer_id = @rtps.EntityId::new(
+  let writer_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
   let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let discovery_addr = discovery_socket.local_addr()
@@ -331,13 +334,13 @@ async test "from_discovery_session failure closes session sockets and keeps borr
 
 ///|
 async test "ROS participant can send SPDP with DDSI multicast discovery" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
   let participant = @ros.RosParticipant::new_ddsi(
     {
       guid_prefix: prefix,
-      vendor_id: @rtps.VendorId::new(1, 15),
+      vendor_id: @core.VendorId::new(1, 15),
       domain_id: 0U,
       participant_id: 0U,
       ip: 0x7F000001U,
@@ -352,15 +355,15 @@ async test "ROS participant can send SPDP with DDSI multicast discovery" {
 
 ///|
 async test "ROS participant drops graph sessions for removed endpoints" {
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let participant = @wire.new_ddsi_participant({
+  let participant = @discovery.new_ddsi_participant({
     guid_prefix: local_prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
@@ -379,28 +382,28 @@ async test "ROS participant drops graph sessions for removed endpoints" {
   }).unwrap()
   node
   .register_ros_discovery_info(
-    @rtps.EntityId::new(b"gph", 0xC2).unwrap(),
-    @rtps.EntityId::new(b"gph", 0xC7).unwrap(),
+    @core.EntityId::new(b"gph", 0xC2).unwrap(),
+    @core.EntityId::new(b"gph", 0xC7).unwrap(),
   )
   .unwrap()
   let remote_subscription = @ros_types.ros_discovery_info_to_sedp(
     Subscription,
-    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"sub", 0xC7).unwrap()),
+    @core.Guid::new(remote_prefix, @core.EntityId::new(b"sub", 0xC7).unwrap()),
   ).unwrap()
   remote_subscription.add_unicast_locator(node.user_locator())
   let remote_publication = @ros_types.ros_discovery_info_to_sedp(
     Publication,
-    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"pub", 0xC2).unwrap()),
+    @core.Guid::new(remote_prefix, @core.EntityId::new(b"pub", 0xC2).unwrap()),
   ).unwrap()
   remote_publication.add_unicast_locator(node.user_locator())
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let destination = discovery_socket.local_addr()
-  let vendor_id = @rtps.VendorId::new(1, 15)
+  let vendor_id = @core.VendorId::new(1, 15)
   let publication_data = remote_publication
     .to_data_submessage(
-      @rtps.SedpEndpointKind::Publication.builtin_reader_id(),
-      @rtps.SedpEndpointKind::Publication.builtin_writer_id(),
+      @rtps_discovery.SedpEndpointKind::Publication.builtin_reader_id(),
+      @rtps_discovery.SedpEndpointKind::Publication.builtin_writer_id(),
       1L,
       vendor_id~,
     )
@@ -409,8 +412,8 @@ async test "ROS participant drops graph sessions for removed endpoints" {
   ignore(test_receive(() => node.receive_discovery_once()).unwrap())
   let subscription_data = remote_subscription
     .to_data_submessage(
-      @rtps.SedpEndpointKind::Subscription.builtin_reader_id(),
-      @rtps.SedpEndpointKind::Subscription.builtin_writer_id(),
+      @rtps_discovery.SedpEndpointKind::Subscription.builtin_reader_id(),
+      @rtps_discovery.SedpEndpointKind::Subscription.builtin_writer_id(),
       1L,
       vendor_id~,
     )
@@ -427,32 +430,32 @@ async test "ROS participant drops graph sessions for removed endpoints" {
   let snapshot_publications = node.graph().publications()
   snapshot_publications.clear()
   assert_eq(node.graph().publication_count(), 1)
-  let publication_dispose = @rtps.DataSubmessage::new(
-      @rtps.SedpEndpointKind::Publication.builtin_reader_id(),
-      @rtps.SedpEndpointKind::Publication.builtin_writer_id(),
+  let publication_dispose = @core.DataSubmessage::new(
+      @rtps_discovery.SedpEndpointKind::Publication.builtin_reader_id(),
+      @rtps_discovery.SedpEndpointKind::Publication.builtin_writer_id(),
       2L,
       b"",
     )
     .with_key(remote_publication.endpoint_guid().to_bytes())
-    .with_status_info(@rtps.STATUS_INFO_DISPOSED)
+    .with_status_info(@core.STATUS_INFO_DISPOSED)
   send_data(sender, publication_dispose, remote_prefix, vendor_id, destination).unwrap()
   ignore(test_receive(() => node.receive_discovery_once()).unwrap())
-  let subscription_dispose = @rtps.DataSubmessage::new(
-      @rtps.SedpEndpointKind::Subscription.builtin_reader_id(),
-      @rtps.SedpEndpointKind::Subscription.builtin_writer_id(),
+  let subscription_dispose = @core.DataSubmessage::new(
+      @rtps_discovery.SedpEndpointKind::Subscription.builtin_reader_id(),
+      @rtps_discovery.SedpEndpointKind::Subscription.builtin_writer_id(),
       2L,
       b"",
     )
     .with_key(remote_subscription.endpoint_guid().to_bytes())
-    .with_status_info(@rtps.STATUS_INFO_DISPOSED)
+    .with_status_info(@core.STATUS_INFO_DISPOSED)
   send_data(sender, subscription_dispose, remote_prefix, vendor_id, destination).unwrap()
   ignore(test_receive(() => node.receive_discovery_once()).unwrap())
   assert_eq(node.ros_discovery_publisher_count(), 0)
   assert_eq(node.ros_discovery_subscription_count(), 0)
   let reappeared_publication = remote_publication
     .to_data_submessage(
-      @rtps.SedpEndpointKind::Publication.builtin_reader_id(),
-      @rtps.SedpEndpointKind::Publication.builtin_writer_id(),
+      @rtps_discovery.SedpEndpointKind::Publication.builtin_reader_id(),
+      @rtps_discovery.SedpEndpointKind::Publication.builtin_writer_id(),
       3L,
       vendor_id~,
     )
@@ -469,14 +472,14 @@ async test "ROS participant drops graph sessions for removed endpoints" {
 ///|
 async test "ROS participant registers and retains local SEDP endpoints" {
   let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   let participant = match
-    @wire.new_ddsi_participant({
+    @discovery.new_ddsi_participant({
       guid_prefix: prefix,
-      vendor_id: @rtps.VendorId::new(1, 15),
+      vendor_id: @core.VendorId::new(1, 15),
       domain_id: 0,
       participant_id: 0,
       ip: 0x7F000001U,
@@ -504,12 +507,12 @@ async test "ROS participant registers and retains local SEDP endpoints" {
     Ok(_) => ()
     Err(message) => fail(message.to_string())
   }
-  let writer_id = match @rtps.EntityId::new(b"pub", 0xC2) {
+  let writer_id = match @core.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   let topic = match
-    @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
+    @ros_types.RosTopic::from_name("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -518,7 +521,7 @@ async test "ROS participant registers and retains local SEDP endpoints" {
       topic,
       Publication,
       writer_id,
-      @rtps.SedpQos::default(),
+      @rtps_discovery.SedpQos::default(),
     ) {
     Ok(_) => ()
     Err(message) => fail(message.to_string())
@@ -529,7 +532,7 @@ async test "ROS participant registers and retains local SEDP endpoints" {
   assert_eq(node.local_endpoints().length(), 1)
   let endpoint_snapshot = node.local_endpoints()[0]
   endpoint_snapshot.add_unicast_locator(
-    @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 9001).unwrap(),
+    @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 9001).unwrap(),
   )
   assert_eq(node.local_endpoints()[0].unicast_locators().length(), 1)
   let participant_snapshot = node.participant()
@@ -537,7 +540,7 @@ async test "ROS participant registers and retains local SEDP endpoints" {
     .default_unicast_locators()
     .length()
   participant_snapshot.add_default_unicast(
-    @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 9002).unwrap(),
+    @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 9002).unwrap(),
   )
   assert_eq(
     node.participant().default_unicast_locators().length(),
@@ -555,11 +558,11 @@ async test "ROS participant registers and retains local SEDP endpoints" {
   assert_eq(info.node_entities_info_seq().length(), 1)
   assert_eq(info.node_entities_info_seq()[0].writer_gid_seq().length(), 1)
   assert_eq(info.node_entities_info_seq()[0].reader_gid_seq().length(), 0)
-  let graph_publication_id = match @rtps.EntityId::new(b"gph", 0xC2) {
+  let graph_publication_id = match @core.EntityId::new(b"gph", 0xC2) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let graph_subscription_id = match @rtps.EntityId::new(b"gph", 0xC7) {
+  let graph_subscription_id = match @core.EntityId::new(b"gph", 0xC7) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -575,7 +578,7 @@ async test "ROS participant registers and retains local SEDP endpoints" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  assert_eq(graph_qos.reliability(), @rtps.RELIABILITY_RELIABLE)
+  assert_eq(graph_qos.reliability(), @rtps_discovery.RELIABILITY_RELIABLE)
   let info_after_graph_registration = match
     node.participant_entities_info("/demo", "talker") {
     Ok(value) => value
@@ -588,13 +591,13 @@ async test "ROS participant registers and retains local SEDP endpoints" {
     1,
   )
   assert_true(node.register_endpoint(node.local_endpoints()[0]) is Err(_))
-  match node.unregister_endpoint(@rtps.Guid::new(prefix, writer_id)) {
+  match node.unregister_endpoint(@core.Guid::new(prefix, writer_id)) {
     Ok(_) => ()
     Err(message) => fail(message.to_string())
   }
   assert_eq(node.local_endpoints().length(), 2)
   assert_true(
-    node.unregister_endpoint(@rtps.Guid::new(prefix, writer_id)) is Err(_),
+    node.unregister_endpoint(@core.Guid::new(prefix, writer_id)) is Err(_),
   )
   let cleared_info = match node.participant_entities_info("/demo", "talker") {
     Ok(value) => value
@@ -609,12 +612,12 @@ async test "ROS participant registers and retains local SEDP endpoints" {
 
 ///|
 async test "ROS participant registers a topic endpoint with its type hash" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant = @wire.new_ddsi_participant({
+  let participant = @discovery.new_ddsi_participant({
     guid_prefix: prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
@@ -631,15 +634,17 @@ async test "ROS participant registers a topic endpoint with its type hash" {
     domain_id: 0,
     first_sequence_number: 1L,
   }).unwrap()
-  let topic = @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String").unwrap()
-  let writer_id = @rtps.EntityId::new(b"pub", 0xC2).unwrap()
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
+  let writer_id = @core.EntityId::new(b"pub", 0xC2).unwrap()
   let type_hash = "RIHS01_df668c740482bbd48fb39d76a70dfd4bd59db1288021743503259e948f6b1a18"
   match
     node.register_topic_endpoint(
       topic,
       Publication,
       writer_id,
-      @rtps.SedpQos::default(),
+      @rtps_discovery.SedpQos::default(),
       type_hash~,
     ) {
     Ok(_) => ()
@@ -648,9 +653,9 @@ async test "ROS participant registers a topic endpoint with its type hash" {
   assert_eq(node.local_endpoints().length(), 1)
   let mut found = false
   for parameter in node.local_endpoints()[0].extra_parameters() {
-    if parameter.id() == @rtps.PID_USER_DATA {
+    if parameter.id() == @core.PID_USER_DATA {
       found = true
-      assert_eq(parameter, @rtps.qos_user_data_type_hash(type_hash))
+      assert_eq(parameter, @rtps_discovery.qos_user_data_type_hash(type_hash))
     }
   }
   assert_true(found)
@@ -659,12 +664,12 @@ async test "ROS participant registers a topic endpoint with its type hash" {
 
 ///|
 async test "ROS participant registers service endpoints with optional type hashes" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant = @wire.new_ddsi_participant({
+  let participant = @discovery.new_ddsi_participant({
     guid_prefix: prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
@@ -681,11 +686,11 @@ async test "ROS participant registers service endpoints with optional type hashe
     domain_id: 0,
     first_sequence_number: 1L,
   }).unwrap()
-  let service = @ros_types.RosService::new(
+  let service = @ros_types.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
-  let request_writer_id = @rtps.EntityId::new(b"crq", 0xC2).unwrap()
-  let response_reader_id = @rtps.EntityId::new(b"crs", 0xC7).unwrap()
+  let request_writer_id = @core.EntityId::new(b"crq", 0xC2).unwrap()
+  let response_reader_id = @core.EntityId::new(b"crs", 0xC7).unwrap()
   let request_hash = "RIHS01_request_hash"
   let response_hash = "RIHS01_response_hash"
   match
@@ -705,14 +710,14 @@ async test "ROS participant registers service endpoints with optional type hashe
   assert_eq(node.local_endpoints()[1].topic_name(), "rr/add_two_intsReply")
   assert_eq(node.local_endpoints()[1].kind(), Subscription)
   let request_qos = node.local_endpoints()[0].qos().unwrap()
-  assert_eq(request_qos.reliability(), @rtps.RELIABILITY_RELIABLE)
+  assert_eq(request_qos.reliability(), @rtps_discovery.RELIABILITY_RELIABLE)
   assert_eq(node.local_endpoints()[0].type_hash(), Ok(Some(request_hash)))
   assert_eq(node.local_endpoints()[1].type_hash(), Ok(Some(response_hash)))
   let info = node.participant_entities_info("/demo", "client").unwrap()
   assert_eq(info.node_entities_info_seq()[0].writer_gid_seq().length(), 1)
   assert_eq(info.node_entities_info_seq()[0].reader_gid_seq().length(), 1)
-  let server_request_reader_id = @rtps.EntityId::new(b"srq", 0xC7).unwrap()
-  let server_response_writer_id = @rtps.EntityId::new(b"srs", 0xC2).unwrap()
+  let server_request_reader_id = @core.EntityId::new(b"srq", 0xC7).unwrap()
+  let server_response_writer_id = @core.EntityId::new(b"srs", 0xC2).unwrap()
   let server_request_hash = "RIHS01_server_request_only_hash"
   match
     node.register_service_server(
@@ -737,23 +742,23 @@ async test "ROS participant registers service endpoints with optional type hashe
 
 ///|
 async test "ROS participants discover service endpoints before request reply" {
-  let client_prefix = @rtps.GuidPrefix::from_array([
+  let client_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let server_prefix = @rtps.GuidPrefix::from_array([
+  let server_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let service = @ros_types.RosService::new(
+  let service = @ros_types.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
-  let participant_id = @rtps.EntityId::new(b"prt", 0xC1).unwrap()
-  let spdp_reader = @rtps.EntityId::new(
+  let participant_id = @core.EntityId::new(b"prt", 0xC1).unwrap()
+  let spdp_reader = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let spdp_writer = @rtps.EntityId::new(
+  let spdp_writer = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
   let client_discovery_socket = @wire.Udp::bind(
     @wire.udp_ipv4_addr(0x7F000001U, 0),
@@ -773,17 +778,17 @@ async test "ROS participants discover service endpoints before request reply" {
   let server_discovery_locator = server_discovery_socket
     .local_unicast_locator()
     .unwrap()
-  let client_data = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(client_prefix, participant_id),
-    @rtps.VendorId::new(1, 15),
+  let client_data = @rtps_discovery.SpdpParticipantData::new(
+    @core.Guid::new(client_prefix, participant_id),
+    @core.VendorId::new(1, 15),
     0,
     60,
     0,
     0,
   )
-  let server_data = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(server_prefix, participant_id),
-    @rtps.VendorId::new(1, 15),
+  let server_data = @rtps_discovery.SpdpParticipantData::new(
+    @core.Guid::new(server_prefix, participant_id),
+    @core.VendorId::new(1, 15),
     0,
     60,
     0,
@@ -819,10 +824,10 @@ async test "ROS participants discover service endpoints before request reply" {
   let server = @ros.RosParticipant::from_discovery_session(
     server_session, server_user_socket,
   ).unwrap()
-  let client_request_id = @rtps.EntityId::new(b"crq", 0xC2).unwrap()
-  let client_response_id = @rtps.EntityId::new(b"crs", 0xC7).unwrap()
-  let server_request_id = @rtps.EntityId::new(b"srq", 0xC7).unwrap()
-  let server_response_id = @rtps.EntityId::new(b"srs", 0xC2).unwrap()
+  let client_request_id = @core.EntityId::new(b"crq", 0xC2).unwrap()
+  let client_response_id = @core.EntityId::new(b"crs", 0xC7).unwrap()
+  let server_request_id = @core.EntityId::new(b"srq", 0xC7).unwrap()
+  let server_response_id = @core.EntityId::new(b"srs", 0xC2).unwrap()
   client
   .register_service_client(service, client_request_id, client_response_id)
   .unwrap()
@@ -845,8 +850,14 @@ async test "ROS participants discover service endpoints before request reply" {
   let client_response_subscription = server.graph().subscriptions()[0]
   let server_request_subscription = client.graph().subscriptions()[0]
   let server_response_publication = client.graph().publications()[0]
-  let (client_discovery, client_socket) = client.into_parts()
-  let (server_discovery, server_socket) = server.into_parts()
+  let (client_discovery, client_socket) = match client.into_parts() {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
+  let (server_discovery, server_socket) = match server.into_parts() {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
   client_discovery.close()
   server_discovery.close()
   let client_facade = @ros.RosServiceClient::new({
@@ -854,7 +865,7 @@ async test "ROS participants discover service endpoints before request reply" {
     request_socket: client_socket,
     response_socket: client_socket,
     guid_prefix: client_prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     request_writer_id: client_request_id,
     request_subscription: server_request_subscription,
     response_reader_id: client_response_id,
@@ -866,7 +877,7 @@ async test "ROS participants discover service endpoints before request reply" {
     request_socket: server_socket,
     response_socket: server_socket,
     guid_prefix: server_prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     request_reader_id: server_request_id,
     request_publication: client_request_publication,
     response_writer_id: server_response_id,
@@ -900,31 +911,31 @@ async test "ROS participants discover service endpoints before request reply" {
 ///|
 async test "ROS participant automatically announces endpoints after SPDP" {
   let publisher_prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   let subscriber_prefix = match
-    @rtps.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]) {
+    @core.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let participant_id = match @rtps.EntityId::new(b"prt", 0xC1) {
+  let participant_id = match @core.EntityId::new(b"prt", 0xC1) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   let spdp_reader = match
-    @rtps.EntityId::new(
+    @core.EntityId::new(
       b"\x00\x01\x00",
-      @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+      @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
     ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   let spdp_writer = match
-    @rtps.EntityId::new(
+    @core.EntityId::new(
       b"\x00\x01\x00",
-      @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+      @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
@@ -939,17 +950,17 @@ async test "ROS participant automatically announces endpoints after SPDP" {
   defer publisher_user.close()
   let subscriber_user = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer subscriber_user.close()
-  let publisher_data = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(publisher_prefix, participant_id),
-    @rtps.VendorId::new(1, 15),
+  let publisher_data = @rtps_discovery.SpdpParticipantData::new(
+    @core.Guid::new(publisher_prefix, participant_id),
+    @core.VendorId::new(1, 15),
     0,
     60,
     0,
     0,
   )
-  let subscriber_data = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(subscriber_prefix, participant_id),
-    @rtps.VendorId::new(1, 15),
+  let subscriber_data = @rtps_discovery.SpdpParticipantData::new(
+    @core.Guid::new(subscriber_prefix, participant_id),
+    @core.VendorId::new(1, 15),
     0,
     60,
     0,
@@ -1013,12 +1024,12 @@ async test "ROS participant automatically announces endpoints after SPDP" {
     Ok(_) => ()
     Err(message) => fail(message.to_string())
   }
-  let writer_id = match @rtps.EntityId::new(b"pub", 0xC2) {
+  let writer_id = match @core.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   let topic = match
-    @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
+    @ros_types.RosTopic::from_name("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -1027,16 +1038,16 @@ async test "ROS participant automatically announces endpoints after SPDP" {
       topic,
       Publication,
       writer_id,
-      @rtps.SedpQos::default(),
+      @rtps_discovery.SedpQos::default(),
     ) {
     Ok(_) => ()
     Err(message) => fail(message.to_string())
   }
-  let graph_publication_id = match @rtps.EntityId::new(b"gph", 0xC2) {
+  let graph_publication_id = match @core.EntityId::new(b"gph", 0xC2) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let graph_subscription_id = match @rtps.EntityId::new(b"gph", 0xC7) {
+  let graph_subscription_id = match @core.EntityId::new(b"gph", 0xC7) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -1102,10 +1113,10 @@ async test "ROS participant automatically announces endpoints after SPDP" {
     Ok(None) => fail("no ros_discovery_info sample was received")
     Err(message) => fail(message.to_string())
   }
-  assert_eq(decoded.to_cdr_bytes(), info.to_cdr_bytes())
+  assert_eq(decoded.to_cdr_bytes().unwrap(), info.to_cdr_bytes().unwrap())
   assert_eq(subscriber.graph().ros_participant_count(), 1)
-  let late_writer_id = @rtps.EntityId::new(b"lat", 0xC2).unwrap()
-  let late_topic = @ros_types.RosTopic::new(
+  let late_writer_id = @core.EntityId::new(b"lat", 0xC2).unwrap()
+  let late_topic = @ros_types.RosTopic::from_name(
     "/late_topic", "std_msgs", "msg", "String",
   ).unwrap()
   publisher
@@ -1113,7 +1124,7 @@ async test "ROS participant automatically announces endpoints after SPDP" {
     late_topic,
     Publication,
     late_writer_id,
-    @rtps.SedpQos::default(),
+    @rtps_discovery.SedpQos::default(),
   )
   .unwrap()
   match test_receive(() => subscriber.receive_discovery_once()) {
@@ -1143,7 +1154,7 @@ async test "ROS participant automatically announces endpoints after SPDP" {
   )
   publisher
   .unregister_endpoint(
-    @rtps.Guid::new(
+    @core.Guid::new(
       publisher.participant().participant_guid().prefix(),
       late_writer_id,
     ),
@@ -1166,15 +1177,15 @@ async test "ROS participant automatically announces endpoints after SPDP" {
 
 ///|
 async test "concurrent participant graph mutations and dispatch stay consistent" {
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let participant = @wire.new_ddsi_participant({
+  let participant = @discovery.new_ddsi_participant({
     guid_prefix: local_prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
@@ -1194,8 +1205,8 @@ async test "concurrent participant graph mutations and dispatch stay consistent"
   defer user_socket.close()
   node
   .register_ros_discovery_info(
-    @rtps.EntityId::new(b"gph", 0xC2).unwrap(),
-    @rtps.EntityId::new(b"gph", 0xC7).unwrap(),
+    @core.EntityId::new(b"gph", 0xC2).unwrap(),
+    @core.EntityId::new(b"gph", 0xC7).unwrap(),
   )
   .unwrap()
   node.set_ros_node_identity("/stress", "talker").unwrap()
@@ -1203,17 +1214,17 @@ async test "concurrent participant graph mutations and dispatch stay consistent"
   defer remote_receiver.close()
   let remote_subscription = @ros_types.ros_discovery_info_to_sedp(
     Subscription,
-    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"sub", 0xC7).unwrap()),
+    @core.Guid::new(remote_prefix, @core.EntityId::new(b"sub", 0xC7).unwrap()),
   ).unwrap()
   remote_subscription.add_unicast_locator(
     remote_receiver.local_unicast_locator().unwrap(),
   )
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let vendor_id = @rtps.VendorId::new(1, 15)
+  let vendor_id = @core.VendorId::new(1, 15)
   let discovery_destination = discovery_socket.local_addr()
-  let subscription_reader_id = @rtps.SedpEndpointKind::Subscription.builtin_reader_id()
-  let subscription_writer_id = @rtps.SedpEndpointKind::Subscription.builtin_writer_id()
+  let subscription_reader_id = @rtps_discovery.SedpEndpointKind::Subscription.builtin_reader_id()
+  let subscription_writer_id = @rtps_discovery.SedpEndpointKind::Subscription.builtin_writer_id()
   let event_count = 24
   for index in 0..<event_count {
     let sequence = (index + 1).to_int64()
@@ -1227,19 +1238,19 @@ async test "concurrent participant graph mutations and dispatch stay consistent"
       )
       .unwrap()
     } else {
-      @rtps.DataSubmessage::new(
+      @core.DataSubmessage::new(
         subscription_reader_id, subscription_writer_id, sequence, b"",
       )
       .with_key(remote_subscription.endpoint_guid().to_bytes())
-      .with_status_info(@rtps.STATUS_INFO_DISPOSED)
+      .with_status_info(@core.STATUS_INFO_DISPOSED)
     }
     send_data(sender, data, remote_prefix, vendor_id, discovery_destination).unwrap()
   }
   let user_sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer user_sender.close()
-  let noise_reader_id = @rtps.EntityId::new(b"noi", 0x04).unwrap()
-  let noise_writer_id = @rtps.EntityId::new(b"noi", 0x03).unwrap()
-  let noise_message = @rtps.DataSubmessage::new(
+  let noise_reader_id = @core.EntityId::new(b"noi", 0x04).unwrap()
+  let noise_writer_id = @core.EntityId::new(b"noi", 0x03).unwrap()
+  let noise_message = @core.DataSubmessage::new(
     noise_reader_id, noise_writer_id, 1L, b"noise",
   ).to_message(remote_prefix, vendor_id)
   let user_message_count = 10
@@ -1247,7 +1258,9 @@ async test "concurrent participant graph mutations and dispatch stay consistent"
     send_message(user_sender, noise_message, user_socket.local_addr()).unwrap()
   }
   let info = node.participant_entities_info("/stress", "talker").unwrap()
-  let topic = @ros_types.RosTopic::new("/stress", "std_msgs", "msg", "String").unwrap()
+  let topic = @ros_types.RosTopic::from_name(
+    "/stress", "std_msgs", "msg", "String",
+  ).unwrap()
   let mut received_user_messages = 0
   @async.with_timeout(8000, async fn() {
     @async.with_task_group() <| group => {
@@ -1281,7 +1294,7 @@ async test "concurrent participant graph mutations and dispatch stay consistent"
       }
       group.spawn_bg(no_wait=false) <| () => {
         for index in 0..<12 {
-          let endpoint_id = @rtps.EntityId::new(
+          let endpoint_id = @core.EntityId::new(
             Bytes::from_array([index.to_byte(), 1, 2]),
             0x03,
           ).unwrap()
@@ -1290,11 +1303,11 @@ async test "concurrent participant graph mutations and dispatch stay consistent"
             topic,
             Publication,
             endpoint_id,
-            @rtps.SedpQos::default(),
+            @rtps_discovery.SedpQos::default(),
           )
           .unwrap()
           node
-          .unregister_endpoint(@rtps.Guid::new(local_prefix, endpoint_id))
+          .unregister_endpoint(@core.Guid::new(local_prefix, endpoint_id))
           .unwrap()
         }
       }

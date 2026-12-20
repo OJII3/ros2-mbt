@@ -23,7 +23,7 @@ async test "UDP exposes its bound address as an RTPS locator" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  assert_eq(locator.kind(), @rtps.LOCATOR_KIND_UDP_V4)
+  assert_eq(locator.kind(), @core.LOCATOR_KIND_UDP_V4)
   assert_eq(locator.port(), socket.local_addr().port.to_uint())
   assert_eq(locator.address()[12], 0x7F)
   assert_eq(locator.address()[15], 0x01)
@@ -68,8 +68,8 @@ async test "UDP sends and receives one datagram" {
 
 ///|
 test "UDP locator conversion reports structured errors" {
-  let unsupported = @rtps.Locator::new(
-    @rtps.LOCATOR_KIND_UDP_V6,
+  let unsupported = @core.Locator::new(
+    @core.LOCATOR_KIND_UDP_V6,
     7400U,
     Bytes::make(16, 0),
   ).unwrap()
@@ -77,7 +77,7 @@ test "UDP locator conversion reports structured errors" {
     Err(error) => assert_eq(error.kind(), Unsupported)
     Ok(_) => fail("expected non-UDP locator to be unsupported")
   }
-  let invalid_port = @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 0U).unwrap()
+  let invalid_port = @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 0U).unwrap()
   match @wire.udp_locator_to_addr(invalid_port) {
     Err(error) => assert_eq(error.kind(), InvalidArgument)
     Ok(_) => fail("expected zero UDP port to fail")
@@ -105,13 +105,13 @@ async test "malformed RTPS datagrams preserve structured protocol errors" {
 ///|
 async test "UDP sends and receives one RTPS message" {
   let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let header = @rtps.Header::new(prefix, @rtps.VendorId::new(1, 15))
-  let message = @rtps.Message::new(header)
-  message.add(@rtps.Submessage::new(Data, 0x05, b"payload"))
+  let header = @core.Header::new(prefix, @core.VendorId::new(1, 15))
+  let message = @core.Message::new(header)
+  message.add(@core.Submessage::new(Data, 0x05, b"payload"))
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
@@ -145,11 +145,11 @@ async test "UDP send failures return structured Io errors" {
     }
     Ok(_) => fail("expected sending on a closed UDP socket to fail")
   }
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let message = @rtps.Message::new(
-    @rtps.Header::new(prefix, @rtps.VendorId::new(1, 15)),
+  let message = @core.Message::new(
+    @core.Header::new(prefix, @core.VendorId::new(1, 15)),
   )
   match @wire.send_rtps_message(sender, message, destination) {
     Err(error) => {

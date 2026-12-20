@@ -43,7 +43,7 @@ pub fn MapMetaData::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn MapMetaData::resolution(Self) -> Float
 pub fn MapMetaData::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn MapMetaData::to_repr(Self) -> @debug.Repr
-pub fn MapMetaData::type_support() -> @message_type.RosMessageType[Self]
+pub fn MapMetaData::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn MapMetaData::width(Self) -> UInt32
 pub fn MapMetaData::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
@@ -64,7 +64,7 @@ pub fn OccupancyGrid::not_equal(Self, Self) -> Bool
 pub fn OccupancyGrid::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn OccupancyGrid::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn OccupancyGrid::to_repr(Self) -> @debug.Repr
-pub fn OccupancyGrid::type_support() -> @message_type.RosMessageType[Self]
+pub fn OccupancyGrid::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn OccupancyGrid::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
@@ -86,7 +86,7 @@ pub fn Odometry::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn Odometry::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Odometry::to_repr(Self) -> @debug.Repr
 pub fn Odometry::twist(Self) -> @geometry_msgs.TwistWithCovariance
-pub fn Odometry::type_support() -> @message_type.RosMessageType[Self]
+pub fn Odometry::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn Odometry::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
@@ -104,7 +104,7 @@ pub fn Path::poses(Self) -> Array[@geometry_msgs.PoseStamped]
 pub fn Path::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn Path::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Path::to_repr(Self) -> @debug.Repr
-pub fn Path::type_support() -> @message_type.RosMessageType[Self]
+pub fn Path::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn Path::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 // Type aliases

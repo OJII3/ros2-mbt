@@ -2,11 +2,14 @@
 /// A ROS 2 service mapped to its request and response DDS topics.
 #derive(Eq, Debug)
 pub struct RosService {
-  ros_name : String
-  dds_request_name : String
-  dds_response_name : String
-  dds_request_type_name : String
-  dds_response_type_name : String
+  priv ros_name : @names.RosName
+  priv service_identity : @names.RosTypeIdentity
+  priv request_identity : @names.RosTypeIdentity
+  priv response_identity : @names.RosTypeIdentity
+  priv dds_request_name : String
+  priv dds_response_name : String
+  priv dds_request_type_name : String
+  priv dds_response_type_name : String
 }
 
 ///|
@@ -105,55 +108,96 @@ pub fn ros_service_payload_from_cdr(
 }
 
 ///|
-/// Create a service descriptor for a `package/srv/Service` interface.
-///
-/// Actions and other generated interfaces can override `interface_namespace`;
-/// it defaults to `"srv"`.
+/// Create a service descriptor from validated ROS service name and interface
+/// identity.
 pub fn RosService::new(
-  ros_name : String,
-  package_name : String,
-  service_name : String,
-  interface_namespace~ : String = "srv",
+  ros_name : @names.RosName,
+  service_identity : @names.RosTypeIdentity,
 ) -> Result[RosService, @errors.RosError] {
-  let dds_request_name = match @names.ros_service_request_to_dds(ros_name) {
+  let interface_namespace = service_identity.interface_namespace()
+  if interface_namespace != "srv" && interface_namespace != "action" {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a ROS service interface namespace must be srv or action",
+      ),
+    )
+  }
+  let request_identity = match
+    service_identity.with_type_name(service_identity.type_name() + "_Request") {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let dds_response_name = match @names.ros_service_response_to_dds(ros_name) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let dds_request_type_name = match
-    @names.ros_type_to_dds(
-      package_name,
-      interface_namespace,
-      service_name + "_Request",
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let dds_response_type_name = match
-    @names.ros_type_to_dds(
-      package_name,
-      interface_namespace,
-      service_name + "_Response",
-    ) {
+  let response_identity = match
+    service_identity.with_type_name(service_identity.type_name() + "_Response") {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   Ok({
     ros_name,
-    dds_request_name,
-    dds_response_name,
-    dds_request_type_name,
-    dds_response_type_name,
+    service_identity,
+    request_identity,
+    response_identity,
+    dds_request_name: ros_name.to_dds_service_request_name(),
+    dds_response_name: ros_name.to_dds_service_response_name(),
+    dds_request_type_name: request_identity.to_dds_type_name(),
+    dds_response_type_name: response_identity.to_dds_type_name(),
   })
+}
+
+///|
+/// Validate a `ros_name`, package, and service name and create a descriptor.
+pub fn RosService::from_name(
+  ros_name : String,
+  package_name : String,
+  service_name : String,
+  interface_namespace~ : String = "srv",
+) -> Result[RosService, @errors.RosError] {
+  let ros_name = match @names.RosName::new(ros_name) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let service_identity = match
+    @names.RosTypeIdentity::new(package_name, interface_namespace, service_name) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  RosService::new(ros_name, service_identity)
 }
 
 ///|
 /// Return the ROS service name.
 pub fn RosService::ros_name(self : RosService) -> String {
+  self.ros_name.value()
+}
+
+///|
+/// Return the validated ROS service name.
+pub fn RosService::name(self : RosService) -> @names.RosName {
   self.ros_name
+}
+
+///|
+/// Return the service's interface identity.
+pub fn RosService::service_identity(
+  self : RosService,
+) -> @names.RosTypeIdentity {
+  self.service_identity
+}
+
+///|
+/// Return the request message interface identity.
+pub fn RosService::request_identity(
+  self : RosService,
+) -> @names.RosTypeIdentity {
+  self.request_identity
+}
+
+///|
+/// Return the response message interface identity.
+pub fn RosService::response_identity(
+  self : RosService,
+) -> @names.RosTypeIdentity {
+  self.response_identity
 }
 
 ///|
@@ -178,113 +222,4 @@ pub fn RosService::dds_request_type_name(self : RosService) -> String {
 /// Return the DDS response type name.
 pub fn RosService::dds_response_type_name(self : RosService) -> String {
   self.dds_response_type_name
-}
-
-///|
-/// The default QoS is reliable, volatile, keep-last with depth 10. When
-/// `type_hash` is supplied it is advertised in USER_DATA, and when
-/// `related_endpoint` is supplied it is advertised as the paired response
-/// endpoint.
-pub fn RosService::request_to_sedp(
-  self : RosService,
-  kind : @discovery.SedpEndpointKind,
-  endpoint_guid : @core.Guid,
-  qos~ : @discovery.SedpQos = @discovery.SedpQos::reliable(),
-  type_hash? : String,
-  related_endpoint? : @core.Guid,
-) -> Result[@discovery.SedpEndpointData, @errors.RosError] {
-  service_endpoint_to_sedp(
-    kind,
-    endpoint_guid,
-    self.dds_request_name,
-    self.dds_request_type_name,
-    qos,
-    type_hash,
-    related_endpoint,
-  )
-}
-
-///|
-/// The default QoS is reliable, volatile, keep-last with depth 10. When
-/// `type_hash` is supplied it is advertised in USER_DATA, and when
-/// `related_endpoint` is supplied it is advertised as the paired request
-/// endpoint.
-pub fn RosService::response_to_sedp(
-  self : RosService,
-  kind : @discovery.SedpEndpointKind,
-  endpoint_guid : @core.Guid,
-  qos~ : @discovery.SedpQos = @discovery.SedpQos::reliable(),
-  type_hash? : String,
-  related_endpoint? : @core.Guid,
-) -> Result[@discovery.SedpEndpointData, @errors.RosError] {
-  service_endpoint_to_sedp(
-    kind,
-    endpoint_guid,
-    self.dds_response_name,
-    self.dds_response_type_name,
-    qos,
-    type_hash,
-    related_endpoint,
-  )
-}
-
-///|
-fn service_endpoint_to_sedp(
-  kind : @discovery.SedpEndpointKind,
-  endpoint_guid : @core.Guid,
-  topic_name : String,
-  type_name : String,
-  qos : @discovery.SedpQos,
-  type_hash : String?,
-  related_endpoint_guid : @core.Guid?,
-) -> Result[@discovery.SedpEndpointData, @errors.RosError] {
-  if qos.reliability() != @discovery.RELIABILITY_RELIABLE {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "ROS service reliability QoS must be reliable",
-      ),
-    )
-  }
-  if qos.durability() != @discovery.DURABILITY_VOLATILE {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "ROS service durability QoS must be volatile",
-      ),
-    )
-  }
-  if qos.history() != @discovery.HISTORY_KEEP_LAST || qos.depth() <= 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "ROS service history must be positive KEEP_LAST",
-      ),
-    )
-  }
-  @discovery.SedpEndpointData::new(kind, endpoint_guid, topic_name, type_name).map(fn(
-      endpoint,
-    ) {
-      endpoint.add_parameter(
-        @discovery.qos_reliability(qos.reliability(), 0, 0),
-      )
-      endpoint.add_parameter(@discovery.qos_durability(qos.durability()))
-      endpoint.add_parameter(@discovery.qos_history(qos.history(), qos.depth()))
-      endpoint.add_parameter(
-        @discovery.qos_data_representation(qos.data_representation()),
-      )
-      endpoint.add_parameter(qos.deadline_parameter())
-      endpoint.add_parameter(qos.liveliness_parameter())
-      match related_endpoint_guid {
-        Some(guid) =>
-          endpoint.add_parameter(
-            @core.Parameter::new(@core.PID_RELATED_ENTITY_GUID, guid.to_bytes()),
-          )
-        None => ()
-      }
-      match type_hash {
-        Some(hash) =>
-          endpoint.add_parameter(@discovery.qos_user_data_type_hash(hash))
-        None => ()
-      }
-      endpoint
-    },
-  )
 }

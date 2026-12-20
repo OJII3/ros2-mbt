@@ -31,7 +31,7 @@ pub fn Duration::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn Duration::sec(Self) -> Int32
 pub fn Duration::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Duration::to_repr(Self) -> @debug.Repr
-pub fn Duration::type_support() -> @message_type.RosMessageType[Self]
+pub fn Duration::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn Duration::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
@@ -49,7 +49,7 @@ pub fn Time::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn Time::sec(Self) -> Int32
 pub fn Time::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Time::to_repr(Self) -> @debug.Repr
-pub fn Time::type_support() -> @message_type.RosMessageType[Self]
+pub fn Time::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn Time::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 // Type aliases

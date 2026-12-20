@@ -79,10 +79,12 @@ pub fn Vector3::read_cdr(
 
 ///|
 /// Serialize `geometry_msgs/msg/Vector3` using CDR little-endian encoding.
-pub fn Vector3::to_cdr_bytes(self : Vector3) -> Bytes {
+pub fn Vector3::to_cdr_bytes(self : Vector3) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
-  self.write_cdr(writer).unwrap()
-  writer.to_bytes()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
 }
 
 ///|
@@ -98,7 +100,7 @@ pub fn Vector3::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if !reader.remaining_is_zero_padding(8) {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after geometry_msgs/msg/Vector3",
@@ -168,10 +170,12 @@ pub fn Twist::read_cdr(reader : @cdr.Reader) -> Result[Twist, @errors.RosError] 
 
 ///|
 /// Serialize `geometry_msgs/msg/Twist` using CDR little-endian encoding.
-pub fn Twist::to_cdr_bytes(self : Twist) -> Bytes {
+pub fn Twist::to_cdr_bytes(self : Twist) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
-  self.write_cdr(writer).unwrap()
-  writer.to_bytes()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
 }
 
 ///|
@@ -185,7 +189,7 @@ pub fn Twist::from_cdr_bytes(input : Bytes) -> Result[Twist, @errors.RosError] {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if !reader.remaining_is_zero_padding(8) {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after geometry_msgs/msg/Twist",
@@ -292,7 +296,7 @@ pub fn Point::from_cdr_bytes(input : Bytes) -> Result[Point, @errors.RosError] {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -423,7 +427,7 @@ pub fn Quaternion::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -517,7 +521,7 @@ pub fn Pose::from_cdr_bytes(input : Bytes) -> Result[Pose, @errors.RosError] {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -624,7 +628,7 @@ pub fn Transform::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -745,7 +749,7 @@ pub fn TransformStamped::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -849,7 +853,7 @@ pub fn PoseStamped::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -963,7 +967,7 @@ pub fn PoseWithCovariance::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -1137,7 +1141,7 @@ pub fn TwistWithCovariance::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",

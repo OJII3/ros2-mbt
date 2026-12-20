@@ -1,145 +1,7 @@
 ///|
-async fn publish_reliable(
-  participant : @transport.RosParticipant,
-  topic : @ros.RosTopic,
-  socket : @transport.Udp,
-  prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  writer_id : @rtps.EntityId,
-  publish_until_stopped : Bool,
-) -> Unit {
-  let publisher = match
-    @transport.ReliableRosPublisher::new({
-      topic,
-      socket,
-      guid_prefix: prefix,
-      vendor_id,
-      writer_id,
-      first_sequence_number: 1L,
-    }) {
-    Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      return
-    }
-  }
-  @async.with_task_group() <| group => {
-    group.spawn_bg(no_wait=true) <| () => {
-      match participant.announce_spdp_forever(1000) {
-        Ok(_) => ()
-        Err(message) => fail(message.to_string())
-      }
-    }
-    group.spawn_bg(no_wait=true) <| () => {
-      while true {
-        match participant.send_ros_discovery_heartbeats() {
-          Ok(_) => ()
-          Err(message) => {
-            println(message.to_string())
-            return
-          }
-        }
-        @async.sleep(1000)
-      }
-    }
-    group.spawn_bg(no_wait=true) <| () => {
-      while true {
-        let (message, _) = match participant.receive_user_message() {
-          Ok(value) => value
-          Err(_) => return
-        }
-        match publisher.handle_message(message) {
-          Ok(_) => ()
-          Err(message) => {
-            println(message.to_string())
-            return
-          }
-        }
-      }
-    }
-    group.spawn_bg(no_wait=true) <| () => {
-      while true {
-        match participant.receive_discovery_once() {
-          Ok((_, event)) =>
-            match event {
-              Subscription(subscription) =>
-                if subscription.topic_name() == topic.dds_name() &&
-                  subscription.type_name() == topic.dds_type_name() {
-                  match publisher.add_subscription(subscription) {
-                    Ok(_) => ()
-                    Err(message) => println(message.to_string())
-                  }
-                }
-              EndpointRemoved(Subscription, endpoint_guid) =>
-                publisher.remove_subscription(endpoint_guid)
-              ParticipantRemoved(participant_guid) =>
-                publisher.remove_subscriptions_from_participant(
-                  participant_guid.prefix(),
-                )
-              _ => ()
-            }
-          Err(message) => {
-            println(message.to_string())
-            return
-          }
-        }
-      }
-    }
-    let mut index = 0
-    while publish_until_stopped || index < 5 {
-      let message = @ros.StringMessage::new(
-        "hello from MoonBit #" + index.to_string(),
-      )
-      match publisher.publish(message.to_cdr_bytes()) {
-        Ok(_) => ()
-        Err(error) => {
-          println(error.to_string())
-          return
-        }
-      }
-      match publisher.send_heartbeat() {
-        Ok(_) => ()
-        Err(error) => {
-          println(error.to_string())
-          return
-        }
-      }
-      index += 1
-      @async.sleep(1000)
-    }
-  }
-}
-
-///|
 /// `ROS2_MBT_TALKER_PUBLISH_UNTIL_STOP=1` keeps publishing until stopped.
 async fn main {
   let config = match @config.load() {
-    Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      return
-    }
-  }
-  let prefix = match
-    @rtps.GuidPrefix::from_array([
-      0x4D, 0x42, 0x54, 0x52, 0x50, 0x53, 0, 0, 0, 0, 0, 42,
-    ]) {
-    Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      return
-    }
-  }
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let topic = match
-    @ros.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
-    Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      return
-    }
-  }
-  let writer_id = match @rtps.EntityId::new(b"\x00\x00\x2A", 0x03) {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())
@@ -150,17 +12,13 @@ async fn main {
       "ROS2_MBT_TALKER_PUBLISH_UNTIL_STOP",
     ) ==
     Some("1")
-  let participant = match
-    @transport.RosParticipant::new_ddsi(
-      {
-        guid_prefix: prefix,
-        vendor_id,
-        domain_id: config.domain_id,
-        participant_id: 42U,
-        ip: config.ip,
-        lease_seconds: 60,
-        first_sequence_number: 1L,
-      },
+  let node = match
+    @transport.RosNode::new_ddsi(
+      "/demo",
+      "moon_talker",
+      domain_id=config.domain_id,
+      participant_id=42U,
+      ip=config.ip,
       multicast_interface?=config.multicast_interface,
     ) {
     Ok(value) => value
@@ -169,51 +27,69 @@ async fn main {
       return
     }
   }
-  match participant.set_ros_node_identity("/demo", "moon_talker") {
-    Ok(_) => ()
+  let topic_type = match @std_msgs.StringMessage::type_support() {
+    Ok(message_type) =>
+      match @ros.RosTopicType::from_name("/chatter", message_type) {
+        Ok(value) => value
+        Err(message) => {
+          println(message.to_string())
+          ignore(node.dispose_and_close())
+          return
+        }
+      }
     Err(message) => {
       println(message.to_string())
-      participant.close()
+      ignore(node.dispose_and_close())
       return
     }
   }
-  let qos = @rtps.SedpQos::new(
-    @rtps.RELIABILITY_RELIABLE,
-    @rtps.DURABILITY_VOLATILE,
-    @rtps.HISTORY_KEEP_LAST,
-    10,
-  )
-  match participant.register_default_ros_discovery_info() {
-    Ok(_) => ()
+  let publisher = match node.create_publisher_for(topic_type) {
+    Ok(value) => value
     Err(message) => {
       println(message.to_string())
-      participant.close()
+      ignore(node.dispose_and_close())
       return
     }
   }
+  let executor = @transport.Executor::new()
+  match executor.add_node(node) {
+    Ok(_) => ()
+    Err(message) => {
+      println(message.to_string())
+      ignore(node.dispose_and_close())
+      return
+    }
+  }
+  let mut index = 0
   match
-    participant.register_topic_endpoint(
-      topic,
-      Publication,
-      writer_id,
-      qos,
-      type_hash=@ros.STD_MSGS_STRING_TYPE_HASH,
-    ) {
+    node.create_timer(1000, async fn() {
+      let message = @std_msgs.StringMessage::new(
+        "hello from MoonBit #" + index.to_string(),
+      )
+      match publisher.publish(message) {
+        Ok(_) => ()
+        Err(error) => return Err(error)
+      }
+      index += 1
+      if !publish_until_stopped && index >= 5 {
+        executor.shutdown()
+      }
+      Ok(())
+    }) {
     Ok(_) => ()
     Err(message) => {
       println(message.to_string())
-      participant.close()
+      executor.shutdown()
+      ignore(node.dispose_and_close())
       return
     }
   }
-  publish_reliable(
-    participant,
-    topic,
-    participant.user_socket(),
-    prefix,
-    vendor_id,
-    writer_id,
-    publish_until_stopped,
-  )
-  participant.close()
+  match executor.spin() {
+    Ok(_) => ()
+    Err(message) => println(message.to_string())
+  }
+  match node.dispose_and_close() {
+    Ok(_) => ()
+    Err(message) => println(message.to_string())
+  }
 }

@@ -204,7 +204,7 @@ pub fn Imu::from_cdr_bytes(input : Bytes) -> Result[Imu, @errors.RosError] {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -452,7 +452,7 @@ pub fn LaserScan::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -628,7 +628,7 @@ pub fn Image::from_cdr_bytes(input : Bytes) -> Result[Image, @errors.RosError] {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -754,7 +754,7 @@ pub fn CompressedImage::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -922,7 +922,7 @@ pub fn JointState::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -1085,7 +1085,7 @@ pub fn PointField::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -1237,7 +1237,7 @@ pub fn NavSatStatus::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -1380,7 +1380,7 @@ pub fn RegionOfInterest::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -1666,7 +1666,7 @@ pub fn CameraInfo::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -1930,7 +1930,7 @@ pub fn PointCloud2::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -2218,7 +2218,7 @@ pub fn NavSatFix::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",

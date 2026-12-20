@@ -40,13 +40,17 @@ pub fn DiscoveryEngine::receive(
               data.reader_id() != @core.EntityId::unknown() {
               continue
             }
-            self.dispatch_sedp_data(
-              events,
-              message.header().guid_prefix(),
-              kind,
-              data,
-              false,
-            )
+            match
+              self.dispatch_sedp_data(
+                events,
+                message.header().guid_prefix(),
+                kind,
+                data,
+                false,
+              ) {
+              Ok(_) => ()
+              Err(message) => return Err(message)
+            }
           }
           Err(_) => {
             if data.writer_id() != self.writer_id ||
@@ -90,7 +94,7 @@ pub fn DiscoveryEngine::receive(
                 fragment.writer_id(),
               ) {
               Ok(value) => value
-              Err(_) => continue
+              Err(message) => return Err(message)
             }
             let data = match
               self.sedp_readers[reader_index].reader.accept_data_frag(fragment) {
@@ -99,13 +103,17 @@ pub fn DiscoveryEngine::receive(
             }
             match data {
               Some(data) =>
-                self.dispatch_sedp_data(
-                  events,
-                  message.header().guid_prefix(),
-                  kind,
-                  data,
-                  true,
-                )
+                match
+                  self.dispatch_sedp_data(
+                    events,
+                    message.header().guid_prefix(),
+                    kind,
+                    data,
+                    true,
+                  ) {
+                  Ok(_) => ()
+                  Err(message) => return Err(message)
+                }
               None => ()
             }
           }
@@ -123,7 +131,7 @@ pub fn DiscoveryEngine::receive(
                 now_ms,
               ) {
               Ok(value) => value
-              Err(_) => continue
+              Err(message) => return Err(message)
             }
             let data = match
               self.spdp_fragment_readers[reader_index].reader.accept_best_effort_fragment(
@@ -171,7 +179,7 @@ pub fn DiscoveryEngine::receive(
               outgoing,
             ) {
             Ok(_) => ()
-            Err(_) => continue
+            Err(message) => return Err(message)
           }
         }
       }
@@ -189,7 +197,7 @@ pub fn DiscoveryEngine::receive(
             outgoing,
           ) {
           Ok(_) => ()
-          Err(_) => continue
+          Err(message) => return Err(message)
         }
       }
       Gap => {
@@ -207,7 +215,10 @@ pub fn DiscoveryEngine::receive(
             gap.reader_id() != @core.EntityId::unknown() {
             continue
           }
-          self.record_sedp_gap(message.header().guid_prefix(), gap)
+          if self.record_sedp_gap(message.header().guid_prefix(), gap)
+            is Err(message) {
+            return Err(message)
+          }
         }
       }
       AckNack => {
@@ -216,20 +227,24 @@ pub fn DiscoveryEngine::receive(
           Ok(value) => value
           Err(_) => continue
         }
+        let authenticated = self.spdp.has_participant_prefix(
+          message.header().guid_prefix(),
+        )
         match
-          self.sender.retransmit_acknack(
+          self.sender.retransmit_acknack_from_peer(
             message.header().guid_prefix(),
             acknack,
             self.acknowledgement_destination(
               message.header().guid_prefix(),
               source,
             ),
+            authenticated,
           ) {
           Ok(outputs) =>
             for output in outputs {
               outgoing.push(output)
             }
-          Err(_) => continue
+          Err(message) => return Err(message)
         }
       }
       NackFrag => {
@@ -238,20 +253,24 @@ pub fn DiscoveryEngine::receive(
           Ok(value) => value
           Err(_) => continue
         }
+        let authenticated = self.spdp.has_participant_prefix(
+          message.header().guid_prefix(),
+        )
         match
-          self.sender.retransmit_nackfrag(
+          self.sender.retransmit_nackfrag_from_peer(
             message.header().guid_prefix(),
             nackfrag,
             self.acknowledgement_destination(
               message.header().guid_prefix(),
               source,
             ),
+            authenticated,
           ) {
           Ok(outputs) =>
             for output in outputs {
               outgoing.push(output)
             }
-          Err(_) => continue
+          Err(message) => return Err(message)
         }
       }
       _ => ()

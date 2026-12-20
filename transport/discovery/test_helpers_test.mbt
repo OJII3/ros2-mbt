@@ -9,7 +9,7 @@ async fn[T] test_receive(receive : async () -> T) -> T {
 ///|
 async fn send_message(
   socket : @wire.Udp,
-  message : @rtps.Message,
+  message : @core.Message,
   destination : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   @wire.send_rtps_message(socket, message, destination)
@@ -18,16 +18,16 @@ async fn send_message(
 ///|
 async fn receive_message(
   socket : @wire.Udp,
-) -> Result[(@rtps.Message, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.Message, @socket.Addr), @errors.RosError] {
   @wire.receive_rtps_message(socket)
 }
 
 ///|
 async fn send_data(
   socket : @wire.Udp,
-  data : @rtps.DataSubmessage,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
+  data : @core.DataSubmessage,
+  guid_prefix : @core.GuidPrefix,
+  vendor_id : @core.VendorId,
   destination : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   send_message(socket, data.to_message(guid_prefix, vendor_id), destination)
@@ -36,9 +36,9 @@ async fn send_data(
 ///|
 async fn send_heartbeat(
   socket : @wire.Udp,
-  heartbeat : @rtps.HeartbeatSubmessage,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
+  heartbeat : @core.HeartbeatSubmessage,
+  guid_prefix : @core.GuidPrefix,
+  vendor_id : @core.VendorId,
   destination : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   send_message(
@@ -51,9 +51,9 @@ async fn send_heartbeat(
 ///|
 async fn send_acknack(
   socket : @wire.Udp,
-  acknack : @rtps.AckNackSubmessage,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
+  acknack : @core.AckNackSubmessage,
+  guid_prefix : @core.GuidPrefix,
+  vendor_id : @core.VendorId,
   destination : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   send_message(socket, acknack.to_message(guid_prefix, vendor_id), destination)
@@ -62,9 +62,9 @@ async fn send_acknack(
 ///|
 async fn send_spdp(
   socket : @wire.Udp,
-  participant : @rtps.SpdpParticipantData,
-  reader_id : @rtps.EntityId,
-  writer_id : @rtps.EntityId,
+  participant : @participant_discovery.SpdpParticipantData,
+  reader_id : @core.EntityId,
+  writer_id : @core.EntityId,
   writer_sequence_number : Int64,
   destination : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
@@ -78,10 +78,10 @@ async fn send_spdp(
 ///|
 async fn send_sedp(
   socket : @wire.Udp,
-  endpoint : @rtps.SedpEndpointData,
-  vendor_id : @rtps.VendorId,
-  reader_id : @rtps.EntityId,
-  writer_id : @rtps.EntityId,
+  endpoint : @participant_discovery.SedpEndpointData,
+  vendor_id : @core.VendorId,
+  reader_id : @core.EntityId,
+  writer_id : @core.EntityId,
   writer_sequence_number : Int64,
   destination : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
@@ -96,8 +96,8 @@ async fn send_sedp(
 ///|
 async fn[T] receive_submessage(
   socket : @wire.Udp,
-  id : @rtps.SubmessageId,
-  parse : (@rtps.Submessage) -> Result[T, @errors.RosError],
+  id : @core.SubmessageId,
+  parse : (@core.Submessage) -> Result[T, @errors.RosError],
   missing : String,
 ) -> Result[(T, @socket.Addr), @errors.RosError] {
   let (message, source) = match receive_message(socket) {
@@ -120,11 +120,11 @@ async fn[T] receive_submessage(
 ///|
 async fn receive_data(
   socket : @wire.Udp,
-) -> Result[(@rtps.DataSubmessage, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.DataSubmessage, @socket.Addr), @errors.RosError] {
   receive_submessage(
     socket,
     Data,
-    @rtps.DataSubmessage::from_submessage,
+    @core.DataSubmessage::from_submessage,
     "RTPS datagram does not contain a DATA submessage",
   )
 }
@@ -132,11 +132,11 @@ async fn receive_data(
 ///|
 async fn receive_heartbeat(
   socket : @wire.Udp,
-) -> Result[(@rtps.HeartbeatSubmessage, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.HeartbeatSubmessage, @socket.Addr), @errors.RosError] {
   receive_submessage(
     socket,
     Heartbeat,
-    @rtps.HeartbeatSubmessage::from_submessage,
+    @core.HeartbeatSubmessage::from_submessage,
     "RTPS datagram does not contain a HEARTBEAT submessage",
   )
 }
@@ -144,11 +144,11 @@ async fn receive_heartbeat(
 ///|
 async fn receive_acknack(
   socket : @wire.Udp,
-) -> Result[(@rtps.AckNackSubmessage, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.AckNackSubmessage, @socket.Addr), @errors.RosError] {
   receive_submessage(
     socket,
     AckNack,
-    @rtps.AckNackSubmessage::from_submessage,
+    @core.AckNackSubmessage::from_submessage,
     "RTPS datagram does not contain an ACKNACK submessage",
   )
 }
@@ -156,11 +156,11 @@ async fn receive_acknack(
 ///|
 async fn receive_nack_frag(
   socket : @wire.Udp,
-) -> Result[(@rtps.NackFragSubmessage, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.NackFragSubmessage, @socket.Addr), @errors.RosError] {
   receive_submessage(
     socket,
     NackFrag,
-    @rtps.NackFragSubmessage::from_submessage,
+    @core.NackFragSubmessage::from_submessage,
     "RTPS datagram does not contain a NACK_FRAG submessage",
   )
 }
@@ -168,8 +168,11 @@ async fn receive_nack_frag(
 ///|
 async fn receive_sedp(
   socket : @wire.Udp,
-  kind : @rtps.SedpEndpointKind,
-) -> Result[(@rtps.SedpEndpointData, @socket.Addr), @errors.RosError] {
+  kind : @participant_discovery.SedpEndpointKind,
+) -> Result[
+  (@participant_discovery.SedpEndpointData, @socket.Addr),
+  @errors.RosError,
+] {
   while true {
     let (message, source) = match receive_message(socket) {
       Ok(value) => value
@@ -179,12 +182,14 @@ async fn receive_sedp(
       if submessage.id() != Data {
         continue
       }
-      let data = match @rtps.DataSubmessage::from_submessage(submessage) {
+      let data = match @core.DataSubmessage::from_submessage(submessage) {
         Ok(value) => value
         Err(_) => continue
       }
       let endpoint = match
-        @rtps.SedpEndpointData::from_data_submessage(kind, data) {
+        @participant_discovery.SedpEndpointData::from_data_submessage(
+          kind, data,
+        ) {
         Ok(value) => value
         Err(_) => continue
       }
@@ -198,7 +203,10 @@ async fn receive_sedp(
 ///|
 async fn receive_discovery(
   socket : @wire.Udp,
-) -> Result[(@rtps.DiscoveryEvent, @socket.Addr), @errors.RosError] {
+) -> Result[
+  (@participant_discovery.DiscoveryEvent, @socket.Addr),
+  @errors.RosError,
+] {
   while true {
     let (message, source) = match receive_message(socket) {
       Ok(value) => value
@@ -208,11 +216,14 @@ async fn receive_discovery(
       if submessage.id() != Data {
         continue
       }
-      let data = match @rtps.DataSubmessage::from_submessage(submessage) {
+      let data = match @core.DataSubmessage::from_submessage(submessage) {
         Ok(value) => value
         Err(_) => continue
       }
-      match @rtps.SedpEndpointKind::from_builtin_writer_id(data.writer_id()) {
+      match
+        @participant_discovery.SedpEndpointKind::from_builtin_writer_id(
+          data.writer_id(),
+        ) {
         Ok(kind) => {
           let status = match data.status_info() {
             Ok(value) => value
@@ -221,14 +232,16 @@ async fn receive_discovery(
           match status {
             Some(value) if (
                 value &
-                (@rtps.STATUS_INFO_DISPOSED | @rtps.STATUS_INFO_UNREGISTERED)
+                (@core.STATUS_INFO_DISPOSED | @core.STATUS_INFO_UNREGISTERED)
               ) !=
               0U => {
-              if (data.flags() & @rtps.DATA_FLAG_KEY) == 0 {
+              if (data.flags() & @core.DATA_FLAG_KEY) == 0 {
                 continue
               }
               let endpoint_guid = match
-                @rtps.SedpEndpointData::endpoint_guid_from_key_data(data) {
+                @participant_discovery.SedpEndpointData::endpoint_guid_from_key_data(
+                  data,
+                ) {
                 Ok(value) => value
                 Err(_) => continue
               }
@@ -237,7 +250,9 @@ async fn receive_discovery(
             _ => ()
           }
           let endpoint = match
-            @rtps.SedpEndpointData::from_data_submessage(kind, data) {
+            @participant_discovery.SedpEndpointData::from_data_submessage(
+              kind, data,
+            ) {
             Ok(value) => value
             Err(_) => continue
           }
@@ -254,14 +269,16 @@ async fn receive_discovery(
           match status {
             Some(value) if (
                 value &
-                (@rtps.STATUS_INFO_DISPOSED | @rtps.STATUS_INFO_UNREGISTERED)
+                (@core.STATUS_INFO_DISPOSED | @core.STATUS_INFO_UNREGISTERED)
               ) !=
               0U => {
-              if (data.flags() & @rtps.DATA_FLAG_KEY) == 0 {
+              if (data.flags() & @core.DATA_FLAG_KEY) == 0 {
                 continue
               }
               let participant_guid = match
-                @rtps.SpdpParticipantData::participant_guid_from_key_data(data) {
+                @participant_discovery.SpdpParticipantData::participant_guid_from_key_data(
+                  data,
+                ) {
                 Ok(value) => value
                 Err(_) => continue
               }
@@ -271,7 +288,8 @@ async fn receive_discovery(
           }
         }
       }
-      match @rtps.SpdpParticipantData::from_data_submessage(data) {
+      match
+        @participant_discovery.SpdpParticipantData::from_data_submessage(data) {
         Ok(participant) => return Ok((Participant(participant), source))
         Err(_) => continue
       }

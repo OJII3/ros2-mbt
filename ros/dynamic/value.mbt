@@ -31,7 +31,7 @@ pub fn decode(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if !reader.remaining_is_zero_padding(4) {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data("trailing bytes after ROS message"),
     )
@@ -42,7 +42,7 @@ pub fn decode(
 ///|
 fn decode_definition(
   schema : @introspection.MessageSchema,
-  definition : @rosidl.MessageDefinition,
+  definition : @introspection.SchemaMessage,
   reader : @cdr.Reader,
   depth : Int32,
 ) -> Result[Value, @errors.RosError] {
@@ -67,8 +67,8 @@ fn decode_definition(
 ///|
 fn decode_field(
   schema : @introspection.MessageSchema,
-  owner : @rosidl.MessageDefinition,
-  field : @rosidl.MessageField,
+  owner : @introspection.SchemaMessage,
+  field : @introspection.SchemaField,
   reader : @cdr.Reader,
   depth : Int32,
 ) -> Result[Value, @errors.RosError] {
@@ -121,8 +121,8 @@ fn decode_field(
 ///|
 fn decode_scalar(
   schema : @introspection.MessageSchema,
-  owner : @rosidl.MessageDefinition,
-  field : @rosidl.MessageField,
+  owner : @introspection.SchemaMessage,
+  field : @introspection.SchemaField,
   reader : @cdr.Reader,
   depth : Int32,
 ) -> Result[Value, @errors.RosError] {
@@ -161,12 +161,16 @@ fn decode_scalar(
       value.map(fn(value) { StringValue(value) })
     }
     type_name => {
-      let (package_name, nested_name) = match
-        dynamic_nested_type(owner.package_name(), type_name) {
+      let identity = match
+        @names.RosTypeIdentity::resolve_reference(
+          owner.package_name(),
+          owner.interface_namespace(),
+          type_name,
+        ) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      let nested = match schema.find(package_name, nested_name) {
+      let nested = match schema.find(identity) {
         Some(value) => value
         None =>
           return Err(
@@ -178,28 +182,6 @@ fn decode_scalar(
       decode_definition(schema, nested, reader, depth + 1)
     }
   }
-}
-
-///|
-fn dynamic_nested_type(
-  owner_package : String,
-  type_name : String,
-) -> Result[(String, String), @errors.RosError] {
-  let parts = type_name.split("/").collect()
-  if parts.length() == 1 {
-    return Ok((owner_package, type_name))
-  }
-  if parts.length() == 2 {
-    return Ok((parts[0].to_owned(), parts[1].to_owned()))
-  }
-  if parts.length() == 3 && parts[1] == "msg" {
-    return Ok((parts[0].to_owned(), parts[2].to_owned()))
-  }
-  Err(
-    @errors.RosError::invalid_argument(
-      "invalid nested ROS message type: " + type_name,
-    ),
-  )
 }
 
 ///|

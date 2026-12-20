@@ -117,7 +117,10 @@ async test "scan bag follows metadata order across MCAP files" {
     [],
     1000U,
     fn() { 0L },
-    fn(duration_ms) { sleeps.push(duration_ms) },
+    fn(duration_ms) {
+      sleeps.push(duration_ms)
+      Ok(())
+    },
     fn(topic, _) {
       published.push(topic)
       Ok(())

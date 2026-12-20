@@ -80,7 +80,7 @@ test "ROS workspace type hash includes sorted nested message descriptions" {
   )
   assert_true(
     generated.contains(
-      "pub fn Pose::type_support() -> @endpoints.RosMessageType[Pose]",
+      "pub fn Pose::type_support() -> Result[@message_type.RosMessageType[Pose], @errors.RosError]",
     ),
   )
 }
@@ -167,12 +167,12 @@ test "ROS workspace generates nested service codecs and type hashes" {
   )
   assert_true(
     generated.contains(
-      "pub fn Transform_Request::type_support() -> @endpoints.RosMessageType[Transform_Request]",
+      "pub fn Transform_Request::type_support() -> Result[@message_type.RosMessageType[Transform_Request], @errors.RosError]",
     ),
   )
   assert_true(
     generated.contains(
-      "pub fn Transform_Response::type_support() -> @endpoints.RosMessageType[Transform_Response]",
+      "pub fn Transform_Response::type_support() -> Result[@message_type.RosMessageType[Transform_Response], @errors.RosError]",
     ),
   )
 }

@@ -61,7 +61,7 @@ pub fn RosParameterValue::copy(self : RosParameterValue) -> RosParameterValue {
 pub fn RosParameterValue::write_cdr(
   self : RosParameterValue,
   writer : @cdr.Writer,
-) -> Unit {
+) -> Result[Unit, @errors.RosError] {
   writer.write_u8(self.parameter_type().to_byte())
   match self {
     BoolValue(value) => writer.write_bool(value)
@@ -100,6 +100,7 @@ pub fn RosParameterValue::write_cdr(
     StringArrayValue(values) => ros_parameter_write_string_array(writer, values)
     _ => writer.write_u32(0U)
   }
+  Ok(())
 }
 
 ///|
@@ -170,10 +171,14 @@ pub fn RosParameterValue::read_cdr(
 
 ///|
 /// Serialize a standalone `ParameterValue` payload.
-pub fn RosParameterValue::to_cdr_bytes(self : RosParameterValue) -> Bytes {
+pub fn RosParameterValue::to_cdr_bytes(
+  self : RosParameterValue,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
-  self.write_cdr(writer)
-  writer.to_bytes()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
 }
 
 ///|

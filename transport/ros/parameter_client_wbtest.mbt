@@ -27,7 +27,7 @@ test "parameter requests encode names and typed parameters" {
   let parameters_request = ros_parameter_encode_parameters_request([
     ("answer", IntegerValue(42L)),
     ("label", StringValue("hello")),
-  ])
+  ]).unwrap()
   let reader = @cdr.Reader::from_bytes(parameters_request).unwrap()
   assert_eq(reader.read_u32(), Ok(2U))
   assert_eq(reader.read_string(), Ok("answer"))
@@ -66,7 +66,7 @@ test "parameter responses decode typed values for all variants" {
   let writer = @cdr.Writer::new()
   writer.write_u32(values.length().reinterpret_as_uint())
   for value in values {
-    value.write_cdr(writer)
+    value.write_cdr(writer).unwrap()
   }
   let payload = writer.to_bytes() + Bytes::from_array([0, 0, 0, 0, 0, 0, 0, 0])
   let decoded = ros_parameter_decode_get_parameters_response(
@@ -83,8 +83,10 @@ test "parameter responses decode typed values for all variants" {
 test "parameter responses decode set types list and describe operations" {
   let set_writer = @cdr.Writer::new()
   set_writer.write_u32(2U)
-  @ros_types.RosParameterSetResult::new(true, "").write_cdr(set_writer)
-  @ros_types.RosParameterSetResult::new(false, "locked").write_cdr(set_writer)
+  @ros_types.RosParameterSetResult::new(true, "").write_cdr(set_writer).unwrap()
+  @ros_types.RosParameterSetResult::new(false, "locked")
+  .write_cdr(set_writer)
+  .unwrap()
   let set_results = match
     ros_parameter_decode_set_parameters_response(set_writer.to_bytes(), 2) {
     Ok(value) => value
@@ -98,9 +100,9 @@ test "parameter responses decode set types list and describe operations" {
   )
 
   let atomic_writer = @cdr.Writer::new()
-  @ros_types.RosParameterSetResult::new(false, "denied").write_cdr(
-    atomic_writer,
-  )
+  @ros_types.RosParameterSetResult::new(false, "denied")
+  .write_cdr(atomic_writer)
+  .unwrap()
   let atomic_result = match
     ros_parameter_decode_set_parameters_atomically_response(
       atomic_writer.to_bytes(),
@@ -130,9 +132,9 @@ test "parameter responses decode set types list and describe operations" {
   )
 
   let list_writer = @cdr.Writer::new()
-  @ros_types.RosParameterListResult::new(["a", "b"], ["c"]).write_cdr(
-    list_writer,
-  )
+  @ros_types.RosParameterListResult::new(["a", "b"], ["c"])
+  .write_cdr(list_writer)
+  .unwrap()
   let list_result = ros_parameter_decode_list_parameters_response(
     list_writer.to_bytes(),
   ).unwrap()
@@ -149,8 +151,8 @@ test "parameter responses decode set types list and describe operations" {
     false,
     false,
   )
-  .unwrap()
   .write_cdr(describe_writer)
+  .unwrap()
   let descriptors = ros_parameter_decode_describe_parameters_response(
     describe_writer.to_bytes(),
     1,

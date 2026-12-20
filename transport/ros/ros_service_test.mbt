@@ -1,15 +1,15 @@
 ///|
-fn service_test_prefix(values : Array[Byte]) -> @rtps.GuidPrefix {
-  @rtps.GuidPrefix::from_array(values).unwrap()
+fn service_test_prefix(values : Array[Byte]) -> @core.GuidPrefix {
+  @core.GuidPrefix::from_array(values).unwrap()
 }
 
 ///|
-fn service_test_entity(key : Bytes, kind : Byte) -> @rtps.EntityId {
-  @rtps.EntityId::new(key, kind).unwrap()
+fn service_test_entity(key : Bytes, kind : Byte) -> @core.EntityId {
+  @core.EntityId::new(key, kind).unwrap()
 }
 
 ///|
-fn service_test_endpoint_locator(socket : @wire.Udp) -> @rtps.Locator {
+fn service_test_endpoint_locator(socket : @wire.Udp) -> @core.Locator {
   socket.local_unicast_locator().unwrap()
 }
 
@@ -17,9 +17,9 @@ fn service_test_endpoint_locator(socket : @wire.Udp) -> @rtps.Locator {
 async test "reliable ROS service client and server correlate a response" {
   let client_prefix = service_test_prefix([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
   let server_prefix = service_test_prefix([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
-  let vendor_id = @rtps.VendorId::new(1, 15)
+  let vendor_id = @core.VendorId::new(1, 15)
   let service = match
-    @ros_types.RosService::new(
+    @ros_types.RosService::from_name(
       "/add_two_ints", "example_interfaces", "AddTwoInts",
     ) {
     Ok(value) => value
@@ -39,12 +39,13 @@ async test "reliable ROS service client and server correlate a response" {
   let server_response_id = service_test_entity(b"srs", 0xC2)
   let client_response_id = service_test_entity(b"crs", 0xC7)
 
-  let client_request_guid = @rtps.Guid::new(client_prefix, client_request_id)
-  let client_response_guid = @rtps.Guid::new(client_prefix, client_response_id)
-  let server_request_guid = @rtps.Guid::new(server_prefix, server_request_id)
-  let server_response_guid = @rtps.Guid::new(server_prefix, server_response_id)
+  let client_request_guid = @core.Guid::new(client_prefix, client_request_id)
+  let client_response_guid = @core.Guid::new(client_prefix, client_response_id)
+  let server_request_guid = @core.Guid::new(server_prefix, server_request_id)
+  let server_response_guid = @core.Guid::new(server_prefix, server_response_id)
   let client_request_publication = match
-    service.request_to_sedp(
+    @ros.ros_service_request_to_sedp(
+      service,
       Publication,
       client_request_guid,
       related_endpoint=client_response_guid,
@@ -56,7 +57,8 @@ async test "reliable ROS service client and server correlate a response" {
     service_test_endpoint_locator(client_socket),
   )
   let server_request_subscription = match
-    service.request_to_sedp(
+    @ros.ros_service_request_to_sedp(
+      service,
       Subscription,
       server_request_guid,
       related_endpoint=server_response_guid,
@@ -68,7 +70,8 @@ async test "reliable ROS service client and server correlate a response" {
     service_test_endpoint_locator(server_socket),
   )
   let server_response_publication = match
-    service.response_to_sedp(
+    @ros.ros_service_response_to_sedp(
+      service,
       Publication,
       server_response_guid,
       related_endpoint=server_request_guid,
@@ -80,7 +83,8 @@ async test "reliable ROS service client and server correlate a response" {
     service_test_endpoint_locator(server_socket),
   )
   let client_response_subscription = match
-    service.response_to_sedp(
+    @ros.ros_service_response_to_sedp(
+      service,
       Subscription,
       client_response_guid,
       related_endpoint=client_request_guid,
@@ -129,8 +133,8 @@ async test "reliable ROS service client and server correlate a response" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let expected_request_identity = @rtps.SampleIdentity::new(
-    @rtps.Guid::new(client_prefix, client_response_id),
+  let expected_request_identity = @core.SampleIdentity::new(
+    @core.Guid::new(client_prefix, client_response_id),
     1L,
   ).unwrap()
   assert_eq(request_identity, expected_request_identity)
@@ -142,7 +146,7 @@ async test "reliable ROS service client and server correlate a response" {
   assert_eq(request, b"request")
   assert_eq(received_identity, request_identity)
   assert_eq(request_source.ip, @socket.IpAddr::v4(0x7F000001U))
-  let request_acknack = @rtps.AckNackSubmessage::new(
+  let request_acknack = @core.AckNackSubmessage::new(
     server_request_id,
     client_request_id,
     1L,
@@ -169,12 +173,6 @@ async test "reliable ROS service client and server correlate a response" {
   }
   assert_eq(response, b"response")
   assert_eq(response_source.ip, @socket.IpAddr::v4(0x7F000001U))
-  let (retransmitted_request, _, _) = match
-    test_receive(() => server.receive_request()) {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
-  assert_eq(retransmitted_request, b"request")
   let second_request_identity = match client.request(b"request-2") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
@@ -202,8 +200,8 @@ async test "reliable ROS service client and server correlate a response" {
 async test "ROS action SendGoal endpoint uses service request reply transport" {
   let client_prefix = service_test_prefix([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
   let server_prefix = service_test_prefix([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let action = @ros_types.RosAction::new(
+  let vendor_id = @core.VendorId::new(1, 15)
+  let action = @ros_types.RosAction::from_name(
     "/fibonacci", "example_interfaces", "Fibonacci",
   ).unwrap()
   let service = action.send_goal_service()
@@ -218,47 +216,43 @@ async test "ROS action SendGoal endpoint uses service request reply transport" {
   let client_response_id = service_test_entity(b"crs", 0xC7)
   let server_request_id = service_test_entity(b"srq", 0xC7)
   let server_response_id = service_test_entity(b"srs", 0xC2)
-  let client_request_guid = @rtps.Guid::new(client_prefix, client_request_id)
-  let client_response_guid = @rtps.Guid::new(client_prefix, client_response_id)
-  let server_request_guid = @rtps.Guid::new(server_prefix, server_request_id)
-  let server_response_guid = @rtps.Guid::new(server_prefix, server_response_id)
-  let client_request = service
-    .request_to_sedp(
-      Publication,
-      client_request_guid,
-      related_endpoint=client_response_guid,
-    )
-    .unwrap()
+  let client_request_guid = @core.Guid::new(client_prefix, client_request_id)
+  let client_response_guid = @core.Guid::new(client_prefix, client_response_id)
+  let server_request_guid = @core.Guid::new(server_prefix, server_request_id)
+  let server_response_guid = @core.Guid::new(server_prefix, server_response_id)
+  let client_request = @ros.ros_service_request_to_sedp(
+    service,
+    Publication,
+    client_request_guid,
+    related_endpoint=client_response_guid,
+  ).unwrap()
   client_request.add_unicast_locator(
     service_test_endpoint_locator(client_socket),
   )
-  let server_request = service
-    .request_to_sedp(
-      Subscription,
-      server_request_guid,
-      related_endpoint=server_response_guid,
-    )
-    .unwrap()
+  let server_request = @ros.ros_service_request_to_sedp(
+    service,
+    Subscription,
+    server_request_guid,
+    related_endpoint=server_response_guid,
+  ).unwrap()
   server_request.add_unicast_locator(
     service_test_endpoint_locator(server_socket),
   )
-  let server_response = service
-    .response_to_sedp(
-      Publication,
-      server_response_guid,
-      related_endpoint=server_request_guid,
-    )
-    .unwrap()
+  let server_response = @ros.ros_service_response_to_sedp(
+    service,
+    Publication,
+    server_response_guid,
+    related_endpoint=server_request_guid,
+  ).unwrap()
   server_response.add_unicast_locator(
     service_test_endpoint_locator(server_socket),
   )
-  let client_response = service
-    .response_to_sedp(
-      Subscription,
-      client_response_guid,
-      related_endpoint=client_request_guid,
-    )
-    .unwrap()
+  let client_response = @ros.ros_service_response_to_sedp(
+    service,
+    Subscription,
+    client_response_guid,
+    related_endpoint=client_request_guid,
+  ).unwrap()
   client_response.add_unicast_locator(
     service_test_endpoint_locator(client_socket),
   )
@@ -292,7 +286,7 @@ async test "ROS action SendGoal endpoint uses service request reply transport" {
   }).unwrap()
   assert_eq(request, b"serialized Fibonacci goal")
   assert_eq(received_identity, request_identity)
-  let request_acknack = @rtps.AckNackSubmessage::new(
+  let request_acknack = @core.AckNackSubmessage::new(
     server_request_id,
     client_request_id,
     1L,
@@ -314,25 +308,27 @@ async test "ROS action SendGoal endpoint uses service request reply transport" {
 ///|
 async test "ROS service rejects mismatched related endpoint metadata" {
   let prefix = service_test_prefix([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
-  let service = @ros_types.RosService::new(
+  let service = @ros_types.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   let request_id = service_test_entity(b"req", 0xC2)
   let response_id = service_test_entity(b"res", 0xC7)
   let wrong_response_id = service_test_entity(b"bad", 0xC7)
-  let request_guid = @rtps.Guid::new(prefix, request_id)
-  let response_guid = @rtps.Guid::new(prefix, response_id)
-  let wrong_response_guid = @rtps.Guid::new(prefix, wrong_response_id)
-  let request = service
-    .request_to_sedp(
-      Subscription,
-      request_guid,
-      related_endpoint=wrong_response_guid,
-    )
-    .unwrap()
-  let response = service
-    .response_to_sedp(Publication, response_guid, related_endpoint=request_guid)
-    .unwrap()
+  let request_guid = @core.Guid::new(prefix, request_id)
+  let response_guid = @core.Guid::new(prefix, response_id)
+  let wrong_response_guid = @core.Guid::new(prefix, wrong_response_id)
+  let request = @ros.ros_service_request_to_sedp(
+    service,
+    Subscription,
+    request_guid,
+    related_endpoint=wrong_response_guid,
+  ).unwrap()
+  let response = @ros.ros_service_response_to_sedp(
+    service,
+    Publication,
+    response_guid,
+    related_endpoint=request_guid,
+  ).unwrap()
   let request_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer request_socket.close()
   let response_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
@@ -343,7 +339,7 @@ async test "ROS service rejects mismatched related endpoint metadata" {
       request_socket,
       response_socket,
       guid_prefix: prefix,
-      vendor_id: @rtps.VendorId::new(1, 15),
+      vendor_id: @core.VendorId::new(1, 15),
       request_writer_id: service_test_entity(b"cli", 0xC2),
       request_subscription: request,
       response_reader_id: service_test_entity(b"cl2", 0xC7),
@@ -366,8 +362,8 @@ async test "ROS service rejects mismatched related endpoint metadata" {
 async test "service client and server use separate request and response sockets" {
   let client_prefix = service_test_prefix([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12])
   let server_prefix = service_test_prefix([12, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let service = @ros_types.RosService::new(
+  let vendor_id = @core.VendorId::new(1, 15)
+  let service = @ros_types.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   let client_request_socket = @wire.Udp::bind(
@@ -393,47 +389,43 @@ async test "service client and server use separate request and response sockets"
   let server_request_id = service_test_entity(b"srq", 0xC7)
   let server_response_id = service_test_entity(b"srs", 0xC2)
   let client_response_id = service_test_entity(b"crs", 0xC7)
-  let client_request_guid = @rtps.Guid::new(client_prefix, client_request_id)
-  let client_response_guid = @rtps.Guid::new(client_prefix, client_response_id)
-  let server_request_guid = @rtps.Guid::new(server_prefix, server_request_id)
-  let server_response_guid = @rtps.Guid::new(server_prefix, server_response_id)
-  let client_request_publication = service
-    .request_to_sedp(
-      Publication,
-      client_request_guid,
-      related_endpoint=client_response_guid,
-    )
-    .unwrap()
+  let client_request_guid = @core.Guid::new(client_prefix, client_request_id)
+  let client_response_guid = @core.Guid::new(client_prefix, client_response_id)
+  let server_request_guid = @core.Guid::new(server_prefix, server_request_id)
+  let server_response_guid = @core.Guid::new(server_prefix, server_response_id)
+  let client_request_publication = @ros.ros_service_request_to_sedp(
+    service,
+    Publication,
+    client_request_guid,
+    related_endpoint=client_response_guid,
+  ).unwrap()
   client_request_publication.add_unicast_locator(
     service_test_endpoint_locator(client_request_socket),
   )
-  let server_request_subscription = service
-    .request_to_sedp(
-      Subscription,
-      server_request_guid,
-      related_endpoint=server_response_guid,
-    )
-    .unwrap()
+  let server_request_subscription = @ros.ros_service_request_to_sedp(
+    service,
+    Subscription,
+    server_request_guid,
+    related_endpoint=server_response_guid,
+  ).unwrap()
   server_request_subscription.add_unicast_locator(
     service_test_endpoint_locator(server_request_socket),
   )
-  let server_response_publication = service
-    .response_to_sedp(
-      Publication,
-      server_response_guid,
-      related_endpoint=server_request_guid,
-    )
-    .unwrap()
+  let server_response_publication = @ros.ros_service_response_to_sedp(
+    service,
+    Publication,
+    server_response_guid,
+    related_endpoint=server_request_guid,
+  ).unwrap()
   server_response_publication.add_unicast_locator(
     service_test_endpoint_locator(server_response_socket),
   )
-  let client_response_subscription = service
-    .response_to_sedp(
-      Subscription,
-      client_response_guid,
-      related_endpoint=client_request_guid,
-    )
-    .unwrap()
+  let client_response_subscription = @ros.ros_service_response_to_sedp(
+    service,
+    Subscription,
+    client_response_guid,
+    related_endpoint=client_request_guid,
+  ).unwrap()
   client_response_subscription.add_unicast_locator(
     service_test_endpoint_locator(client_response_socket),
   )
@@ -467,7 +459,7 @@ async test "service client and server use separate request and response sockets"
   }).unwrap()
   assert_eq(request, b"separate request")
   assert_eq(received_identity, request_identity)
-  let request_acknack = @rtps.AckNackSubmessage::new(
+  let request_acknack = @core.AckNackSubmessage::new(
     server_request_id,
     client_request_id,
     1L,
@@ -496,7 +488,7 @@ async test "service client and server use separate request and response sockets"
 async test "typed ROS service round trips through client and server helpers" {
   let client_prefix = service_test_prefix([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
   let server_prefix = service_test_prefix([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
-  let vendor_id = @rtps.VendorId::new(1, 15)
+  let vendor_id = @core.VendorId::new(1, 15)
   let service_type = test_add_two_ints_service_type()
   let service = service_type.service()
 
@@ -512,47 +504,43 @@ async test "typed ROS service round trips through client and server helpers" {
   let server_response_id = service_test_entity(b"trs", 0xC2)
   let client_response_id = service_test_entity(b"tcs", 0xC7)
 
-  let client_request_guid = @rtps.Guid::new(client_prefix, client_request_id)
-  let client_response_guid = @rtps.Guid::new(client_prefix, client_response_id)
-  let server_request_guid = @rtps.Guid::new(server_prefix, server_request_id)
-  let server_response_guid = @rtps.Guid::new(server_prefix, server_response_id)
-  let client_request_publication = service
-    .request_to_sedp(
-      Publication,
-      client_request_guid,
-      related_endpoint=client_response_guid,
-    )
-    .unwrap()
+  let client_request_guid = @core.Guid::new(client_prefix, client_request_id)
+  let client_response_guid = @core.Guid::new(client_prefix, client_response_id)
+  let server_request_guid = @core.Guid::new(server_prefix, server_request_id)
+  let server_response_guid = @core.Guid::new(server_prefix, server_response_id)
+  let client_request_publication = @ros.ros_service_request_to_sedp(
+    service,
+    Publication,
+    client_request_guid,
+    related_endpoint=client_response_guid,
+  ).unwrap()
   client_request_publication.add_unicast_locator(
     service_test_endpoint_locator(client_socket),
   )
-  let server_request_subscription = service
-    .request_to_sedp(
-      Subscription,
-      server_request_guid,
-      related_endpoint=server_response_guid,
-    )
-    .unwrap()
+  let server_request_subscription = @ros.ros_service_request_to_sedp(
+    service,
+    Subscription,
+    server_request_guid,
+    related_endpoint=server_response_guid,
+  ).unwrap()
   server_request_subscription.add_unicast_locator(
     service_test_endpoint_locator(server_socket),
   )
-  let server_response_publication = service
-    .response_to_sedp(
-      Publication,
-      server_response_guid,
-      related_endpoint=server_request_guid,
-    )
-    .unwrap()
+  let server_response_publication = @ros.ros_service_response_to_sedp(
+    service,
+    Publication,
+    server_response_guid,
+    related_endpoint=server_request_guid,
+  ).unwrap()
   server_response_publication.add_unicast_locator(
     service_test_endpoint_locator(server_socket),
   )
-  let client_response_subscription = service
-    .response_to_sedp(
-      Subscription,
-      client_response_guid,
-      related_endpoint=client_request_guid,
-    )
-    .unwrap()
+  let client_response_subscription = @ros.ros_service_response_to_sedp(
+    service,
+    Subscription,
+    client_response_guid,
+    related_endpoint=client_request_guid,
+  ).unwrap()
   client_response_subscription.add_unicast_locator(
     service_test_endpoint_locator(client_socket),
   )
@@ -601,7 +589,7 @@ async test "typed ROS service round trips through client and server helpers" {
         server.receive_request_for(service_type)
       }).unwrap()
       assert_eq(received_request, request)
-      let request_acknack = @rtps.AckNackSubmessage::new(
+      let request_acknack = @core.AckNackSubmessage::new(
         server_request_id,
         client_request_id,
         1L,

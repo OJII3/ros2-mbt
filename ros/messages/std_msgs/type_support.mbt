@@ -1,31 +1,35 @@
 ///|
 /// Return the `std_msgs/msg/Header` wire identity and codecs.
-pub fn Header::type_support() -> @message_type.RosMessageType[Header] {
-  @message_type.RosMessageType::new(
+pub fn Header::type_support() -> Result[
+  @message_type.RosMessageType[Header],
+  @errors.RosError,
+] {
+  @message_type.RosMessageType::from_parts(
     "std_msgs",
     "msg",
     "Header",
     Header_TYPE_HASH,
-    fn(message) { Header::to_cdr_bytes(message) },
+    Header::to_cdr_bytes,
     Header::from_cdr_bytes,
-    write_cdr=Header::write_cdr,
-    read_cdr=Header::read_cdr,
+    Header::write_cdr,
+    Header::read_cdr,
   )
 }
 
 ///|
 /// Return the `std_msgs/msg/StringMessage` wire identity and codecs.
-pub fn StringMessage::type_support() -> @message_type.RosMessageType[
-  StringMessage,
+pub fn StringMessage::type_support() -> Result[
+  @message_type.RosMessageType[StringMessage],
+  @errors.RosError,
 ] {
-  @message_type.RosMessageType::new(
+  @message_type.RosMessageType::from_parts(
     "std_msgs",
     "msg",
     "String",
     STD_MSGS_STRING_TYPE_HASH,
-    fn(message) { Ok(StringMessage::to_cdr_bytes(message)) },
+    StringMessage::to_cdr_bytes,
     StringMessage::from_cdr_bytes,
-    write_cdr=StringMessage::write_cdr,
-    read_cdr=StringMessage::read_cdr,
+    StringMessage::write_cdr,
+    StringMessage::read_cdr,
   )
 }

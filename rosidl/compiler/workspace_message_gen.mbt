@@ -35,12 +35,20 @@ pub fn MessageWorkspace::generate_moonbit(
       Err(message) => return Err(message)
     }
     for referenced_type in referenced_types {
-      let (referenced_package, _, qualified) = match
-        rosidl_workspace_reference_parts(referenced_type) {
+      let reference = match @names.RosTypeReference::parse(referenced_type) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      if !qualified || referenced_package == package_name {
+      if !reference.is_qualified() {
+        continue
+      }
+      let identity = match
+        reference.resolve(source.package_name, source.interface_namespace) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let referenced_package = identity.package_name()
+      if referenced_package == package_name {
         continue
       }
       let mapping = match self.import_for(referenced_package) {

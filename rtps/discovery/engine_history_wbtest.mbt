@@ -17,7 +17,7 @@ test "latest endpoint history is peer independent and compacted sequences answer
   ignore(sender.announce_sedp(a, peers, false).unwrap())
   ignore(sender.announce_sedp(b, peers, false).unwrap())
   ignore(sender.announce_sedp(a, peers, false).unwrap())
-  assert_eq(sender.writers[0].history.length(), 2)
+  assert_eq(sender.writers[0].state.history_length(), 2)
   assert_eq(sender.next_sedp_sequence_number(Publication), 4L)
   let kind = SedpEndpointKind::Publication
   let ack = @core.AckNackSubmessage::new(
@@ -75,7 +75,7 @@ test "latest endpoint history is peer independent and compacted sequences answer
     assert_eq(heartbeat.last_sequence_number(), 3L)
   }
   ignore(sender.announce_sedp(a, peers, true).unwrap())
-  assert_eq(sender.writers[0].history.length(), 2)
+  assert_eq(sender.writers[0].state.history_length(), 2)
   let replay = sender.replay_sedp(peers[1]).unwrap()
   let disposed = @core.DataSubmessage::from_submessage(
     replay[1].message.submessages()[1],
@@ -155,7 +155,7 @@ test "repeated endpoint updates keep bounded history and endpoint admission is a
   for _ in 0..<1100 {
     ignore(sender.announce_sedp(endpoint, [], false).unwrap())
   }
-  assert_eq(sender.writers[0].history.length(), 1)
+  assert_eq(sender.writers[0].state.history_length(), 1)
   for index in 1..<DISCOVERY_HISTORY_MAX_ENDPOINTS {
     let endpoint = SedpEndpointData::new(
       Publication,
@@ -171,13 +171,19 @@ test "repeated endpoint updates keep bounded history and endpoint admission is a
     ).unwrap()
     ignore(sender.announce_sedp(endpoint, [], false).unwrap())
   }
-  assert_eq(sender.writers[0].history.length(), DISCOVERY_HISTORY_MAX_ENDPOINTS)
+  assert_eq(
+    sender.writers[0].state.history_length(),
+    DISCOVERY_HISTORY_MAX_ENDPOINTS,
+  )
   let extra = engine_test_endpoint(sender.participant, 3)
   let sequence = sender.next_sedp_sequence_number(Publication)
   assert_true(sender.announce_sedp(extra, [], false) is Err(_))
   assert_eq(sender.next_sedp_sequence_number(Publication), sequence)
   ignore(sender.announce_sedp(endpoint, [], true).unwrap())
-  assert_eq(sender.writers[0].history.length(), DISCOVERY_HISTORY_MAX_ENDPOINTS)
+  assert_eq(
+    sender.writers[0].state.history_length(),
+    DISCOVERY_HISTORY_MAX_ENDPOINTS,
+  )
 }
 
 ///|
@@ -204,12 +210,9 @@ test "SEDP history byte limit rejects a new write without changing sequences" {
   }
   assert_true(rejected)
   assert_true(accepted > 0)
-  let mut bytes = 0
-  for write in sender.writers[0].history {
-    bytes += discovery_write_bytes(write)
-  }
+  let bytes = sender.writers[0].state.history_bytes()
   assert_true(bytes <= DISCOVERY_HISTORY_MAX_BYTES)
-  assert_eq(sender.writers[0].history.length(), accepted)
+  assert_eq(sender.writers[0].state.history_length(), accepted)
 }
 
 ///|
@@ -230,7 +233,7 @@ test "sender bounds control peers and ignores empty or unwritten history request
     sender.retransmit_acknack(prefix, request, source).unwrap().length(),
     0,
   )
-  assert_eq(sender.controls.length(), 0)
+  assert_eq(sender_control_count(sender), 0)
   ignore(
     sender
     .announce_sedp(engine_test_endpoint(sender.participant, 1), [], false)
@@ -245,7 +248,7 @@ test "sender bounds control peers and ignores empty or unwritten history request
     1U,
   ).unwrap()
   ignore(sender.retransmit_acknack(prefix, empty, source).unwrap())
-  assert_eq(sender.controls.length(), 0)
+  assert_eq(sender_control_count(sender), 0)
   for index in 0..<(DISCOVERY_MAX_READER_CONTROLS + 1) {
     let prefix = @core.GuidPrefix::from_array([
       index.to_byte(),
@@ -261,21 +264,21 @@ test "sender bounds control peers and ignores empty or unwritten history request
       10,
       11,
     ]).unwrap()
-    let outputs = sender.retransmit_acknack(prefix, request, source).unwrap()
-    assert_eq(
-      outputs.length(),
-      if index < DISCOVERY_MAX_READER_CONTROLS {
-        1
-      } else {
-        0
-      },
-    )
+    if index < DISCOVERY_MAX_READER_CONTROLS {
+      let outputs = sender.retransmit_acknack(prefix, request, source).unwrap()
+      assert_eq(outputs.length(), 1)
+    } else {
+      match sender.retransmit_acknack(prefix, request, source) {
+        Err(error) => assert_eq(error.kind(), CapacityExceeded)
+        Ok(_) => fail("expected the reader control limit to be observable")
+      }
+    }
   }
-  assert_eq(sender.controls.length(), DISCOVERY_MAX_READER_CONTROLS)
+  assert_eq(sender_control_count(sender), DISCOVERY_MAX_READER_CONTROLS)
   sender.forget_remote_participant(
     @core.GuidPrefix::from_array([0, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]).unwrap(),
   )
-  assert_eq(sender.controls.length(), DISCOVERY_MAX_READER_CONTROLS - 1)
+  assert_eq(sender_control_count(sender), DISCOVERY_MAX_READER_CONTROLS - 1)
 }
 
 ///|
@@ -287,7 +290,7 @@ test "sparse compacted history advertises whole GAP intervals to every peer" {
   for _ in 0..<2000 {
     ignore(sender.announce_sedp(b, [], false).unwrap())
   }
-  assert_eq(sender.writers[0].history.length(), 2)
+  assert_eq(sender.writers[0].state.history_length(), 2)
   let last = sender.next_sedp_sequence_number(Publication) - 1L
   let kind = SedpEndpointKind::Publication
   for peer in [history_test_remote(1), history_test_remote(2)] {
@@ -337,15 +340,18 @@ test "sparse compacted history advertises whole GAP intervals to every peer" {
 ///|
 test "last SEDP sequence is admitted once even though next sequence cannot advance" {
   let sender = engine_test_new().sender
-  sender.writer(Publication).next_sequence = 0x7FFFFFFFFFFFFFFFL
+  sender
+  .writer(Publication)
+  .set_next_sequence_number(0x7FFFFFFFFFFFFFFFL)
+  .unwrap()
   let endpoint = engine_test_endpoint(sender.participant, 1)
   assert_true(sender.announce_sedp(endpoint, [], false) is Ok(_))
   assert_eq(sender.next_sedp_sequence_number(Publication), 0x7FFFFFFFFFFFFFFFL)
-  assert_eq(sender.writers[0].history.length(), 1)
+  assert_eq(sender.writers[0].state.history_length(), 1)
   assert_eq(
-    sender.writers[0].history[0].data.writer_sequence_number(),
+    sender.writers[0].state.history_sequence_numbers()[0],
     0x7FFFFFFFFFFFFFFFL,
   )
   assert_true(sender.announce_sedp(endpoint, [], false) is Err(_))
-  assert_eq(sender.writers[0].history.length(), 1)
+  assert_eq(sender.writers[0].state.history_length(), 1)
 }

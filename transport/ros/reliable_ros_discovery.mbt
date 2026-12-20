@@ -2,10 +2,10 @@
 /// `socket` is borrowed; the caller retains ownership and closes it.
 pub(all) struct ReliableRosDiscoveryPublisherConfig {
   socket : @wire.Udp
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  writer_id : @rtps.EntityId
-  subscription : @rtps.SedpEndpointData
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  writer_id : @core.EntityId
+  subscription : @rtps_discovery.SedpEndpointData
   first_sequence_number : Int64
 }
 
@@ -28,15 +28,19 @@ pub fn ReliableRosDiscoveryPublisher::new_for_subscription(
     Ok(_) => ()
     Err(message) => return Err(message)
   }
-  let writer = match
-    @wire.ReliableDataWriter::new_for_subscription({
-      socket: config.socket,
-      guid_prefix: config.guid_prefix,
-      vendor_id: config.vendor_id,
-      writer_id: config.writer_id,
-      subscription: config.subscription,
-      first_sequence_number: config.first_sequence_number,
-    }) {
+  let writer_config = match
+    @discovery.wire_writer_config_for_subscription(
+      config.socket,
+      config.guid_prefix,
+      config.vendor_id,
+      config.writer_id,
+      config.subscription,
+      config.first_sequence_number,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let writer = match @wire.ReliableDataWriter::new(writer_config) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -65,10 +69,11 @@ pub async fn ReliableRosDiscoveryPublisher::publish(
   self : ReliableRosDiscoveryPublisher,
   info : @ros_types.ParticipantEntitiesInfo,
 ) -> Result[Unit, @errors.RosError] {
-  match self.writer.write(info.to_cdr_bytes()) {
-    Ok(_) => Ok(())
-    Err(message) => Err(message)
+  let payload = match info.to_cdr_bytes() {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
+  self.writer.write(payload).map(fn(_) { () })
 }
 
 ///|
@@ -87,7 +92,7 @@ pub async fn ReliableRosDiscoveryPublisher::announce_once(
 /// Receive a matching ACKNACK and retransmit requested graph samples.
 pub async fn ReliableRosDiscoveryPublisher::receive_acknack(
   self : ReliableRosDiscoveryPublisher,
-) -> Result[(@rtps.AckNackSubmessage, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.AckNackSubmessage, @socket.Addr), @errors.RosError] {
   self.writer.receive_acknack()
 }
 
@@ -95,7 +100,7 @@ pub async fn ReliableRosDiscoveryPublisher::receive_acknack(
 /// Receive a matching NACK_FRAG and retransmit requested graph fragments.
 pub async fn ReliableRosDiscoveryPublisher::receive_nackfrag(
   self : ReliableRosDiscoveryPublisher,
-) -> Result[(@rtps.NackFragSubmessage, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.NackFragSubmessage, @socket.Addr), @errors.RosError] {
   self.writer.receive_nackfrag()
 }
 
@@ -111,7 +116,7 @@ pub async fn ReliableRosDiscoveryPublisher::receive_control(
 /// Apply an ACKNACK directly and retransmit requested graph samples.
 pub async fn ReliableRosDiscoveryPublisher::handle_acknack(
   self : ReliableRosDiscoveryPublisher,
-  acknack : @rtps.AckNackSubmessage,
+  acknack : @core.AckNackSubmessage,
 ) -> Result[Unit, @errors.RosError] {
   self.writer.handle_acknack(acknack)
 }
@@ -120,7 +125,7 @@ pub async fn ReliableRosDiscoveryPublisher::handle_acknack(
 /// Process a received datagram for this reliable graph writer.
 pub async fn ReliableRosDiscoveryPublisher::handle_message(
   self : ReliableRosDiscoveryPublisher,
-  message : @rtps.Message,
+  message : @core.Message,
 ) -> Result[Unit, @errors.RosError] {
   match self.writer.handle_control_message(message) {
     Ok(_) => Ok(())
@@ -132,10 +137,10 @@ pub async fn ReliableRosDiscoveryPublisher::handle_message(
 /// `socket` is borrowed; the caller retains ownership and closes it.
 pub(all) struct ReliableRosDiscoverySubscriptionConfig {
   socket : @wire.Udp
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  reader_id : @rtps.EntityId
-  publication : @rtps.SedpEndpointData
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  reader_id : @core.EntityId
+  publication : @rtps_discovery.SedpEndpointData
 }
 
 ///|
@@ -157,14 +162,18 @@ pub fn ReliableRosDiscoverySubscription::new_for_publication(
     Ok(_) => ()
     Err(message) => return Err(message)
   }
-  let reader = match
-    @wire.ReliableDataReaderSession::new_for_publication({
-      socket: config.socket,
-      guid_prefix: config.guid_prefix,
-      vendor_id: config.vendor_id,
-      reader_id: config.reader_id,
-      publication: config.publication,
-    }) {
+  let reader_config = match
+    @discovery.wire_reader_session_config_for_publication(
+      config.socket,
+      config.guid_prefix,
+      config.vendor_id,
+      config.reader_id,
+      config.publication,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let reader = match @wire.ReliableDataReaderSession::new(reader_config) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -197,7 +206,7 @@ pub async fn ReliableRosDiscoverySubscription::receive(
 /// Process an already-received datagram and decode a graph sample if present.
 pub async fn ReliableRosDiscoverySubscription::handle_message(
   self : ReliableRosDiscoverySubscription,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Array[@ros_types.ParticipantEntitiesInfo], @errors.RosError] {
   let samples = match self.reader.handle_message(message, source) {
@@ -221,7 +230,7 @@ pub async fn ReliableRosDiscoverySubscription::handle_message(
 /// Receive a HEARTBEAT, acknowledge it, and return it to the caller.
 pub async fn ReliableRosDiscoverySubscription::receive_heartbeat(
   self : ReliableRosDiscoverySubscription,
-) -> Result[(@rtps.HeartbeatSubmessage, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.HeartbeatSubmessage, @socket.Addr), @errors.RosError] {
   self.reader.receive_heartbeat()
 }
 

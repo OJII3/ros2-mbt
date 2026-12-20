@@ -143,6 +143,18 @@ pub const RELIABLE_READER_MAX_FRAGMENTED_SAMPLE_SIZE : Int32 = 67108864
 
 pub const RELIABLE_READER_MAX_FRAGMENTS_PER_SAMPLE : Int32 = 65536
 
+pub const RELIABLE_READER_MAX_GAP_RANGES : Int32 = 256
+
+pub const RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW : Int32 = 256
+
+pub const RELIABLE_WRITER_DEFAULT_FRAGMENT_SIZE : Int32 = 1200
+
+pub const RELIABLE_WRITER_DEFAULT_MAX_HISTORY_BYTES : Int32 = 16777216
+
+pub const RELIABLE_WRITER_DEFAULT_MAX_HISTORY_SAMPLES : Int32 = 1024
+
+pub const RELIABLE_WRITER_DEFAULT_MAX_READER_CONTROLS : Int32 = 256
+
 pub const SAMPLE_IDENTITY_UNKNOWN_SEQUENCE : Int64 = -4294967296
 
 pub const STATUS_INFO_ALIVE : UInt32 = 0x00000000
@@ -156,6 +168,8 @@ pub const SUBMESSAGE_FLAG_LITTLE_ENDIAN : Byte = 0x01
 pub const SUBMESSAGE_HEADER_LENGTH : Int32 = 4
 
 pub fn bitmap_contains(Array[UInt32], Int32) -> Bool
+
+pub fn reliable_control_count_is_new(UInt32?, UInt32) -> Bool
 
 // Errors
 
@@ -518,11 +532,17 @@ pub fn ProtocolVersion::new(Byte, Byte) -> Self
 pub fn ProtocolVersion::not_equal(Self, Self) -> Bool
 pub fn ProtocolVersion::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
+pub(all) enum ReliableDataAcceptance {
+  Accepted
+  Duplicate
+}
+
 pub struct ReliableDataReader {
   // private fields
 }
 pub fn ReliableDataReader::accept_best_effort_fragment(Self, DataFragSubmessage) -> Result[DataSubmessage?, @errors.RosError]
-pub fn ReliableDataReader::accept_data(Self, DataSubmessage) -> Result[Unit, @errors.RosError]
+pub fn ReliableDataReader::accept_data(Self, DataSubmessage) -> Result[ReliableDataAcceptance, @errors.RosError]
 pub fn ReliableDataReader::accept_data_frag(Self, DataFragSubmessage) -> Result[DataSubmessage?, @errors.RosError]
 pub fn ReliableDataReader::accept_gap(Self, GapSubmessage) -> Result[Unit, @errors.RosError]
 pub fn ReliableDataReader::acknack_for_heartbeat(Self, HeartbeatSubmessage) -> Result[AckNackSubmessage, @errors.RosError]
@@ -545,8 +565,82 @@ pub fn ReliableDataReader::retained_sample_count(Self) -> Int32
 pub fn ReliableDataReader::sample_count(Self) -> Int32
 pub fn ReliableDataReader::writer_id(Self) -> EntityId
 
+pub struct ReliableDataWriterState {
+  // private fields
+}
+pub fn ReliableDataWriterState::commit_control_plan(Self, ReliableWriterControlPlan) -> Result[Unit, @errors.RosError]
+pub fn ReliableDataWriterState::commit_heartbeat(Self) -> Unit
+pub fn ReliableDataWriterState::commit_write(Self, ReliablePreparedWrite) -> Result[Unit, @errors.RosError]
+pub fn ReliableDataWriterState::forget_reader_prefix(Self, GuidPrefix) -> Unit
+pub fn ReliableDataWriterState::guid_prefix(Self) -> GuidPrefix
+pub fn ReliableDataWriterState::heartbeat_messages(Self) -> Result[Array[Message], @errors.RosError]
+pub fn ReliableDataWriterState::history_bytes(Self) -> Int32
+pub fn ReliableDataWriterState::history_length(Self) -> Int32
+pub fn ReliableDataWriterState::history_messages(Self) -> Result[Array[Message], @errors.RosError]
+pub fn ReliableDataWriterState::history_sequence_numbers(Self) -> Array[Int64]
+pub fn ReliableDataWriterState::messages_for_prepared(Self, ReliablePreparedWrite) -> Result[Array[Message], @errors.RosError]
+pub fn ReliableDataWriterState::new(ReliableDataWriterStateConfig) -> Result[Self, @errors.RosError]
+pub fn ReliableDataWriterState::next_heartbeat_count(Self) -> UInt32
+pub fn ReliableDataWriterState::next_sequence_number(Self) -> Int64
+pub fn ReliableDataWriterState::plan_acknack(Self, GuidPrefix?, AckNackSubmessage, track_control? : Bool) -> Result[ReliableWriterControlPlan, @errors.RosError]
+pub fn ReliableDataWriterState::plan_nackfrag(Self, GuidPrefix?, NackFragSubmessage, track_control? : Bool) -> Result[ReliableWriterControlPlan, @errors.RosError]
+pub fn ReliableDataWriterState::prepare_data(Self, DataSubmessage, key? : Guid) -> Result[ReliablePreparedWrite, @errors.RosError]
+pub fn ReliableDataWriterState::prepare_write(Self, Bytes, related_sample_identity? : SampleIdentity) -> Result[ReliablePreparedWrite, @errors.RosError]
+pub fn ReliableDataWriterState::prepare_write_at(Self, Int64, Bytes, related_sample_identity? : SampleIdentity) -> Result[ReliablePreparedWrite, @errors.RosError]
+pub fn ReliableDataWriterState::reader_control_count(Self) -> Int32
+pub fn ReliableDataWriterState::reader_control_counts(Self, GuidPrefix?) -> (UInt32?, UInt32?)?
+pub fn ReliableDataWriterState::reader_id(Self) -> EntityId
+pub fn ReliableDataWriterState::reader_prefix(Self) -> GuidPrefix?
+pub fn ReliableDataWriterState::retained_sequence_bounds(Self) -> (Int64, Int64)?
+pub fn ReliableDataWriterState::retains_sequence(Self, Int64) -> Bool
+pub fn ReliableDataWriterState::sequence_exhausted(Self) -> Bool
+pub fn ReliableDataWriterState::set_history_limits(Self, Int32, Int32, policy~ : ReliableWriterHistoryPolicy) -> Result[Unit, @errors.RosError]
+pub fn ReliableDataWriterState::set_next_sequence_number(Self, Int64) -> Result[Unit, @errors.RosError]
+pub fn ReliableDataWriterState::vendor_id(Self) -> VendorId
+pub fn ReliableDataWriterState::writer_id(Self) -> EntityId
+
+pub(all) struct ReliableDataWriterStateConfig {
+  guid_prefix : GuidPrefix
+  vendor_id : VendorId
+  reader_id : EntityId
+  writer_id : EntityId
+  first_sequence_number : Int64
+  reader_prefix : GuidPrefix?
+  fragment_size : Int32
+  datagram_fit_overhead : Int32
+  history_policy : ReliableWriterHistoryPolicy
+  max_history_samples : Int32
+  max_history_bytes : Int32
+  discard_acknowledged_history : Bool
+  allow_multiple_reader_prefixes : Bool
+  allow_unknown_reader_id : Bool
+  track_empty_controls : Bool
+  max_reader_controls : Int32
+}
+pub fn ReliableDataWriterStateConfig::new(GuidPrefix, VendorId, EntityId, EntityId, Int64) -> Self
+
 pub struct ReliableFragmentedSample {
   // private fields
+}
+
+pub struct ReliablePreparedWrite {
+  // private fields
+}
+pub fn ReliablePreparedWrite::data(Self) -> DataSubmessage
+pub fn ReliablePreparedWrite::fragment_count(Self) -> Int32
+pub fn ReliablePreparedWrite::fragmented(Self) -> Bool
+pub fn ReliablePreparedWrite::sample_identity(Self, GuidPrefix) -> Result[SampleIdentity, @errors.RosError]
+pub fn ReliablePreparedWrite::sequence_number(Self) -> Int64
+
+pub struct ReliableWriterControlPlan {
+  // private fields
+}
+pub fn ReliableWriterControlPlan::handled(Self) -> Bool
+pub fn ReliableWriterControlPlan::messages(Self) -> Array[Message]
+
+pub(all) enum ReliableWriterHistoryPolicy {
+  KeepAll
+  KeepLast
 }
 
 #derive(Eq, @debug.Debug)

@@ -1,4 +1,9 @@
 ///|
+suberror BagExecutorFailure {
+  BagExecutorFailure(@errors.RosError)
+}
+
+///|
 priv struct BagPlaybackPublisher {
   topic_name : String
   publisher : @transport.RosNodePublisher[Bytes]
@@ -20,9 +25,11 @@ fn parse_rate_milli(value : String) -> Result[UInt32, @errors.RosError] {
     0
   } else {
     @string.parse_int(whole_text) catch {
-      _ =>
+      err =>
         return Err(
-          @errors.RosError::invalid_argument(
+          @errors.RosError::wrap(
+            @errors.RosError::new(InvalidArgument, Error::to_string(err)),
+            InvalidArgument,
             "option --rate must be a positive decimal number",
           ),
         )
@@ -39,9 +46,11 @@ fn parse_rate_milli(value : String) -> Result[UInt32, @errors.RosError] {
     0
   } else {
     @string.parse_int(fractional_text) catch {
-      _ =>
+      err =>
         return Err(
-          @errors.RosError::invalid_argument(
+          @errors.RosError::wrap(
+            @errors.RosError::new(InvalidArgument, Error::to_string(err)),
+            InvalidArgument,
             "option --rate must be a positive decimal number",
           ),
         )
@@ -75,20 +84,27 @@ fn parse_rate_milli(value : String) -> Result[UInt32, @errors.RosError] {
 fn topic_ros_descriptor(
   topic : @rosbag.BagTopic,
 ) -> Result[@ros.RosTopic, @errors.RosError] {
-  let parts = topic.type_name().split("/").collect()
-  if parts.length() != 3 || parts[1] != "msg" {
+  let identity = match @ros.RosTypeIdentity::parse(topic.type_name()) {
+    Ok(value) => value
+    Err(_) =>
+      return Err(
+        @errors.RosError::unsupported(
+          "unsupported ROS topic type: " + topic.type_name(),
+        ),
+      )
+  }
+  if identity.interface_namespace() != "msg" {
     return Err(
       @errors.RosError::unsupported(
         "unsupported ROS topic type: " + topic.type_name(),
       ),
     )
   }
-  @ros.RosTopic::new(
-    topic.name(),
-    parts[0].to_owned(),
-    parts[1].to_owned(),
-    parts[2].to_owned(),
-  )
+  let ros_name = match @ros.RosName::new(topic.name()) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok(@ros.RosTopic::new(ros_name, identity))
 }
 
 ///|
@@ -172,41 +188,125 @@ fn pending_bag_messages(publishers : Array[BagPlaybackPublisher]) -> Int32 {
 async fn drain_bag_publishers(
   node : @transport.RosNode,
   publishers : Array[BagPlaybackPublisher],
-) -> Unit {
+) -> Result[Unit, @errors.RosError] {
   let mut pending = pending_bag_messages(publishers)
   if pending == 0 {
-    return
+    return Ok(())
   }
-  ignore(node.send_publisher_heartbeats())
+  match node.send_publisher_heartbeats() {
+    Ok(_) => ()
+    Err(message) =>
+      return Err(
+        message.with_context("failed to send bag publisher heartbeats"),
+      )
+  }
   let deadline_ms = @async.now() + BAG_DRAIN_TIMEOUT_MS
   let mut next_heartbeat_ms = @async.now() + BAG_DRAIN_HEARTBEAT_MS
   while pending > 0 && @async.now() < deadline_ms {
     @async.sleep(BAG_DRAIN_POLL_MS)
     pending = pending_bag_messages(publishers)
     if pending > 0 && @async.now() >= next_heartbeat_ms {
-      ignore(node.send_publisher_heartbeats())
+      match node.send_publisher_heartbeats() {
+        Ok(_) => ()
+        Err(message) =>
+          return Err(
+            message.with_context("failed to send bag publisher heartbeats"),
+          )
+      }
       next_heartbeat_ms = @async.now() + BAG_DRAIN_HEARTBEAT_MS
     }
   }
+  Ok(())
 }
 
 ///|
 async fn play_bag_pass(
   recording : @rosbag.BagRecording,
-  topic_names : Array[String],
+  selection : @rosbag.BagTopicSelection,
   rate_milli : UInt32,
   publishers : Array[BagPlaybackPublisher],
 ) -> Result[UInt64, @errors.RosError] {
-  @rosbag.play(
+  @rosbag.play_with_selection(
     recording,
-    topic_names,
+    selection,
     rate_milli,
     fn() { @async.now() },
-    async fn(duration_ms) { @async.sleep(duration_ms) },
+    async fn(duration_ms) {
+      @async.sleep(duration_ms)
+      Ok(())
+    },
     async fn(topic_name, payload) {
       publish_bag_message(publishers, topic_name, payload)
     },
   )
+}
+
+///|
+async fn play_bag_with_node(
+  node : @transport.RosNode,
+  recording : @rosbag.BagRecording,
+  selection : @rosbag.BagTopicSelection,
+  rate_milli : UInt32,
+  discovery_time_ms : Int32,
+  loop_enabled : Bool,
+) -> Result[UInt64, @errors.RosError] {
+  let selected_topics = selection.topics()
+  let publishers = match create_bag_publishers(node, selected_topics) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let executor = @transport.Executor::new()
+  match executor.add_node(node) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let mut playback_result : Result[UInt64, @errors.RosError] = Ok(0)
+  let mut drain_error : @errors.RosError? = None
+  try
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        match executor.spin() {
+          Ok(_) => ()
+          Err(message) => raise BagExecutorFailure(message)
+        }
+      }
+      defer executor.shutdown()
+      @async.sleep(discovery_time_ms)
+      if loop_enabled {
+        println("looping playback; press Ctrl-C to stop")
+      }
+      playback_result = @rosbag.play_repeatedly(
+        loop_enabled,
+        async fn() {
+          play_bag_pass(recording, selection, rate_milli, publishers)
+        },
+        async fn(_message_count) {
+          match drain_bag_publishers(node, publishers) {
+            Ok(_) => ()
+            Err(message) =>
+              if drain_error is None {
+                drain_error = Some(message)
+              }
+          }
+        },
+      )
+    }
+  catch {
+    BagExecutorFailure(message) => playback_result = Err(message)
+    err =>
+      playback_result = Err(
+        @errors.RosError::wrap(
+          @errors.RosError::new(InvalidState, Error::to_string(err)),
+          InvalidState,
+          "ROS executor failed while playing the bag",
+        ),
+      )
+  }
+  match (playback_result, drain_error) {
+    (Err(message), _) => Err(message)
+    (Ok(_), Some(message)) => Err(message)
+    (Ok(message_count), None) => Ok(message_count)
+  }
 }
 
 ///|
@@ -221,7 +321,7 @@ async fn run_bag_play(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let selected_topics = match recording.select_topics(requested_topics) {
+  let selection = match recording.select_topics(requested_topics) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -241,53 +341,9 @@ async fn run_bag_play(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let publishers = match create_bag_publishers(node, selected_topics) {
-    Ok(value) => value
-    Err(message) => {
-      ignore(node.dispose_and_close())
-      return Err(message)
-    }
-  }
-  let executor = @transport.Executor::new()
-  match executor.add_node(node) {
-    Ok(_) => ()
-    Err(message) => {
-      ignore(node.dispose_and_close())
-      return Err(message)
-    }
-  }
-  let topic_names = selected_topics.map(fn(topic) { topic.name() })
-  let mut playback_result : Result[UInt64, @errors.RosError] = Ok(0)
-  try
-    @async.with_task_group() <| group => {
-      group.spawn_bg(no_wait=true) <| () => {
-        match executor.spin() {
-          Ok(_) => ()
-          Err(message) => fail(message.to_string())
-        }
-      }
-      defer executor.shutdown()
-      @async.sleep(discovery_time_ms)
-      if loop_enabled {
-        println("looping playback; press Ctrl-C to stop")
-      }
-      playback_result = @rosbag.play_repeatedly(
-        loop_enabled,
-        async fn() {
-          play_bag_pass(recording, topic_names, rate_milli, publishers)
-        },
-        async fn(_message_count) { drain_bag_publishers(node, publishers) },
-      )
-    }
-  catch {
-    _ =>
-      playback_result = Err(
-        @errors.RosError::invalid_state(
-          "ROS executor failed while playing the bag",
-        ),
-      )
-  }
-  executor.shutdown()
+  let playback_result = play_bag_with_node(
+    node, recording, selection, rate_milli, discovery_time_ms, loop_enabled,
+  )
   let dispose_result = node.dispose_and_close()
   match (playback_result, dispose_result) {
     (Err(message), _) => Err(message)

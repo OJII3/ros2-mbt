@@ -1,34 +1,34 @@
 ///|
 async test "discovery accepts GUIDPREFIX_UNKNOWN as an all-participants destination" {
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let other_prefix = @rtps.GuidPrefix::from_array([
+  let other_prefix = @core.GuidPrefix::from_array([
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
   ]).unwrap()
-  let participant_writer = @rtps.EntityId::new(
+  let participant_writer = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let participant_reader = @rtps.EntityId::new(
+  let participant_reader = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let local_participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(local_prefix, participant_writer),
-    @rtps.VendorId::new(1, 15),
+  let local_participant = @participant_discovery.SpdpParticipantData::new(
+    @core.Guid::new(local_prefix, participant_writer),
+    @core.VendorId::new(1, 15),
     0U,
     60,
     0U,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR |
-    @rtps.BUILTIN_ENDPOINT_PUBLICATIONS_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_PUBLICATIONS_DETECTOR |
-    @rtps.BUILTIN_ENDPOINT_SUBSCRIPTIONS_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_SUBSCRIPTIONS_DETECTOR,
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR |
+    @participant_discovery.BUILTIN_ENDPOINT_PUBLICATIONS_ANNOUNCER |
+    @participant_discovery.BUILTIN_ENDPOINT_PUBLICATIONS_DETECTOR |
+    @participant_discovery.BUILTIN_ENDPOINT_SUBSCRIPTIONS_ANNOUNCER |
+    @participant_discovery.BUILTIN_ENDPOINT_SUBSCRIPTIONS_DETECTOR,
   )
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
@@ -42,17 +42,17 @@ async test "discovery accepts GUIDPREFIX_UNKNOWN as an all-participants destinat
     destination: sender.local_addr(),
     first_sequence_number: 1L,
   }).unwrap()
-  let endpoint_writer = @rtps.EntityId::new(b"pub", 0x03).unwrap()
-  let publication = @rtps.SedpEndpointData::new(
+  let endpoint_writer = @core.EntityId::new(b"pub", 0x03).unwrap()
+  let publication = @participant_discovery.SedpEndpointData::new(
     Publication,
-    @rtps.Guid::new(remote_prefix, endpoint_writer),
+    @core.Guid::new(remote_prefix, endpoint_writer),
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
-  let kind = @rtps.SedpEndpointKind::Publication
+  let kind = @participant_discovery.SedpEndpointKind::Publication
   let publication_message = publication
     .to_message(
-      @rtps.VendorId::new(1, 15),
+      @core.VendorId::new(1, 15),
       kind.builtin_reader_id(),
       kind.builtin_writer_id(),
       1L,
@@ -66,7 +66,7 @@ async test "discovery accepts GUIDPREFIX_UNKNOWN as an all-participants destinat
   send_message(
     sender,
     publication_message.with_destination_guid_prefix(
-      @rtps.GuidPrefix::from_array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap(),
+      @core.GuidPrefix::from_array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap(),
     ),
     session.local_addr(),
   ).unwrap()
@@ -85,37 +85,40 @@ async test "discovery accepts GUIDPREFIX_UNKNOWN as an all-participants destinat
 ///|
 async test "discovery session writes a new sample for each SPDP refresh" {
   let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   let participant_id = match
-    @rtps.EntityId::new(b"abc", @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER) {
+    @core.EntityId::new(
+      b"abc",
+      @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let participant_guid = @rtps.Guid::new(prefix, participant_id)
-  let participant = @rtps.SpdpParticipantData::new(
+  let participant_guid = @core.Guid::new(prefix, participant_id)
+  let participant = @participant_discovery.SpdpParticipantData::new(
     participant_guid,
-    @rtps.VendorId::new(1, 15),
+    @core.VendorId::new(1, 15),
     0,
     60,
     0,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
   )
   let reader_id = match
-    @rtps.EntityId::new(
+    @core.EntityId::new(
       b"\x00\x01\x00",
-      @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+      @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
     ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   let writer_id = match
-    @rtps.EntityId::new(
+    @core.EntityId::new(
       b"\x00\x01\x00",
-      @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+      @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
@@ -168,11 +171,11 @@ async test "discovery session writes a new sample for each SPDP refresh" {
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
   send_data(
     receiver,
-    @rtps.DataSubmessage::new(reader_id, writer_id, 3L, b"")
+    @core.DataSubmessage::new(reader_id, writer_id, 3L, b"")
     .with_key(participant_guid.to_bytes())
-    .with_status_info(@rtps.STATUS_INFO_DISPOSED),
+    .with_status_info(@core.STATUS_INFO_DISPOSED),
     prefix,
-    @rtps.VendorId::new(1, 15),
+    @core.VendorId::new(1, 15),
     session.local_addr(),
   ).unwrap()
   let (removed, _) = test_receive(() => session.receive_once()).unwrap()
@@ -203,37 +206,37 @@ async test "discovery session writes a new sample for each SPDP refresh" {
 
 ///|
 async test "discovery session ignores DATA without payload or key" {
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let reader_id = @rtps.EntityId::new(
+  let reader_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let writer_id = @rtps.EntityId::new(
+  let writer_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let local_participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(local_prefix, writer_id),
-    @rtps.VendorId::new(1, 15),
+  let local_participant = @participant_discovery.SpdpParticipantData::new(
+    @core.Guid::new(local_prefix, writer_id),
+    @core.VendorId::new(1, 15),
     0U,
     60,
     0U,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
   )
-  let remote_participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(remote_prefix, writer_id),
-    @rtps.VendorId::new(1, 15),
+  let remote_participant = @participant_discovery.SpdpParticipantData::new(
+    @core.Guid::new(remote_prefix, writer_id),
+    @core.VendorId::new(1, 15),
     0U,
     60,
     0U,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
   )
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
@@ -247,14 +250,14 @@ async test "discovery session ignores DATA without payload or key" {
     destination: sender.local_addr(),
     first_sequence_number: 1L,
   }).unwrap()
-  let message = @rtps.Message::new(
-    @rtps.Header::new(remote_prefix, @rtps.VendorId::new(1, 15)),
+  let message = @core.Message::new(
+    @core.Header::new(remote_prefix, @core.VendorId::new(1, 15)),
   )
   message.add(
-    @rtps.Submessage::new(
+    @core.Submessage::new(
       Data,
-      @rtps.DATA_FLAG_LITTLE_ENDIAN | @rtps.DATA_FLAG_INLINE_QOS,
-      @rtps.DataSubmessage::new(reader_id, writer_id, 1L, b"").to_payload(),
+      @core.DATA_FLAG_LITTLE_ENDIAN | @core.DATA_FLAG_INLINE_QOS,
+      @core.DataSubmessage::new(reader_id, writer_id, 1L, b"").to_payload(),
     ),
   )
   message.add(
@@ -278,38 +281,38 @@ async test "discovery session ignores DATA without payload or key" {
 
 ///|
 async test "discovery session ignores SPDP from another domain" {
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let participant_id = @rtps.EntityId::new(
+  let participant_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let reader_id = @rtps.EntityId::new(
+  let reader_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
   let writer_id = participant_id
-  let local_participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(local_prefix, participant_id),
-    @rtps.VendorId::new(1, 15),
+  let local_participant = @participant_discovery.SpdpParticipantData::new(
+    @core.Guid::new(local_prefix, participant_id),
+    @core.VendorId::new(1, 15),
     0U,
     60,
     0U,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
   )
-  let other_domain = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(remote_prefix, participant_id),
-    @rtps.VendorId::new(1, 15),
+  let other_domain = @participant_discovery.SpdpParticipantData::new(
+    @core.Guid::new(remote_prefix, participant_id),
+    @core.VendorId::new(1, 15),
     1U,
     60,
     0U,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
   )
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
@@ -353,53 +356,53 @@ async test "discovery session ignores SPDP from another domain" {
 
 ///|
 async test "discovery session uses its domain when SPDP omits PID_DOMAIN_ID" {
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let reader_id = @rtps.EntityId::new(
+  let reader_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let writer_id = @rtps.EntityId::new(
+  let writer_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let local_participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(local_prefix, writer_id),
-    @rtps.VendorId::new(1, 15),
+  let local_participant = @participant_discovery.SpdpParticipantData::new(
+    @core.Guid::new(local_prefix, writer_id),
+    @core.VendorId::new(1, 15),
     49U,
     60,
     0U,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
   )
-  let remote_participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(remote_prefix, writer_id),
-    @rtps.VendorId::new(1, 15),
+  let remote_participant = @participant_discovery.SpdpParticipantData::new(
+    @core.Guid::new(remote_prefix, writer_id),
+    @core.VendorId::new(1, 15),
     0U,
     60,
     0U,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
   )
-  let parameters = @rtps.ParameterList::new()
+  let parameters = @core.ParameterList::new()
   for parameter in remote_participant.to_parameter_list().values() {
-    if parameter.id() != @rtps.PID_DOMAIN_ID {
+    if parameter.id() != @core.PID_DOMAIN_ID {
       parameters.add(parameter)
     }
   }
   let cdr_payload = parameters.to_cdr_bytes()
-  let data = @rtps.DataSubmessage::new(
+  let data = @core.DataSubmessage::new(
     reader_id,
     writer_id,
     1L,
     cdr_payload[4:].to_owned(),
   )
-  let message = @rtps.Message::new(
-    @rtps.Header::new(remote_prefix, @rtps.VendorId::new(1, 15)),
+  let message = @core.Message::new(
+    @core.Header::new(remote_prefix, @core.VendorId::new(1, 15)),
   )
   message.add(data.to_submessage())
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
@@ -430,36 +433,39 @@ async test "discovery session uses its domain when SPDP omits PID_DOMAIN_ID" {
 ///|
 async test "discovery session receives from an additional metatraffic socket" {
   let prefix = match
-    @rtps.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]) {
+    @core.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   let participant_id = match
-    @rtps.EntityId::new(b"abc", @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER) {
+    @core.EntityId::new(
+      b"abc",
+      @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(prefix, participant_id),
-    @rtps.VendorId::new(1, 15),
+  let participant = @participant_discovery.SpdpParticipantData::new(
+    @core.Guid::new(prefix, participant_id),
+    @core.VendorId::new(1, 15),
     0,
     60,
     0,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER |
+    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR,
   )
   let reader_id = match
-    @rtps.EntityId::new(
+    @core.EntityId::new(
       b"\x00\x01\x00",
-      @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+      @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
     ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   let writer_id = match
-    @rtps.EntityId::new(
+    @core.EntityId::new(
       b"\x00\x01\x00",
-      @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+      @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())

@@ -28,7 +28,7 @@ struct DiscoveryRemoteDataReader {
   writer_id : @core.EntityId
   endpoint_sequences : Array[DiscoveryEndpointSequence]
   reader : @core.ReliableDataReader
-  expires_at : Int64?
+  mut expires_at : Int64?
 }
 
 ///|
@@ -57,6 +57,7 @@ pub struct DiscoveryEngine {
   priv mut sedp_readers : Array[DiscoveryRemoteDataReader]
   priv mut spdp_fragment_readers : Array[DiscoveryRemoteDataReader]
   priv mut spdp_writer_sequences : Array[DiscoverySpdpWriterSequence]
+  priv mut current_time_ms : Int64
 }
 
 ///|
@@ -79,6 +80,7 @@ pub fn DiscoveryEngine::new(
     sedp_readers: [],
     spdp_fragment_readers: [],
     spdp_writer_sequences: [],
+    current_time_ms: 0L,
   })
 }
 
@@ -87,11 +89,13 @@ pub fn DiscoveryEngine::new(
 /// or SEDP heartbeat work.
 pub fn DiscoveryEngine::next_deadline(self : DiscoveryEngine) -> Int64? {
   let mut deadline = self.spdp.next_deadline()
-  for remote in self.spdp_fragment_readers {
-    if remote.expires_at is Some(expiry) {
-      deadline = match deadline {
-        Some(previous) => Some(previous.min(expiry))
-        None => Some(expiry)
+  for readers in [self.sedp_readers, self.spdp_fragment_readers] {
+    for remote in readers {
+      if remote.expires_at is Some(expiry) {
+        deadline = match deadline {
+          Some(previous) => Some(previous.min(expiry))
+          None => Some(expiry)
+        }
       }
     }
   }
@@ -108,11 +112,16 @@ pub fn DiscoveryEngine::advance(
   self : DiscoveryEngine,
   now_ms : Int64,
 ) -> DiscoveryEffects {
-  self.spdp_fragment_readers = self.spdp_fragment_readers.filter(fn(remote) {
+  self.current_time_ms = now_ms
+  let expired = fn(remote : DiscoveryRemoteDataReader) {
     match remote.expires_at {
-      Some(deadline) => now_ms < deadline
-      None => true
+      Some(deadline) => now_ms >= deadline
+      None => false
     }
+  }
+  self.sedp_readers = self.sedp_readers.filter(fn(remote) { !expired(remote) })
+  self.spdp_fragment_readers = self.spdp_fragment_readers.filter(fn(remote) {
+    !expired(remote)
   })
   let events = self.spdp
     .expire(now_ms)

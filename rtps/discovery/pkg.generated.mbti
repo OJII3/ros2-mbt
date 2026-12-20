@@ -98,6 +98,10 @@ pub fn qos_user_data(Bytes) -> @core.Parameter
 
 pub fn qos_user_data_type_hash(String) -> @core.Parameter
 
+pub fn sender_control_count(DiscoverySender) -> Int32
+
+pub fn sender_control_counts(DiscoverySender, @core.GuidPrefix, SedpEndpointKind) -> (UInt32?, UInt32?)?
+
 // Errors
 
 // Types and methods
@@ -140,8 +144,6 @@ pub(all) struct DiscoveryOutput {
   message : @core.Message
   destination : @core.Locator
 }
-
-type DiscoveryReaderControl
 
 type DiscoveryRemoteDataReader
 

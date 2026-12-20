@@ -185,7 +185,7 @@ pub fn MessageDefinition::generate_moonbit(
   output += "    Ok(value) => value\n"
   output += "    Err(message) => return Err(message)\n"
   output += "  }\n"
-  output += "  if reader.remaining() != 0 {\n"
+  output += "  if !reader.remaining_is_zero_filled() {\n"
   output += "    return Err(@errors.RosError::invalid_data(\"trailing bytes after generated ROS message\"))\n"
   output += "  }\n"
   output += "  Ok(value)\n}\n"
@@ -199,13 +199,13 @@ fn MessageDefinition::generate_type_support(
 ) -> String {
   "///|\n" +
   "/// Return the ROS message identity and CDR codecs for this type.\n" +
-  "/// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, and `OJII3/ros2-mbt/ros/endpoints` as `@endpoints`.\n" +
+  "/// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, and `OJII3/ros2-mbt/ros/message_type` as `@message_type`.\n" +
   "pub fn " +
   self.type_name +
-  "::type_support() -> @endpoints.RosMessageType[" +
+  "::type_support() -> Result[@message_type.RosMessageType[" +
   self.type_name +
-  "] {\n" +
-  "  @endpoints.RosMessageType::new(\n" +
+  "], @errors.RosError] {\n" +
+  "  @message_type.RosMessageType::from_parts(\n" +
   "    \"" +
   self.package_name +
   "\",\n" +
@@ -224,10 +224,10 @@ fn MessageDefinition::generate_type_support(
   "    " +
   self.type_name +
   "::from_cdr_bytes,\n" +
-  "    write_cdr=" +
+  "    " +
   self.type_name +
   "::write_cdr,\n" +
-  "    read_cdr=" +
+  "    " +
   self.type_name +
   "::read_cdr,\n" +
   "  )\n" +
@@ -360,6 +360,18 @@ fn rosidl_default_scalar(
 }
 
 ///|
+fn rosidl_generate_fixed_array_check(
+  field : MessageField,
+  length : Int32,
+) -> String {
+  "  if self." +
+  field.name +
+  ".length() != " +
+  length.to_string() +
+  " {\n    return Err(@errors.RosError::invalid_argument(\"generated ROS fixed array length does not match its declaration\"))\n  }\n"
+}
+
+///|
 fn rosidl_generate_writer(field : MessageField) -> String {
   let codec_method = rosidl_writer_method(field.type_name)
   if rosidl_moon_type(field.type_name) is Err(_) {
@@ -368,8 +380,9 @@ fn rosidl_generate_writer(field : MessageField) -> String {
   if rosidl_is_byte_type(field.type_name) {
     match field.collection {
       Scalar => ()
-      FixedArray(_) =>
-        return "  writer.write_byte_array(Bytes::from_array(self." +
+      FixedArray(length) =>
+        return rosidl_generate_fixed_array_check(field, length) +
+          "  writer.write_byte_array(Bytes::from_array(self." +
           field.name +
           "))\n"
       Sequence =>
@@ -391,8 +404,13 @@ fn rosidl_generate_writer(field : MessageField) -> String {
     let accessor = "writer.write_" + suffix
     match field.collection {
       Scalar => ()
-      FixedArray(_) =>
-        return "  " + accessor + "_array(self." + field.name + ")\n"
+      FixedArray(length) =>
+        return rosidl_generate_fixed_array_check(field, length) +
+          "  " +
+          accessor +
+          "_array(self." +
+          field.name +
+          ")\n"
       Sequence =>
         return "  " + accessor + "_sequence(self." + field.name + ")\n"
       BoundedSequence(bound) =>
@@ -415,7 +433,8 @@ fn rosidl_generate_writer(field : MessageField) -> String {
         "self." + field.name,
         "  ",
       )
-    FixedArray(_) =>
+    FixedArray(length) =>
+      rosidl_generate_fixed_array_check(field, length) +
       "  for value in self." +
       field.name +
       " {\n" +
@@ -746,7 +765,8 @@ fn rosidl_generate_reader_with_base(
 fn rosidl_generate_nested_writer(field : MessageField) -> String {
   match field.collection {
     Scalar => rosidl_generate_nested_writer_call("self." + field.name, "  ")
-    FixedArray(_) =>
+    FixedArray(length) =>
+      rosidl_generate_fixed_array_check(field, length) +
       "  for value in self." +
       field.name +
       " {\n" +

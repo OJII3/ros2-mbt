@@ -201,6 +201,18 @@ pub const RELIABLE_READER_MAX_FRAGMENTED_SAMPLE_SIZE : Int32 = 67108864
 
 pub const RELIABLE_READER_MAX_FRAGMENTS_PER_SAMPLE : Int32 = 65536
 
+pub const RELIABLE_READER_MAX_GAP_RANGES : Int32 = 256
+
+pub const RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW : Int32 = 256
+
+pub const RELIABLE_WRITER_DEFAULT_FRAGMENT_SIZE : Int32 = 1200
+
+pub const RELIABLE_WRITER_DEFAULT_MAX_HISTORY_BYTES : Int32 = 16777216
+
+pub const RELIABLE_WRITER_DEFAULT_MAX_HISTORY_SAMPLES : Int32 = 1024
+
+pub const RELIABLE_WRITER_DEFAULT_MAX_READER_CONTROLS : Int32 = 256
+
 pub const SAMPLE_IDENTITY_UNKNOWN_SEQUENCE : Int64 = -4294967296
 
 pub const STATUS_INFO_ALIVE : UInt32 = 0x00000000
@@ -247,6 +259,12 @@ pub fn qos_user_data(Bytes) -> @core.Parameter
 
 pub fn qos_user_data_type_hash(String) -> @core.Parameter
 
+pub fn reliable_control_count_is_new(UInt32?, UInt32) -> Bool
+
+pub fn sender_control_count(@discovery.DiscoverySender) -> Int32
+
+pub fn sender_control_counts(@discovery.DiscoverySender, @core.GuidPrefix, @discovery.SedpEndpointKind) -> (UInt32?, UInt32?)?
+
 // Errors
 
 // Types and methods
@@ -258,7 +276,17 @@ pub using @core {type DataFragSubmessage}
 
 pub using @core {type DataSubmessage}
 
+pub using @discovery {type DiscoveryEffects}
+
+pub using @discovery {type DiscoveryEndpointConfig}
+
+pub using @discovery {type DiscoveryEngine}
+
 pub using @discovery {type DiscoveryEvent}
+
+pub using @discovery {type DiscoveryOutput}
+
+pub using @discovery {type DiscoverySender}
 
 pub using @core {type EntityId}
 
@@ -288,7 +316,25 @@ pub using @core {type Parameter}
 
 pub using @core {type ParameterList}
 
+pub using @discovery {type ParticipantEvent}
+
 pub using @core {type ProtocolVersion}
+
+pub using @core {type ReliableDataAcceptance}
+
+pub using @core {type ReliableDataReader}
+
+pub using @core {type ReliableDataWriterState}
+
+pub using @core {type ReliableDataWriterStateConfig}
+
+pub using @core {type ReliableFragmentedSample}
+
+pub using @core {type ReliablePreparedWrite}
+
+pub using @core {type ReliableWriterControlPlan}
+
+pub using @core {type ReliableWriterHistoryPolicy}
 
 pub using @core {type SampleIdentity}
 
@@ -299,6 +345,8 @@ pub using @discovery {type SedpEndpointKind}
 pub using @discovery {type SedpQos}
 
 pub using @discovery {type SpdpParticipantData}
+
+pub using @discovery {type SpdpState}
 
 pub using @core {type Submessage}
 

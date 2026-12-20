@@ -44,10 +44,14 @@ pub fn StringMessage::read_cdr(
 
 ///|
 /// Serialize `std_msgs/msg/String` using CDR little-endian encoding.
-pub fn StringMessage::to_cdr_bytes(self : StringMessage) -> Bytes {
+pub fn StringMessage::to_cdr_bytes(
+  self : StringMessage,
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
-  let _ = self.write_cdr(writer)
-  writer.to_bytes()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
 }
 
 ///|
@@ -63,7 +67,7 @@ pub fn StringMessage::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if !reader.remaining_is_zero_padding(4) {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data("trailing bytes after std_msgs/msg/String"),
     )

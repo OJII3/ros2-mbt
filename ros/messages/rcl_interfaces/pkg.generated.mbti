@@ -4,6 +4,7 @@ package "OJII3/ros2-mbt/ros/messages/rcl_interfaces"
 import {
   "OJII3/ros2-mbt/cdr",
   "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/ros/message_type",
   "moonbitlang/core/debug",
 }
 
@@ -49,15 +50,18 @@ pub fn RosParameterDescriptor::description(Self) -> String
 pub fn RosParameterDescriptor::dynamic_typing(Self) -> Bool
 pub fn RosParameterDescriptor::equal(Self, Self) -> Bool
 pub fn RosParameterDescriptor::floating_point_range(Self) -> RosParameterFloatingPointRange?
+pub fn RosParameterDescriptor::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn RosParameterDescriptor::integer_range(Self) -> RosParameterIntegerRange?
 pub fn RosParameterDescriptor::name(Self) -> String
-pub fn RosParameterDescriptor::new(String, Int32, String, String, Bool, Bool, floating_point_range? : RosParameterFloatingPointRange, integer_range? : RosParameterIntegerRange) -> Result[Self, @errors.RosError]
+pub fn RosParameterDescriptor::new(String, Int32, String, String, Bool, Bool, floating_point_range? : RosParameterFloatingPointRange, integer_range? : RosParameterIntegerRange) -> Self
 pub fn RosParameterDescriptor::not_equal(Self, Self) -> Bool
 pub fn RosParameterDescriptor::parameter_type(Self) -> Int32
 pub fn RosParameterDescriptor::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn RosParameterDescriptor::read_only(Self) -> Bool
+pub fn RosParameterDescriptor::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn RosParameterDescriptor::to_repr(Self) -> @debug.Repr
-pub fn RosParameterDescriptor::write_cdr(Self, @cdr.Writer) -> Unit
+pub fn RosParameterDescriptor::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn RosParameterDescriptor::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct RosParameterFloatingPointRange {
@@ -66,12 +70,17 @@ pub struct RosParameterFloatingPointRange {
   step : Double
 }
 pub fn RosParameterFloatingPointRange::equal(Self, Self) -> Bool
+pub fn RosParameterFloatingPointRange::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn RosParameterFloatingPointRange::from_value(Self) -> Double
 pub fn RosParameterFloatingPointRange::new(Double, Double, Double) -> Self
 pub fn RosParameterFloatingPointRange::not_equal(Self, Self) -> Bool
+pub fn RosParameterFloatingPointRange::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn RosParameterFloatingPointRange::step(Self) -> Double
+pub fn RosParameterFloatingPointRange::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn RosParameterFloatingPointRange::to_repr(Self) -> @debug.Repr
 pub fn RosParameterFloatingPointRange::to_value(Self) -> Double
+pub fn RosParameterFloatingPointRange::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn RosParameterFloatingPointRange::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct RosParameterIntegerRange {
@@ -80,12 +89,17 @@ pub struct RosParameterIntegerRange {
   step : UInt64
 }
 pub fn RosParameterIntegerRange::equal(Self, Self) -> Bool
+pub fn RosParameterIntegerRange::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn RosParameterIntegerRange::from_value(Self) -> Int64
 pub fn RosParameterIntegerRange::new(Int64, Int64, UInt64) -> Self
 pub fn RosParameterIntegerRange::not_equal(Self, Self) -> Bool
+pub fn RosParameterIntegerRange::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn RosParameterIntegerRange::step(Self) -> UInt64
+pub fn RosParameterIntegerRange::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn RosParameterIntegerRange::to_repr(Self) -> @debug.Repr
 pub fn RosParameterIntegerRange::to_value(Self) -> Int64
+pub fn RosParameterIntegerRange::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn RosParameterIntegerRange::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct RosParameterListResult {
@@ -94,13 +108,16 @@ pub struct RosParameterListResult {
 }
 pub fn RosParameterListResult::copy(Self) -> Self
 pub fn RosParameterListResult::equal(Self, Self) -> Bool
+pub fn RosParameterListResult::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn RosParameterListResult::names(Self) -> Array[String]
 pub fn RosParameterListResult::new(Array[String], Array[String]) -> Self
 pub fn RosParameterListResult::not_equal(Self, Self) -> Bool
 pub fn RosParameterListResult::prefixes(Self) -> Array[String]
 pub fn RosParameterListResult::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn RosParameterListResult::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn RosParameterListResult::to_repr(Self) -> @debug.Repr
-pub fn RosParameterListResult::write_cdr(Self, @cdr.Writer) -> Unit
+pub fn RosParameterListResult::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn RosParameterListResult::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct RosParameterSetResult {
@@ -108,13 +125,16 @@ pub struct RosParameterSetResult {
   reason : String
 }
 pub fn RosParameterSetResult::equal(Self, Self) -> Bool
+pub fn RosParameterSetResult::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn RosParameterSetResult::new(Bool, String) -> Self
 pub fn RosParameterSetResult::not_equal(Self, Self) -> Bool
 pub fn RosParameterSetResult::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn RosParameterSetResult::reason(Self) -> String
 pub fn RosParameterSetResult::successful(Self) -> Bool
+pub fn RosParameterSetResult::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn RosParameterSetResult::to_repr(Self) -> @debug.Repr
-pub fn RosParameterSetResult::write_cdr(Self, @cdr.Writer) -> Unit
+pub fn RosParameterSetResult::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn RosParameterSetResult::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RosParameterValue {
@@ -136,9 +156,10 @@ pub fn RosParameterValue::is_unset(Self) -> Bool
 pub fn RosParameterValue::not_equal(Self, Self) -> Bool
 pub fn RosParameterValue::parameter_type(Self) -> Int32
 pub fn RosParameterValue::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
-pub fn RosParameterValue::to_cdr_bytes(Self) -> Bytes
+pub fn RosParameterValue::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn RosParameterValue::to_repr(Self) -> @debug.Repr
-pub fn RosParameterValue::write_cdr(Self, @cdr.Writer) -> Unit
+pub fn RosParameterValue::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn RosParameterValue::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 // Type aliases
 

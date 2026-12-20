@@ -28,9 +28,11 @@ test "ROS message parser ignores comments and generates a primitive CDR codec" {
   )
   assert_true(
     generated.contains(
-      "pub fn Pose::type_support() -> @endpoints.RosMessageType[Pose]",
+      "pub fn Pose::type_support() -> Result[@message_type.RosMessageType[Pose], @errors.RosError]",
     ),
   )
+  assert_true(generated.contains("@message_type.RosMessageType::from_parts("))
+  assert_false(generated.contains("@endpoints"))
   assert_true(generated.contains("\"demo_msgs\",\n    \"msg\",\n    \"Pose\","))
 }
 
@@ -136,6 +138,11 @@ test "ROS message parser generates validated primitive field defaults" {
   assert_eq(definition.fields()[4].default_value(), Some("[]"))
   assert_eq(definition.fields()[5].default_value(), None)
   let generated = definition.generate_moonbit().unwrap()
+  assert_true(
+    generated.contains(
+      "generated ROS fixed array length does not match its declaration",
+    ),
+  )
   assert_true(generated.contains("pub fn Defaulted::default() -> Defaulted"))
   assert_true(generated.contains("let enabled : Bool = true"))
   assert_true(generated.contains("let count : Int = 42"))
@@ -541,6 +548,7 @@ test "ROS message parser preserves bounded string metadata and array shapes" {
       "@errors.RosError::invalid_data(\"trailing bytes after generated ROS message\")",
     ),
   )
+  assert_true(generated.contains("remaining_is_zero_filled()"))
   assert_true(generated.contains("writer.write_bounded_string(value, 8)"))
   assert_true(generated.contains("reader.read_bounded_string(8)"))
 

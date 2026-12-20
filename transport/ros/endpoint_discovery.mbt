@@ -1,10 +1,10 @@
 ///|
 fn find_discovered_endpoint(
   graph : RosDiscoveryGraph,
-  kind : @rtps.SedpEndpointKind,
+  kind : @rtps_discovery.SedpEndpointKind,
   topic_name : String,
   type_name : String,
-) -> @rtps.SedpEndpointData? {
+) -> @rtps_discovery.SedpEndpointData? {
   let endpoints = match kind {
     Publication => graph.publications()
     Subscription => graph.subscriptions()
@@ -23,8 +23,8 @@ fn find_discovered_endpoint(
 fn find_service_request_endpoint(
   graph : RosDiscoveryGraph,
   service : @ros_types.RosService,
-  kind : @rtps.SedpEndpointKind,
-) -> @rtps.SedpEndpointData? {
+  kind : @rtps_discovery.SedpEndpointKind,
+) -> @rtps_discovery.SedpEndpointData? {
   find_discovered_endpoint(
     graph,
     kind,
@@ -37,8 +37,8 @@ fn find_service_request_endpoint(
 fn find_service_response_endpoint(
   graph : RosDiscoveryGraph,
   service : @ros_types.RosService,
-  kind : @rtps.SedpEndpointKind,
-) -> @rtps.SedpEndpointData? {
+  kind : @rtps_discovery.SedpEndpointKind,
+) -> @rtps_discovery.SedpEndpointData? {
   find_discovered_endpoint(
     graph,
     kind,
@@ -51,30 +51,30 @@ fn find_service_response_endpoint(
 fn find_topic_endpoint(
   graph : RosDiscoveryGraph,
   topic : @ros_types.RosTopic,
-  kind : @rtps.SedpEndpointKind,
-) -> @rtps.SedpEndpointData? {
+  kind : @rtps_discovery.SedpEndpointKind,
+) -> @rtps_discovery.SedpEndpointData? {
   find_discovered_endpoint(graph, kind, topic.dds_name(), topic.dds_type_name())
 }
 
 ///|
 priv struct RosActionEndpointSet {
-  send_goal_request : @rtps.SedpEndpointData
-  send_goal_response : @rtps.SedpEndpointData
-  get_result_request : @rtps.SedpEndpointData
-  get_result_response : @rtps.SedpEndpointData
-  cancel_goal_request : @rtps.SedpEndpointData
-  cancel_goal_response : @rtps.SedpEndpointData
-  feedback : @rtps.SedpEndpointData
-  status : @rtps.SedpEndpointData
+  send_goal_request : @rtps_discovery.SedpEndpointData
+  send_goal_response : @rtps_discovery.SedpEndpointData
+  get_result_request : @rtps_discovery.SedpEndpointData
+  get_result_response : @rtps_discovery.SedpEndpointData
+  cancel_goal_request : @rtps_discovery.SedpEndpointData
+  cancel_goal_response : @rtps_discovery.SedpEndpointData
+  feedback : @rtps_discovery.SedpEndpointData
+  status : @rtps_discovery.SedpEndpointData
 }
 
 ///|
 fn find_action_endpoints(
   graph : RosDiscoveryGraph,
   action : @ros_types.RosAction,
-  request_kind : @rtps.SedpEndpointKind,
-  response_kind : @rtps.SedpEndpointKind,
-  topic_kind : @rtps.SedpEndpointKind,
+  request_kind : @rtps_discovery.SedpEndpointKind,
+  response_kind : @rtps_discovery.SedpEndpointKind,
+  topic_kind : @rtps_discovery.SedpEndpointKind,
 ) -> RosActionEndpointSet? {
   let send_goal = action.send_goal_service()
   let get_result = action.get_result_service()
@@ -133,9 +133,9 @@ fn find_action_endpoints(
 pub async fn RosParticipant::wait_for_topic_endpoint(
   self : RosParticipant,
   topic : @ros_types.RosTopic,
-  kind : @rtps.SedpEndpointKind,
+  kind : @rtps_discovery.SedpEndpointKind,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[@rtps.SedpEndpointData, @errors.RosError] {
+) -> Result[@rtps_discovery.SedpEndpointData, @errors.RosError] {
   let timeout_message = "timed out waiting for ROS topic endpoint after " +
     timeout_ms.to_string() +
     " ms"
@@ -161,10 +161,16 @@ pub async fn RosParticipant::wait_for_topic_endpoint(
 pub async fn RosParticipant::wait_for_service_endpoints(
   self : RosParticipant,
   service : @ros_types.RosService,
-  request_kind : @rtps.SedpEndpointKind,
-  response_kind : @rtps.SedpEndpointKind,
+  request_kind : @rtps_discovery.SedpEndpointKind,
+  response_kind : @rtps_discovery.SedpEndpointKind,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[(@rtps.SedpEndpointData, @rtps.SedpEndpointData), @errors.RosError] {
+) -> Result[
+  (@rtps_discovery.SedpEndpointData, @rtps_discovery.SedpEndpointData),
+  @errors.RosError,
+] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let timeout_message = "timed out waiting for ROS service endpoints after " +
     timeout_ms.to_string() +
     " ms"

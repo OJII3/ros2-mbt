@@ -313,8 +313,18 @@ fn rosidl_hash_field_names(
     match rosidl_hash_primitive_type_id(field.type_name()) {
       Ok(_) => nested_type_names.push("")
       Err(_) => {
-        let parts = field.type_name().split("/").collect()
-        if parts.length() != 3 {
+        let reference = match
+          @names.RosTypeReference::parse(field.type_name()) {
+          Ok(value) => value
+          Err(_) =>
+            return Err(
+              @errors.RosError::invalid_argument(
+                "a nested ROS field needs a fully qualified type name for hashing",
+              ),
+            )
+        }
+        if reference.package_name() is None ||
+          reference.interface_namespace() is None {
           return Err(
             @errors.RosError::invalid_argument(
               "a nested ROS field needs a fully qualified type name for hashing",
@@ -507,38 +517,48 @@ fn rosidl_workspace_type_name_for_field(
   match rosidl_hash_primitive_type_id(field.type_name()) {
     Ok(_) => Ok("")
     Err(_) => {
-      let (package_name, type_name, qualified) = match
-        rosidl_workspace_reference_parts(field.type_name()) {
+      let reference = match @names.RosTypeReference::parse(field.type_name()) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      let resolved_package = if qualified {
-        package_name
+      let type_name = reference.type_name()
+      let resolved_identity = if reference.is_qualified() {
+        match
+          reference.resolve(owner.package_name(), owner.interface_namespace()) {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
       } else {
-        owner.package_name()
-      }
-      let resolved_namespace = if qualified {
-        "msg"
-      } else if owner.interface_namespace() == "action" &&
-        rosidl_workspace_source_index(
-          workspace.sources,
-          owner.package_name(),
-          "action",
-          type_name,
-        ) >=
-        0 {
-        "action"
-      } else if owner.interface_namespace() == "srv" ||
-        owner.interface_namespace() == "action" {
-        "msg"
-      } else {
-        owner.interface_namespace()
+        let resolved_namespace = if owner.interface_namespace() == "action" &&
+          rosidl_workspace_source_index(
+            workspace.sources,
+            owner.package_name(),
+            "action",
+            type_name,
+          ) >=
+          0 {
+          "action"
+        } else if owner.interface_namespace() == "srv" ||
+          owner.interface_namespace() == "action" {
+          "msg"
+        } else {
+          owner.interface_namespace()
+        }
+        match
+          @names.RosTypeIdentity::new(
+            owner.package_name(),
+            resolved_namespace,
+            type_name,
+          ) {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
       }
       if rosidl_workspace_source_index(
           workspace.sources,
-          resolved_package,
-          resolved_namespace,
-          type_name,
+          resolved_identity.package_name(),
+          resolved_identity.interface_namespace(),
+          resolved_identity.type_name(),
         ) <
         0 {
         return Err(
@@ -548,7 +568,7 @@ fn rosidl_workspace_type_name_for_field(
           ),
         )
       }
-      Ok(resolved_package + "/" + resolved_namespace + "/" + type_name)
+      Ok(resolved_identity.to_type_path())
     }
   }
 }
@@ -568,16 +588,19 @@ fn rosidl_service_workspace_type_name_for_field(
           return Ok(field.type_name())
         }
       }
-      let parts = field.type_name().split("/").collect()
-      if parts.length() == 1 && owner.interface_namespace() == "srv" {
+      let reference = match @names.RosTypeReference::parse(field.type_name()) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      if !reference.is_qualified() && owner.interface_namespace() == "srv" {
         let local_message_name = owner.package_name() +
           "/msg/" +
-          field.type_name()
+          reference.type_name()
         if rosidl_workspace_source_index(
             workspace.sources,
             owner.package_name(),
             "msg",
-            field.type_name(),
+            reference.type_name(),
           ) >=
           0 {
           return Ok(local_message_name)
@@ -698,18 +721,19 @@ fn rosidl_workspace_resolve_type_name(
   workspace : MessageWorkspace,
   type_name : String,
 ) -> Result[MessageDefinition, @errors.RosError] {
-  let parts = type_name.split("/").collect()
-  if parts.length() != 3 {
-    return Err(
-      @errors.RosError::invalid_data(
-        "an internal ROS type hash reference is not fully qualified",
-      ),
-    )
+  let identity = match @names.RosTypeIdentity::parse(type_name) {
+    Ok(value) => value
+    Err(_) =>
+      return Err(
+        @errors.RosError::invalid_data(
+          "an internal ROS type hash reference is not fully qualified",
+        ),
+      )
   }
   workspace.resolve(
-    parts[0].to_owned(),
-    parts[1].to_owned(),
-    parts[2].to_owned(),
+    identity.package_name(),
+    identity.interface_namespace(),
+    identity.type_name(),
   )
 }
 

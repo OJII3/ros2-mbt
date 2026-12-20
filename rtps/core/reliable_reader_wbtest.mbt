@@ -158,3 +158,69 @@ test "reliable reader bounds the number of incomplete fragmented samples" {
   assert_eq(reader.accept_data_frag(extra), Ok(None))
   assert_eq(reader.fragments.length(), RELIABLE_READER_MAX_FRAGMENTED_SAMPLES)
 }
+
+///|
+test "reliable reader bounds received sequence history and marks out-of-window data" {
+  let reader_id = EntityId::unknown()
+  let writer_id = EntityId::new(b"abc", 0xC2).unwrap()
+  let reader = ReliableDataReader::new(reader_id, writer_id)
+  for sequence in 1..<=700 {
+    let data = DataSubmessage::new(
+      reader_id,
+      writer_id,
+      sequence.to_int64(),
+      b"payload",
+    )
+    assert_eq(reader.accept_data(data), Ok(Accepted))
+  }
+  assert_eq(
+    reader.retained_sample_count(),
+    RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW,
+  )
+  assert_true(reader.retained_sample_count() <= 256)
+  assert_true(reader.has_received_sequence(1L))
+  assert_eq(
+    reader.accept_data(
+      DataSubmessage::new(reader_id, writer_id, 1L, b"old duplicate"),
+    ),
+    Ok(Duplicate),
+  )
+  assert_eq(
+    reader.accept_data(
+      DataSubmessage::new(reader_id, writer_id, 700L, b"duplicate"),
+    ),
+    Ok(Duplicate),
+  )
+  assert_eq(
+    reader.accept_data(DataSubmessage::new(reader_id, writer_id, 701L, b"new")),
+    Ok(Accepted),
+  )
+  assert_eq(reader.sample_count(), 701)
+  assert_eq(
+    reader.retained_sample_count(),
+    RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW,
+  )
+}
+
+///|
+test "reliable reader bounds retained GAP ranges" {
+  let reader_id = EntityId::unknown()
+  let writer_id = EntityId::new(b"abc", 0xC2).unwrap()
+  let reader = ReliableDataReader::new(reader_id, writer_id)
+  for index in 1..<=400 {
+    let sequence = index.to_int64() * 10L
+    let gap = GapSubmessage::new(
+      reader_id,
+      writer_id,
+      sequence,
+      sequence + 1L,
+      0U,
+      [],
+    ).unwrap()
+    reader.accept_gap(gap).unwrap()
+    assert_true(reader.retained_gap_count() <= RELIABLE_READER_MAX_GAP_RANGES)
+  }
+  assert_eq(reader.retained_gap_count(), RELIABLE_READER_MAX_GAP_RANGES)
+  assert_true(reader.has_received_sequence(4000L))
+  assert_false(reader.has_received_sequence(10L))
+}

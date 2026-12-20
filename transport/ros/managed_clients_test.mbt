@@ -3,25 +3,25 @@ priv struct ManagedTestContext {
   participant : @ros.RosParticipant
   user_socket : @wire.Udp
   sender : @wire.Udp
-  remote_prefix : @rtps.GuidPrefix
-  remote_locator : @rtps.Locator
+  remote_prefix : @core.GuidPrefix
+  remote_locator : @core.Locator
   discovery_destination : @socket.Addr
   mut publication_sequence : Int64
   mut subscription_sequence : Int64
 }
 
 ///|
-fn managed_test_prefix(values : Array[Byte]) -> @rtps.GuidPrefix {
-  @rtps.GuidPrefix::from_array(values).unwrap()
+fn managed_test_prefix(values : Array[Byte]) -> @core.GuidPrefix {
+  @core.GuidPrefix::from_array(values).unwrap()
 }
 
 ///|
 async fn managed_test_context() -> ManagedTestContext {
   let local_prefix = managed_test_prefix([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
   let remote_prefix = managed_test_prefix([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
-  let participant_data = @wire.new_ddsi_participant({
+  let participant_data = @discovery.new_ddsi_participant({
     guid_prefix: local_prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
@@ -61,7 +61,7 @@ fn ManagedTestContext::close(self : ManagedTestContext) -> Unit {
 ///|
 async fn ManagedTestContext::send_endpoint(
   self : ManagedTestContext,
-  endpoint : @rtps.SedpEndpointData,
+  endpoint : @rtps_discovery.SedpEndpointData,
 ) -> Unit {
   let kind = endpoint.kind()
   let sequence = match kind {
@@ -74,7 +74,7 @@ async fn ManagedTestContext::send_endpoint(
       self.subscription_sequence
     }
   }
-  let vendor_id = @rtps.VendorId::new(1, 15)
+  let vendor_id = @core.VendorId::new(1, 15)
   let data = endpoint
     .to_data_submessage(
       kind.builtin_reader_id(),
@@ -93,8 +93,8 @@ async fn ManagedTestContext::send_endpoint(
 }
 
 ///|
-fn managed_test_remote_entity(key : Bytes, kind : Byte) -> @rtps.EntityId {
-  @rtps.EntityId::new(key, kind).unwrap()
+fn managed_test_remote_entity(key : Bytes, kind : Byte) -> @core.EntityId {
+  @core.EntityId::new(key, kind).unwrap()
 }
 
 ///|
@@ -103,21 +103,27 @@ async fn ManagedTestContext::send_service_server_endpoints(
   service : @ros_types.RosService,
   tag : Byte,
 ) -> Unit {
-  let request_guid = @rtps.Guid::new(
+  let request_guid = @core.Guid::new(
     self.remote_prefix,
     managed_test_remote_entity(Bytes::from_array([0x70, tag, 0x01]), 0xC7),
   )
-  let response_guid = @rtps.Guid::new(
+  let response_guid = @core.Guid::new(
     self.remote_prefix,
     managed_test_remote_entity(Bytes::from_array([0x70, tag, 0x02]), 0xC2),
   )
-  let request = service
-    .request_to_sedp(Subscription, request_guid, related_endpoint=response_guid)
-    .unwrap()
+  let request = @ros.ros_service_request_to_sedp(
+    service,
+    Subscription,
+    request_guid,
+    related_endpoint=response_guid,
+  ).unwrap()
   request.add_unicast_locator(self.remote_locator)
-  let response = service
-    .response_to_sedp(Publication, response_guid, related_endpoint=request_guid)
-    .unwrap()
+  let response = @ros.ros_service_response_to_sedp(
+    service,
+    Publication,
+    response_guid,
+    related_endpoint=request_guid,
+  ).unwrap()
   response.add_unicast_locator(self.remote_locator)
   self.send_endpoint(request)
   self.send_endpoint(response)
@@ -129,25 +135,27 @@ async fn ManagedTestContext::send_service_client_endpoints(
   service : @ros_types.RosService,
   tag : Byte,
 ) -> Unit {
-  let request_guid = @rtps.Guid::new(
+  let request_guid = @core.Guid::new(
     self.remote_prefix,
     managed_test_remote_entity(Bytes::from_array([0x71, tag, 0x01]), 0xC2),
   )
-  let response_guid = @rtps.Guid::new(
+  let response_guid = @core.Guid::new(
     self.remote_prefix,
     managed_test_remote_entity(Bytes::from_array([0x71, tag, 0x02]), 0xC7),
   )
-  let request = service
-    .request_to_sedp(Publication, request_guid, related_endpoint=response_guid)
-    .unwrap()
+  let request = @ros.ros_service_request_to_sedp(
+    service,
+    Publication,
+    request_guid,
+    related_endpoint=response_guid,
+  ).unwrap()
   request.add_unicast_locator(self.remote_locator)
-  let response = service
-    .response_to_sedp(
-      Subscription,
-      response_guid,
-      related_endpoint=request_guid,
-    )
-    .unwrap()
+  let response = @ros.ros_service_response_to_sedp(
+    service,
+    Subscription,
+    response_guid,
+    related_endpoint=request_guid,
+  ).unwrap()
   response.add_unicast_locator(self.remote_locator)
   self.send_endpoint(request)
   self.send_endpoint(response)
@@ -157,11 +165,11 @@ async fn ManagedTestContext::send_service_client_endpoints(
 async fn ManagedTestContext::send_topic_endpoint(
   self : ManagedTestContext,
   topic : @ros_types.RosTopic,
-  kind : @rtps.SedpEndpointKind,
+  kind : @rtps_discovery.SedpEndpointKind,
   key : Bytes,
-  qos : @rtps.SedpQos,
+  qos : @rtps_discovery.SedpQos,
 ) -> Unit {
-  let guid = @rtps.Guid::new(
+  let guid = @core.Guid::new(
     self.remote_prefix,
     managed_test_remote_entity(
       key,
@@ -172,23 +180,19 @@ async fn ManagedTestContext::send_topic_endpoint(
       },
     ),
   )
-  let endpoint = topic.to_sedp(kind, guid, qos~).unwrap()
+  let endpoint = @ros.ros_topic_to_sedp(topic, kind, guid, qos~).unwrap()
   endpoint.add_unicast_locator(self.remote_locator)
   self.send_endpoint(endpoint)
 }
 
 ///|
 fn managed_test_action_hashes() -> @ros_types.RosActionTypeHashes {
-  {
-    send_goal_request: "RIHS01_test_send_goal_request",
-    send_goal_response: "RIHS01_test_send_goal_response",
-    get_result_request: "RIHS01_test_get_result_request",
-    get_result_response: "RIHS01_test_get_result_response",
-    cancel_goal_request: "RIHS01_test_cancel_goal_request",
-    cancel_goal_response: "RIHS01_test_cancel_goal_response",
-    feedback: "RIHS01_test_feedback",
-    status: "RIHS01_test_status",
-  }
+  @ros_types.RosActionTypeHashes::from_parts(
+    "RIHS01_1111111111111111111111111111111111111111111111111111111111111111", "RIHS01_2222222222222222222222222222222222222222222222222222222222222222",
+    "RIHS01_3333333333333333333333333333333333333333333333333333333333333333", "RIHS01_4444444444444444444444444444444444444444444444444444444444444444",
+    "RIHS01_5555555555555555555555555555555555555555555555555555555555555555", "RIHS01_6666666666666666666666666666666666666666666666666666666666666666",
+    "RIHS01_7777777777777777777777777777777777777777777777777777777777777777", "RIHS01_8888888888888888888888888888888888888888888888888888888888888888",
+  ).unwrap()
 }
 
 ///|
@@ -269,21 +273,20 @@ async test "managed service factories roll back on discovery timeout" {
 async test "service pair registration rolls back the first endpoint on collision" {
   let context = managed_test_context()
   defer context.close()
-  let service = @ros_types.RosService::new(
+  let service = @ros_types.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   let prefix = context.participant.participant().participant_guid().prefix()
-  let existing_response_id = @rtps.EntityId::new(b"dup", 0x04).unwrap()
-  let fresh_request_id = @rtps.EntityId::new(b"new", 0x03).unwrap()
-  let existing_response_guid = @rtps.Guid::new(prefix, existing_response_id)
-  let fresh_request_guid = @rtps.Guid::new(prefix, fresh_request_id)
-  let existing = service
-    .response_to_sedp(
-      Subscription,
-      existing_response_guid,
-      related_endpoint=fresh_request_guid,
-    )
-    .unwrap()
+  let existing_response_id = @core.EntityId::new(b"dup", 0x04).unwrap()
+  let fresh_request_id = @core.EntityId::new(b"new", 0x03).unwrap()
+  let existing_response_guid = @core.Guid::new(prefix, existing_response_id)
+  let fresh_request_guid = @core.Guid::new(prefix, fresh_request_id)
+  let existing = @ros.ros_service_response_to_sedp(
+    service,
+    Subscription,
+    existing_response_guid,
+    related_endpoint=fresh_request_guid,
+  ).unwrap()
   context.participant.register_endpoint(existing).unwrap()
   assert_eq(context.participant.local_endpoints().length(), 1)
   match
@@ -302,7 +305,7 @@ async test "service pair registration rolls back the first endpoint on collision
 async test "managed action client registers resources and closes cleanly" {
   let context = managed_test_context()
   defer context.close()
-  let action = @ros_types.RosAction::new(
+  let action = @ros_types.RosAction::from_name(
     "/fibonacci", "example_interfaces", "Fibonacci",
   ).unwrap()
   context.send_service_server_endpoints(action.send_goal_service(), 1)
@@ -312,16 +315,16 @@ async test "managed action client registers resources and closes cleanly" {
     action.feedback_topic(),
     Publication,
     b"fb1",
-    @rtps.SedpQos::reliable(),
+    @rtps_discovery.SedpQos::reliable(),
   )
   context.send_topic_endpoint(
     action.status_topic(),
     Publication,
     b"st1",
-    @rtps.SedpQos::new(
-      @rtps.RELIABILITY_RELIABLE,
-      @rtps.DURABILITY_TRANSIENT_LOCAL,
-      @rtps.HISTORY_KEEP_LAST,
+    @rtps_discovery.SedpQos::new(
+      @rtps_discovery.RELIABILITY_RELIABLE,
+      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL,
+      @rtps_discovery.HISTORY_KEEP_LAST,
       1,
     ),
   )
@@ -342,7 +345,7 @@ async test "managed action client registers resources and closes cleanly" {
 async test "managed action server registers resources and closes cleanly" {
   let context = managed_test_context()
   defer context.close()
-  let action = @ros_types.RosAction::new(
+  let action = @ros_types.RosAction::from_name(
     "/fibonacci", "example_interfaces", "Fibonacci",
   ).unwrap()
   context.send_service_client_endpoints(action.send_goal_service(), 1)
@@ -352,16 +355,16 @@ async test "managed action server registers resources and closes cleanly" {
     action.feedback_topic(),
     Subscription,
     b"fb2",
-    @rtps.SedpQos::reliable(),
+    @rtps_discovery.SedpQos::reliable(),
   )
   context.send_topic_endpoint(
     action.status_topic(),
     Subscription,
     b"st2",
-    @rtps.SedpQos::new(
-      @rtps.RELIABILITY_RELIABLE,
-      @rtps.DURABILITY_TRANSIENT_LOCAL,
-      @rtps.HISTORY_KEEP_LAST,
+    @rtps_discovery.SedpQos::new(
+      @rtps_discovery.RELIABILITY_RELIABLE,
+      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL,
+      @rtps_discovery.HISTORY_KEEP_LAST,
       1,
     ),
   )
@@ -382,7 +385,7 @@ async test "managed action server registers resources and closes cleanly" {
 async test "managed action factories roll back on discovery timeout" {
   let context = managed_test_context()
   defer context.close()
-  let action = @ros_types.RosAction::new(
+  let action = @ros_types.RosAction::from_name(
     "/fibonacci", "example_interfaces", "Fibonacci",
   ).unwrap()
   let hashes = managed_test_action_hashes()
@@ -413,7 +416,7 @@ async test "parameter discovery and managed client use the target node prefix" {
     ("describe_parameters", "DescribeParameters", 6),
   ]
   for (suffix, type_name, tag) in specs {
-    let service = @ros_types.RosService::new(
+    let service = @ros_types.RosService::from_name(
       "/node/" + suffix,
       "rcl_interfaces",
       type_name,
@@ -457,24 +460,24 @@ async test "service wire format detection uses the remote vendor id" {
   let context = managed_test_context()
   defer context.close()
   assert_eq(
-    @ros.RosServiceWireFormat::from_vendor_id(@rtps.VendorId::new(1, 16)),
+    @ros.RosServiceWireFormat::from_vendor_id(@core.VendorId::new(1, 16)),
     CycloneDdsPayload,
   )
   assert_eq(
-    @ros.RosServiceWireFormat::from_vendor_id(@rtps.VendorId::new(1, 15)),
+    @ros.RosServiceWireFormat::from_vendor_id(@core.VendorId::new(1, 15)),
     DdsRpcInline,
   )
-  let spdp_writer_id = @rtps.EntityId::new(
+  let spdp_writer_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let spdp_reader_id = @rtps.EntityId::new(
+  let spdp_reader_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let vendor_id = @rtps.VendorId::new(1, 16)
-  let remote = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(context.remote_prefix, spdp_writer_id),
+  let vendor_id = @core.VendorId::new(1, 16)
+  let remote = @rtps_discovery.SpdpParticipantData::new(
+    @core.Guid::new(context.remote_prefix, spdp_writer_id),
     vendor_id,
     0U,
     60,
@@ -492,11 +495,11 @@ async test "service wire format detection uses the remote vendor id" {
   ignore(
     test_receive(() => context.participant.receive_discovery_once()).unwrap(),
   )
-  let endpoint = @rtps.SedpEndpointData::new(
+  let endpoint = @rtps_discovery.SedpEndpointData::new(
     Publication,
-    @rtps.Guid::new(
+    @core.Guid::new(
       context.remote_prefix,
-      @rtps.EntityId::new(b"pub", 0xC2).unwrap(),
+      @core.EntityId::new(b"pub", 0xC2).unwrap(),
     ),
     "rt/test",
     "test::msg::dds_::Test_",
@@ -505,11 +508,11 @@ async test "service wire format detection uses the remote vendor id" {
     context.participant.service_wire_format_for(endpoint),
     CycloneDdsPayload,
   )
-  let unknown = @rtps.SedpEndpointData::new(
+  let unknown = @rtps_discovery.SedpEndpointData::new(
     Publication,
-    @rtps.Guid::new(
+    @core.Guid::new(
       managed_test_prefix([1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
-      @rtps.EntityId::new(b"pub", 0xC2).unwrap(),
+      @core.EntityId::new(b"pub", 0xC2).unwrap(),
     ),
     "rt/test",
     "test::msg::dds_::Test_",

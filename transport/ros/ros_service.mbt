@@ -4,8 +4,8 @@ const SERVICE_REQUEST_HEARTBEAT_MS : Int32 = 200
 
 ///|
 fn validate_service_endpoint(
-  endpoint : @rtps.SedpEndpointData,
-  kind : @rtps.SedpEndpointKind,
+  endpoint : @rtps_discovery.SedpEndpointData,
+  kind : @rtps_discovery.SedpEndpointKind,
   topic_name : String,
   type_name : String,
 ) -> Result[Unit, @errors.RosError] {
@@ -27,8 +27,8 @@ fn validate_service_endpoint(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if qos.reliability() != @rtps.RELIABILITY_RELIABLE ||
-    qos.durability() != @rtps.DURABILITY_VOLATILE {
+  if qos.reliability() != @rtps_discovery.RELIABILITY_RELIABLE ||
+    qos.durability() != @rtps_discovery.DURABILITY_VOLATILE {
     return Err(
       @errors.RosError::protocol(
         "the discovered service endpoint has incompatible QoS",
@@ -40,17 +40,17 @@ fn validate_service_endpoint(
 
 ///|
 fn related_endpoint_guid(
-  endpoint : @rtps.SedpEndpointData,
-) -> Result[@rtps.Guid?, @errors.RosError] {
+  endpoint : @rtps_discovery.SedpEndpointData,
+) -> Result[@core.Guid?, @errors.RosError] {
   let parameters = match endpoint.to_parameter_list() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   for parameter in parameters.values() {
-    if parameter.id() != @rtps.PID_RELATED_ENTITY_GUID {
+    if parameter.id() != @core.PID_RELATED_ENTITY_GUID {
       continue
     }
-    let guid = match @rtps.Guid::from_bytes(parameter.value()) {
+    let guid = match @core.Guid::from_bytes(parameter.value()) {
       Ok(value) => value
       Err(message) =>
         return Err(
@@ -67,8 +67,8 @@ fn related_endpoint_guid(
 
 ///|
 fn validate_service_endpoint_pair(
-  request_endpoint : @rtps.SedpEndpointData,
-  response_endpoint : @rtps.SedpEndpointData,
+  request_endpoint : @rtps_discovery.SedpEndpointData,
+  response_endpoint : @rtps_discovery.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
   let request_related = match related_endpoint_guid(request_endpoint) {
     Ok(value) => value
@@ -116,9 +116,9 @@ pub extend RosServiceWireFormat with @moonbitlang/core/debug.Debug::{to_repr}
 ///|
 /// Return the service wire format used by a remote participant vendor.
 pub fn RosServiceWireFormat::from_vendor_id(
-  vendor_id : @rtps.VendorId,
+  vendor_id : @core.VendorId,
 ) -> RosServiceWireFormat {
-  if vendor_id == @rtps.VendorId::new(1, 16) {
+  if vendor_id == @core.VendorId::new(1, 16) {
     CycloneDdsPayload
   } else {
     DdsRpcInline
@@ -131,7 +131,7 @@ pub fn RosServiceWireFormat::from_vendor_id(
 /// inline payloads.
 pub fn RosParticipant::service_wire_format_for(
   self : RosParticipant,
-  endpoint : @rtps.SedpEndpointData,
+  endpoint : @rtps_discovery.SedpEndpointData,
 ) -> RosServiceWireFormat {
   match self.graph().participant_vendor_id(endpoint.participant_guid()) {
     Some(vendor) => RosServiceWireFormat::from_vendor_id(vendor)
@@ -140,7 +140,7 @@ pub fn RosParticipant::service_wire_format_for(
 }
 
 ///|
-fn service_payload_client_id(guid : @rtps.Guid) -> UInt64 {
+fn service_payload_client_id(guid : @core.Guid) -> UInt64 {
   let bytes = guid.to_bytes()
   let mut value = 0L.reinterpret_as_uint64()
   for index in 0..<8 {
@@ -153,17 +153,20 @@ fn service_payload_client_id(guid : @rtps.Guid) -> UInt64 {
 /// The request socket sends requests and the response socket receives replies.
 /// Both sockets are borrowed; the caller retains ownership and must close them.
 /// Pass the same socket as `request_socket` and `response_socket` when requests
-/// and responses share one user socket.
+/// and responses share one user socket. Direct-socket clients created from this
+/// config read their sockets themselves, so at most one direct reader may block
+/// on a given socket; use the participant/node managed factories when multiple
+/// endpoints must share the user socket.
 pub(all) struct RosServiceClientConfig {
   service : @ros_types.RosService
   request_socket : @wire.Udp
   response_socket : @wire.Udp
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  request_writer_id : @rtps.EntityId
-  request_subscription : @rtps.SedpEndpointData
-  response_reader_id : @rtps.EntityId
-  response_publication : @rtps.SedpEndpointData
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  request_writer_id : @core.EntityId
+  request_subscription : @rtps_discovery.SedpEndpointData
+  response_reader_id : @core.EntityId
+  response_publication : @rtps_discovery.SedpEndpointData
   first_request_sequence_number : Int64
 }
 
@@ -184,6 +187,20 @@ pub struct RosServiceClient {
 }
 
 ///|
+fn RosServiceClient::new_with_dispatch(
+  config : RosServiceClientConfig,
+  wire_format : RosServiceWireFormat,
+  dispatch : RosDispatchOwnership,
+) -> Result[RosServiceClient, @errors.RosError] {
+  let middleware = match
+    MiddlewareServiceClient::new_with_dispatch(config, wire_format, dispatch) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok({ middleware, ownership: None, closed: false, })
+}
+
+///|
 /// `wire_format` defaults to `DdsRpcInline`; use `CycloneDdsPayload` when the
 /// remote service implementation uses Cyclone DDS payload headers. Construction
 /// does not register endpoints; use `RosParticipant::create_service_client`
@@ -192,11 +209,12 @@ pub fn RosServiceClient::new(
   config : RosServiceClientConfig,
   wire_format~ : RosServiceWireFormat = DdsRpcInline,
 ) -> Result[RosServiceClient, @errors.RosError] {
-  let middleware = match MiddlewareServiceClient::new(config, wire_format) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok({ middleware, ownership: None, closed: false, })
+  RosServiceClient::new_with_dispatch(config, wire_format, DirectSocket)
+}
+
+///|
+fn RosServiceClient::is_dispatched(self : RosServiceClient) -> Bool {
+  self.middleware.dispatch.is_dispatched()
 }
 
 ///|
@@ -214,33 +232,37 @@ fn RosServiceClient::ensure_open(
 /// Unregister endpoints owned by a managed client and stop further use.
 ///
 /// Closing an unmanaged client constructed from `RosServiceClientConfig` only
-/// stops use; its caller-owned endpoints remain registered. Closing is
-/// idempotent.
+/// stops use; its caller-owned endpoints remain registered. Closing marks the
+/// handle closed immediately (new operations are rejected) while failed
+/// unregister attempts remain owned and are retried by a later `close`.
 pub async fn RosServiceClient::close(
   self : RosServiceClient,
 ) -> Result[Unit, @errors.RosError] {
-  if self.closed {
-    return Ok(())
+  if !self.closed {
+    self.closed = true
+    self.middleware.abort_dispatch()
   }
-  self.closed = true
-  self.middleware.abort_dispatch()
   match self.ownership {
-    Some(ownership) => {
-      self.ownership = None
-      ownership.close()
-    }
+    Some(ownership) =>
+      match ownership.close() {
+        Ok(_) => {
+          self.ownership = None
+          Ok(())
+        }
+        Err(message) => Err(message)
+      }
     None => Ok(())
   }
 }
 
 ///|
-fn RosServiceClient::attach_dispatch(self : RosServiceClient) -> Unit {
-  self.middleware.attach_dispatch()
-}
-
-///|
-fn RosServiceClient::abort_dispatch(self : RosServiceClient) -> Unit {
+fn RosServiceClient::shutdown_with_node(self : RosServiceClient) -> Unit {
+  if self.closed {
+    return
+  }
+  self.closed = true
   self.middleware.abort_dispatch()
+  self.ownership = None
 }
 
 ///|
@@ -249,17 +271,24 @@ fn RosServiceClient::is_open(self : RosServiceClient) -> Bool {
 }
 
 ///|
-/// Dispatch one user-socket datagram to this client's request control writer
-/// and response reader. Responses are retained for `receive_response`.
+/// Process one datagram in direct-socket mode without reading the socket.
+/// Dispatcher-owned clients reject this public entry point; their owner routes
+/// datagrams internally.
 pub async fn RosServiceClient::handle_message(
   self : RosServiceClient,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  self.attach_dispatch()
+  if self.is_dispatched() {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the ROS service client is owned by an executor dispatcher",
+      ),
+    )
+  }
   self.middleware.handle_message(message, source)
 }
 
@@ -311,7 +340,7 @@ pub async fn[Req, Res] RosServiceClient::call(
 pub async fn RosServiceClient::request(
   self : RosServiceClient,
   serialized_request : Bytes,
-) -> Result[@rtps.SampleIdentity, @errors.RosError] {
+) -> Result[@core.SampleIdentity, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -325,7 +354,7 @@ pub async fn RosServiceClient::request(
 /// with this method.
 pub async fn RosServiceClient::receive_response(
   self : RosServiceClient,
-  request_identity : @rtps.SampleIdentity,
+  request_identity : @core.SampleIdentity,
 ) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
@@ -363,17 +392,20 @@ pub async fn RosServiceClient::receive_request_control(
 /// The request socket receives requests and the response socket sends replies.
 /// Both sockets are borrowed; the caller retains ownership and must close them.
 /// Pass the same socket as `request_socket` and `response_socket` when requests
-/// and responses share one user socket.
+/// and responses share one user socket. Direct-socket servers created from this
+/// config read their sockets themselves, so at most one direct reader may block
+/// on a given socket; use the participant/node managed factories when multiple
+/// endpoints must share the user socket.
 pub(all) struct RosServiceServerConfig {
   service : @ros_types.RosService
   request_socket : @wire.Udp
   response_socket : @wire.Udp
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  request_reader_id : @rtps.EntityId
-  request_publication : @rtps.SedpEndpointData
-  response_writer_id : @rtps.EntityId
-  response_subscription : @rtps.SedpEndpointData
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  request_reader_id : @core.EntityId
+  request_publication : @rtps_discovery.SedpEndpointData
+  response_writer_id : @core.EntityId
+  response_subscription : @rtps_discovery.SedpEndpointData
   first_response_sequence_number : Int64
 }
 
@@ -394,6 +426,20 @@ pub struct RosServiceServer {
 }
 
 ///|
+fn RosServiceServer::new_with_dispatch(
+  config : RosServiceServerConfig,
+  wire_format : RosServiceWireFormat,
+  dispatch : RosDispatchOwnership,
+) -> Result[RosServiceServer, @errors.RosError] {
+  let middleware = match
+    MiddlewareServiceServer::new_with_dispatch(config, wire_format, dispatch) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok({ middleware, ownership: None, closed: false, })
+}
+
+///|
 /// `wire_format` defaults to `DdsRpcInline`; use `CycloneDdsPayload` when the
 /// remote service implementation uses Cyclone DDS payload headers. Construction
 /// does not register endpoints; use `RosParticipant::create_service_server`
@@ -402,11 +448,12 @@ pub fn RosServiceServer::new(
   config : RosServiceServerConfig,
   wire_format~ : RosServiceWireFormat = DdsRpcInline,
 ) -> Result[RosServiceServer, @errors.RosError] {
-  let middleware = match MiddlewareServiceServer::new(config, wire_format) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok({ middleware, ownership: None, closed: false, })
+  RosServiceServer::new_with_dispatch(config, wire_format, DirectSocket)
+}
+
+///|
+fn RosServiceServer::is_dispatched(self : RosServiceServer) -> Bool {
+  self.middleware.dispatch.is_dispatched()
 }
 
 ///|
@@ -424,33 +471,37 @@ fn RosServiceServer::ensure_open(
 /// Unregister endpoints owned by a managed server and stop further use.
 ///
 /// Closing an unmanaged server constructed from `RosServiceServerConfig` only
-/// stops use; its caller-owned endpoints remain registered. Closing is
-/// idempotent.
+/// stops use; its caller-owned endpoints remain registered. Closing marks the
+/// handle closed immediately while failed unregister attempts remain owned and
+/// are retried by a later `close`.
 pub async fn RosServiceServer::close(
   self : RosServiceServer,
 ) -> Result[Unit, @errors.RosError] {
-  if self.closed {
-    return Ok(())
+  if !self.closed {
+    self.closed = true
+    self.middleware.abort_dispatch()
   }
-  self.closed = true
-  self.middleware.abort_dispatch()
   match self.ownership {
-    Some(ownership) => {
-      self.ownership = None
-      ownership.close()
-    }
+    Some(ownership) =>
+      match ownership.close() {
+        Ok(_) => {
+          self.ownership = None
+          Ok(())
+        }
+        Err(message) => Err(message)
+      }
     None => Ok(())
   }
 }
 
 ///|
-fn RosServiceServer::attach_dispatch(self : RosServiceServer) -> Unit {
-  self.middleware.attach_dispatch()
-}
-
-///|
-fn RosServiceServer::abort_dispatch(self : RosServiceServer) -> Unit {
+fn RosServiceServer::shutdown_with_node(self : RosServiceServer) -> Unit {
+  if self.closed {
+    return
+  }
+  self.closed = true
   self.middleware.abort_dispatch()
+  self.ownership = None
 }
 
 ///|
@@ -482,7 +533,7 @@ pub fn RosServiceServer::service(
 pub async fn[Req, Res] RosServiceServer::receive_request_for(
   self : RosServiceServer,
   service_type : @ros_types.RosServiceType[Req, Res],
-) -> Result[(Req, @rtps.SampleIdentity, @socket.Addr), @errors.RosError] {
+) -> Result[(Req, @core.SampleIdentity, @socket.Addr), @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -511,7 +562,7 @@ pub async fn[Req, Res] RosServiceServer::receive_request_for(
 /// `take_request_for` with a `RosServiceType`.
 pub async fn RosServiceServer::receive_request(
   self : RosServiceServer,
-) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), @errors.RosError] {
+) -> Result[(Bytes, @core.SampleIdentity, @socket.Addr), @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -525,7 +576,7 @@ pub async fn RosServiceServer::receive_request(
 /// `RosServiceType`.
 pub async fn RosServiceServer::respond(
   self : RosServiceServer,
-  request_identity : @rtps.SampleIdentity,
+  request_identity : @core.SampleIdentity,
   serialized_response : Bytes,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -539,7 +590,7 @@ pub async fn RosServiceServer::respond(
 pub async fn[Req, Res] RosServiceServer::respond_for(
   self : RosServiceServer,
   service_type : @ros_types.RosServiceType[Req, Res],
-  request_identity : @rtps.SampleIdentity,
+  request_identity : @core.SampleIdentity,
   response : Res,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -572,16 +623,24 @@ pub async fn RosServiceServer::receive_response_control(
 }
 
 ///|
-/// Requests are retained until take_request or receive_request consumes them.
+/// Process one datagram in direct-socket mode without reading the socket.
+/// Dispatcher-owned servers reject this public entry point; their owner routes
+/// datagrams internally.
 pub async fn RosServiceServer::handle_message(
   self : RosServiceServer,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  self.attach_dispatch()
+  if self.is_dispatched() {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the ROS service server is owned by an executor dispatcher",
+      ),
+    )
+  }
   self.middleware.handle_message(message, source)
 }
 
@@ -591,7 +650,7 @@ pub async fn RosServiceServer::handle_message(
 /// This is the low-level raw payload API; prefer `take_request_for`.
 pub fn RosServiceServer::take_request(
   self : RosServiceServer,
-) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr)?, @errors.RosError] {
+) -> Result[(Bytes, @core.SampleIdentity, @socket.Addr)?, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -603,7 +662,7 @@ pub fn RosServiceServer::take_request(
 pub fn[Req, Res] RosServiceServer::take_request_for(
   self : RosServiceServer,
   service_type : @ros_types.RosServiceType[Req, Res],
-) -> Result[(Req, @rtps.SampleIdentity, @socket.Addr)?, @errors.RosError] {
+) -> Result[(Req, @core.SampleIdentity, @socket.Addr)?, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -631,10 +690,10 @@ pub fn[Req, Res] RosServiceServer::take_request_for(
 fn RosParticipant::service_client_config(
   self : RosParticipant,
   service : @ros_types.RosService,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
+  request_writer_id : @core.EntityId,
+  request_subscription : @rtps_discovery.SedpEndpointData,
+  response_reader_id : @core.EntityId,
+  response_publication : @rtps_discovery.SedpEndpointData,
 ) -> RosServiceClientConfig {
   let socket = self.user_socket()
   {
@@ -655,10 +714,10 @@ fn RosParticipant::service_client_config(
 fn RosParticipant::service_server_config(
   self : RosParticipant,
   service : @ros_types.RosService,
-  request_reader_id : @rtps.EntityId,
-  request_publication : @rtps.SedpEndpointData,
-  response_writer_id : @rtps.EntityId,
-  response_subscription : @rtps.SedpEndpointData,
+  request_reader_id : @core.EntityId,
+  request_publication : @rtps_discovery.SedpEndpointData,
+  response_writer_id : @core.EntityId,
+  response_subscription : @rtps_discovery.SedpEndpointData,
 ) -> RosServiceServerConfig {
   let socket = self.user_socket()
   {
@@ -682,7 +741,7 @@ async fn RosParticipant::register_managed_service_client(
   ownership : RosOwnedResources,
   request_type_hash? : String,
   response_type_hash? : String,
-) -> Result[(@rtps.EntityId, @rtps.EntityId), @errors.RosError] {
+) -> Result[(@core.EntityId, @core.EntityId), @errors.RosError] {
   let request_writer_id = match self.allocate_endpoint_id(0x03) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -713,7 +772,7 @@ async fn RosParticipant::register_managed_service_server(
   ownership : RosOwnedResources,
   request_type_hash? : String,
   response_type_hash? : String,
-) -> Result[(@rtps.EntityId, @rtps.EntityId), @errors.RosError] {
+) -> Result[(@core.EntityId, @core.EntityId), @errors.RosError] {
   let request_reader_id = match self.allocate_endpoint_id(0x04) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -742,18 +801,23 @@ async fn RosParticipant::register_managed_service_server(
 /// local entity IDs, registers its SEDP endpoints transactionally, and infers
 /// the remote wire format when `wire_format` is omitted.
 ///
-/// The returned client owns its two local endpoints. Call `close` to
-/// unregister them; `close` also stops further use. If discovery or
-/// construction fails, any partially registered local endpoints are rolled
-/// back. Sockets are borrowed from the participant.
-pub async fn RosParticipant::create_service_client(
+/// The returned client is bound to the participant dispatcher and owns its two
+/// local endpoints. Participant-managed clients drive the participant user
+/// socket on demand while no executor pump is active. Call `close` to release
+/// them and stop further use; failed releases remain owned for retry. Sockets
+/// are borrowed from the participant.
+async fn RosParticipant::create_service_client_with_dispatch(
   self : RosParticipant,
   service : @ros_types.RosService,
-  request_type_hash? : String,
-  response_type_hash? : String,
-  wire_format? : RosServiceWireFormat,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  request_type_hash : String?,
+  response_type_hash : String?,
+  wire_format : RosServiceWireFormat?,
+  timeout_ms : Int32,
+  dispatch : RosDispatchOwnership,
 ) -> Result[RosServiceClient, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   if timeout_ms <= 0 {
     return Err(
       @errors.RosError::invalid_argument(
@@ -789,11 +853,12 @@ pub async fn RosParticipant::create_service_client(
       None => self.service_wire_format_for(response_publication)
     }
     let client = match
-      RosServiceClient::new(
+      RosServiceClient::new_with_dispatch(
         self.service_client_config(
           service, request_writer_id, request_subscription, response_reader_id, response_publication,
         ),
-        wire_format~,
+        wire_format,
+        dispatch,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -801,6 +866,33 @@ pub async fn RosParticipant::create_service_client(
     client.ownership = Some(ownership)
     Ok(client)
   })
+}
+
+///|
+/// Create a managed service client that discovers the remote server, allocates
+/// local entity IDs, registers its SEDP endpoints transactionally, and infers
+/// the remote wire format when `wire_format` is omitted.
+///
+/// The returned client is bound to the participant dispatcher and owns its two
+/// local endpoints. Call `close` to unregister them and stop further use.
+/// Failed unregister attempts remain owned for retry. Sockets are borrowed
+/// from the participant.
+pub async fn RosParticipant::create_service_client(
+  self : RosParticipant,
+  service : @ros_types.RosService,
+  request_type_hash? : String,
+  response_type_hash? : String,
+  wire_format? : RosServiceWireFormat,
+  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+) -> Result[RosServiceClient, @errors.RosError] {
+  self.create_service_client_with_dispatch(
+    service,
+    request_type_hash,
+    response_type_hash,
+    wire_format,
+    timeout_ms,
+    self.dispatch_ownership(),
+  )
 }
 
 ///|
@@ -822,22 +914,19 @@ pub async fn[Req, Res] RosParticipant::create_service_client_for(
 }
 
 ///|
-/// Create a managed service server that allocates local entity IDs, registers
-/// its SEDP endpoints transactionally, discovers the remote client endpoints,
-/// and infers the remote wire format when `wire_format` is omitted.
-///
-/// The returned server owns its two local endpoints. Call `close` to
-/// unregister them; `close` also stops further use. If discovery or
-/// construction fails, any partially registered local endpoints are rolled
-/// back. Sockets are borrowed from the participant.
-pub async fn RosParticipant::create_service_server(
+/// Create a managed service server bound to an explicit dispatch owner.
+async fn RosParticipant::create_service_server_with_dispatch(
   self : RosParticipant,
   service : @ros_types.RosService,
-  request_type_hash? : String,
-  response_type_hash? : String,
-  wire_format? : RosServiceWireFormat,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  request_type_hash : String?,
+  response_type_hash : String?,
+  wire_format : RosServiceWireFormat?,
+  timeout_ms : Int32,
+  dispatch : RosDispatchOwnership,
 ) -> Result[RosServiceServer, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   if timeout_ms <= 0 {
     return Err(
       @errors.RosError::invalid_argument(
@@ -873,11 +962,12 @@ pub async fn RosParticipant::create_service_server(
       None => self.service_wire_format_for(request_publication)
     }
     let server = match
-      RosServiceServer::new(
+      RosServiceServer::new_with_dispatch(
         self.service_server_config(
           service, request_reader_id, request_publication, response_writer_id, response_subscription,
         ),
-        wire_format~,
+        wire_format,
+        dispatch,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -885,6 +975,33 @@ pub async fn RosParticipant::create_service_server(
     server.ownership = Some(ownership)
     Ok(server)
   })
+}
+
+///|
+/// Create a managed service server that allocates local entity IDs, registers
+/// its SEDP endpoints transactionally, discovers the remote client endpoints,
+/// and infers the remote wire format when `wire_format` is omitted.
+///
+/// The returned server is bound to the participant dispatcher and owns its two
+/// local endpoints. Call `close` to unregister them and stop further use; failed
+/// unregister attempts remain owned for retry. Sockets are borrowed from the
+/// participant.
+pub async fn RosParticipant::create_service_server(
+  self : RosParticipant,
+  service : @ros_types.RosService,
+  request_type_hash? : String,
+  response_type_hash? : String,
+  wire_format? : RosServiceWireFormat,
+  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+) -> Result[RosServiceServer, @errors.RosError] {
+  self.create_service_server_with_dispatch(
+    service,
+    request_type_hash,
+    response_type_hash,
+    wire_format,
+    timeout_ms,
+    self.dispatch_ownership(),
+  )
 }
 
 ///|

@@ -1,7 +1,7 @@
 ///|
 async fn receive_discovery_rtps_message(
   socket : @wire.Udp,
-) -> Result[(@rtps.Message, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.Message, @socket.Addr), @errors.RosError] {
   while true {
     let (datagram, source) = match @wire.receive_rtps_datagram(socket) {
       Ok(value) => value
@@ -19,12 +19,12 @@ async fn receive_discovery_rtps_message(
 ///|
 async fn DiscoverySession::receive_message(
   self : DiscoverySession,
-) -> Result[(@rtps.Message, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.Message, @socket.Addr), @errors.RosError] {
   if self.receive_sockets.length() == 0 {
     return receive_discovery_rtps_message(self.socket)
   }
   let tasks : Array[
-    async () -> Result[(@rtps.Message, @socket.Addr), @errors.RosError],
+    async () -> Result[(@core.Message, @socket.Addr), @errors.RosError],
   ] = []
   tasks.push(async fn() { receive_discovery_rtps_message(self.socket) })
   for receive_socket in self.receive_sockets {
