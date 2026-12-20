@@ -34,7 +34,7 @@ test "ROS discovery graph removes endpoints and participants from ROS graph" {
   let info = @ros_types.ParticipantEntitiesInfo::new(
     @ros_types.gid_from_guid(participant_guid).unwrap(),
   )
-  let info_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker").unwrap()
+  let info_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
   info_node.add_writer_gid(
     @ros_types.gid_from_guid(publication.endpoint_guid()).unwrap(),
   )
@@ -63,22 +63,12 @@ test "ROS discovery graph removes endpoints and participants from ROS graph" {
 
 ///|
 test "ROS discovery graph upserts ROS participant entities" {
-  let gid = match @ros_types.Gid::new(b"0123456789abcdef") {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
+  let gid = @ros_types.Gid::new(b"0123456789abcdef")
   let first = @ros_types.ParticipantEntitiesInfo::new(gid)
-  let first_node = match @ros_types.NodeEntitiesInfo::new("/demo", "talker") {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
+  let first_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
   first.add_node(first_node)
   let second = @ros_types.ParticipantEntitiesInfo::new(gid)
-  let second_node = match
-    @ros_types.NodeEntitiesInfo::new("/demo", "listener") {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
+  let second_node = @ros_types.NodeEntitiesInfo::new("/demo", "listener")
   second.add_node(second_node)
   let graph = @ros.RosDiscoveryGraph::new()
   graph.ingest_ros_discovery_info(first)
@@ -115,7 +105,7 @@ test "ROS discovery graph snapshots isolate ROS participant state" {
   let info = @ros_types.ParticipantEntitiesInfo::new(
     @ros_types.gid_from_guid(participant_guid).unwrap(),
   )
-  let node = @ros_types.NodeEntitiesInfo::new("/demo", "talker").unwrap()
+  let node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
   let reader_gid = @ros_types.gid_from_guid(publication.endpoint_guid()).unwrap()
   node.add_reader_gid(reader_gid)
   info.add_node(node)

@@ -1,7 +1,7 @@
 ///|
 async test "reliable ROS publisher and subscription exchange a CDR payload" {
   let topic = match
-    @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
+    @ros_types.RosTopic::from_name("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -37,13 +37,21 @@ async test "reliable ROS publisher and subscription exchange a CDR payload" {
     Err(message) => fail(message.to_string())
   }
   let publication = match
-    topic.to_sedp(Publication, @rtps.Guid::new(prefix, writer_id)) {
+    @ros.ros_topic_to_sedp(
+      topic,
+      Publication,
+      @rtps.Guid::new(prefix, writer_id),
+    ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   publication.add_unicast_locator(sender_locator)
   let subscription = match
-    topic.to_sedp(Subscription, @rtps.Guid::new(prefix, reader_id)) {
+    @ros.ros_topic_to_sedp(
+      topic,
+      Subscription,
+      @rtps.Guid::new(prefix, reader_id),
+    ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -53,7 +61,11 @@ async test "reliable ROS publisher and subscription exchange a CDR payload" {
     Err(message) => fail(message.to_string())
   }
   let second_subscription = match
-    topic.to_sedp(Subscription, @rtps.Guid::new(prefix, second_reader_id)) {
+    @ros.ros_topic_to_sedp(
+      topic,
+      Subscription,
+      @rtps.Guid::new(prefix, second_reader_id),
+    ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -102,7 +114,7 @@ async test "reliable ROS publisher and subscription exchange a CDR payload" {
     Err(message) => fail(message.to_string())
   }
   let message = @ros_types.StringMessage::new("reliable hello from ROS")
-  match publisher.publish(message.to_cdr_bytes()) {
+  match publisher.publish(message.to_cdr_bytes().unwrap()) {
     Ok(_) => ()
     Err(error) => fail(error.to_string())
   }
@@ -196,16 +208,20 @@ fn reliable_ros_test_subscription(
   reader_id : @rtps.EntityId,
   locator : @rtps.Locator,
 ) -> @rtps.SedpEndpointData {
-  let subscription = topic
-    .to_sedp(Subscription, @rtps.Guid::new(prefix, reader_id))
-    .unwrap()
+  let subscription = @ros.ros_topic_to_sedp(
+    topic,
+    Subscription,
+    @rtps.Guid::new(prefix, reader_id),
+  ).unwrap()
   subscription.add_unicast_locator(locator)
   subscription
 }
 
 ///|
 async test "reliable ROS publisher keeps sequences and later subscriptions coherent after partial failure" {
-  let topic = @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String").unwrap()
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
   let prefix = @rtps.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()

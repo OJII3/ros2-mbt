@@ -157,7 +157,9 @@ async fn main {
   }
   let vendor_id = @rtps.VendorId::new(1, 15)
   let topic = match
-    @ros.RosTopic::new("/wide_chatter", "example_interfaces", "msg", "WString") {
+    @ros.RosTopic::from_name(
+      "/wide_chatter", "example_interfaces", "msg", "WString",
+    ) {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())

@@ -119,12 +119,12 @@ test "ROS workspace generates action codecs with nested imports and hashes" {
   assert_true(generated.contains("pub const Move_FeedbackMessage_TYPE_HASH"))
   assert_true(
     generated.contains(
-      "pub fn Move_Goal::type_support() -> @endpoints.RosMessageType[Move_Goal]",
+      "pub fn Move_Goal::type_support() -> Result[@message_type.RosMessageType[Move_Goal], @errors.RosError]",
     ),
   )
   assert_true(
     generated.contains(
-      "pub fn Move_SendGoal_Request::type_support() -> @endpoints.RosMessageType[Move_SendGoal_Request]",
+      "pub fn Move_SendGoal_Request::type_support() -> Result[@message_type.RosMessageType[Move_SendGoal_Request], @errors.RosError]",
     ),
   )
 }

@@ -66,15 +66,9 @@ async test "reliable ROS graph facade exchanges participant entities" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let gid = match @ros_types.Gid::new(b"0123456789abcdef") {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
+  let gid = @ros_types.Gid::new(b"0123456789abcdef")
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
-  let node = match @ros_types.NodeEntitiesInfo::new("/demo", "talker") {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
+  let node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
   node.add_writer_gid(
     @ros_types.gid_from_guid(@rtps.Guid::new(prefix, writer_id)).unwrap(),
   )
@@ -96,7 +90,7 @@ async test "reliable ROS graph facade exchanges participant entities" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  assert_eq(decoded.to_cdr_bytes(), info.to_cdr_bytes())
+  assert_eq(decoded.to_cdr_bytes().unwrap(), info.to_cdr_bytes().unwrap())
   assert_eq(decoded.node_entities_info_seq().length(), 1)
   assert_eq(heartbeat.last_sequence_number(), 1L)
   assert_eq(acknack.bitmap_base(), 2L)

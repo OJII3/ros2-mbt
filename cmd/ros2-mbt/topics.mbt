@@ -7,50 +7,23 @@ struct TopicSummary {
 }
 
 ///|
-fn ros_topic_name_from_dds(dds_name : String) -> String? {
-  if !dds_name.has_prefix("rt/") || dds_name.length() <= 3 {
-    return None
-  }
-  Some("/" + dds_name[3:].to_owned())
-}
-
-///|
-fn ros_type_name_from_dds(dds_type_name : String) -> String {
-  let parts = dds_type_name.split("::").collect()
-  if parts.length() == 4 && parts[2] == "dds_" && parts[3].length() > 1 {
-    return parts[0].to_owned() +
-      "/" +
-      parts[1].to_owned() +
-      "/" +
-      parts[3][0:parts[3].length() - 1].to_owned()
-  }
-  dds_type_name
-}
-
-///|
-fn ros_topic_is_hidden(ros_name : String) -> Bool {
-  for token in ros_name.split("/").collect() {
-    if token.has_prefix("_") {
-      return true
-    }
-  }
-  false
-}
-
-///|
 fn add_topic_endpoint(
   topics : Array[TopicSummary],
   endpoint : @rtps.SedpEndpointData,
   include_hidden_topics : Bool,
 ) -> Unit {
-  let ros_name = match ros_topic_name_from_dds(endpoint.topic_name()) {
-    Some(value) => value
-    None => return
+  let ros_name = match @ros.dds_topic_to_ros_name(endpoint.topic_name()) {
+    Ok(value) => value
+    Err(_) => return
   }
-  if !include_hidden_topics && ros_topic_is_hidden(ros_name) {
+  if !include_hidden_topics && ros_name.is_hidden() {
     return
   }
-  let type_name = ros_type_name_from_dds(endpoint.type_name())
+  let ros_name = ros_name.value()
+  let type_name = match @ros.dds_type_to_ros_type(endpoint.type_name()) {
+    Ok(identity) => identity.to_type_path()
+    Err(_) => endpoint.type_name()
+  }
   for topic in topics {
     if topic.ros_name == ros_name {
       if !topic.type_names.contains(type_name) {

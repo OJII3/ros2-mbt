@@ -17,6 +17,8 @@ pub const BoundedString_TYPE_HASH : String = "RIHS01_8052629c483a2c158d8ae1d74f6
 
 pub const Bounded_TYPE_HASH : String = "RIHS01_69505d1f37dd3187aa9337a7c6103be470f44c1341711181175e5e5e6bb951f5"
 
+pub const Defaulted_TYPE_HASH : String = "RIHS01_8c05e4b03f35bfc30cddde6bcdae4947d3693b5a2a5ffcb8ae62608c7bb76565"
+
 pub const ESCAPED : String = "say \"hi\""
 
 pub const GROUPED : Double = 1000.5e+2
@@ -45,6 +47,8 @@ pub const WHOLE : Float = 1.0
 
 pub const WIDE : Int64 = -9223372036854775808
 
+pub const WideStrings_TYPE_HASH : String = "RIHS01_50e40758e6627308224cb9408d673b3feae849efd98a771dc02977d7cfc156fb"
+
 // Errors
 
 // Types and methods
@@ -59,7 +63,7 @@ pub fn Bounded::not_equal(Self, Self) -> Bool
 pub fn Bounded::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn Bounded::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Bounded::to_repr(Self) -> @debug.Repr
-pub fn Bounded::type_support() -> @message_type.RosMessageType[Self]
+pub fn Bounded::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn Bounded::values(Self) -> Array[Int32]
 pub fn Bounded::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
@@ -75,6 +79,7 @@ pub fn BoundedString::not_equal(Self, Self) -> Bool
 pub fn BoundedString::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn BoundedString::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn BoundedString::to_repr(Self) -> @debug.Repr
+pub fn BoundedString::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn BoundedString::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
@@ -90,12 +95,17 @@ pub fn Defaulted::count(Self) -> Int32
 pub fn Defaulted::default() -> Self
 pub fn Defaulted::enabled(Self) -> Bool
 pub fn Defaulted::equal(Self, Self) -> Bool
+pub fn Defaulted::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn Defaulted::history(Self) -> Array[Int32]
 pub fn Defaulted::label(Self) -> String
 pub fn Defaulted::new(Bool, Int32, String, Array[Int32], Array[Int32], Array[Int32]) -> Self
 pub fn Defaulted::not_equal(Self, Self) -> Bool
+pub fn Defaulted::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn Defaulted::samples(Self) -> Array[Int32]
+pub fn Defaulted::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Defaulted::to_repr(Self) -> @debug.Repr
+pub fn Defaulted::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn Defaulted::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 pub fn Defaulted::zeros(Self) -> Array[Int32]
 
 #derive(Eq, @debug.Debug)
@@ -112,6 +122,7 @@ pub fn WideStrings::not_equal(Self, Self) -> Bool
 pub fn WideStrings::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn WideStrings::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn WideStrings::to_repr(Self) -> @debug.Repr
+pub fn WideStrings::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn WideStrings::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 // Type aliases

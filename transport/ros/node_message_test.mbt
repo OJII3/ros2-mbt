@@ -25,18 +25,16 @@ async test "typed message endpoints advertise the descriptor identity" {
   let node = @ros.RosNode::new(participant, "/typed_test", "typed_test").unwrap()
   defer node.close()
 
-  let string_support = @ros_types.StringMessage::type_support()
-  let pose_support = @ros_types.Pose::type_support()
-  let string_publisher = node
-    .create_publisher_for("/strings", string_support)
-    .unwrap()
-  let pose_publisher = node
-    .create_publisher_for("/poses", pose_support)
-    .unwrap()
-  ignore(
-    node.create_subscription_for("/strings", string_support, fn(_) { Ok(()) }),
-  )
-  ignore(node.create_subscription_for("/poses", pose_support, fn(_) { Ok(()) }))
+  let string_support = @ros_types.StringMessage::type_support().unwrap()
+  let pose_support = @ros_types.Pose::type_support().unwrap()
+  let string_topic = @ros_types.RosTopicType::from_name(
+    "/strings", string_support,
+  ).unwrap()
+  let pose_topic = @ros_types.RosTopicType::from_name("/poses", pose_support).unwrap()
+  let string_publisher = node.create_publisher_for(string_topic).unwrap()
+  let pose_publisher = node.create_publisher_for(pose_topic).unwrap()
+  ignore(node.create_subscription_for(string_topic, fn(_) { Ok(()) }))
+  ignore(node.create_subscription_for(pose_topic, fn(_) { Ok(()) }))
 
   let string_message = @ros_types.StringMessage::new("hello")
   let string_payload = string_support.encode(string_message).unwrap()
@@ -97,16 +95,18 @@ async test "typed message endpoints support explicit best-effort QoS" {
   let node = @ros.RosNode::new(participant, "/be_test", "be_test").unwrap()
   defer node.close()
 
-  let string_support = @ros_types.StringMessage::type_support()
+  let string_support = @ros_types.StringMessage::type_support().unwrap()
+  let string_topic = @ros_types.RosTopicType::from_name(
+    "/strings", string_support,
+  ).unwrap()
   let be_qos = @rtps.SedpQos::best_effort()
   let string_publisher = node
-    .create_publisher_for("/strings", string_support, qos=be_qos)
+    .create_publisher_for(string_topic, qos=be_qos)
     .unwrap()
   ignore(
     node
     .create_subscription_for(
-      "/strings",
-      string_support,
+      string_topic,
       async fn(_) {
         @async.Timer(1).wait()
         Ok(())

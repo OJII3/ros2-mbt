@@ -16,6 +16,24 @@ pub extend BoundedString with @moonbitlang/core/debug.Debug::{to_repr}
 pub const BoundedString_TYPE_HASH : String = "RIHS01_8052629c483a2c158d8ae1d74f6e52ec8e9969320cd4fab8b6680a2d8882db92"
 
 ///|
+/// Return the ROS message identity and CDR codecs for this type.
+pub fn BoundedString::type_support() -> Result[
+  @message_type.RosMessageType[BoundedString],
+  @errors.RosError,
+] {
+  @message_type.RosMessageType::from_parts(
+    "demo",
+    "msg",
+    "BoundedString",
+    BoundedString_TYPE_HASH,
+    BoundedString::to_cdr_bytes,
+    BoundedString::from_cdr_bytes,
+    BoundedString::write_cdr,
+    BoundedString::read_cdr,
+  )
+}
+
+///|
 /// Create a bounded string message.
 pub fn BoundedString::new(name : String) -> BoundedString {
   { name, }
@@ -76,7 +94,7 @@ pub fn BoundedString::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",

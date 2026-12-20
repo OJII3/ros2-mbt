@@ -35,10 +35,7 @@ fn LocalEndpointRegistry::participant_entities_info(
   node_namespace : String,
   node_name : String,
 ) -> Result[@ros_types.ParticipantEntitiesInfo, @errors.RosError] {
-  let node = match @ros_types.NodeEntitiesInfo::new(node_namespace, node_name) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
+  let node = @ros_types.NodeEntitiesInfo::new(node_namespace, node_name)
   for endpoint in self.endpoints {
     if endpoint.topic_name() == @ros_types.ROS_DISCOVERY_INFO_TOPIC_NAME {
       continue
@@ -299,7 +296,8 @@ async fn RosParticipantLocked::register_service_server(
   let request_guid = @rtps.Guid::new(prefix, request_reader_id)
   let response_guid = @rtps.Guid::new(prefix, response_writer_id)
   let request = match
-    service.request_to_sedp(
+    ros_service_request_to_sedp(
+      service,
       Subscription,
       request_guid,
       related_endpoint=response_guid,
@@ -310,7 +308,8 @@ async fn RosParticipantLocked::register_service_server(
   }
   request.add_unicast_locator(participant.user_locator)
   let response = match
-    service.response_to_sedp(
+    ros_service_response_to_sedp(
+      service,
       Publication,
       response_guid,
       related_endpoint=request_guid,
@@ -372,7 +371,8 @@ async fn RosParticipantLocked::register_service_client(
   let request_guid = @rtps.Guid::new(prefix, request_writer_id)
   let response_guid = @rtps.Guid::new(prefix, response_reader_id)
   let request = match
-    service.request_to_sedp(
+    ros_service_request_to_sedp(
+      service,
       Publication,
       request_guid,
       related_endpoint=response_guid,
@@ -383,7 +383,8 @@ async fn RosParticipantLocked::register_service_client(
   }
   request.add_unicast_locator(participant.user_locator)
   let response = match
-    service.response_to_sedp(
+    ros_service_response_to_sedp(
+      service,
       Subscription,
       response_guid,
       related_endpoint=request_guid,

@@ -32,7 +32,9 @@ async test "executor discards malformed RTPS datagrams before valid data" {
   assert_true(participant_id.key() != after_graph_key.key())
   assert_true(participant_id.key() != b"gph")
   node.middleware.backend.next_entity_key = 1U
-  let topic = @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String").unwrap()
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
   let executor = Executor::new()
   let mut received = 0
   ignore(
@@ -72,56 +74,53 @@ async test "executor discards malformed RTPS datagrams before valid data" {
   let remote_prefix = @rtps.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let publication = topic
-    .to_sedp(
-      Publication,
-      @rtps.Guid::new(remote_prefix, writer_id),
-      qos=@rtps.SedpQos::new(
-        @rtps.RELIABILITY_RELIABLE,
-        @rtps.DURABILITY_TRANSIENT_LOCAL,
-        @rtps.HISTORY_KEEP_LAST,
-        1,
-      ),
-    )
-    .unwrap()
+  let publication = ros_topic_to_sedp(
+    topic,
+    Publication,
+    @rtps.Guid::new(remote_prefix, writer_id),
+    qos=@rtps.SedpQos::new(
+      @rtps.RELIABILITY_RELIABLE,
+      @rtps.DURABILITY_TRANSIENT_LOCAL,
+      @rtps.HISTORY_KEEP_LAST,
+      1,
+    ),
+  ).unwrap()
   publication.add_unicast_locator(sender.local_unicast_locator().unwrap())
   node.add_publication(publication).unwrap()
   executor.add_node(node).unwrap()
-  let incompatible_reader = topic
-    .to_sedp(
-      Subscription,
-      @rtps.Guid::new(
-        @rtps.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).unwrap(),
-        @rtps.EntityId::new(b"sub", 0x04).unwrap(),
-      ),
-      qos=@rtps.SedpQos::new(
-        @rtps.RELIABILITY_RELIABLE,
-        @rtps.DURABILITY_VOLATILE,
-        @rtps.HISTORY_KEEP_LAST,
-        1,
-      ),
-    )
-    .unwrap()
+  let incompatible_reader = ros_topic_to_sedp(
+    topic,
+    Subscription,
+    @rtps.Guid::new(
+      @rtps.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).unwrap(),
+      @rtps.EntityId::new(b"sub", 0x04).unwrap(),
+    ),
+    qos=@rtps.SedpQos::new(
+      @rtps.RELIABILITY_RELIABLE,
+      @rtps.DURABILITY_VOLATILE,
+      @rtps.HISTORY_KEEP_LAST,
+      1,
+    ),
+  ).unwrap()
   incompatible_reader.add_unicast_locator(
     sender.local_unicast_locator().unwrap(),
   )
   node.handle_discovery_event(Subscription(incompatible_reader)).unwrap()
   assert_eq(node_publisher.publisher.writer.writers.length(), 0)
-  let unsupported_reader = topic
-    .to_sedp(
-      Subscription,
-      @rtps.Guid::new(
-        @rtps.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).unwrap(),
-        @rtps.EntityId::new(b"sub", 0x04).unwrap(),
-      ),
-      qos=@rtps.SedpQos::new(
-        @rtps.RELIABILITY_BEST_EFFORT,
-        @rtps.DURABILITY_VOLATILE,
-        @rtps.HISTORY_KEEP_LAST,
-        1,
-      ),
-    )
-    .unwrap()
+  let unsupported_reader = ros_topic_to_sedp(
+    topic,
+    Subscription,
+    @rtps.Guid::new(
+      @rtps.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).unwrap(),
+      @rtps.EntityId::new(b"sub", 0x04).unwrap(),
+    ),
+    qos=@rtps.SedpQos::new(
+      @rtps.RELIABILITY_BEST_EFFORT,
+      @rtps.DURABILITY_VOLATILE,
+      @rtps.HISTORY_KEEP_LAST,
+      1,
+    ),
+  ).unwrap()
   unsupported_reader.add_unicast_locator(
     @rtps.Locator::new(123, 0U, Bytes::make(16, 0)).unwrap(),
   )
@@ -258,7 +257,7 @@ async test "shared user socket dispatches reliable ROS graph DATA and ACKNACK" {
   })
   let gid = @ros_types.gid_from_guid(@rtps.Guid::new(remote_prefix, writer_id)).unwrap()
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
-  let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker").unwrap()
+  let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
   graph_node.add_writer_gid(gid)
   info.add_node(graph_node)
   participant.ros_graph.graph_publishers[0].publisher
@@ -363,7 +362,7 @@ async test "periodic graph HEARTBEAT recovers a missed initial DATA sample" {
     @rtps.Guid::new(local_prefix, publication_id),
   ).unwrap()
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
-  let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker").unwrap()
+  let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
   graph_node.add_writer_gid(gid)
   info.add_node(graph_node)
   node.middleware.backend.ros_graph.graph_publishers[0].publisher
@@ -387,7 +386,10 @@ async test "periodic graph HEARTBEAT recovers a missed initial DATA sample" {
     let (recovered_info, _) = @async.with_timeout(3000, () => {
       remote_reader.receive()
     }).unwrap()
-    assert_eq(recovered_info.to_cdr_bytes(), info.to_cdr_bytes())
+    assert_eq(
+      recovered_info.to_cdr_bytes().unwrap(),
+      info.to_cdr_bytes().unwrap(),
+    )
     executor.shutdown()
   }
 }
@@ -418,7 +420,7 @@ async test "RosNode enforces QoS compatibility for publishers and subscriptions"
     first_sequence_number: 1L,
   }).unwrap()
   let node = RosNode::new(participant, "/demo", "qos_test").unwrap()
-  let topic = @ros_types.RosTopic::new(
+  let topic = @ros_types.RosTopic::from_name(
     "/test_topic", "std_msgs", "msg", "String",
   ).unwrap()
 
@@ -440,22 +442,20 @@ async test "RosNode enforces QoS compatibility for publishers and subscriptions"
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
 
-  let remote_rel_sub = topic
-    .to_sedp(
-      Subscription,
-      @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"sb1", 0x04).unwrap()),
-      qos=@rtps.SedpQos::reliable(),
-    )
-    .unwrap()
+  let remote_rel_sub = ros_topic_to_sedp(
+    topic,
+    Subscription,
+    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"sb1", 0x04).unwrap()),
+    qos=@rtps.SedpQos::reliable(),
+  ).unwrap()
   remote_rel_sub.add_unicast_locator(dummy_locator)
 
-  let remote_be_sub = topic
-    .to_sedp(
-      Subscription,
-      @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"sb2", 0x04).unwrap()),
-      qos=@rtps.SedpQos::best_effort(),
-    )
-    .unwrap()
+  let remote_be_sub = ros_topic_to_sedp(
+    topic,
+    Subscription,
+    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"sb2", 0x04).unwrap()),
+    qos=@rtps.SedpQos::best_effort(),
+  ).unwrap()
   remote_be_sub.add_unicast_locator(dummy_locator)
 
   node.handle_discovery_event(Subscription(remote_rel_sub)).unwrap()
@@ -493,22 +493,20 @@ async test "RosNode enforces QoS compatibility for publishers and subscriptions"
     .unwrap(),
   )
 
-  let remote_be_pub = topic
-    .to_sedp(
-      Publication,
-      @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"pb1", 0x03).unwrap()),
-      qos=@rtps.SedpQos::best_effort(),
-    )
-    .unwrap()
+  let remote_be_pub = ros_topic_to_sedp(
+    topic,
+    Publication,
+    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"pb1", 0x03).unwrap()),
+    qos=@rtps.SedpQos::best_effort(),
+  ).unwrap()
   remote_be_pub.add_unicast_locator(dummy_locator)
 
-  let remote_rel_pub = topic
-    .to_sedp(
-      Publication,
-      @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"pb2", 0x03).unwrap()),
-      qos=@rtps.SedpQos::reliable(),
-    )
-    .unwrap()
+  let remote_rel_pub = ros_topic_to_sedp(
+    topic,
+    Publication,
+    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"pb2", 0x03).unwrap()),
+    qos=@rtps.SedpQos::reliable(),
+  ).unwrap()
   remote_rel_pub.add_unicast_locator(dummy_locator)
 
   node.handle_discovery_event(Publication(remote_be_pub)).unwrap()
@@ -563,7 +561,7 @@ async test "reliable RosNode publisher recovers dropped DATA sample via HEARTBEA
     first_sequence_number: 1L,
   }).unwrap()
   let node = RosNode::new(participant, "/node_test", "reliable_pub_test").unwrap()
-  let topic = @ros_types.RosTopic::new(
+  let topic = @ros_types.RosTopic::from_name(
     "/reliable_chatter", "std_msgs", "msg", "String",
   ).unwrap()
 
@@ -582,24 +580,22 @@ async test "reliable RosNode publisher recovers dropped DATA sample via HEARTBEA
   let writer_id = @rtps.EntityId::new(b"\x00\x00\x01", 0x03).unwrap()
   let reader_id = @rtps.EntityId::new(b"sub", 0x04).unwrap()
 
-  let local_pub_sedp = topic
-    .to_sedp(
-      Publication,
-      @rtps.Guid::new(local_prefix, writer_id),
-      qos=@rtps.SedpQos::reliable(),
-    )
-    .unwrap()
+  let local_pub_sedp = ros_topic_to_sedp(
+    topic,
+    Publication,
+    @rtps.Guid::new(local_prefix, writer_id),
+    qos=@rtps.SedpQos::reliable(),
+  ).unwrap()
   local_pub_sedp.add_unicast_locator(
     user_socket.local_unicast_locator().unwrap(),
   )
 
-  let remote_sub_sedp = topic
-    .to_sedp(
-      Subscription,
-      @rtps.Guid::new(remote_prefix, reader_id),
-      qos=@rtps.SedpQos::reliable(),
-    )
-    .unwrap()
+  let remote_sub_sedp = ros_topic_to_sedp(
+    topic,
+    Subscription,
+    @rtps.Guid::new(remote_prefix, reader_id),
+    qos=@rtps.SedpQos::reliable(),
+  ).unwrap()
   remote_sub_sedp.add_unicast_locator(
     remote_receiver.local_unicast_locator().unwrap(),
   )
@@ -718,16 +714,17 @@ async test "two RosNodes exchange typed reliable messages through Executor" {
   defer node2.close()
 
   let executor = Executor::new()
-  let string_support = @ros_types.StringMessage::type_support()
+  let string_support = @ros_types.StringMessage::type_support().unwrap()
+  let string_topic = @ros_types.RosTopicType::from_name(
+    "/chatter", string_support,
+  ).unwrap()
 
-  let publisher = node1
-    .create_publisher_for("/chatter", string_support)
-    .unwrap()
+  let publisher = node1.create_publisher_for(string_topic).unwrap()
 
   let mut received_msg = ""
   ignore(
     node2
-    .create_subscription_for("/chatter", string_support, async fn(msg) {
+    .create_subscription_for(string_topic, async fn(msg) {
       @async.Timer(1).wait()
       received_msg = msg.data()
       executor.shutdown()
@@ -784,7 +781,7 @@ async test "RosNodePublisher reports the matched subscriber count" {
     first_sequence_number: 1L,
   }).unwrap()
   let node = RosNode::new(participant, "/demo", "subscriber_count_test").unwrap()
-  let topic = @ros_types.RosTopic::new(
+  let topic = @ros_types.RosTopic::from_name(
     "/counted_chatter", "std_msgs", "msg", "String",
   ).unwrap()
   let publisher = node
@@ -794,13 +791,12 @@ async test "RosNodePublisher reports the matched subscriber count" {
 
   let locator = @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap()
   let subscriber_id = @rtps.EntityId::new(b"sb1", 0x04).unwrap()
-  let subscription = topic
-    .to_sedp(
-      Subscription,
-      @rtps.Guid::new(remote_prefix, subscriber_id),
-      qos=@rtps.SedpQos::reliable(),
-    )
-    .unwrap()
+  let subscription = ros_topic_to_sedp(
+    topic,
+    Subscription,
+    @rtps.Guid::new(remote_prefix, subscriber_id),
+    qos=@rtps.SedpQos::reliable(),
+  ).unwrap()
   subscription.add_unicast_locator(locator)
   node.handle_discovery_event(Subscription(subscription)).unwrap()
   assert_eq(publisher.subscriber_count(), 1)
@@ -808,16 +804,15 @@ async test "RosNodePublisher reports the matched subscriber count" {
   node.handle_discovery_event(Subscription(subscription)).unwrap()
   assert_eq(publisher.subscriber_count(), 1)
 
-  let other_topic = @ros_types.RosTopic::new(
+  let other_topic = @ros_types.RosTopic::from_name(
     "/other_chatter", "std_msgs", "msg", "String",
   ).unwrap()
-  let other_subscription = other_topic
-    .to_sedp(
-      Subscription,
-      @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"sb2", 0x04).unwrap()),
-      qos=@rtps.SedpQos::reliable(),
-    )
-    .unwrap()
+  let other_subscription = ros_topic_to_sedp(
+    other_topic,
+    Subscription,
+    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"sb2", 0x04).unwrap()),
+    qos=@rtps.SedpQos::reliable(),
+  ).unwrap()
   other_subscription.add_unicast_locator(locator)
   node.handle_discovery_event(Subscription(other_subscription)).unwrap()
   assert_eq(publisher.subscriber_count(), 1)

@@ -214,7 +214,9 @@ async test "automatic ROS graph information cache follows endpoint changes" {
   node.set_ros_node_identity("/demo", "talker").unwrap()
   assert_true(node.ros_graph.latest_graph_info is Some(_))
   let writer_id = @rtps.EntityId::new(b"pub", 0xC2).unwrap()
-  let topic = @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String").unwrap()
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
   node
   .register_topic_endpoint(
     topic,

@@ -75,20 +75,27 @@ fn parse_rate_milli(value : String) -> Result[UInt32, @errors.RosError] {
 fn topic_ros_descriptor(
   topic : @rosbag.BagTopic,
 ) -> Result[@ros.RosTopic, @errors.RosError] {
-  let parts = topic.type_name().split("/").collect()
-  if parts.length() != 3 || parts[1] != "msg" {
+  let identity = match @ros.RosTypeIdentity::parse(topic.type_name()) {
+    Ok(value) => value
+    Err(_) =>
+      return Err(
+        @errors.RosError::unsupported(
+          "unsupported ROS topic type: " + topic.type_name(),
+        ),
+      )
+  }
+  if identity.interface_namespace() != "msg" {
     return Err(
       @errors.RosError::unsupported(
         "unsupported ROS topic type: " + topic.type_name(),
       ),
     )
   }
-  @ros.RosTopic::new(
-    topic.name(),
-    parts[0].to_owned(),
-    parts[1].to_owned(),
-    parts[2].to_owned(),
-  )
+  let ros_name = match @ros.RosName::new(topic.name()) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok(@ros.RosTopic::new(ros_name, identity))
 }
 
 ///|

@@ -67,13 +67,27 @@ async fn main {
       return
     }
   }
+  let topic_type = match @sensor_msgs.Image::type_support() {
+    Ok(message_type) =>
+      match @ros.RosTopicType::from_name("/image", message_type) {
+        Ok(value) => value
+        Err(message) => {
+          println(message.to_string())
+          ignore(node.dispose_and_close())
+          return
+        }
+      }
+    Err(message) => {
+      println(message.to_string())
+      ignore(node.dispose_and_close())
+      return
+    }
+  }
   let seen = Array::make(IMAGE_COUNT.to_int(), false)
   let mut received : Int32 = 0
   let mut first_ms : Int64 = -1L
   match
-    node.create_subscription_for("/image", @sensor_msgs.Image::type_support(), fn(
-      image,
-    ) {
+    node.create_subscription_for(topic_type, fn(image) {
       let index = image.header().stamp().sec()
       if index < 0 ||
         index >= IMAGE_COUNT ||

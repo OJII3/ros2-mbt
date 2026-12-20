@@ -90,7 +90,14 @@ async fn publish_reliable(
       let message = @ros.StringMessage::new(
         "hello from MoonBit #" + index.to_string(),
       )
-      match publisher.publish(message.to_cdr_bytes()) {
+      let payload = match message.to_cdr_bytes() {
+        Ok(value) => value
+        Err(error) => {
+          println(error.to_string())
+          return
+        }
+      }
+      match publisher.publish(payload) {
         Ok(_) => ()
         Err(error) => {
           println(error.to_string())
@@ -132,7 +139,7 @@ async fn main {
   }
   let vendor_id = @rtps.VendorId::new(1, 15)
   let topic = match
-    @ros.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
+    @ros.RosTopic::from_name("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())

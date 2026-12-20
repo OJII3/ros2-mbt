@@ -345,13 +345,14 @@ pub async fn RosActionClient::request_cancel_goal(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let goal_info = match @ros_types.RosActionGoalInfo::new(goal_id, 0, 0U) {
+  let goal_info = @ros_types.RosActionGoalInfo::new(goal_id, 0, 0U)
+  let request = @ros_types.RosCancelGoalRequest::new(goal_info)
+  let request_payload = match request.to_cdr_bytes() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let request = @ros_types.RosCancelGoalRequest::new(goal_info)
   let payload = match
-    ros_action_client_request(self.cancel_goal_client, request.to_cdr_bytes()) {
+    ros_action_client_request(self.cancel_goal_client, request_payload) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

@@ -509,7 +509,7 @@ async test "ROS participant registers and retains local SEDP endpoints" {
     Err(message) => fail(message.to_string())
   }
   let topic = match
-    @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
+    @ros_types.RosTopic::from_name("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -631,7 +631,9 @@ async test "ROS participant registers a topic endpoint with its type hash" {
     domain_id: 0,
     first_sequence_number: 1L,
   }).unwrap()
-  let topic = @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String").unwrap()
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
   let writer_id = @rtps.EntityId::new(b"pub", 0xC2).unwrap()
   let type_hash = "RIHS01_df668c740482bbd48fb39d76a70dfd4bd59db1288021743503259e948f6b1a18"
   match
@@ -681,7 +683,7 @@ async test "ROS participant registers service endpoints with optional type hashe
     domain_id: 0,
     first_sequence_number: 1L,
   }).unwrap()
-  let service = @ros_types.RosService::new(
+  let service = @ros_types.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   let request_writer_id = @rtps.EntityId::new(b"crq", 0xC2).unwrap()
@@ -743,7 +745,7 @@ async test "ROS participants discover service endpoints before request reply" {
   let server_prefix = @rtps.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let service = @ros_types.RosService::new(
+  let service = @ros_types.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   let participant_id = @rtps.EntityId::new(b"prt", 0xC1).unwrap()
@@ -1018,7 +1020,7 @@ async test "ROS participant automatically announces endpoints after SPDP" {
     Err(message) => fail(message.to_string())
   }
   let topic = match
-    @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
+    @ros_types.RosTopic::from_name("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -1102,10 +1104,10 @@ async test "ROS participant automatically announces endpoints after SPDP" {
     Ok(None) => fail("no ros_discovery_info sample was received")
     Err(message) => fail(message.to_string())
   }
-  assert_eq(decoded.to_cdr_bytes(), info.to_cdr_bytes())
+  assert_eq(decoded.to_cdr_bytes().unwrap(), info.to_cdr_bytes().unwrap())
   assert_eq(subscriber.graph().ros_participant_count(), 1)
   let late_writer_id = @rtps.EntityId::new(b"lat", 0xC2).unwrap()
-  let late_topic = @ros_types.RosTopic::new(
+  let late_topic = @ros_types.RosTopic::from_name(
     "/late_topic", "std_msgs", "msg", "String",
   ).unwrap()
   publisher
@@ -1247,7 +1249,9 @@ async test "concurrent participant graph mutations and dispatch stay consistent"
     send_message(user_sender, noise_message, user_socket.local_addr()).unwrap()
   }
   let info = node.participant_entities_info("/stress", "talker").unwrap()
-  let topic = @ros_types.RosTopic::new("/stress", "std_msgs", "msg", "String").unwrap()
+  let topic = @ros_types.RosTopic::from_name(
+    "/stress", "std_msgs", "msg", "String",
+  ).unwrap()
   let mut received_user_messages = 0
   @async.with_timeout(8000, async fn() {
     @async.with_task_group() <| group => {

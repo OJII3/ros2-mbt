@@ -13,11 +13,11 @@ priv struct ManagedAddResponse {
 fn managed_add_service_type(
   ros_name : String,
 ) -> @ros_types.RosServiceType[ManagedAddRequest, ManagedAddResponse] {
-  let request_type : @ros_types.RosMessageType[ManagedAddRequest] = @ros_types.RosMessageType::new(
+  let request_type : @ros_types.RosMessageType[ManagedAddRequest] = @ros_types.RosMessageType::from_parts(
     "example_interfaces",
     "srv",
     "AddTwoInts_Request",
-    "RIHS01_test_request",
+    "RIHS01_3333333333333333333333333333333333333333333333333333333333333333",
     fn(request : ManagedAddRequest) {
       let writer = @cdr.Writer::new()
       writer.write_i64(request.a)
@@ -44,12 +44,28 @@ fn managed_add_service_type(
       }
       Ok({ a, b, })
     },
-  )
-  let response_type : @ros_types.RosMessageType[ManagedAddResponse] = @ros_types.RosMessageType::new(
+    fn(request : ManagedAddRequest, writer : @cdr.Writer) {
+      writer.write_i64(request.a)
+      writer.write_i64(request.b)
+      Ok(())
+    },
+    fn(reader : @cdr.Reader) {
+      let a = match reader.read_i64() {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let b = match reader.read_i64() {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      Ok({ a, b, })
+    },
+  ).unwrap()
+  let response_type : @ros_types.RosMessageType[ManagedAddResponse] = @ros_types.RosMessageType::from_parts(
     "example_interfaces",
     "srv",
     "AddTwoInts_Response",
-    "RIHS01_test_response",
+    "RIHS01_4444444444444444444444444444444444444444444444444444444444444444",
     fn(response : ManagedAddResponse) {
       let writer = @cdr.Writer::new()
       writer.write_i64(response.sum)
@@ -71,7 +87,12 @@ fn managed_add_service_type(
       }
       Ok({ sum, })
     },
-  )
+    fn(response : ManagedAddResponse, writer : @cdr.Writer) {
+      writer.write_i64(response.sum)
+      Ok(())
+    },
+    fn(reader : @cdr.Reader) { reader.read_i64().map(fn(sum) { { sum, } }) },
+  ).unwrap()
   @ros_types.RosServiceType::from_name(
     ros_name, "example_interfaces", "AddTwoInts", request_type, response_type,
   ).unwrap()
@@ -400,7 +421,7 @@ async test "node parameter client shares executor dispatch across six services" 
         setup.spawn_bg() <| () => {
           let servers : Array[RosServiceServer] = []
           for (suffix, type_name) in specs {
-            let service = @ros_types.RosService::new(
+            let service = @ros_types.RosService::from_name(
               "/node/" + suffix,
               "rcl_interfaces",
               type_name,
@@ -441,7 +462,7 @@ async test "node parameter client shares executor dispatch across six services" 
               let writer = @cdr.Writer::new()
               writer.write_u32(1U)
               let result = @ros_types.RosParameterSetResult::new(true, "")
-              result.write_cdr(writer)
+              result.write_cdr(writer).unwrap()
               set_server.respond(identity, writer.to_bytes()).unwrap()
             }
             Ok(None) => ()
@@ -566,16 +587,12 @@ async fn test_action_server_tick(
 
 ///|
 fn test_action_hashes() -> @ros_types.RosActionTypeHashes {
-  {
-    send_goal_request: "RIHS01_test_send_goal_request",
-    send_goal_response: "RIHS01_test_send_goal_response",
-    get_result_request: "RIHS01_test_get_result_request",
-    get_result_response: "RIHS01_test_get_result_response",
-    cancel_goal_request: "RIHS01_test_cancel_goal_request",
-    cancel_goal_response: "RIHS01_test_cancel_goal_response",
-    feedback: "RIHS01_test_feedback",
-    status: "RIHS01_test_status",
-  }
+  @ros_types.RosActionTypeHashes::from_parts(
+    "RIHS01_1111111111111111111111111111111111111111111111111111111111111111", "RIHS01_2222222222222222222222222222222222222222222222222222222222222222",
+    "RIHS01_3333333333333333333333333333333333333333333333333333333333333333", "RIHS01_4444444444444444444444444444444444444444444444444444444444444444",
+    "RIHS01_5555555555555555555555555555555555555555555555555555555555555555", "RIHS01_6666666666666666666666666666666666666666666666666666666666666666",
+    "RIHS01_7777777777777777777777777777777777777777777777777777777777777777", "RIHS01_8888888888888888888888888888888888888888888888888888888888888888",
+  ).unwrap()
 }
 
 ///|
@@ -586,7 +603,7 @@ async test "node action client and server use executor dispatch for all endpoint
   executor.add_node(fixture.client_node).unwrap()
   executor.add_node(fixture.server_node).unwrap()
   let spin = ManagedSpinState::new()
-  let action = @ros_types.RosAction::new(
+  let action = @ros_types.RosAction::from_name(
     "/fibonacci", "example_interfaces", "Fibonacci",
   ).unwrap()
   let hashes = test_action_hashes()

@@ -139,8 +139,17 @@ async fn run_topic_echo(
         return
       }
     }
-    let ros_type_name = ros_type_name_from_dds(publication.type_name())
-    let schema = match @introspection.load_message_schema(ros_type_name) {
+    let ros_type_identity = match
+      @ros.dds_type_to_ros_type(publication.type_name()) {
+      Ok(value) => value
+      Err(message) => {
+        cli.participant.close()
+        result = Err(message)
+        return
+      }
+    }
+    let schema = match
+      @introspection.load_message_schema_for(ros_type_identity) {
       Ok(value) => value
       Err(message) => {
         cli.participant.close()

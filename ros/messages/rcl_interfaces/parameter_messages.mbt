@@ -38,9 +38,10 @@ pub fn RosParameterSetResult::reason(self : RosParameterSetResult) -> String {
 pub fn RosParameterSetResult::write_cdr(
   self : RosParameterSetResult,
   writer : @cdr.Writer,
-) -> Unit {
+) -> Result[Unit, @errors.RosError] {
   writer.write_bool(self.successful)
   writer.write_string(self.reason)
+  Ok(())
 }
 
 ///|
@@ -57,6 +58,39 @@ pub fn RosParameterSetResult::read_cdr(
     Err(message) => return Err(message)
   }
   Ok({ successful, reason, })
+}
+
+///|
+/// Serialize `SetParametersResult` as CDR bytes.
+pub fn RosParameterSetResult::to_cdr_bytes(
+  self : RosParameterSetResult,
+) -> Result[Bytes, @errors.RosError] {
+  let writer = @cdr.Writer::new()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
+}
+
+///|
+/// Parse `SetParametersResult` from CDR bytes.
+pub fn RosParameterSetResult::from_cdr_bytes(
+  input : Bytes,
+) -> Result[RosParameterSetResult, @errors.RosError] {
+  let reader = match @cdr.Reader::from_bytes(input) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let value = match RosParameterSetResult::read_cdr(reader) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if !reader.remaining_is_zero_filled() {
+    return Err(
+      @errors.RosError::invalid_data("trailing bytes after SetParametersResult"),
+    )
+  }
+  Ok(value)
 }
 
 ///|
@@ -111,9 +145,10 @@ pub fn RosParameterListResult::prefixes(
 pub fn RosParameterListResult::write_cdr(
   self : RosParameterListResult,
   writer : @cdr.Writer,
-) -> Unit {
+) -> Result[Unit, @errors.RosError] {
   ros_parameter_write_string_sequence(writer, self.names)
   ros_parameter_write_string_sequence(writer, self.prefixes)
+  Ok(())
 }
 
 ///|
@@ -130,6 +165,41 @@ pub fn RosParameterListResult::read_cdr(
     Err(message) => return Err(message)
   }
   Ok({ names, prefixes, })
+}
+
+///|
+/// Serialize `ListParametersResult` as CDR bytes.
+pub fn RosParameterListResult::to_cdr_bytes(
+  self : RosParameterListResult,
+) -> Result[Bytes, @errors.RosError] {
+  let writer = @cdr.Writer::new()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
+}
+
+///|
+/// Parse `ListParametersResult` from CDR bytes.
+pub fn RosParameterListResult::from_cdr_bytes(
+  input : Bytes,
+) -> Result[RosParameterListResult, @errors.RosError] {
+  let reader = match @cdr.Reader::from_bytes(input) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let value = match RosParameterListResult::read_cdr(reader) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if !reader.remaining_is_zero_filled() {
+    return Err(
+      @errors.RosError::invalid_data(
+        "trailing bytes after ListParametersResult",
+      ),
+    )
+  }
+  Ok(value)
 }
 
 ///|
@@ -184,17 +254,20 @@ pub fn RosParameterFloatingPointRange::step(
 }
 
 ///|
-fn RosParameterFloatingPointRange::write_cdr(
+/// Write a `FloatingPointRange` message into a CDR stream.
+pub fn RosParameterFloatingPointRange::write_cdr(
   self : RosParameterFloatingPointRange,
   writer : @cdr.Writer,
-) -> Unit {
+) -> Result[Unit, @errors.RosError] {
   writer.write_f64(self.from_value)
   writer.write_f64(self.to_value)
   writer.write_f64(self.step)
+  Ok(())
 }
 
 ///|
-fn RosParameterFloatingPointRange::read_cdr(
+/// Read a `FloatingPointRange` message from a CDR stream.
+pub fn RosParameterFloatingPointRange::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[RosParameterFloatingPointRange, @errors.RosError] {
   let from_value = match reader.read_f64() {
@@ -210,6 +283,39 @@ fn RosParameterFloatingPointRange::read_cdr(
     Err(message) => return Err(message)
   }
   Ok({ from_value, to_value, step, })
+}
+
+///|
+/// Serialize `FloatingPointRange` as CDR bytes.
+pub fn RosParameterFloatingPointRange::to_cdr_bytes(
+  self : RosParameterFloatingPointRange,
+) -> Result[Bytes, @errors.RosError] {
+  let writer = @cdr.Writer::new()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
+}
+
+///|
+/// Parse `FloatingPointRange` from CDR bytes.
+pub fn RosParameterFloatingPointRange::from_cdr_bytes(
+  input : Bytes,
+) -> Result[RosParameterFloatingPointRange, @errors.RosError] {
+  let reader = match @cdr.Reader::from_bytes(input) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let value = match RosParameterFloatingPointRange::read_cdr(reader) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if !reader.remaining_is_zero_filled() {
+    return Err(
+      @errors.RosError::invalid_data("trailing bytes after FloatingPointRange"),
+    )
+  }
+  Ok(value)
 }
 
 ///|
@@ -264,17 +370,20 @@ pub fn RosParameterIntegerRange::step(
 }
 
 ///|
-fn RosParameterIntegerRange::write_cdr(
+/// Write an `IntegerRange` message into a CDR stream.
+pub fn RosParameterIntegerRange::write_cdr(
   self : RosParameterIntegerRange,
   writer : @cdr.Writer,
-) -> Unit {
+) -> Result[Unit, @errors.RosError] {
   writer.write_i64(self.from_value)
   writer.write_i64(self.to_value)
   writer.write_u64(self.step)
+  Ok(())
 }
 
 ///|
-fn RosParameterIntegerRange::read_cdr(
+/// Read an `IntegerRange` message from a CDR stream.
+pub fn RosParameterIntegerRange::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[RosParameterIntegerRange, @errors.RosError] {
   let from_value = match reader.read_i64() {
@@ -290,6 +399,39 @@ fn RosParameterIntegerRange::read_cdr(
     Err(message) => return Err(message)
   }
   Ok({ from_value, to_value, step, })
+}
+
+///|
+/// Serialize `IntegerRange` as CDR bytes.
+pub fn RosParameterIntegerRange::to_cdr_bytes(
+  self : RosParameterIntegerRange,
+) -> Result[Bytes, @errors.RosError] {
+  let writer = @cdr.Writer::new()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
+}
+
+///|
+/// Parse `IntegerRange` from CDR bytes.
+pub fn RosParameterIntegerRange::from_cdr_bytes(
+  input : Bytes,
+) -> Result[RosParameterIntegerRange, @errors.RosError] {
+  let reader = match @cdr.Reader::from_bytes(input) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let value = match RosParameterIntegerRange::read_cdr(reader) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if !reader.remaining_is_zero_filled() {
+    return Err(
+      @errors.RosError::invalid_data("trailing bytes after IntegerRange"),
+    )
+  }
+  Ok(value)
 }
 
 ///|
@@ -313,7 +455,8 @@ pub extend RosParameterDescriptor with Eq::{not_equal, equal}
 pub extend RosParameterDescriptor with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create a validated parameter descriptor.
+/// Create a parameter descriptor. Parameter type validity is enforced when
+/// writing the message.
 pub fn RosParameterDescriptor::new(
   name : String,
   parameter_type : Int32,
@@ -323,15 +466,8 @@ pub fn RosParameterDescriptor::new(
   dynamic_typing : Bool,
   floating_point_range? : RosParameterFloatingPointRange,
   integer_range? : RosParameterIntegerRange,
-) -> Result[RosParameterDescriptor, @errors.RosError] {
-  if !ros_parameter_type_is_valid(parameter_type) {
-    return Err(
-      @errors.RosError::invalid_data(
-        "unknown ROS parameter type id: " + parameter_type.to_string(),
-      ),
-    )
-  }
-  Ok({
+) -> RosParameterDescriptor {
+  {
     name,
     parameter_type,
     description,
@@ -340,7 +476,7 @@ pub fn RosParameterDescriptor::new(
     dynamic_typing,
     floating_point_range,
     integer_range,
-  })
+  }
 }
 
 ///|
@@ -408,7 +544,14 @@ pub fn RosParameterDescriptor::integer_range(
 pub fn RosParameterDescriptor::write_cdr(
   self : RosParameterDescriptor,
   writer : @cdr.Writer,
-) -> Unit {
+) -> Result[Unit, @errors.RosError] {
+  if !ros_parameter_type_is_valid(self.parameter_type) {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "unknown ROS parameter type id: " + self.parameter_type.to_string(),
+      ),
+    )
+  }
   writer.write_string(self.name)
   writer.write_u8(self.parameter_type.to_byte())
   writer.write_string(self.description)
@@ -418,17 +561,22 @@ pub fn RosParameterDescriptor::write_cdr(
   match self.floating_point_range {
     Some(range) => {
       writer.write_u32(1U)
-      range.write_cdr(writer)
+      if range.write_cdr(writer) is Err(message) {
+        return Err(message)
+      }
     }
     None => writer.write_u32(0U)
   }
   match self.integer_range {
     Some(range) => {
       writer.write_u32(1U)
-      range.write_cdr(writer)
+      if range.write_cdr(writer) is Err(message) {
+        return Err(message)
+      }
     }
     None => writer.write_u32(0U)
   }
+  Ok(())
 }
 
 ///|
@@ -501,6 +649,39 @@ pub fn RosParameterDescriptor::read_cdr(
     floating_point_range,
     integer_range,
   })
+}
+
+///|
+/// Serialize `ParameterDescriptor` as CDR bytes.
+pub fn RosParameterDescriptor::to_cdr_bytes(
+  self : RosParameterDescriptor,
+) -> Result[Bytes, @errors.RosError] {
+  let writer = @cdr.Writer::new()
+  if self.write_cdr(writer) is Err(message) {
+    return Err(message)
+  }
+  Ok(writer.to_bytes())
+}
+
+///|
+/// Parse `ParameterDescriptor` from CDR bytes.
+pub fn RosParameterDescriptor::from_cdr_bytes(
+  input : Bytes,
+) -> Result[RosParameterDescriptor, @errors.RosError] {
+  let reader = match @cdr.Reader::from_bytes(input) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let value = match RosParameterDescriptor::read_cdr(reader) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if !reader.remaining_is_zero_filled() {
+    return Err(
+      @errors.RosError::invalid_data("trailing bytes after ParameterDescriptor"),
+    )
+  }
+  Ok(value)
 }
 
 ///|

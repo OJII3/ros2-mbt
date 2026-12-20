@@ -1,6 +1,6 @@
 ///|
 test "ROS action descriptor maps all five endpoints" {
-  let action = @endpoints.RosAction::new(
+  let action = @endpoints.RosAction::from_name(
     "/fibonacci", "example_interfaces", "Fibonacci",
   ).unwrap()
   assert_eq(action.ros_name(), "/fibonacci")
@@ -72,7 +72,7 @@ test "ROS action descriptor maps all five endpoints" {
 
 ///|
 test "ROS service default namespace remains srv" {
-  let service = @endpoints.RosService::new(
+  let service = @endpoints.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   assert_eq(

@@ -411,18 +411,16 @@ pub async fn RosActionServer::publish_goal_status(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let goal_info = match
-    @ros_types.RosActionGoalInfo::new(goal_id, stamp_sec, stamp_nanosec) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let goal_status = match
-    @ros_types.RosActionGoalStatus::new(goal_info, status) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
+  let goal_info = @ros_types.RosActionGoalInfo::new(
+    goal_id, stamp_sec, stamp_nanosec,
+  )
+  let goal_status = @ros_types.RosActionGoalStatus::new(goal_info, status)
   let status_array = @ros_types.RosActionGoalStatusArray::new([goal_status])
-  self.status_publisher.publish(status_array.to_cdr_bytes())
+  let payload = match status_array.to_cdr_bytes() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.status_publisher.publish(payload)
 }
 
 ///|
@@ -544,7 +542,11 @@ pub async fn RosActionServer::respond_cancel_goal(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  self.cancel_goal_server.respond(request_identity, response.to_cdr_bytes())
+  let payload = match response.to_cdr_bytes() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.cancel_goal_server.respond(request_identity, payload)
 }
 
 ///|

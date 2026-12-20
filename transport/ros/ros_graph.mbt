@@ -156,7 +156,8 @@ async fn RosGraph::set_node_identity(
   node_namespace : String,
   node_name : String,
 ) -> Result[Unit, @errors.RosError] {
-  if @ros_types.NodeEntitiesInfo::new(node_namespace, node_name) is Err(message) {
+  let probe = @ros_types.NodeEntitiesInfo::new(node_namespace, node_name)
+  if probe.to_cdr_bytes() is Err(message) {
     return Err(message)
   }
   self.ros_node_namespace = Some(node_namespace)

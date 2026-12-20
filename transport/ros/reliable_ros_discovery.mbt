@@ -65,10 +65,11 @@ pub async fn ReliableRosDiscoveryPublisher::publish(
   self : ReliableRosDiscoveryPublisher,
   info : @ros_types.ParticipantEntitiesInfo,
 ) -> Result[Unit, @errors.RosError] {
-  match self.writer.write(info.to_cdr_bytes()) {
-    Ok(_) => Ok(())
-    Err(message) => Err(message)
+  let payload = match info.to_cdr_bytes() {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
+  self.writer.write(payload).map(fn(_) { () })
 }
 
 ///|

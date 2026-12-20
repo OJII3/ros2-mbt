@@ -2,9 +2,9 @@
 /// A typed ROS 2 service pairing a service descriptor with request and
 /// response message codecs.
 pub struct RosServiceType[Req, Res] {
-  service : RosService
-  request_type : RosMessageType[Req]
-  response_type : RosMessageType[Res]
+  priv service : RosService
+  priv request_type : @message_type.RosMessageType[Req]
+  priv response_type : @message_type.RosMessageType[Res]
 }
 
 ///|
@@ -12,35 +12,17 @@ pub struct RosServiceType[Req, Res] {
 /// `service`.
 pub fn[Req, Res] RosServiceType::new(
   service : RosService,
-  request_type : RosMessageType[Req],
-  response_type : RosMessageType[Res],
+  request_type : @message_type.RosMessageType[Req],
+  response_type : @message_type.RosMessageType[Res],
 ) -> Result[RosServiceType[Req, Res], @errors.RosError] {
-  let request_type_name = match
-    @names.ros_type_to_dds(
-      request_type.package_name(),
-      request_type.interface_namespace(),
-      request_type.type_name(),
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  if request_type_name != service.dds_request_type_name() {
+  if request_type.identity() != service.request_identity() {
     return Err(
       @errors.RosError::invalid_argument(
         "the service request message type does not match the service descriptor",
       ),
     )
   }
-  let response_type_name = match
-    @names.ros_type_to_dds(
-      response_type.package_name(),
-      response_type.interface_namespace(),
-      response_type.type_name(),
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  if response_type_name != service.dds_response_type_name() {
+  if response_type.identity() != service.response_identity() {
     return Err(
       @errors.RosError::invalid_argument(
         "the service response message type does not match the service descriptor",
@@ -57,12 +39,17 @@ pub fn[Req, Res] RosServiceType::from_name(
   ros_name : String,
   package_name : String,
   service_name : String,
-  request_type : RosMessageType[Req],
-  response_type : RosMessageType[Res],
+  request_type : @message_type.RosMessageType[Req],
+  response_type : @message_type.RosMessageType[Res],
   interface_namespace~ : String = "srv",
 ) -> Result[RosServiceType[Req, Res], @errors.RosError] {
   let service = match
-    RosService::new(ros_name, package_name, service_name, interface_namespace~) {
+    RosService::from_name(
+      ros_name,
+      package_name,
+      service_name,
+      interface_namespace~,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -81,7 +68,7 @@ pub fn[Req, Res] RosServiceType::service(
 /// Return the request message codec descriptor.
 pub fn[Req, Res] RosServiceType::request_type(
   self : RosServiceType[Req, Res],
-) -> RosMessageType[Req] {
+) -> @message_type.RosMessageType[Req] {
   self.request_type
 }
 
@@ -89,7 +76,7 @@ pub fn[Req, Res] RosServiceType::request_type(
 /// Return the response message codec descriptor.
 pub fn[Req, Res] RosServiceType::response_type(
   self : RosServiceType[Req, Res],
-) -> RosMessageType[Res] {
+) -> @message_type.RosMessageType[Res] {
   self.response_type
 }
 

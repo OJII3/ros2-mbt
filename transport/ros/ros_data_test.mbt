@@ -1,7 +1,7 @@
 ///|
 async test "ROS subscription validates the topic identity" {
   let topic = match
-    @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
+    @ros_types.RosTopic::from_name("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -12,7 +12,7 @@ async test "ROS subscription validates the topic identity" {
     1,
   )
   let other_topic = match
-    @ros_types.RosTopic::new("/other", "std_msgs", "msg", "String") {
+    @ros_types.RosTopic::from_name("/other", "std_msgs", "msg", "String") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -38,7 +38,8 @@ async test "ROS subscription validates the topic identity" {
     Err(message) => fail(message.to_string())
   }
   let publication = match
-    topic.to_sedp(
+    @ros.ros_topic_to_sedp(
+      topic,
       Publication,
       @rtps.Guid::new(prefix, writer_id),
       qos=best_effort_qos,
@@ -58,7 +59,7 @@ async test "ROS subscription validates the topic identity" {
 ///|
 async test "ROS subscription receives a payload from the reliable publisher" {
   let topic = match
-    @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
+    @ros_types.RosTopic::from_name("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -94,7 +95,8 @@ async test "ROS subscription receives a payload from the reliable publisher" {
     Err(message) => fail(message.to_string())
   }
   let publication = match
-    topic.to_sedp(
+    @ros.ros_topic_to_sedp(
+      topic,
       Publication,
       @rtps.Guid::new(prefix, writer_id),
       qos=best_effort_qos,
@@ -104,7 +106,8 @@ async test "ROS subscription receives a payload from the reliable publisher" {
   }
   publication.add_unicast_locator(sender_locator)
   let subscription = match
-    topic.to_sedp(
+    @ros.ros_topic_to_sedp(
+      topic,
       Subscription,
       @rtps.Guid::new(prefix, reader_id),
       qos=best_effort_qos,
@@ -136,7 +139,7 @@ async test "ROS subscription receives a payload from the reliable publisher" {
     Err(message) => fail(message.to_string())
   }
   let message = @ros_types.StringMessage::new("hello from the ROS facade")
-  match publisher.publish(message.to_cdr_bytes()) {
+  match publisher.publish(message.to_cdr_bytes().unwrap()) {
     Ok(_) => ()
     Err(error) => fail(error.to_string())
   }

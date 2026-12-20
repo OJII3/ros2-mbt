@@ -100,7 +100,9 @@ async fn main {
   }
   let vendor_id = @rtps.VendorId::new(1, 15)
   let service = match
-    @ros.RosService::new("/add_two_ints", "example_interfaces", "AddTwoInts") {
+    @ros.RosService::from_name(
+      "/add_two_ints", "example_interfaces", "AddTwoInts",
+    ) {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())

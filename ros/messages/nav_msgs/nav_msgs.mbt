@@ -121,7 +121,7 @@ pub fn Odometry::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -244,7 +244,7 @@ pub fn Path::from_cdr_bytes(input : Bytes) -> Result[Path, @errors.RosError] {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -395,7 +395,7 @@ pub fn MapMetaData::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",
@@ -564,7 +564,7 @@ pub fn OccupancyGrid::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",

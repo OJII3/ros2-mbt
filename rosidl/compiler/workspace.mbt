@@ -16,14 +16,15 @@ pub fn MessageSource::new(
   type_name : String,
   source : String,
 ) -> Result[MessageSource, @errors.RosError] {
-  if !rosidl_identifier(package_name) ||
-    !rosidl_identifier(interface_namespace) ||
-    !rosidl_identifier(type_name) {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "ROS message source names must be identifiers",
-      ),
-    )
+  match
+    @names.RosTypeIdentity::new(package_name, interface_namespace, type_name) {
+    Ok(_) => ()
+    Err(_) =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          "ROS message source names must be valid ROS interface identities",
+        ),
+      )
   }
   Ok({ package_name, interface_namespace, type_name, source, })
 }
@@ -316,38 +317,48 @@ fn MessageWorkspace::reference_for(
   owner : MessageSource,
   type_name : String,
 ) -> Result[MessageTypeReference, @errors.RosError] {
-  let (package_name, referenced_type, qualified) = match
-    rosidl_workspace_reference_parts(type_name) {
+  let reference = match @names.RosTypeReference::parse(type_name) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let resolved_package = if qualified {
-    package_name
+  let referenced_type = reference.type_name()
+  let resolved_identity = if reference.is_qualified() {
+    match reference.resolve(owner.package_name, owner.interface_namespace) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
   } else {
-    owner.package_name
+    let resolved_namespace = if owner.interface_namespace == "action" &&
+      rosidl_workspace_source_index(
+        self.sources,
+        owner.package_name,
+        "action",
+        referenced_type,
+      ) >=
+      0 {
+      "action"
+    } else if owner.interface_namespace == "srv" ||
+      owner.interface_namespace == "action" {
+      "msg"
+    } else {
+      owner.interface_namespace
+    }
+    match
+      @names.RosTypeIdentity::new(
+        owner.package_name,
+        resolved_namespace,
+        referenced_type,
+      ) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
   }
-  let resolved_namespace = if qualified {
-    "msg"
-  } else if owner.interface_namespace == "action" &&
-    rosidl_workspace_source_index(
-      self.sources,
-      owner.package_name,
-      "action",
-      referenced_type,
-    ) >=
-    0 {
-    "action"
-  } else if owner.interface_namespace == "srv" ||
-    owner.interface_namespace == "action" {
-    "msg"
-  } else {
-    owner.interface_namespace
-  }
+  let resolved_package = resolved_identity.package_name()
   if resolved_package == owner.package_name {
     let source_index = rosidl_workspace_source_index(
       self.sources,
       resolved_package,
-      resolved_namespace,
+      resolved_identity.interface_namespace(),
       referenced_type,
     )
     if source_index < 0 {
@@ -388,26 +399,47 @@ fn MessageWorkspace::local_dependencies(
   }
   let dependencies : Array[Int32] = []
   for referenced_type in referenced_types {
-    let (package_name, type_name, qualified) = match
-      rosidl_workspace_reference_parts(referenced_type) {
+    let reference = match @names.RosTypeReference::parse(referenced_type) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    let resolved_package = if qualified {
-      package_name
+    let resolved_identity = if reference.is_qualified() {
+      match reference.resolve(source.package_name, source.interface_namespace) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
     } else {
-      source.package_name
+      let resolved_namespace = if source.interface_namespace == "action" &&
+        rosidl_workspace_source_index(
+          self.sources,
+          source.package_name,
+          "action",
+          reference.type_name(),
+        ) >=
+        0 {
+        "action"
+      } else if source.interface_namespace == "srv" ||
+        source.interface_namespace == "action" {
+        "msg"
+      } else {
+        source.interface_namespace
+      }
+      match
+        @names.RosTypeIdentity::new(
+          source.package_name,
+          resolved_namespace,
+          reference.type_name(),
+        ) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
     }
-    let resolved_namespace = if qualified {
-      "msg"
-    } else {
-      source.interface_namespace
-    }
+    let resolved_package = resolved_identity.package_name()
     let dependency = rosidl_workspace_source_index(
       self.sources,
       resolved_package,
-      resolved_namespace,
-      type_name,
+      resolved_identity.interface_namespace(),
+      resolved_identity.type_name(),
     )
     if resolved_package == source.package_name {
       if dependency < 0 {
@@ -447,12 +479,20 @@ fn MessageWorkspace::imports_for_source(
   }
   let imports : Array[MessageImport] = []
   for referenced_type in referenced_types {
-    let (package_name, _, qualified) = match
-      rosidl_workspace_reference_parts(referenced_type) {
+    let reference = match @names.RosTypeReference::parse(referenced_type) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    if !qualified || package_name == source.package_name {
+    if !reference.is_qualified() {
+      continue
+    }
+    let identity = match
+      reference.resolve(source.package_name, source.interface_namespace) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    let package_name = identity.package_name()
+    if package_name == source.package_name {
       continue
     }
     let mapping = match self.import_for(package_name) {
@@ -543,32 +583,6 @@ pub fn message_referenced_types(
   source : String,
 ) -> Result[Array[String], @errors.RosError] {
   rosidl_workspace_referenced_types(source)
-}
-
-///|
-fn rosidl_workspace_reference_parts(
-  type_name : String,
-) -> Result[(String, String, Bool), @errors.RosError] {
-  let parts = type_name.split("/").collect()
-  if parts.length() == 1 && rosidl_identifier(type_name) {
-    return Ok(("", type_name, false))
-  }
-  if parts.length() == 2 &&
-    rosidl_identifier(parts[0].to_owned()) &&
-    rosidl_identifier(parts[1].to_owned()) {
-    return Ok((parts[0].to_owned(), parts[1].to_owned(), true))
-  }
-  if parts.length() == 3 &&
-    parts[1] == "msg" &&
-    rosidl_identifier(parts[0].to_owned()) &&
-    rosidl_identifier(parts[2].to_owned()) {
-    return Ok((parts[0].to_owned(), parts[2].to_owned(), true))
-  }
-  Err(
-    @errors.RosError::invalid_argument(
-      "ROS message type references must be Type, package/Type, or package/msg/Type",
-    ),
-  )
 }
 
 ///|

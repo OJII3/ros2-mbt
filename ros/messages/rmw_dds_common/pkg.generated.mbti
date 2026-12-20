@@ -2,7 +2,9 @@
 package "OJII3/ros2-mbt/ros/messages/rmw_dds_common"
 
 import {
+  "OJII3/ros2-mbt/cdr",
   "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/ros/message_type",
   "moonbitlang/core/debug",
 }
 
@@ -17,9 +19,14 @@ pub struct Gid {
 }
 pub fn Gid::data(Self) -> Bytes
 pub fn Gid::equal(Self, Self) -> Bool
-pub fn Gid::new(Bytes) -> Result[Self, @errors.RosError]
+pub fn Gid::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
+pub fn Gid::new(Bytes) -> Self
 pub fn Gid::not_equal(Self, Self) -> Bool
+pub fn Gid::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn Gid::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Gid::to_repr(Self) -> @debug.Repr
+pub fn Gid::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn Gid::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct NodeEntitiesInfo {
@@ -33,13 +40,16 @@ pub fn NodeEntitiesInfo::add_writer_gid(Self, Gid) -> Unit
 pub fn NodeEntitiesInfo::copy(Self) -> Self
 pub fn NodeEntitiesInfo::equal(Self, Self) -> Bool
 pub fn NodeEntitiesInfo::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
-pub fn NodeEntitiesInfo::new(String, String) -> Result[Self, @errors.RosError]
+pub fn NodeEntitiesInfo::new(String, String) -> Self
 pub fn NodeEntitiesInfo::node_name(Self) -> String
 pub fn NodeEntitiesInfo::node_namespace(Self) -> String
 pub fn NodeEntitiesInfo::not_equal(Self, Self) -> Bool
+pub fn NodeEntitiesInfo::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn NodeEntitiesInfo::reader_gid_seq(Self) -> Array[Gid]
-pub fn NodeEntitiesInfo::to_cdr_bytes(Self) -> Bytes
+pub fn NodeEntitiesInfo::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn NodeEntitiesInfo::to_repr(Self) -> @debug.Repr
+pub fn NodeEntitiesInfo::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn NodeEntitiesInfo::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 pub fn NodeEntitiesInfo::writer_gid_seq(Self) -> Array[Gid]
 
 #derive(Eq, @debug.Debug)
@@ -55,8 +65,11 @@ pub fn ParticipantEntitiesInfo::gid(Self) -> Gid
 pub fn ParticipantEntitiesInfo::new(Gid) -> Self
 pub fn ParticipantEntitiesInfo::node_entities_info_seq(Self) -> Array[NodeEntitiesInfo]
 pub fn ParticipantEntitiesInfo::not_equal(Self, Self) -> Bool
-pub fn ParticipantEntitiesInfo::to_cdr_bytes(Self) -> Bytes
+pub fn ParticipantEntitiesInfo::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn ParticipantEntitiesInfo::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn ParticipantEntitiesInfo::to_repr(Self) -> @debug.Repr
+pub fn ParticipantEntitiesInfo::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn ParticipantEntitiesInfo::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 // Type aliases
 

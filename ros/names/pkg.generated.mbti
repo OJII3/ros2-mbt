@@ -7,6 +7,14 @@ import {
 }
 
 // Values
+pub const RIHS01_PREFIX : String = "RIHS01_"
+
+pub const TYPE_HASH_HEX_LENGTH : Int32 = 64
+
+pub fn dds_topic_to_ros_name(String) -> Result[RosName, @errors.RosError]
+
+pub fn dds_type_to_ros_type(String) -> Result[RosTypeIdentity, @errors.RosError]
+
 pub fn ros_name_to_dds(String, DdsTopicKind) -> Result[String, @errors.RosError]
 
 pub fn ros_service_request_to_dds(String) -> Result[String, @errors.RosError]
@@ -14,6 +22,8 @@ pub fn ros_service_request_to_dds(String) -> Result[String, @errors.RosError]
 pub fn ros_service_response_to_dds(String) -> Result[String, @errors.RosError]
 
 pub fn ros_topic_to_dds(String) -> Result[String, @errors.RosError]
+
+pub fn ros_type_hash_is_valid(String) -> Bool
 
 pub fn ros_type_path_to_dds(String) -> Result[String, @errors.RosError]
 
@@ -31,6 +41,62 @@ pub(all) enum DdsTopicKind {
 pub fn DdsTopicKind::equal(Self, Self) -> Bool
 pub fn DdsTopicKind::not_equal(Self, Self) -> Bool
 pub fn DdsTopicKind::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub struct RosName {
+  // private fields
+}
+pub fn RosName::equal(Self, Self) -> Bool
+pub fn RosName::is_absolute(Self) -> Bool
+pub fn RosName::is_hidden(Self) -> Bool
+pub fn RosName::new(String) -> Result[Self, @errors.RosError]
+pub fn RosName::not_equal(Self, Self) -> Bool
+pub fn RosName::to_dds_service_request_name(Self) -> String
+pub fn RosName::to_dds_service_response_name(Self) -> String
+pub fn RosName::to_dds_topic_name(Self, DdsTopicKind) -> String
+pub fn RosName::to_repr(Self) -> @debug.Repr
+pub fn RosName::value(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct RosTypeHash {
+  // private fields
+}
+pub fn RosTypeHash::equal(Self, Self) -> Bool
+pub fn RosTypeHash::new(String) -> Result[Self, @errors.RosError]
+pub fn RosTypeHash::not_equal(Self, Self) -> Bool
+pub fn RosTypeHash::to_repr(Self) -> @debug.Repr
+pub fn RosTypeHash::value(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct RosTypeIdentity {
+  // private fields
+}
+pub fn RosTypeIdentity::equal(Self, Self) -> Bool
+pub fn RosTypeIdentity::interface_namespace(Self) -> String
+pub fn RosTypeIdentity::new(String, String, String) -> Result[Self, @errors.RosError]
+pub fn RosTypeIdentity::not_equal(Self, Self) -> Bool
+pub fn RosTypeIdentity::package_name(Self) -> String
+pub fn RosTypeIdentity::parse(String) -> Result[Self, @errors.RosError]
+pub fn RosTypeIdentity::resolve_reference(String, String, String) -> Result[Self, @errors.RosError]
+pub fn RosTypeIdentity::to_dds_type_name(Self) -> String
+pub fn RosTypeIdentity::to_repr(Self) -> @debug.Repr
+pub fn RosTypeIdentity::to_type_path(Self) -> String
+pub fn RosTypeIdentity::type_name(Self) -> String
+pub fn RosTypeIdentity::with_type_name(Self, String) -> Result[Self, @errors.RosError]
+
+#derive(Eq, @debug.Debug)
+pub struct RosTypeReference {
+  // private fields
+}
+pub fn RosTypeReference::equal(Self, Self) -> Bool
+pub fn RosTypeReference::interface_namespace(Self) -> String?
+pub fn RosTypeReference::is_qualified(Self) -> Bool
+pub fn RosTypeReference::not_equal(Self, Self) -> Bool
+pub fn RosTypeReference::package_name(Self) -> String?
+pub fn RosTypeReference::parse(String) -> Result[Self, @errors.RosError]
+pub fn RosTypeReference::resolve(Self, String, String) -> Result[RosTypeIdentity, @errors.RosError]
+pub fn RosTypeReference::to_repr(Self) -> @debug.Repr
+pub fn RosTypeReference::type_name(Self) -> String
 
 // Type aliases
 

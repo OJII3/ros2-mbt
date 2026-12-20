@@ -47,7 +47,7 @@ pub fn Point::not_equal(Self, Self) -> Bool
 pub fn Point::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn Point::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Point::to_repr(Self) -> @debug.Repr
-pub fn Point::type_support() -> @message_type.RosMessageType[Self]
+pub fn Point::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn Point::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 pub fn Point::x(Self) -> Double
 pub fn Point::y(Self) -> Double
@@ -68,7 +68,7 @@ pub fn Pose::position(Self) -> Point
 pub fn Pose::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn Pose::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Pose::to_repr(Self) -> @debug.Repr
-pub fn Pose::type_support() -> @message_type.RosMessageType[Self]
+pub fn Pose::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn Pose::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
@@ -86,7 +86,7 @@ pub fn PoseStamped::pose(Self) -> Pose
 pub fn PoseStamped::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn PoseStamped::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn PoseStamped::to_repr(Self) -> @debug.Repr
-pub fn PoseStamped::type_support() -> @message_type.RosMessageType[Self]
+pub fn PoseStamped::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn PoseStamped::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
@@ -104,7 +104,7 @@ pub fn PoseWithCovariance::pose(Self) -> Pose
 pub fn PoseWithCovariance::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn PoseWithCovariance::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn PoseWithCovariance::to_repr(Self) -> @debug.Repr
-pub fn PoseWithCovariance::type_support() -> @message_type.RosMessageType[Self]
+pub fn PoseWithCovariance::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn PoseWithCovariance::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
@@ -122,7 +122,7 @@ pub fn Quaternion::not_equal(Self, Self) -> Bool
 pub fn Quaternion::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn Quaternion::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Quaternion::to_repr(Self) -> @debug.Repr
-pub fn Quaternion::type_support() -> @message_type.RosMessageType[Self]
+pub fn Quaternion::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn Quaternion::w(Self) -> Double
 pub fn Quaternion::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 pub fn Quaternion::x(Self) -> Double
@@ -144,7 +144,7 @@ pub fn Transform::rotation(Self) -> Quaternion
 pub fn Transform::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Transform::to_repr(Self) -> @debug.Repr
 pub fn Transform::translation(Self) -> Vector3
-pub fn Transform::type_support() -> @message_type.RosMessageType[Self]
+pub fn Transform::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn Transform::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
@@ -164,7 +164,7 @@ pub fn TransformStamped::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn TransformStamped::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn TransformStamped::to_repr(Self) -> @debug.Repr
 pub fn TransformStamped::transform(Self) -> Transform
-pub fn TransformStamped::type_support() -> @message_type.RosMessageType[Self]
+pub fn TransformStamped::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn TransformStamped::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
@@ -180,9 +180,9 @@ pub fn Twist::linear(Self) -> Vector3
 pub fn Twist::new(Vector3, Vector3) -> Self
 pub fn Twist::not_equal(Self, Self) -> Bool
 pub fn Twist::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
-pub fn Twist::to_cdr_bytes(Self) -> Bytes
+pub fn Twist::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Twist::to_repr(Self) -> @debug.Repr
-pub fn Twist::type_support() -> @message_type.RosMessageType[Self]
+pub fn Twist::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn Twist::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
@@ -200,7 +200,7 @@ pub fn TwistWithCovariance::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosErr
 pub fn TwistWithCovariance::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn TwistWithCovariance::to_repr(Self) -> @debug.Repr
 pub fn TwistWithCovariance::twist(Self) -> Twist
-pub fn TwistWithCovariance::type_support() -> @message_type.RosMessageType[Self]
+pub fn TwistWithCovariance::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn TwistWithCovariance::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
@@ -215,9 +215,9 @@ pub fn Vector3::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn Vector3::new(Double, Double, Double) -> Self
 pub fn Vector3::not_equal(Self, Self) -> Bool
 pub fn Vector3::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
-pub fn Vector3::to_cdr_bytes(Self) -> Bytes
+pub fn Vector3::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Vector3::to_repr(Self) -> @debug.Repr
-pub fn Vector3::type_support() -> @message_type.RosMessageType[Self]
+pub fn Vector3::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
 pub fn Vector3::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 pub fn Vector3::x(Self) -> Double
 pub fn Vector3::y(Self) -> Double

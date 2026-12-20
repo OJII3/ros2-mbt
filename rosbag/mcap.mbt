@@ -258,10 +258,9 @@ fn contains_string(values : Array[String], target : String) -> Bool {
 
 ///|
 fn valid_ros_message_type(type_name : String) -> Bool {
-  match type_name.split("/").collect() {
-    [package_part, "msg", type_part] =>
-      package_part.length() > 0 && type_part.length() > 0
-    _ => false
+  match @names.RosTypeIdentity::parse(type_name) {
+    Ok(identity) => identity.interface_namespace() == "msg"
+    Err(_) => false
   }
 }
 

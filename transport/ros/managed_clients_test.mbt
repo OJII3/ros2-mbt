@@ -111,13 +111,19 @@ async fn ManagedTestContext::send_service_server_endpoints(
     self.remote_prefix,
     managed_test_remote_entity(Bytes::from_array([0x70, tag, 0x02]), 0xC2),
   )
-  let request = service
-    .request_to_sedp(Subscription, request_guid, related_endpoint=response_guid)
-    .unwrap()
+  let request = @ros.ros_service_request_to_sedp(
+    service,
+    Subscription,
+    request_guid,
+    related_endpoint=response_guid,
+  ).unwrap()
   request.add_unicast_locator(self.remote_locator)
-  let response = service
-    .response_to_sedp(Publication, response_guid, related_endpoint=request_guid)
-    .unwrap()
+  let response = @ros.ros_service_response_to_sedp(
+    service,
+    Publication,
+    response_guid,
+    related_endpoint=request_guid,
+  ).unwrap()
   response.add_unicast_locator(self.remote_locator)
   self.send_endpoint(request)
   self.send_endpoint(response)
@@ -137,17 +143,19 @@ async fn ManagedTestContext::send_service_client_endpoints(
     self.remote_prefix,
     managed_test_remote_entity(Bytes::from_array([0x71, tag, 0x02]), 0xC7),
   )
-  let request = service
-    .request_to_sedp(Publication, request_guid, related_endpoint=response_guid)
-    .unwrap()
+  let request = @ros.ros_service_request_to_sedp(
+    service,
+    Publication,
+    request_guid,
+    related_endpoint=response_guid,
+  ).unwrap()
   request.add_unicast_locator(self.remote_locator)
-  let response = service
-    .response_to_sedp(
-      Subscription,
-      response_guid,
-      related_endpoint=request_guid,
-    )
-    .unwrap()
+  let response = @ros.ros_service_response_to_sedp(
+    service,
+    Subscription,
+    response_guid,
+    related_endpoint=request_guid,
+  ).unwrap()
   response.add_unicast_locator(self.remote_locator)
   self.send_endpoint(request)
   self.send_endpoint(response)
@@ -172,23 +180,19 @@ async fn ManagedTestContext::send_topic_endpoint(
       },
     ),
   )
-  let endpoint = topic.to_sedp(kind, guid, qos~).unwrap()
+  let endpoint = @ros.ros_topic_to_sedp(topic, kind, guid, qos~).unwrap()
   endpoint.add_unicast_locator(self.remote_locator)
   self.send_endpoint(endpoint)
 }
 
 ///|
 fn managed_test_action_hashes() -> @ros_types.RosActionTypeHashes {
-  {
-    send_goal_request: "RIHS01_test_send_goal_request",
-    send_goal_response: "RIHS01_test_send_goal_response",
-    get_result_request: "RIHS01_test_get_result_request",
-    get_result_response: "RIHS01_test_get_result_response",
-    cancel_goal_request: "RIHS01_test_cancel_goal_request",
-    cancel_goal_response: "RIHS01_test_cancel_goal_response",
-    feedback: "RIHS01_test_feedback",
-    status: "RIHS01_test_status",
-  }
+  @ros_types.RosActionTypeHashes::from_parts(
+    "RIHS01_1111111111111111111111111111111111111111111111111111111111111111", "RIHS01_2222222222222222222222222222222222222222222222222222222222222222",
+    "RIHS01_3333333333333333333333333333333333333333333333333333333333333333", "RIHS01_4444444444444444444444444444444444444444444444444444444444444444",
+    "RIHS01_5555555555555555555555555555555555555555555555555555555555555555", "RIHS01_6666666666666666666666666666666666666666666666666666666666666666",
+    "RIHS01_7777777777777777777777777777777777777777777777777777777777777777", "RIHS01_8888888888888888888888888888888888888888888888888888888888888888",
+  ).unwrap()
 }
 
 ///|
@@ -269,7 +273,7 @@ async test "managed service factories roll back on discovery timeout" {
 async test "service pair registration rolls back the first endpoint on collision" {
   let context = managed_test_context()
   defer context.close()
-  let service = @ros_types.RosService::new(
+  let service = @ros_types.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   let prefix = context.participant.participant().participant_guid().prefix()
@@ -277,13 +281,12 @@ async test "service pair registration rolls back the first endpoint on collision
   let fresh_request_id = @rtps.EntityId::new(b"new", 0x03).unwrap()
   let existing_response_guid = @rtps.Guid::new(prefix, existing_response_id)
   let fresh_request_guid = @rtps.Guid::new(prefix, fresh_request_id)
-  let existing = service
-    .response_to_sedp(
-      Subscription,
-      existing_response_guid,
-      related_endpoint=fresh_request_guid,
-    )
-    .unwrap()
+  let existing = @ros.ros_service_response_to_sedp(
+    service,
+    Subscription,
+    existing_response_guid,
+    related_endpoint=fresh_request_guid,
+  ).unwrap()
   context.participant.register_endpoint(existing).unwrap()
   assert_eq(context.participant.local_endpoints().length(), 1)
   match
@@ -302,7 +305,7 @@ async test "service pair registration rolls back the first endpoint on collision
 async test "managed action client registers resources and closes cleanly" {
   let context = managed_test_context()
   defer context.close()
-  let action = @ros_types.RosAction::new(
+  let action = @ros_types.RosAction::from_name(
     "/fibonacci", "example_interfaces", "Fibonacci",
   ).unwrap()
   context.send_service_server_endpoints(action.send_goal_service(), 1)
@@ -342,7 +345,7 @@ async test "managed action client registers resources and closes cleanly" {
 async test "managed action server registers resources and closes cleanly" {
   let context = managed_test_context()
   defer context.close()
-  let action = @ros_types.RosAction::new(
+  let action = @ros_types.RosAction::from_name(
     "/fibonacci", "example_interfaces", "Fibonacci",
   ).unwrap()
   context.send_service_client_endpoints(action.send_goal_service(), 1)
@@ -382,7 +385,7 @@ async test "managed action server registers resources and closes cleanly" {
 async test "managed action factories roll back on discovery timeout" {
   let context = managed_test_context()
   defer context.close()
-  let action = @ros_types.RosAction::new(
+  let action = @ros_types.RosAction::from_name(
     "/fibonacci", "example_interfaces", "Fibonacci",
   ).unwrap()
   let hashes = managed_test_action_hashes()
@@ -413,7 +416,7 @@ async test "parameter discovery and managed client use the target node prefix" {
     ("describe_parameters", "DescribeParameters", 6),
   ]
   for (suffix, type_name, tag) in specs {
-    let service = @ros_types.RosService::new(
+    let service = @ros_types.RosService::from_name(
       "/node/" + suffix,
       "rcl_interfaces",
       type_name,

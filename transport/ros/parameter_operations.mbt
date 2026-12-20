@@ -19,15 +19,17 @@ fn ros_parameter_write_names(
 ///|
 fn ros_parameter_encode_parameters_request(
   parameters : Array[(String, @ros_types.RosParameterValue)],
-) -> Bytes {
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   writer.write_u32(parameters.length().reinterpret_as_uint())
   for parameter in parameters {
     let (name, value) = parameter
     writer.write_string(name)
-    value.write_cdr(writer)
+    if value.write_cdr(writer) is Err(message) {
+      return Err(message)
+    }
   }
-  writer.to_bytes()
+  Ok(writer.to_bytes())
 }
 
 ///|
@@ -332,7 +334,10 @@ pub async fn RosParameterClient::set_parameters(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let request = ros_parameter_encode_parameters_request(parameters)
+  let request = match ros_parameter_encode_parameters_request(parameters) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   let response = match ros_parameter_call(self.set_client, request) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -370,7 +375,10 @@ pub async fn RosParameterClient::set_parameters_atomically(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let request = ros_parameter_encode_parameters_request(parameters)
+  let request = match ros_parameter_encode_parameters_request(parameters) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   let response = match ros_parameter_call(self.set_atomically_client, request) {
     Ok(value) => value
     Err(message) => return Err(message)

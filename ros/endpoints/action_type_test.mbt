@@ -1,29 +1,69 @@
 ///|
 fn fibonacci_action_message_type(
+  package_name : String,
   type_name : String,
-) -> @endpoints.RosMessageType[Int32] {
-  @endpoints.RosMessageType::new(
-    "example_interfaces",
+  hash : String,
+) -> @message_type.RosMessageType[Int32] {
+  @message_type.RosMessageType::from_parts(
+    package_name,
     "action",
     type_name,
-    "RIHS01_" + type_name,
+    hash,
     fn(value) {
       let writer = @cdr.Writer::new()
       writer.write_i32(value)
       Ok(writer.to_bytes())
     },
     fn(payload) {
-      let reader = @cdr.Reader::from_bytes(payload).unwrap()
-      reader.read_i32()
+      let reader = match @cdr.Reader::from_bytes(payload) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let value = match reader.read_i32() {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      if !reader.remaining_is_zero_filled() {
+        return Err(
+          @errors.RosError::invalid_data("trailing bytes after action test"),
+        )
+      }
+      Ok(value)
     },
+    fn(value, writer) {
+      writer.write_i32(value)
+      Ok(())
+    },
+    fn(reader) { reader.read_i32() },
+  ).unwrap()
+}
+
+///|
+fn fibonacci_goal_type() -> @message_type.RosMessageType[Int32] {
+  fibonacci_action_message_type(
+    "example_interfaces", "Fibonacci_Goal", "RIHS01_0000000000000000000000000000000000000000000000000000000000000001",
+  )
+}
+
+///|
+fn fibonacci_result_type() -> @message_type.RosMessageType[Int32] {
+  fibonacci_action_message_type(
+    "example_interfaces", "Fibonacci_Result", "RIHS01_0000000000000000000000000000000000000000000000000000000000000002",
+  )
+}
+
+///|
+fn fibonacci_feedback_type() -> @message_type.RosMessageType[Int32] {
+  fibonacci_action_message_type(
+    "example_interfaces", "Fibonacci_Feedback", "RIHS01_0000000000000000000000000000000000000000000000000000000000000003",
   )
 }
 
 ///|
 test "typed ROS action descriptor validates and encodes all messages" {
-  let goal_type = fibonacci_action_message_type("Fibonacci_Goal")
-  let result_type = fibonacci_action_message_type("Fibonacci_Result")
-  let feedback_type = fibonacci_action_message_type("Fibonacci_Feedback")
+  let goal_type = fibonacci_goal_type()
+  let result_type = fibonacci_result_type()
+  let feedback_type = fibonacci_feedback_type()
   let action_type = @endpoints.RosActionType::from_name(
     "/fibonacci", "example_interfaces", "Fibonacci", goal_type, result_type, feedback_type,
   ).unwrap()
@@ -46,40 +86,59 @@ test "typed ROS action descriptor validates and encodes all messages" {
 
 ///|
 test "typed ROS action descriptor rejects mismatched message identities" {
-  let action = @endpoints.RosAction::new(
+  let action = @endpoints.RosAction::from_name(
     "/fibonacci", "example_interfaces", "Fibonacci",
   ).unwrap()
-  let goal_type = fibonacci_action_message_type("Fibonacci_Goal")
-  let result_type = fibonacci_action_message_type("Fibonacci_Result")
-  let feedback_type = fibonacci_action_message_type("Fibonacci_Feedback")
+  let goal_type = fibonacci_goal_type()
+  let result_type = fibonacci_result_type()
+  let feedback_type = fibonacci_feedback_type()
   assert_true(
     @endpoints.RosActionType::new(action, result_type, goal_type, feedback_type)
     is Err(_),
   )
-  let wrong_namespace = @endpoints.RosMessageType::new(
+  let wrong_namespace = fibonacci_action_message_type(
+    "example_interfaces", "Fibonacci_Goal", "RIHS01_0000000000000000000000000000000000000000000000000000000000000004",
+  )
+  let wrong_namespace_type = @message_type.RosMessageType::from_parts(
     "example_interfaces",
     "msg",
     "Fibonacci_Goal",
-    "RIHS01_goal",
-    fn(value) { goal_type.encode(value) },
-    fn(payload) { goal_type.decode(payload) },
-  )
+    "RIHS01_0000000000000000000000000000000000000000000000000000000000000004",
+    fn(value) { wrong_namespace.encode(value) },
+    fn(payload) { wrong_namespace.decode(payload) },
+    fn(value, writer) { wrong_namespace.write_body(writer, value) },
+    fn(reader) { wrong_namespace.read_body(reader) },
+  ).unwrap()
   assert_true(
     @endpoints.RosActionType::new(
-      action, wrong_namespace, result_type, feedback_type,
+      action, wrong_namespace_type, result_type, feedback_type,
     )
     is Err(_),
   )
-  let wrong_package = @endpoints.RosMessageType::new(
-    "other_interfaces",
-    "action",
-    "Fibonacci_Feedback",
-    "RIHS01_feedback",
-    fn(value) { feedback_type.encode(value) },
-    fn(payload) { feedback_type.decode(payload) },
+  let wrong_package_type = fibonacci_action_message_type(
+    "other_interfaces", "Fibonacci_Feedback", "RIHS01_0000000000000000000000000000000000000000000000000000000000000005",
   )
   assert_true(
-    @endpoints.RosActionType::new(action, goal_type, result_type, wrong_package)
+    @endpoints.RosActionType::new(
+      action, goal_type, result_type, wrong_package_type,
+    )
+    is Err(_),
+  )
+}
+
+///|
+test "action type hashes validate RIHS01 strings" {
+  let valid = "RIHS01_0000000000000000000000000000000000000000000000000000000000000001"
+  assert_true(
+    @endpoints.RosActionTypeHashes::from_parts(
+      valid, valid, valid, valid, valid, valid, valid, valid,
+    )
+    is Ok(_),
+  )
+  assert_true(
+    @endpoints.RosActionTypeHashes::from_parts(
+      "RIHS01_short", valid, valid, valid, valid, valid, valid, valid,
+    )
     is Err(_),
   )
 }

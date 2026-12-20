@@ -10,11 +10,12 @@ pub async fn send_ros_discovery_info(
   writer_sequence_number : Int64,
   destination : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
+  let payload = match info.to_cdr_bytes() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   let data = @rtps.DataSubmessage::new(
-    reader_id,
-    writer_id,
-    writer_sequence_number,
-    info.to_cdr_bytes(),
+    reader_id, writer_id, writer_sequence_number, payload,
   )
   @wire.send_rtps_message(
     socket,

@@ -22,11 +22,23 @@ async fn main {
       return
     }
   }
-  let publisher = match
-    node.create_publisher_for(
-      "/chatter",
-      @std_msgs.StringMessage::type_support(),
-    ) {
+  let topic_type = match @std_msgs.StringMessage::type_support() {
+    Ok(message_type) =>
+      match @ros.RosTopicType::from_name("/chatter", message_type) {
+        Ok(value) => value
+        Err(message) => {
+          println(message.to_string())
+          ignore(node.dispose_and_close())
+          return
+        }
+      }
+    Err(message) => {
+      println(message.to_string())
+      ignore(node.dispose_and_close())
+      return
+    }
+  }
+  let publisher = match node.create_publisher_for(topic_type) {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())

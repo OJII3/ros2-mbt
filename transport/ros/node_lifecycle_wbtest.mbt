@@ -50,7 +50,7 @@ fn lifecycle_remote_prefix() -> @rtps.GuidPrefix {
 
 ///|
 fn lifecycle_topic() -> @ros_types.RosTopic {
-  @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String").unwrap()
+  @ros_types.RosTopic::from_name("/chatter", "std_msgs", "msg", "String").unwrap()
 }
 
 ///|
@@ -87,16 +87,15 @@ fn lifecycle_remote_publication(
   qos : @rtps.SedpQos,
   locator : @rtps.Locator,
 ) -> @rtps.SedpEndpointData {
-  let publication = topic
-    .to_sedp(
-      Publication,
-      @rtps.Guid::new(
-        lifecycle_remote_prefix(),
-        @rtps.EntityId::new(b"pub", 0x03).unwrap(),
-      ),
-      qos~,
-    )
-    .unwrap()
+  let publication = ros_topic_to_sedp(
+    topic,
+    Publication,
+    @rtps.Guid::new(
+      lifecycle_remote_prefix(),
+      @rtps.EntityId::new(b"pub", 0x03).unwrap(),
+    ),
+    qos~,
+  ).unwrap()
   publication.add_unicast_locator(locator)
   publication
 }
@@ -107,16 +106,15 @@ fn lifecycle_remote_subscription(
   qos : @rtps.SedpQos,
   locator : @rtps.Locator,
 ) -> @rtps.SedpEndpointData {
-  let subscription = topic
-    .to_sedp(
-      Subscription,
-      @rtps.Guid::new(
-        lifecycle_remote_prefix(),
-        @rtps.EntityId::new(b"sub", 0x04).unwrap(),
-      ),
-      qos~,
-    )
-    .unwrap()
+  let subscription = ros_topic_to_sedp(
+    topic,
+    Subscription,
+    @rtps.Guid::new(
+      lifecycle_remote_prefix(),
+      @rtps.EntityId::new(b"sub", 0x04).unwrap(),
+    ),
+    qos~,
+  ).unwrap()
   subscription.add_unicast_locator(locator)
   subscription
 }
@@ -649,9 +647,12 @@ async test "timer handle cancel and executor shutdown with active timers" {
     helper.user_socket.close()
     helper.discovery_socket.close()
   }
-  let string_support = @ros_types.StringMessage::type_support()
+  let string_support = @ros_types.StringMessage::type_support().unwrap()
+  let unused_topic = @ros_types.RosTopicType::from_name(
+    "/unused", string_support,
+  ).unwrap()
   let active_subscription = helper.node
-    .create_subscription_for("/unused", string_support, fn(_) { Ok(()) })
+    .create_subscription_for(unused_topic, fn(_) { Ok(()) })
     .unwrap()
   let executor = Executor::new()
   executor.add_node(helper.node).unwrap()
@@ -758,16 +759,15 @@ async test "failed subscription creation rolls back endpoint and node state" {
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let topic = lifecycle_topic()
-  let publication = topic
-    .to_sedp(
-      Publication,
-      @rtps.Guid::new(
-        lifecycle_remote_prefix(),
-        @rtps.EntityId::new(b"bad", 0x03).unwrap(),
-      ),
-      qos=@rtps.SedpQos::reliable(),
-    )
-    .unwrap()
+  let publication = ros_topic_to_sedp(
+    topic,
+    Publication,
+    @rtps.Guid::new(
+      lifecycle_remote_prefix(),
+      @rtps.EntityId::new(b"bad", 0x03).unwrap(),
+    ),
+    qos=@rtps.SedpQos::reliable(),
+  ).unwrap()
   publication.add_unicast_locator(lifecycle_bad_locator())
   lifecycle_ingest_sedp_endpoint(helper, sender, publication)
   assert_eq(helper.participant.graph().publication_count(), 1)
@@ -794,16 +794,15 @@ async test "failed publisher creation rolls back endpoint and node state" {
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let topic = lifecycle_topic()
-  let subscription = topic
-    .to_sedp(
-      Subscription,
-      @rtps.Guid::new(
-        lifecycle_remote_prefix(),
-        @rtps.EntityId::new(b"bad", 0x04).unwrap(),
-      ),
-      qos=@rtps.SedpQos::reliable(),
-    )
-    .unwrap()
+  let subscription = ros_topic_to_sedp(
+    topic,
+    Subscription,
+    @rtps.Guid::new(
+      lifecycle_remote_prefix(),
+      @rtps.EntityId::new(b"bad", 0x04).unwrap(),
+    ),
+    qos=@rtps.SedpQos::reliable(),
+  ).unwrap()
   subscription.add_unicast_locator(lifecycle_bad_locator())
   lifecycle_ingest_sedp_endpoint(helper, sender, subscription)
   assert_eq(helper.participant.graph().subscription_count(), 1)
@@ -1101,16 +1100,15 @@ async test "concurrent publishers serialize writer state and deliver every sampl
     ),
   )
   .unwrap()
-  let local_publication = topic
-    .to_sedp(
-      Publication,
-      @rtps.Guid::new(
-        helper.participant.participant().participant_guid().prefix(),
-        publisher.publisher.writer.writer_id,
-      ),
-      qos=@rtps.SedpQos::reliable(),
-    )
-    .unwrap()
+  let local_publication = ros_topic_to_sedp(
+    topic,
+    Publication,
+    @rtps.Guid::new(
+      helper.participant.participant().participant_guid().prefix(),
+      publisher.publisher.writer.writer_id,
+    ),
+    qos=@rtps.SedpQos::reliable(),
+  ).unwrap()
   local_publication.add_unicast_locator(helper.participant.user_locator())
   let remote_subscription = ReliableRosSubscription::new_for_publication({
     topic,

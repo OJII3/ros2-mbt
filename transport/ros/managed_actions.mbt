@@ -31,8 +31,8 @@ pub async fn RosParticipant::create_action_client(
       self.register_managed_service_client(
         send_goal,
         ownership,
-        request_type_hash=type_hashes.send_goal_request,
-        response_type_hash=type_hashes.send_goal_response,
+        request_type_hash=type_hashes.send_goal_request(),
+        response_type_hash=type_hashes.send_goal_response(),
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -41,8 +41,8 @@ pub async fn RosParticipant::create_action_client(
       self.register_managed_service_client(
         get_result,
         ownership,
-        request_type_hash=type_hashes.get_result_request,
-        response_type_hash=type_hashes.get_result_response,
+        request_type_hash=type_hashes.get_result_request(),
+        response_type_hash=type_hashes.get_result_response(),
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -51,8 +51,8 @@ pub async fn RosParticipant::create_action_client(
       self.register_managed_service_client(
         cancel_goal,
         ownership,
-        request_type_hash=type_hashes.cancel_goal_request,
-        response_type_hash=type_hashes.cancel_goal_response,
+        request_type_hash=type_hashes.cancel_goal_request(),
+        response_type_hash=type_hashes.cancel_goal_response(),
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -84,7 +84,7 @@ pub async fn RosParticipant::create_action_client(
         Subscription,
         feedback_reader_id,
         feedback_qos,
-        type_hash=type_hashes.feedback,
+        type_hash=type_hashes.feedback(),
       )
       is Err(message) {
       return Err(message)
@@ -94,7 +94,7 @@ pub async fn RosParticipant::create_action_client(
         Subscription,
         status_reader_id,
         status_qos,
-        type_hash=type_hashes.status,
+        type_hash=type_hashes.status(),
       )
       is Err(message) {
       return Err(message)
@@ -256,8 +256,8 @@ pub async fn RosParticipant::create_action_server(
       self.register_managed_service_server(
         send_goal,
         ownership,
-        request_type_hash=type_hashes.send_goal_request,
-        response_type_hash=type_hashes.send_goal_response,
+        request_type_hash=type_hashes.send_goal_request(),
+        response_type_hash=type_hashes.send_goal_response(),
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -266,8 +266,8 @@ pub async fn RosParticipant::create_action_server(
       self.register_managed_service_server(
         get_result,
         ownership,
-        request_type_hash=type_hashes.get_result_request,
-        response_type_hash=type_hashes.get_result_response,
+        request_type_hash=type_hashes.get_result_request(),
+        response_type_hash=type_hashes.get_result_response(),
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -276,8 +276,8 @@ pub async fn RosParticipant::create_action_server(
       self.register_managed_service_server(
         cancel_goal,
         ownership,
-        request_type_hash=type_hashes.cancel_goal_request,
-        response_type_hash=type_hashes.cancel_goal_response,
+        request_type_hash=type_hashes.cancel_goal_request(),
+        response_type_hash=type_hashes.cancel_goal_response(),
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -309,7 +309,7 @@ pub async fn RosParticipant::create_action_server(
         Publication,
         feedback_writer_id,
         feedback_qos,
-        type_hash=type_hashes.feedback,
+        type_hash=type_hashes.feedback(),
       )
       is Err(message) {
       return Err(message)
@@ -319,7 +319,7 @@ pub async fn RosParticipant::create_action_server(
         Publication,
         status_writer_id,
         status_qos,
-        type_hash=type_hashes.status,
+        type_hash=type_hashes.status(),
       )
       is Err(message) {
       return Err(message)

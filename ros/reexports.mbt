@@ -1,14 +1,26 @@
 ///|
 /// Keep the existing `@ros` API stable while implementation lives in subpackages.
 pub using @names {
+  RIHS01_PREFIX,
+  TYPE_HASH_HEX_LENGTH,
+  dds_topic_to_ros_name,
+  dds_type_to_ros_type,
   ros_name_to_dds,
   ros_service_request_to_dds,
   ros_service_response_to_dds,
   ros_topic_to_dds,
+  ros_type_hash_is_valid,
   ros_type_path_to_dds,
   ros_type_to_dds,
   type DdsTopicKind,
+  type RosName,
+  type RosTypeHash,
+  type RosTypeIdentity,
+  type RosTypeReference,
 }
+
+///|
+pub using @message_type {type RosMessageType}
 
 ///|
 pub using @endpoints {
@@ -16,11 +28,11 @@ pub using @endpoints {
   type RosAction,
   type RosActionType,
   type RosActionTypeHashes,
-  type RosMessageType,
   type RosService,
   type RosServicePayloadHeader,
   type RosServiceType,
   type RosTopic,
+  type RosTopicType,
 }
 
 ///|

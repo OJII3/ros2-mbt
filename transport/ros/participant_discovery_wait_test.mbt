@@ -215,7 +215,7 @@ async test "service and parameter endpoint discovery report clear timeouts" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let action = @ros_types.RosAction::new(
+  let action = @ros_types.RosAction::from_name(
     "/fibonacci", "example_interfaces", "Fibonacci",
   ).unwrap()
   let started = @async.now()

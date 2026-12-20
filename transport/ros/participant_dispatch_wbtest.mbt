@@ -67,7 +67,7 @@ async test "participant dispatcher recovers a dropped graph announcement" {
     @rtps.Guid::new(local_prefix, publication_id),
   ).unwrap()
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
-  let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker").unwrap()
+  let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
   graph_node.add_writer_gid(gid)
   info.add_node(graph_node)
   participant.ros_graph.graph_publishers[0].publisher
@@ -81,5 +81,5 @@ async test "participant dispatcher recovers a dropped graph announcement" {
   )
   ignore(participant.receive_user_message().unwrap())
   let (recovered, _) = @async.with_timeout(3000, () => remote_reader.receive()).unwrap()
-  assert_eq(recovered.to_cdr_bytes(), info.to_cdr_bytes())
+  assert_eq(recovered.to_cdr_bytes().unwrap(), info.to_cdr_bytes().unwrap())
 }

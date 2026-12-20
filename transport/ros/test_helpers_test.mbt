@@ -174,11 +174,11 @@ fn test_add_two_ints_service_type() -> @ros_types.RosServiceType[
   TestAddTwoIntsRequest,
   TestAddTwoIntsResponse,
 ] {
-  let request_type : @ros_types.RosMessageType[TestAddTwoIntsRequest] = @ros_types.RosMessageType::new(
+  let request_type : @ros_types.RosMessageType[TestAddTwoIntsRequest] = @ros_types.RosMessageType::from_parts(
     "example_interfaces",
     "srv",
     "AddTwoInts_Request",
-    "RIHS01_test_request",
+    "RIHS01_1111111111111111111111111111111111111111111111111111111111111111",
     fn(request : TestAddTwoIntsRequest) {
       let writer = @cdr.Writer::new()
       writer.write_i64(request.a)
@@ -205,12 +205,28 @@ fn test_add_two_ints_service_type() -> @ros_types.RosServiceType[
       }
       Ok({ a, b, })
     },
-  )
-  let response_type : @ros_types.RosMessageType[TestAddTwoIntsResponse] = @ros_types.RosMessageType::new(
+    fn(request : TestAddTwoIntsRequest, writer : @cdr.Writer) {
+      writer.write_i64(request.a)
+      writer.write_i64(request.b)
+      Ok(())
+    },
+    fn(reader : @cdr.Reader) {
+      let a = match reader.read_i64() {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let b = match reader.read_i64() {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      Ok({ a, b, })
+    },
+  ).unwrap()
+  let response_type : @ros_types.RosMessageType[TestAddTwoIntsResponse] = @ros_types.RosMessageType::from_parts(
     "example_interfaces",
     "srv",
     "AddTwoInts_Response",
-    "RIHS01_test_response",
+    "RIHS01_2222222222222222222222222222222222222222222222222222222222222222",
     fn(response : TestAddTwoIntsResponse) {
       let writer = @cdr.Writer::new()
       writer.write_i64(response.sum)
@@ -232,7 +248,12 @@ fn test_add_two_ints_service_type() -> @ros_types.RosServiceType[
       }
       Ok({ sum, })
     },
-  )
+    fn(response : TestAddTwoIntsResponse, writer : @cdr.Writer) {
+      writer.write_i64(response.sum)
+      Ok(())
+    },
+    fn(reader : @cdr.Reader) { reader.read_i64().map(fn(sum) { { sum, } }) },
+  ).unwrap()
   @ros_types.RosServiceType::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts", request_type, response_type,
   ).unwrap()

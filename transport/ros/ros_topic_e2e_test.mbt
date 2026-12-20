@@ -14,7 +14,7 @@ async test "ROS String topic flows through discovered best-effort endpoints" {
     Err(message) => fail(message.to_string())
   }
   let topic = match
-    @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
+    @ros_types.RosTopic::from_name("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -25,7 +25,8 @@ async test "ROS String topic flows through discovered best-effort endpoints" {
     1,
   )
   let publication = match
-    topic.to_sedp(
+    @ros.ros_topic_to_sedp(
+      topic,
       Publication,
       @rtps.Guid::new(prefix, writer_id),
       qos=best_effort_qos,
@@ -34,7 +35,8 @@ async test "ROS String topic flows through discovered best-effort endpoints" {
     Err(message) => fail(message.to_string())
   }
   let subscription = match
-    topic.to_sedp(
+    @ros.ros_topic_to_sedp(
+      topic,
       Subscription,
       @rtps.Guid::new(prefix, reader_id),
       qos=best_effort_qos,
@@ -78,7 +80,7 @@ async test "ROS String topic flows through discovered best-effort endpoints" {
     Err(message) => fail(message.to_string())
   }
   let message = @ros_types.StringMessage::new("hello from MoonBit")
-  match writer.write(message.to_cdr_bytes()) {
+  match writer.write(message.to_cdr_bytes().unwrap()) {
     Ok(_) => ()
     Err(error) => fail(error.to_string())
   }
@@ -218,7 +220,7 @@ async test "two discovery services establish a ROS String data path" {
     Err(message) => fail(message.to_string())
   }
   let topic = match
-    @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String") {
+    @ros_types.RosTopic::from_name("/chatter", "std_msgs", "msg", "String") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -237,7 +239,8 @@ async test "two discovery services establish a ROS String data path" {
     1,
   )
   let publication = match
-    topic.to_sedp(
+    @ros.ros_topic_to_sedp(
+      topic,
       Publication,
       @rtps.Guid::new(publisher_prefix, publisher_id),
       qos=best_effort_qos,
@@ -246,7 +249,8 @@ async test "two discovery services establish a ROS String data path" {
     Err(message) => fail(message.to_string())
   }
   let subscription = match
-    topic.to_sedp(
+    @ros.ros_topic_to_sedp(
+      topic,
       Subscription,
       @rtps.Guid::new(subscriber_prefix, subscriber_id),
       qos=best_effort_qos,
@@ -317,7 +321,7 @@ async test "two discovery services establish a ROS String data path" {
   }
   match
     writer.write(
-      @ros_types.StringMessage::new("discovered hello").to_cdr_bytes(),
+      @ros_types.StringMessage::new("discovered hello").to_cdr_bytes().unwrap(),
     ) {
     Ok(_) => ()
     Err(message) => fail(message.to_string())

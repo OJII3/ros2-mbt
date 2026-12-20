@@ -49,15 +49,9 @@ async test "ROS participant ingests ros_discovery_info samples" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let gid = match @ros_types.Gid::new(b"0123456789abcdef") {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
+  let gid = @ros_types.Gid::new(b"0123456789abcdef")
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
-  let node = match @ros_types.NodeEntitiesInfo::new("/demo", "talker") {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
+  let node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
   info.add_node(node)
   match
     @ros.send_ros_discovery_info(
@@ -79,7 +73,7 @@ async test "ROS participant ingests ros_discovery_info samples" {
     Err(message) => fail(message.to_string())
   }
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
-  assert_eq(decoded.to_cdr_bytes(), info.to_cdr_bytes())
+  assert_eq(decoded.to_cdr_bytes().unwrap(), info.to_cdr_bytes().unwrap())
   assert_eq(ros_participant.graph().ros_participant_count(), 1)
   ros_participant.close()
   sender.close()
@@ -216,21 +210,15 @@ async test "reliable ros_discovery_info reaches a discovered reader" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let gid = match @ros_types.Gid::new(b"0123456789abcdef") {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
+  let gid = @ros_types.Gid::new(b"0123456789abcdef")
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
-  let node = match @ros_types.NodeEntitiesInfo::new("/demo", "talker") {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
+  let node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
   let writer_gid = @ros_types.gid_from_guid(
     @rtps.Guid::new(publisher_prefix, publisher_id),
   ).unwrap()
   node.add_writer_gid(writer_gid)
   info.add_node(node)
-  match writer.write(info.to_cdr_bytes()) {
+  match writer.write(info.to_cdr_bytes().unwrap()) {
     Ok(_) => ()
     Err(message) => fail(message.to_string())
   }
@@ -253,7 +241,7 @@ async test "reliable ros_discovery_info reaches a discovered reader" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  assert_eq(decoded.to_cdr_bytes(), info.to_cdr_bytes())
+  assert_eq(decoded.to_cdr_bytes().unwrap(), info.to_cdr_bytes().unwrap())
   assert_eq(decoded.node_entities_info_seq().length(), 1)
   assert_eq(heartbeat.last_sequence_number(), 1L)
   assert_eq(acknack.bitmap_base(), 2L)

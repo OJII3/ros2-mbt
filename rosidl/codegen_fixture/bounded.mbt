@@ -17,16 +17,20 @@ pub const Bounded_TYPE_HASH : String = "RIHS01_69505d1f37dd3187aa9337a7c6103be47
 
 ///|
 /// Return the ROS message identity and CDR codecs for this type.
-pub fn Bounded::type_support() -> @endpoints.RosMessageType[Bounded] {
-  @endpoints.RosMessageType::new(
+/// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, and `OJII3/ros2-mbt/ros/message_type` as `@message_type`.
+pub fn Bounded::type_support() -> Result[
+  @message_type.RosMessageType[Bounded],
+  @errors.RosError,
+] {
+  @message_type.RosMessageType::from_parts(
     "demo",
     "msg",
     "Bounded",
     Bounded_TYPE_HASH,
     Bounded::to_cdr_bytes,
     Bounded::from_cdr_bytes,
-    write_cdr=Bounded::write_cdr,
-    read_cdr=Bounded::read_cdr,
+    Bounded::write_cdr,
+    Bounded::read_cdr,
   )
 }
 
@@ -118,7 +122,7 @@ pub fn Bounded::from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if reader.remaining() != 0 {
+  if !reader.remaining_is_zero_filled() {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after generated ROS message",

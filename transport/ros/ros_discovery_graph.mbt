@@ -39,14 +39,10 @@ fn RosDiscoveryState::remove_endpoint(
   for info in self.ros_participants {
     let updated = @ros_types.ParticipantEntitiesInfo::new(info.gid())
     for node in info.node_entities_info_seq() {
-      let updated_node = match
-        @ros_types.NodeEntitiesInfo::new(
-          node.node_namespace(),
-          node.node_name(),
-        ) {
-        Ok(value) => value
-        Err(_) => continue
-      }
+      let updated_node = @ros_types.NodeEntitiesInfo::new(
+        node.node_namespace(),
+        node.node_name(),
+      )
       for gid in node.reader_gid_seq() {
         if gid.data() != endpoint_gid_bytes {
           updated_node.add_reader_gid(gid)

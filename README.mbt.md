@@ -40,6 +40,25 @@ The module is organized into focused packages:
 - `rtps` — RTPS wire and discovery types
 - `transport` — UDP transport, discovery, topics, services, and actions
 
+Canonical implementation packages and facades:
+
+- `ros/names` holds validated name, interface-identity, type-reference, and
+  RIHS01 hash/value types plus centralized ROS/DDS name conversions.
+- `ros/message_type` defines `RosMessageType[T]` with validated metadata and
+  mandatory nested CDR body codecs; generated message packages depend on it
+  directly rather than on endpoints or transport packages.
+- `ros/endpoints` holds pure ROS topic, service, and action descriptors with
+  no RTPS dependency. SEDP projection helpers live in `transport/ros` and are
+  re-exported by `transport`.
+- `ros/introspection` separates the message schema model and resolver from
+  the async `AMENT_PREFIX_PATH`/built-in source loader; `ros/dynamic` decodes
+  payloads and formats YAML over that model.
+- `rosidl/compiler` uses the shared type-reference parser from `ros/names`
+  for workspace resolution, hashing, and code generation.
+
+The top-level `ros`, `rosidl`, and `transport` packages are convenience
+facades that re-export these canonical subpackages.
+
 `Udp` sockets have explicit owners: the code that binds or creates a socket
 closes it, while protocol endpoints and sessions that receive a socket borrow
 it and never close it. `RosParticipant::new_ddsi` and `RosNode` own their
@@ -85,8 +104,9 @@ take descriptive `*Config` records instead of long positional argument lists;
 `receive_sockets` label. `RosParameterEndpoints::discover` takes the target node
 or parameter service prefix and derives the six standard `rcl_interfaces`
 parameter services. Endpoint metadata helpers use labelled optional arguments
-with standard defaults: `RosTopic::to_sedp` and
-`RosService::request_to_sedp`/`response_to_sedp` accept `qos`, `type_hash`, and
+with standard defaults: the `transport` SEDP projection helpers
+`ros_topic_to_sedp`, `ros_service_request_to_sedp`, and
+`ros_service_response_to_sedp` accept `qos`, `type_hash`, and
 `related_endpoint` options; `RosParticipant::register_*` methods accept
 optional type hashes; and `ReliableDataWriter::write` returns the written
 `SampleIdentity` while accepting an optional `related_sample_identity`.
@@ -246,9 +266,12 @@ ros2-mbt topic echo /chatter
 ```
 
 `topic echo` uses definitions under `AMENT_PREFIX_PATH` when available and
-falls back to bundled schemas for message types supported by this project. It
-decodes nested messages, primitive fields, arrays, and strings in MoonBit, and
-does not invoke the `ros2` executable. Reliable and best-effort publishers are
+falls back to bundled schemas for message types supported by this project,
+including `rcl_interfaces` and `rmw_dds_common`. Schema loading and source
+discovery are separate from the introspection model and resolver; both use the
+validated ROS name and type-reference parser from `ros/names`. It decodes
+nested messages, primitive fields, arrays, and strings in MoonBit, and does
+not invoke the `ros2` executable. Reliable and best-effort publishers are
 received using subscriptions with compatible reliability and durability. The
 current reader transport attaches to one publisher per invocation. The talker
 examples send to every discovered matching subscription and continue
@@ -357,14 +380,30 @@ time.
 - On macOS, running multiple participants on the same host can be unreliable
   because of UDP multicast port sharing.
 - Not every ROS 2 message type or QoS combination has been tested.
+- Introspection and `ros/dynamic` currently decode messages and format YAML;
+  dynamic message encoding is not implemented.
 
 ## Typed service, action, and parameter APIs
 
-Generated `type_support()` descriptors carry a ROS message's identity, RIHS01
-hash, and CDR codecs (`RosMessageType[T]`). Topics use them through
-`RosNode::create_publisher_for` and `create_subscription_for`; generated
-descriptors also include nested `write_cdr`/`read_cdr` callbacks so messages
-can be encoded inside other CDR payloads.
+ROS names, interface identities, and RIHS01 type hashes are represented by
+validated value types in `ros/names` (`RosName`, `RosTypeIdentity`,
+`RosTypeReference`, and `RosTypeHash`) with centralized ROS/DDS conversions.
+Generated and hand-written message packages expose one coherent CDR contract:
+`new` returns the message value, while `write_cdr`, `read_cdr`, `to_cdr_bytes`,
+and `from_cdr_bytes` return `Result` and enforce bounds at serialization.
+Trailing zero-filled CDR padding is accepted uniformly, while non-zero trailing
+bytes are rejected.
+
+Generated `type_support()` returns
+`Result[RosMessageType[T], RosError]`, carrying a validated interface identity,
+RIHS01 hash, standalone codecs, and mandatory nested `write_cdr`/`read_cdr`
+codecs so messages can be encoded inside other CDR payloads. Generated packages
+depend directly on `ros/message_type` rather than on endpoint or RTPS packages.
+Topics use message descriptors through `RosTopicType[T]`, which validates the
+topic name and pairing:
+`RosNode::create_publisher_for` and `create_subscription_for` accept a
+`RosTopicType[T]`; build one with `RosTopicType::from_name(topic, support)` or
+`RosTopicType::new(topic, support)`.
 
 Services and actions compose message descriptors into typed interfaces:
 
@@ -405,8 +444,8 @@ let add_two_ints = @ros.RosServiceType::from_name(
   "/add_two_ints",
   "example_interfaces",
   "AddTwoInts",
-  AddTwoInts_Request::type_support(),
-  AddTwoInts_Response::type_support(),
+  AddTwoInts_Request::type_support().unwrap(),
+  AddTwoInts_Response::type_support().unwrap(),
 ).unwrap()
 
 ///|
@@ -423,11 +462,13 @@ configures a fresh DDSI participant; participant IDs must be unique for each
 participant on the same host and domain. The node API defaults to reliable,
 volatile topic endpoints and supports configurable QoS
 (`@rtps.SedpQos::reliable()` / `@rtps.SedpQos::best_effort()`). The example
-uses `type_support()` to keep the ROS type name, type hash, and CDR codecs
-together. Read published samples with `ros2 topic echo /chatter`.
+uses `type_support()` and `RosTopicType` to keep the validated ROS type
+identity, type hash, and CDR codecs together. Read published samples with
+`ros2 topic echo /chatter`.
 
 ```moonbit nocheck
 import {
+  "OJII3/ros2-mbt/ros" @ros,
   "OJII3/ros2-mbt/ros/messages/std_msgs" @std_msgs,
   "OJII3/ros2-mbt/transport" @transport,
 }
@@ -440,10 +481,11 @@ async main {
     participant_id=42U,
     ip=0x7F000001U,
   ).unwrap()
-  let publisher = node.create_publisher_for(
+  let topic_type = @ros.RosTopicType::from_name(
     "/chatter",
-    @std_msgs.StringMessage::type_support(),
+    @std_msgs.StringMessage::type_support().unwrap(),
   ).unwrap()
+  let publisher = node.create_publisher_for(topic_type).unwrap()
   let timer = node.create_timer(1000, async fn() {
     match publisher.publish(@std_msgs.StringMessage::new("hello")) {
       Ok(_) => ()
@@ -463,6 +505,8 @@ Run the finite publisher with `moon run examples/node_talker`; it reads
 `RosNode::create_publisher` and `create_publisher_for` return a
 `RosNodePublisher`; `RosNode::create_subscription` and
 `create_subscription_for` return a `RosSubscriptionHandle`;
+`create_publisher_for`/`create_subscription_for` accept a `RosTopicType[T]`, while
+the raw methods accept explicit `RosTopic`, type-hash, and codec metadata;
 `RosNode::create_timer` returns a `RosTimerHandle`. All three handles expose
 `is_active()` and an idempotent `cancel()` that stops future work and remains
 safe after repeated cancellation or after the node or executor has shut down.

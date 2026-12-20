@@ -42,7 +42,7 @@ fn ros_parameter_service(
   response_type_hash : String,
 ) -> Result[RosParameterService, @errors.RosError] {
   let service = match
-    @ros_types.RosService::new(
+    @ros_types.RosService::from_name(
       prefix + "/" + suffix,
       "rcl_interfaces",
       type_name,

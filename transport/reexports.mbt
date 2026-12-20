@@ -48,6 +48,9 @@ pub using @discovery {
 
 ///|
 pub using @ros_transport {
+  ros_service_request_to_sedp,
+  ros_service_response_to_sedp,
+  ros_topic_to_sedp,
   type ReliableRosDiscoveryPublisher,
   type ReliableRosDiscoveryPublisherConfig,
   type ReliableRosDiscoverySubscription,

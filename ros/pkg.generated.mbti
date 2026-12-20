@@ -61,6 +61,8 @@ pub const Pose_TYPE_HASH : String = "RIHS01_d501954e9476cea2996984e812054b68026a
 
 pub const Quaternion_TYPE_HASH : String = "RIHS01_8a765f66778c8ff7c8ab94afcc590a2ed5325a1d9a076ffff38fbce36f458684"
 
+pub const RIHS01_PREFIX : String = "RIHS01_"
+
 pub const ROS_ACTION_GOAL_STATUS_ABORTED : Int32 = 6
 
 pub const ROS_ACTION_GOAL_STATUS_ACCEPTED : Int32 = 1
@@ -109,6 +111,8 @@ pub const RegionOfInterest_TYPE_HASH : String = "RIHS01_ad16bcba5f9131dcdba6fbde
 
 pub const STD_MSGS_STRING_TYPE_HASH : String = "RIHS01_df668c740482bbd48fb39d76a70dfd4bd59db1288021743503259e948f6b1a18"
 
+pub const TYPE_HASH_HEX_LENGTH : Int32 = 64
+
 pub const Time_TYPE_HASH : String = "RIHS01_b106235e25a4c5ed35098aa0a61a3ee9c9b18d197f398b0e4206cea9acf9c197"
 
 pub const TransformStamped_TYPE_HASH : String = "RIHS01_0a241f87d04668d94099cbb5ba11691d5ad32c2f29682e4eb5653424bd275206"
@@ -120,6 +124,10 @@ pub const TwistWithCovariance_TYPE_HASH : String = "RIHS01_49f574f033f095d8b6cd1
 pub const Twist_TYPE_HASH : String = "RIHS01_9c45bf16fe0983d80e3cfe750d6835843d265a9a6c46bd2e609fcddde6fb8d2a"
 
 pub const Vector3_TYPE_HASH : String = "RIHS01_cc12fe83e4c02719f1ce8070bfd14aecd40f75a96696a67a2a1f37f7dbb0765d"
+
+pub fn dds_topic_to_ros_name(String) -> Result[@names.RosName, @errors.RosError]
+
+pub fn dds_type_to_ros_type(String) -> Result[@names.RosTypeIdentity, @errors.RosError]
 
 pub fn gid_from_guid(@core.Guid) -> Result[@rmw_dds_common.Gid, @errors.RosError]
 
@@ -134,6 +142,8 @@ pub fn ros_service_request_to_dds(String) -> Result[String, @errors.RosError]
 pub fn ros_service_response_to_dds(String) -> Result[String, @errors.RosError]
 
 pub fn ros_topic_to_dds(String) -> Result[String, @errors.RosError]
+
+pub fn ros_type_hash_is_valid(String) -> Bool
 
 pub fn ros_type_path_to_dds(String) -> Result[String, @errors.RosError]
 
@@ -216,6 +226,8 @@ pub using @action_msgs {type RosCancelGoalResponse}
 
 pub using @message_type {type RosMessageType}
 
+pub using @names {type RosName}
+
 pub using @rcl_interfaces {type RosParameterDescriptor}
 
 pub using @rcl_interfaces {type RosParameterFloatingPointRange}
@@ -235,6 +247,14 @@ pub using @endpoints {type RosServicePayloadHeader}
 pub using @endpoints {type RosServiceType}
 
 pub using @endpoints {type RosTopic}
+
+pub using @endpoints {type RosTopicType}
+
+pub using @names {type RosTypeHash}
+
+pub using @names {type RosTypeIdentity}
+
+pub using @names {type RosTypeReference}
 
 pub using @std_msgs {type StringMessage}
 

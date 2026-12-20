@@ -1,14 +1,8 @@
 ///|
 async test "ROS graph-discovery info round-trips over UDP" {
-  let gid = match @ros_types.Gid::new(b"0123456789abcdef") {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
+  let gid = @ros_types.Gid::new(b"0123456789abcdef")
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
-  let node = match @ros_types.NodeEntitiesInfo::new("/demo", "talker") {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
+  let node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
   info.add_node(node)
   let prefix = match
     @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
@@ -46,7 +40,7 @@ async test "ROS graph-discovery info round-trips over UDP" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  assert_eq(decoded.to_cdr_bytes(), info.to_cdr_bytes())
+  assert_eq(decoded.to_cdr_bytes().unwrap(), info.to_cdr_bytes().unwrap())
   assert_eq(source.ip, @socket.IpAddr::v4(0x7F000001U))
   sender.close()
   receiver.close()

@@ -5,7 +5,7 @@ test "std_msgs String CDR round trip" {
     "RIHS01_df668c740482bbd48fb39d76a70dfd4bd59db1288021743503259e948f6b1a18",
   )
   let message = @std_msgs.StringMessage::new("hello ROS 2")
-  let encoded = message.to_cdr_bytes()
+  let encoded = message.to_cdr_bytes().unwrap()
   assert_eq(encoded[0], 0)
   assert_eq(encoded[1], 1)
   let decoded = match @std_msgs.StringMessage::from_cdr_bytes(encoded) {
@@ -31,7 +31,7 @@ test "std_msgs Header CDR round trip preserves timestamp and frame id" {
 
 ///|
 test "ROS message parsers reject trailing data" {
-  let encoded = @std_msgs.StringMessage::new("x").to_cdr_bytes()
+  let encoded = @std_msgs.StringMessage::new("x").to_cdr_bytes().unwrap()
   let bytes : Array[Byte] = []
   for i in 0..<encoded.length() {
     bytes.push(encoded[i])

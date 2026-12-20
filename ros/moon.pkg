@@ -10,4 +10,5 @@ import {
   "OJII3/ros2-mbt/ros/messages/sensor_msgs",
   "OJII3/ros2-mbt/ros/messages/std_msgs",
   "OJII3/ros2-mbt/ros/names",
+  "OJII3/ros2-mbt/ros/message_type",
 }

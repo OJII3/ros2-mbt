@@ -63,9 +63,12 @@ fn reliable_ros_wbtest_subscription(
   locator : @rtps.Locator,
   qos~ : @rtps.SedpQos = @rtps.SedpQos::reliable(),
 ) -> @rtps.SedpEndpointData {
-  let subscription = topic
-    .to_sedp(Subscription, @rtps.Guid::new(prefix, reader_id), qos~)
-    .unwrap()
+  let subscription = ros_topic_to_sedp(
+    topic,
+    Subscription,
+    @rtps.Guid::new(prefix, reader_id),
+    qos~,
+  ).unwrap()
   subscription.add_unicast_locator(locator)
   subscription
 }
@@ -80,7 +83,9 @@ fn reliable_ros_wbtest_history(target : ReliableRosTarget) -> Int32 {
 
 ///|
 async test "reliable ROS publisher retains each target history after partial failure" {
-  let topic = @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String").unwrap()
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
   let prefix = @rtps.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
@@ -160,7 +165,9 @@ async test "reliable ROS publisher retains each target history after partial fai
 
 ///|
 async test "reliable ROS publisher retransmits a failed target and releases it on ACK" {
-  let topic = @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String").unwrap()
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
   let prefix = @rtps.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
@@ -232,7 +239,9 @@ async test "reliable ROS publisher retransmits a failed target and releases it o
 
 ///|
 async test "reliable ROS publisher continues mixed best-effort and reliable targets after a failure" {
-  let topic = @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String").unwrap()
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
   let prefix = @rtps.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
@@ -308,7 +317,9 @@ async test "reliable ROS publisher continues mixed best-effort and reliable targ
 
 ///|
 async test "reliable ROS publisher preparation failure leaves shared sequences coherent" {
-  let topic = @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String").unwrap()
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
   let prefix = @rtps.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
