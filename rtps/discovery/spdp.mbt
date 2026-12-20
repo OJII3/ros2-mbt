@@ -476,8 +476,7 @@ pub fn SpdpParticipantData::from_parameter_list(
       ),
     )
   }
-  if lease_seconds < 0 ||
-    (lease_nanoseconds == 0xFFFFFFFFU && lease_seconds != 0x7FFFFFFF) {
+  if !@spec.duration_is_valid(lease_seconds, lease_nanoseconds) {
     return Err(
       @errors.RosError::protocol("SPDP participant lease duration is invalid"),
     )

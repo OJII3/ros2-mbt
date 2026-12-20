@@ -206,14 +206,7 @@ pub fn SedpQos::with_liveliness(
 
 ///|
 fn sedp_duration_is_valid(seconds : Int32, nanoseconds : UInt32) -> Bool {
-  seconds >= 0 &&
-  (
-    nanoseconds < 1_000_000_000U ||
-    (
-      seconds == SEDP_QOS_DURATION_INFINITE_SECONDS &&
-      nanoseconds == SEDP_QOS_DURATION_INFINITE_FRACTION
-    )
-  )
+  @spec.duration_is_valid(seconds, nanoseconds)
 }
 
 ///|

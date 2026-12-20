@@ -4,6 +4,12 @@ package "OJII3/ros2-mbt/rtps/spec"
 // Values
 pub fn data_frag_range_valid(Int64, Int64, Int64, Int64, Int64) -> Bool
 
+pub fn duration_is_infinite(Int32, UInt32) -> Bool
+
+pub fn duration_is_valid(Int32, UInt32) -> Bool
+
+pub fn duration_milliseconds(Int32, UInt32) -> Int64
+
 pub fn fragment_count_validated(Int32, Int32) -> Int32
 
 pub fn fragment_length_validated(Int32, Int32, Int32) -> Int32
