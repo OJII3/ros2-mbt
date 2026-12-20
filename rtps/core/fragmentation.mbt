@@ -37,7 +37,8 @@ pub fn HeartbeatFragSubmessage::new(
   last_fragment_number : UInt32,
   count : UInt32,
 ) -> Result[HeartbeatFragSubmessage, @errors.RosError] {
-  if writer_sequence_number < 1L || last_fragment_number < 1U {
+  if !@spec.sequence_number_is_valid(writer_sequence_number) ||
+    last_fragment_number < 1U {
     return Err(
       @errors.RosError::protocol(
         "an RTPS HEARTBEAT_FRAG sequence number must be positive",
@@ -230,7 +231,7 @@ fn NackFragSubmessage::new_owned(
   bitmap : Array[UInt32],
   count : UInt32,
 ) -> Result[NackFragSubmessage, @errors.RosError] {
-  if writer_sequence_number < 1L || bitmap_base < 1U {
+  if !@spec.sequence_number_is_valid(writer_sequence_number) || bitmap_base < 1U {
     return Err(
       @errors.RosError::protocol(
         "an RTPS NACK_FRAG sequence number must be positive",
@@ -448,11 +449,29 @@ pub fn DataSubmessage::fragment_data(
       ),
     )
   }
-  let fragment_count = (payload.length() + fragment_size - 1) / fragment_size
+  if !@spec.fragment_size_is_valid(fragment_size) {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an RTPS fragment size must be between 1 and 65535 bytes",
+      ),
+    )
+  }
+  let fragment_count = @spec.fragment_count_validated(
+    payload.length(),
+    fragment_size,
+  )
   let fragments : Array[DataFragSubmessage] = []
   for index in 0..<fragment_count {
-    let offset = index * fragment_size
-    let length = (payload.length() - offset).min(fragment_size)
+    let offset = @spec.fragment_offset_validated(
+      index,
+      payload.length(),
+      fragment_size,
+    )
+    let length = @spec.fragment_length_validated(
+      index,
+      payload.length(),
+      fragment_size,
+    )
     let fragment = match
       DataFragSubmessage::new(
         self.reader_id(),

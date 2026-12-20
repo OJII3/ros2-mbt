@@ -22,11 +22,7 @@ pub fn SampleIdentity::new(
   writer_guid : Guid,
   sequence_number : Int64,
 ) -> Result[SampleIdentity, @errors.RosError] {
-  if sequence_number == 0L ||
-    (
-      sequence_number < 0L &&
-      sequence_number != SAMPLE_IDENTITY_UNKNOWN_SEQUENCE
-    ) {
+  if !@spec.sample_identity_sequence_is_valid(sequence_number) {
     return Err(
       @errors.RosError::protocol(
         "an RTPS sample identity sequence number is invalid",

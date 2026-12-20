@@ -458,6 +458,13 @@ pub fn ReliableDataReader::accept_data(
     )
   }
   let sequence = data.writer_sequence_number()
+  if !@spec.sequence_number_is_valid(sequence) {
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS DATA sequence number must be positive",
+      ),
+    )
+  }
   if sequence <= self.acknowledged_through ||
     reliable_reader_has_sequence(self.samples, sequence) ||
     reliable_reader_gap_contains_sequence(self.gaps, sequence) ||
@@ -600,21 +607,27 @@ pub fn ReliableDataReader::nackfrags_for_heartbeat_frag(
     }
   }
   let result : Array[NackFragSubmessage] = []
+  let last_fragment = heartbeat.last_fragment_number()
   let mut bitmap_base = 1U
-  while bitmap_base <= heartbeat.last_fragment_number() {
-    let remaining = (heartbeat.last_fragment_number() - bitmap_base + 1U).reinterpret_as_int()
-    let num_bits = if remaining > 256 { 256 } else { remaining }
+  while bitmap_base <= last_fragment {
+    let remaining = last_fragment - bitmap_base + 1U
+    let num_bits = @spec.nackfrag_window_bits(remaining)
     let word_count = (num_bits + 31) / 32
     let bitmap : Array[UInt32] = []
     for _ in 0..<word_count {
       bitmap.push(0U)
     }
     for offset in 0..<num_bits {
-      let fragment_index = bitmap_base.reinterpret_as_int() - 1 + offset
       let received = match fragmented_sample {
-        Some(sample) if fragment_index < sample.received.length() =>
-          sample.received[fragment_index]
-        _ => false
+        Some(sample) =>
+          if bitmap_base.to_uint64() <= sample.received.length().to_uint64() {
+            let fragment_index = bitmap_base.reinterpret_as_int() - 1 + offset
+            fragment_index < sample.received.length() &&
+            sample.received[fragment_index]
+          } else {
+            false
+          }
+        None => false
       }
       if received {
         continue
@@ -638,7 +651,10 @@ pub fn ReliableDataReader::nackfrags_for_heartbeat_frag(
     }
     result.push(nackfrag)
     self.next_nackfrag_count += 1U
-    bitmap_base += num_bits.reinterpret_as_uint()
+    if remaining <= 256U {
+      break
+    }
+    bitmap_base += 256U
   }
   Ok(result)
 }

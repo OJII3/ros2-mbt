@@ -360,3 +360,63 @@ test "RTPS DATA_FRAG rejects a short non-final fragment" {
     is Err(_),
   )
 }
+
+///|
+test "RTPS DATA_FRAG fragmentation validates sizes and partitions the payload" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let data = @core.DataSubmessage::new(reader_id, writer_id, 3L, b"abcdefghij")
+  assert_true(data.fragment_data(0) is Err(_))
+  assert_true(data.fragment_data(-1) is Err(_))
+  assert_true(data.fragment_data(65536) is Err(_))
+  let fragments = data.fragment_data(4).unwrap()
+  assert_eq(fragments.length(), 3)
+  assert_eq(fragments[0].fragment_starting_number(), 1U)
+  assert_eq(fragments[1].fragment_starting_number(), 2U)
+  assert_eq(fragments[2].fragment_starting_number(), 3U)
+  assert_eq(fragments[0].serialized_payload(), b"abcd")
+  assert_eq(fragments[1].serialized_payload(), b"efgh")
+  assert_eq(fragments[2].serialized_payload(), b"ij")
+  let reassembled : Array[Byte] = []
+  for fragment in fragments {
+    for byte in fragment.serialized_payload() {
+      reassembled.push(byte)
+    }
+  }
+  assert_eq(Bytes::from_array(reassembled), b"abcdefghij")
+  let single = data.fragment_data(65535).unwrap()
+  assert_eq(single.length(), 1)
+  assert_eq(single[0].fragment_size(), (65535 : Int32).to_uint16())
+  assert_eq(single[0].sample_size(), 10U)
+}
+
+///|
+test "RTPS DATA parser rejects non-positive sequence numbers" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let zero = @core.DataSubmessage::new(reader_id, writer_id, 0L, b"payload").to_submessage()
+  assert_true(@core.DataSubmessage::from_submessage(zero) is Err(_))
+  let negative = @core.DataSubmessage::new(
+    reader_id, writer_id, -1L, b"payload",
+  ).to_submessage()
+  assert_true(@core.DataSubmessage::from_submessage(negative) is Err(_))
+}
+
+///|
+test "RTPS DATA_FRAG rejects a high-bit fragment starting number" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  assert_true(
+    @core.DataFragSubmessage::new(
+      reader_id,
+      writer_id,
+      1L,
+      0xFFFFFFFFU,
+      (1 : Int32).to_uint16(),
+      (10 : Int32).to_uint16(),
+      10U,
+      b"0123456789",
+    )
+    is Err(_),
+  )
+}

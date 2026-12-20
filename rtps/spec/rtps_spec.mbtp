@@ -1,0 +1,178 @@
+///|
+#proof_import("moonbit_builtin_prelude.UInt")
+fn uint32_to_int64_model(value : UInt32) -> Int64 = "model"
+
+///|
+#proof_import("moonbit_builtin_prelude.UInt")
+fn uint32_to_int32_model(value : UInt32) -> Int32 = "model"
+
+///|
+#proof_import("moonbit_builtin_prelude.Int64")
+fn int64_to_int32_model(value : Int64) -> Int32 = "model"
+
+///|
+#proof_import("bv.BV32")
+fn proof_bv_of_uint(value : UInt32) -> ProofBV32 = "of_int"
+
+///|
+#proof_import("bv.BV32")
+fn proof_bv_nth(value : ProofBV32, index : Int32) -> Bool = "nth"
+
+///|
+/// RTPS bitmap bit order is MSB-first within each 32-bit word.
+predicate bitmap_word_bit_model(word : UInt32, bit_index : Int32) {
+  0 <= bit_index && bit_index < 32 &&
+  proof_bv_nth(proof_bv_of_uint(word), 31 - bit_index)
+}
+
+///|
+/// Well-formedness of an RTPS SequenceNumberSet/FragmentNumberSet bitmap.
+predicate bitmap_layout_ok(
+  num_bits : UInt32,
+  word_count : Int32,
+) {
+  0U <= num_bits &&
+  num_bits <= 256U &&
+  word_count == (uint32_to_int32_model(num_bits) + 31) / 32
+}
+
+///|
+/// Field-level validity of an RTPS GAP.
+predicate gap_fields_ok(
+  gap_start : Int64,
+  gap_list_base : Int64,
+  num_bits : UInt32,
+  word_count : Int32,
+) {
+  gap_start >= 1L &&
+  gap_list_base >= 1L &&
+  gap_list_base >= gap_start &&
+  bitmap_layout_ok(num_bits, word_count)
+}
+
+///|
+/// RTPS GAP semantics: sequences in `[gapStart, gapList.base)` are
+/// irrelevant, plus the bits set in `gapList` starting at `gapList.base`.
+predicate gap_contains_model(
+  gap_start : Int64,
+  gap_list_base : Int64,
+  num_bits : UInt32,
+  bitmap : ReadOnlyArray[UInt32],
+  sequence : Int64,
+) {
+  gap_start <= sequence &&
+  (
+    sequence < gap_list_base ||
+    (
+      sequence - gap_list_base >= 0L &&
+      sequence - gap_list_base < uint32_to_int64_model(num_bits) &&
+      bitmap_word_bit_model(
+        bitmap[int64_to_int32_model(sequence - gap_list_base) / 32],
+        int64_to_int32_model(sequence - gap_list_base) % 32,
+      )
+    )
+  )
+}
+
+///|
+/// Validity of a nonzero fragment size for DATA_FRAG.
+predicate valid_fragment_size(fragment_size : Int32) {
+  0 < fragment_size && fragment_size <= 65535
+}
+
+///|
+/// Number of fragments needed for a non-empty payload.
+fn fragment_count_model(
+  payload_length : Int32,
+  fragment_size : Int32,
+) -> Int32 {
+  (payload_length + fragment_size - 1) / fragment_size
+}
+
+///|
+/// Payload slice length for fragment `index`.
+fn fragment_length_model(
+  index : Int32,
+  payload_length : Int32,
+  fragment_size : Int32,
+) -> Int32 {
+  if payload_length - index * fragment_size < fragment_size {
+    payload_length - index * fragment_size
+  } else {
+    fragment_size
+  }
+}
+
+///|
+/// Valid RTPS SequenceNumber_t values for DATA/DATA_FRAG/HEARTBEAT bodies.
+predicate valid_sequence_number(sequence : Int64) {
+  sequence >= 1L
+}
+
+///|
+/// Valid RTPS sample identity sequence number: positive or the unknown sentinel.
+predicate valid_sample_identity_sequence(sequence : Int64) {
+  sequence >= 1L ||
+  sequence == -4294967296L
+}
+
+///|
+/// Valid RTPS HEARTBEAT sequence range.
+predicate valid_heartbeat_range(first : Int64, last : Int64) {
+  first >= 1L && last >= first
+}
+
+///|
+/// Width of one NACK_FRAG window for a remaining fragment count.
+fn nackfrag_window_bits_model(remaining : UInt32) -> Int32 {
+  if remaining > 256U {
+    256
+  } else {
+    uint32_to_int32_model(remaining)
+  }
+}
+
+///|
+fn data_frag_total_fragments(sample_size : Int64, fragment_size : Int64) -> Int64 {
+  (sample_size + fragment_size - 1L) / fragment_size
+}
+
+///|
+fn data_frag_last_fragment(starting : Int64, count : Int64) -> Int64 {
+  starting + count - 1L
+}
+
+///|
+fn data_frag_payload_offset(starting : Int64, fragment_size : Int64) -> Int64 {
+  (starting - 1L) * fragment_size
+}
+
+///|
+/// RTPS DATA_FRAG fragment range, sample size, and final-fragment rule.
+predicate data_frag_range_ok(
+  starting : Int64,
+  count : Int64,
+  fragment_size : Int64,
+  sample_size : Int64,
+  payload_length : Int64,
+) {
+  starting >= 1L &&
+  count >= 1L &&
+  fragment_size >= 1L &&
+  sample_size >= 1L &&
+  payload_length >= 1L &&
+  data_frag_last_fragment(starting, count) <=
+    data_frag_total_fragments(sample_size, fragment_size) &&
+  payload_length <= fragment_size * count &&
+  data_frag_payload_offset(starting, fragment_size) + payload_length <=
+    sample_size &&
+  (
+    payload_length < fragment_size * count →
+      (
+        data_frag_last_fragment(starting, count) ==
+          data_frag_total_fragments(sample_size, fragment_size) &&
+        payload_length ==
+          sample_size - data_frag_payload_offset(starting, fragment_size)
+      )
+  )
+}

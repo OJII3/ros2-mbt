@@ -398,3 +398,14 @@ test "RTPS sequence bitmap constructors and getters isolate arrays" {
   frag_bitmap[0] = 0U
   assert_eq(nackfrag.bitmap(), [0x80000000U])
 }
+
+///|
+test "RTPS GAP membership does not alias high sequence numbers" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let gap = @core.GapSubmessage::new(reader_id, writer_id, 1L, 1L, 1U, [
+    0x80000000U,
+  ]).unwrap()
+  assert_true(gap.contains_sequence(1L))
+  assert_false(gap.contains_sequence(1L + 4294967296L))
+}
