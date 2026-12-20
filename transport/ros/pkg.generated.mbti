@@ -90,6 +90,8 @@ pub async fn ReliableRosPublisher::receive_nackfrag(Self) -> Result[(@core.NackF
 pub fn ReliableRosPublisher::remove_subscription(Self, @core.Guid) -> Unit
 pub fn ReliableRosPublisher::remove_subscriptions_from_participant(Self, @core.GuidPrefix) -> Unit
 pub async fn ReliableRosPublisher::send_heartbeat(Self) -> Result[Unit, @errors.RosError]
+pub fn ReliableRosPublisher::set_keep_all_history_limits(Self, Int32, Int32) -> Result[Unit, @errors.RosError]
+pub fn ReliableRosPublisher::set_keep_last_history_limits(Self, Int32, Int32) -> Result[Unit, @errors.RosError]
 pub fn ReliableRosPublisher::subscriber_count(Self) -> Int32
 pub fn ReliableRosPublisher::topic(Self) -> @endpoints.RosTopic
 

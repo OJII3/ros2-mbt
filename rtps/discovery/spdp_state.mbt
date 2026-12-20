@@ -148,6 +148,20 @@ pub(all) enum ParticipantEvent {
 }
 
 ///|
+/// Return whether a remote participant prefix is currently under a live lease.
+fn SpdpState::has_participant_prefix(
+  self : SpdpState,
+  prefix : @core.GuidPrefix,
+) -> Bool {
+  for remote in self.participants {
+    if remote.participant.participant_guid().prefix() == prefix {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// Return a snapshot of remote participants for locator lookup.
 pub fn SpdpState::participants(self : SpdpState) -> Array[SpdpParticipantData] {
   self.participants.map(fn(remote) { remote.participant.copy() })

@@ -277,15 +277,22 @@ test "participant expiry and dispose clear only that participant reliability and
   engine_test_seed_remote(engine, other)
   assert_eq(engine.sedp_readers.length(), 2)
   assert_eq(engine.spdp_fragment_readers.length(), 2)
-  assert_eq(engine.sender.controls.length(), 2)
+  assert_eq(sender_control_count(engine.sender), 2)
   let effects = engine.advance(1000L)
   assert_true(
     effects.events[0] is ParticipantRemoved(guid) &&
     guid == remote.participant_guid(),
   )
   assert_eq(engine.sedp_readers.length(), 1)
-  assert_eq(engine.sender.controls.length(), 1)
-  assert_eq(engine.sender.controls[0].prefix, other.participant_guid().prefix())
+  assert_eq(sender_control_count(engine.sender), 1)
+  assert_true(
+    sender_control_counts(
+      engine.sender,
+      other.participant_guid().prefix(),
+      Publication,
+    )
+    is Some(_),
+  )
   assert_eq(
     engine.sedp_readers[0].writer_prefix,
     other.participant_guid().prefix(),
@@ -715,12 +722,19 @@ test "repeated SPDP announcement resets peer reliability and replays SEDP" {
   ).unwrap()
   let effects = engine_test_receive(engine, remote, request.to_submessage(), 0L)
   assert_true(effects.outgoing.length() > 0)
-  assert_eq(engine.sender.controls.length(), 1)
-  assert_eq(engine.sender.controls[0].acknack_count, Some(1U))
+  assert_eq(sender_control_count(engine.sender), 1)
+  assert_eq(
+    sender_control_counts(
+      engine.sender,
+      remote.participant_guid().prefix(),
+      Publication,
+    ),
+    Some((Some(1U), None)),
+  )
 
   let effects = engine_test_receive(engine, remote, spdp, 1L)
   assert_true(effects.events[0] is Participant(_))
-  assert_eq(engine.sender.controls.length(), 0)
+  assert_eq(sender_control_count(engine.sender), 0)
   assert_true(effects.outgoing.length() > 0)
   let effects = engine_test_receive(engine, remote, request.to_submessage(), 1L)
   assert_true(effects.outgoing.length() > 0)
@@ -741,13 +755,13 @@ test "repeated SPDP announcement resets peer reliability and replays SEDP" {
     2L,
   )
   assert_true(effects.outgoing.length() > 0)
-  assert_eq(engine.sender.controls.length(), 1)
+  assert_eq(sender_control_count(engine.sender), 1)
   let refreshed = remote
     .to_data_submessage(engine.reader_id, engine.writer_id, 6L)
     .to_submessage()
   let effects = engine_test_receive(engine, remote, refreshed, 2L)
   assert_eq(effects.outgoing.length(), 0)
-  assert_eq(engine.sender.controls.length(), 1)
+  assert_eq(sender_control_count(engine.sender), 1)
 }
 
 ///|
@@ -787,4 +801,57 @@ test "restarted SPDP announcement allows a peer to restart its SEDP writer" {
   let restarted = engine_test_data(endpoint, 1L).to_submessage()
   let effects = engine_test_receive(engine, remote, restarted, 1L)
   assert_true(effects.events[0] is Publication(_))
+}
+
+///|
+test "unauthenticated discovery controls do not allocate persistent control state" {
+  let engine = engine_test_new()
+  let remote = engine_test_participant(1, 60)
+  let endpoint = engine_test_endpoint(engine.participant, 1)
+  ignore(engine.announce_sedp(endpoint, [remote], false).unwrap())
+  let kind = SedpEndpointKind::Publication
+  let request = @core.AckNackSubmessage::new(
+    kind.builtin_reader_id(),
+    kind.builtin_writer_id(),
+    1L,
+    1U,
+    [0x80000000U],
+    1U,
+  ).unwrap()
+  let initial = engine_test_receive(engine, remote, request.to_submessage(), 0L)
+  assert_true(initial.outgoing.length() > 0)
+  assert_eq(sender_control_count(engine.sender), 0)
+  ignore(
+    engine_test_receive(
+      engine,
+      remote,
+      remote
+      .to_data_submessage(engine.reader_id, engine.writer_id, 1L)
+      .to_submessage(),
+      1L,
+    ),
+  )
+  let accepted = engine_test_receive(
+    engine,
+    remote,
+    request.to_submessage(),
+    1L,
+  )
+  assert_true(accepted.outgoing.length() > 0)
+  assert_eq(sender_control_count(engine.sender), 1)
+  assert_eq(
+    sender_control_counts(
+      engine.sender,
+      remote.participant_guid().prefix(),
+      Publication,
+    ),
+    Some((Some(1U), None)),
+  )
+  let duplicate = engine_test_receive(
+    engine,
+    remote,
+    request.to_submessage(),
+    1L,
+  )
+  assert_eq(duplicate.outgoing.length(), 0)
 }

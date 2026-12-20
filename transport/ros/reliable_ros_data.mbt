@@ -6,6 +6,12 @@ struct ReliableRosTarget {
 }
 
 ///|
+priv enum ReliableRosPreparedTarget {
+  PreparedReliable(@wire.ReliableWriterPreparedWrite)
+  PreparedBestEffort(Array[@rtps.Message])
+}
+
+///|
 fn reliable_ros_target_new(
   socket : @wire.Udp,
   guid_prefix : @rtps.GuidPrefix,
@@ -236,13 +242,57 @@ pub fn ReliableRosPublisher::history_length(
 }
 
 ///|
+/// Bind every attached reliable target to a bounded KEEP_ALL history.
+pub fn ReliableRosPublisher::set_keep_all_history_limits(
+  self : ReliableRosPublisher,
+  max_samples : Int32,
+  max_bytes : Int32,
+) -> Result[Unit, @errors.RosError] {
+  for target in self.writers {
+    match target.reliable_writer {
+      Some(writer) =>
+        match writer.set_keep_all_history_limits(max_samples, max_bytes) {
+          Ok(_) => ()
+          Err(message) => return Err(message)
+        }
+      None => ()
+    }
+  }
+  Ok(())
+}
+
+///|
+/// Bind every attached reliable target to a bounded KEEP_LAST history.
+pub fn ReliableRosPublisher::set_keep_last_history_limits(
+  self : ReliableRosPublisher,
+  max_samples : Int32,
+  max_bytes : Int32,
+) -> Result[Unit, @errors.RosError] {
+  for target in self.writers {
+    match target.reliable_writer {
+      Some(writer) =>
+        match writer.set_keep_last_history_limits(max_samples, max_bytes) {
+          Ok(_) => ()
+          Err(message) => return Err(message)
+        }
+      None => ()
+    }
+  }
+  Ok(())
+}
+
+///|
 /// If no matching subscriptions have been added, this advances the writer
 /// sequence number without sending the sample. Later subscriptions receive
 /// only subsequent samples.
 ///
-/// Every attached target is attempted even if an earlier target fails, and the
-/// shared sequence number advances exactly once per call, including failed
-/// calls. A send failure returns the first error; partial delivery may have
+/// The publisher owns the shared sequence number for all attached targets.
+/// Preparation of every target completes before any target is committed or
+/// sent, so a preparation failure (such as a history limit) returns the error
+/// without advancing the publisher or any target sequence number. Once every
+/// target is prepared, every attached target is committed and attempted even
+/// if an earlier send fails; the shared sequence number advances exactly once
+/// per call. A send failure returns the first error; partial delivery may have
 /// happened, reliable targets retain the sample for retransmission, and the
 /// next publish (and subscriptions added later) use a fresh sequence number.
 /// Retrying the payload publishes a new sample rather than reusing the failed
@@ -251,20 +301,84 @@ pub async fn ReliableRosPublisher::publish(
   self : ReliableRosPublisher,
   serialized_payload : Bytes,
 ) -> Result[Unit, @errors.RosError] {
+  let sequence_number = self.next_sequence_number
   let writers = self.writers.copy()
-  self.next_sequence_number += 1L
-  let mut first_error : @errors.RosError? = None
-  for target in writers {
-    let error = match target.reliable_writer {
+  if writers.length() == 0 {
+    if sequence_number == 0x7FFFFFFFFFFFFFFFL {
+      return Err(
+        @errors.RosError::capacity_exceeded(
+          "the reliable publisher sequence number space is exhausted",
+        ),
+      )
+    }
+    self.next_sequence_number = sequence_number + 1L
+    return Ok(())
+  }
+  let prepared : Array[(Int32, ReliableRosPreparedTarget)] = []
+  for index in 0..<writers.length() {
+    let target = writers[index]
+    let prepared_target = match target.reliable_writer {
       Some(writer) =>
-        match writer.write(serialized_payload) {
-          Ok(_) => None
-          Err(message) => Some(message)
+        match writer.prepare_write_at(sequence_number, serialized_payload) {
+          Ok(value) => PreparedReliable(value)
+          Err(message) => return Err(message)
         }
       None =>
         match target.best_effort_writer {
           Some(writer) =>
-            match writer.write(serialized_payload) {
+            match writer.prepare_write_at(sequence_number, serialized_payload) {
+              Ok(value) => PreparedBestEffort(value)
+              Err(message) => return Err(message)
+            }
+          None => continue
+        }
+    }
+    prepared.push((index, prepared_target))
+  }
+  for entry in prepared {
+    let (index, prepared_target) = entry
+    let target = writers[index]
+    match (target.reliable_writer, prepared_target) {
+      (Some(writer), PreparedReliable(value)) =>
+        match writer.commit_prepared_write(value) {
+          Ok(_) => ()
+          Err(message) => return Err(message)
+        }
+      (None, PreparedBestEffort(_)) =>
+        match target.best_effort_writer {
+          Some(writer) =>
+            match writer.commit_prepared_write(sequence_number) {
+              Ok(_) => ()
+              Err(message) => return Err(message)
+            }
+          None => ()
+        }
+      _ => ()
+    }
+  }
+  if sequence_number == 0x7FFFFFFFFFFFFFFFL {
+    self.next_sequence_number = sequence_number
+  } else {
+    self.next_sequence_number = sequence_number + 1L
+  }
+  let mut first_error : @errors.RosError? = None
+  for entry in prepared {
+    let (index, prepared_target) = entry
+    let target = writers[index]
+    let error = match prepared_target {
+      PreparedReliable(value) =>
+        match target.reliable_writer {
+          Some(writer) =>
+            match writer.send_prepared_write(value) {
+              Ok(_) => None
+              Err(message) => Some(message)
+            }
+          None => None
+        }
+      PreparedBestEffort(messages) =>
+        match target.best_effort_writer {
+          Some(writer) =>
+            match writer.send_prepared_write(messages) {
               Ok(_) => None
               Err(message) => Some(message)
             }
@@ -310,7 +424,8 @@ async fn[T] ReliableRosPublisher::receive_control_submessage(
   parse : (@rtps.Submessage) -> Result[T, @errors.RosError],
 ) -> Result[(T, @socket.Addr), @errors.RosError] {
   while true {
-    let (message, source) = match @wire.receive_rtps_message(self.socket) {
+    let (message, source) = match
+      @wire.receive_rtps_message_skipping_malformed(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -388,20 +503,28 @@ pub async fn ReliableRosPublisher::receive_control(
   self : ReliableRosPublisher,
 ) -> Result[Unit, @errors.RosError] {
   while true {
-    let (message, _) = match @wire.receive_rtps_message(self.socket) {
+    let (message, _) = match
+      @wire.receive_rtps_message_skipping_malformed(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    let mut handled = false
     for target in self.writers {
       match target.reliable_writer {
         Some(writer) =>
           match writer.handle_control_message(message) {
-            Ok(true) => break
+            Ok(true) => {
+              handled = true
+              break
+            }
             Ok(false) => ()
             Err(message) => return Err(message)
           }
         None => ()
       }
+    }
+    if handled {
+      return Ok(())
     }
   } nobreak {
     Err(@errors.RosError::invalid_state("reliable publisher stopped"))

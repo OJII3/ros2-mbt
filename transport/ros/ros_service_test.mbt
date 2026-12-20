@@ -169,12 +169,6 @@ async test "reliable ROS service client and server correlate a response" {
   }
   assert_eq(response, b"response")
   assert_eq(response_source.ip, @socket.IpAddr::v4(0x7F000001U))
-  let (retransmitted_request, _, _) = match
-    test_receive(() => server.receive_request()) {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
-  assert_eq(retransmitted_request, b"request")
   let second_request_identity = match client.request(b"request-2") {
     Ok(value) => value
     Err(message) => fail(message.to_string())

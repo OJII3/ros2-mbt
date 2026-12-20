@@ -18,6 +18,27 @@ pub const RELIABLE_READER_MAX_FRAGMENTED_BYTES : Int32 = 64 * 1024 * 1024
 pub const RELIABLE_READER_MAX_FRAGMENTS_PER_SAMPLE : Int32 = 65536
 
 ///|
+/// Number of recently received sequence numbers retained above the current
+/// highest sequence for duplicate detection (the RTPS ACKNACK window width).
+pub const RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW : Int32 = 256
+
+///|
+/// Maximum number of GAP ranges retained for relevance checks.
+pub const RELIABLE_READER_MAX_GAP_RANGES : Int32 = 256
+
+///|
+/// Outcome of accepting one DATA sample.
+#derive(Eq, Debug)
+pub(all) enum ReliableDataAcceptance {
+  /// The sample is newly accepted and should be delivered.
+  Accepted
+  /// The sequence number was already received or declared irrelevant.
+  Duplicate
+  /// The sequence number is older than the bounded receive window.
+  OutOfWindow
+}
+
+///|
 /// Minimal reliable RTPS reader state for ACKNACK generation.
 ///
 /// UDP receive scheduling remains outside this type. The application feeds
@@ -247,7 +268,30 @@ pub fn ReliableDataReader::incomplete_fragment_sequences(
 }
 
 ///|
+fn ReliableDataReader::received_window_start(
+  self : ReliableDataReader,
+) -> Int64 {
+  if self.max_received_sequence >
+    RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW.to_int64() {
+    self.max_received_sequence -
+    RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW.to_int64() +
+    1L
+  } else {
+    1L
+  }
+}
+
+///|
+fn ReliableDataReader::is_below_received_window(
+  self : ReliableDataReader,
+  sequence_number : Int64,
+) -> Bool {
+  sequence_number >= 1L && sequence_number < self.received_window_start()
+}
+
+///|
 /// Check received, irrelevant, or cumulatively acknowledged sequence state.
+/// Sequences below the bounded receive window are treated as old/stale.
 pub fn ReliableDataReader::has_received_sequence(
   self : ReliableDataReader,
   sequence_number : Int64,
@@ -255,11 +299,14 @@ pub fn ReliableDataReader::has_received_sequence(
   if sequence_number <= self.acknowledged_through {
     return true
   }
-  if sequence_number > self.max_received_sequence && self.gaps.length() == 0 {
-    return false
+  if reliable_reader_has_sequence(self.samples, sequence_number) ||
+    reliable_reader_gap_contains_sequence(self.gaps, sequence_number) {
+    return true
   }
-  reliable_reader_has_sequence(self.samples, sequence_number) ||
-  reliable_reader_gap_contains_sequence(self.gaps, sequence_number)
+  if self.is_below_received_window(sequence_number) {
+    return true
+  }
+  false
 }
 
 ///|
@@ -310,6 +357,10 @@ fn ReliableDataReader::record_received_sequence(
   if sequence_number > self.max_received_sequence {
     self.max_received_sequence = sequence_number
   }
+  let window_start = self.received_window_start()
+  if window_start > 1L {
+    self.samples = self.samples.filter(fn(retained) { retained >= window_start })
+  }
   self.accepted_sample_count += 1
 }
 
@@ -318,7 +369,7 @@ fn ReliableDataReader::record_received_sequence(
 pub fn ReliableDataReader::accept_data(
   self : ReliableDataReader,
   data : DataSubmessage,
-) -> Result[Unit, @errors.RosError] {
+) -> Result[ReliableDataAcceptance, @errors.RosError] {
   if data.reader_id() != self.reader_id &&
     data.reader_id() != EntityId::unknown() {
     return Err(
@@ -334,11 +385,17 @@ pub fn ReliableDataReader::accept_data(
       ),
     )
   }
-  if self.has_received_sequence(data.writer_sequence_number()) {
-    return Ok(())
+  let sequence = data.writer_sequence_number()
+  if sequence <= self.acknowledged_through ||
+    reliable_reader_has_sequence(self.samples, sequence) ||
+    reliable_reader_gap_contains_sequence(self.gaps, sequence) {
+    return Ok(Duplicate)
   }
-  self.record_received_sequence(data.writer_sequence_number())
-  Ok(())
+  if self.is_below_received_window(sequence) {
+    return Ok(OutOfWindow)
+  }
+  self.record_received_sequence(sequence)
+  Ok(Accepted)
 }
 
 ///|
@@ -361,6 +418,9 @@ pub fn ReliableDataReader::accept_gap(
     return Ok(())
   }
   self.gaps.push(gap)
+  if self.gaps.length() > RELIABLE_READER_MAX_GAP_RANGES {
+    ignore(self.gaps.remove(0))
+  }
   let retained_fragments : Array[ReliableFragmentedSample] = []
   for fragment in self.fragments {
     if !gap.contains_sequence(fragment.sequence_number) {

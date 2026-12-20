@@ -305,3 +305,75 @@ async test "reliable ROS publisher continues mixed best-effort and reliable targ
   assert_eq(reliable_data.writer_sequence_number(), 1L)
   assert_eq(reliable_data.serialized_payload(), b"mixed")
 }
+
+///|
+async test "reliable ROS publisher preparation failure leaves shared sequences coherent" {
+  let topic = @ros_types.RosTopic::new("/chatter", "std_msgs", "msg", "String").unwrap()
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let writer_id = @rtps.EntityId::new(b"pub", 0xC2).unwrap()
+  let best_effort_reader_id = @rtps.EntityId::new(b"bep", 0xC7).unwrap()
+  let reliable_reader_id = @rtps.EntityId::new(b"rel", 0xC7).unwrap()
+  let best_effort_receiver = @wire.Udp::bind(
+    @wire.udp_ipv4_addr(0x7F000001U, 0),
+  ).unwrap()
+  defer best_effort_receiver.close()
+  let reliable_receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer reliable_receiver.close()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let best_effort_subscription = reliable_ros_wbtest_subscription(
+    topic,
+    prefix,
+    best_effort_reader_id,
+    @rtps.Locator::udp_v4(
+      b"\x7F\x00\x00\x01",
+      best_effort_receiver.local_addr().port.to_uint(),
+    ).unwrap(),
+    qos=@rtps.SedpQos::best_effort(),
+  )
+  let reliable_subscription = reliable_ros_wbtest_subscription(
+    topic,
+    prefix,
+    reliable_reader_id,
+    @rtps.Locator::udp_v4(
+      b"\x7F\x00\x00\x01",
+      reliable_receiver.local_addr().port.to_uint(),
+    ).unwrap(),
+  )
+  let publisher = ReliableRosPublisher::new(
+    {
+      topic,
+      socket: sender,
+      guid_prefix: prefix,
+      vendor_id: @rtps.VendorId::new(1, 15),
+      writer_id,
+      first_sequence_number: 1L,
+    },
+    subscription=best_effort_subscription,
+  ).unwrap()
+  publisher.add_subscription(reliable_subscription).unwrap()
+  let reliable_writer = match publisher.writers[1].reliable_writer {
+    Some(writer) => writer
+    None => fail("expected the second target to be reliable")
+  }
+  reliable_writer.set_keep_all_history_limits(1, 1024 * 1024).unwrap()
+  publisher.publish(b"first").unwrap()
+  assert_eq(publisher.next_sequence_number(), 2L)
+  assert_eq(reliable_ros_wbtest_history(publisher.writers[1]), 1)
+  match publisher.publish(b"second") {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("expected reliable preparation to fail")
+  }
+  assert_eq(publisher.next_sequence_number(), 2L)
+  assert_eq(reliable_ros_wbtest_history(publisher.writers[1]), 1)
+  match publisher.writers[0].best_effort_writer {
+    Some(writer) => assert_eq(writer.next_sequence_number(), 2L)
+    None => fail("expected the first target to be best-effort")
+  }
+  match publisher.writers[1].reliable_writer {
+    Some(writer) => assert_eq(writer.next_sequence_number(), 2L)
+    None => fail("expected the second target to be reliable")
+  }
+}

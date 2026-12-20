@@ -93,9 +93,23 @@ optional type hashes; and `ReliableDataWriter::write` returns the written
 
 Best-effort and reliable writers attempt every destination and fragment even
 when an earlier send fails, returning the first error while partial delivery
-may already have happened. A best-effort write consumes its sequence number; a
-reliable writer retains failed samples in history for retransmission until they
-are acknowledged.
+may already have happened. A best-effort write consumes its sequence number
+after preparation succeeds; a reliable writer retains failed samples in history
+for retransmission until they are acknowledged. Reliable writer preparation is
+atomic: a preparation failure (such as a history limit) returns an error without
+advancing the sequence number or mutating history. `ReliableRosPublisher` feeds
+its shared sequence number to every target's prepare/commit step, so preparation
+failure leaves the publisher and all targets coherent and send failure advances
+the shared sequence once while retaining reliable history.
+
+Reliable writer state lives in the sans-I/O `rtps/core` state machine shared by
+the wire session and discovery sender. It stores each retained sample once as
+its authoritative DATA submessage and derives DATA_FRAG messages and fragment
+metadata on demand. History defaults to `KEEP_ALL` with 1024 samples and 16 MiB
+of serialized DATA per writer and rejects overflow with `CapacityExceeded`;
+`KEEP_LAST` and custom sample/byte limits are available through
+`ReliableDataWriter` and the ROS publisher setters, evicting oldest samples for
+which missing retransmission requests produce GAPs.
 
 `rtps/discovery.DiscoveryEngine` owns SPDP participant state and the SEDP
 builtin writers, retained history, fragment assembly, and reliability control.
@@ -119,11 +133,15 @@ space. Every SPDP refresh is written as a new sample so peers can refresh the
 participant lease and observe metadata changes. Participant discovery replays
 registered SEDP samples; a retransmitted SPDP announcement (which peers send
 when they rediscover or restart the participant) also replays them and resets
-the peer's reliability control counts. History retains each endpoint's latest
-announcement or dispose tombstone, answers compacted sequences with GAP, and
-remains available independently of acknowledgements from other peers. Peers
-without a supported metatraffic locator are skipped when announcing endpoints;
-local registration and retained history remain available for supported peers.
+the peer's reliability control counts. SEDP writers use the same core reliable
+writer state machine as user endpoints: history retains each endpoint's latest
+announcement or dispose tombstone once, answers compacted sequences with GAP,
+and remains available independently of acknowledgements from other peers.
+ACKNACK/NACK_FRAG counts are tracked per reader prefix and entity with a
+wrap-aware monotonic check; stale, reordered, or spoofed-prefix controls are
+ignored. Peers without a supported metatraffic locator are skipped when
+announcing endpoints; local registration and retained history remain available
+for supported peers.
 
 `transport/discovery` is a ROS-agnostic RTPS discovery runtime:
 `DiscoveryService` owns the decoded `DiscoveryGraph` of SPDP participants and
@@ -148,21 +166,39 @@ Discovery fragment admission is bounded before allocation: 128 receive writers
 across SPDP/SEDP (including undiscovered GUIDs), 16 incomplete samples, 1 MiB and
 4096 fragments per sample, and 4 MiB aggregate payload plus fragment-presence
 storage. SPDP uses best-effort fragment tracking with at most four incomplete
-samples and a 256-sequence duplicate window per writer. Its fragment readers
-expire five seconds after creation, without extending the deadline on traffic;
+samples and a 256-sequence duplicate window per writer. SPDP fragment readers
+and SEDP receive writers for prefixes not yet announced by SPDP expire five
+seconds after creation, without extending the deadline on traffic;
 `next_deadline` exposes this cleanup even for undiscovered writers. SEDP receive
-state is not expired by this cleanup. Rejected reliable samples remain retryable
-after capacity frees. SEDP
-history admits at most 1024 endpoint GUIDs and 16 MiB of serialized DATA and
-fragments per builtin writer; dispose tombstones count toward these limits.
-Sender reliability control state is limited to 256 peer/kind pairs. These bounds
-do not cap all memory: discovered participants, per-endpoint receive high-water
-marks, received sequence/GAP bookkeeping, and pending/rejected effects still need
-application lifetime management. The supplied UDP adapter is IPv4-only; outgoing
-locator selection matches the engine's configured destination transport kind.
-Writer slots have no idle eviction and are released by participant removal or
-engine recreation; completion or GAP releases incomplete sample storage. This is not full
-RTPS context support: INFO_SRC and INFO_REPLY are not interpreted by discovery.
+state for a known participant is tied to the SPDP participant lease and removed
+on lease expiry or dispose, and a participant announcing SPDP promotes existing
+matching SEDP state to lease-bound lifetime. Receive-writer capacity exhaustion
+(for example, a new valid writer at the 128-writer cap) propagates
+`CapacityExceeded` from `DiscoveryEngine::receive` instead of silently dropping
+state, while a known participant may evict one unauthenticated SEDP receive slot.
+Rejected reliable samples remain retryable after capacity frees. Rejected
+oversized or aggregate-budget fragment admission remains nonfatal and retryable.
+
+SEDP history admits at most 1024 endpoint GUIDs and 16 MiB of serialized DATA
+per builtin writer; dispose tombstones count toward these limits and each
+retained payload is stored once as authoritative DATA. Discovery ACKNACK and
+NACK_FRAG control state is created only for participants known through SPDP
+(authenticated by header prefix); requests from unknown prefixes still produce
+data or GAP effects where possible without allocating persistent control state,
+and counts are ignored when stale, reordered, or wrapped incorrectly. Control
+state capacity is 256 reader/kind pairs and exhaustion returns
+`CapacityExceeded`. Reader received-sequence bookkeeping is a fixed 256-sequence
+window and GAP ranges are capped at 256 entries; sequences falling below the
+window are treated as old and are not re-delivered. Endpoint sequence
+high-water tables are capped at 4096 entries per receive writer and SPDP writer
+sequence tracking is capped at 1024 prefixes. These bounds do not cap all
+memory: discovered participants, pending/rejected effects, and application-owned
+state still need lifetime management. The supplied UDP adapter is IPv4-only;
+outgoing locator selection matches the engine's configured destination transport
+kind. Discovery writer slots and known-participant receive state are released
+by participant removal or engine recreation; completion or GAP releases
+incomplete sample storage. This is not full RTPS context support: INFO_SRC and
+INFO_REPLY are not interpreted by discovery.
 
 Add the native diagnostic CLI to a Nix flake:
 
@@ -462,8 +498,16 @@ timer waits, including timers with long periods.
 The node API supports both reliable and best-effort topic QoS, with automatic
 HEARTBEAT/ACKNACK state handling on the shared user socket. A reliable publisher
 can communicate with both reliable and best-effort subscriptions, while a
-best-effort publisher requires a best-effort subscription. Service/action
-callbacks are not part of this node API.
+best-effort publisher requires a best-effort subscription. Reliable writer ACK
+handling validates per-reader count monotonicity and expected prefix/entity
+correlation, ignores stale or spoofed controls, and only commits acknowledged
+history discard and control counts after retransmission sends succeed so retries
+remain coherent. Reliable reader sessions share one dispatch path across receive
+APIs: duplicate DATA is never re-yielded, malformed datagrams are discarded
+without terminating receive loops while socket/I/O failures still propagate, and
+accepted samples are queued before ACK sends so an ACK send failure preserves
+them for a later receive call. Service/action callbacks are not part of this
+node API.
 
 `RosNode::new` still accepts a participant configured by the caller. The
 existing `create_publisher` and `create_subscription` methods remain available
@@ -479,7 +523,12 @@ outside the receive window and duplicate samples are discarded.
 
 A reliable reader can hold at most eight incomplete samples with 64 MiB of
 payload in total. One sample may use at most 64 MiB and 65536 fragment slots.
-Data beyond these limits is not allocated; the writer retransmits it later.
+Data beyond these limits is not allocated; the writer retransmits it later. Its
+duplicate-detection sequence history is a fixed 256-sequence window and its
+retained GAP range table is capped at 256 entries; older sequence numbers fall
+outside the window and are treated as stale rather than re-delivered. Reliable
+writer history is bounded as described above, with `CapacityExceeded` on
+`KEEP_ALL` overflow or oldest-sample eviction with GAP responses on `KEEP_LAST`.
 
 ## Development
 

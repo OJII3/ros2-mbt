@@ -177,15 +177,40 @@ pub fn DataWriterState::next_sequence_number(self : DataWriterState) -> Int64 {
 }
 
 ///|
-/// Encode one best-effort payload as one or more RTPS messages without I/O.
+/// Encode one best-effort payload at the next sequence number without I/O.
 pub fn DataWriterState::messages_for_write(
   self : DataWriterState,
   serialized_payload : Bytes,
 ) -> Result[Array[@rtps.Message], @errors.RosError] {
+  self.messages_for_write_at(self.next_sequence_number, serialized_payload)
+}
+
+///|
+/// Encode one best-effort payload at an explicit sequence number without
+/// changing the writer's sequence state.
+pub fn DataWriterState::messages_for_write_at(
+  self : DataWriterState,
+  sequence_number : Int64,
+  serialized_payload : Bytes,
+) -> Result[Array[@rtps.Message], @errors.RosError] {
+  if sequence_number < 1L {
+    return Err(
+      @errors.RosError::protocol(
+        "an RTPS DATA sequence number must be positive",
+      ),
+    )
+  }
+  if sequence_number == 0x7FFFFFFFFFFFFFFFL {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the best-effort writer sequence number space is exhausted",
+      ),
+    )
+  }
   let data = @rtps.DataSubmessage::new(
     self.reader_id,
     self.writer_id,
-    self.next_sequence_number,
+    sequence_number,
     serialized_payload,
   )
   let messages : Array[@rtps.Message] = []
@@ -210,26 +235,60 @@ pub fn DataWriterState::messages_for_write(
 }
 
 ///|
+/// Advance past an explicitly sequenced write.
+pub fn DataWriterState::commit_write_at(
+  self : DataWriterState,
+  sequence_number : Int64,
+) -> Result[Unit, @errors.RosError] {
+  if sequence_number != self.next_sequence_number {
+    return Err(
+      @errors.RosError::protocol(
+        "the best-effort DATA sequence number does not match the writer state",
+      ),
+    )
+  }
+  if sequence_number == 0x7FFFFFFFFFFFFFFFL {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the best-effort writer sequence number space is exhausted",
+      ),
+    )
+  }
+  self.next_sequence_number = sequence_number + 1L
+  Ok(())
+}
+
+///|
 /// Mark the current sample sent and advance to the next sequence number.
 pub fn DataWriterState::commit_write(self : DataWriterState) -> Unit {
   self.next_sequence_number += 1L
 }
 
 ///|
-/// The sequence number is consumed before the first send attempt. Every
-/// destination and fragment is attempted even if an earlier send fails, so one
-/// unreachable destination does not prevent delivery to the others. If a send
-/// fails, `Err` reports the first failure and some destinations or fragments
-/// may already have received the payload; a retry uses a fresh sequence number.
-pub async fn DataWriter::write(
+/// Encode a best-effort payload at an explicit sequence without mutating state.
+pub fn DataWriter::prepare_write_at(
   self : DataWriter,
+  sequence_number : Int64,
   serialized_payload : Bytes,
+) -> Result[Array[@rtps.Message], @errors.RosError] {
+  self.state.messages_for_write_at(sequence_number, serialized_payload)
+}
+
+///|
+/// Commit a best-effort write prepared at `sequence_number`.
+pub fn DataWriter::commit_prepared_write(
+  self : DataWriter,
+  sequence_number : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  let messages = match self.state.messages_for_write(serialized_payload) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  self.state.commit_write()
+  self.state.commit_write_at(sequence_number)
+}
+
+///|
+/// Attempt every prepared message/destination and return the first failure.
+pub async fn DataWriter::send_prepared_write(
+  self : DataWriter,
+  messages : Array[@rtps.Message],
+) -> Result[Unit, @errors.RosError] {
   let mut first_error : @errors.RosError? = None
   for message in messages {
     for destination in self.destinations {
@@ -245,4 +304,28 @@ pub async fn DataWriter::write(
     Some(error) => Err(error)
     None => Ok(())
   }
+}
+
+///|
+/// The sequence number is consumed after preparation succeeds and before the
+/// first send attempt. Every destination and fragment is attempted even if an
+/// earlier send fails, so one unreachable destination does not prevent delivery
+/// to the others. If a send fails, `Err` reports the first failure and some
+/// destinations or fragments may already have received the payload; a retry
+/// uses a fresh sequence number.
+pub async fn DataWriter::write(
+  self : DataWriter,
+  serialized_payload : Bytes,
+) -> Result[Unit, @errors.RosError] {
+  let sequence_number = self.state.next_sequence_number()
+  let messages = match
+    self.state.messages_for_write_at(sequence_number, serialized_payload) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  match self.state.commit_write_at(sequence_number) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  self.send_prepared_write(messages)
 }

@@ -95,7 +95,8 @@ pub async fn DataReader::receive(
   self : DataReader,
 ) -> Result[(@rtps.DataSubmessage, @socket.Addr), @errors.RosError] {
   while true {
-    let (message, source) = match receive_rtps_message(self.socket) {
+    let (message, source) = match
+      receive_rtps_message_skipping_malformed(self.socket) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -161,16 +162,14 @@ pub fn DataReaderState::handle_message(
           !prefix_matches {
           continue
         }
-        if self.state.has_received_sequence(data.writer_sequence_number()) {
-          continue
-        }
         match self.state.accept_data(data) {
-          Ok(_) => {
+          Ok(Accepted) => {
             self.state.prune_best_effort_receive_state(
               data.writer_sequence_number(),
             )
             return Ok(Some(data))
           }
+          Ok(_) => continue
           Err(_) => continue
         }
       }

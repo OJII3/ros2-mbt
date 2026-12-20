@@ -1,0 +1,176 @@
+///|
+fn writer_test_prefix() -> @core.GuidPrefix {
+  @core.GuidPrefix::from_array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]).unwrap()
+}
+
+///|
+fn writer_test_ids() -> (@core.EntityId, @core.EntityId) {
+  (
+    @core.EntityId::new(b"rdr", 0xC7).unwrap(),
+    @core.EntityId::new(b"wrt", 0xC2).unwrap(),
+  )
+}
+
+///|
+fn writer_test_config(
+  reader_id : @core.EntityId,
+  writer_id : @core.EntityId,
+) -> @core.ReliableDataWriterStateConfig {
+  @core.ReliableDataWriterStateConfig::new(
+    writer_test_prefix(),
+    @core.VendorId::new(1, 15),
+    reader_id,
+    writer_id,
+    1L,
+  )
+}
+
+///|
+test "reliable writer history limits reject or evict without sequence skew" {
+  let (reader_id, writer_id) = writer_test_ids()
+  let keep_all_config = {
+    ..writer_test_config(reader_id, writer_id),
+    history_policy: KeepAll,
+    max_history_samples: 2,
+    max_history_bytes: 1024,
+  }
+  let writer = @core.ReliableDataWriterState::new(keep_all_config).unwrap()
+  for payload in [b"one", b"two"] {
+    let prepared = writer.prepare_write(payload).unwrap()
+    writer.commit_write(prepared).unwrap()
+  }
+  assert_eq(writer.next_sequence_number(), 3L)
+  assert_eq(writer.history_length(), 2)
+  match writer.prepare_write(b"three") {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("expected the KEEP_ALL history limit to reject a write")
+  }
+  assert_eq(writer.next_sequence_number(), 3L)
+  assert_eq(writer.history_length(), 2)
+
+  let keep_last_config = {
+    ..writer_test_config(reader_id, writer_id),
+    history_policy: KeepLast,
+    max_history_samples: 2,
+    max_history_bytes: 1024,
+  }
+  let evicting = @core.ReliableDataWriterState::new(keep_last_config).unwrap()
+  for payload in [b"one", b"two", b"three"] {
+    let prepared = evicting.prepare_write(payload).unwrap()
+    evicting.commit_write(prepared).unwrap()
+  }
+  assert_eq(evicting.next_sequence_number(), 4L)
+  assert_eq(evicting.history_length(), 2)
+  assert_eq(evicting.history_sequence_numbers(), [2L, 3L])
+  let ack = @core.AckNackSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    1U,
+    [0x80000000U],
+    1U,
+  ).unwrap()
+  let plan = evicting.plan_acknack(None, ack).unwrap()
+  assert_true(plan.handled())
+  assert_eq(plan.messages().length(), 1)
+  let gap = @core.GapSubmessage::from_submessage(
+    plan.messages()[0].submessages()[0],
+  ).unwrap()
+  assert_true(gap.contains_sequence(1L))
+}
+
+///|
+test "reliable writer retains one authoritative fragmented payload representation" {
+  let (reader_id, writer_id) = writer_test_ids()
+  let config = {
+    ..writer_test_config(reader_id, writer_id),
+    fragment_size: 100,
+    datagram_fit_overhead: 40,
+    max_history_bytes: 4096,
+  }
+  let writer = @core.ReliableDataWriterState::new(config).unwrap()
+  let payload = Bytes::make(350, 0x41)
+  let prepared = writer.prepare_write(payload).unwrap()
+  assert_true(prepared.fragmented())
+  assert_eq(prepared.fragment_count(), 4)
+  writer.commit_write(prepared).unwrap()
+  assert_eq(writer.history_length(), 1)
+  assert_eq(writer.history_bytes(), 20 + 350)
+  let messages = writer.history_messages().unwrap()
+  assert_eq(messages.length(), 4)
+  assert_eq(messages[0].submessages()[0].id(), DataFrag)
+}
+
+///|
+test "reliable writer ignores stale counts and spoofed reader prefixes" {
+  let (reader_id, writer_id) = writer_test_ids()
+  let prefix = writer_test_prefix()
+  let spoofed_prefix = @core.GuidPrefix::from_array([
+    12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1,
+  ]).unwrap()
+  let config = {
+    ..writer_test_config(reader_id, writer_id),
+    reader_prefix: Some(prefix),
+  }
+  let writer = @core.ReliableDataWriterState::new(config).unwrap()
+  let prepared = writer.prepare_write(b"sample").unwrap()
+  writer.commit_write(prepared).unwrap()
+  let ack = @core.AckNackSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    1U,
+    [0x80000000U],
+    1U,
+  ).unwrap()
+  let first = writer.plan_acknack(Some(prefix), ack).unwrap()
+  assert_true(first.handled())
+  assert_eq(first.messages().length(), 1)
+  writer.commit_control_plan(first).unwrap()
+  assert_eq(writer.history_length(), 1)
+  let stale = writer.plan_acknack(Some(prefix), ack).unwrap()
+  assert_false(stale.handled())
+  assert_eq(stale.messages().length(), 0)
+  let spoofed = writer.plan_acknack(Some(spoofed_prefix), ack).unwrap()
+  assert_false(spoofed.handled())
+  assert_eq(spoofed.messages().length(), 0)
+  assert_eq(writer.reader_control_counts(Some(prefix)), Some((Some(1U), None)))
+
+  let nack_seed = {
+    ..writer_test_config(reader_id, writer_id),
+    reader_prefix: Some(prefix),
+    fragment_size: 100,
+    datagram_fit_overhead: 40,
+  }
+  let fragmented = @core.ReliableDataWriterState::new(nack_seed).unwrap()
+  let large = fragmented.prepare_write(Bytes::make(350, 0x42)).unwrap()
+  fragmented.commit_write(large).unwrap()
+  let nack = @core.NackFragSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    2U,
+    1U,
+    [0x80000000U],
+    1U,
+  ).unwrap()
+  let first_nack = fragmented.plan_nackfrag(Some(prefix), nack).unwrap()
+  assert_true(first_nack.handled())
+  assert_eq(first_nack.messages().length(), 1)
+  fragmented.commit_control_plan(first_nack).unwrap()
+  let stale_nack = fragmented.plan_nackfrag(Some(prefix), nack).unwrap()
+  assert_false(stale_nack.handled())
+  assert_eq(stale_nack.messages().length(), 0)
+  let spoofed_nack = fragmented
+    .plan_nackfrag(Some(spoofed_prefix), nack)
+    .unwrap()
+  assert_false(spoofed_nack.handled())
+  assert_eq(spoofed_nack.messages().length(), 0)
+  assert_eq(
+    fragmented.reader_control_counts(Some(prefix)),
+    Some((None, Some(1U))),
+  )
+  assert_true(@core.reliable_control_count_is_new(Some(0xFFFFFFFFU), 0U))
+  assert_false(@core.reliable_control_count_is_new(Some(1U), 1U))
+  assert_false(@core.reliable_control_count_is_new(Some(2U), 1U))
+}

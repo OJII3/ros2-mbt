@@ -6,13 +6,18 @@ fn DiscoveryEngine::dispatch_sedp_data(
   kind : SedpEndpointKind,
   data : @core.DataSubmessage,
   fragment_complete : Bool,
-) -> Unit {
-  if !self.record_sedp_data(writer_prefix, data, fragment_complete) {
-    return
+) -> Result[Unit, @errors.RosError] {
+  let accepted = match
+    self.record_sedp_data_checked(writer_prefix, data, fragment_complete) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if !accepted {
+    return Ok(())
   }
   let status = match data.status_info() {
     Ok(value) => value
-    Err(_) => return
+    Err(_) => return Ok(())
   }
   match status {
     Some(value) if (
@@ -20,7 +25,7 @@ fn DiscoveryEngine::dispatch_sedp_data(
       ) !=
       0U => {
       if (data.flags() & @core.DATA_FLAG_KEY) == 0 {
-        return
+        return Ok(())
       }
       match SedpEndpointData::endpoint_guid_from_key_data(data) {
         Ok(endpoint_guid) =>
@@ -38,7 +43,7 @@ fn DiscoveryEngine::dispatch_sedp_data(
               data,
               endpoint.endpoint_guid(),
             ) {
-            return
+            return Ok(())
           }
           events.push(
             match kind {
@@ -49,6 +54,19 @@ fn DiscoveryEngine::dispatch_sedp_data(
         }
         Err(_) => ()
       }
+  }
+  Ok(())
+}
+
+///|
+fn DiscoveryEngine::mark_sedp_reader_known(
+  self : DiscoveryEngine,
+  writer_prefix : @core.GuidPrefix,
+) -> Unit {
+  for index in 0..<self.sedp_readers.length() {
+    if self.sedp_readers[index].writer_prefix == writer_prefix {
+      self.sedp_readers[index].expires_at = None
+    }
   }
 }
 
@@ -107,6 +125,10 @@ fn DiscoveryEngine::dispatch_spdp_data(
   self.apply_spdp_announcement(writer_prefix, announcement)
   let replayed = announcement.replays_sedp()
   for event in participant_events {
+    match event {
+      Participant(_) => self.mark_sedp_reader_known(writer_prefix)
+      ParticipantRemoved(_) => ()
+    }
     if replayed {
       self.replay_participant_sedp(outgoing, writer_prefix, event)
     }
@@ -119,12 +141,13 @@ fn DiscoveryEngine::record_sedp_gap(
   self : DiscoveryEngine,
   writer_prefix : @core.GuidPrefix,
   gap : @core.GapSubmessage,
-) -> Unit {
+) -> Result[Unit, @errors.RosError] {
   let index = match self.sedp_reader_index(writer_prefix, gap.writer_id()) {
     Ok(value) => value
-    Err(_) => return
+    Err(message) => return Err(message)
   }
   ignore(self.sedp_readers[index].reader.accept_gap(gap))
+  Ok(())
 }
 
 ///|

@@ -364,12 +364,16 @@ test "ACKNACK skips enormous GAP prefixes without overflowing the final sequence
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
   let reader = @core.ReliableDataReader::new(reader_id, writer_id)
   let last = 0x7FFFFFFFFFFFFFFFL
-  reader
-  .accept_data(@core.DataSubmessage::new(reader_id, writer_id, 1L, b"first"))
-  .unwrap()
-  reader
-  .accept_data(@core.DataSubmessage::new(reader_id, writer_id, last, b"last"))
-  .unwrap()
+  ignore(
+    reader
+    .accept_data(@core.DataSubmessage::new(reader_id, writer_id, 1L, b"first"))
+    .unwrap(),
+  )
+  ignore(
+    reader
+    .accept_data(@core.DataSubmessage::new(reader_id, writer_id, last, b"last"))
+    .unwrap(),
+  )
   reader
   .accept_gap(
     @core.GapSubmessage::new(reader_id, writer_id, 2L, last, 0U, []).unwrap(),

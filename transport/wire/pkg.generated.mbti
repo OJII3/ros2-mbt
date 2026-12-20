@@ -51,6 +51,8 @@ pub async fn receive_rtps_datagram(Udp) -> Result[(RtpsDatagram, @socket.Addr), 
 
 pub async fn receive_rtps_message(Udp) -> Result[(@core.Message, @socket.Addr), @errors.RosError]
 
+pub async fn receive_rtps_message_skipping_malformed(Udp) -> Result[(@core.Message, @socket.Addr), @errors.RosError]
+
 pub async fn send_rtps_message(Udp, @core.Message, @socket.Addr) -> Result[Unit, @errors.RosError]
 
 pub fn udp_ipv4_addr(UInt32, Int32) -> @socket.Addr
@@ -79,16 +81,21 @@ pub fn DataReaderState::new_for_publication(@core.EntityId, @discovery.SedpEndpo
 pub struct DataWriter {
   // private fields
 }
+pub fn DataWriter::commit_prepared_write(Self, Int64) -> Result[Unit, @errors.RosError]
 pub fn DataWriter::new(RtpsWriterConfig) -> Result[Self, @errors.RosError]
 pub fn DataWriter::new_for_subscription(RtpsSubscriptionWriterConfig) -> Result[Self, @errors.RosError]
 pub fn DataWriter::next_sequence_number(Self) -> Int64
+pub fn DataWriter::prepare_write_at(Self, Int64, Bytes) -> Result[Array[@core.Message], @errors.RosError]
+pub async fn DataWriter::send_prepared_write(Self, Array[@core.Message]) -> Result[Unit, @errors.RosError]
 pub async fn DataWriter::write(Self, Bytes) -> Result[Unit, @errors.RosError]
 
 pub struct DataWriterState {
   // private fields
 }
 pub fn DataWriterState::commit_write(Self) -> Unit
+pub fn DataWriterState::commit_write_at(Self, Int64) -> Result[Unit, @errors.RosError]
 pub fn DataWriterState::messages_for_write(Self, Bytes) -> Result[Array[@core.Message], @errors.RosError]
+pub fn DataWriterState::messages_for_write_at(Self, Int64, Bytes) -> Result[Array[@core.Message], @errors.RosError]
 pub fn DataWriterState::new(RtpsWriterStateConfig) -> Result[Self, @errors.RosError]
 pub fn DataWriterState::next_sequence_number(Self) -> Int64
 pub fn DataWriterState::with_reader_prefix(Self, @core.GuidPrefix) -> Self
@@ -116,22 +123,34 @@ pub fn ReliableDataReaderSession::sample_count(Self) -> Int32
 pub struct ReliableDataWriter {
   // private fields
 }
+pub fn ReliableDataWriter::commit_prepared_write(Self, ReliableWriterPreparedWrite) -> Result[Unit, @errors.RosError]
 pub async fn ReliableDataWriter::handle_acknack(Self, @core.AckNackSubmessage) -> Result[Unit, @errors.RosError]
 pub async fn ReliableDataWriter::handle_control_message(Self, @core.Message) -> Result[Bool, @errors.RosError]
 pub async fn ReliableDataWriter::handle_nackfrag(Self, @core.NackFragSubmessage) -> Result[Unit, @errors.RosError]
+pub fn ReliableDataWriter::history_bytes(Self) -> Int32
 pub fn ReliableDataWriter::history_length(Self) -> Int32
 pub fn ReliableDataWriter::new(RtpsWriterConfig) -> Result[Self, @errors.RosError]
 pub fn ReliableDataWriter::new_for_subscription(RtpsSubscriptionWriterConfig) -> Result[Self, @errors.RosError]
 pub fn ReliableDataWriter::next_heartbeat_count(Self) -> UInt32
 pub fn ReliableDataWriter::next_sequence_number(Self) -> Int64
+pub fn ReliableDataWriter::prepare_write(Self, Bytes, related_sample_identity? : @core.SampleIdentity) -> Result[ReliableWriterPreparedWrite, @errors.RosError]
+pub fn ReliableDataWriter::prepare_write_at(Self, Int64, Bytes, related_sample_identity? : @core.SampleIdentity) -> Result[ReliableWriterPreparedWrite, @errors.RosError]
 pub async fn ReliableDataWriter::receive_acknack(Self) -> Result[(@core.AckNackSubmessage, @socket.Addr), @errors.RosError]
 pub async fn ReliableDataWriter::receive_control(Self) -> Result[Unit, @errors.RosError]
 pub async fn ReliableDataWriter::receive_nackfrag(Self) -> Result[(@core.NackFragSubmessage, @socket.Addr), @errors.RosError]
 pub async fn ReliableDataWriter::send_heartbeat(Self) -> Result[Unit, @errors.RosError]
+pub async fn ReliableDataWriter::send_prepared_write(Self, ReliableWriterPreparedWrite) -> Result[Unit, @errors.RosError]
+pub fn ReliableDataWriter::set_history_limits(Self, Int32, Int32, @core.ReliableWriterHistoryPolicy) -> Result[Unit, @errors.RosError]
+pub fn ReliableDataWriter::set_keep_all_history_limits(Self, Int32, Int32) -> Result[Unit, @errors.RosError]
+pub fn ReliableDataWriter::set_keep_last_history_limits(Self, Int32, Int32) -> Result[Unit, @errors.RosError]
 pub fn ReliableDataWriter::vendor_id(Self) -> @core.VendorId
 pub async fn ReliableDataWriter::write(Self, Bytes, related_sample_identity? : @core.SampleIdentity) -> Result[@core.SampleIdentity, @errors.RosError]
 
-type ReliableFragmentedWrite
+pub struct ReliableWriterPreparedWrite {
+  // private fields
+}
+pub fn ReliableWriterPreparedWrite::sample_identity(Self) -> @core.SampleIdentity
+pub fn ReliableWriterPreparedWrite::sequence_number(Self) -> Int64
 
 pub(all) enum RtpsDatagram {
   Decoded(@core.Message)

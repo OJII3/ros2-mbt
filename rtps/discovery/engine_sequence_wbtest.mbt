@@ -90,14 +90,26 @@ test "SEDP duplicate sequence rejection retains accepted sequences for ACK state
   let writer_prefix = remote.participant_guid().prefix()
   let endpoint = engine_test_endpoint(remote, 1)
   let data = engine_test_data(endpoint, 3L)
-  assert_true(engine.record_sedp_data(writer_prefix, data, false))
-  assert_false(engine.record_sedp_data(writer_prefix, data, false))
+  assert_eq(
+    engine.record_sedp_data_checked(writer_prefix, data, false),
+    Ok(true),
+  )
+  assert_eq(
+    engine.record_sedp_data_checked(writer_prefix, data, false),
+    Ok(false),
+  )
   let reader = engine.sedp_readers[0].reader
   assert_true(reader.has_received_sequence(3L))
 
   let stale = engine_test_data(endpoint, 1L)
-  assert_true(engine.record_sedp_data(writer_prefix, stale, false))
-  assert_false(engine.record_sedp_data(writer_prefix, stale, false))
+  assert_eq(
+    engine.record_sedp_data_checked(writer_prefix, stale, false),
+    Ok(true),
+  )
+  assert_eq(
+    engine.record_sedp_data_checked(writer_prefix, stale, false),
+    Ok(false),
+  )
   assert_true(reader.has_received_sequence(1L))
   assert_true(reader.has_received_sequence(3L))
 }
@@ -142,7 +154,10 @@ test "SEDP endpoint sequence updates are strictly monotonic while stale ACK stat
   assert_eq(sequences[1].sequence_number, 2L)
 
   let stale = first_data(3L)
-  assert_true(engine.record_sedp_data(writer_prefix, stale, false))
+  assert_eq(
+    engine.record_sedp_data_checked(writer_prefix, stale, false),
+    Ok(true),
+  )
   assert_false(
     engine.advance_endpoint_sequence(writer_prefix, stale, first_guid),
   )

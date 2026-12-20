@@ -72,3 +72,12 @@ fn DiscoveryEngine::can_receive_discovery_fragment(
 
 ///|
 const DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS : Int64 = 5000L
+
+///|
+const DISCOVERY_UNKNOWN_WRITER_FIXED_LIFETIME_MS : Int64 = 5000L
+
+///|
+const DISCOVERY_MAX_ENDPOINT_SEQUENCES : Int32 = 4096
+
+///|
+const DISCOVERY_MAX_SPDP_WRITER_SEQUENCES : Int32 = 1024

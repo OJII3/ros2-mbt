@@ -607,3 +607,166 @@ async test "reliable writer keeps fragment history and fresh sequences after par
   assert_eq(fresh.writer_sequence_number(), 2L)
   assert_eq(fresh.serialized_payload(), b"fresh")
 }
+
+///|
+async test "reliable writer receive_acknack discards malformed datagrams" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let reader_id = @rtps.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @rtps.EntityId::new(b"wrt", 0xC2).unwrap()
+  let writer_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer writer_socket.close()
+  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer receiver.close()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let writer = @wire.ReliableDataWriter::new({
+    socket: writer_socket,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    reader_id,
+    writer_id,
+    destination: receiver.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
+  ignore(writer.write(b"sample").unwrap())
+  let (initial, _) = test_receive(() => receive_data(receiver)).unwrap()
+  assert_eq(initial.serialized_payload(), b"sample")
+  sender.send_to(b"not RTPS", writer_socket.local_addr()).unwrap()
+  let acknack = @rtps.AckNackSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    1U,
+    [0x80000000U],
+    1U,
+  ).unwrap()
+  send_acknack(
+    sender,
+    acknack,
+    prefix,
+    @rtps.VendorId::new(1, 15),
+    writer_socket.local_addr(),
+  ).unwrap()
+  let (decoded, _) = test_receive(() => writer.receive_acknack()).unwrap()
+  assert_eq(decoded.count(), 1U)
+  let (retransmitted, _) = test_receive(() => receive_data(receiver)).unwrap()
+  assert_eq(retransmitted.writer_sequence_number(), 1L)
+}
+
+///|
+async test "reliable writer ignores spoofed prefixes and stale control counts" {
+  let local_prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let remote_prefix = @rtps.GuidPrefix::from_array([
+    11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
+  ]).unwrap()
+  let spoofed_prefix = @rtps.GuidPrefix::from_array([
+    5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+  ]).unwrap()
+  let reader_id = @rtps.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @rtps.EntityId::new(b"wrt", 0xC2).unwrap()
+  let writer_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer writer_socket.close()
+  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer receiver.close()
+  let subscription = @rtps.SedpEndpointData::new(
+    Subscription,
+    @rtps.Guid::new(remote_prefix, reader_id),
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  subscription.add_unicast_locator(
+    @rtps.Locator::udp_v4(
+      b"\x7F\x00\x00\x01",
+      receiver.local_addr().port.to_uint(),
+    ).unwrap(),
+  )
+  let writer = @wire.ReliableDataWriter::new_for_subscription({
+    socket: writer_socket,
+    guid_prefix: local_prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    writer_id,
+    subscription,
+    first_sequence_number: 1L,
+  }).unwrap()
+  ignore(writer.write(b"sample").unwrap())
+  let (initial, _) = test_receive(() => receive_data(receiver)).unwrap()
+  assert_eq(initial.writer_sequence_number(), 1L)
+  let spoofed_ack = @rtps.AckNackSubmessage::new(
+    reader_id,
+    writer_id,
+    2L,
+    0U,
+    [],
+    3U,
+  ).unwrap()
+  let spoofed_message = @rtps.Message::new(
+    @rtps.Header::new(spoofed_prefix, @rtps.VendorId::new(1, 15)),
+  )
+  spoofed_message.add(spoofed_ack.to_submessage())
+  assert_false(writer.handle_control_message(spoofed_message).unwrap())
+  assert_eq(writer.history_length(), 1)
+  let request = @rtps.AckNackSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    1U,
+    [0x80000000U],
+    1U,
+  ).unwrap()
+  writer.handle_acknack(request).unwrap()
+  let (retransmitted, _) = test_receive(() => receive_data(receiver)).unwrap()
+  assert_eq(retransmitted.writer_sequence_number(), 1L)
+  assert_eq(writer.history_length(), 1)
+  let stale = @rtps.AckNackSubmessage::new(reader_id, writer_id, 2L, 0U, [], 1U).unwrap()
+  writer.handle_acknack(stale).unwrap()
+  assert_eq(writer.history_length(), 1)
+  let fresh = @rtps.AckNackSubmessage::new(reader_id, writer_id, 2L, 0U, [], 2U).unwrap()
+  writer.handle_acknack(fresh).unwrap()
+  assert_eq(writer.history_length(), 0)
+}
+
+///|
+async test "reliable writer preparation failure does not advance sequence or history" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let reader_id = @rtps.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @rtps.EntityId::new(b"wrt", 0xC2).unwrap()
+  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer receiver.close()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let writer = @wire.ReliableDataWriter::new({
+    socket: sender,
+    guid_prefix: prefix,
+    vendor_id: @rtps.VendorId::new(1, 15),
+    reader_id,
+    writer_id,
+    destination: receiver.local_addr(),
+    first_sequence_number: 1L,
+  }).unwrap()
+  writer.set_keep_all_history_limits(1, 1024 * 1024).unwrap()
+  ignore(writer.write(b"first").unwrap())
+  assert_eq(writer.next_sequence_number(), 2L)
+  assert_eq(writer.history_length(), 1)
+  match writer.write(b"second") {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("expected the KEEP_ALL history limit to fail preparation")
+  }
+  assert_eq(writer.next_sequence_number(), 2L)
+  assert_eq(writer.history_length(), 1)
+  writer.set_keep_last_history_limits(1, 1024 * 1024).unwrap()
+  ignore(writer.write(b"second").unwrap())
+  assert_eq(writer.next_sequence_number(), 3L)
+  assert_eq(writer.history_length(), 1)
+  assert_eq(writer.history_bytes() > 0, true)
+  let (first, _) = test_receive(() => receive_data(receiver)).unwrap()
+  let (second, _) = test_receive(() => receive_data(receiver)).unwrap()
+  assert_eq(first.writer_sequence_number(), 1L)
+  assert_eq(second.writer_sequence_number(), 2L)
+  assert_eq(second.serialized_payload(), b"second")
+}

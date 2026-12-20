@@ -20,6 +20,24 @@ fn limits_test_fragment(
 }
 
 ///|
+fn limits_test_receive_result(
+  engine : DiscoveryEngine,
+  remote : SpdpParticipantData,
+  submessage : @core.Submessage,
+  now_ms : Int64,
+) -> Result[DiscoveryEffects, @errors.RosError] {
+  let message = @core.Message::new(
+    @core.Header::new(remote.participant_guid().prefix(), remote.vendor_id()),
+  )
+  message.add(submessage)
+  engine.receive(
+    message,
+    @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7410).unwrap(),
+    now_ms,
+  )
+}
+
+///|
 test "discovery rejects oversized payload and bitmap claims before creating readers" {
   let engine = engine_test_new()
   let remote = engine_test_participant(1, 60)
@@ -211,14 +229,20 @@ test "undiscovered writer cap includes SPDP fragment state and heartbeat-only SE
     1U,
   ).unwrap()
   for index in 1..<=DISCOVERY_MAX_RECEIVE_WRITERS {
-    ignore(
-      engine_test_receive(
-        engine,
-        engine_test_participant(index.to_byte(), 60),
-        heartbeat.to_submessage(),
-        0L,
-      ),
+    let result = limits_test_receive_result(
+      engine,
+      engine_test_participant(index.to_byte(), 60),
+      heartbeat.to_submessage(),
+      0L,
     )
+    if index < DISCOVERY_MAX_RECEIVE_WRITERS {
+      assert_true(result is Ok(_))
+    } else {
+      match result {
+        Err(error) => assert_eq(error.kind(), CapacityExceeded)
+        Ok(_) => fail("expected the discovery receive writer limit error")
+      }
+    }
   }
   assert_eq(engine.sedp_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS - 1)
   assert_eq(engine.spdp_fragment_readers.length(), 1)
@@ -232,13 +256,16 @@ test "undiscovered writer cap includes SPDP fragment state and heartbeat-only SE
   assert_true(existing.outgoing.length() > 0)
   assert_eq(engine.sedp_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS - 1)
   assert_eq(engine.spdp_fragment_readers.length(), 1)
-  let overflow = engine_test_receive(
-    engine,
-    engine_test_participant(201, 60),
-    fragment.to_submessage(),
-    0L,
-  )
-  assert_eq(overflow.outgoing.length(), 0)
+  match
+    limits_test_receive_result(
+      engine,
+      engine_test_participant(201, 60),
+      fragment.to_submessage(),
+      0L,
+    ) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("expected the discovery receive writer limit error")
+  }
   assert_eq(engine.spdp_fragment_readers.length(), 1)
   let huge = @core.HeartbeatFragSubmessage::new(
     kind.builtin_reader_id(),
@@ -387,9 +414,9 @@ test "unknown SPDP partial samples expire without traffic and free shared capaci
   let sedp_now = 3L * DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS
   ignore(engine_test_receive(engine, remote, first.to_submessage(), sedp_now))
   assert_true(engine.sedp_readers[0].reader.has_incomplete_fragment(1L))
-  ignore(engine.advance(sedp_now + DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS))
-  assert_true(engine.sedp_readers[0].reader.has_incomplete_fragment(1L))
-  assert_false(engine.sedp_readers[0].reader.has_received_sequence(1L))
+  ignore(engine.advance(sedp_now + DISCOVERY_UNKNOWN_WRITER_FIXED_LIFETIME_MS))
+  assert_eq(engine.sedp_readers.length(), 0)
+  assert_eq(engine.fragment_receive_usage(), (0, 0))
 }
 
 ///|
@@ -421,4 +448,37 @@ test "repeated fragmented SPDP completions use bounded best effort sequence trac
   assert_true(reader.has_received_sequence(2048L))
   assert_false(reader.has_received_sequence(2047L))
   assert_eq(reader.next_acknack_count(), 1U)
+}
+
+///|
+test "SEDP receive state expires for unknown prefixes and follows a known participant lease" {
+  let engine = engine_test_new()
+  let remote = engine_test_participant(1, 60)
+  let endpoint = engine_test_endpoint(remote, 1)
+  ignore(
+    engine_test_receive(
+      engine,
+      remote,
+      engine_test_data(endpoint, 1L).to_submessage(),
+      0L,
+    ),
+  )
+  assert_eq(engine.sedp_readers.length(), 1)
+  assert_true(engine.sedp_readers[0].expires_at is Some(_))
+  ignore(
+    engine_test_receive(
+      engine,
+      remote,
+      remote
+      .to_data_submessage(engine.reader_id, engine.writer_id, 1L)
+      .to_submessage(),
+      100L,
+    ),
+  )
+  assert_eq(engine.participants().length(), 1)
+  assert_true(engine.sedp_readers[0].expires_at is None)
+  ignore(engine.advance(100L + DISCOVERY_UNKNOWN_WRITER_FIXED_LIFETIME_MS + 1L))
+  assert_eq(engine.sedp_readers.length(), 1)
+  ignore(engine.advance(100L + 60_000L))
+  assert_eq(engine.sedp_readers.length(), 0)
 }
