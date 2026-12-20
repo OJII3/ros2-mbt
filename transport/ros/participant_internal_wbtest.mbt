@@ -506,7 +506,7 @@ async test "failed SPDP replay retries on identical metadata and then suppresses
     )
     .unwrap()
   }
-  node.fail_next_sedp_replay = true
+  node.discovery_state.fail_next_sedp_replay = true
   wbtest_send_data(
     remote_socket,
     remote_participant.to_data_submessage(reader_id, participant_id, 1L),

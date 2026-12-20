@@ -11,7 +11,8 @@ priv struct RosGraphSubscriptionEntry {
 }
 
 ///|
-/// State for local ROS graph publication and remote graph readers.
+/// State for local ROS graph publication, remote graph readers, and received
+/// `ros_discovery_info` participant samples.
 ///
 /// Kept separate from `RosParticipant` so graph discovery can evolve without
 /// expanding the participant's socket and DDSI lifecycle state.
@@ -23,6 +24,7 @@ pub struct RosGraph {
   priv mut latest_graph_info : @ros_types.ParticipantEntitiesInfo?
   priv mut graph_publishers : Array[RosGraphPublisherEntry]
   priv mut graph_subscriptions : Array[RosGraphSubscriptionEntry]
+  priv ros_discovery : RosDiscoveryState
 }
 
 ///|
@@ -35,52 +37,93 @@ fn RosGraph::new() -> RosGraph {
     latest_graph_info: None,
     graph_publishers: [],
     graph_subscriptions: [],
+    ros_discovery: RosDiscoveryState::new(),
   }
 }
 
 ///|
-fn build_participant_entities_info(
+fn RosGraph::ros_discovery_snapshot(self : RosGraph) -> RosDiscoveryState {
+  self.ros_discovery.snapshot()
+}
+
+///|
+fn RosGraph::set_graph_endpoint_ids(
+  self : RosGraph,
+  publication_id : @rtps.EntityId,
+  subscription_id : @rtps.EntityId,
+) -> Unit {
+  self.graph_publication_id = Some(publication_id)
+  self.graph_subscription_id = Some(subscription_id)
+}
+
+///|
+fn RosGraph::publisher_count(self : RosGraph) -> Int32 {
+  self.graph_publishers.length()
+}
+
+///|
+fn RosGraph::subscription_count(self : RosGraph) -> Int32 {
+  self.graph_subscriptions.length()
+}
+
+///|
+fn RosGraph::forget_local_endpoint_metadata(
+  self : RosGraph,
   participant_guid : @rtps.Guid,
-  endpoints : Array[@rtps.SedpEndpointData],
-  node_namespace : String,
-  node_name : String,
-) -> Result[@ros_types.ParticipantEntitiesInfo, @errors.RosError] {
-  let node = match @ros_types.NodeEntitiesInfo::new(node_namespace, node_name) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  for endpoint in endpoints {
-    if endpoint.topic_name() == @ros_types.ROS_DISCOVERY_INFO_TOPIC_NAME {
-      continue
+  endpoint_guid : @rtps.Guid,
+) -> Unit {
+  let prefix = participant_guid.prefix()
+  match self.graph_publication_id {
+    Some(id) if endpoint_guid == @rtps.Guid::new(prefix, id) => {
+      self.graph_publication_id = None
+      self.graph_publishers = []
+      self.latest_graph_info = None
     }
-    let gid = match @ros_types.gid_from_guid(endpoint.endpoint_guid()) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    match endpoint.kind() {
-      Publication => node.add_writer_gid(gid)
-      Subscription => node.add_reader_gid(gid)
-    }
+    _ => ()
   }
-  let participant_gid = match @ros_types.gid_from_guid(participant_guid) {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  match self.graph_subscription_id {
+    Some(id) if endpoint_guid == @rtps.Guid::new(prefix, id) => {
+      self.graph_subscription_id = None
+      self.graph_subscriptions = []
+    }
+    _ => ()
   }
-  let info = @ros_types.ParticipantEntitiesInfo::new(participant_gid)
-  info.add_node(node)
-  Ok(info)
+}
+
+///|
+fn RosGraph::remove_ros_discovery_endpoint(
+  self : RosGraph,
+  endpoint_guid : @rtps.Guid,
+) -> Unit {
+  self.ros_discovery.remove_endpoint(endpoint_guid)
+}
+
+///|
+fn RosGraph::remove_ros_discovery_participant(
+  self : RosGraph,
+  participant_guid : @rtps.Guid,
+) -> Unit {
+  self.ros_discovery.remove_participant(participant_guid)
+}
+
+///|
+fn RosGraph::ingest_ros_discovery_info(
+  self : RosGraph,
+  info : @ros_types.ParticipantEntitiesInfo,
+) -> Unit {
+  self.ros_discovery.ingest(info)
 }
 
 ///|
 fn RosGraph::configured_info(
   self : RosGraph,
   participant_guid : @rtps.Guid,
-  endpoints : Array[@rtps.SedpEndpointData],
+  endpoints : LocalEndpointRegistry,
 ) -> Result[@ros_types.ParticipantEntitiesInfo, @errors.RosError] {
   match (self.ros_node_namespace, self.ros_node_name) {
     (Some(node_namespace), Some(name)) =>
-      build_participant_entities_info(
-        participant_guid, endpoints, node_namespace, name,
+      endpoints.participant_entities_info(
+        participant_guid, node_namespace, name,
       )
     _ =>
       Err(
@@ -106,10 +149,42 @@ async fn RosGraph::publish(
 }
 
 ///|
+async fn RosGraph::set_node_identity(
+  self : RosGraph,
+  participant_guid : @rtps.Guid,
+  endpoints : LocalEndpointRegistry,
+  node_namespace : String,
+  node_name : String,
+) -> Result[Unit, @errors.RosError] {
+  if @ros_types.NodeEntitiesInfo::new(node_namespace, node_name) is Err(message) {
+    return Err(message)
+  }
+  self.ros_node_namespace = Some(node_namespace)
+  self.ros_node_name = Some(node_name)
+  self.refresh(participant_guid, endpoints)
+}
+
+///|
+async fn RosGraph::publish_graph_info(
+  self : RosGraph,
+  info : @ros_types.ParticipantEntitiesInfo,
+) -> Result[Unit, @errors.RosError] {
+  if self.graph_publishers.length() == 0 {
+    self.latest_graph_info = Some(info)
+    return Err(
+      @errors.RosError::not_found(
+        "no remote ROS graph subscriptions have been discovered",
+      ),
+    )
+  }
+  self.publish(info)
+}
+
+///|
 async fn RosGraph::refresh(
   self : RosGraph,
   participant_guid : @rtps.Guid,
-  endpoints : Array[@rtps.SedpEndpointData],
+  endpoints : LocalEndpointRegistry,
 ) -> Result[Unit, @errors.RosError] {
   if self.ros_node_namespace is None || self.ros_node_name is None {
     self.latest_graph_info = None
@@ -124,6 +199,46 @@ async fn RosGraph::refresh(
     return Ok(())
   }
   self.publish(info)
+}
+
+///|
+async fn RosGraph::dispatch_user_message(
+  self : RosGraph,
+  message : @rtps.Message,
+  source : @socket.Addr,
+) -> Result[
+  Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)],
+  @errors.RosError,
+] {
+  let decoded : Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)] = []
+  for entry in self.graph_subscriptions {
+    match entry.subscription.handle_message(message, source) {
+      Ok(infos) =>
+        for info in infos {
+          self.ros_discovery.ingest(info)
+          decoded.push((info, source))
+        }
+      Err(message) => return Err(message)
+    }
+  }
+  for entry in self.graph_publishers {
+    if entry.publisher.handle_message(message) is Err(message) {
+      return Err(message)
+    }
+  }
+  Ok(decoded)
+}
+
+///|
+async fn RosGraph::send_heartbeats(
+  self : RosGraph,
+) -> Result[Unit, @errors.RosError] {
+  for entry in self.graph_publishers {
+    if entry.publisher.writer.send_heartbeat() is Err(message) {
+      return Err(message)
+    }
+  }
+  Ok(())
 }
 
 ///|
