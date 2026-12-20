@@ -293,7 +293,7 @@ pub struct GapSubmessage {
   gap_start : Int64
   gap_list_base : Int64
   gap_list_num_bits : UInt32
-  gap_list_bitmap : Array[UInt32]
+  gap_list_bitmap : ReadOnlyArray[UInt32]
 }
 pub fn GapSubmessage::contains_sequence(Self, Int64) -> Bool
 pub fn GapSubmessage::equal(Self, Self) -> Bool

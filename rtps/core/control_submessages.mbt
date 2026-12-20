@@ -43,7 +43,9 @@ pub fn HeartbeatSubmessage::new(
   last_sequence_number : Int64,
   count : UInt32,
 ) -> Result[HeartbeatSubmessage, @errors.RosError] {
-  if first_sequence_number < 1L || last_sequence_number < first_sequence_number {
+  if !@spec.heartbeat_range_is_valid(
+      first_sequence_number, last_sequence_number,
+    ) {
     return Err(
       @errors.RosError::protocol("an RTPS HEARTBEAT sequence range is invalid"),
     )
@@ -129,7 +131,7 @@ pub struct GapSubmessage {
   gap_start : Int64
   gap_list_base : Int64
   gap_list_num_bits : UInt32
-  gap_list_bitmap : Array[UInt32]
+  gap_list_bitmap : ReadOnlyArray[UInt32]
 }
 
 ///|
@@ -198,8 +200,13 @@ fn GapSubmessage::new_owned(
       ),
     )
   }
-  let expected_words = (gap_list_num_bits.reinterpret_as_int() + 31) / 32
-  if gap_list_bitmap.length() != expected_words {
+  let words = ReadOnlyArray::from_array(gap_list_bitmap)
+  if !@spec.gap_layout_valid(
+      gap_start,
+      gap_list_base,
+      gap_list_num_bits,
+      words.length(),
+    ) {
     return Err(
       @errors.RosError::protocol(
         "an RTPS GAP bitmap has the wrong number of words",
@@ -213,7 +220,7 @@ fn GapSubmessage::new_owned(
     gap_start,
     gap_list_base,
     gap_list_num_bits,
-    gap_list_bitmap,
+    gap_list_bitmap: words,
   })
 }
 
@@ -256,28 +263,30 @@ pub fn GapSubmessage::gap_list_num_bits(self : GapSubmessage) -> UInt32 {
 ///|
 /// Return the words of the GAP bitmap.
 pub fn GapSubmessage::gap_list_bitmap(self : GapSubmessage) -> Array[UInt32] {
-  self.gap_list_bitmap.copy()
+  let result : Array[UInt32] = []
+  for word in self.gap_list_bitmap {
+    result.push(word)
+  }
+  result
 }
 
 ///|
 /// Return whether a sequence number is declared irrelevant by this GAP.
+///
+/// Bitmap membership is checked in 64-bit sequence-number space before the
+/// offset is narrowed to an index; the earlier narrowing allowed a sequence
+/// number more than 2^32 past `gapList.base` to alias a bitmap bit.
 pub fn GapSubmessage::contains_sequence(
   self : GapSubmessage,
   sequence_number : Int64,
 ) -> Bool {
-  if sequence_number < self.gap_start {
-    return false
-  }
-  if sequence_number < self.gap_list_base {
-    return true
-  }
-  let offset = (sequence_number - self.gap_list_base).to_int()
-  if offset < 0 || offset >= self.gap_list_num_bits.reinterpret_as_int() {
-    return false
-  }
-  let word_index = offset / 32
-  let bit_index = offset % 32
-  (self.gap_list_bitmap[word_index] & (0x80000000U >> bit_index)) != 0U
+  @spec.gap_contains_sequence(
+    self.gap_start,
+    self.gap_list_base,
+    self.gap_list_num_bits,
+    self.gap_list_bitmap,
+    sequence_number,
+  )
 }
 
 ///|

@@ -46,53 +46,25 @@ pub fn DataFragSubmessage::new(
   sample_size : UInt32,
   serialized_payload : Bytes,
 ) -> Result[DataFragSubmessage, @errors.RosError] {
-  if writer_sequence_number < 1L || fragment_starting_number < 1U {
+  if !@spec.sequence_number_is_valid(writer_sequence_number) ||
+    fragment_starting_number < 1U {
     return Err(
       @errors.RosError::protocol(
         "an RTPS DATA_FRAG sequence number must be positive",
       ),
     )
   }
-  if fragments_in_submessage == (0 : UInt16) ||
-    fragment_size == (0 : UInt16) ||
-    sample_size == 0U {
-    return Err(
-      @errors.RosError::protocol(
-        "an RTPS DATA_FRAG fragment size must be positive",
-      ),
-    )
-  }
-  let fragment_size_int = fragment_size.to_int()
-  let fragments_count = fragments_in_submessage.to_int()
-  let sample_size_int = sample_size.reinterpret_as_int()
-  let starting_int = fragment_starting_number.reinterpret_as_int()
-  let total_fragments = (sample_size_int + fragment_size_int - 1) /
-    fragment_size_int
-  let last_fragment = starting_int + fragments_count - 1
-  if last_fragment > total_fragments {
-    return Err(
-      @errors.RosError::protocol("an RTPS DATA_FRAG range exceeds sampleSize"),
-    )
-  }
-  let payload_length = serialized_payload.length()
-  let max_payload_length = fragment_size_int * fragments_count
-  let payload_offset = (starting_int - 1) * fragment_size_int
-  if payload_length == 0 ||
-    payload_length > max_payload_length ||
-    payload_offset + payload_length > sample_size_int {
-    return Err(
-      @errors.RosError::protocol(
-        "an RTPS DATA_FRAG payload has an invalid length",
-      ),
-    )
-  }
-  if payload_length < max_payload_length &&
-    (
-      last_fragment != total_fragments ||
-      payload_length != sample_size_int - payload_offset
+  if !@spec.data_frag_range_valid(
+      fragment_starting_number.to_int64(),
+      fragments_in_submessage.to_int64(),
+      fragment_size.to_int64(),
+      sample_size.to_int64(),
+      serialized_payload.length().to_int64(),
     ) {
     return Err(
-      @errors.RosError::protocol("only the final RTPS DATA_FRAG may be short"),
+      @errors.RosError::protocol(
+        "an RTPS DATA_FRAG fragment range or payload length is invalid",
+      ),
     )
   }
   Ok({

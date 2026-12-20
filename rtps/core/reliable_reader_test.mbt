@@ -487,3 +487,23 @@ test "retired received sequences stay covered without hiding earlier holes" {
     Ok(Duplicate),
   )
 }
+
+///|
+test "reliable reader rejects non-positive DATA sequence numbers" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let reader = @core.ReliableDataReader::new(reader_id, writer_id)
+  assert_true(
+    reader.accept_data(
+      @core.DataSubmessage::new(reader_id, writer_id, 0L, b"zero"),
+    )
+    is Err(_),
+  )
+  assert_true(
+    reader.accept_data(
+      @core.DataSubmessage::new(reader_id, writer_id, -5L, b"negative"),
+    )
+    is Err(_),
+  )
+  assert_eq(reader.sample_count(), 0)
+}
