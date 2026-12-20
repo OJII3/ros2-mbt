@@ -1,108 +1,4 @@
 ///|
-fn wide_string_payload(index : Int32) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
-  match
-    writer.write_wstring("wide こんにちは 🙂 #" + index.to_string()) {
-    Ok(_) => Ok(writer.to_bytes())
-    Err(message) => Err(message)
-  }
-}
-
-///|
-async fn publish_reliable(
-  participant : @transport.RosParticipant,
-  topic : @ros.RosTopic,
-  socket : @transport.Udp,
-  prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  writer_id : @rtps.EntityId,
-) -> Unit {
-  let publisher = match
-    @transport.ReliableRosPublisher::new({
-      topic,
-      socket,
-      guid_prefix: prefix,
-      vendor_id,
-      writer_id,
-      first_sequence_number: 1L,
-    }) {
-    Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      return
-    }
-  }
-  @async.with_task_group() <| group => {
-    group.spawn_bg(no_wait=true) <| () => {
-      match participant.announce_spdp_forever(1000) {
-        Ok(_) => ()
-        Err(message) => fail(message.to_string())
-      }
-    }
-    group.spawn_bg(no_wait=true) <| () => {
-      while true {
-        match publisher.receive_control() {
-          Ok(_) => ()
-          Err(_) => return
-        }
-      }
-    }
-    group.spawn_bg(no_wait=true) <| () => {
-      while true {
-        match participant.receive_discovery_once() {
-          Ok((_, event)) =>
-            match event {
-              Subscription(subscription) =>
-                if subscription.topic_name() == topic.dds_name() &&
-                  subscription.type_name() == topic.dds_type_name() {
-                  match publisher.add_subscription(subscription) {
-                    Ok(_) => ()
-                    Err(message) => println(message.to_string())
-                  }
-                }
-              EndpointRemoved(Subscription, endpoint_guid) =>
-                publisher.remove_subscription(endpoint_guid)
-              ParticipantRemoved(participant_guid) =>
-                publisher.remove_subscriptions_from_participant(
-                  participant_guid.prefix(),
-                )
-              _ => ()
-            }
-          Err(message) => {
-            println(message.to_string())
-            return
-          }
-        }
-      }
-    }
-    for index in 0..<5 {
-      let payload = match wide_string_payload(index) {
-        Ok(value) => value
-        Err(message) => {
-          println(message.to_string())
-          return
-        }
-      }
-      match publisher.publish(payload) {
-        Ok(_) => ()
-        Err(message) => {
-          println(message.to_string())
-          return
-        }
-      }
-      match publisher.send_heartbeat() {
-        Ok(_) => ()
-        Err(message) => {
-          println(message.to_string())
-          return
-        }
-      }
-      @async.sleep(1000)
-    }
-  }
-}
-
-///|
 async fn main {
   let config = match @config.load() {
     Ok(value) => value
@@ -111,45 +7,13 @@ async fn main {
       return
     }
   }
-  let prefix = match
-    @rtps.GuidPrefix::from_array([
-      0x4D, 0x42, 0x54, 0x52, 0x50, 0x53, 0, 0, 0, 0, 0, 44,
-    ]) {
-    Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      return
-    }
-  }
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let topic = match
-    @ros.RosTopic::from_name(
-      "/wide_chatter", "example_interfaces", "msg", "WString",
-    ) {
-    Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      return
-    }
-  }
-  let writer_id = match @rtps.EntityId::new(b"\x00\x00\x2C", 0x03) {
-    Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      return
-    }
-  }
-  let participant = match
-    @transport.RosParticipant::new_ddsi(
-      {
-        guid_prefix: prefix,
-        vendor_id,
-        domain_id: config.domain_id,
-        participant_id: 44U,
-        ip: config.ip,
-        lease_seconds: 60,
-        first_sequence_number: 1L,
-      },
+  let node = match
+    @transport.RosNode::new_ddsi(
+      "/demo",
+      "moon_wstring_talker",
+      domain_id=config.domain_id,
+      participant_id=44U,
+      ip=config.ip,
       multicast_interface?=config.multicast_interface,
     ) {
     Ok(value) => value
@@ -158,50 +22,69 @@ async fn main {
       return
     }
   }
-  match participant.set_ros_node_identity("/demo", "moon_wstring_talker") {
-    Ok(_) => ()
+  let topic_type = match @example_interfaces.WStringMessage::type_support() {
+    Ok(message_type) =>
+      match @ros.RosTopicType::from_name("/wide_chatter", message_type) {
+        Ok(value) => value
+        Err(message) => {
+          println(message.to_string())
+          ignore(node.dispose_and_close())
+          return
+        }
+      }
     Err(message) => {
       println(message.to_string())
-      participant.close()
+      ignore(node.dispose_and_close())
       return
     }
   }
-  let qos = @rtps.SedpQos::new(
-    @rtps.RELIABILITY_RELIABLE,
-    @rtps.DURABILITY_VOLATILE,
-    @rtps.HISTORY_KEEP_LAST,
-    10,
-  )
-  match participant.register_default_ros_discovery_info() {
-    Ok(_) => ()
+  let publisher = match node.create_publisher_for(topic_type) {
+    Ok(value) => value
     Err(message) => {
       println(message.to_string())
-      participant.close()
+      ignore(node.dispose_and_close())
       return
     }
   }
+  let executor = @transport.Executor::new()
+  match executor.add_node(node) {
+    Ok(_) => ()
+    Err(message) => {
+      println(message.to_string())
+      ignore(node.dispose_and_close())
+      return
+    }
+  }
+  let mut index = 0
   match
-    participant.register_topic_endpoint(
-      topic,
-      Publication,
-      writer_id,
-      qos,
-      type_hash="RIHS01_32033e06d9dfe5468c5d6e1dc8b7a23c8910bad071cfd4e151a951d580e68dd8",
-    ) {
+    node.create_timer(1000, async fn() {
+      let message = @example_interfaces.WStringMessage::new(
+        "wide こんにちは 🙂 #" + index.to_string(),
+      )
+      match publisher.publish(message) {
+        Ok(_) => ()
+        Err(error) => return Err(error)
+      }
+      index += 1
+      if index >= 5 {
+        executor.shutdown()
+      }
+      Ok(())
+    }) {
     Ok(_) => ()
     Err(message) => {
       println(message.to_string())
-      participant.close()
+      executor.shutdown()
+      ignore(node.dispose_and_close())
       return
     }
   }
-  publish_reliable(
-    participant,
-    topic,
-    participant.user_socket(),
-    prefix,
-    vendor_id,
-    writer_id,
-  )
-  participant.close()
+  match executor.spin() {
+    Ok(_) => ()
+    Err(message) => println(message.to_string())
+  }
+  match node.dispose_and_close() {
+    Ok(_) => ()
+    Err(message) => println(message.to_string())
+  }
 }

@@ -1,0 +1,75 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "OJII3/ros2-mbt/examples/example_interfaces"
+
+import {
+  "OJII3/ros2-mbt/cdr",
+  "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/ros/endpoints",
+  "OJII3/ros2-mbt/ros/message_type",
+}
+
+// Values
+pub fn add_two_ints_service_type() -> Result[@endpoints.RosServiceType[AddTwoIntsRequest, AddTwoIntsResponse], @errors.RosError]
+
+pub fn fibonacci_action_hashes(String) -> Result[@endpoints.RosActionTypeHashes, @errors.RosError]
+
+pub fn fibonacci_action_type(String) -> Result[@endpoints.RosActionType[FibonacciGoal, FibonacciResult, FibonacciFeedback], @errors.RosError]
+
+// Errors
+
+// Types and methods
+pub struct AddTwoIntsRequest {
+  // private fields
+}
+pub fn AddTwoIntsRequest::a(Self) -> Int64
+pub fn AddTwoIntsRequest::b(Self) -> Int64
+pub fn AddTwoIntsRequest::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
+pub fn AddTwoIntsRequest::new(Int64, Int64) -> Self
+pub fn AddTwoIntsRequest::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn AddTwoIntsRequest::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
+pub fn AddTwoIntsRequest::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn AddTwoIntsRequest::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
+
+pub struct AddTwoIntsResponse {
+  // private fields
+}
+pub fn AddTwoIntsResponse::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
+pub fn AddTwoIntsResponse::new(Int64) -> Self
+pub fn AddTwoIntsResponse::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn AddTwoIntsResponse::sum(Self) -> Int64
+pub fn AddTwoIntsResponse::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
+pub fn AddTwoIntsResponse::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn AddTwoIntsResponse::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
+
+pub struct FibonacciFeedback {
+  // private fields
+}
+pub fn FibonacciFeedback::new(Array[Int32]) -> Self
+pub fn FibonacciFeedback::sequence(Self) -> Array[Int32]
+
+pub struct FibonacciGoal {
+  // private fields
+}
+pub fn FibonacciGoal::new(Int32) -> Self
+pub fn FibonacciGoal::order(Self) -> Int32
+
+pub struct FibonacciResult {
+  // private fields
+}
+pub fn FibonacciResult::new(Array[Int32]) -> Self
+pub fn FibonacciResult::sequence(Self) -> Array[Int32]
+
+pub struct WStringMessage {
+  // private fields
+}
+pub fn WStringMessage::data(Self) -> String
+pub fn WStringMessage::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
+pub fn WStringMessage::new(String) -> Self
+pub fn WStringMessage::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn WStringMessage::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
+pub fn WStringMessage::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn WStringMessage::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
+
+// Type aliases
+
+// Traits

@@ -15,9 +15,11 @@ async fn find_message_source(
       ".msg"
     if @fs.exists(path) {
       let source = @fs.read_text(path) catch {
-        _ =>
+        err =>
           return Err(
-            @errors.RosError::io(
+            @errors.RosError::wrap(
+              @errors.RosError::new(Io, Error::to_string(err)),
+              Io,
               "could not read ROS message definition: " + path,
             ),
           )

@@ -29,15 +29,18 @@ pub fn playback_target_ms(
 }
 
 ///|
-/// MCAP files are played in recording order on one timeline. File order is
-/// preserved. Messages with decreasing timestamps are sent immediately once
-/// their target time has passed.
+/// Validate the requested topics, open a streaming source across the
+/// recording files, and play its selected messages on one timeline.
+///
+/// `sleep_ms` and `publish` return structured errors; sleep failures propagate
+/// unchanged and publish failures keep their original category and cause while
+/// adding playback context.
 pub async fn play(
   recording : BagRecording,
   requested_topics : Array[String],
   rate_milli : UInt32,
   now_ms : () -> Int64,
-  sleep_ms : async (Int32) -> Unit,
+  sleep_ms : async (Int32) -> Result[Unit, @errors.RosError],
   publish : async (String, Bytes) -> Result[Unit, @errors.RosError],
 ) -> Result[UInt64, @errors.RosError] {
   if rate_milli == 0U {
@@ -45,71 +48,64 @@ pub async fn play(
       @errors.RosError::invalid_argument("playback rate must be positive"),
     )
   }
-  let first_log_time_ns = match recording.first_log_time_ns {
-    Some(value) => value
-    None => return Ok(0UL)
-  }
-  let start_ms = now_ms()
-  let mut published = 0UL
-  for file in recording.files {
-    let file_messages = match
-      play_bag_file(
-        file, requested_topics, rate_milli, first_log_time_ns, start_ms, now_ms,
-        sleep_ms, publish,
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    published += file_messages
-  }
-  Ok(published)
-}
-
-///|
-async fn play_bag_file(
-  file : BagRecordingFile,
-  requested_topics : Array[String],
-  rate_milli : UInt32,
-  first_log_time_ns : UInt64,
-  start_ms : Int64,
-  now_ms : () -> Int64,
-  sleep_ms : async (Int32) -> Unit,
-  publish : async (String, Bytes) -> Result[Unit, @errors.RosError],
-) -> Result[UInt64, @errors.RosError] {
-  let handle = @fs.open(file.path, mode=ReadOnly) catch {
-    _ =>
-      return Err(
-        @errors.RosError::io(
-          "could not reopen MCAP file for playback: " + file.path,
-        ),
-      )
-  }
-  defer handle.close()
-  let reader = match @mcap.Reader::new(handle) {
+  let selection = match recording.select_topics(requested_topics) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let source = match McapMessageSource::new(reader, file.catalog) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  play_source(
-    source, requested_topics, rate_milli, first_log_time_ns, start_ms, now_ms, sleep_ms,
-    publish,
+  play_with_selection(
+    recording, selection, rate_milli, now_ms, sleep_ms, publish,
   )
 }
 
 ///|
-async fn play_source(
-  source : McapMessageSource,
-  requested_topics : Array[String],
+/// Play an already-validated topic selection without re-validating topic names.
+pub async fn play_with_selection(
+  recording : BagRecording,
+  selection : BagTopicSelection,
   rate_milli : UInt32,
-  first_log_time_ns : UInt64,
-  start_ms : Int64,
   now_ms : () -> Int64,
-  sleep_ms : async (Int32) -> Unit,
+  sleep_ms : async (Int32) -> Result[Unit, @errors.RosError],
   publish : async (String, Bytes) -> Result[Unit, @errors.RosError],
 ) -> Result[UInt64, @errors.RosError] {
+  if rate_milli == 0U {
+    return Err(
+      @errors.RosError::invalid_argument("playback rate must be positive"),
+    )
+  }
+  let source = match recording.open_source_for(selection) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let first_log_time_ns = match source.first_log_time_ns() {
+    Some(value) => value
+    None => {
+      source.close()
+      return Ok(0UL)
+    }
+  }
+  play_source(source, first_log_time_ns, rate_milli, now_ms, sleep_ms, publish)
+}
+
+///|
+/// Schedule and publish messages from an already-opened source.
+///
+/// This separates message iteration and topic filtering (owned by the source)
+/// from timing and publishing. The source is closed before returning.
+pub async fn play_source(
+  source : BagMessageSource,
+  first_log_time_ns : UInt64,
+  rate_milli : UInt32,
+  now_ms : () -> Int64,
+  sleep_ms : async (Int32) -> Result[Unit, @errors.RosError],
+  publish : async (String, Bytes) -> Result[Unit, @errors.RosError],
+) -> Result[UInt64, @errors.RosError] {
+  defer source.close()
+  if rate_milli == 0U {
+    return Err(
+      @errors.RosError::invalid_argument("playback rate must be positive"),
+    )
+  }
+  let start_ms = now_ms()
   let mut published = 0UL
   while true {
     let message = match source.next() {
@@ -119,12 +115,12 @@ async fn play_source(
     match message {
       None => return Ok(published)
       Some(message) => {
-        if requested_topics.length() > 0 &&
-          !requested_topics.contains(message.topic_name) {
-          continue
-        }
         let target_ms = match
-          playback_target_ms(message.log_time_ns, first_log_time_ns, rate_milli) {
+          playback_target_ms(
+            message.log_time_ns(),
+            first_log_time_ns,
+            rate_milli,
+          ) {
           Ok(value) => value
           Err(error) => return Err(error)
         }
@@ -138,15 +134,18 @@ async fn play_source(
               ),
             )
           }
-          sleep_ms(delay_ms.to_int())
+          match sleep_ms(delay_ms.to_int()) {
+            Ok(_) => ()
+            Err(error) => return Err(error)
+          }
         }
-        match publish(message.topic_name, message.payload) {
+        match publish(message.topic_name(), message.payload()) {
           Ok(_) => published += 1UL
           Err(error) =>
             return Err(
-              @errors.RosError::new(
-                error.kind(),
-                "failed to publish bag message: " + error.message(),
+              error.with_context(
+                "failed to publish bag message for topic " +
+                message.topic_name(),
               ),
             )
         }

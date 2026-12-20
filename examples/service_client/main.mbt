@@ -32,50 +32,36 @@ async fn with_executor(
 ///|
 async fn run_service_request(
   node : @transport.RosNode,
-  service : @ros.RosService,
-) -> Unit {
-  let client = match
-    node.create_service_client(
-      service,
-      request_type_hash="RIHS01_000c5fd92d6b2e1a05949348f584d6d652adea1e92d691792011ac2273508302",
-      response_type_hash="RIHS01_de5c030d4af33cba2749310b249737b631594703f9300495f48bffb2b44dcc2f",
-    ) {
+  service_type : @ros.RosServiceType[
+    @example_interfaces.AddTwoIntsRequest,
+    @example_interfaces.AddTwoIntsResponse,
+  ],
+) -> Result[Unit, @errors.RosError] {
+  let client = match node.create_service_client_for(service_type) {
     Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      return
-    }
+    Err(message) => return Err(message)
   }
   @async.sleep(SERVICE_CLIENT_DISCOVERY_SETTLE_MS)
-  let request_writer = @cdr.Writer::new()
-  request_writer.write_i64(2L)
-  request_writer.write_i64(3L)
-  let request_identity = match client.request(request_writer.to_bytes()) {
-    Ok(value) => Some(value)
-    Err(message) => {
-      println(message.to_string())
-      None
-    }
-  }
-  match request_identity {
-    Some(identity) =>
-      match client.receive_response(identity) {
-        Ok((response_payload, _)) =>
-          match @cdr.Reader::from_bytes(response_payload) {
-            Ok(response_reader) =>
-              match response_reader.read_i64() {
-                Ok(value) => println("AddTwoInts result: " + value.to_string())
-                Err(message) => println(message.to_string())
-              }
-            Err(message) => println(message.to_string())
-          }
-        Err(message) => println(message.to_string())
+  let call_result = client.call(
+    service_type,
+    @example_interfaces.AddTwoIntsRequest::new(2L, 3L),
+  )
+  let close_result = client.close()
+  match call_result {
+    Ok(response) => {
+      println("AddTwoInts result: " + response.sum().to_string())
+      match close_result {
+        Ok(_) => Ok(())
+        Err(message) => Err(message)
       }
-    None => ()
-  }
-  match client.close() {
-    Ok(_) => ()
-    Err(message) => println(message.to_string())
+    }
+    Err(message) => {
+      match close_result {
+        Ok(_) => ()
+        Err(close_message) => println(close_message.to_string())
+      }
+      Err(message)
+    }
   }
 }
 
@@ -88,40 +74,7 @@ async fn main {
       return
     }
   }
-  let prefix = match
-    @rtps.GuidPrefix::from_array([
-      0x4D, 0x42, 0x54, 0x52, 0x50, 0x53, 0, 0, 0, 0, 0, 45,
-    ]) {
-    Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      return
-    }
-  }
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let service = match
-    @ros.RosService::from_name(
-      "/add_two_ints", "example_interfaces", "AddTwoInts",
-    ) {
-    Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      return
-    }
-  }
-  let participant = match
-    @transport.RosParticipant::new_ddsi(
-      {
-        guid_prefix: prefix,
-        vendor_id,
-        domain_id: config.domain_id,
-        participant_id: 45U,
-        ip: config.ip,
-        lease_seconds: 60,
-        first_sequence_number: 1L,
-      },
-      multicast_interface?=config.multicast_interface,
-    ) {
+  let service_type = match @example_interfaces.add_two_ints_service_type() {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())
@@ -129,7 +82,14 @@ async fn main {
     }
   }
   let node = match
-    @transport.RosNode::new(participant, "/demo", "moon_add_two_ints_client") {
+    @transport.RosNode::new_ddsi(
+      "/demo",
+      "moon_add_two_ints_client",
+      domain_id=config.domain_id,
+      participant_id=45U,
+      ip=config.ip,
+      multicast_interface?=config.multicast_interface,
+    ) {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())
@@ -141,17 +101,19 @@ async fn main {
     Ok(_) => ()
     Err(message) => {
       println(message.to_string())
-      node.close()
+      ignore(node.dispose_and_close())
       return
     }
   }
   match
     with_executor(executor, async fn() {
-      run_service_request(node, service)
-      Ok(())
+      run_service_request(node, service_type)
     }) {
     Ok(_) => ()
     Err(message) => println(message.to_string())
   }
-  node.close()
+  match node.dispose_and_close() {
+    Ok(_) => ()
+    Err(message) => println(message.to_string())
+  }
 }

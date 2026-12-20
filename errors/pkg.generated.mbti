@@ -28,6 +28,8 @@ pub struct RosError {
   // private fields
 }
 pub fn RosError::capacity_exceeded(String) -> Self
+pub fn RosError::cause(Self) -> Self?
+pub fn RosError::context(Self) -> String?
 pub fn RosError::invalid_argument(String) -> Self
 pub fn RosError::invalid_data(String) -> Self
 pub fn RosError::invalid_state(String) -> Self
@@ -40,6 +42,8 @@ pub fn RosError::protocol(String) -> Self
 pub fn RosError::timeout(String) -> Self
 pub fn RosError::to_string(Self) -> String
 pub fn RosError::unsupported(String) -> Self
+pub fn RosError::with_context(Self, String) -> Self
+pub fn RosError::wrap(Self, ErrorKind, String) -> Self
 pub impl Show for RosError
 
 // Type aliases

@@ -141,38 +141,15 @@ async fn main {
       return
     }
   }
-  let prefix = match
-    @rtps.GuidPrefix::from_array([
-      0x4D, 0x42, 0x54, 0x52, 0x50, 0x53, 0, 0, 0, 0, 0, 48,
-    ]) {
-    Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      return
-    }
-  }
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let participant = match
-    @transport.RosParticipant::new_ddsi(
-      {
-        guid_prefix: prefix,
-        vendor_id,
-        domain_id: config.domain_id,
-        participant_id: 48U,
-        ip: config.ip,
-        lease_seconds: 60,
-        first_sequence_number: 1L,
-      },
+  let node = match
+    @transport.RosNode::new_ddsi(
+      "/demo",
+      "moon_parameter_client",
+      domain_id=config.domain_id,
+      participant_id=48U,
+      ip=config.ip,
       multicast_interface?=config.multicast_interface,
     ) {
-    Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      return
-    }
-  }
-  let node = match
-    @transport.RosNode::new(participant, "/demo", "moon_parameter_client") {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())
@@ -184,7 +161,7 @@ async fn main {
     Ok(_) => ()
     Err(message) => {
       println(message.to_string())
-      node.close()
+      ignore(node.dispose_and_close())
       return
     }
   }
@@ -196,10 +173,16 @@ async fn main {
         Err(message) => return Err(message)
       }
       run_parameter_operations(client)
-      client.close()
+      match client.close() {
+        Ok(_) => Ok(())
+        Err(message) => Err(message)
+      }
     }) {
     Ok(_) => ()
     Err(message) => println(message.to_string())
   }
-  node.close()
+  match node.dispose_and_close() {
+    Ok(_) => ()
+    Err(message) => println(message.to_string())
+  }
 }

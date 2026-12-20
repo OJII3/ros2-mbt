@@ -32,7 +32,8 @@ import {
 The module is organized into focused packages:
 
 - `cdr` — CDR readers and writers
-- `errors` — structured error categories (`ErrorKind`) and `RosError`
+- `errors` — structured error categories (`ErrorKind`), `RosError`, and
+  optional context/cause chains
 - `mcap` — streaming MCAP record reader
 - `ros` — ROS names, endpoints, discovery data, and message types
 - `rosbag` — ROS 2 MCAP catalog and playback scheduling
@@ -354,6 +355,22 @@ loading the entire recording into memory. This first version accepts the ROS 2
 MCAP profile with `cdr` channels and uncompressed chunks; MCAP chunk compression
 and rosbag2 message compression are not supported. It publishes with reliable,
 volatile QoS and cannot replay topics recorded with transient-local durability.
+`bag play` validates selected topics before opening the recording, closes
+resources on every path, and exits with a non-zero status when an error occurs.
+
+The library exposes the same streaming flow directly. `BagRecording::select_topics`
+validates requested names once into a `BagTopicSelection` (an empty list selects
+all topics, and unknown names return `NotFound`). `BagRecording::open_source`
+or `open_source_for` returns a `BagMessageSource` that streams selected messages
+across split files in metadata order, while `open_file_source` returns a
+per-file `McapMessageSource` bound to that file's scanned catalog. Reopened
+files are checked against the size and modification time recorded during the
+catalog scan, and sources own and close their file handles. `play` and
+`play_with_selection` schedule an opened source through injected `now_ms`,
+fallible `sleep_ms`, and `publish` callbacks; sleep failures propagate
+unchanged, and publish failures keep their original `ErrorKind` and structured
+cause while adding topic context. Message iteration and topic filtering belong
+to the source, not to the playback scheduler.
 
 For communication across hosts, set `ROS2_MBT_IP` to the MoonBit host's
 reachable IPv4 address and use the same `ROS_DOMAIN_ID` on both sides:
@@ -375,6 +392,11 @@ actions, and parameters:
 | `examples/service_server` / `service_client` | ROS 2 service server and client |
 | `examples/action_client` | Fibonacci Action client |
 | `examples/parameter_client` | ROS 2 parameter client |
+
+All examples use the managed `RosNode` + `Executor` typed APIs (including
+`RosTopicType`, `RosServiceType`, `RosActionType`, and the managed service,
+action, and parameter clients). Shared example message/service/action type
+support lives in `examples/example_interfaces`.
 
 ## Supported scope
 
@@ -562,6 +584,15 @@ callbacks and timer callbacks return `Result[Unit, @errors.RosError]`;
 failures carry an `@errors.ErrorKind` category and a diagnostic message, and
 decoder failures, callback errors, and pump failures propagate out of
 `Executor::spin` as `Err` with their original error category and message.
+
+`RosError` preserves failure context beyond `kind()` and `message()`:
+`with_context(context)` wraps an error while keeping its original category and
+message, `wrap(cause, kind, message)` creates a new categorized error around a
+cause, and `context()`, `cause()`, and `to_string()` expose and render the full
+context/cause chain. Equality compares the complete chain. File-system and
+stream boundaries preserve their underlying error text as a cause instead of
+collapsing failures into generic messages. The `ros2-mbt` CLI prints errors and
+exits with a non-zero status on failure.
 Timer refresh happens after a successful callback. Malformed RTPS datagrams are
 discarded deliberately so later valid datagrams and samples continue to be
 processed, while operational receive, dispatch, and codec failures are

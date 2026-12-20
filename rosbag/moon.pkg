@@ -8,7 +8,14 @@ import {
 import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
 } for "wbtest"
+
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+} for "test"
 
 options(
   "allow-experimental-packages": [

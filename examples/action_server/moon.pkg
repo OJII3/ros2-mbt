@@ -1,8 +1,8 @@
 import {
-  "OJII3/ros2-mbt/cdr",
   "OJII3/ros2-mbt/config",
   "OJII3/ros2-mbt/ros",
   "OJII3/ros2-mbt/rtps",
+  "OJII3/ros2-mbt/examples/example_interfaces",
   "OJII3/ros2-mbt/transport",
   "moonbitlang/core/async",
   "moonbitlang/core/env",

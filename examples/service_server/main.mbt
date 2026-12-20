@@ -30,37 +30,24 @@ async fn with_executor(
 async fn serve_once(
   node : @transport.RosNode,
   executor : @transport.Executor,
-  service : @ros.RosService,
+  service_type : @ros.RosServiceType[
+    @example_interfaces.AddTwoIntsRequest,
+    @example_interfaces.AddTwoIntsResponse,
+  ],
 ) -> Result[Unit, @errors.RosError] {
-  let server = match
-    node.create_service_server(
-      service,
-      request_type_hash="RIHS01_000c5fd92d6b2e1a05949348f584d6d652adea1e92d691792011ac2273508302",
-      response_type_hash="RIHS01_de5c030d4af33cba2749310b249737b631594703f9300495f48bffb2b44dcc2f",
-    ) {
+  let server = match node.create_service_server_for(service_type) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let mut served = false
   let timer = match
     node.create_timer(20, async fn() {
-      match server.take_request() {
-        Ok(Some((payload, identity, _))) => {
-          let reader = match @cdr.Reader::from_bytes(payload) {
-            Ok(value) => value
-            Err(message) => return Err(message)
-          }
-          let a = match reader.read_i64() {
-            Ok(value) => value
-            Err(message) => return Err(message)
-          }
-          let b = match reader.read_i64() {
-            Ok(value) => value
-            Err(message) => return Err(message)
-          }
-          let response = @cdr.Writer::new()
-          response.write_i64(a + b)
-          match server.respond(identity, response.to_bytes()) {
+      match server.take_request_for(service_type) {
+        Ok(Some((request, identity, _))) => {
+          let response = @example_interfaces.AddTwoIntsResponse::new(
+            request.a() + request.b(),
+          )
+          match server.respond_for(service_type, identity, response) {
             Ok(_) => served = true
             Err(message) => return Err(message)
           }
@@ -103,40 +90,7 @@ async fn main {
       return
     }
   }
-  let prefix = match
-    @rtps.GuidPrefix::from_array([
-      0x4D, 0x42, 0x54, 0x52, 0x50, 0x53, 0, 0, 0, 0, 0, 44,
-    ]) {
-    Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      return
-    }
-  }
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let service = match
-    @ros.RosService::from_name(
-      "/add_two_ints", "example_interfaces", "AddTwoInts",
-    ) {
-    Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      return
-    }
-  }
-  let participant = match
-    @transport.RosParticipant::new_ddsi(
-      {
-        guid_prefix: prefix,
-        vendor_id,
-        domain_id: config.domain_id,
-        participant_id: 44U,
-        ip: config.ip,
-        lease_seconds: 60,
-        first_sequence_number: 1L,
-      },
-      multicast_interface?=config.multicast_interface,
-    ) {
+  let service_type = match @example_interfaces.add_two_ints_service_type() {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())
@@ -144,7 +98,14 @@ async fn main {
     }
   }
   let node = match
-    @transport.RosNode::new(participant, "/demo", "moon_add_two_ints_server") {
+    @transport.RosNode::new_ddsi(
+      "/demo",
+      "moon_add_two_ints_server",
+      domain_id=config.domain_id,
+      participant_id=44U,
+      ip=config.ip,
+      multicast_interface?=config.multicast_interface,
+    ) {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())
@@ -157,14 +118,19 @@ async fn main {
     Ok(_) => ()
     Err(message) => {
       println(message.to_string())
-      node.close()
+      ignore(node.dispose_and_close())
       return
     }
   }
   match
-    with_executor(executor, async fn() { serve_once(node, executor, service) }) {
+    with_executor(executor, async fn() {
+      serve_once(node, executor, service_type)
+    }) {
     Ok(_) => println("served AddTwoInts request")
     Err(message) => println(message.to_string())
   }
-  node.close()
+  match node.dispose_and_close() {
+    Ok(_) => ()
+    Err(message) => println(message.to_string())
+  }
 }

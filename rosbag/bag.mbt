@@ -10,6 +10,14 @@ pub struct BagRecording {
 priv struct BagRecordingFile {
   path : String
   catalog : BagCatalog
+  identity : BagFileIdentity
+}
+
+///|
+priv struct BagFileIdentity {
+  size : Int64
+  mtime_sec : Int64
+  mtime_ns : Int32
 }
 
 ///|
@@ -17,6 +25,15 @@ priv struct BagMetadata {
   storage_identifier : String
   compression_mode : String
   relative_file_paths : Array[String]
+}
+
+///|
+fn bag_io_error(context : String, err : Error) -> @errors.RosError {
+  @errors.RosError::wrap(
+    @errors.RosError::new(Io, Error::to_string(err)),
+    Io,
+    context,
+  )
 }
 
 ///|
@@ -31,7 +48,7 @@ pub async fn scan_bag(path : String) -> Result[BagRecording, @errors.RosError] {
   let topics : Array[BagTopic] = []
   let mut first_log_time_ns : UInt64? = None
   for file_path in paths {
-    let catalog = match scan_bag_file(file_path) {
+    let (catalog, identity) = match scan_bag_file(file_path) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -42,22 +59,36 @@ pub async fn scan_bag(path : String) -> Result[BagRecording, @errors.RosError] {
       Ok(_) => ()
       Err(message) => return Err(message)
     }
-    files.push({ path: file_path, catalog, })
+    files.push({ path: file_path, catalog, identity, })
   }
   Ok({ files, topics, first_log_time_ns, })
 }
 
 ///|
-async fn scan_bag_file(path : String) -> Result[BagCatalog, @errors.RosError] {
+async fn scan_bag_file(
+  path : String,
+) -> Result[(BagCatalog, BagFileIdentity), @errors.RosError] {
   let file = @fs.open(path, mode=ReadOnly) catch {
-    _ => return Err(@errors.RosError::io("could not open MCAP file: " + path))
+    err => return Err(bag_io_error("could not open MCAP file: " + path, err))
   }
   defer file.close()
+  let size = file.size() catch {
+    err => return Err(bag_io_error("could not stat MCAP file: " + path, err))
+  }
+  let mtime = file.mtime() catch {
+    err => return Err(bag_io_error("could not stat MCAP file: " + path, err))
+  }
+  let mtime_sec = mtime.sec()
+  let mtime_ns = mtime.subsec_nanos()
   let reader = match @mcap.Reader::new(file) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  scan_mcap_catalog(reader)
+  let catalog = match scan_mcap_catalog(reader) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok((catalog, { size, mtime_sec, mtime_ns, }))
 }
 
 ///|
@@ -65,7 +96,7 @@ async fn bag_file_paths(
   path : String,
 ) -> Result[Array[String], @errors.RosError] {
   let kind = @fs.kind(path) catch {
-    _ => return Err(@errors.RosError::io("could not access bag path: " + path))
+    err => return Err(bag_io_error("could not access bag path: " + path, err))
   }
   match kind {
     Directory => bag_directory_files(path)
@@ -79,11 +110,12 @@ async fn bag_directory_files(
 ) -> Result[Array[String], @errors.RosError] {
   let metadata_path = join_bag_path(directory, "metadata.yaml")
   let metadata_text = @fs.read_text(metadata_path) catch {
-    _ =>
+    err =>
       return Err(
-        @errors.RosError::io(
+        bag_io_error(
           "bag directory does not contain a readable metadata.yaml: " +
           directory,
+          err,
         ),
       )
   }
@@ -267,13 +299,33 @@ pub fn BagRecording::topics(self : BagRecording) -> Array[BagTopic] {
 }
 
 ///|
-/// An empty name list selects all topics.
+/// Return the earliest recorded log time across the recording, if any file
+/// contained messages.
+pub fn BagRecording::first_log_time_ns(self : BagRecording) -> UInt64? {
+  self.first_log_time_ns
+}
+
+///|
+/// Return the number of MCAP files in playback order.
+pub fn BagRecording::file_count(self : BagRecording) -> Int32 {
+  self.files.length()
+}
+
+///|
+/// An empty name list selects all topics. Unknown topic names are rejected
+/// with `NotFound`; duplicate requested names are collapsed.
 pub fn BagRecording::select_topics(
   self : BagRecording,
   requested : Array[String],
-) -> Result[Array[BagTopic], @errors.RosError] {
+) -> Result[BagTopicSelection, @errors.RosError] {
+  let names : Set[String] = Set([])
   if requested.length() == 0 {
-    return Ok(self.topics())
+    let selected : Array[BagTopic] = []
+    for topic in self.topics {
+      names.insert(topic.name)
+      selected.push(topic.copy())
+    }
+    return Ok({ all: true, names, topics: selected, })
   }
   let selected : Array[BagTopic] = []
   for name in requested {
@@ -286,11 +338,226 @@ pub fn BagRecording::select_topics(
           ),
         )
     }
-    if !contains_topic_name(selected, name) {
-      selected.push(topic)
+    if !names.contains(name) {
+      names.insert(name)
+      selected.push(topic.copy())
     }
   }
-  Ok(selected)
+  Ok({ all: false, names, topics: selected, })
+}
+
+///|
+/// Open a validated source for one file in recording order.
+///
+/// The source owns a reopened file handle and verifies that the file's size
+/// and modification time still match the catalog scan. The selection must come
+/// from a recording containing all of its requested topics.
+pub async fn BagRecording::open_file_source(
+  self : BagRecording,
+  index : Int32,
+  selection : BagTopicSelection,
+) -> Result[McapMessageSource, @errors.RosError] {
+  if index < 0 || index >= self.files.length() {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "bag file index is out of range: " + index.to_string(),
+      ),
+    )
+  }
+  for name in selection.names() {
+    if bag_topic_by_name(self.topics, name) is None {
+      return Err(
+        @errors.RosError::not_found("topic is not present in the bag: " + name),
+      )
+    }
+  }
+  let file = self.files[index]
+  open_mcap_file_source(file, selection)
+}
+
+///|
+/// Open a validated streaming source across all files in recording order.
+///
+/// Topic validation happens once when the selection is created. Each file is
+/// opened lazily as the previous file ends, and every reopened file is checked
+/// against its scanned identity.
+pub async fn BagRecording::open_source(
+  self : BagRecording,
+  requested_topics : Array[String],
+) -> Result[BagMessageSource, @errors.RosError] {
+  let selection = match self.select_topics(requested_topics) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.open_source_for(selection)
+}
+
+///|
+/// Open a validated streaming source using an already-selected topic set.
+pub async fn BagRecording::open_source_for(
+  self : BagRecording,
+  selection : BagTopicSelection,
+) -> Result[BagMessageSource, @errors.RosError] {
+  for name in selection.names() {
+    if bag_topic_by_name(self.topics, name) is None {
+      return Err(
+        @errors.RosError::not_found("topic is not present in the bag: " + name),
+      )
+    }
+  }
+  let mut current : McapMessageSource? = None
+  let mut next_file_index = 0
+  if self.files.length() > 0 {
+    let source = match self.open_file_source(0, selection) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    current = Some(source)
+    next_file_index = 1
+  }
+  Ok({
+    recording: self,
+    selection,
+    current,
+    next_file_index,
+    closed: false,
+    exhausted: false,
+  })
+}
+
+///|
+async fn open_mcap_file_source(
+  file : BagRecordingFile,
+  selection : BagTopicSelection,
+) -> Result[McapMessageSource, @errors.RosError] {
+  let handle = @fs.open(file.path, mode=ReadOnly) catch {
+    err =>
+      return Err(
+        bag_io_error("could not open MCAP file for playback: " + file.path, err),
+      )
+  }
+  let mut keep_open = false
+  defer (if !keep_open { handle.close() })
+  let size = handle.size() catch {
+    err =>
+      return Err(
+        bag_io_error("could not stat MCAP file for playback: " + file.path, err),
+      )
+  }
+  let mtime = handle.mtime() catch {
+    err =>
+      return Err(
+        bag_io_error("could not stat MCAP file for playback: " + file.path, err),
+      )
+  }
+  let mtime_sec = mtime.sec()
+  let mtime_ns = mtime.subsec_nanos()
+  if size != file.identity.size ||
+    mtime_sec != file.identity.mtime_sec ||
+    mtime_ns != file.identity.mtime_ns {
+    return Err(
+      @errors.RosError::invalid_state(
+        "bag file changed after catalog scan: " + file.path,
+      ),
+    )
+  }
+  let reader = match @mcap.Reader::new(handle) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let source = match
+    McapMessageSource::new_owned(handle, reader, file.catalog, selection) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  keep_open = true
+  Ok(source)
+}
+
+///|
+/// A streaming source across every MCAP file of one recording on a single
+/// timeline. Created by `BagRecording::open_source`.
+pub struct BagMessageSource {
+  priv recording : BagRecording
+  priv selection : BagTopicSelection
+  priv mut current : McapMessageSource?
+  priv mut next_file_index : Int32
+  priv mut closed : Bool
+  priv mut exhausted : Bool
+}
+
+///|
+/// Return the recording's earliest log time, if any messages exist.
+pub fn BagMessageSource::first_log_time_ns(self : BagMessageSource) -> UInt64? {
+  self.recording.first_log_time_ns()
+}
+
+///|
+/// Close the current file handle. Closing is idempotent.
+pub fn BagMessageSource::close(self : BagMessageSource) -> Unit {
+  if !self.closed {
+    self.closed = true
+    match self.current {
+      Some(source) => source.close()
+      None => ()
+    }
+    self.current = None
+  }
+}
+
+///|
+/// Return whether the source has consumed every recording file.
+pub fn BagMessageSource::is_exhausted(self : BagMessageSource) -> Bool {
+  self.exhausted
+}
+
+///|
+/// Yield the next selected message in file order, advancing to the next file
+/// in recording order after each file ends.
+pub async fn BagMessageSource::next(
+  self : BagMessageSource,
+) -> Result[BagMessage?, @errors.RosError] {
+  if self.exhausted {
+    return Ok(None)
+  }
+  if self.closed {
+    return Err(
+      @errors.RosError::invalid_state("the bag message source is closed"),
+    )
+  }
+  while true {
+    match self.current {
+      Some(source) =>
+        match source.next() {
+          Ok(Some(message)) => return Ok(Some(message))
+          Ok(None) => {
+            source.close()
+            self.current = None
+          }
+          Err(message) => return Err(message)
+        }
+      None => {
+        if self.next_file_index >= self.recording.files.length() {
+          self.exhausted = true
+          self.closed = true
+          self.current = None
+          return Ok(None)
+        }
+        let index = self.next_file_index
+        self.next_file_index += 1
+        let source = match
+          self.recording.open_file_source(index, self.selection) {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
+        self.current = Some(source)
+      }
+    }
+  } nobreak {
+    Err(
+      @errors.RosError::invalid_state("bag message stream stopped unexpectedly"),
+    )
+  }
 }
 
 ///|
@@ -301,14 +568,4 @@ fn bag_topic_by_name(topics : Array[BagTopic], name : String) -> BagTopic? {
     }
   }
   None
-}
-
-///|
-fn contains_topic_name(topics : Array[BagTopic], name : String) -> Bool {
-  for topic in topics {
-    if topic.name == name {
-      return true
-    }
-  }
-  false
 }

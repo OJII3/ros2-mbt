@@ -41,6 +41,45 @@ pub struct BagMessage {
 }
 
 ///|
+/// A validated topic selection for one bag recording.
+///
+/// The selection is built once by `BagRecording::select_topics`; message
+/// sources test membership against its precomputed set instead of re-scanning
+/// the requested topic list for every message.
+pub struct BagTopicSelection {
+  priv all : Bool
+  priv names : Set[String]
+  priv topics : Array[BagTopic]
+}
+
+///|
+/// Return whether this selection includes `topic_name`.
+pub fn BagTopicSelection::contains(
+  self : BagTopicSelection,
+  topic_name : String,
+) -> Bool {
+  self.names.contains(topic_name)
+}
+
+///|
+/// Return whether the empty request selected every topic in the recording.
+pub fn BagTopicSelection::is_all(self : BagTopicSelection) -> Bool {
+  self.all
+}
+
+///|
+/// Return the selected topic metadata in selection order.
+pub fn BagTopicSelection::topics(self : BagTopicSelection) -> Array[BagTopic] {
+  self.topics.map(fn(topic) { topic.copy() })
+}
+
+///|
+/// Return the selected ROS topic names in selection order.
+pub fn BagTopicSelection::names(self : BagTopicSelection) -> Array[String] {
+  self.topics.map(fn(topic) { topic.name() })
+}
+
+///|
 /// This pass retains topic metadata only, not message payloads.
 pub async fn scan_mcap_catalog(
   reader : @mcap.Reader,
@@ -265,36 +304,79 @@ fn valid_ros_message_type(type_name : String) -> Bool {
 }
 
 ///|
-/// Stream messages from an MCAP file using a previously scanned catalog.
+/// A streaming message source for one MCAP file, bound to the catalog scanned
+/// from that same file and to a validated topic selection.
+///
+/// Sources are created only by `BagRecording::open_file_source` or
+/// `BagRecording::open_source`, which reopen the recorded path, verify its
+/// recorded size and modification time, and pair the fresh reader with that
+/// file's own catalog. The source owns the open file handle and closes it on
+/// EOF or `close`.
 pub struct McapMessageSource {
+  priv handle : @fs.File
   priv reader : @mcap.Reader
   priv catalog : BagCatalog
+  priv selection : BagTopicSelection
+  priv mut closed : Bool
+  priv mut exhausted : Bool
 }
 
 ///|
-/// The reader must belong to an MCAP file whose profile is `ros2`.
-pub fn McapMessageSource::new(
+/// Construct a source from an already-opened reader and the catalog belonging
+/// to the same file. Kept package-private so callers cannot pair an unrelated
+/// reader and catalog.
+fn McapMessageSource::new_owned(
+  handle : @fs.File,
   reader : @mcap.Reader,
   catalog : BagCatalog,
+  selection : BagTopicSelection,
 ) -> Result[McapMessageSource, @errors.RosError] {
   if reader.profile() != "ros2" {
     return Err(@errors.RosError::unsupported("MCAP profile must be ros2"))
   }
-  Ok({ reader, catalog, })
+  Ok({ handle, reader, catalog, selection, closed: false, exhausted: false, })
 }
 
 ///|
-/// Messages are yielded in file order.
+/// Close the underlying MCAP file handle. Closing is idempotent.
+pub fn McapMessageSource::close(self : McapMessageSource) -> Unit {
+  if !self.closed {
+    self.closed = true
+    self.handle.close()
+  }
+}
+
+///|
+/// Return whether the source has reached the end of its file.
+pub fn McapMessageSource::is_exhausted(self : McapMessageSource) -> Bool {
+  self.exhausted
+}
+
+///|
+/// Yield the next selected message in file order. Messages on unselected
+/// topics are skipped by the source, and EOF closes the file handle.
 pub async fn McapMessageSource::next(
   self : McapMessageSource,
 ) -> Result[BagMessage?, @errors.RosError] {
+  if self.exhausted {
+    return Ok(None)
+  }
+  if self.closed {
+    return Err(
+      @errors.RosError::invalid_state("the MCAP message source is closed"),
+    )
+  }
   while true {
     let record = match self.reader.next_record() {
       Ok(value) => value
       Err(message) => return Err(message)
     }
     match record {
-      None => return Ok(None)
+      None | Some(DataEnd) => {
+        self.exhausted = true
+        self.close()
+        return Ok(None)
+      }
       Some(Message(channel_id, _, log_time_ns, _, payload)) => {
         let route = match channel_route_by_id(self.catalog.routes, channel_id) {
           Some(value) => value
@@ -305,9 +387,11 @@ pub async fn McapMessageSource::next(
               ),
             )
         }
+        if !self.selection.contains(route.topic_name) {
+          continue
+        }
         return Ok(Some({ topic_name: route.topic_name, log_time_ns, payload, }))
       }
-      Some(DataEnd) => return Ok(None)
       Some(Schema(_, _, _, _)) | Some(Channel(_, _, _, _, _)) => ()
       Some(Metadata(_, _)) => ()
     }

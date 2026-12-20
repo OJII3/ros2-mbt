@@ -136,34 +136,14 @@ async fn run_topic_list(
   count_topics : Bool,
   include_hidden_topics : Bool,
 ) -> Result[Unit, @errors.RosError] {
-  let cli = match new_cli_participant(false) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let mut result : Result[Unit, @errors.RosError] = Ok(())
-  @async.with_task_group() <| group => {
-    group.spawn_bg(no_wait=true) <| () => {
-      match cli.participant.announce_spdp_forever(CLI_DISCOVERY_INTERVAL_MS) {
-        Ok(_) => ()
-        Err(message) =>
-          println(
-            "error: discovery announcement failed: " + message.to_string(),
-          )
-      }
-    }
-    result = match spin_discovery(cli.participant, spin_time_ms, false) {
-      Ok(_) => {
-        print_topic_summaries(
-          topic_summaries(cli.participant.graph(), include_hidden_topics),
-          show_types,
-          verbose,
-          count_topics,
-        )
-        Ok(())
-      }
-      Err(message) => Err(message)
-    }
-  }
-  cli.participant.close()
-  result
+  with_cli_session(false, spin_time_ms, false, async fn(cli) {
+    @async.pause()
+    print_topic_summaries(
+      topic_summaries(cli.participant.graph(), include_hidden_topics),
+      show_types,
+      verbose,
+      count_topics,
+    )
+    Ok(())
+  })
 }
