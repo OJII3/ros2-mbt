@@ -65,6 +65,7 @@ pub struct DataReader {
   // private fields
 }
 pub fn DataReader::handle_message(Self, @core.Message, @socket.Addr) -> Result[(@core.DataSubmessage, @socket.Addr)?, @errors.RosError]
+pub fn DataReader::incoming_sample_upper_bound(Self, @core.Message) -> Int32
 pub fn DataReader::local_addr(Self) -> @socket.Addr
 pub fn DataReader::new(RtpsReaderConfig) -> Self
 pub async fn DataReader::receive(Self) -> Result[(@core.DataSubmessage, @socket.Addr), @errors.RosError]
@@ -100,6 +101,7 @@ pub struct ReliableDataReaderSession {
   // private fields
 }
 pub async fn ReliableDataReaderSession::handle_message(Self, @core.Message, @socket.Addr) -> Result[Array[(@core.DataSubmessage, @socket.Addr)], @errors.RosError]
+pub fn ReliableDataReaderSession::incoming_sample_upper_bound(Self, @core.Message) -> Int32
 pub fn ReliableDataReaderSession::new(RtpsReaderSessionConfig) -> Result[Self, @errors.RosError]
 pub async fn ReliableDataReaderSession::receive_data(Self, writer? : ReliableDataWriter) -> Result[(@core.DataSubmessage, @core.SampleIdentity, @socket.Addr), @errors.RosError]
 pub async fn ReliableDataReaderSession::receive_heartbeat(Self) -> Result[(@core.HeartbeatSubmessage, @socket.Addr), @errors.RosError]
@@ -114,6 +116,7 @@ pub fn ReliableDataWriter::commit_prepared_write(Self, ReliableWriterPreparedWri
 pub async fn ReliableDataWriter::handle_acknack(Self, @core.AckNackSubmessage) -> Result[Unit, @errors.RosError]
 pub async fn ReliableDataWriter::handle_control_message(Self, @core.Message) -> Result[Bool, @errors.RosError]
 pub async fn ReliableDataWriter::handle_nackfrag(Self, @core.NackFragSubmessage) -> Result[Unit, @errors.RosError]
+pub fn ReliableDataWriter::has_incoming_control_message(Self, @core.Message) -> Bool
 pub fn ReliableDataWriter::history_bytes(Self) -> Int32
 pub fn ReliableDataWriter::history_length(Self) -> Int32
 pub fn ReliableDataWriter::new(RtpsWriterConfig) -> Result[Self, @errors.RosError]

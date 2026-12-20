@@ -153,9 +153,7 @@ pub async fn RosActionServer::close(
 ) -> Result[Unit, @errors.RosError] {
   if !self.closed {
     self.closed = true
-    if self.ownership is Some(_) {
-      self.close_constituent_dispatch()
-    }
+    self.close_constituent_dispatch()
   }
   match self.ownership {
     Some(ownership) =>

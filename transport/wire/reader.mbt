@@ -92,6 +92,72 @@ pub async fn DataReader::receive(
 }
 
 ///|
+/// Upper bound on samples that `handle_message` may deliver for `message`.
+pub fn DataReader::incoming_sample_upper_bound(
+  self : DataReader,
+  message : @core.Message,
+) -> Int32 {
+  self.state.incoming_sample_upper_bound(message)
+}
+
+///|
+fn DataReaderState::incoming_sample_upper_bound(
+  self : DataReaderState,
+  message : @core.Message,
+) -> Int32 {
+  let submessages = message.submessages()
+  let destinations = match transport_destination_contexts(message) {
+    Ok(value) => value
+    Err(_) => return 0
+  }
+  for index in 0..<submessages.length() {
+    let submessage = submessages[index]
+    if destinations.length() > 0 &&
+      !transport_destination_matches(
+        destinations[index],
+        self.participant_prefix,
+      ) {
+      continue
+    }
+    let prefix_matches = match self.writer_prefix {
+      Some(prefix) => message.header().guid_prefix() == prefix
+      None => true
+    }
+    if !prefix_matches {
+      continue
+    }
+    match submessage.id() {
+      Data =>
+        match @core.DataSubmessage::from_submessage(submessage) {
+          Ok(data) =>
+            if (
+                data.reader_id() == self.reader_id ||
+                data.reader_id() == @core.EntityId::unknown()
+              ) &&
+              data.writer_id() == self.writer_id {
+              return 1
+            }
+          Err(_) => ()
+        }
+      DataFrag =>
+        match @core.DataFragSubmessage::from_submessage(submessage) {
+          Ok(fragment) =>
+            if (
+                fragment.reader_id() == self.reader_id ||
+                fragment.reader_id() == @core.EntityId::unknown()
+              ) &&
+              fragment.writer_id() == self.writer_id {
+              return 1
+            }
+          Err(_) => ()
+        }
+      _ => ()
+    }
+  }
+  0
+}
+
+///|
 /// Process one already-received RTPS message for this reader.
 pub fn DataReader::handle_message(
   self : DataReader,

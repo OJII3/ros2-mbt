@@ -374,7 +374,7 @@ fn discovery_info_read_node_from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if !reader.remaining_is_zero_filled() {
+  if reader.remaining() != 0 {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after ROS NodeEntitiesInfo",
@@ -483,7 +483,7 @@ fn discovery_info_read_participant_from_cdr_bytes(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if !reader.remaining_is_zero_filled() {
+  if reader.remaining() != 0 {
     return Err(
       @errors.RosError::invalid_data(
         "trailing bytes after ROS ParticipantEntitiesInfo",

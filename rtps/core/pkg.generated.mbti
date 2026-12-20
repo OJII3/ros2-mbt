@@ -536,7 +536,6 @@ pub fn ProtocolVersion::to_repr(Self) -> @debug.Repr
 pub(all) enum ReliableDataAcceptance {
   Accepted
   Duplicate
-  OutOfWindow
 }
 
 pub struct ReliableDataReader {

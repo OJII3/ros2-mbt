@@ -183,7 +183,7 @@ test "reliable reader bounds received sequence history and marks out-of-window d
     reader.accept_data(
       DataSubmessage::new(reader_id, writer_id, 1L, b"old duplicate"),
     ),
-    Ok(OutOfWindow),
+    Ok(Duplicate),
   )
   assert_eq(
     reader.accept_data(

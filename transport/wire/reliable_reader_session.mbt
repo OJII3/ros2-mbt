@@ -210,7 +210,7 @@ async fn ReliableDataReaderSession::process_message(
         }
         match self.state.accept_data(data) {
           Ok(Accepted) => self.pending_samples.push((data, source))
-          Ok(Duplicate | OutOfWindow) => ()
+          Ok(Duplicate) => ()
           Err(_) => ()
         }
       }
@@ -297,6 +297,76 @@ async fn ReliableDataReaderSession::process_message(
     Some(error) => Err(error)
     None => Ok(accepted_heartbeats)
   }
+}
+
+///|
+/// Number of accepted samples retained in the reader until the next drain.
+fn ReliableDataReaderSession::pending_sample_count(
+  self : ReliableDataReaderSession,
+) -> Int32 {
+  let remaining = self.pending_samples.length() - self.pending_sample_index
+  if remaining < 0 {
+    0
+  } else {
+    remaining
+  }
+}
+
+///|
+/// Upper bound on samples that `handle_message` may return for `message`,
+/// including samples already retained from an earlier failed drain.
+pub fn ReliableDataReaderSession::incoming_sample_upper_bound(
+  self : ReliableDataReaderSession,
+  message : @core.Message,
+) -> Int32 {
+  let mut count = self.pending_sample_count()
+  let destinations = match transport_destination_contexts(message) {
+    Ok(value) => value
+    Err(_) => return count
+  }
+  let submessages = message.submessages()
+  let header_prefix = message.header().guid_prefix()
+  for index in 0..<submessages.length() {
+    let submessage = submessages[index]
+    if destinations.length() > 0 &&
+      !transport_destination_matches(
+        destinations[index],
+        Some(self.guid_prefix),
+      ) {
+      continue
+    }
+    if header_prefix != self.writer_prefix {
+      continue
+    }
+    match submessage.id() {
+      Data =>
+        match @core.DataSubmessage::from_submessage(submessage) {
+          Ok(data) =>
+            if (
+                data.reader_id() == self.state.reader_id() ||
+                data.reader_id() == @core.EntityId::unknown()
+              ) &&
+              data.writer_id() == self.state.writer_id() {
+              count += 1
+            }
+          Err(_) => ()
+        }
+      DataFrag =>
+        match @core.DataFragSubmessage::from_submessage(submessage) {
+          Ok(fragment) =>
+            if (
+                fragment.reader_id() == self.state.reader_id() ||
+                fragment.reader_id() == @core.EntityId::unknown()
+              ) &&
+              fragment.writer_id() == self.state.writer_id() {
+              count += 1
+            }
+          Err(_) => ()
+        }
+      _ => ()
+    }
+  }
+  count
 }
 
 ///|

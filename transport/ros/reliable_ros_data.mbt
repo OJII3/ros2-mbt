@@ -698,6 +698,7 @@ pub struct ReliableRosSubscription {
   priv dispatch : RosDispatchOwnership
   priv route_ids : Array[UInt64]
   priv queued : Array[(Bytes, @socket.Addr)]
+  priv mut queued_mode : Bool
   priv signal : RosDispatchSignal
 }
 
@@ -758,6 +759,7 @@ fn ReliableRosSubscription::new_with_dispatch(
     dispatch,
     route_ids: [],
     queued: [],
+    queued_mode: false,
     signal: RosDispatchSignal::new(),
   }
   subscription.register_routes()
@@ -805,7 +807,7 @@ pub fn ReliableRosSubscription::topic(
 pub async fn ReliableRosSubscription::receive(
   self : ReliableRosSubscription,
 ) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
-  if self.dispatch.is_dispatched() {
+  if self.dispatch.is_dispatched() || self.queued_mode {
     return self.receive_queued()
   }
   if self.queued.length() > 0 {
@@ -866,6 +868,16 @@ async fn ReliableRosSubscription::dispatch_queued_message(
   message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
+  self.queued_mode = true
+  let incoming = self.reader.incoming_sample_upper_bound(message)
+  if incoming > 0 &&
+    self.queued.length() + incoming > ROS_SUBSCRIPTION_QUEUE_CAPACITY {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the reliable ROS subscription queue is full",
+      ),
+    )
+  }
   let payloads = match self.handle_message(message, source) {
     Ok(values) => values
     Err(message) => return Err(message)
@@ -873,18 +885,35 @@ async fn ReliableRosSubscription::dispatch_queued_message(
   if payloads.length() == 0 {
     return Ok(())
   }
-  if self.queued.length() + payloads.length() > ROS_SUBSCRIPTION_QUEUE_CAPACITY {
-    return Err(
-      @errors.RosError::capacity_exceeded(
-        "the reliable ROS subscription queue is full",
-      ),
-    )
-  }
   for payload in payloads {
     self.queued.push((payload, source))
   }
   self.signal.notify()
   Ok(())
+}
+
+///|
+fn ReliableRosSubscription::incoming_sample_upper_bound(
+  self : ReliableRosSubscription,
+  message : @core.Message,
+) -> Int32 {
+  self.reader.incoming_sample_upper_bound(message)
+}
+
+///|
+fn ReliableRosSubscription::requeue_consumed_sample_front(
+  self : ReliableRosSubscription,
+  payload : Bytes,
+  source : @socket.Addr,
+) -> Unit {
+  self.queued_mode = true
+  let previous = self.queued.copy()
+  self.queued.clear()
+  self.queued.push((payload, source))
+  for entry in previous {
+    self.queued.push(entry)
+  }
+  self.signal.notify()
 }
 
 ///|

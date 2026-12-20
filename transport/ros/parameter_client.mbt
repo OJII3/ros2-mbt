@@ -382,9 +382,7 @@ pub async fn RosParameterClient::close(
 ) -> Result[Unit, @errors.RosError] {
   if !self.closed {
     self.closed = true
-    if self.ownership is Some(_) {
-      self.close_constituent_dispatch()
-    }
+    self.close_constituent_dispatch()
   }
   match self.ownership {
     Some(ownership) =>
@@ -544,7 +542,8 @@ async fn RosParticipant::create_parameter_client_with_dispatch(
     Err(message) => return Err(message)
   }
   let ownership = RosOwnedResources::new(self)
-  ownership.complete_or_rollback(async fn() {
+  let built_clients : Array[RosServiceClient] = []
+  let result = ownership.complete_or_rollback(async fn() {
     let (get_request_id, get_response_id) = match
       self.register_managed_parameter_service(services.get, ownership) {
       Ok(value) => value
@@ -598,6 +597,7 @@ async fn RosParticipant::create_parameter_client_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_clients.push(get_client)
     let get_parameter_types_client = match
       self.parameter_service_client(
         services.get_parameter_types,
@@ -610,6 +610,7 @@ async fn RosParticipant::create_parameter_client_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_clients.push(get_parameter_types_client)
     let set_client = match
       self.parameter_service_client(
         services.set,
@@ -622,6 +623,7 @@ async fn RosParticipant::create_parameter_client_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_clients.push(set_client)
     let set_atomically_client = match
       self.parameter_service_client(
         services.set_atomically,
@@ -634,6 +636,7 @@ async fn RosParticipant::create_parameter_client_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_clients.push(set_atomically_client)
     let list_client = match
       self.parameter_service_client(
         services.list,
@@ -646,6 +649,7 @@ async fn RosParticipant::create_parameter_client_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_clients.push(list_client)
     let describe_client = match
       self.parameter_service_client(
         services.describe,
@@ -658,6 +662,7 @@ async fn RosParticipant::create_parameter_client_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_clients.push(describe_client)
     let client = match
       RosParameterClient::new({
         get_client,
@@ -673,6 +678,15 @@ async fn RosParticipant::create_parameter_client_with_dispatch(
     client.ownership = Some(ownership)
     Ok(client)
   })
+  match result {
+    Ok(client) => Ok(client)
+    Err(message) => {
+      for client in built_clients {
+        ignore(client.close())
+      }
+      Err(message)
+    }
+  }
 }
 
 ///|

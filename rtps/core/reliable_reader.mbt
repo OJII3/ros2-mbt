@@ -27,6 +27,11 @@ pub const RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW : Int32 = 256
 pub const RELIABLE_READER_MAX_GAP_RANGES : Int32 = 256
 
 ///|
+/// Maximum number of retired received-sequence ranges retained after trimming
+/// the duplicate window.
+const RELIABLE_READER_MAX_RETIRED_RECEIVED_RANGES : Int32 = 256
+
+///|
 /// Outcome of accepting one DATA sample.
 #derive(Eq, Debug)
 pub(all) enum ReliableDataAcceptance {
@@ -34,8 +39,6 @@ pub(all) enum ReliableDataAcceptance {
   Accepted
   /// The sequence number was already received or declared irrelevant.
   Duplicate
-  /// The sequence number is older than the bounded receive window.
-  OutOfWindow
 }
 
 ///|
@@ -172,6 +175,7 @@ pub struct ReliableDataReader {
   priv mut next_acknack_count : UInt32
   priv mut next_nackfrag_count : UInt32
   priv mut samples : Array[Int64]
+  priv mut retired_received : Array[(Int64, Int64)]
   priv mut gaps : Array[GapSubmessage]
   priv mut fragments : Array[ReliableFragmentedSample]
   priv mut abandoned_fragments : Array[Int64]
@@ -192,6 +196,7 @@ pub fn ReliableDataReader::new(
     next_acknack_count: 1U,
     next_nackfrag_count: 1U,
     samples: [],
+    retired_received: [],
     gaps: [],
     fragments: [],
     abandoned_fragments: [],
@@ -282,16 +287,59 @@ fn ReliableDataReader::received_window_start(
 }
 
 ///|
-fn ReliableDataReader::is_below_received_window(
-  self : ReliableDataReader,
+fn reliable_reader_retired_received_contains(
+  ranges : Array[(Int64, Int64)],
   sequence_number : Int64,
 ) -> Bool {
-  sequence_number >= 1L && sequence_number < self.received_window_start()
+  ranges.any(fn(range) {
+    let (start, end) = range
+    start <= sequence_number && sequence_number <= end
+  })
+}
+
+///|
+fn ReliableDataReader::retire_received_range(
+  self : ReliableDataReader,
+  start : Int64,
+  end : Int64,
+) -> Unit {
+  if end < start {
+    return
+  }
+  let mut start = start
+  let mut end = end
+  let merged : Array[(Int64, Int64)] = []
+  let mut inserted = false
+  for range in self.retired_received {
+    let (range_start, range_end) = range
+    if range_end < start - 1L {
+      merged.push((range_start, range_end))
+    } else if end < range_start - 1L {
+      if !inserted {
+        merged.push((start, end))
+        inserted = true
+      }
+      merged.push((range_start, range_end))
+    } else {
+      if range_start < start {
+        start = range_start
+      }
+      if range_end > end {
+        end = range_end
+      }
+    }
+  }
+  if !inserted {
+    merged.push((start, end))
+  }
+  while merged.length() > RELIABLE_READER_MAX_RETIRED_RECEIVED_RANGES {
+    ignore(merged.remove(0))
+  }
+  self.retired_received = merged
 }
 
 ///|
 /// Check received, irrelevant, or cumulatively acknowledged sequence state.
-/// Sequences below the bounded receive window are treated as old/stale.
 pub fn ReliableDataReader::has_received_sequence(
   self : ReliableDataReader,
   sequence_number : Int64,
@@ -300,10 +348,11 @@ pub fn ReliableDataReader::has_received_sequence(
     return true
   }
   if reliable_reader_has_sequence(self.samples, sequence_number) ||
-    reliable_reader_gap_contains_sequence(self.gaps, sequence_number) {
-    return true
-  }
-  if self.is_below_received_window(sequence_number) {
+    reliable_reader_gap_contains_sequence(self.gaps, sequence_number) ||
+    reliable_reader_retired_received_contains(
+      self.retired_received,
+      sequence_number,
+    ) {
     return true
   }
   false
@@ -346,6 +395,19 @@ fn ReliableDataReader::advance_acknowledged_through(
     }
   }
   self.abandoned_fragments = retained_abandoned
+  let retained_retired : Array[(Int64, Int64)] = []
+  for range in self.retired_received {
+    let (start, end) = range
+    if end <= sequence_number {
+      continue
+    }
+    if start <= sequence_number {
+      retained_retired.push((sequence_number + 1L, end))
+    } else {
+      retained_retired.push((start, end))
+    }
+  }
+  self.retired_received = retained_retired
 }
 
 ///|
@@ -359,7 +421,17 @@ fn ReliableDataReader::record_received_sequence(
   }
   let window_start = self.received_window_start()
   if window_start > 1L {
-    self.samples = self.samples.filter(fn(retained) { retained >= window_start })
+    let retained : Array[Int64] = []
+    for sample_sequence_number in self.samples {
+      if sample_sequence_number >= window_start {
+        retained.push(sample_sequence_number)
+      } else {
+        self.retire_received_range(
+          sample_sequence_number, sample_sequence_number,
+        )
+      }
+    }
+    self.samples = retained
   }
   self.accepted_sample_count += 1
 }
@@ -388,11 +460,9 @@ pub fn ReliableDataReader::accept_data(
   let sequence = data.writer_sequence_number()
   if sequence <= self.acknowledged_through ||
     reliable_reader_has_sequence(self.samples, sequence) ||
-    reliable_reader_gap_contains_sequence(self.gaps, sequence) {
+    reliable_reader_gap_contains_sequence(self.gaps, sequence) ||
+    reliable_reader_retired_received_contains(self.retired_received, sequence) {
     return Ok(Duplicate)
-  }
-  if self.is_below_received_window(sequence) {
-    return Ok(OutOfWindow)
   }
   self.record_received_sequence(sequence)
   Ok(Accepted)

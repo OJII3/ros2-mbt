@@ -321,6 +321,26 @@ async fn MiddlewareServiceClient::handle_message_inner(
   message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
+  let incoming_samples = self.response_reader.incoming_sample_upper_bound(
+    message,
+  )
+  if incoming_samples > 0 &&
+    self.responses.length() + incoming_samples >
+    ROS_SERVICE_RESPONSE_QUEUE_CAPACITY {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service client response queue is full",
+      ),
+    )
+  }
+  if self.control_pending >= ROS_SERVICE_CONTROL_QUEUE_CAPACITY &&
+    self.request_writer.has_incoming_control_message(message) {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service client control queue is full",
+      ),
+    )
+  }
   let control_handled = match
     self.request_writer.handle_control_message(message) {
     Ok(value) => value
@@ -329,23 +349,6 @@ async fn MiddlewareServiceClient::handle_message_inner(
   let samples = match self.response_reader.handle_message(message, source) {
     Ok(value) => value
     Err(message) => return Err(message)
-  }
-  if control_handled &&
-    self.control_pending >= ROS_SERVICE_CONTROL_QUEUE_CAPACITY {
-    return Err(
-      @errors.RosError::capacity_exceeded(
-        "the ROS service client control queue is full",
-      ),
-    )
-  }
-  if samples.length() > 0 &&
-    self.responses.length() + samples.length() >
-    ROS_SERVICE_RESPONSE_QUEUE_CAPACITY {
-    return Err(
-      @errors.RosError::capacity_exceeded(
-        "the ROS service client response queue is full",
-      ),
-    )
   }
   let mut changed = false
   if control_handled {
@@ -935,6 +938,17 @@ async fn MiddlewareReader::take(
 }
 
 ///|
+fn MiddlewareReader::incoming_sample_upper_bound(
+  self : MiddlewareReader,
+  message : @core.Message,
+) -> Int32 {
+  match self.reader {
+    BestEffort(reader) => reader.incoming_sample_upper_bound(message)
+    Reliable(reader) => reader.incoming_sample_upper_bound(message)
+  }
+}
+
+///|
 async fn MiddlewareReader::take_incoming(
   self : MiddlewareReader,
   incoming : MiddlewareIncoming,
@@ -1332,6 +1346,26 @@ async fn MiddlewareServiceServer::handle_message_inner(
   message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
+  let incoming_samples = self.request_reader.incoming_sample_upper_bound(
+    message,
+  )
+  if incoming_samples > 0 &&
+    self.pending_requests.length() + incoming_samples >
+    ROS_SERVICE_REQUEST_QUEUE_CAPACITY {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service server request queue is full",
+      ),
+    )
+  }
+  if self.control_pending >= ROS_SERVICE_CONTROL_QUEUE_CAPACITY &&
+    self.response_writer.has_incoming_control_message(message) {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service server control queue is full",
+      ),
+    )
+  }
   let control_handled = match
     self.response_writer.handle_control_message(message) {
     Ok(value) => value
@@ -1340,23 +1374,6 @@ async fn MiddlewareServiceServer::handle_message_inner(
   let samples = match self.request_reader.handle_message(message, source) {
     Ok(samples) => samples
     Err(message) => return Err(message)
-  }
-  if control_handled &&
-    self.control_pending >= ROS_SERVICE_CONTROL_QUEUE_CAPACITY {
-    return Err(
-      @errors.RosError::capacity_exceeded(
-        "the ROS service server control queue is full",
-      ),
-    )
-  }
-  if samples.length() > 0 &&
-    self.pending_requests.length() + samples.length() >
-    ROS_SERVICE_REQUEST_QUEUE_CAPACITY {
-    return Err(
-      @errors.RosError::capacity_exceeded(
-        "the ROS service server request queue is full",
-      ),
-    )
   }
   let mut changed = false
   if control_handled {

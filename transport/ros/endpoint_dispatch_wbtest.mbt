@@ -259,8 +259,23 @@ async test "service server pending request queue is bounded and reports Capacity
     Err(error) => assert_eq(error.kind(), CapacityExceeded)
     Ok(_) => fail("service server request queue overflowed silently")
   }
+  assert_eq(
+    server.middleware.request_reader.sample_count(),
+    ROS_SERVICE_REQUEST_QUEUE_CAPACITY,
+  )
   let (payload, _, _) = server.take_request().unwrap().unwrap()
   assert_eq(payload, b"req")
+  server.handle_message(overflow, source).unwrap()
+  assert_eq(
+    server.middleware.request_reader.sample_count(),
+    ROS_SERVICE_REQUEST_QUEUE_CAPACITY + 1,
+  )
+  let mut last_payload = b""
+  for _ in 0..<ROS_SERVICE_REQUEST_QUEUE_CAPACITY {
+    let (payload, _, _) = server.take_request().unwrap().unwrap()
+    last_payload = payload
+  }
+  assert_eq(last_payload, b"overflow")
 }
 
 ///|
@@ -294,6 +309,20 @@ async test "service client response queue is bounded and reports CapacityExceede
     Err(error) => assert_eq(error.kind(), CapacityExceeded)
     Ok(_) => fail("service client response queue overflowed silently")
   }
+  assert_eq(
+    client.middleware.response_reader.sample_count(),
+    ROS_SERVICE_RESPONSE_QUEUE_CAPACITY,
+  )
+  ignore(client.middleware.responses.remove(0))
+  client.handle_message(overflow, source).unwrap()
+  assert_eq(
+    client.middleware.response_reader.sample_count(),
+    ROS_SERVICE_RESPONSE_QUEUE_CAPACITY + 1,
+  )
+  assert_eq(
+    client.middleware.responses[ROS_SERVICE_RESPONSE_QUEUE_CAPACITY - 1].data.serialized_payload(),
+    b"overflow",
+  )
 }
 
 ///|
@@ -327,8 +356,17 @@ async test "reliable subscription dispatch queue is bounded and reports Capacity
     Err(error) => assert_eq(error.kind(), CapacityExceeded)
     Ok(_) => fail("reliable subscription queue overflowed silently")
   }
+  assert_eq(subscription.sample_count(), ROS_SUBSCRIPTION_QUEUE_CAPACITY)
   let (payload, _) = subscription.receive().unwrap()
   assert_eq(payload, b"sample")
+  subscription.dispatch_queued_message(overflow, source).unwrap()
+  assert_eq(subscription.sample_count(), ROS_SUBSCRIPTION_QUEUE_CAPACITY + 1)
+  let mut last_payload = b""
+  for _ in 0..<ROS_SUBSCRIPTION_QUEUE_CAPACITY {
+    let (payload, _) = subscription.receive().unwrap()
+    last_payload = payload
+  }
+  assert_eq(last_payload, b"overflow")
 }
 
 ///|
@@ -554,4 +592,135 @@ async test "service pair registration keeps an existing request endpoint on seco
   // pair registration.
   assert_eq(participant.local_endpoints().length(), 1)
   assert_eq(participant.local_endpoints()[0].endpoint_guid(), request_guid)
+}
+
+///|
+async test "dispatcher delivers unknown-reader RTPS submessages to matching reader routes" {
+  let dispatcher = RosEndpointDispatcher::new()
+  let remote_a = dispatch_test_prefix(11, 10)
+  let remote_b = dispatch_test_prefix(12, 20)
+  let reader_a = @core.EntityId::new(b"raa", 0xC7).unwrap()
+  let reader_b = @core.EntityId::new(b"rbb", 0xC7).unwrap()
+  let reader_c = @core.EntityId::new(b"rcc", 0xC7).unwrap()
+  let writer_remote = @core.EntityId::new(b"wrw", 0xC2).unwrap()
+  let unknown = @core.EntityId::unknown()
+  let vendor = dispatch_test_vendor()
+  let mut a_calls = 0
+  let mut b_calls = 0
+  let mut c_calls = 0
+  let _route_a = dispatcher.register(
+    Reader,
+    reader_a,
+    @core.Guid::new(remote_a, writer_remote),
+    async fn(_message, _source) {
+      @async.pause()
+      a_calls += 1
+      Ok(())
+    },
+    fn() {  },
+  )
+  let _route_b = dispatcher.register(
+    Reader,
+    reader_b,
+    @core.Guid::new(remote_a, writer_remote),
+    async fn(_message, _source) {
+      @async.pause()
+      b_calls += 1
+      Ok(())
+    },
+    fn() {  },
+  )
+  let _route_c = dispatcher.register(
+    Reader,
+    reader_c,
+    @core.Guid::new(remote_b, writer_remote),
+    async fn(_message, _source) {
+      @async.pause()
+      c_calls += 1
+      Ok(())
+    },
+    fn() {  },
+  )
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let source_addr = source_socket.local_addr()
+  let messages : Array[@core.Message] = [
+    @core.DataSubmessage::new(unknown, writer_remote, 1L, b"data").to_message(
+      remote_a, vendor,
+    ),
+    @core.DataFragSubmessage::new(
+      unknown,
+      writer_remote,
+      2L,
+      1U,
+      1U.to_uint16(),
+      4U.to_uint16(),
+      4U,
+      b"abcd",
+    )
+    .unwrap()
+    .to_message(remote_a, vendor),
+    @core.HeartbeatSubmessage::new(unknown, writer_remote, 1L, 2L, 1U)
+    .unwrap()
+    .to_message(remote_a, vendor),
+    @core.HeartbeatFragSubmessage::new(unknown, writer_remote, 2L, 1U, 1U)
+    .unwrap()
+    .to_message(remote_a, vendor),
+    @core.GapSubmessage::new(unknown, writer_remote, 1L, 2L, 0U, [])
+    .unwrap()
+    .to_message(remote_a, vendor),
+  ]
+  for message in messages {
+    dispatcher.dispatch(message, source_addr).unwrap()
+  }
+  assert_eq(a_calls, messages.length())
+  assert_eq(b_calls, messages.length())
+  assert_eq(c_calls, 0)
+}
+
+///|
+async test "dispatcher runs every matching route and returns the first error" {
+  let dispatcher = RosEndpointDispatcher::new()
+  let remote_a = dispatch_test_prefix(11, 10)
+  let reader_a = @core.EntityId::new(b"raa", 0xC7).unwrap()
+  let reader_b = @core.EntityId::new(b"rbb", 0xC7).unwrap()
+  let writer_remote = @core.EntityId::new(b"wrw", 0xC2).unwrap()
+  let mut b_calls = 0
+  let _route_a = dispatcher.register(
+    Reader,
+    reader_a,
+    @core.Guid::new(remote_a, writer_remote),
+    async fn(_message, _source) {
+      @async.pause()
+      Err(@errors.RosError::capacity_exceeded("first route failed"))
+    },
+    fn() {  },
+  )
+  let _route_b = dispatcher.register(
+    Reader,
+    reader_b,
+    @core.Guid::new(remote_a, writer_remote),
+    async fn(_message, _source) {
+      @async.pause()
+      b_calls += 1
+      Ok(())
+    },
+    fn() {  },
+  )
+  let message = @core.Message::new(
+    @core.Header::new(remote_a, dispatch_test_vendor()),
+  )
+  message.add(
+    @core.DataSubmessage::new(reader_a, writer_remote, 1L, b"first").to_submessage(),
+  )
+  message.add(
+    @core.DataSubmessage::new(reader_b, writer_remote, 2L, b"second").to_submessage(),
+  )
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  match dispatcher.dispatch(message, source_socket.local_addr()) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("dispatcher swallowed the first route error")
+  }
+  assert_eq(b_calls, 1)
 }

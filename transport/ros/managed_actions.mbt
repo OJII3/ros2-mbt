@@ -27,7 +27,9 @@ async fn RosParticipant::create_action_client_with_dispatch(
     )
   }
   let ownership = RosOwnedResources::new(self)
-  ownership.complete_or_rollback(async fn() {
+  let built_clients : Array[RosServiceClient] = []
+  let built_subscriptions : Array[ReliableRosSubscription] = []
+  let result = ownership.complete_or_rollback(async fn() {
     let send_goal = action.send_goal_service()
     let get_result = action.get_result_service()
     let cancel_goal = action.cancel_goal_service()
@@ -142,6 +144,7 @@ async fn RosParticipant::create_action_client_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_clients.push(send_goal_client)
     let get_result_client = match
       RosServiceClient::new_with_dispatch(
         self.service_client_config(
@@ -157,6 +160,7 @@ async fn RosParticipant::create_action_client_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_clients.push(get_result_client)
     let cancel_goal_client = match
       RosServiceClient::new_with_dispatch(
         self.service_client_config(
@@ -172,6 +176,7 @@ async fn RosParticipant::create_action_client_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_clients.push(cancel_goal_client)
     let feedback_subscription = match
       ReliableRosSubscription::new_with_dispatch(
         {
@@ -187,6 +192,7 @@ async fn RosParticipant::create_action_client_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_subscriptions.push(feedback_subscription)
     let status_subscription = match
       ReliableRosSubscription::new_with_dispatch(
         {
@@ -202,6 +208,7 @@ async fn RosParticipant::create_action_client_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_subscriptions.push(status_subscription)
     let client = match
       RosActionClient::new({
         action,
@@ -217,6 +224,18 @@ async fn RosParticipant::create_action_client_with_dispatch(
     client.ownership = Some(ownership)
     Ok(client)
   })
+  match result {
+    Ok(client) => Ok(client)
+    Err(message) => {
+      for client in built_clients {
+        ignore(client.close())
+      }
+      for subscription in built_subscriptions {
+        subscription.abort_dispatch()
+      }
+      Err(message)
+    }
+  }
 }
 
 ///|
@@ -292,7 +311,9 @@ async fn RosParticipant::create_action_server_with_dispatch(
       )
   }
   let ownership = RosOwnedResources::new(self)
-  ownership.complete_or_rollback(async fn() {
+  let built_servers : Array[RosServiceServer] = []
+  let built_publishers : Array[ReliableRosPublisher] = []
+  let result = ownership.complete_or_rollback(async fn() {
     let send_goal = action.send_goal_service()
     let get_result = action.get_result_service()
     let cancel_goal = action.cancel_goal_service()
@@ -405,6 +426,7 @@ async fn RosParticipant::create_action_server_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_servers.push(send_goal_server)
     let get_result_server = match
       RosServiceServer::new_with_dispatch(
         self.service_server_config(
@@ -420,6 +442,7 @@ async fn RosParticipant::create_action_server_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_servers.push(get_result_server)
     let cancel_goal_server = match
       RosServiceServer::new_with_dispatch(
         self.service_server_config(
@@ -435,6 +458,7 @@ async fn RosParticipant::create_action_server_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_servers.push(cancel_goal_server)
     let feedback_publisher = match
       ReliableRosPublisher::new_with_dispatch(
         {
@@ -452,6 +476,7 @@ async fn RosParticipant::create_action_server_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_publishers.push(feedback_publisher)
     let status_publisher = match
       ReliableRosPublisher::new_with_dispatch(
         {
@@ -469,6 +494,7 @@ async fn RosParticipant::create_action_server_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    built_publishers.push(status_publisher)
     let server = match
       RosActionServer::new({
         action,
@@ -484,6 +510,18 @@ async fn RosParticipant::create_action_server_with_dispatch(
     server.ownership = Some(ownership)
     Ok(server)
   })
+  match result {
+    Ok(server) => Ok(server)
+    Err(message) => {
+      for server in built_servers {
+        ignore(server.close())
+      }
+      for publisher in built_publishers {
+        publisher.stop_dispatch()
+      }
+      Err(message)
+    }
+  }
 }
 
 ///|

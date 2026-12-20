@@ -74,3 +74,46 @@ test "ROS discovery info rejects oversized names and GIDs on write" {
     "RIHS01_8ffef65ee2d088c63b1e8fcd31e800ba9fc8dbe0ee15ca60d1676de5218087a7",
   )
 }
+
+///|
+test "24-byte legacy GIDs parse without shifting across zero trailing bytes" {
+  let first_gid = b"abcdefghijklmnop"
+  let second_gid = b"12345678\x00\x00\x00\x00\x00\x00\x00\x00"
+  let reserved = Bytes::make(8, 0)
+  let writer = @cdr.Writer::new()
+  writer.write_string("/demo")
+  writer.write_string("talker")
+  writer.write_u32(2U)
+  writer.write_byte_array(first_gid)
+  writer.write_byte_array(reserved)
+  writer.write_byte_array(second_gid)
+  writer.write_byte_array(reserved)
+  writer.write_u32(0U)
+  let decoded = @rmw_dds_common.NodeEntitiesInfo::from_cdr_bytes(
+    writer.to_bytes(),
+  ).unwrap()
+  assert_eq(decoded.node_namespace(), "/demo")
+  assert_eq(decoded.node_name(), "talker")
+  assert_eq(decoded.reader_gid_seq().map(fn(gid) { gid.data() }), [
+    first_gid, second_gid,
+  ])
+  assert_eq(decoded.writer_gid_seq(), [])
+
+  let participant_writer = @cdr.Writer::new()
+  participant_writer.write_byte_array(b"0123456789abcdef")
+  participant_writer.write_byte_array(reserved)
+  participant_writer.write_u32(1U)
+  participant_writer.write_string("/")
+  participant_writer.write_string("node")
+  participant_writer.write_u32(1U)
+  participant_writer.write_byte_array(b"fedcba9876543210")
+  participant_writer.write_byte_array(reserved)
+  participant_writer.write_u32(0U)
+  let participant = @rmw_dds_common.ParticipantEntitiesInfo::from_cdr_bytes(
+    participant_writer.to_bytes(),
+  ).unwrap()
+  assert_eq(participant.gid().data(), b"0123456789abcdef")
+  let nodes = participant.node_entities_info_seq()
+  assert_eq(nodes.length(), 1)
+  assert_eq(nodes[0].reader_gid_seq()[0].data(), b"fedcba9876543210")
+}

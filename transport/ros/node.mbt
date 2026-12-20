@@ -332,17 +332,19 @@ fn RosNode::register_subscription_reader_route(
       if self.find_active_subscription(reader_id) is None {
         return Ok(())
       }
-      let payloads = match reader.take_incoming({ message, source, }) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      if self.pending_subscription_payloads.length() + payloads.length() >
+      let incoming = reader.incoming_sample_upper_bound(message)
+      if incoming > 0 &&
+        self.pending_subscription_payloads.length() + incoming >
         ROS_SUBSCRIPTION_QUEUE_CAPACITY {
         return Err(
           @errors.RosError::capacity_exceeded(
             "the ROS node subscription dispatch queue is full",
           ),
         )
+      }
+      let payloads = match reader.take_incoming({ message, source, }) {
+        Ok(value) => value
+        Err(message) => return Err(message)
       }
       for payload in payloads {
         self.pending_subscription_payloads.push({ reader_id, payload, })

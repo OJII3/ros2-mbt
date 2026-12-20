@@ -116,26 +116,51 @@ fn ros_dispatch_route_key(
 }
 
 ///|
-fn ros_push_dispatch_key(keys : Array[Bytes], key : Bytes) -> Unit {
-  if !keys.contains(key) {
-    keys.push(key)
+priv struct RosDispatchTarget {
+  direction : RosRouteDirection
+  local_id : @core.EntityId
+  remote_guid : @core.Guid
+  key : Bytes
+}
+
+///|
+fn ros_dispatch_target_new(
+  direction : RosRouteDirection,
+  local_id : @core.EntityId,
+  remote_guid : @core.Guid,
+) -> RosDispatchTarget {
+  {
+    direction,
+    local_id,
+    remote_guid,
+    key: ros_dispatch_route_key(direction, local_id, remote_guid),
   }
 }
 
 ///|
-/// Extract the local endpoint routing keys targeted by an RTPS message
+fn ros_push_dispatch_target(
+  targets : Array[RosDispatchTarget],
+  target : RosDispatchTarget,
+) -> Unit {
+  if !targets.any(fn(existing) { existing.key == target.key }) {
+    targets.push(target)
+  }
+}
+
+///|
+/// Extract the local endpoint routing targets addressed by an RTPS message
 /// without decoding each endpoint's payload.
-fn ros_dispatch_target_keys(message : @core.Message) -> Array[Bytes] {
-  let keys : Array[Bytes] = []
+fn ros_dispatch_targets(message : @core.Message) -> Array[RosDispatchTarget] {
+  let targets : Array[RosDispatchTarget] = []
   let prefix = message.header().guid_prefix()
   for submessage in message.submessages() {
     match submessage.id() {
       Data =>
         match @core.DataSubmessage::from_submessage(submessage) {
           Ok(data) =>
-            ros_push_dispatch_key(
-              keys,
-              ros_dispatch_route_key(
+            ros_push_dispatch_target(
+              targets,
+              ros_dispatch_target_new(
                 Reader,
                 data.reader_id(),
                 @core.Guid::new(prefix, data.writer_id()),
@@ -146,9 +171,9 @@ fn ros_dispatch_target_keys(message : @core.Message) -> Array[Bytes] {
       DataFrag =>
         match @core.DataFragSubmessage::from_submessage(submessage) {
           Ok(data) =>
-            ros_push_dispatch_key(
-              keys,
-              ros_dispatch_route_key(
+            ros_push_dispatch_target(
+              targets,
+              ros_dispatch_target_new(
                 Reader,
                 data.reader_id(),
                 @core.Guid::new(prefix, data.writer_id()),
@@ -159,9 +184,9 @@ fn ros_dispatch_target_keys(message : @core.Message) -> Array[Bytes] {
       Heartbeat =>
         match @core.HeartbeatSubmessage::from_submessage(submessage) {
           Ok(heartbeat) =>
-            ros_push_dispatch_key(
-              keys,
-              ros_dispatch_route_key(
+            ros_push_dispatch_target(
+              targets,
+              ros_dispatch_target_new(
                 Reader,
                 heartbeat.reader_id(),
                 @core.Guid::new(prefix, heartbeat.writer_id()),
@@ -172,9 +197,9 @@ fn ros_dispatch_target_keys(message : @core.Message) -> Array[Bytes] {
       HeartbeatFrag =>
         match @core.HeartbeatFragSubmessage::from_submessage(submessage) {
           Ok(heartbeat) =>
-            ros_push_dispatch_key(
-              keys,
-              ros_dispatch_route_key(
+            ros_push_dispatch_target(
+              targets,
+              ros_dispatch_target_new(
                 Reader,
                 heartbeat.reader_id(),
                 @core.Guid::new(prefix, heartbeat.writer_id()),
@@ -185,9 +210,9 @@ fn ros_dispatch_target_keys(message : @core.Message) -> Array[Bytes] {
       Gap =>
         match @core.GapSubmessage::from_submessage(submessage) {
           Ok(gap) =>
-            ros_push_dispatch_key(
-              keys,
-              ros_dispatch_route_key(
+            ros_push_dispatch_target(
+              targets,
+              ros_dispatch_target_new(
                 Reader,
                 gap.reader_id(),
                 @core.Guid::new(prefix, gap.writer_id()),
@@ -198,9 +223,9 @@ fn ros_dispatch_target_keys(message : @core.Message) -> Array[Bytes] {
       AckNack =>
         match @core.AckNackSubmessage::from_submessage(submessage) {
           Ok(acknack) =>
-            ros_push_dispatch_key(
-              keys,
-              ros_dispatch_route_key(
+            ros_push_dispatch_target(
+              targets,
+              ros_dispatch_target_new(
                 Writer,
                 acknack.writer_id(),
                 @core.Guid::new(prefix, acknack.reader_id()),
@@ -211,9 +236,9 @@ fn ros_dispatch_target_keys(message : @core.Message) -> Array[Bytes] {
       NackFrag =>
         match @core.NackFragSubmessage::from_submessage(submessage) {
           Ok(nackfrag) =>
-            ros_push_dispatch_key(
-              keys,
-              ros_dispatch_route_key(
+            ros_push_dispatch_target(
+              targets,
+              ros_dispatch_target_new(
                 Writer,
                 nackfrag.writer_id(),
                 @core.Guid::new(prefix, nackfrag.reader_id()),
@@ -224,12 +249,33 @@ fn ros_dispatch_target_keys(message : @core.Message) -> Array[Bytes] {
       _ => ()
     }
   }
-  keys
+  targets
+}
+
+///|
+fn RosDispatchTarget::matches_route(
+  self : RosDispatchTarget,
+  route : RosDispatchRoute,
+) -> Bool {
+  if self.direction.tag() != route.direction.tag() {
+    return false
+  }
+  match self.direction {
+    Reader =>
+      if self.local_id == @core.EntityId::unknown() {
+        route.remote_guid == self.remote_guid
+      } else {
+        route.key == self.key
+      }
+    Writer => route.key == self.key
+  }
 }
 
 ///|
 priv struct RosDispatchRoute {
   id : UInt64
+  direction : RosRouteDirection
+  remote_guid : @core.Guid
   key : Bytes
   handler : async (@core.Message, @socket.Addr) -> Result[
     Unit,
@@ -271,6 +317,8 @@ fn RosEndpointDispatcher::register(
   self.next_id += 1UL
   self.routes.push({
     id,
+    direction,
+    remote_guid,
     key: ros_dispatch_route_key(direction, local_id, remote_guid),
     handler,
     wake,
@@ -309,24 +357,32 @@ async fn RosEndpointDispatcher::dispatch(
   if routes.length() == 0 {
     return Ok(())
   }
-  let keys = ros_dispatch_target_keys(message)
-  if keys.length() == 0 {
+  let targets = ros_dispatch_targets(message)
+  if targets.length() == 0 {
     return Ok(())
   }
   let invoked : Array[UInt64] = []
-  for key in keys {
+  let mut first_error : @errors.RosError? = None
+  for target in targets {
     for route in routes {
-      if route.key != key || invoked.contains(route.id) {
+      if invoked.contains(route.id) || !target.matches_route(route) {
         continue
       }
       invoked.push(route.id)
       match (route.handler)(message, source) {
         Ok(_) => ()
-        Err(message) => return Err(message)
+        Err(error) =>
+          match first_error {
+            None => first_error = Some(error)
+            Some(_) => ()
+          }
       }
     }
   }
-  Ok(())
+  match first_error {
+    Some(error) => Err(error)
+    None => Ok(())
+  }
 }
 
 ///|

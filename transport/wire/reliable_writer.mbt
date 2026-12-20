@@ -572,6 +572,51 @@ pub async fn ReliableDataWriter::receive_control(
 }
 
 ///|
+/// Return whether `message` contains control traffic matching this writer.
+/// Used to reserve queued-control capacity before mutating writer state.
+pub fn ReliableDataWriter::has_incoming_control_message(
+  self : ReliableDataWriter,
+  message : @core.Message,
+) -> Bool {
+  let destinations = match message.destination_contexts() {
+    Ok(value) => value
+    Err(_) => return false
+  }
+  let submessages = message.submessages()
+  for index in 0..<submessages.length() {
+    let submessage = submessages[index]
+    if !transport_destination_matches(
+        destinations[index],
+        Some(self.state.guid_prefix()),
+      ) {
+      continue
+    }
+    match submessage.id() {
+      AckNack =>
+        match @core.AckNackSubmessage::from_submessage(submessage) {
+          Ok(acknack) =>
+            if acknack.writer_id() == self.state.writer_id() &&
+              acknack.reader_id() == self.state.reader_id() {
+              return true
+            }
+          Err(_) => ()
+        }
+      NackFrag =>
+        match @core.NackFragSubmessage::from_submessage(submessage) {
+          Ok(nackfrag) =>
+            if nackfrag.writer_id() == self.state.writer_id() &&
+              nackfrag.reader_id() == self.state.reader_id() {
+              return true
+            }
+          Err(_) => ()
+        }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
 /// Handle one control datagram when the caller owns socket dispatch.
 pub async fn ReliableDataWriter::handle_control_message(
   self : ReliableDataWriter,

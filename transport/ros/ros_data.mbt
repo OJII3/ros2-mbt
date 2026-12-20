@@ -56,6 +56,14 @@ pub async fn RosSubscription::receive(
 }
 
 ///|
+fn RosSubscription::incoming_sample_upper_bound(
+  self : RosSubscription,
+  message : @core.Message,
+) -> Int32 {
+  self.reader.incoming_sample_upper_bound(message)
+}
+
+///|
 fn RosSubscription::handle_message(
   self : RosSubscription,
   message : @core.Message,

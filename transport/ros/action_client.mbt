@@ -191,9 +191,7 @@ pub async fn RosActionClient::close(
     self.closed = true
     self.feedback_change.close()
     self.status_change.close()
-    if self.ownership is Some(_) {
-      self.close_constituent_dispatch()
-    }
+    self.close_constituent_dispatch()
   }
   match self.ownership {
     Some(ownership) =>
@@ -549,7 +547,7 @@ pub async fn RosActionClient::receive_feedback_payload(
     }
     self.feedback_fetching = true
     let received = self.feedback_subscription.receive()
-    let (payload, _) = match received {
+    let (payload, source) = match received {
       Ok(value) => value
       Err(message) => {
         self.feedback_fetching = false
@@ -579,6 +577,7 @@ pub async fn RosActionClient::receive_feedback_payload(
       return Ok(payload)
     }
     if self.feedback_pending.length() >= ROS_ACTION_FEEDBACK_QUEUE_CAPACITY {
+      self.feedback_subscription.requeue_consumed_sample_front(payload, source)
       self.feedback_fetching = false
       self.feedback_change.notify()
       return Err(
@@ -732,7 +731,7 @@ pub async fn RosActionClient::receive_next_goal_status(
     }
     self.status_fetching = true
     let received = self.status_subscription.receive()
-    let (payload, _) = match received {
+    let (payload, source) = match received {
       Ok(value) => value
       Err(message) => {
         self.status_fetching = false
@@ -752,6 +751,7 @@ pub async fn RosActionClient::receive_next_goal_status(
     let statuses = status_array.status_list()
     if self.status_pending.length() + statuses.length() >
       ROS_ACTION_STATUS_QUEUE_CAPACITY {
+      self.status_subscription.requeue_consumed_sample_front(payload, source)
       self.status_fetching = false
       self.status_change.notify()
       return Err(
