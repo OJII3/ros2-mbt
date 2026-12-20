@@ -1491,6 +1491,15 @@ async fn RosMiddleware::dispatch_incoming(
 }
 
 ///|
+fn RosMiddleware::take_pending_incoming(
+  self : RosMiddleware,
+) -> Array[MiddlewareIncoming] {
+  self.dispatcher
+  .take_pending_unmatched()
+  .map(fn(entry) { { message: entry.0, source: entry.1, } })
+}
+
+///|
 async fn RosMiddleware::create_service_client(
   self : RosMiddleware,
   service : @ros_types.RosService,

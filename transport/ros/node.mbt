@@ -95,7 +95,7 @@ pub async fn RosNode::new(
   let lock = @async.Mutex()
   let middleware = RosMiddleware::new(
     participant,
-    RosEndpointDispatcher::new(),
+    RosEndpointDispatcher::new_buffering_unmatched(),
     lock,
   )
   match middleware.set_node_identity(node_namespace, node_name) {

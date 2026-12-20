@@ -285,20 +285,43 @@ priv struct RosDispatchRoute {
 }
 
 ///|
+/// Maximum number of unmatched datagrams retained while a newly discovered
+/// endpoint route is being registered.
+const ROS_DISPATCH_PENDING_MATCH_CAPACITY : Int32 = 64
+
+///|
+priv struct RosDispatchPendingMessage {
+  message : @core.Message
+  source : @socket.Addr
+}
+
+///|
 /// Central registry routing incoming user-socket datagrams to the endpoint
 /// consumer matching the target local entity and remote endpoint GUID.
 ///
 /// Registration and unregistration are synchronous and must not suspend.
 /// Dispatch snapshots the route table before invoking handlers, so callbacks
 /// never run while an internal registry lock would be held.
+///
+/// Dispatchers created for a node can retain a bounded window of datagrams
+/// that matched no route yet. Initial endpoint discovery can race with the
+/// first data sample from a remote publisher, so the executor retries these
+/// datagrams after discovery events create new routes.
 priv struct RosEndpointDispatcher {
   mut routes : Array[RosDispatchRoute]
   mut next_id : UInt64
+  buffer_unmatched : Bool
+  pending_unmatched : Array[RosDispatchPendingMessage]
 }
 
 ///|
 fn RosEndpointDispatcher::new() -> RosEndpointDispatcher {
-  { routes: [], next_id: 1UL, }
+  { routes: [], next_id: 1UL, buffer_unmatched: false, pending_unmatched: [], }
+}
+
+///|
+fn RosEndpointDispatcher::new_buffering_unmatched() -> RosEndpointDispatcher {
+  { routes: [], next_id: 1UL, buffer_unmatched: true, pending_unmatched: [], }
 }
 
 ///|
@@ -337,6 +360,31 @@ fn RosEndpointDispatcher::unregister(
 ///|
 fn RosEndpointDispatcher::clear(self : RosEndpointDispatcher) -> Unit {
   self.routes.clear()
+  self.pending_unmatched.clear()
+}
+
+///|
+fn RosEndpointDispatcher::take_pending_unmatched(
+  self : RosEndpointDispatcher,
+) -> Array[(@core.Message, @socket.Addr)] {
+  let pending = self.pending_unmatched.copy()
+  self.pending_unmatched.clear()
+  pending.map(fn(entry) { (entry.message, entry.source) })
+}
+
+///|
+fn RosEndpointDispatcher::buffer_unmatched(
+  self : RosEndpointDispatcher,
+  message : @core.Message,
+  source : @socket.Addr,
+) -> Unit {
+  if !self.buffer_unmatched || ros_dispatch_targets(message).length() == 0 {
+    return
+  }
+  if self.pending_unmatched.length() >= ROS_DISPATCH_PENDING_MATCH_CAPACITY {
+    ignore(self.pending_unmatched.remove(0))
+  }
+  self.pending_unmatched.push({ message, source, })
 }
 
 ///|
@@ -348,18 +396,18 @@ fn RosEndpointDispatcher::wake_all(self : RosEndpointDispatcher) -> Unit {
 }
 
 ///|
-async fn RosEndpointDispatcher::dispatch(
+async fn RosEndpointDispatcher::dispatch_to_routes(
   self : RosEndpointDispatcher,
   message : @core.Message,
   source : @socket.Addr,
-) -> Result[Unit, @errors.RosError] {
+) -> Result[Bool, @errors.RosError] {
   let routes = self.routes.copy()
   if routes.length() == 0 {
-    return Ok(())
+    return Ok(false)
   }
   let targets = ros_dispatch_targets(message)
   if targets.length() == 0 {
-    return Ok(())
+    return Ok(false)
   }
   let invoked : Array[UInt64] = []
   let mut first_error : @errors.RosError? = None
@@ -381,7 +429,23 @@ async fn RosEndpointDispatcher::dispatch(
   }
   match first_error {
     Some(error) => Err(error)
-    None => Ok(())
+    None => Ok(invoked.length() > 0)
+  }
+}
+
+///|
+async fn RosEndpointDispatcher::dispatch(
+  self : RosEndpointDispatcher,
+  message : @core.Message,
+  source : @socket.Addr,
+) -> Result[Unit, @errors.RosError] {
+  match self.dispatch_to_routes(message, source) {
+    Ok(true) => Ok(())
+    Ok(false) => {
+      self.buffer_unmatched(message, source)
+      Ok(())
+    }
+    Err(error) => Err(error)
   }
 }
 

@@ -280,6 +280,22 @@ async fn RosNodeExecutorInterface::handle_message(
 }
 
 ///|
+/// Retry datagrams that arrived before a discovery event registered a matching
+/// node route. Still-unmatched datagrams re-enter the bounded pending queue.
+async fn RosNodeExecutorInterface::flush_pending_incoming(
+  self : RosNodeExecutorInterface,
+) -> Result[Unit, @errors.RosError] {
+  let pending = self.node.middleware.take_pending_incoming()
+  for incoming in pending {
+    match self.node.handle_message(incoming) {
+      Ok(_) => ()
+      Err(message) => return Err(message)
+    }
+  }
+  Ok(())
+}
+
+///|
 /// Drive ROS node discovery, best-effort topic traffic, timers, and callbacks.
 pub struct Executor {
   priv nodes : Array[RosNodeExecutorInterface]
@@ -481,7 +497,11 @@ async fn Executor::spin_loop(
       Failure(message) => return Err(message)
       Discovery(node_index, discovery, gate) =>
         match self.nodes[node_index].handle_discovery_event(discovery) {
-          Ok(_) => gate.mark_event_processed()
+          Ok(_) =>
+            match self.nodes[node_index].flush_pending_incoming() {
+              Ok(_) => gate.mark_event_processed()
+              Err(message) => return Err(message)
+            }
           Err(message) => return Err(message)
         }
       Datagram(node_index, incoming, gate) =>

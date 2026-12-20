@@ -679,6 +679,91 @@ async test "dispatcher delivers unknown-reader RTPS submessages to matching read
 }
 
 ///|
+async test "buffering dispatcher retains unmatched datagrams until a route exists" {
+  let dispatcher = RosEndpointDispatcher::new_buffering_unmatched()
+  let remote_a = dispatch_test_prefix(11, 10)
+  let reader_a = @core.EntityId::new(b"raa", 0xC7).unwrap()
+  let writer_remote = @core.EntityId::new(b"wrw", 0xC2).unwrap()
+  let mut calls = 0
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let source_addr = source_socket.local_addr()
+  let message = @core.DataSubmessage::new(reader_a, writer_remote, 1L, b"first").to_message(
+    remote_a,
+    dispatch_test_vendor(),
+  )
+  dispatcher.dispatch(message, source_addr).unwrap()
+  assert_eq(calls, 0)
+  let pending = dispatcher.take_pending_unmatched()
+  assert_eq(pending.length(), 1)
+  // Replaying before the route exists must keep the datagram pending.
+  dispatcher.dispatch(pending[0].0, pending[0].1).unwrap()
+  assert_eq(calls, 0)
+  let pending = dispatcher.take_pending_unmatched()
+  assert_eq(pending.length(), 1)
+  let _route = dispatcher.register(
+    Reader,
+    reader_a,
+    @core.Guid::new(remote_a, writer_remote),
+    async fn(_message, _source) {
+      @async.pause()
+      calls += 1
+      Ok(())
+    },
+    fn() {  },
+  )
+  dispatcher.dispatch(pending[0].0, pending[0].1).unwrap()
+  assert_eq(calls, 1)
+  assert_eq(dispatcher.take_pending_unmatched().length(), 0)
+}
+
+///|
+async test "non-buffering dispatcher drops unmatched datagrams" {
+  let dispatcher = RosEndpointDispatcher::new()
+  let remote_a = dispatch_test_prefix(11, 10)
+  let reader_a = @core.EntityId::new(b"raa", 0xC7).unwrap()
+  let writer_remote = @core.EntityId::new(b"wrw", 0xC2).unwrap()
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  dispatcher
+  .dispatch(
+    @core.DataSubmessage::new(reader_a, writer_remote, 1L, b"first").to_message(
+      remote_a,
+      dispatch_test_vendor(),
+    ),
+    source_socket.local_addr(),
+  )
+  .unwrap()
+  assert_eq(dispatcher.take_pending_unmatched().length(), 0)
+}
+
+///|
+async test "buffering dispatcher bounds unmatched datagrams" {
+  let dispatcher = RosEndpointDispatcher::new_buffering_unmatched()
+  let remote_a = dispatch_test_prefix(11, 10)
+  let reader_a = @core.EntityId::new(b"raa", 0xC7).unwrap()
+  let writer_remote = @core.EntityId::new(b"wrw", 0xC2).unwrap()
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let source_addr = source_socket.local_addr()
+  for sequence in 1L..<=64L {
+    dispatcher
+    .dispatch(
+      @core.DataSubmessage::new(reader_a, writer_remote, sequence, b"x").to_message(
+        remote_a,
+        dispatch_test_vendor(),
+      ),
+      source_addr,
+    )
+    .unwrap()
+  }
+  assert_eq(
+    dispatcher.take_pending_unmatched().length(),
+    ROS_DISPATCH_PENDING_MATCH_CAPACITY,
+  )
+}
+
+///|
 async test "dispatcher runs every matching route and returns the first error" {
   let dispatcher = RosEndpointDispatcher::new()
   let remote_a = dispatch_test_prefix(11, 10)
