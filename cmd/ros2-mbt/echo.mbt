@@ -206,7 +206,13 @@ async fn run_topic_echo(
         return
       }
     }
-    let (discovery, user_socket) = cli.participant.into_parts()
+    let (discovery, user_socket) = match cli.participant.into_parts() {
+      Ok(value) => value
+      Err(message) => {
+        result = Err(message)
+        return
+      }
+    }
     defer {
       user_socket.close()
       discovery.close()

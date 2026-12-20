@@ -165,6 +165,9 @@ pub async fn RosParticipant::wait_for_service_endpoints(
   response_kind : @rtps.SedpEndpointKind,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[(@rtps.SedpEndpointData, @rtps.SedpEndpointData), @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   let timeout_message = "timed out waiting for ROS service endpoints after " +
     timeout_ms.to_string() +
     " ms"

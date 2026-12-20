@@ -326,8 +326,8 @@ async test "endpoint registration separates admission from send failures" {
     "std_msgs::msg::dds_::String_",
   ).unwrap()
   assert_true(node.register_endpoint(third) is Err(_))
-  assert_eq(node.local_endpoints().length(), 3)
-  assert_eq(node.discovery.next_sedp_sequence_number(Publication), 4L)
+  assert_eq(node.local_endpoints().length(), 2)
+  assert_eq(node.discovery.next_sedp_sequence_number(Publication), 5L)
   assert_true(node.discovery.flush_outgoing() is Err(_))
   node.close()
 }

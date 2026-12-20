@@ -278,7 +278,14 @@ async fn main {
       return
     }
   }
-  let (discovery, user_socket) = participant.into_parts()
+  let (discovery, user_socket) = match participant.into_parts() {
+    Ok(value) => value
+    Err(message) => {
+      println(message.to_string())
+      participant.close()
+      return
+    }
+  }
   discovery.close()
   if is_reliable {
     receive_wide_strings(

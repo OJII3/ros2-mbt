@@ -370,7 +370,7 @@ pub async fn RosParticipant::dispose_and_close(Self) -> Result[Unit, @errors.Ros
 pub fn RosParticipant::from_discovery_session(@OJII3/ros2-mbt/transport/discovery.DiscoverySession, @wire.Udp) -> Result[Self, @errors.RosError]
 pub fn RosParticipant::from_sockets(RosParticipantSocketConfig) -> Result[Self, @errors.RosError]
 pub fn RosParticipant::graph(Self) -> RosDiscoveryGraph
-pub fn RosParticipant::into_parts(Self) -> (@OJII3/ros2-mbt/transport/discovery.DiscoveryService, @wire.Udp)
+pub fn RosParticipant::into_parts(Self) -> Result[(@OJII3/ros2-mbt/transport/discovery.DiscoveryService, @wire.Udp), @errors.RosError]
 pub fn RosParticipant::local_endpoints(Self) -> Array[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData]
 pub async fn RosParticipant::new_ddsi(RosParticipantDdsiConfig, multicast_interface? : UInt32) -> Result[Self, @errors.RosError]
 pub fn RosParticipant::participant(Self) -> @OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData

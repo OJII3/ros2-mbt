@@ -847,8 +847,14 @@ async test "ROS participants discover service endpoints before request reply" {
   let client_response_subscription = server.graph().subscriptions()[0]
   let server_request_subscription = client.graph().subscriptions()[0]
   let server_response_publication = client.graph().publications()[0]
-  let (client_discovery, client_socket) = client.into_parts()
-  let (server_discovery, server_socket) = server.into_parts()
+  let (client_discovery, client_socket) = match client.into_parts() {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
+  let (server_discovery, server_socket) = match server.into_parts() {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
   client_discovery.close()
   server_discovery.close()
   let client_facade = @ros.RosServiceClient::new({

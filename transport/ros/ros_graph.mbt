@@ -57,6 +57,19 @@ fn RosGraph::set_graph_endpoint_ids(
 }
 
 ///|
+fn RosGraph::clear_graph_endpoint_ids(self : RosGraph) -> Unit {
+  self.graph_publication_id = None
+  self.graph_subscription_id = None
+}
+
+///|
+fn RosGraph::reset_ros_discovery_links(self : RosGraph) -> Unit {
+  self.graph_publishers = []
+  self.graph_subscriptions = []
+  self.latest_graph_info = None
+}
+
+///|
 fn RosGraph::publisher_count(self : RosGraph) -> Int32 {
   self.graph_publishers.length()
 }

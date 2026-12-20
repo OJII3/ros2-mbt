@@ -24,14 +24,14 @@ async test "executor discards malformed RTPS datagrams before valid data" {
     first_sequence_number: 1L,
   }).unwrap()
   let node = RosNode::new(participant, "/node_test", "executor_test").unwrap()
-  node.middleware.backend.next_entity_key = 0x677068U
+  node.middleware.participant.next_entity_key = 0x677068U
   let after_graph_key = node.next_entity_id(0x03).unwrap()
   assert_eq(after_graph_key.key(), b"\x67\x70\x69")
   let participant_id = participant.allocate_endpoint_id(0x04).unwrap()
   assert_eq(participant_id.key(), b"\x67\x70\x6A")
   assert_true(participant_id.key() != after_graph_key.key())
   assert_true(participant_id.key() != b"gph")
-  node.middleware.backend.next_entity_key = 1U
+  node.middleware.participant.next_entity_key = 1U
   let topic = @ros_types.RosTopic::from_name(
     "/chatter", "std_msgs", "msg", "String",
   ).unwrap()
@@ -354,7 +354,7 @@ async test "periodic graph HEARTBEAT recovers a missed initial DATA sample" {
     subscription: remote_subscription,
     first_sequence_number: 1L,
   }).unwrap()
-  node.middleware.backend.ros_graph.graph_publishers.push({
+  node.middleware.participant.ros_graph.graph_publishers.push({
     guid: remote_subscription.endpoint_guid(),
     publisher: local_writer,
   })
@@ -365,7 +365,7 @@ async test "periodic graph HEARTBEAT recovers a missed initial DATA sample" {
   let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
   graph_node.add_writer_gid(gid)
   info.add_node(graph_node)
-  node.middleware.backend.ros_graph.graph_publishers[0].publisher
+  node.middleware.participant.ros_graph.graph_publishers[0].publisher
   .announce_once(info)
   .unwrap()
   ignore(@wire.receive_rtps_message(remote_receiver).unwrap())

@@ -3,6 +3,7 @@ struct ReliableRosTarget {
   endpoint_guid : @rtps.Guid
   reliable_writer : @wire.ReliableDataWriter?
   best_effort_writer : @wire.DataWriter?
+  mut route_id : UInt64?
 }
 
 ///|
@@ -49,6 +50,7 @@ fn reliable_ros_target_new(
       endpoint_guid: subscription.endpoint_guid(),
       reliable_writer: Some(writer),
       best_effort_writer: None,
+      route_id: None,
     })
   } else {
     let writer = match
@@ -67,6 +69,7 @@ fn reliable_ros_target_new(
       endpoint_guid: subscription.endpoint_guid(),
       reliable_writer: None,
       best_effort_writer: Some(writer),
+      route_id: None,
     })
   }
 }
@@ -92,6 +95,34 @@ pub struct ReliableRosPublisher {
   priv writer_id : @rtps.EntityId
   priv mut writers : Array[ReliableRosTarget]
   priv mut next_sequence_number : Int64
+  priv mut dispatcher : RosEndpointDispatcher?
+  priv route_lock : @async.Mutex?
+}
+
+///|
+fn ReliableRosPublisher::build(
+  config : ReliableRosPublisherConfig,
+  dispatcher : RosEndpointDispatcher?,
+  route_lock : @async.Mutex?,
+) -> Result[ReliableRosPublisher, @errors.RosError] {
+  if config.first_sequence_number < 1L {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an RTPS DATA sequence number must be positive",
+      ),
+    )
+  }
+  Ok({
+    topic: config.topic,
+    socket: config.socket,
+    guid_prefix: config.guid_prefix,
+    vendor_id: config.vendor_id,
+    writer_id: config.writer_id,
+    writers: [],
+    next_sequence_number: config.first_sequence_number,
+    dispatcher,
+    route_lock,
+  })
 }
 
 ///|
@@ -113,21 +144,9 @@ pub fn ReliableRosPublisher::new(
       }
     None => ()
   }
-  if config.first_sequence_number < 1L {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "an RTPS DATA sequence number must be positive",
-      ),
-    )
-  }
-  let publisher = ReliableRosPublisher::{
-    topic: config.topic,
-    socket: config.socket,
-    guid_prefix: config.guid_prefix,
-    vendor_id: config.vendor_id,
-    writer_id: config.writer_id,
-    writers: [],
-    next_sequence_number: config.first_sequence_number,
+  let publisher = match ReliableRosPublisher::build(config, None, None) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   match subscription {
     Some(sub) =>
@@ -137,6 +156,68 @@ pub fn ReliableRosPublisher::new(
       }
     None => Ok(publisher)
   }
+}
+
+///|
+fn ReliableRosPublisher::new_with_dispatch(
+  config : ReliableRosPublisherConfig,
+  subscription : @rtps.SedpEndpointData?,
+  dispatcher : RosEndpointDispatcher,
+  route_lock : @async.Mutex?,
+) -> Result[ReliableRosPublisher, @errors.RosError] {
+  match subscription {
+    Some(sub) =>
+      if sub.topic_name() != config.topic.dds_name() ||
+        sub.type_name() != config.topic.dds_type_name() {
+        return Err(
+          @errors.RosError::protocol(
+            "the discovered subscription does not match the ROS topic",
+          ),
+        )
+      }
+    None => ()
+  }
+  let publisher = match
+    ReliableRosPublisher::build(config, Some(dispatcher), route_lock) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  match subscription {
+    Some(sub) =>
+      match publisher.add_subscription(sub) {
+        Ok(_) => Ok(publisher)
+        Err(message) => Err(message)
+      }
+    None => Ok(publisher)
+  }
+}
+
+///|
+fn ReliableRosPublisher::is_dispatched(self : ReliableRosPublisher) -> Bool {
+  self.dispatcher is Some(_)
+}
+
+///|
+fn ReliableRosPublisher::unregister_target_route(
+  self : ReliableRosPublisher,
+  target : ReliableRosTarget,
+) -> Unit {
+  match (self.dispatcher, target.route_id) {
+    (Some(dispatcher), Some(route_id)) => dispatcher.unregister(route_id)
+    _ => ()
+  }
+  target.route_id = None
+}
+
+///|
+fn ReliableRosPublisher::stop_dispatch(self : ReliableRosPublisher) -> Unit {
+  if self.dispatcher is None {
+    return
+  }
+  for target in self.writers {
+    self.unregister_target_route(target)
+  }
+  self.dispatcher = None
 }
 
 ///|
@@ -171,6 +252,29 @@ pub fn ReliableRosPublisher::add_subscription(
     Err(message) => return Err(message)
   }
   self.writers.push(target)
+  let index = self.writers.length() - 1
+  match self.dispatcher {
+    Some(dispatcher) => {
+      let route_id = dispatcher.register(
+        Writer,
+        self.writer_id,
+        subscription.endpoint_guid(),
+        async fn(message, _source) {
+          match self.route_lock {
+            Some(lock) => {
+              lock.acquire()
+              defer lock.release()
+              self.handle_message(message)
+            }
+            None => self.handle_message(message)
+          }
+        },
+        fn() {  },
+      )
+      self.writers[index].route_id = Some(route_id)
+    }
+    None => ()
+  }
   Ok(())
 }
 
@@ -182,7 +286,9 @@ pub fn ReliableRosPublisher::remove_subscription(
 ) -> Unit {
   let retained : Array[ReliableRosTarget] = []
   for target in self.writers {
-    if target.endpoint_guid != endpoint_guid {
+    if target.endpoint_guid == endpoint_guid {
+      self.unregister_target_route(target)
+    } else {
       retained.push(target)
     }
   }
@@ -197,7 +303,9 @@ pub fn ReliableRosPublisher::remove_subscriptions_from_participant(
 ) -> Unit {
   let retained : Array[ReliableRosTarget] = []
   for target in self.writers {
-    if target.endpoint_guid.prefix() != participant_prefix {
+    if target.endpoint_guid.prefix() == participant_prefix {
+      self.unregister_target_route(target)
+    } else {
       retained.push(target)
     }
   }
@@ -577,7 +685,9 @@ pub async fn ReliableRosPublisher::handle_message(
 }
 
 ///|
-/// `socket` is borrowed; the caller retains ownership and closes it.
+/// `socket` is borrowed; the caller retains ownership and closes it. A
+/// subscription created from this raw config reads the socket directly and
+/// must be the only direct reader of that socket.
 pub(all) struct ReliableRosSubscriptionConfig {
   topic : @ros_types.RosTopic
   socket : @wire.Udp
@@ -592,7 +702,10 @@ pub(all) struct ReliableRosSubscriptionConfig {
 pub struct ReliableRosSubscription {
   priv topic : @ros_types.RosTopic
   priv reader : @wire.ReliableDataReaderSession
-  priv mut attached : Bool
+  priv reader_id : @rtps.EntityId
+  priv publication_guid : @rtps.Guid
+  priv dispatch : RosDispatchOwnership
+  priv route_ids : Array[UInt64]
   priv queued : Array[(Bytes, @socket.Addr)]
   priv signal : RosDispatchSignal
 }
@@ -601,6 +714,14 @@ pub struct ReliableRosSubscription {
 /// Create a reliable subscription for a matching discovered publication.
 pub fn ReliableRosSubscription::new_for_publication(
   config : ReliableRosSubscriptionConfig,
+) -> Result[ReliableRosSubscription, @errors.RosError] {
+  ReliableRosSubscription::new_with_dispatch(config, DirectSocket)
+}
+
+///|
+fn ReliableRosSubscription::new_with_dispatch(
+  config : ReliableRosSubscriptionConfig,
+  dispatch : RosDispatchOwnership,
 ) -> Result[ReliableRosSubscription, @errors.RosError] {
   let topic = config.topic
   let publication = config.publication
@@ -634,13 +755,46 @@ pub fn ReliableRosSubscription::new_for_publication(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok({
+  let subscription = ReliableRosSubscription::{
     topic,
     reader,
-    attached: false,
+    reader_id: config.reader_id,
+    publication_guid: publication.endpoint_guid(),
+    dispatch,
+    route_ids: [],
     queued: [],
     signal: RosDispatchSignal::new(),
-  })
+  }
+  subscription.register_routes()
+  Ok(subscription)
+}
+
+///|
+fn ReliableRosSubscription::register_routes(
+  self : ReliableRosSubscription,
+) -> Unit {
+  match self.dispatch {
+    DirectSocket => ()
+    Dispatched(dispatcher, _) => {
+      let route_id = dispatcher.register(
+        Reader,
+        self.reader_id,
+        self.publication_guid,
+        async fn(message, source) {
+          self.dispatch_queued_message(message, source)
+        },
+        fn() { self.signal.notify() },
+      )
+      self.route_ids.push(route_id)
+    }
+  }
+}
+
+///|
+fn ReliableRosSubscription::is_dispatched(
+  self : ReliableRosSubscription,
+) -> Bool {
+  self.dispatch.is_dispatched()
 }
 
 ///|
@@ -656,8 +810,11 @@ pub fn ReliableRosSubscription::topic(
 pub async fn ReliableRosSubscription::receive(
   self : ReliableRosSubscription,
 ) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
-  if self.attached {
+  if self.dispatch.is_dispatched() {
     return self.receive_queued()
+  }
+  if self.queued.length() > 0 {
+    return Ok(self.queued.remove(0))
   }
   let (data, _, source) = match self.reader.receive_data() {
     Ok(value) => value
@@ -682,7 +839,15 @@ async fn ReliableRosSubscription::receive_queued(
     if self.queued.length() > 0 {
       return Ok(self.queued.remove(0))
     }
-    self.signal.wait_after(version)
+    if self.dispatch.pump() is Some(participant) &&
+      !participant.has_external_user_pump() {
+      match participant.pump_user_message_once() {
+        Ok(_) => continue
+        Err(message) => return Err(message)
+      }
+    } else {
+      self.signal.wait_after(version)
+    }
   } nobreak {
     Err(
       @errors.RosError::invalid_state("the reliable ROS subscription stopped"),
@@ -691,16 +856,10 @@ async fn ReliableRosSubscription::receive_queued(
 }
 
 ///|
-fn ReliableRosSubscription::attach_queued(
-  self : ReliableRosSubscription,
-) -> Unit {
-  self.attached = true
-}
-
-///|
 fn ReliableRosSubscription::abort_dispatch(
   self : ReliableRosSubscription,
 ) -> Unit {
+  self.dispatch.unregister_routes(self.route_ids)
   self.signal.close()
 }
 
@@ -712,19 +871,25 @@ async fn ReliableRosSubscription::dispatch_queued_message(
   message : @rtps.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
-  let payloads = self.handle_message(message, source)
-  match payloads {
-    Ok(values) => {
-      if values.length() > 0 {
-        for payload in values {
-          self.queued.push((payload, source))
-        }
-        self.signal.notify()
-      }
-      Ok(())
-    }
-    Err(message) => Err(message)
+  let payloads = match self.handle_message(message, source) {
+    Ok(values) => values
+    Err(message) => return Err(message)
   }
+  if payloads.length() == 0 {
+    return Ok(())
+  }
+  if self.queued.length() + payloads.length() > ROS_SUBSCRIPTION_QUEUE_CAPACITY {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the reliable ROS subscription queue is full",
+      ),
+    )
+  }
+  for payload in payloads {
+    self.queued.push((payload, source))
+  }
+  self.signal.notify()
+  Ok(())
 }
 
 ///|

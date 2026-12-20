@@ -13,7 +13,9 @@ priv struct MiddlewareQos {
 
 ///|
 priv struct RosMiddleware {
-  backend : RosParticipant
+  participant : RosParticipant
+  dispatcher : RosEndpointDispatcher
+  lock : @async.Mutex
 }
 
 ///|
@@ -41,21 +43,31 @@ priv struct MiddlewareServiceClient {
   response_reader_guid : @rtps.Guid
   wire_format : RosServiceWireFormat
   payload_client_id : UInt64
-  mut attached : Bool
+  request_writer_id : @rtps.EntityId
+  response_reader_id : @rtps.EntityId
+  request_subscription_guid : @rtps.Guid
+  response_publication_guid : @rtps.Guid
+  dispatch : RosDispatchOwnership
+  route_ids : Array[UInt64]
   responses : Array[RosServiceResponseSample]
   mut control_pending : Int32
   signal : RosDispatchSignal
 }
 
 ///|
-fn RosMiddleware::new(backend : RosParticipant) -> RosMiddleware {
-  { backend, }
+fn RosMiddleware::new(
+  participant : RosParticipant,
+  dispatcher : RosEndpointDispatcher,
+  lock : @async.Mutex,
+) -> RosMiddleware {
+  { participant, dispatcher, lock, }
 }
 
 ///|
-fn MiddlewareServiceClient::new(
+fn MiddlewareServiceClient::new_with_dispatch(
   config : RosServiceClientConfig,
   wire_format : RosServiceWireFormat,
+  dispatch : RosDispatchOwnership,
 ) -> Result[MiddlewareServiceClient, @errors.RosError] {
   let service = config.service
   match
@@ -109,7 +121,7 @@ fn MiddlewareServiceClient::new(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok({
+  let client = MiddlewareServiceClient::{
     service,
     request_writer,
     response_reader,
@@ -121,11 +133,46 @@ fn MiddlewareServiceClient::new(
     payload_client_id: service_payload_client_id(
       @rtps.Guid::new(config.guid_prefix, config.request_writer_id),
     ),
-    attached: false,
+    request_writer_id: config.request_writer_id,
+    response_reader_id: config.response_reader_id,
+    request_subscription_guid: config.request_subscription.endpoint_guid(),
+    response_publication_guid: config.response_publication.endpoint_guid(),
+    dispatch,
+    route_ids: [],
     responses: [],
     control_pending: 0,
     signal: RosDispatchSignal::new(),
-  })
+  }
+  client.register_routes()
+  Ok(client)
+}
+
+///|
+fn MiddlewareServiceClient::register_routes(
+  self : MiddlewareServiceClient,
+) -> Unit {
+  match self.dispatch {
+    DirectSocket => ()
+    Dispatched(dispatcher, _) => {
+      let wake = fn() { self.signal.notify() }
+      let writer_route = dispatcher.register(
+        Writer,
+        self.request_writer_id,
+        self.request_subscription_guid,
+        async fn(message, source) { self.handle_message_inner(message, source) },
+        wake,
+      )
+      self.route_ids.push(writer_route)
+      let reader_route = dispatcher.register(
+        Reader,
+        self.response_reader_id,
+        self.response_publication_guid,
+        async fn(message, source) { self.handle_message_inner(message, source) },
+        wake,
+      )
+      self.route_ids.push(reader_route)
+    }
+  }
 }
 
 ///|
@@ -259,7 +306,7 @@ fn MiddlewareServiceClient::take_queued_response(
 }
 
 ///|
-async fn MiddlewareServiceClient::handle_message(
+async fn MiddlewareServiceClient::handle_message_inner(
   self : MiddlewareServiceClient,
   message : @rtps.Message,
   source : @socket.Addr,
@@ -272,6 +319,23 @@ async fn MiddlewareServiceClient::handle_message(
   let samples = match self.response_reader.handle_message(message, source) {
     Ok(value) => value
     Err(message) => return Err(message)
+  }
+  if control_handled &&
+    self.control_pending >= ROS_SERVICE_CONTROL_QUEUE_CAPACITY {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service client control queue is full",
+      ),
+    )
+  }
+  if samples.length() > 0 &&
+    self.responses.length() + samples.length() >
+    ROS_SERVICE_RESPONSE_QUEUE_CAPACITY {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service client response queue is full",
+      ),
+    )
   }
   let mut changed = false
   if control_handled {
@@ -289,17 +353,35 @@ async fn MiddlewareServiceClient::handle_message(
 }
 
 ///|
-fn MiddlewareServiceClient::attach_dispatch(
+async fn MiddlewareServiceClient::handle_message(
   self : MiddlewareServiceClient,
-) -> Unit {
-  self.attached = true
+  message : @rtps.Message,
+  source : @socket.Addr,
+) -> Result[Unit, @errors.RosError] {
+  self.handle_message_inner(message, source)
 }
 
 ///|
 fn MiddlewareServiceClient::abort_dispatch(
   self : MiddlewareServiceClient,
 ) -> Unit {
+  self.dispatch.unregister_routes(self.route_ids)
   self.signal.close()
+}
+
+///|
+async fn MiddlewareServiceClient::wait_for_dispatch(
+  self : MiddlewareServiceClient,
+) -> Result[Unit, @errors.RosError] {
+  match self.dispatch.pump() {
+    Some(participant) =>
+      if participant.has_external_user_pump() {
+        Ok(())
+      } else {
+        participant.pump_user_message_once()
+      }
+    None => Ok(())
+  }
 }
 
 ///|
@@ -319,7 +401,15 @@ async fn MiddlewareServiceClient::receive_response_queued(
       Ok(None) => ()
       Err(message) => return Err(message)
     }
-    self.signal.wait_after(version)
+    if self.dispatch.pump() is Some(participant) &&
+      !participant.has_external_user_pump() {
+      match self.wait_for_dispatch() {
+        Ok(_) => continue
+        Err(message) => return Err(message)
+      }
+    } else {
+      self.signal.wait_after(version)
+    }
   } nobreak {
     Err(@errors.RosError::invalid_state("the service response reader stopped"))
   }
@@ -330,8 +420,13 @@ async fn MiddlewareServiceClient::receive_response(
   self : MiddlewareServiceClient,
   request_identity : @rtps.SampleIdentity,
 ) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
-  if self.attached {
+  if self.dispatch.is_dispatched() {
     return self.receive_response_queued(request_identity)
+  }
+  match self.take_queued_response(request_identity) {
+    Ok(Some(response)) => return Ok(response)
+    Err(message) => return Err(message)
+    Ok(None) => ()
   }
   match self.wire_format {
     DdsRpcInline => {
@@ -377,7 +472,11 @@ async fn MiddlewareServiceClient::receive_response(
 async fn MiddlewareServiceClient::receive_request_control(
   self : MiddlewareServiceClient,
 ) -> Result[Unit, @errors.RosError] {
-  if !self.attached {
+  if !self.dispatch.is_dispatched() {
+    if self.control_pending > 0 {
+      self.control_pending -= 1
+      return Ok(())
+    }
     return self.request_writer.receive_control()
   }
   while true {
@@ -391,7 +490,15 @@ async fn MiddlewareServiceClient::receive_request_control(
         @errors.RosError::invalid_state("the ROS service client is closed"),
       )
     }
-    self.signal.wait_after(version)
+    if self.dispatch.pump() is Some(participant) &&
+      !participant.has_external_user_pump() {
+      match self.wait_for_dispatch() {
+        Ok(_) => continue
+        Err(message) => return Err(message)
+      }
+    } else {
+      self.signal.wait_after(version)
+    }
   } nobreak {
     Err(@errors.RosError::invalid_state("the service control reader stopped"))
   }
@@ -403,7 +510,7 @@ async fn RosMiddleware::set_node_identity(
   node_namespace : String,
   name : String,
 ) -> Result[Unit, @errors.RosError] {
-  self.backend.set_ros_node_identity(node_namespace, name)
+  self.participant.set_ros_node_identity(node_namespace, name)
 }
 
 ///|
@@ -415,7 +522,13 @@ async fn RosMiddleware::register_topic(
   qos : MiddlewareQos,
   type_hash : String,
 ) -> Result[Unit, @errors.RosError] {
-  self.backend.register_topic_endpoint(topic, kind, id, qos.backend, type_hash~)
+  self.participant.register_topic_endpoint(
+    topic,
+    kind,
+    id,
+    qos.backend,
+    type_hash~,
+  )
 }
 
 ///|
@@ -434,14 +547,19 @@ fn RosMiddleware::prepare_publisher(
     )
   }
   let writer = match
-    ReliableRosPublisher::new({
-      topic,
-      socket: self.backend.user_socket(),
-      guid_prefix: self.backend.local_participant_guid().prefix(),
-      vendor_id: self.backend.local_vendor_id(),
-      writer_id,
-      first_sequence_number: 1L,
-    }) {
+    ReliableRosPublisher::new_with_dispatch(
+      {
+        topic,
+        socket: self.participant.user_socket(),
+        guid_prefix: self.participant.local_participant_guid().prefix(),
+        vendor_id: self.participant.local_vendor_id(),
+        writer_id,
+        first_sequence_number: 1L,
+      },
+      None,
+      self.dispatcher,
+      Some(self.lock),
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -524,7 +642,7 @@ async fn RosMiddleware::unregister_endpoint(
   self : RosMiddleware,
   endpoint_id : @rtps.EntityId,
 ) -> Result[Unit, @errors.RosError] {
-  self.backend.unregister_endpoint(
+  self.participant.unregister_endpoint(
     @rtps.Guid::new(self.participant_guid().prefix(), endpoint_id),
   )
 }
@@ -535,10 +653,10 @@ fn RosMiddleware::has_local_endpoint(
   endpoint_id : @rtps.EntityId,
 ) -> Bool {
   let guid = @rtps.Guid::new(
-    self.backend.local_participant_guid().prefix(),
+    self.participant.local_participant_guid().prefix(),
     endpoint_id,
   )
-  self.backend.has_local_endpoint_registered(guid)
+  self.participant.has_local_endpoint_registered(guid)
 }
 
 ///|
@@ -546,7 +664,7 @@ async fn RosMiddleware::rollback_endpoint(
   self : RosMiddleware,
   endpoint_id : @rtps.EntityId,
 ) -> Unit {
-  self.backend.rollback_endpoint_registration(
+  self.participant.rollback_endpoint_registration(
     @rtps.Guid::new(self.participant_guid().prefix(), endpoint_id),
   )
 }
@@ -604,9 +722,9 @@ fn RosMiddleware::create_reader(
   }
   MiddlewareReader::new(
     topic,
-    self.backend.user_socket(),
-    self.backend.local_participant_guid().prefix(),
-    self.backend.local_vendor_id(),
+    self.participant.user_socket(),
+    self.participant.local_participant_guid().prefix(),
+    self.participant.local_vendor_id(),
     reader_id,
     publication,
     qos.is_reliable(),
@@ -635,7 +753,7 @@ fn RosMiddleware::publications_for_topic(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
 ) -> Array[@rtps.SedpEndpointData] {
-  self.backend.discovered_publications_for_topic(topic)
+  self.participant.discovered_publications_for_topic(topic)
 }
 
 ///|
@@ -643,33 +761,33 @@ fn RosMiddleware::subscriptions_for_topic(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
 ) -> Array[@rtps.SedpEndpointData] {
-  self.backend.discovered_subscriptions_for_topic(topic)
+  self.participant.discovered_subscriptions_for_topic(topic)
 }
 
 ///|
 fn RosMiddleware::participant_guid(self : RosMiddleware) -> @rtps.Guid {
-  self.backend.local_participant_guid()
+  self.participant.local_participant_guid()
 }
 
 ///|
 
 ///|
 fn RosMiddleware::close(self : RosMiddleware) -> Unit {
-  self.backend.close()
+  self.participant.close()
 }
 
 ///|
 async fn RosMiddleware::dispose_and_close(
   self : RosMiddleware,
 ) -> Result[Unit, @errors.RosError] {
-  self.backend.dispose_and_close()
+  self.participant.dispose_and_close()
 }
 
 ///|
 async fn RosMiddleware::receive_discovery_once(
   self : RosMiddleware,
 ) -> Result[MiddlewareDiscovery, @errors.RosError] {
-  let (_, event) = match self.backend.receive_discovery_once() {
+  let (_, event) = match self.participant.receive_discovery_once() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -680,7 +798,7 @@ async fn RosMiddleware::receive_discovery_once(
 async fn RosMiddleware::wait_datagram(
   self : RosMiddleware,
 ) -> Result[MiddlewareIncoming, @errors.RosError] {
-  let (message, source) = match self.backend.receive_user_message() {
+  let (message, source) = match self.participant.receive_user_message() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -691,7 +809,7 @@ async fn RosMiddleware::wait_datagram(
 async fn RosMiddleware::send_discovery_heartbeats(
   self : RosMiddleware,
 ) -> Result[Unit, @errors.RosError] {
-  self.backend.send_ros_discovery_heartbeats()
+  self.participant.send_ros_discovery_heartbeats()
 }
 
 ///|
@@ -699,7 +817,7 @@ async fn RosMiddleware::announce_spdp_forever(
   self : RosMiddleware,
   period_ms : Int32,
 ) -> Result[Unit, @errors.RosError] {
-  self.backend.announce_spdp_forever(period_ms)
+  self.participant.announce_spdp_forever(period_ms)
 }
 
 ///|
@@ -903,11 +1021,8 @@ fn MiddlewarePublisher::remove_subscriptions_from_participant(
 }
 
 ///|
-async fn MiddlewarePublisher::handle_incoming(
-  self : MiddlewarePublisher,
-  incoming : MiddlewareIncoming,
-) -> Result[Unit, @errors.RosError] {
-  self.writer.handle_message(incoming.message)
+fn MiddlewarePublisher::stop_dispatch(self : MiddlewarePublisher) -> Unit {
+  self.writer.stop_dispatch()
 }
 
 ///|
@@ -918,20 +1033,25 @@ priv struct MiddlewareServiceServer {
   request_reader : @wire.ReliableDataReaderSession
   response_writer : @wire.ReliableDataWriter
   wire_format : RosServiceWireFormat
+  request_reader_id : @rtps.EntityId
+  response_writer_id : @rtps.EntityId
+  request_publication_guid : @rtps.Guid
+  response_subscription_guid : @rtps.Guid
+  dispatch : RosDispatchOwnership
+  route_ids : Array[UInt64]
   mut pending_payload_header : @ros_types.RosServicePayloadHeader?
   pending_requests : Array[
     (@rtps.DataSubmessage, @rtps.SampleIdentity, @socket.Addr),
   ]
-  mut pending_request_index : Int32
-  mut attached : Bool
   mut control_pending : Int32
   signal : RosDispatchSignal
 }
 
 ///|
-fn MiddlewareServiceServer::new(
+fn MiddlewareServiceServer::new_with_dispatch(
   config : RosServiceServerConfig,
   wire_format : RosServiceWireFormat,
+  dispatch : RosDispatchOwnership,
 ) -> Result[MiddlewareServiceServer, @errors.RosError] {
   let service = config.service
   match
@@ -985,18 +1105,52 @@ fn MiddlewareServiceServer::new(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok({
+  let server = MiddlewareServiceServer::{
     service,
     request_reader,
     response_writer,
     wire_format,
+    request_reader_id: config.request_reader_id,
+    response_writer_id: config.response_writer_id,
+    request_publication_guid: config.request_publication.endpoint_guid(),
+    response_subscription_guid: config.response_subscription.endpoint_guid(),
+    dispatch,
+    route_ids: [],
     pending_payload_header: None,
     pending_requests: [],
-    pending_request_index: 0,
-    attached: false,
     control_pending: 0,
     signal: RosDispatchSignal::new(),
-  })
+  }
+  server.register_routes()
+  Ok(server)
+}
+
+///|
+fn MiddlewareServiceServer::register_routes(
+  self : MiddlewareServiceServer,
+) -> Unit {
+  match self.dispatch {
+    DirectSocket => ()
+    Dispatched(dispatcher, _) => {
+      let wake = fn() { self.signal.notify() }
+      let reader_route = dispatcher.register(
+        Reader,
+        self.request_reader_id,
+        self.request_publication_guid,
+        async fn(message, source) { self.handle_message_inner(message, source) },
+        wake,
+      )
+      self.route_ids.push(reader_route)
+      let writer_route = dispatcher.register(
+        Writer,
+        self.response_writer_id,
+        self.response_subscription_guid,
+        async fn(message, source) { self.handle_message_inner(message, source) },
+        wake,
+      )
+      self.route_ids.push(writer_route)
+    }
+  }
 }
 
 ///|
@@ -1010,7 +1164,7 @@ fn MiddlewareServiceServer::service(
 async fn MiddlewareServiceServer::receive_request(
   self : MiddlewareServiceServer,
 ) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), @errors.RosError] {
-  if self.attached {
+  if self.dispatch.is_dispatched() {
     while true {
       if self.signal.closed {
         return Err(
@@ -1023,7 +1177,15 @@ async fn MiddlewareServiceServer::receive_request(
         Ok(None) => ()
         Err(message) => return Err(message)
       }
-      self.signal.wait_after(version)
+      if self.dispatch.pump() is Some(participant) &&
+        !participant.has_external_user_pump() {
+        match participant.pump_user_message_once() {
+          Ok(_) => continue
+          Err(message) => return Err(message)
+        }
+      } else {
+        self.signal.wait_after(version)
+      }
     } nobreak {
       return Err(
         @errors.RosError::invalid_state("the service request reader stopped"),
@@ -1112,7 +1274,11 @@ async fn MiddlewareServiceServer::respond(
 async fn MiddlewareServiceServer::receive_response_control(
   self : MiddlewareServiceServer,
 ) -> Result[Unit, @errors.RosError] {
-  if !self.attached {
+  if !self.dispatch.is_dispatched() {
+    if self.control_pending > 0 {
+      self.control_pending -= 1
+      return Ok(())
+    }
     return self.response_writer.receive_control()
   }
   while true {
@@ -1126,14 +1292,22 @@ async fn MiddlewareServiceServer::receive_response_control(
         @errors.RosError::invalid_state("the ROS service server is closed"),
       )
     }
-    self.signal.wait_after(version)
+    if self.dispatch.pump() is Some(participant) &&
+      !participant.has_external_user_pump() {
+      match participant.pump_user_message_once() {
+        Ok(_) => continue
+        Err(message) => return Err(message)
+      }
+    } else {
+      self.signal.wait_after(version)
+    }
   } nobreak {
     Err(@errors.RosError::invalid_state("the service control reader stopped"))
   }
 }
 
 ///|
-async fn MiddlewareServiceServer::handle_message(
+async fn MiddlewareServiceServer::handle_message_inner(
   self : MiddlewareServiceServer,
   message : @rtps.Message,
   source : @socket.Addr,
@@ -1146,6 +1320,23 @@ async fn MiddlewareServiceServer::handle_message(
   let samples = match self.request_reader.handle_message(message, source) {
     Ok(samples) => samples
     Err(message) => return Err(message)
+  }
+  if control_handled &&
+    self.control_pending >= ROS_SERVICE_CONTROL_QUEUE_CAPACITY {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service server control queue is full",
+      ),
+    )
+  }
+  if samples.length() > 0 &&
+    self.pending_requests.length() + samples.length() >
+    ROS_SERVICE_REQUEST_QUEUE_CAPACITY {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service server request queue is full",
+      ),
+    )
   }
   let mut changed = false
   if control_handled {
@@ -1167,16 +1358,19 @@ async fn MiddlewareServiceServer::handle_message(
 }
 
 ///|
-fn MiddlewareServiceServer::attach_dispatch(
+async fn MiddlewareServiceServer::handle_message(
   self : MiddlewareServiceServer,
-) -> Unit {
-  self.attached = true
+  message : @rtps.Message,
+  source : @socket.Addr,
+) -> Result[Unit, @errors.RosError] {
+  self.handle_message_inner(message, source)
 }
 
 ///|
 fn MiddlewareServiceServer::abort_dispatch(
   self : MiddlewareServiceServer,
 ) -> Unit {
+  self.dispatch.unregister_routes(self.route_ids)
   self.signal.close()
 }
 
@@ -1191,15 +1385,175 @@ async fn MiddlewareServiceServer::send_heartbeats(
 fn MiddlewareServiceServer::take_request(
   self : MiddlewareServiceServer,
 ) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr)?, @errors.RosError] {
-  if self.pending_request_index >= self.pending_requests.length() {
-    self.pending_requests.clear()
-    self.pending_request_index = 0
+  if self.pending_requests.length() == 0 {
     return Ok(None)
   }
-  let (data, identity, source) = self.pending_requests[self.pending_request_index]
-  self.pending_request_index += 1
+  let (data, identity, source) = self.pending_requests.remove(0)
   match self.decode_request(data, identity, source) {
     Ok(request) => Ok(Some(request))
     Err(message) => Err(message)
   }
+}
+
+///|
+fn RosMiddleware::dispatch_ownership(
+  self : RosMiddleware,
+) -> RosDispatchOwnership {
+  Dispatched(self.dispatcher, None)
+}
+
+///|
+fn RosMiddleware::allocate_endpoint_id(
+  self : RosMiddleware,
+  kind : Byte,
+) -> Result[@rtps.EntityId, @errors.RosError] {
+  self.participant.allocate_endpoint_id(kind)
+}
+
+///|
+async fn RosMiddleware::trigger_default_ros_discovery_info(
+  self : RosMiddleware,
+) -> Result[Unit, @errors.RosError] {
+  self.participant.register_default_ros_discovery_info()
+}
+
+///|
+fn RosMiddleware::register_route(
+  self : RosMiddleware,
+  direction : RosRouteDirection,
+  local_id : @rtps.EntityId,
+  remote_guid : @rtps.Guid,
+  handler : async (@rtps.Message, @socket.Addr) -> Result[
+    Unit,
+    @errors.RosError,
+  ],
+  wake : () -> Unit,
+) -> UInt64 {
+  self.dispatcher.register(direction, local_id, remote_guid, handler, wake)
+}
+
+///|
+fn RosMiddleware::unregister_route(
+  self : RosMiddleware,
+  route_id : UInt64,
+) -> Unit {
+  self.dispatcher.unregister(route_id)
+}
+
+///|
+fn RosMiddleware::clear_routes(self : RosMiddleware) -> Unit {
+  self.dispatcher.clear()
+}
+
+///|
+async fn RosMiddleware::dispatch_incoming(
+  self : RosMiddleware,
+  incoming : MiddlewareIncoming,
+) -> Result[Unit, @errors.RosError] {
+  self.dispatcher.dispatch(incoming.message, incoming.source)
+}
+
+///|
+async fn RosMiddleware::create_service_client(
+  self : RosMiddleware,
+  service : @ros_types.RosService,
+  request_type_hash : String?,
+  response_type_hash : String?,
+  wire_format : RosServiceWireFormat?,
+  timeout_ms : Int32,
+) -> Result[RosServiceClient, @errors.RosError] {
+  self.participant.create_service_client_with_dispatch(
+    service,
+    request_type_hash,
+    response_type_hash,
+    wire_format,
+    timeout_ms,
+    self.dispatch_ownership(),
+  )
+}
+
+///|
+async fn RosMiddleware::create_service_server(
+  self : RosMiddleware,
+  service : @ros_types.RosService,
+  request_type_hash : String?,
+  response_type_hash : String?,
+  wire_format : RosServiceWireFormat?,
+  timeout_ms : Int32,
+) -> Result[RosServiceServer, @errors.RosError] {
+  self.participant.create_service_server_with_dispatch(
+    service,
+    request_type_hash,
+    response_type_hash,
+    wire_format,
+    timeout_ms,
+    self.dispatch_ownership(),
+  )
+}
+
+///|
+async fn RosMiddleware::create_action_client(
+  self : RosMiddleware,
+  action : @ros_types.RosAction,
+  type_hashes : @ros_types.RosActionTypeHashes,
+  wire_format : RosServiceWireFormat?,
+  timeout_ms : Int32,
+) -> Result[RosActionClient, @errors.RosError] {
+  self.participant.create_action_client_with_dispatch(
+    action,
+    type_hashes,
+    wire_format,
+    timeout_ms,
+    self.dispatch_ownership(),
+  )
+}
+
+///|
+async fn RosMiddleware::create_action_server(
+  self : RosMiddleware,
+  action : @ros_types.RosAction,
+  type_hashes : @ros_types.RosActionTypeHashes,
+  wire_format : RosServiceWireFormat?,
+  timeout_ms : Int32,
+) -> Result[RosActionServer, @errors.RosError] {
+  self.participant.create_action_server_with_dispatch(
+    action,
+    type_hashes,
+    wire_format,
+    timeout_ms,
+    self.dispatch_ownership(),
+  )
+}
+
+///|
+async fn RosMiddleware::create_parameter_client(
+  self : RosMiddleware,
+  target : String,
+  timeout_ms : Int32,
+) -> Result[RosParameterClient, @errors.RosError] {
+  self.participant.create_parameter_client_with_dispatch(
+    target,
+    timeout_ms,
+    self.dispatch_ownership(),
+  )
+}
+
+///|
+fn RosMiddleware::begin_external_user_pump(self : RosMiddleware) -> Unit {
+  self.participant.begin_external_user_pump()
+}
+
+///|
+fn RosMiddleware::end_external_user_pump(self : RosMiddleware) -> Unit {
+  self.participant.end_external_user_pump()
+}
+
+///|
+fn RosMiddleware::begin_external_discovery_pump(self : RosMiddleware) -> Unit {
+  self.participant.begin_external_discovery_pump()
+}
+
+///|
+fn RosMiddleware::end_external_discovery_pump(self : RosMiddleware) -> Unit {
+  self.participant.end_external_discovery_pump()
 }

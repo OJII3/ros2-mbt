@@ -8,13 +8,17 @@
 /// registered local endpoints. On success, `RosActionClient::close`
 /// unregisters all local endpoints. All endpoints share the participant
 /// user-data socket.
-pub async fn RosParticipant::create_action_client(
+async fn RosParticipant::create_action_client_with_dispatch(
   self : RosParticipant,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format? : RosServiceWireFormat,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  wire_format : RosServiceWireFormat?,
+  timeout_ms : Int32,
+  dispatch : RosDispatchOwnership,
 ) -> Result[RosActionClient, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   if timeout_ms <= 0 {
     return Err(
       @errors.RosError::invalid_argument(
@@ -124,7 +128,7 @@ pub async fn RosParticipant::create_action_client(
         )
     }
     let send_goal_client = match
-      RosServiceClient::new(
+      RosServiceClient::new_with_dispatch(
         self.service_client_config(
           send_goal,
           send_goal_request_id,
@@ -132,13 +136,14 @@ pub async fn RosParticipant::create_action_client(
           send_goal_response_id,
           endpoints.send_goal_response_publication(),
         ),
-        wire_format=send_goal_wire_format,
+        send_goal_wire_format,
+        dispatch,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
     let get_result_client = match
-      RosServiceClient::new(
+      RosServiceClient::new_with_dispatch(
         self.service_client_config(
           get_result,
           get_result_request_id,
@@ -146,13 +151,14 @@ pub async fn RosParticipant::create_action_client(
           get_result_response_id,
           endpoints.get_result_response_publication(),
         ),
-        wire_format=get_result_wire_format,
+        get_result_wire_format,
+        dispatch,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
     let cancel_goal_client = match
-      RosServiceClient::new(
+      RosServiceClient::new_with_dispatch(
         self.service_client_config(
           cancel_goal,
           cancel_goal_request_id,
@@ -160,32 +166,39 @@ pub async fn RosParticipant::create_action_client(
           cancel_goal_response_id,
           endpoints.cancel_goal_response_publication(),
         ),
-        wire_format=cancel_goal_wire_format,
+        cancel_goal_wire_format,
+        dispatch,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
     let feedback_subscription = match
-      ReliableRosSubscription::new_for_publication({
-        topic: action.feedback_topic(),
-        socket: self.user_socket(),
-        guid_prefix: self.local_participant_guid().prefix(),
-        vendor_id: self.local_vendor_id(),
-        reader_id: feedback_reader_id,
-        publication: endpoints.feedback_publication(),
-      }) {
+      ReliableRosSubscription::new_with_dispatch(
+        {
+          topic: action.feedback_topic(),
+          socket: self.user_socket(),
+          guid_prefix: self.local_participant_guid().prefix(),
+          vendor_id: self.local_vendor_id(),
+          reader_id: feedback_reader_id,
+          publication: endpoints.feedback_publication(),
+        },
+        dispatch,
+      ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
     let status_subscription = match
-      ReliableRosSubscription::new_for_publication({
-        topic: action.status_topic(),
-        socket: self.user_socket(),
-        guid_prefix: self.local_participant_guid().prefix(),
-        vendor_id: self.local_vendor_id(),
-        reader_id: status_reader_id,
-        publication: endpoints.status_publication(),
-      }) {
+      ReliableRosSubscription::new_with_dispatch(
+        {
+          topic: action.status_topic(),
+          socket: self.user_socket(),
+          guid_prefix: self.local_participant_guid().prefix(),
+          vendor_id: self.local_vendor_id(),
+          reader_id: status_reader_id,
+          publication: endpoints.status_publication(),
+        },
+        dispatch,
+      ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -204,6 +217,24 @@ pub async fn RosParticipant::create_action_client(
     client.ownership = Some(ownership)
     Ok(client)
   })
+}
+
+///|
+/// Create a managed action client bound to the participant dispatcher.
+pub async fn RosParticipant::create_action_client(
+  self : RosParticipant,
+  action : @ros_types.RosAction,
+  type_hashes : @ros_types.RosActionTypeHashes,
+  wire_format? : RosServiceWireFormat,
+  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+) -> Result[RosActionClient, @errors.RosError] {
+  self.create_action_client_with_dispatch(
+    action,
+    type_hashes,
+    wire_format,
+    timeout_ms,
+    self.dispatch_ownership(),
+  )
 }
 
 ///|
@@ -233,19 +264,32 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosParticipant::create_action_clie
 /// Discovery and construction are transactional: any failure rolls back the
 /// registered local endpoints. On success, `RosActionServer::close`
 /// unregisters all local endpoints. Sockets are borrowed from the participant.
-pub async fn RosParticipant::create_action_server(
+async fn RosParticipant::create_action_server_with_dispatch(
   self : RosParticipant,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format? : RosServiceWireFormat,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  wire_format : RosServiceWireFormat?,
+  timeout_ms : Int32,
+  dispatch : RosDispatchOwnership,
 ) -> Result[RosActionServer, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   if timeout_ms <= 0 {
     return Err(
       @errors.RosError::invalid_argument(
         "the discovery wait timeout must be positive",
       ),
     )
+  }
+  let dispatcher = match dispatch {
+    Dispatched(dispatcher, _) => dispatcher
+    DirectSocket =>
+      return Err(
+        @errors.RosError::invalid_state(
+          "managed action endpoints require a dispatcher owner",
+        ),
+      )
   }
   let ownership = RosOwnedResources::new(self)
   ownership.complete_or_rollback(async fn() {
@@ -347,7 +391,7 @@ pub async fn RosParticipant::create_action_server(
         )
     }
     let send_goal_server = match
-      RosServiceServer::new(
+      RosServiceServer::new_with_dispatch(
         self.service_server_config(
           send_goal,
           send_goal_request_id,
@@ -355,13 +399,14 @@ pub async fn RosParticipant::create_action_server(
           send_goal_response_id,
           endpoints.send_goal_response_subscription(),
         ),
-        wire_format=send_goal_wire_format,
+        send_goal_wire_format,
+        dispatch,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
     let get_result_server = match
-      RosServiceServer::new(
+      RosServiceServer::new_with_dispatch(
         self.service_server_config(
           get_result,
           get_result_request_id,
@@ -369,13 +414,14 @@ pub async fn RosParticipant::create_action_server(
           get_result_response_id,
           endpoints.get_result_response_subscription(),
         ),
-        wire_format=get_result_wire_format,
+        get_result_wire_format,
+        dispatch,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
     let cancel_goal_server = match
-      RosServiceServer::new(
+      RosServiceServer::new_with_dispatch(
         self.service_server_config(
           cancel_goal,
           cancel_goal_request_id,
@@ -383,13 +429,14 @@ pub async fn RosParticipant::create_action_server(
           cancel_goal_response_id,
           endpoints.cancel_goal_response_subscription(),
         ),
-        wire_format=cancel_goal_wire_format,
+        cancel_goal_wire_format,
+        dispatch,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
     let feedback_publisher = match
-      ReliableRosPublisher::new(
+      ReliableRosPublisher::new_with_dispatch(
         {
           topic: action.feedback_topic(),
           socket: self.user_socket(),
@@ -398,13 +445,15 @@ pub async fn RosParticipant::create_action_server(
           writer_id: feedback_writer_id,
           first_sequence_number: 1L,
         },
-        subscription=endpoints.feedback_subscription(),
+        Some(endpoints.feedback_subscription()),
+        dispatcher,
+        None,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
     let status_publisher = match
-      ReliableRosPublisher::new(
+      ReliableRosPublisher::new_with_dispatch(
         {
           topic: action.status_topic(),
           socket: self.user_socket(),
@@ -413,7 +462,9 @@ pub async fn RosParticipant::create_action_server(
           writer_id: status_writer_id,
           first_sequence_number: 1L,
         },
-        subscription=endpoints.status_subscription(),
+        Some(endpoints.status_subscription()),
+        dispatcher,
+        None,
       ) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -433,6 +484,24 @@ pub async fn RosParticipant::create_action_server(
     server.ownership = Some(ownership)
     Ok(server)
   })
+}
+
+///|
+/// Create a managed action server bound to the participant dispatcher.
+pub async fn RosParticipant::create_action_server(
+  self : RosParticipant,
+  action : @ros_types.RosAction,
+  type_hashes : @ros_types.RosActionTypeHashes,
+  wire_format? : RosServiceWireFormat,
+  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+) -> Result[RosActionServer, @errors.RosError] {
+  self.create_action_server_with_dispatch(
+    action,
+    type_hashes,
+    wire_format,
+    timeout_ms,
+    self.dispatch_ownership(),
+  )
 }
 
 ///|

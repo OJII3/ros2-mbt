@@ -1,5 +1,10 @@
 ///|
 /// Transport endpoints for a `RosActionServer`.
+///
+/// A server created from this raw config composes caller-owned endpoints in
+/// whatever mode they were constructed with; its direct `handle_message`
+/// entry point is available only when none of the constituents is
+/// dispatcher-bound. Each shared socket still requires a single direct reader.
 pub(all) struct RosActionServerConfig {
   action : @ros_types.RosAction
   send_goal_server : RosServiceServer
@@ -12,10 +17,13 @@ pub(all) struct RosActionServerConfig {
 ///|
 /// ROS action server dispatch and action state handling.
 ///
-/// When attached to a `RosNode`/`Executor`, the executor dispatches user-socket
-/// datagrams to all action endpoints and callers consume requests with the
-/// non-blocking `take_*` APIs from callbacks or timers. Direct calls to
-/// `handle_message` remain available for unmanaged shared-socket loops.
+/// Managed factories create action servers bound to a route dispatcher whose
+/// constituent service/topic routes are registered once; callers consume
+/// requests with the non-blocking `take_*` APIs from callbacks or timers.
+/// `RosActionServer::new(RosActionServerConfig)` creates a direct-socket
+/// escape hatch where `handle_message` injects datagrams without switching
+/// mode; such a server and its endpoints must be the only direct readers of
+/// their sockets.
 pub struct RosActionServer {
   priv action : @ros_types.RosAction
   priv send_goal_server : RosServiceServer
@@ -137,37 +145,63 @@ fn RosActionServer::ensure_open(
 /// further use.
 ///
 /// Closing an action server composed from `RosActionServerConfig` only stops
-/// action use; caller-owned endpoints and publishers remain untouched. Closing
-/// is idempotent.
+/// action use; caller-owned endpoints and publishers remain untouched. The
+/// handle is marked closed immediately, while failed unregister attempts
+/// remain owned and are retried by a later `close`.
 pub async fn RosActionServer::close(
   self : RosActionServer,
 ) -> Result[Unit, @errors.RosError] {
-  if self.closed {
-    return Ok(())
-  }
-  self.closed = true
-  self.abort_dispatch()
-  match self.ownership {
-    Some(ownership) => {
-      self.ownership = None
-      ownership.close()
+  if !self.closed {
+    self.closed = true
+    if self.ownership is Some(_) {
+      self.close_constituent_dispatch()
     }
+  }
+  match self.ownership {
+    Some(ownership) =>
+      match ownership.close() {
+        Ok(_) => {
+          self.ownership = None
+          Ok(())
+        }
+        Err(message) => Err(message)
+      }
     None => Ok(())
   }
 }
 
 ///|
-fn RosActionServer::attach_dispatch(self : RosActionServer) -> Unit {
-  self.send_goal_server.attach_dispatch()
-  self.get_result_server.attach_dispatch()
-  self.cancel_goal_server.attach_dispatch()
+async fn RosActionServer::close_constituent_dispatch(
+  self : RosActionServer,
+) -> Unit {
+  ignore(self.send_goal_server.close())
+  ignore(self.get_result_server.close())
+  ignore(self.cancel_goal_server.close())
+  self.feedback_publisher.stop_dispatch()
+  self.status_publisher.stop_dispatch()
 }
 
 ///|
-fn RosActionServer::abort_dispatch(self : RosActionServer) -> Unit {
-  self.send_goal_server.abort_dispatch()
-  self.get_result_server.abort_dispatch()
-  self.cancel_goal_server.abort_dispatch()
+fn RosActionServer::shutdown_with_node(self : RosActionServer) -> Unit {
+  if self.closed {
+    return
+  }
+  self.closed = true
+  self.send_goal_server.shutdown_with_node()
+  self.get_result_server.shutdown_with_node()
+  self.cancel_goal_server.shutdown_with_node()
+  self.feedback_publisher.stop_dispatch()
+  self.status_publisher.stop_dispatch()
+  self.ownership = None
+}
+
+///|
+fn RosActionServer::is_dispatched(self : RosActionServer) -> Bool {
+  self.send_goal_server.is_dispatched() ||
+  self.get_result_server.is_dispatched() ||
+  self.cancel_goal_server.is_dispatched() ||
+  self.feedback_publisher.is_dispatched() ||
+  self.status_publisher.is_dispatched()
 }
 
 ///|
@@ -221,9 +255,9 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::ensure_action_type(
 }
 
 ///|
-/// Dispatch one datagram received on the shared user socket to every
-/// endpoint of this server. Datagrams for other endpoints are ignored by
-/// the individual readers and writers.
+/// Process one datagram in direct-socket mode without reading the socket.
+/// Dispatcher-owned action servers reject this public entry point; their owner
+/// routes datagrams internally.
 pub async fn RosActionServer::handle_message(
   self : RosActionServer,
   message : @rtps.Message,
@@ -232,7 +266,13 @@ pub async fn RosActionServer::handle_message(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  self.attach_dispatch()
+  if self.is_dispatched() {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the ROS action server is owned by an executor dispatcher",
+      ),
+    )
+  }
   if self.send_goal_server.handle_message(message, source) is Err(message) {
     return Err(message)
   }

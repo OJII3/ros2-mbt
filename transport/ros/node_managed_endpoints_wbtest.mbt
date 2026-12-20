@@ -244,7 +244,7 @@ async test "discovery wait wakes from events processed by a spinning executor" {
       wait_executor_running(executor)
       let started = @async.now()
       match
-        fixture.client_node.middleware.backend.wait_for_discovery(
+        fixture.client_node.middleware.participant.wait_for_discovery(
           fn(graph) { graph.participant_count() > 0 },
           timeout_ms=60,
         ) {
@@ -255,9 +255,9 @@ async test "discovery wait wakes from events processed by a spinning executor" {
         }
       }
       assert_true(@async.now() - started < 1000L)
-      fixture.server_node.middleware.backend.announce_spdp_once().unwrap()
+      fixture.server_node.middleware.participant.announce_spdp_once().unwrap()
       let graph = match
-        fixture.client_node.middleware.backend.wait_for_discovery(
+        fixture.client_node.middleware.participant.wait_for_discovery(
           fn(graph) { graph.participant_count() > 0 },
           timeout_ms=2000,
         ) {
@@ -369,14 +369,35 @@ async test "node service endpoints share executor dispatch for concurrent calls"
       assert_eq(call1_result.unwrap().sum, 5L)
       assert_eq(call2_result.unwrap().sum, 30L)
       timer.cancel().unwrap()
-      client1.close().unwrap()
-      client2.close().unwrap()
-      server1.close().unwrap()
-      server2.close().unwrap()
       executor.shutdown()
       while !spin.done {
         @async.pause()
       }
+      // Closing nodes shuts down caller-held managed handles: operations
+      // reject with InvalidState and close stays idempotently successful.
+      fixture.client_node.close()
+      fixture.server_node.close()
+      match client1.request(b"after_node_close") {
+        Ok(_) => fail("managed client accepted a request after node close")
+        Err(message) => assert_eq(message.kind(), InvalidState)
+      }
+      client1.close().unwrap()
+      client1.close().unwrap()
+      match server1.take_request() {
+        Ok(_) => fail("managed server accepted a request after node close")
+        Err(message) => assert_eq(message.kind(), InvalidState)
+      }
+      server1.close().unwrap()
+      server2.close().unwrap()
+      client2.close().unwrap()
+      assert_eq(
+        fixture.client_node.middleware.participant.local_endpoints().length(),
+        0,
+      )
+      assert_eq(
+        fixture.server_node.middleware.participant.local_endpoints().length(),
+        0,
+      )
     }
   })
   assert_eq(spin.result, Ok(()))
@@ -638,6 +659,12 @@ async test "node action client and server use executor dispatch for all endpoint
       }
       let client = client_result.unwrap()
       let server = server_result.unwrap()
+      assert_eq(fixture.client_node.middleware.dispatcher.routes.length(), 8)
+      assert_eq(fixture.server_node.middleware.dispatcher.routes.length(), 8)
+      assert_eq(
+        fixture.client_node.middleware.participant.dispatcher.routes.length(),
+        0,
+      )
       let state = TestActionServerState::{
         has_goal: false,
         goal_id: b"",
@@ -678,6 +705,8 @@ async test "node action client and server use executor dispatch for all endpoint
       timer.cancel().unwrap()
       client.close().unwrap()
       server.close().unwrap()
+      assert_eq(fixture.client_node.middleware.dispatcher.routes.length(), 0)
+      assert_eq(fixture.server_node.middleware.dispatcher.routes.length(), 0)
       executor.shutdown()
       while !spin.done {
         @async.pause()
@@ -685,4 +714,383 @@ async test "node action client and server use executor dispatch for all endpoint
     }
   })
   assert_eq(spin.result, Ok(()))
+}
+
+///|
+priv struct MultiGoalActionState {
+  mut goal1 : Bytes
+  mut goal2 : Bytes
+  mut saw_goal1 : Bool
+  mut saw_goal2 : Bool
+  mut feedback_sent : Bool
+  mut status_sent : Bool
+}
+
+///|
+async test "action client preserves interleaved feedback and multi-entry status for concurrent goals" {
+  let fixture = managed_node_fixture()
+  defer fixture.close()
+  let executor = Executor::new()
+  executor.add_node(fixture.client_node).unwrap()
+  executor.add_node(fixture.server_node).unwrap()
+  let spin = ManagedSpinState::new()
+  let action = @ros_types.RosAction::from_name(
+    "/fibonacci", "example_interfaces", "Fibonacci",
+  ).unwrap()
+  let hashes = test_action_hashes()
+  @async.with_timeout(8000, async fn() {
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin.result = executor.spin()
+        spin.done = true
+      }
+      wait_executor_running(executor)
+      let mut client_result : Result[RosActionClient, @errors.RosError] = Err(
+        @errors.RosError::invalid_state("action client did not run"),
+      )
+      let mut server_result : Result[RosActionServer, @errors.RosError] = Err(
+        @errors.RosError::invalid_state("action server did not run"),
+      )
+      @async.with_task_group() <| setup => {
+        setup.spawn_bg() <| () => {
+          client_result = fixture.client_node.create_action_client(
+            action,
+            hashes,
+            timeout_ms=3000,
+          )
+        }
+        setup.spawn_bg() <| () => {
+          server_result = fixture.server_node.create_action_server(
+            action,
+            hashes,
+            timeout_ms=3000,
+          )
+        }
+      }
+      let client = client_result.unwrap()
+      let server = server_result.unwrap()
+      let goal1 = Bytes::from_array([
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+      ])
+      let goal2 = Bytes::from_array([
+        16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1,
+      ])
+      let state = MultiGoalActionState::{
+        goal1: b"",
+        goal2: b"",
+        saw_goal1: false,
+        saw_goal2: false,
+        feedback_sent: false,
+        status_sent: false,
+      }
+      let timer = fixture.server_node
+        .create_timer(5, async fn() {
+          match server.take_send_goal_request_payload() {
+            Ok(Some((request, identity))) => {
+              match server.respond_send_goal(identity, true, 0, 0U) {
+                Ok(_) => ()
+                Err(message) => return Err(message)
+              }
+              let id = request.goal_id()
+              if id == goal1 {
+                state.goal1 = id
+                state.saw_goal1 = true
+              }
+              if id == goal2 {
+                state.goal2 = id
+                state.saw_goal2 = true
+              }
+            }
+            Ok(None) => ()
+            Err(message) => return Err(message)
+          }
+          if state.saw_goal1 && state.saw_goal2 && !state.feedback_sent {
+            let feedback_writer = @cdr.Writer::new()
+            feedback_writer.write_i32(99)
+            match
+              server.publish_feedback_payload(
+                state.goal2,
+                feedback_writer.to_bytes(),
+              ) {
+              Ok(_) => ()
+              Err(message) => return Err(message)
+            }
+            match
+              server.publish_feedback_payload(
+                state.goal1,
+                feedback_writer.to_bytes(),
+              ) {
+              Ok(_) => ()
+              Err(message) => return Err(message)
+            }
+            let second_writer = @cdr.Writer::new()
+            second_writer.write_i32(100)
+            match
+              server.publish_feedback_payload(
+                state.goal2,
+                second_writer.to_bytes(),
+              ) {
+              Ok(_) => ()
+              Err(message) => return Err(message)
+            }
+            state.feedback_sent = true
+          }
+          if state.saw_goal1 && state.saw_goal2 && !state.status_sent {
+            let info1 = @ros_types.RosActionGoalInfo::new(state.goal1, 0, 0U)
+            let info2 = @ros_types.RosActionGoalInfo::new(state.goal2, 0, 0U)
+            let status_array = @ros_types.RosActionGoalStatusArray::new([
+              @ros_types.RosActionGoalStatus::new(
+                info2,
+                @ros_types.ROS_ACTION_GOAL_STATUS_EXECUTING,
+              ),
+              @ros_types.RosActionGoalStatus::new(
+                info1,
+                @ros_types.ROS_ACTION_GOAL_STATUS_ACCEPTED,
+              ),
+              @ros_types.RosActionGoalStatus::new(
+                info2,
+                @ros_types.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
+              ),
+            ])
+            let payload = match status_array.to_cdr_bytes() {
+              Ok(value) => value
+              Err(message) => return Err(message)
+            }
+            if server.status_publisher.publish(payload) is Err(message) {
+              return Err(message)
+            }
+            state.status_sent = true
+          }
+          Ok(())
+        })
+        .unwrap()
+      let goal_writer = @cdr.Writer::new()
+      goal_writer.write_i32(6)
+      let handle1 = client
+        .send_goal_payload(goal1, goal_writer.to_bytes())
+        .unwrap()
+      let handle2 = client
+        .send_goal_payload(goal2, goal_writer.to_bytes())
+        .unwrap()
+      assert_true(handle1.accepted() && handle2.accepted())
+      let mut feedback1 : Result[Bytes, @errors.RosError] = Err(
+        @errors.RosError::invalid_state("goal 1 feedback did not run"),
+      )
+      let mut feedback2 : Result[Bytes, @errors.RosError] = Err(
+        @errors.RosError::invalid_state("goal 2 feedback did not run"),
+      )
+      @async.with_task_group() <| receivers => {
+        receivers.spawn_bg() <| () => {
+          feedback1 = client.receive_feedback_payload(goal1)
+        }
+        receivers.spawn_bg() <| () => {
+          feedback2 = client.receive_feedback_payload(goal2)
+        }
+      }
+      let payload1 = feedback1.unwrap()
+      let payload2 = feedback2.unwrap()
+      assert_eq(payload1[4:20].to_owned(), goal1)
+      assert_eq(payload2[4:20].to_owned(), goal2)
+      let mut status_goal1 : Result[
+        @ros_types.RosActionGoalStatus,
+        @errors.RosError,
+      ] = Err(@errors.RosError::invalid_state("goal 1 status did not run"))
+      let mut status_goal2 : Result[
+        @ros_types.RosActionGoalStatus,
+        @errors.RosError,
+      ] = Err(@errors.RosError::invalid_state("goal 2 status did not run"))
+      @async.with_task_group() <| receivers => {
+        receivers.spawn_bg() <| () => {
+          status_goal1 = client.receive_next_goal_status(goal1)
+        }
+        receivers.spawn_bg() <| () => {
+          status_goal2 = client.receive_next_goal_status(goal2)
+        }
+      }
+      assert_eq(
+        status_goal1.unwrap().status(),
+        @ros_types.ROS_ACTION_GOAL_STATUS_ACCEPTED,
+      )
+      assert_eq(
+        status_goal2.unwrap().status(),
+        @ros_types.ROS_ACTION_GOAL_STATUS_EXECUTING,
+      )
+      let remaining_status = client.receive_next_goal_status(goal2).unwrap()
+      assert_eq(
+        remaining_status.status(),
+        @ros_types.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
+      )
+      timer.cancel().unwrap()
+      client.close().unwrap()
+      server.close().unwrap()
+      executor.shutdown()
+      while !spin.done {
+        @async.pause()
+      }
+    }
+  })
+  assert_eq(spin.result, Ok(()))
+}
+
+///|
+async test "executor releases nodes after spin so reattachment cannot double pump" {
+  let helper = managed_node_fixture()
+  defer helper.close()
+  let executor = Executor::new()
+  executor.add_node(helper.client_node).unwrap()
+  let spin = ManagedSpinState::new()
+  @async.with_timeout(3000, async fn() {
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin.result = executor.spin()
+        spin.done = true
+      }
+      wait_executor_running(executor)
+      let second = executor.spin()
+      match second {
+        Err(error) => assert_eq(error.kind(), InvalidState)
+        Ok(_) => fail("executor allowed concurrent double spin")
+      }
+      executor.shutdown()
+      while !spin.done {
+        @async.pause()
+      }
+    }
+  })
+  assert_eq(spin.result, Ok(()))
+  // After spin end membership is released; the old executor has no nodes and
+  // the node can attach to a new executor.
+  assert_eq(executor.nodes.length(), 0)
+  let executor2 = Executor::new()
+  executor2.add_node(helper.client_node).unwrap()
+  let executor3 = Executor::new()
+  assert_true(executor3.add_node(helper.client_node) is Err(_))
+  executor2.shutdown()
+  executor3.add_node(helper.client_node).unwrap()
+  executor3.shutdown()
+  // Error spin also releases nodes.
+  let helper2 = managed_node_fixture()
+  defer helper2.close()
+  let failing = Executor::new()
+  failing.add_node(helper2.client_node).unwrap()
+  ignore(
+    helper2.client_node
+    .create_timer(1, fn() {
+      Err(@errors.RosError::invalid_state("timer stops spin"))
+    })
+    .unwrap(),
+  )
+  let failed = @async.with_timeout(2000, () => failing.spin())
+  assert_true(failed is Err(_))
+  assert_false(failing.is_running())
+  let rereleased = failing.spin()
+  assert_true(rereleased is Err(_))
+  let executor4 = Executor::new()
+  executor4.add_node(helper2.client_node).unwrap()
+  executor4.shutdown()
+}
+
+///|
+priv struct ManagedRaceResource {
+  mut adopted : Bool
+  mut released : Bool
+}
+
+///|
+async test "node close racing managed endpoint creation rolls back new endpoint" {
+  let fixture = managed_node_fixture()
+  defer fixture.close()
+  let node = fixture.client_node
+  let mut started = false
+  let mut proceed = false
+  let mut created : ManagedRaceResource? = None
+  let mut finished = false
+  let mut result : Result[ManagedRaceResource, @errors.RosError] = Err(
+    @errors.RosError::invalid_state("race did not run"),
+  )
+  @async.with_timeout(2000, async fn() {
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        result = node.create_managed_endpoint(
+          async fn() {
+            started = true
+            while !proceed {
+              @async.pause()
+            }
+            let resource = ManagedRaceResource::{
+              adopted: false,
+              released: false,
+            }
+            created = Some(resource)
+            Ok(resource)
+          },
+          fn(_node, resource) { resource.adopted = true },
+          async fn(resource) {
+            @async.pause()
+            resource.released = true
+            Ok(())
+          },
+        )
+        finished = true
+      }
+      while !started {
+        @async.pause()
+      }
+      node.close()
+      proceed = true
+      while !finished {
+        @async.pause()
+      }
+    }
+  })
+  assert_true(result is Err(_))
+  match created {
+    Some(resource) => {
+      assert_true(resource.released)
+      assert_false(resource.adopted)
+    }
+    None => fail("race resource was not created")
+  }
+  assert_eq(node.service_clients.length(), 0)
+}
+
+///|
+async test "closing node during managed discovery rejects factory without endpoint ghosts" {
+  let fixture = managed_node_fixture()
+  defer fixture.close()
+  let service_type = managed_add_service_type("/race_service")
+  let mut result : Result[RosServiceClient, @errors.RosError] = Err(
+    @errors.RosError::invalid_state("factory did not run"),
+  )
+  let mut finished = false
+  @async.with_timeout(3000, async fn() {
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        result = fixture.client_node.create_service_client_for(
+          service_type,
+          timeout_ms=2000,
+        )
+        finished = true
+      }
+      while fixture.client_node.middleware.participant
+            .local_endpoints()
+            .length() <
+            4 {
+        @async.pause()
+      }
+      fixture.client_node.close()
+      while !finished {
+        @async.pause()
+      }
+    }
+  })
+  match result {
+    Ok(_) => fail("managed factory succeeded after node close")
+    Err(message) => assert_eq(message.kind(), InvalidState)
+  }
+  assert_eq(fixture.client_node.service_clients.length(), 0)
+  assert_eq(
+    fixture.client_node.middleware.participant.local_endpoints().length(),
+    0,
+  )
 }

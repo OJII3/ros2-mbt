@@ -54,17 +54,28 @@ async fn RosOwnedResources::close(
   self : RosOwnedResources,
 ) -> Result[Unit, @errors.RosError] {
   let endpoints = self.endpoints.copy()
-  self.endpoints.clear()
-  let mut first_error : @errors.RosError? = None
+  let remaining : Array[@rtps.Guid] = []
+  let errors : Array[@errors.RosError] = []
   for guid in endpoints {
+    if !self.participant.has_local_endpoint_registered(guid) {
+      continue
+    }
     match self.participant.unregister_endpoint(guid) {
       Ok(_) => ()
-      Err(message) => if first_error is None { first_error = Some(message) }
+      Err(message) => {
+        remaining.push(guid)
+        errors.push(message)
+      }
     }
   }
-  match first_error {
-    Some(message) => Err(message)
-    None => Ok(())
+  self.endpoints.clear()
+  for guid in remaining {
+    self.endpoints.push(guid)
+  }
+  if errors.length() > 0 {
+    Err(ros_aggregate_errors("releasing ROS owned endpoints", errors))
+  } else {
+    Ok(())
   }
 }
 

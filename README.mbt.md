@@ -62,9 +62,29 @@ facades that re-export these canonical subpackages.
 `Udp` sockets have explicit owners: the code that binds or creates a socket
 closes it, while protocol endpoints and sessions that receive a socket borrow
 it and never close it. `RosParticipant::new_ddsi` and `RosNode` own their
-participant sockets; participants built from caller-provided sockets borrow the
-user-data socket, and `DiscoverySession`/`DiscoveryService` own and close the
-discovery sockets handed to them.
+participant sockets and `close` is idempotent, while participants built from
+caller-provided sockets borrow the user-data socket. Discovery sessions own and
+close their discovery sockets. `RosParticipant` has explicit `Open`, `Closed`,
+and transferred lifecycle states: operations after `close` return
+`InvalidState` instead of touching closed sockets, and `into_parts` returns
+`Result` and transfers ownership of the discovery service and user socket once
+(further calls fail with `InvalidState`, and `close` on the stale handle is a
+no-op).
+
+Endpoint execution ownership is chosen at construction and never changes.
+Raw `*Config` constructors create direct-socket endpoints whose blocking
+receive reads the borrowed socket directly; each such socket must have one
+direct reader, and multiple direct readers must not share a socket. Their
+public `handle_message` only injects a datagram into direct mode and rejects
+dispatcher-owned endpoints instead of silently switching modes. Managed
+factories on `RosParticipant` and `RosNode` create dispatcher-owned endpoints
+that never read the socket directly. Each node and participant owns a single
+route registry keyed by local entity ID, direction (reader/writer), and remote
+endpoint GUID, so a datagram is delivered only to matching consumers; composite
+action and parameter endpoints register their constituent routes once rather
+than broadcasting through every component. Managed action clients preserve
+per-goal feedback and every entry of each `GoalStatusArray`, so concurrent goals
+do not consume or discard each other's samples.
 
 High-level managed factories on `RosParticipant` own endpoint allocation,
 SEDP registration, discovery, construction, and cleanup:
@@ -72,32 +92,38 @@ SEDP registration, discovery, construction, and cleanup:
 `create_service_server`/`create_service_server_for`,
 `create_action_client`/`create_action_client_for`,
 `create_action_server`/`create_action_server_for`, and
-`create_parameter_client`. `RosNode` exposes the same managed factories; they
-attach the returned endpoints to the node executor so one active `Executor`
-pumps discovery, heartbeats, and user-socket datagrams for topics, services,
-actions, and parameters together. Dispatch broadcasts each user datagram to
-every registered consumer, and blocking client calls, action feedback/status
-subscriptions, and service/action server request taking are woken from queued
-dispatch rather than reading the socket directly. Callers drive service and
-action servers from timer callbacks or the non-blocking `take_*` / `respond*`
-APIs while the executor owns transport. The factories allocate entity IDs from
-the same participant allocator used by `RosNode`
-(`RosParticipant::allocate_endpoint_id`), roll back partial registrations on
-failure, and infer the remote service wire format when `wire_format` is omitted
+`create_parameter_client`. `RosNode` exposes the same managed factories bound
+to the node route registry so one active `Executor` pumps discovery,
+heartbeats, and user-socket datagrams for topics, services, actions, and
+parameters together. Participant-managed endpoints use the participant route
+registry and drive the user socket on demand when no executor pump is active.
+Blocking client calls, action feedback/status subscriptions, and service/action
+server request taking are woken from bounded queued dispatch rather than
+reading the socket directly. Callers drive service and action servers from
+timer callbacks or the non-blocking `take_*` / `respond*` APIs while the
+executor owns transport. Service response/request and reliable subscription
+queues hold at most 64 samples, and action client feedback/status demux stores
+hold at most 256 feedback samples or 512 status entries; overflow returns
+`CapacityExceeded` instead of growing unbounded. The factories allocate entity
+IDs from the same participant allocator used by `RosNode`
+(`RosParticipant::allocate_endpoint_id`), roll back all local, registry, and
+graph state on registration or discovery failure, and infer the remote service
+wire format when `wire_format` is omitted
 (`RosParticipant::service_wire_format_for` and
 `RosServiceWireFormat::from_vendor_id`). Managed service clients/servers,
-action clients/servers, and parameter clients own their local endpoints and
-unregister them on `close`. Closing a `RosNode` clears its managed endpoint
-registration lists and stops executor dispatch to them, while caller-held
-handles remain independently closeable. All managed endpoints, including
-action client feedback/status subscriptions, use the participant user socket. Raw
+action clients/servers, and parameter clients own their local endpoints. Closing
+them immediately rejects new operations, unregisters owned endpoints, retains
+only failed releases for retry, and returns aggregated structured errors;
+repeated `close` retries the remaining cleanup. Closing a `RosNode` marks its
+managed handles closed, stops dispatch, and then closes the participant; caller-
+held handles remain safe to close idempotently. All managed endpoints share the
+participant user socket safely through routing. Raw
 `RosServiceClientConfig`, `RosServiceServerConfig`, `RosActionClientConfig`,
 `RosActionServerConfig`, and `RosParameterClientConfig` constructors remain
-unmanaged escape hatches whose `close` only stops use; direct-socket blocking
-receive behavior is preserved when an endpoint is not attached to a node
-executor. Action wire type hashes that cannot be derived from `RosActionType`
-are grouped in `RosActionTypeHashes`. The service client/server constructors
-accept a `wire_format` label that defaults to `DdsRpcInline`.
+unmanaged escape hatches whose `close` only stops use. Action wire type hashes
+that cannot be derived from `RosActionType` are grouped in
+`RosActionTypeHashes`. The service client/server constructors accept a
+`wire_format` label that defaults to `DdsRpcInline`.
 Transport endpoint, participant, action, parameter, and discovery constructors
 take descriptive `*Config` records instead of long positional argument lists;
 `DiscoverySession::new` and `new_default` also accept an optional
@@ -515,10 +541,11 @@ endpoint so SEDP discovery state stays consistent. Publishing through an
 inactive, cancelled, or closed publisher returns an `InvalidState` error
 before encoding or publishing, and inactive publishers report zero subscriber
 and pending-sample counts. Closing a node deactivates and clears all
-publishers, subscriptions, and timers, and stops executor dispatch to its
-managed endpoints. Subscription and publisher creation are transactional: a
-failed creation rolls back local node and participant registration before
-returning the original error.
+publishers, subscriptions, and timers, closes node-owned managed handles so
+later operations return `InvalidState` while `close` stays idempotent, and
+stops executor dispatch. Subscription and publisher creation are transactional,
+and managed node factories serialize commit with close under the node lock,
+rolling back a newly created endpoint if the node closed during construction.
 
 `Executor::spin` runs persistent per-node discovery, datagram, timer, and
 heartbeat pumps that feed a bounded event queue, then executes subscription and
@@ -527,7 +554,10 @@ pump waits until its previous event has been processed before reading the next
 socket message, so slow callbacks apply backpressure instead of growing an
 unbounded queue. Participant graph state, discovery updates, node endpoints,
 and socket sends are serialized so concurrent pumps and callbacks cannot race;
-subscription and timer callbacks still execute sequentially. Subscription
+subscription and timer callbacks still execute sequentially. A node can belong
+to only one executor at a time; spin end, error, and shutdown release node
+membership so a node can be attached to a new executor without double pumping,
+while re-spinning an old executor cannot run detached nodes. Subscription
 callbacks and timer callbacks return `Result[Unit, @errors.RosError]`;
 failures carry an `@errors.ErrorKind` category and a diagnostic message, and
 decoder failures, callback errors, and pump failures propagate out of

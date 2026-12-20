@@ -174,7 +174,10 @@ async fn run_topic_hz(
           return Err(message)
         }
       }
-      let (discovery, user_socket) = cli.participant.into_parts()
+      let (discovery, user_socket) = match cli.participant.into_parts() {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
       discovery.close()
       defer user_socket.close()
       let is_reliable = publisher_qos.reliability() ==

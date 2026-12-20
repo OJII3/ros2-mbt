@@ -8,11 +8,43 @@ fn RosNode::ensure_open(self : RosNode) -> Result[Unit, @errors.RosError] {
 }
 
 ///|
+/// Create a managed endpoint and commit it to this node atomically with
+/// respect to close.
+///
+/// Creation runs without holding the node lock. The commit rechecks the closed
+/// flag under the lock; if the node closed while the endpoint was being
+/// created, the new endpoint is released instead of leaking into a closed
+/// node.
+async fn[T] RosNode::create_managed_endpoint(
+  self : RosNode,
+  create : async () -> Result[T, @errors.RosError],
+  adopt : (RosNode, T) -> Unit,
+  release : async (T) -> Result[Unit, @errors.RosError],
+) -> Result[T, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  let endpoint = match create() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.lock.acquire()
+  if self.closed {
+    self.lock.release()
+    ignore(release(endpoint))
+    return Err(@errors.RosError::invalid_state("the ROS node is closed"))
+  }
+  adopt(self, endpoint)
+  self.lock.release()
+  Ok(endpoint)
+}
+
+///|
 /// Create a managed service client attached to this node's executor dispatch.
 ///
 /// Discovery waits observe events processed by the executor's discovery pump.
-/// Once the executor owns the participant user socket, responses and control
-/// traffic are queued by the executor and consumed by `receive_response`.
+/// Responses and control traffic are routed to this client's own routes by
+/// the node dispatcher and consumed by `receive_response`.
 pub async fn RosNode::create_service_client(
   self : RosNode,
   service : @ros_types.RosService,
@@ -21,29 +53,15 @@ pub async fn RosNode::create_service_client(
   wire_format? : RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosServiceClient, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
-  }
-  let client = match
-    self.middleware.backend.create_service_client(
-      service,
-      request_type_hash?,
-      response_type_hash?,
-      wire_format?,
-      timeout_ms~,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  if self.ensure_open() is Err(message) {
-    ignore(client.close())
-    return Err(message)
-  }
-  client.attach_dispatch()
-  self.lock.acquire()
-  self.service_clients.push(client)
-  self.lock.release()
-  Ok(client)
+  self.create_managed_endpoint(
+    async fn() {
+      self.middleware.create_service_client(
+        service, request_type_hash, response_type_hash, wire_format, timeout_ms,
+      )
+    },
+    fn(node, endpoint) { node.service_clients.push(endpoint) },
+    async fn(endpoint) { endpoint.close() },
+  )
 }
 
 ///|
@@ -66,8 +84,9 @@ pub async fn[Req, Res] RosNode::create_service_client_for(
 ///|
 /// Create a managed service server attached to this node's executor dispatch.
 ///
-/// Requests are queued by the executor; `take_request` and `receive_request`
-/// can be called from timers or tasks without reading the socket directly.
+/// Requests are routed to this server and queued by the node dispatcher;
+/// `take_request` and `receive_request` can be called from timers or tasks
+/// without reading the socket directly.
 pub async fn RosNode::create_service_server(
   self : RosNode,
   service : @ros_types.RosService,
@@ -76,29 +95,15 @@ pub async fn RosNode::create_service_server(
   wire_format? : RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosServiceServer, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
-  }
-  let server = match
-    self.middleware.backend.create_service_server(
-      service,
-      request_type_hash?,
-      response_type_hash?,
-      wire_format?,
-      timeout_ms~,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  if self.ensure_open() is Err(message) {
-    ignore(server.close())
-    return Err(message)
-  }
-  server.attach_dispatch()
-  self.lock.acquire()
-  self.service_servers.push(server)
-  self.lock.release()
-  Ok(server)
+  self.create_managed_endpoint(
+    async fn() {
+      self.middleware.create_service_server(
+        service, request_type_hash, response_type_hash, wire_format, timeout_ms,
+      )
+    },
+    fn(node, endpoint) { node.service_servers.push(endpoint) },
+    async fn(endpoint) { endpoint.close() },
+  )
 }
 
 ///|
@@ -127,28 +132,15 @@ pub async fn RosNode::create_action_client(
   wire_format? : RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionClient, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
-  }
-  let client = match
-    self.middleware.backend.create_action_client(
-      action,
-      type_hashes,
-      wire_format?,
-      timeout_ms~,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  if self.ensure_open() is Err(message) {
-    ignore(client.close())
-    return Err(message)
-  }
-  client.attach_dispatch()
-  self.lock.acquire()
-  self.action_clients.push(client)
-  self.lock.release()
-  Ok(client)
+  self.create_managed_endpoint(
+    async fn() {
+      self.middleware.create_action_client(
+        action, type_hashes, wire_format, timeout_ms,
+      )
+    },
+    fn(node, endpoint) { node.action_clients.push(endpoint) },
+    async fn(endpoint) { endpoint.close() },
+  )
 }
 
 ///|
@@ -177,28 +169,15 @@ pub async fn RosNode::create_action_server(
   wire_format? : RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionServer, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
-  }
-  let server = match
-    self.middleware.backend.create_action_server(
-      action,
-      type_hashes,
-      wire_format?,
-      timeout_ms~,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  if self.ensure_open() is Err(message) {
-    ignore(server.close())
-    return Err(message)
-  }
-  server.attach_dispatch()
-  self.lock.acquire()
-  self.action_servers.push(server)
-  self.lock.release()
-  Ok(server)
+  self.create_managed_endpoint(
+    async fn() {
+      self.middleware.create_action_server(
+        action, type_hashes, wire_format, timeout_ms,
+      )
+    },
+    fn(node, endpoint) { node.action_servers.push(endpoint) },
+    async fn(endpoint) { endpoint.close() },
+  )
 }
 
 ///|
@@ -226,21 +205,9 @@ pub async fn RosNode::create_parameter_client(
   target : String,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosParameterClient, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
-  }
-  let client = match
-    self.middleware.backend.create_parameter_client(target, timeout_ms~) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  if self.ensure_open() is Err(message) {
-    ignore(client.close())
-    return Err(message)
-  }
-  client.attach_dispatch()
-  self.lock.acquire()
-  self.parameter_clients.push(client)
-  self.lock.release()
-  Ok(client)
+  self.create_managed_endpoint(
+    async fn() { self.middleware.create_parameter_client(target, timeout_ms) },
+    fn(node, endpoint) { node.parameter_clients.push(endpoint) },
+    async fn(endpoint) { endpoint.close() },
+  )
 }

@@ -1,0 +1,555 @@
+///|
+fn dispatch_test_prefix(first : Byte, second : Byte) -> @rtps.GuidPrefix {
+  @rtps.GuidPrefix::from_array([first, second, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]).unwrap()
+}
+
+///|
+fn dispatch_test_vendor() -> @rtps.VendorId {
+  @rtps.VendorId::new(1, 15)
+}
+
+///|
+fn dispatch_test_service() -> @ros_types.RosService {
+  @ros_types.RosService::from_name("/dispatch_test", "test_pkg", "Test").unwrap()
+}
+
+///|
+fn dispatch_test_add_locator(endpoint : @rtps.SedpEndpointData) -> Unit {
+  endpoint.add_unicast_locator(
+    @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+  )
+}
+
+///|
+fn dispatch_test_client_config(
+  local_prefix : @rtps.GuidPrefix,
+  remote_prefix : @rtps.GuidPrefix,
+  socket : @wire.Udp,
+) -> RosServiceClientConfig {
+  let service = dispatch_test_service()
+  let local_request_writer_id = @rtps.EntityId::new(b"crq", 0xC2).unwrap()
+  let local_response_reader_id = @rtps.EntityId::new(b"crs", 0xC7).unwrap()
+  let remote_request_reader_id = @rtps.EntityId::new(b"srq", 0xC7).unwrap()
+  let remote_response_writer_id = @rtps.EntityId::new(b"srs", 0xC2).unwrap()
+  let request_subscription = ros_service_request_to_sedp(
+    service,
+    Subscription,
+    @rtps.Guid::new(remote_prefix, remote_request_reader_id),
+    related_endpoint=@rtps.Guid::new(remote_prefix, remote_response_writer_id),
+  ).unwrap()
+  dispatch_test_add_locator(request_subscription)
+  let response_publication = ros_service_response_to_sedp(
+    service,
+    Publication,
+    @rtps.Guid::new(remote_prefix, remote_response_writer_id),
+    related_endpoint=@rtps.Guid::new(remote_prefix, remote_request_reader_id),
+  ).unwrap()
+  dispatch_test_add_locator(response_publication)
+  {
+    service,
+    request_socket: socket,
+    response_socket: socket,
+    guid_prefix: local_prefix,
+    vendor_id: dispatch_test_vendor(),
+    request_writer_id: local_request_writer_id,
+    request_subscription,
+    response_reader_id: local_response_reader_id,
+    response_publication,
+    first_request_sequence_number: 1L,
+  }
+}
+
+///|
+fn dispatch_test_server_config(
+  local_prefix : @rtps.GuidPrefix,
+  remote_prefix : @rtps.GuidPrefix,
+  socket : @wire.Udp,
+) -> RosServiceServerConfig {
+  let service = dispatch_test_service()
+  let local_request_reader_id = @rtps.EntityId::new(b"srq", 0xC7).unwrap()
+  let local_response_writer_id = @rtps.EntityId::new(b"srs", 0xC2).unwrap()
+  let remote_request_writer_id = @rtps.EntityId::new(b"crq", 0xC2).unwrap()
+  let remote_response_reader_id = @rtps.EntityId::new(b"crs", 0xC7).unwrap()
+  let request_publication = ros_service_request_to_sedp(
+    service,
+    Publication,
+    @rtps.Guid::new(remote_prefix, remote_request_writer_id),
+    related_endpoint=@rtps.Guid::new(remote_prefix, remote_response_reader_id),
+  ).unwrap()
+  dispatch_test_add_locator(request_publication)
+  let response_subscription = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    @rtps.Guid::new(remote_prefix, remote_response_reader_id),
+    related_endpoint=@rtps.Guid::new(remote_prefix, remote_request_writer_id),
+  ).unwrap()
+  dispatch_test_add_locator(response_subscription)
+  {
+    service,
+    request_socket: socket,
+    response_socket: socket,
+    guid_prefix: local_prefix,
+    vendor_id: dispatch_test_vendor(),
+    request_reader_id: local_request_reader_id,
+    request_publication,
+    response_writer_id: local_response_writer_id,
+    response_subscription,
+    first_response_sequence_number: 1L,
+  }
+}
+
+///|
+fn dispatch_test_subscription(
+  local_prefix : @rtps.GuidPrefix,
+  remote_prefix : @rtps.GuidPrefix,
+  socket : @wire.Udp,
+) -> ReliableRosSubscription {
+  let topic = @ros_types.RosTopic::from_name(
+    "/dispatch_topic", "std_msgs", "msg", "String",
+  ).unwrap()
+  let publication = ros_topic_to_sedp(
+    topic,
+    Publication,
+    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"pub", 0xC2).unwrap()),
+    qos=@rtps.SedpQos::reliable(),
+  ).unwrap()
+  dispatch_test_add_locator(publication)
+  ReliableRosSubscription::new_for_publication({
+    topic,
+    socket,
+    guid_prefix: local_prefix,
+    vendor_id: dispatch_test_vendor(),
+    reader_id: @rtps.EntityId::new(b"sub", 0xC7).unwrap(),
+    publication,
+  }).unwrap()
+}
+
+///|
+async test "dispatcher routes by target reader id and remote guid only to matching consumers" {
+  let dispatcher = RosEndpointDispatcher::new()
+  let local_prefix = dispatch_test_prefix(0, 1)
+  let remote_a = dispatch_test_prefix(11, 10)
+  let remote_b = dispatch_test_prefix(12, 20)
+  let reader_a = @rtps.EntityId::new(b"raa", 0xC7).unwrap()
+  let reader_b = @rtps.EntityId::new(b"rbb", 0xC7).unwrap()
+  let writer_remote = @rtps.EntityId::new(b"wrw", 0xC2).unwrap()
+  let mut a_calls = 0
+  let mut b_calls = 0
+  let _route_a = dispatcher.register(
+    Reader,
+    reader_a,
+    @rtps.Guid::new(remote_a, writer_remote),
+    async fn(_message, _source) {
+      @async.pause()
+      a_calls += 1
+      Ok(())
+    },
+    fn() {  },
+  )
+  let _route_b = dispatcher.register(
+    Reader,
+    reader_b,
+    @rtps.Guid::new(remote_b, writer_remote),
+    async fn(_message, _source) {
+      @async.pause()
+      b_calls += 1
+      Ok(())
+    },
+    fn() {  },
+  )
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let source_addr = source_socket.local_addr()
+  let message_a = @rtps.DataSubmessage::new(reader_a, writer_remote, 1L, b"a").to_message(
+    remote_a,
+    dispatch_test_vendor(),
+  )
+  dispatcher.dispatch(message_a, source_addr).unwrap()
+  assert_eq(a_calls, 1)
+  assert_eq(b_calls, 0)
+  // Matching local entity id but the wrong remote prefix must not reach A.
+  let wrong_prefix = @rtps.DataSubmessage::new(
+    reader_a, writer_remote, 2L, b"wrong",
+  ).to_message(remote_b, dispatch_test_vendor())
+  dispatcher.dispatch(wrong_prefix, source_addr).unwrap()
+  assert_eq(a_calls, 1)
+  assert_eq(b_calls, 0)
+  let health = @rtps.DataSubmessage::new(
+    @rtps.EntityId::new(b"zzz", 0xC7).unwrap(),
+    writer_remote,
+    1L,
+    b"ignored",
+  ).to_message(remote_a, dispatch_test_vendor())
+  dispatcher.dispatch(health, source_addr).unwrap()
+  assert_eq(a_calls, 1)
+  assert_eq(b_calls, 0)
+  ignore(local_prefix)
+}
+
+///|
+async test "direct endpoints keep direct-socket mode while dispatched endpoints reject public handle_message" {
+  let prefix = dispatch_test_prefix(0, 1)
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer socket.close()
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let config = dispatch_test_server_config(prefix, remote_prefix, socket)
+  let direct = RosServiceServer::new(config).unwrap()
+  assert_false(direct.is_dispatched())
+  let request_writer = @rtps.EntityId::new(b"crq", 0xC2).unwrap()
+  let message = @rtps.DataSubmessage::new(
+    config.request_reader_id,
+    request_writer,
+    1L,
+    b"first",
+  ).to_message(remote_prefix, dispatch_test_vendor())
+  direct.handle_message(message, source_socket.local_addr()).unwrap()
+  assert_false(direct.is_dispatched())
+  // A second direct injection still works and has not switched modes.
+  direct.handle_message(message, source_socket.local_addr()).unwrap()
+  assert_false(direct.is_dispatched())
+  let (payload, _, _) = direct.take_request().unwrap().unwrap()
+  assert_eq(payload, b"first")
+  let dispatched = RosServiceServer::new_with_dispatch(
+    config,
+    DdsRpcInline,
+    Dispatched(RosEndpointDispatcher::new(), None),
+  ).unwrap()
+  assert_true(dispatched.is_dispatched())
+  match dispatched.handle_message(message, source_socket.local_addr()) {
+    Err(error) => {
+      assert_eq(error.kind(), InvalidState)
+      assert_true(error.message().contains("owned by an executor dispatcher"))
+    }
+    Ok(_) => fail("dispatched service server accepted public handle_message")
+  }
+}
+
+///|
+async test "service server pending request queue is bounded and reports CapacityExceeded" {
+  let prefix = dispatch_test_prefix(0, 1)
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer socket.close()
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let config = dispatch_test_server_config(prefix, remote_prefix, socket)
+  let server = RosServiceServer::new(config).unwrap()
+  let request_writer = @rtps.EntityId::new(b"crq", 0xC2).unwrap()
+  let source = source_socket.local_addr()
+  for index in 0..<ROS_SERVICE_REQUEST_QUEUE_CAPACITY {
+    let message = @rtps.DataSubmessage::new(
+      config.request_reader_id,
+      request_writer,
+      (index + 1).to_int64(),
+      b"req",
+    ).to_message(remote_prefix, dispatch_test_vendor())
+    server.handle_message(message, source).unwrap()
+  }
+  let overflow = @rtps.DataSubmessage::new(
+    config.request_reader_id,
+    request_writer,
+    (ROS_SERVICE_REQUEST_QUEUE_CAPACITY + 1).to_int64(),
+    b"overflow",
+  ).to_message(remote_prefix, dispatch_test_vendor())
+  match server.handle_message(overflow, source) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("service server request queue overflowed silently")
+  }
+  let (payload, _, _) = server.take_request().unwrap().unwrap()
+  assert_eq(payload, b"req")
+}
+
+///|
+async test "service client response queue is bounded and reports CapacityExceeded" {
+  let prefix = dispatch_test_prefix(0, 1)
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer socket.close()
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let config = dispatch_test_client_config(prefix, remote_prefix, socket)
+  let client = RosServiceClient::new(config).unwrap()
+  let response_writer = @rtps.EntityId::new(b"srs", 0xC2).unwrap()
+  let source = source_socket.local_addr()
+  for index in 0..<ROS_SERVICE_RESPONSE_QUEUE_CAPACITY {
+    let message = @rtps.DataSubmessage::new(
+      config.response_reader_id,
+      response_writer,
+      (index + 1).to_int64(),
+      b"resp",
+    ).to_message(remote_prefix, dispatch_test_vendor())
+    client.handle_message(message, source).unwrap()
+  }
+  let overflow = @rtps.DataSubmessage::new(
+    config.response_reader_id,
+    response_writer,
+    (ROS_SERVICE_RESPONSE_QUEUE_CAPACITY + 1).to_int64(),
+    b"overflow",
+  ).to_message(remote_prefix, dispatch_test_vendor())
+  match client.handle_message(overflow, source) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("service client response queue overflowed silently")
+  }
+}
+
+///|
+async test "reliable subscription dispatch queue is bounded and reports CapacityExceeded" {
+  let prefix = dispatch_test_prefix(0, 1)
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer socket.close()
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let subscription = dispatch_test_subscription(prefix, remote_prefix, socket)
+  let reader_id = @rtps.EntityId::new(b"sub", 0xC7).unwrap()
+  let writer_id = @rtps.EntityId::new(b"pub", 0xC2).unwrap()
+  let source = source_socket.local_addr()
+  for index in 0..<ROS_SUBSCRIPTION_QUEUE_CAPACITY {
+    let message = @rtps.DataSubmessage::new(
+      reader_id,
+      writer_id,
+      (index + 1).to_int64(),
+      b"sample",
+    ).to_message(remote_prefix, dispatch_test_vendor())
+    subscription.dispatch_queued_message(message, source).unwrap()
+  }
+  let overflow = @rtps.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    (ROS_SUBSCRIPTION_QUEUE_CAPACITY + 1).to_int64(),
+    b"overflow",
+  ).to_message(remote_prefix, dispatch_test_vendor())
+  match subscription.dispatch_queued_message(overflow, source) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("reliable subscription queue overflowed silently")
+  }
+  let (payload, _) = subscription.receive().unwrap()
+  assert_eq(payload, b"sample")
+}
+
+///|
+priv struct DispatchTestParticipant {
+  participant : RosParticipant
+  discovery_socket : @wire.Udp
+  user_socket : @wire.Udp
+}
+
+///|
+async fn dispatch_test_participant() -> DispatchTestParticipant {
+  let prefix = dispatch_test_prefix(0, 1)
+  let data = @wire.new_ddsi_participant({
+    guid_prefix: prefix,
+    vendor_id: dispatch_test_vendor(),
+    domain_id: 0,
+    participant_id: 0,
+    ip: 0x7F000001U,
+    lease_seconds: 60,
+  }).unwrap()
+  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let participant = RosParticipant::from_sockets({
+    discovery_socket,
+    user_socket,
+    participant: data,
+    domain_id: 0,
+    first_sequence_number: 1L,
+  }).unwrap()
+  { participant, discovery_socket, user_socket, }
+}
+
+///|
+fn DispatchTestParticipant::close(self : DispatchTestParticipant) -> Unit {
+  self.participant.close()
+  self.discovery_socket.close()
+  self.user_socket.close()
+}
+
+///|
+async test "owned resources retain failed endpoints and retry release on close" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let participant = context.participant
+  let prefix = participant.participant().participant_guid().prefix()
+  let first_id = @rtps.EntityId::new(b"own", 0x03).unwrap()
+  let second_id = @rtps.EntityId::new(b"ont", 0x03).unwrap()
+  let first = ros_topic_to_sedp(
+    @ros_types.RosTopic::from_name("/owned_one", "std_msgs", "msg", "String").unwrap(),
+    Publication,
+    @rtps.Guid::new(prefix, first_id),
+  ).unwrap()
+  let second = ros_topic_to_sedp(
+    @ros_types.RosTopic::from_name("/owned_two", "std_msgs", "msg", "String").unwrap(),
+    Publication,
+    @rtps.Guid::new(prefix, second_id),
+  ).unwrap()
+  participant.register_endpoint(first).unwrap()
+  participant.register_endpoint(second).unwrap()
+  let ownership = RosOwnedResources::new(participant)
+  ownership.track_endpoint(first_id)
+  ownership.track_endpoint(second_id)
+  participant.fail_endpoint_unregisters = 2
+  match ownership.close() {
+    Ok(_) => fail("ownership close succeeded despite injected failures")
+    Err(error) => {
+      assert_eq(error.kind(), Io)
+      assert_true(error.message().contains("injected endpoint unregister"))
+    }
+  }
+  assert_eq(ownership.endpoints.length(), 2)
+  assert_eq(participant.local_endpoints().length(), 2)
+  ownership.close().unwrap()
+  assert_eq(ownership.endpoints.length(), 0)
+  assert_eq(participant.local_endpoints().length(), 0)
+  ownership.close().unwrap()
+}
+
+///|
+async test "managed client close marks closed, retains failed ownership, and retries cleanup" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let participant = context.participant
+  let prefix = participant.participant().participant_guid().prefix()
+  let endpoint_id = @rtps.EntityId::new(b"own", 0x03).unwrap()
+  let endpoint = ros_topic_to_sedp(
+    @ros_types.RosTopic::from_name("/owned_client", "std_msgs", "msg", "String").unwrap(),
+    Publication,
+    @rtps.Guid::new(prefix, endpoint_id),
+  ).unwrap()
+  participant.register_endpoint(endpoint).unwrap()
+  let config = dispatch_test_client_config(
+    prefix,
+    dispatch_test_prefix(11, 10),
+    context.user_socket,
+  )
+  let client = RosServiceClient::new(config).unwrap()
+  let ownership = RosOwnedResources::new(participant)
+  ownership.track_endpoint(endpoint_id)
+  client.ownership = Some(ownership)
+  participant.fail_endpoint_unregisters = 1
+  match client.close() {
+    Ok(_) => fail("managed client close succeeded despite unregister failure")
+    Err(error) => assert_eq(error.kind(), Io)
+  }
+  assert_true(client.closed)
+  assert_true(client.ownership is Some(_))
+  assert_true(client.request(b"request") is Err(_))
+  assert_eq(participant.local_endpoints().length(), 1)
+  client.close().unwrap()
+  assert_true(client.ownership is None)
+  assert_eq(participant.local_endpoints().length(), 0)
+  client.close().unwrap()
+}
+
+///|
+async test "participant close is idempotent and rejects ghost operations" {
+  let context = dispatch_test_participant()
+  let participant = context.participant
+  participant.close()
+  participant.close()
+  assert_true(participant.allocate_endpoint_id(0x03) is Err(_))
+  assert_true(participant.receive_user_message() is Err(_))
+  assert_true(participant.announce_spdp_once() is Err(_))
+  assert_true(
+    participant.wait_for_discovery(fn(_) { true }, timeout_ms=10) is Err(_),
+  )
+  assert_true(
+    participant.register_topic_endpoint(
+      @ros_types.RosTopic::from_name("/closed", "std_msgs", "msg", "String").unwrap(),
+      Publication,
+      @rtps.EntityId::new(b"cln", 0x03).unwrap(),
+      @rtps.SedpQos::reliable(),
+    )
+    is Err(_),
+  )
+  assert_eq(participant.local_endpoints().length(), 0)
+  participant.dispose_and_close().unwrap()
+  context.discovery_socket.close()
+  context.user_socket.close()
+}
+
+///|
+async test "participant into_parts transfers ownership once and closes stale handle as no-op" {
+  let context = dispatch_test_participant()
+  let participant = context.participant
+  let (discovery, user_socket) = participant.into_parts().unwrap()
+  assert_true(participant.into_parts() is Err(_))
+  assert_true(participant.allocate_endpoint_id(0x03) is Err(_))
+  assert_true(participant.dispose_and_close() is Err(_))
+  // Stale close must not close the transferred socket.
+  participant.close()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  sender.send_to(b"still open", user_socket.local_addr()).unwrap()
+  let (payload, _) = @async.with_timeout(1000, () => user_socket.receive())
+  assert_eq(payload, b"still open")
+  discovery.close()
+  user_socket.close()
+  context.discovery_socket.close()
+}
+
+///|
+async test "ros discovery endpoint registration rolls back new publication on duplicate subscription" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let participant = context.participant
+  let prefix = participant.participant().participant_guid().prefix()
+  let publication_id = @rtps.EntityId::new(b"gph", 0x03).unwrap()
+  let subscription_id = @rtps.EntityId::new(b"gph", 0x04).unwrap()
+  let existing_subscription = @ros_types.ros_discovery_info_to_sedp(
+    Subscription,
+    @rtps.Guid::new(prefix, subscription_id),
+  ).unwrap()
+  participant.register_endpoint(existing_subscription).unwrap()
+  match
+    participant.register_ros_discovery_info(publication_id, subscription_id) {
+    Ok(_) => fail("ros discovery registration accepted duplicate subscription")
+    Err(_) => ()
+  }
+  let endpoints = participant.local_endpoints()
+  assert_eq(endpoints.length(), 1)
+  assert_eq(endpoints[0].kind(), Subscription)
+  assert_true(participant.ros_graph.graph_publication_id is None)
+  assert_true(participant.ros_graph.graph_subscription_id is None)
+  participant
+  .unregister_endpoint(existing_subscription.endpoint_guid())
+  .unwrap()
+  assert_eq(participant.local_endpoints().length(), 0)
+  participant
+  .register_ros_discovery_info(publication_id, subscription_id)
+  .unwrap()
+  assert_eq(participant.local_endpoints().length(), 2)
+  assert_true(participant.ros_graph.graph_publication_id is Some(_))
+  assert_true(participant.ros_graph.graph_subscription_id is Some(_))
+}
+
+///|
+async test "service pair registration keeps an existing request endpoint on second failure" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let participant = context.participant
+  let prefix = participant.participant().participant_guid().prefix()
+  let service = dispatch_test_service()
+  let request_writer_id = @rtps.EntityId::new(b"req", 0xC2).unwrap()
+  let response_reader_id = @rtps.EntityId::new(b"res", 0xC7).unwrap()
+  let request_guid = @rtps.Guid::new(prefix, request_writer_id)
+  let response_guid = @rtps.Guid::new(prefix, response_reader_id)
+  let existing_request = ros_service_request_to_sedp(
+    service,
+    Publication,
+    request_guid,
+    related_endpoint=response_guid,
+  ).unwrap()
+  participant.register_endpoint(existing_request).unwrap()
+  assert_true(
+    participant.register_service_client(
+      service, request_writer_id, response_reader_id,
+    )
+    is Err(_),
+  )
+  // The pre-existing request endpoint must not be rolled back by the failed
+  // pair registration.
+  assert_eq(participant.local_endpoints().length(), 1)
+  assert_eq(participant.local_endpoints()[0].endpoint_guid(), request_guid)
+}
