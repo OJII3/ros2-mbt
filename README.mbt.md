@@ -68,8 +68,10 @@ failure, and infer the remote service wire format when `wire_format` is omitted
 (`RosParticipant::service_wire_format_for` and
 `RosServiceWireFormat::from_vendor_id`). Managed service clients/servers,
 action clients/servers, and parameter clients own their local endpoints and
-unregister them on `close`. All managed endpoints, including action client
-feedback/status subscriptions, use the participant user socket. Raw
+unregister them on `close`. Closing a `RosNode` clears its managed endpoint
+registration lists and stops executor dispatch to them, while caller-held
+handles remain independently closeable. All managed endpoints, including
+action client feedback/status subscriptions, use the participant user socket. Raw
 `RosServiceClientConfig`, `RosServiceServerConfig`, `RosActionClientConfig`,
 `RosActionServerConfig`, and `RosParameterClientConfig` constructors remain
 unmanaged escape hatches whose `close` only stops use; direct-socket blocking
@@ -422,14 +424,21 @@ async main {
 Run the finite publisher with `moon run examples/node_talker`; it reads
 `ROS_DOMAIN_ID`, `ROS2_MBT_IP`, and `ROS2_MBT_MULTICAST_IP` from the environment.
 
-`RosNode::create_subscription` and `create_subscription_for` return a
-`RosSubscriptionHandle`; `RosNode::create_timer` returns a `RosTimerHandle`.
-Both handles expose `is_active()` and an idempotent `cancel()` that stops future
-callbacks and remains safe after repeated cancellation or after the node or
-executor has shut down. Cancelling a subscription also unregisters its
-participant endpoint so SEDP discovery state stays consistent. Subscription
-and publisher creation are transactional: a failed creation rolls back local
-node and participant registration before returning the original error.
+`RosNode::create_publisher` and `create_publisher_for` return a
+`RosNodePublisher`; `RosNode::create_subscription` and
+`create_subscription_for` return a `RosSubscriptionHandle`;
+`RosNode::create_timer` returns a `RosTimerHandle`. All three handles expose
+`is_active()` and an idempotent `cancel()` that stops future work and remains
+safe after repeated cancellation or after the node or executor has shut down.
+Cancelling a publisher or subscription also unregisters its participant
+endpoint so SEDP discovery state stays consistent. Publishing through an
+inactive, cancelled, or closed publisher returns an `InvalidState` error
+before encoding or publishing, and inactive publishers report zero subscriber
+and pending-sample counts. Closing a node deactivates and clears all
+publishers, subscriptions, and timers, and stops executor dispatch to its
+managed endpoints. Subscription and publisher creation are transactional: a
+failed creation rolls back local node and participant registration before
+returning the original error.
 
 `Executor::spin` runs persistent per-node discovery, datagram, timer, and
 heartbeat pumps that feed a bounded event queue, then executes subscription and

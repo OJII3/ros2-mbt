@@ -219,6 +219,223 @@ async test "subscription handle cancel stops callbacks and unregisters endpoint"
 }
 
 ///|
+async test "publisher handle cancel unregisters endpoint and rejects publishing" {
+  let helper = lifecycle_node("publisher_cancel")
+  defer {
+    helper.node.close()
+    helper.user_socket.close()
+    helper.discovery_socket.close()
+  }
+  let topic = lifecycle_topic()
+  let mut encode_calls = 0
+  let publisher = helper.node
+    .create_publisher(
+      topic,
+      "test_hash",
+      fn(value : Bytes) {
+        encode_calls += 1
+        Ok(value)
+      },
+      qos=@rtps.SedpQos::reliable(),
+    )
+    .unwrap()
+  assert_true(publisher.is_active())
+  assert_eq(helper.node.publishers.length(), 1)
+  assert_eq(helper.participant.local_endpoints().length(), 3)
+  let writer_info_before = helper.participant
+    .participant_entities_info("/lifecycle", "publisher_cancel")
+    .unwrap()
+  assert_eq(
+    writer_info_before.node_entities_info_seq()[0].writer_gid_seq().length(),
+    1,
+  )
+  let cached_before = match helper.participant.ros_graph.latest_graph_info {
+    Some(value) => value
+    None => fail("ROS graph information was not refreshed")
+  }
+  assert_eq(
+    cached_before.node_entities_info_seq()[0].writer_gid_seq().length(),
+    1,
+  )
+  helper.node
+  .handle_discovery_event(
+    Subscription(
+      lifecycle_remote_subscription(
+        topic,
+        @rtps.SedpQos::reliable(),
+        @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+      ),
+    ),
+  )
+  .unwrap()
+  assert_eq(publisher.subscriber_count(), 1)
+  publisher.publish(b"payload").unwrap()
+  assert_eq(publisher.pending_sample_count(), 1)
+  assert_eq(encode_calls, 1)
+  publisher.cancel().unwrap()
+  assert_false(publisher.is_active())
+  assert_eq(helper.node.publishers.length(), 0)
+  assert_eq(helper.participant.local_endpoints().length(), 2)
+  assert_eq(publisher.subscriber_count(), 0)
+  assert_eq(publisher.pending_sample_count(), 0)
+  let writer_info_after = helper.participant
+    .participant_entities_info("/lifecycle", "publisher_cancel")
+    .unwrap()
+  assert_eq(
+    writer_info_after.node_entities_info_seq()[0].writer_gid_seq().length(),
+    0,
+  )
+  let cached_after = match helper.participant.ros_graph.latest_graph_info {
+    Some(value) => value
+    None => fail("ROS graph information was not refreshed after cancel")
+  }
+  assert_eq(
+    cached_after.node_entities_info_seq()[0].writer_gid_seq().length(),
+    0,
+  )
+  match publisher.publish(b"after_cancel") {
+    Err(error) => {
+      assert_eq(error.kind(), InvalidState)
+      assert_eq(error.message(), "the ROS publisher is not active")
+    }
+    Ok(_) => fail("expected publishing after cancel to fail")
+  }
+  match publisher.publish_without_heartbeat(b"after_cancel") {
+    Err(error) => {
+      assert_eq(error.kind(), InvalidState)
+      assert_eq(error.message(), "the ROS publisher is not active")
+    }
+    Ok(_) => fail("expected publishing without heartbeat after cancel to fail")
+  }
+  assert_eq(encode_calls, 1)
+  publisher.cancel().unwrap()
+  assert_eq(helper.participant.local_endpoints().length(), 2)
+}
+
+///|
+async test "publisher cancel remains safe after executor shutdown" {
+  let helper = lifecycle_node("publisher_cancel_after_spin")
+  defer {
+    helper.node.close()
+    helper.user_socket.close()
+    helper.discovery_socket.close()
+  }
+  let topic = lifecycle_topic()
+  let publisher = helper.node
+    .create_publisher(
+      topic,
+      "test_hash",
+      fn(value : Bytes) { Ok(value) },
+      qos=@rtps.SedpQos::reliable(),
+    )
+    .unwrap()
+  let executor = Executor::new()
+  executor.add_node(helper.node).unwrap()
+  let mut spin_done = false
+  let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+  @async.with_timeout(3000, async fn() {
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      while !executor.is_running() {
+        @async.sleep(1)
+      }
+      publisher.publish(b"before_shutdown").unwrap()
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+  })
+  assert_eq(spin_result, Ok(()))
+  assert_true(publisher.is_active())
+  publisher.cancel().unwrap()
+  assert_false(publisher.is_active())
+  publisher.cancel().unwrap()
+  assert_eq(helper.participant.local_endpoints().length(), 2)
+  assert_true(publisher.publish(b"after_shutdown") is Err(_))
+}
+
+///|
+async test "node close deactivates and clears publishers" {
+  let helper = lifecycle_node("publisher_node_close")
+  defer {
+    helper.user_socket.close()
+    helper.discovery_socket.close()
+  }
+  let topic = lifecycle_topic()
+  let mut encode_calls = 0
+  let publisher = helper.node
+    .create_publisher(
+      topic,
+      "test_hash",
+      fn(value : Bytes) {
+        encode_calls += 1
+        Ok(value)
+      },
+      qos=@rtps.SedpQos::reliable(),
+    )
+    .unwrap()
+  let second = helper.node
+    .create_publisher(
+      topic,
+      "test_hash",
+      fn(value : Bytes) { Ok(value) },
+      qos=@rtps.SedpQos::best_effort(),
+    )
+    .unwrap()
+  helper.node
+  .handle_discovery_event(
+    Subscription(
+      lifecycle_remote_subscription(
+        topic,
+        @rtps.SedpQos::reliable(),
+        @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+      ),
+    ),
+  )
+  .unwrap()
+  publisher.publish(b"payload").unwrap()
+  assert_eq(encode_calls, 1)
+  assert_eq(publisher.subscriber_count(), 1)
+  assert_eq(publisher.pending_sample_count(), 1)
+  assert_true(publisher.is_active())
+  assert_true(second.is_active())
+  assert_eq(helper.node.publishers.length(), 2)
+  helper.node.close()
+  assert_eq(helper.node.publishers.length(), 0)
+  assert_false(publisher.is_active())
+  assert_false(second.is_active())
+  assert_eq(publisher.subscriber_count(), 0)
+  assert_eq(publisher.pending_sample_count(), 0)
+  match publisher.publish(b"after_close") {
+    Err(error) => {
+      assert_eq(error.kind(), InvalidState)
+      assert_eq(error.message(), "the ROS node is closed")
+    }
+    Ok(_) => fail("expected publishing after node close to fail")
+  }
+  match second.publish_without_heartbeat(b"after_close") {
+    Err(error) => {
+      assert_eq(error.kind(), InvalidState)
+      assert_eq(error.message(), "the ROS node is closed")
+    }
+    Ok(_) => fail("expected publishing after node close to fail")
+  }
+  assert_eq(encode_calls, 1)
+  publisher.cancel().unwrap()
+  publisher.cancel().unwrap()
+  assert_true(
+    helper.node.create_publisher(topic, "test_hash", fn(value : Bytes) {
+      Ok(value)
+    })
+    is Err(_),
+  )
+}
+
+///|
 async test "subscription cancel from inside a callback stops remaining payloads" {
   let helper = lifecycle_node("cancel_in_callback")
   defer {
