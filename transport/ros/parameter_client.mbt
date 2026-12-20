@@ -2,18 +2,18 @@
 /// The matching remote endpoints for the six ROS 2 parameter services of
 /// one node.
 pub struct RosParameterEndpoints {
-  priv get_request_subscription : @rtps.SedpEndpointData
-  priv get_response_publication : @rtps.SedpEndpointData
-  priv get_parameter_types_request_subscription : @rtps.SedpEndpointData
-  priv get_parameter_types_response_publication : @rtps.SedpEndpointData
-  priv set_request_subscription : @rtps.SedpEndpointData
-  priv set_response_publication : @rtps.SedpEndpointData
-  priv set_atomically_request_subscription : @rtps.SedpEndpointData
-  priv set_atomically_response_publication : @rtps.SedpEndpointData
-  priv list_request_subscription : @rtps.SedpEndpointData
-  priv list_response_publication : @rtps.SedpEndpointData
-  priv describe_request_subscription : @rtps.SedpEndpointData
-  priv describe_response_publication : @rtps.SedpEndpointData
+  priv get_request_subscription : @rtps_discovery.SedpEndpointData
+  priv get_response_publication : @rtps_discovery.SedpEndpointData
+  priv get_parameter_types_request_subscription : @rtps_discovery.SedpEndpointData
+  priv get_parameter_types_response_publication : @rtps_discovery.SedpEndpointData
+  priv set_request_subscription : @rtps_discovery.SedpEndpointData
+  priv set_response_publication : @rtps_discovery.SedpEndpointData
+  priv set_atomically_request_subscription : @rtps_discovery.SedpEndpointData
+  priv set_atomically_response_publication : @rtps_discovery.SedpEndpointData
+  priv list_request_subscription : @rtps_discovery.SedpEndpointData
+  priv list_response_publication : @rtps_discovery.SedpEndpointData
+  priv describe_request_subscription : @rtps_discovery.SedpEndpointData
+  priv describe_response_publication : @rtps_discovery.SedpEndpointData
 }
 
 ///|
@@ -451,7 +451,7 @@ fn RosParameterClient::is_dispatched(self : RosParameterClient) -> Bool {
 /// Dispatcher-owned parameter clients reject this public entry point.
 pub async fn RosParameterClient::handle_message(
   self : RosParameterClient,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -488,7 +488,7 @@ async fn RosParticipant::register_managed_parameter_service(
   self : RosParticipant,
   service : RosParameterService,
   ownership : RosOwnedResources,
-) -> Result[(@rtps.EntityId, @rtps.EntityId), @errors.RosError] {
+) -> Result[(@core.EntityId, @core.EntityId), @errors.RosError] {
   self.register_managed_service_client(
     service.service,
     ownership,
@@ -501,10 +501,10 @@ async fn RosParticipant::register_managed_parameter_service(
 fn RosParticipant::parameter_service_client(
   self : RosParticipant,
   service : RosParameterService,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
+  request_writer_id : @core.EntityId,
+  request_subscription : @rtps_discovery.SedpEndpointData,
+  response_reader_id : @core.EntityId,
+  response_publication : @rtps_discovery.SedpEndpointData,
   dispatch : RosDispatchOwnership,
 ) -> Result[RosServiceClient, @errors.RosError] {
   let wire_format = self.service_wire_format_for(response_publication)
@@ -702,7 +702,7 @@ pub async fn RosParticipant::create_parameter_client(
 /// Return the get_parameters request subscription.
 pub fn RosParameterEndpoints::get_request_subscription(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.get_request_subscription
 }
 
@@ -710,7 +710,7 @@ pub fn RosParameterEndpoints::get_request_subscription(
 /// Return the get_parameters response publication.
 pub fn RosParameterEndpoints::get_response_publication(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.get_response_publication
 }
 
@@ -718,7 +718,7 @@ pub fn RosParameterEndpoints::get_response_publication(
 /// Return the get_parameter_types request subscription.
 pub fn RosParameterEndpoints::get_parameter_types_request_subscription(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.get_parameter_types_request_subscription
 }
 
@@ -726,7 +726,7 @@ pub fn RosParameterEndpoints::get_parameter_types_request_subscription(
 /// Return the get_parameter_types response publication.
 pub fn RosParameterEndpoints::get_parameter_types_response_publication(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.get_parameter_types_response_publication
 }
 
@@ -734,7 +734,7 @@ pub fn RosParameterEndpoints::get_parameter_types_response_publication(
 /// Return the set_parameters request subscription.
 pub fn RosParameterEndpoints::set_request_subscription(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.set_request_subscription
 }
 
@@ -742,7 +742,7 @@ pub fn RosParameterEndpoints::set_request_subscription(
 /// Return the set_parameters response publication.
 pub fn RosParameterEndpoints::set_response_publication(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.set_response_publication
 }
 
@@ -750,7 +750,7 @@ pub fn RosParameterEndpoints::set_response_publication(
 /// Return the set_parameters_atomically request subscription.
 pub fn RosParameterEndpoints::set_atomically_request_subscription(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.set_atomically_request_subscription
 }
 
@@ -758,7 +758,7 @@ pub fn RosParameterEndpoints::set_atomically_request_subscription(
 /// Return the set_parameters_atomically response publication.
 pub fn RosParameterEndpoints::set_atomically_response_publication(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.set_atomically_response_publication
 }
 
@@ -766,7 +766,7 @@ pub fn RosParameterEndpoints::set_atomically_response_publication(
 /// Return the list_parameters request subscription.
 pub fn RosParameterEndpoints::list_request_subscription(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.list_request_subscription
 }
 
@@ -774,7 +774,7 @@ pub fn RosParameterEndpoints::list_request_subscription(
 /// Return the list_parameters response publication.
 pub fn RosParameterEndpoints::list_response_publication(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.list_response_publication
 }
 
@@ -782,7 +782,7 @@ pub fn RosParameterEndpoints::list_response_publication(
 /// Return the describe_parameters request subscription.
 pub fn RosParameterEndpoints::describe_request_subscription(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.describe_request_subscription
 }
 
@@ -790,6 +790,6 @@ pub fn RosParameterEndpoints::describe_request_subscription(
 /// Return the describe_parameters response publication.
 pub fn RosParameterEndpoints::describe_response_publication(
   self : RosParameterEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.describe_response_publication
 }

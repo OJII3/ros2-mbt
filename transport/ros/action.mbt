@@ -11,14 +11,14 @@ fn ros_action_matches(
 ///|
 /// The matching remote endpoints for one ROS 2 action client.
 pub struct RosActionEndpoints {
-  priv send_goal_request_subscription : @rtps.SedpEndpointData
-  priv send_goal_response_publication : @rtps.SedpEndpointData
-  priv get_result_request_subscription : @rtps.SedpEndpointData
-  priv get_result_response_publication : @rtps.SedpEndpointData
-  priv cancel_goal_request_subscription : @rtps.SedpEndpointData
-  priv cancel_goal_response_publication : @rtps.SedpEndpointData
-  priv feedback_publication : @rtps.SedpEndpointData
-  priv status_publication : @rtps.SedpEndpointData
+  priv send_goal_request_subscription : @rtps_discovery.SedpEndpointData
+  priv send_goal_response_publication : @rtps_discovery.SedpEndpointData
+  priv get_result_request_subscription : @rtps_discovery.SedpEndpointData
+  priv get_result_response_publication : @rtps_discovery.SedpEndpointData
+  priv cancel_goal_request_subscription : @rtps_discovery.SedpEndpointData
+  priv cancel_goal_response_publication : @rtps_discovery.SedpEndpointData
+  priv feedback_publication : @rtps_discovery.SedpEndpointData
+  priv status_publication : @rtps_discovery.SedpEndpointData
 }
 
 ///|
@@ -72,7 +72,7 @@ pub async fn RosActionEndpoints::discover(
 /// Return the send-goal request subscription.
 pub fn RosActionEndpoints::send_goal_request_subscription(
   self : RosActionEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.send_goal_request_subscription
 }
 
@@ -80,7 +80,7 @@ pub fn RosActionEndpoints::send_goal_request_subscription(
 /// Return the send-goal response publication.
 pub fn RosActionEndpoints::send_goal_response_publication(
   self : RosActionEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.send_goal_response_publication
 }
 
@@ -88,7 +88,7 @@ pub fn RosActionEndpoints::send_goal_response_publication(
 /// Return the get-result request subscription.
 pub fn RosActionEndpoints::get_result_request_subscription(
   self : RosActionEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.get_result_request_subscription
 }
 
@@ -96,7 +96,7 @@ pub fn RosActionEndpoints::get_result_request_subscription(
 /// Return the get-result response publication.
 pub fn RosActionEndpoints::get_result_response_publication(
   self : RosActionEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.get_result_response_publication
 }
 
@@ -104,7 +104,7 @@ pub fn RosActionEndpoints::get_result_response_publication(
 /// Return the cancel-goal request subscription.
 pub fn RosActionEndpoints::cancel_goal_request_subscription(
   self : RosActionEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.cancel_goal_request_subscription
 }
 
@@ -112,7 +112,7 @@ pub fn RosActionEndpoints::cancel_goal_request_subscription(
 /// Return the cancel-goal response publication.
 pub fn RosActionEndpoints::cancel_goal_response_publication(
   self : RosActionEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.cancel_goal_response_publication
 }
 
@@ -120,7 +120,7 @@ pub fn RosActionEndpoints::cancel_goal_response_publication(
 /// Return the feedback publication.
 pub fn RosActionEndpoints::feedback_publication(
   self : RosActionEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.feedback_publication
 }
 
@@ -128,6 +128,6 @@ pub fn RosActionEndpoints::feedback_publication(
 /// Return the status publication.
 pub fn RosActionEndpoints::status_publication(
   self : RosActionEndpoints,
-) -> @rtps.SedpEndpointData {
+) -> @rtps_discovery.SedpEndpointData {
   self.status_publication
 }

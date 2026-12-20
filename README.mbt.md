@@ -18,8 +18,13 @@ Add the module to a MoonBit project:
 moon add OJII3/ros2-mbt@0.16.0
 ```
 
-The library currently targets MoonBit's native backend. Most applications use
-the `ros` and `transport` packages:
+The library currently targets MoonBit's native backend. Packages that depend
+on async sockets, filesystem, environment, CLI, or dynamic schema loading
+(`mcap`, `rosbag`, `ros/introspection`, `ros/dynamic`, the `ros` facade,
+`transport`, `transport/wire`, `transport/discovery`, `transport/ros`, the
+CLI, and examples) declare `supported_targets = "native"`. Pure protocol,
+message, and data-model packages remain target-agnostic where possible. Most
+applications use the `ros` and `transport` packages:
 
 ```moonbit nocheck
 ///|
@@ -35,11 +40,13 @@ The module is organized into focused packages:
 - `errors` — structured error categories (`ErrorKind`), `RosError`, and
   optional context/cause chains
 - `mcap` — streaming MCAP record reader
-- `ros` — ROS names, endpoints, discovery data, and message types
+- `ros` — ROS names, endpoints, discovery data, message types, schema
+  introspection, and dynamic YAML decoding
 - `rosbag` — ROS 2 MCAP catalog and playback scheduling
 - `rosidl` — `.msg`, `.srv`, and `.action` parsing and codec generation
 - `rtps` — RTPS wire and discovery types
-- `transport` — UDP transport, discovery, topics, services, and actions
+- `transport` — raw UDP/RTPS wire transport, RTPS discovery, and ROS topics,
+  services, and actions
 
 Canonical implementation packages and facades:
 
@@ -56,9 +63,45 @@ Canonical implementation packages and facades:
   payloads and formats YAML over that model.
 - `rosidl/compiler` uses the shared type-reference parser from `ros/names`
   for workspace resolution, hashing, and code generation.
+- `rtps/core` owns sans-I/O RTPS messages, locators, GUIDs, and shared
+  reliable reader/writer state machines; `rtps/discovery` owns the sans-I/O
+  SPDP/SEDP engine, endpoint/QoS metadata, and sender/receiver primitives.
+- `transport/wire` is a raw transport boundary: it depends only on
+  `rtps/core` and `errors` and exposes UDP sockets, RTPS framing, and wire
+  configs with explicit entity IDs, prefixes, vendor IDs, and destinations.
+  It contains no SEDP discovery or QoS policy.
+- `transport/discovery` owns SPDP/SEDP runtime discovery and converts
+  discovered SEDP endpoints into raw wire configs
+  (`wire_reader_config_for_publication`,
+  `wire_reader_session_config_for_publication`, and
+  `wire_writer_config_for_subscription`, with kind validation, unicast/
+  multicast locator selection, and address conversion) and participant
+  construction (`new_ddsi_participant`). `transport/ros` depends only on
+  `rtps/core`, `rtps/discovery`, `transport/wire`, and `transport/discovery`,
+  not on the `rtps` umbrella; `ros/*` still never depends on `transport/*`.
 
-The top-level `ros`, `rosidl`, and `transport` packages are convenience
-facades that re-export these canonical subpackages.
+The top-level `ros`, `rtps`, `rosidl`, and `transport` packages are
+convenience facades that re-export all public APIs of their canonical
+subpackages so ordinary users do not need to import subpackages:
+
+- `ros` re-exports `ros/names`, `ros/message_type`, `ros/endpoints`,
+  `ros/discovery`, `ros/introspection`, `ros/dynamic`, and every built-in
+  message package including message constants and helper functions.
+- `rtps` re-exports all public core and discovery types, constants, functions,
+  and state-machine/engine types (`ReliableDataReader`,
+  `DiscoveryEngine`, discovery effects/output/config/sender, participant
+  events, and endpoint/QoS helpers).
+- `transport` re-exports `transport/wire`, `transport/discovery`,
+  `transport/ros`, and the RTPS core/discovery types exposed by their public
+  APIs (including raw wire configs, endpoint adapters, discovery helpers, and
+  reliable core types).
+- `errors` is intentionally a separate package shared across layers; it is not
+  re-exported by the facades.
+
+Canonical subpackages remain directly importable when a narrower dependency
+or API surface is preferred, for example generated message packages depend on
+`ros/message_type` and `ros/names` rather than `ros`, while generated message
+packages are also re-exported by the `ros` facade.
 
 `Udp` sockets have explicit owners: the code that binds or creates a socket
 closes it, while protocol endpoints and sessions that receive a socket borrow
@@ -655,6 +698,18 @@ Run native release benchmarks for the CDR, ROS message, and RTPS hot paths:
 ```sh
 just bench
 ```
+
+Test layout: `*_test.mbt` files are blackbox public-API tests and cover the
+facade re-exports (`ros`, `rtps`, `transport`), dynamic decode/YAML contract,
+MCAP/rosbag public paths, and public wire/discovery/ROS APIs. `*_wbtest.mbt`
+files are whitebox tests for package-private state, pump gates, and codec
+invariants. Socket integration tests remain co-located in `transport/wire`,
+`transport/discovery`, and `transport/ros` with `max_concurrent_tests = 1`:
+they bind loopback UDP sockets and several rely on package-private helpers, so
+moving them to a separate package would require exposing test hooks and is
+deliberately avoided. Public paths stay blackbox, private tests stay in-package,
+and the CLI prints diagnostics once on failure while exiting non-zero; successful
+test runs are quiet.
 
 Run the full ROS 2 interoperability suite in Podman:
 

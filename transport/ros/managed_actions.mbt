@@ -71,16 +71,16 @@ async fn RosParticipant::create_action_client_with_dispatch(
       Err(message) => return Err(message)
     }
     ownership.track_endpoint(status_reader_id)
-    let feedback_qos = @rtps.SedpQos::new(
-      @rtps.RELIABILITY_RELIABLE,
-      @rtps.DURABILITY_VOLATILE,
-      @rtps.HISTORY_KEEP_LAST,
+    let feedback_qos = @rtps_discovery.SedpQos::new(
+      @rtps_discovery.RELIABILITY_RELIABLE,
+      @rtps_discovery.DURABILITY_VOLATILE,
+      @rtps_discovery.HISTORY_KEEP_LAST,
       10,
     )
-    let status_qos = @rtps.SedpQos::new(
-      @rtps.RELIABILITY_RELIABLE,
-      @rtps.DURABILITY_TRANSIENT_LOCAL,
-      @rtps.HISTORY_KEEP_LAST,
+    let status_qos = @rtps_discovery.SedpQos::new(
+      @rtps_discovery.RELIABILITY_RELIABLE,
+      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL,
+      @rtps_discovery.HISTORY_KEEP_LAST,
       1,
     )
     if self.register_topic_endpoint(
@@ -336,16 +336,16 @@ async fn RosParticipant::create_action_server_with_dispatch(
       Err(message) => return Err(message)
     }
     ownership.track_endpoint(status_writer_id)
-    let feedback_qos = @rtps.SedpQos::new(
-      @rtps.RELIABILITY_RELIABLE,
-      @rtps.DURABILITY_VOLATILE,
-      @rtps.HISTORY_KEEP_LAST,
+    let feedback_qos = @rtps_discovery.SedpQos::new(
+      @rtps_discovery.RELIABILITY_RELIABLE,
+      @rtps_discovery.DURABILITY_VOLATILE,
+      @rtps_discovery.HISTORY_KEEP_LAST,
       10,
     )
-    let status_qos = @rtps.SedpQos::new(
-      @rtps.RELIABILITY_RELIABLE,
-      @rtps.DURABILITY_TRANSIENT_LOCAL,
-      @rtps.HISTORY_KEEP_LAST,
+    let status_qos = @rtps_discovery.SedpQos::new(
+      @rtps_discovery.RELIABILITY_RELIABLE,
+      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL,
+      @rtps_discovery.HISTORY_KEEP_LAST,
       1,
     )
     if self.register_topic_endpoint(

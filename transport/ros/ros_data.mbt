@@ -11,9 +11,9 @@ pub struct RosSubscription {
 pub fn RosSubscription::new_for_publication(
   topic : @ros_types.RosTopic,
   socket : @wire.Udp,
-  reader_id : @rtps.EntityId,
-  publication : @rtps.SedpEndpointData,
-  participant_prefix? : @rtps.GuidPrefix,
+  reader_id : @core.EntityId,
+  publication : @rtps_discovery.SedpEndpointData,
+  participant_prefix? : @core.GuidPrefix,
 ) -> Result[RosSubscription, @errors.RosError] {
   if publication.topic_name() != topic.dds_name() ||
     publication.type_name() != topic.dds_type_name() {
@@ -23,8 +23,8 @@ pub fn RosSubscription::new_for_publication(
       ),
     )
   }
-  let reader = match
-    @wire.DataReader::new_for_publication(
+  let config = match
+    @discovery.wire_reader_config_for_publication(
       socket,
       reader_id,
       publication,
@@ -33,6 +33,7 @@ pub fn RosSubscription::new_for_publication(
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  let reader = @wire.DataReader::new(config)
   Ok({ topic, reader, })
 }
 
@@ -57,7 +58,7 @@ pub async fn RosSubscription::receive(
 ///|
 fn RosSubscription::handle_message(
   self : RosSubscription,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Bytes?, @errors.RosError] {
   match self.reader.handle_message(message, source) {

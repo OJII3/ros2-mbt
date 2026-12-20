@@ -18,3 +18,5 @@ options(
     "moonbitlang/core/async/fs",
   ],
 )
+
+supported_targets = "native"

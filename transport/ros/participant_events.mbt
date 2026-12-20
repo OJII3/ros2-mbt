@@ -1,6 +1,6 @@
 ///|
 priv struct ReplayedSedpEntry {
-  participant_guid : @rtps.Guid
+  participant_guid : @core.Guid
   metadata : Bytes
 }
 
@@ -20,7 +20,7 @@ fn ParticipantDiscoveryState::new() -> ParticipantDiscoveryState {
 ///|
 fn ParticipantDiscoveryState::mark_sedp_replayed(
   self : ParticipantDiscoveryState,
-  participant_guid : @rtps.Guid,
+  participant_guid : @core.Guid,
   metadata : Bytes,
 ) -> Unit {
   match
@@ -35,7 +35,7 @@ fn ParticipantDiscoveryState::mark_sedp_replayed(
 ///|
 fn ParticipantDiscoveryState::forget_replayed_sedp(
   self : ParticipantDiscoveryState,
-  participant_guid : @rtps.Guid,
+  participant_guid : @core.Guid,
 ) -> Unit {
   self.replayed_sedp = self.replayed_sedp.filter(fn(entry) {
     entry.participant_guid != participant_guid
@@ -48,8 +48,8 @@ async fn reconcile_ros_discovery_endpoints(
   ros_graph : RosGraph,
   endpoints : LocalEndpointRegistry,
   socket : @wire.Udp,
-  participant_guid : @rtps.Guid,
-  vendor_id : @rtps.VendorId,
+  participant_guid : @core.Guid,
+  vendor_id : @core.VendorId,
 ) -> Result[Unit, @errors.RosError] {
   let graph = RosDiscoveryGraph::from_parts(
     discovery.graph(),
@@ -72,12 +72,12 @@ async fn reconcile_ros_discovery_endpoints(
 ///|
 async fn ParticipantDiscoveryState::process_discovery_event(
   self : ParticipantDiscoveryState,
-  event : @rtps.DiscoveryEvent,
+  event : @rtps_discovery.DiscoveryEvent,
   discovery : @discovery.DiscoveryService,
   ros_graph : RosGraph,
   endpoints : LocalEndpointRegistry,
-  participant_guid : @rtps.Guid,
-  vendor_id : @rtps.VendorId,
+  participant_guid : @core.Guid,
+  vendor_id : @core.VendorId,
   socket : @wire.Udp,
 ) -> Result[Unit, @errors.RosError] {
   match event {
@@ -169,7 +169,7 @@ async fn RosParticipantLocked::reconcile_ros_discovery_endpoints(
 ///|
 async fn RosParticipantLocked::process_discovery_event(
   self : RosParticipantLocked,
-  event : @rtps.DiscoveryEvent,
+  event : @rtps_discovery.DiscoveryEvent,
 ) -> Result[Unit, @errors.RosError] {
   let participant = self.participant
   participant.discovery_state.process_discovery_event(

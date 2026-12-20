@@ -62,10 +62,10 @@ priv enum RosParticipantLifecycle {
 /// owns socket lifecycle and the serialization locks, and delegates operations
 /// to those collaborators.
 pub struct RosParticipant {
-  priv participant : @rtps.SpdpParticipantData
+  priv participant : @rtps_discovery.SpdpParticipantData
   priv discovery : @discovery.DiscoveryService
   priv user_socket : RosParticipantUserSocket
-  priv user_locator : @rtps.Locator
+  priv user_locator : @core.Locator
   priv endpoints : LocalEndpointRegistry
   priv dispatcher : RosEndpointDispatcher
   priv receive_lock : @async.Mutex
@@ -88,7 +88,7 @@ pub struct RosParticipant {
 pub(all) struct RosParticipantSocketConfig {
   discovery_socket : @wire.Udp
   user_socket : @wire.Udp
-  participant : @rtps.SpdpParticipantData
+  participant : @rtps_discovery.SpdpParticipantData
   domain_id : UInt32
   first_sequence_number : Int64
 }
@@ -275,8 +275,8 @@ fn OwnedSockets::disarm(self : OwnedSockets) -> Unit {
 ///|
 /// DDSI-RTPS participant settings and identity.
 pub(all) struct RosParticipantDdsiConfig {
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
   domain_id : UInt32
   participant_id : UInt32
   ip : UInt32
@@ -299,7 +299,7 @@ pub async fn RosParticipant::new_ddsi(
   let lease_seconds = config.lease_seconds
   let first_sequence_number = config.first_sequence_number
   let participant = match
-    @wire.new_ddsi_participant({
+    @discovery.new_ddsi_participant({
       guid_prefix,
       vendor_id,
       domain_id,
@@ -382,17 +382,17 @@ pub async fn RosParticipant::new_ddsi(
 /// Return the local SPDP participant data.
 pub fn RosParticipant::participant(
   self : RosParticipant,
-) -> @rtps.SpdpParticipantData {
+) -> @rtps_discovery.SpdpParticipantData {
   self.participant.copy()
 }
 
 ///|
-fn RosParticipant::local_participant_guid(self : RosParticipant) -> @rtps.Guid {
+fn RosParticipant::local_participant_guid(self : RosParticipant) -> @core.Guid {
   self.participant.participant_guid()
 }
 
 ///|
-fn RosParticipant::local_vendor_id(self : RosParticipant) -> @rtps.VendorId {
+fn RosParticipant::local_vendor_id(self : RosParticipant) -> @core.VendorId {
   self.participant.vendor_id()
 }
 
@@ -405,7 +405,7 @@ fn RosParticipant::local_vendor_id(self : RosParticipant) -> @rtps.VendorId {
 pub fn RosParticipant::allocate_endpoint_id(
   self : RosParticipant,
   kind : Byte,
-) -> Result[@rtps.EntityId, @errors.RosError] {
+) -> Result[@core.EntityId, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -421,7 +421,7 @@ pub fn RosParticipant::allocate_endpoint_id(
   }
   let key = self.next_entity_key
   self.next_entity_key += 1U
-  @rtps.EntityId::new(
+  @core.EntityId::new(
     Bytes::from_array([
       (key >> 16).to_byte(),
       (key >> 8).to_byte(),
@@ -435,7 +435,7 @@ pub fn RosParticipant::allocate_endpoint_id(
 fn RosParticipant::discovered_publications_for_topic(
   self : RosParticipant,
   topic : @ros_types.RosTopic,
-) -> Array[@rtps.SedpEndpointData] {
+) -> Array[@rtps_discovery.SedpEndpointData] {
   self.discovery.find_publications(topic.dds_name(), topic.dds_type_name())
 }
 
@@ -443,13 +443,13 @@ fn RosParticipant::discovered_publications_for_topic(
 fn RosParticipant::discovered_subscriptions_for_topic(
   self : RosParticipant,
   topic : @ros_types.RosTopic,
-) -> Array[@rtps.SedpEndpointData] {
+) -> Array[@rtps_discovery.SedpEndpointData] {
   self.discovery.find_subscriptions(topic.dds_name(), topic.dds_type_name())
 }
 
 ///|
 /// Return the locator advertised for the bound user-data socket.
-pub fn RosParticipant::user_locator(self : RosParticipant) -> @rtps.Locator {
+pub fn RosParticipant::user_locator(self : RosParticipant) -> @core.Locator {
   self.user_locator
 }
 
@@ -635,7 +635,7 @@ pub async fn RosParticipant::receive_ros_discovery_info_reliable(
 ///|
 async fn RosParticipantLocked::dispatch_user_message(
   self : RosParticipantLocked,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
 ) -> Result[
   Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)],
@@ -647,7 +647,7 @@ async fn RosParticipantLocked::dispatch_user_message(
 ///|
 async fn RosParticipant::dispatch_user_message(
   self : RosParticipant,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
 ) -> Result[
   Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)],
@@ -670,7 +670,7 @@ async fn RosParticipant::dispatch_user_message(
 ///|
 async fn RosParticipant::dispatch_incoming_user_message(
   self : RosParticipant,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
 ) -> Result[
   Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)],
@@ -690,7 +690,7 @@ async fn RosParticipant::dispatch_incoming_user_message(
 ///|
 async fn RosParticipant::receive_and_dispatch_user_message_locked(
   self : RosParticipant,
-) -> Result[(@rtps.Message, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.Message, @socket.Addr), @errors.RosError] {
   while true {
     let (datagram, source) = match
       @wire.receive_rtps_datagram(self.user_socket.socket()) {
@@ -726,7 +726,7 @@ async fn RosParticipant::receive_and_dispatch_user_message_locked(
 /// valid datagram; operational receive and dispatch failures are returned.
 pub async fn RosParticipant::receive_user_message(
   self : RosParticipant,
-) -> Result[(@rtps.Message, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.Message, @socket.Addr), @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -853,7 +853,7 @@ pub async fn RosParticipant::dispose_and_close(
 /// shared graph before releasing the lock.
 pub async fn RosParticipant::receive_discovery_once(
   self : RosParticipant,
-) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), @errors.RosError] {
+) -> Result[(@socket.Addr, @rtps_discovery.DiscoveryEvent), @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -865,7 +865,7 @@ pub async fn RosParticipant::receive_discovery_once(
 ///|
 async fn RosParticipant::receive_discovery_once_unlocked(
   self : RosParticipant,
-) -> Result[(@socket.Addr, @rtps.DiscoveryEvent), @errors.RosError] {
+) -> Result[(@socket.Addr, @rtps_discovery.DiscoveryEvent), @errors.RosError] {
   let (source, event) = match self.discovery.receive_once() {
     Ok(value) => value
     Err(message) =>

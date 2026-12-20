@@ -1,13 +1,13 @@
 ///|
 async test "participant dispatcher recovers a dropped graph announcement" {
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let local_identity = @wire.new_ddsi_participant({
+  let vendor_id = @core.VendorId::new(1, 15)
+  let local_identity = @discovery.new_ddsi_participant({
     guid_prefix: local_prefix,
     vendor_id,
     domain_id: 0,
@@ -28,18 +28,18 @@ async test "participant dispatcher recovers a dropped graph announcement" {
   }).unwrap()
   let remote_receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer remote_receiver.close()
-  let publication_id = @rtps.EntityId::new(b"gph", 0x03).unwrap()
-  let subscription_id = @rtps.EntityId::new(b"gph", 0x04).unwrap()
+  let publication_id = @core.EntityId::new(b"gph", 0x03).unwrap()
+  let subscription_id = @core.EntityId::new(b"gph", 0x04).unwrap()
   let local_publication = @ros_types.ros_discovery_info_to_sedp(
     Publication,
-    @rtps.Guid::new(local_prefix, publication_id),
+    @core.Guid::new(local_prefix, publication_id),
   ).unwrap()
   local_publication.add_unicast_locator(
     user_socket.local_unicast_locator().unwrap(),
   )
   let remote_subscription = @ros_types.ros_discovery_info_to_sedp(
     Subscription,
-    @rtps.Guid::new(remote_prefix, subscription_id),
+    @core.Guid::new(remote_prefix, subscription_id),
   ).unwrap()
   remote_subscription.add_unicast_locator(
     remote_receiver.local_unicast_locator().unwrap(),
@@ -64,7 +64,7 @@ async test "participant dispatcher recovers a dropped graph announcement" {
     publisher: local_writer,
   })
   let gid = @ros_types.gid_from_guid(
-    @rtps.Guid::new(local_prefix, publication_id),
+    @core.Guid::new(local_prefix, publication_id),
   ).unwrap()
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
   let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")

@@ -344,6 +344,10 @@ async fn main {
       Err(@errors.RosError::invalid_argument("unknown subcommand: " + name))
     None => Err(@errors.RosError::invalid_argument("a subcommand is required"))
   }
+  match result {
+    Err(message) => println("error: " + message.to_string())
+    Ok(_) => ()
+  }
   @env.exit(exit_code_for_result(result))
 }
 
@@ -351,9 +355,6 @@ async fn main {
 fn exit_code_for_result(result : Result[Unit, @errors.RosError]) -> Int32 {
   match result {
     Ok(_) => 0
-    Err(message) => {
-      println("error: " + message.to_string())
-      1
-    }
+    Err(_) => 1
   }
 }

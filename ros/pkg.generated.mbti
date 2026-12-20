@@ -3,7 +3,9 @@ package "OJII3/ros2-mbt/ros"
 
 import {
   "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/ros/dynamic",
   "OJII3/ros2-mbt/ros/endpoints",
+  "OJII3/ros2-mbt/ros/introspection",
   "OJII3/ros2-mbt/ros/message_type",
   "OJII3/ros2-mbt/ros/messages/action_msgs",
   "OJII3/ros2-mbt/ros/messages/builtin_interfaces",
@@ -19,13 +21,31 @@ import {
 }
 
 // Values
+pub const COVARIANCE_TYPE_APPROXIMATED : Byte = 1
+
+pub const COVARIANCE_TYPE_DIAGONAL_KNOWN : Byte = 2
+
+pub const COVARIANCE_TYPE_KNOWN : Byte = 3
+
+pub const COVARIANCE_TYPE_UNKNOWN : Byte = 0
+
 pub const CameraInfo_TYPE_HASH : String = "RIHS01_b3dfd68ff46c9d56c80fd3bd4ed22c7a4ddce8c8348f2f59c299e73118e7e275"
 
 pub const CompressedImage_TYPE_HASH : String = "RIHS01_15640771531571185e2efc8a100baf923961a4d15d5569652e6cb6691e8e371a"
 
 pub const Duration_TYPE_HASH : String = "RIHS01_e8d009f659816f758b75334ee1a9ca5b5c0b859843261f14c7f937349599d93b"
 
+pub const FLOAT32 : Byte = 7
+
+pub const FLOAT64 : Byte = 8
+
 pub const Header_TYPE_HASH : String = "RIHS01_f49fb3ae2cf070f793645ff749683ac6b06203e41c891e17701b1cb597ce6a01"
+
+pub const INT16 : Byte = 3
+
+pub const INT32 : Byte = 5
+
+pub const INT8 : Byte = 1
 
 pub const Image_TYPE_HASH : String = "RIHS01_d31d41a9a4c4bc8eae9be757b0beed306564f7526c88ea6a4588fb9582527d47"
 
@@ -109,6 +129,26 @@ pub const ROS_PARAMETER_TYPE_STRING_ARRAY : Int32 = 9
 
 pub const RegionOfInterest_TYPE_HASH : String = "RIHS01_ad16bcba5f9131dcdba6fbded19f726f5440e3c513b4fb586dd3027eeed8abb1"
 
+pub const SERVICE_COMPASS : UInt32 = 4
+
+pub const SERVICE_GALILEO : UInt32 = 8
+
+pub const SERVICE_GLONASS : UInt32 = 2
+
+pub const SERVICE_GPS : UInt32 = 1
+
+pub const SERVICE_UNKNOWN : UInt32 = 0
+
+pub const STATUS_FIX : Int32 = 0
+
+pub const STATUS_GBAS_FIX : Int32 = 2
+
+pub const STATUS_NO_FIX : Int32 = -1
+
+pub const STATUS_SBAS_FIX : Int32 = 1
+
+pub const STATUS_UNKNOWN : Int32 = -2
+
 pub const STD_MSGS_STRING_TYPE_HASH : String = "RIHS01_df668c740482bbd48fb39d76a70dfd4bd59db1288021743503259e948f6b1a18"
 
 pub const TYPE_HASH_HEX_LENGTH : Int32 = 64
@@ -123,17 +163,31 @@ pub const TwistWithCovariance_TYPE_HASH : String = "RIHS01_49f574f033f095d8b6cd1
 
 pub const Twist_TYPE_HASH : String = "RIHS01_9c45bf16fe0983d80e3cfe750d6835843d265a9a6c46bd2e609fcddde6fb8d2a"
 
+pub const UINT16 : Byte = 4
+
+pub const UINT32 : Byte = 6
+
+pub const UINT8 : Byte = 2
+
 pub const Vector3_TYPE_HASH : String = "RIHS01_cc12fe83e4c02719f1ce8070bfd14aecd40f75a96696a67a2a1f37f7dbb0765d"
 
 pub fn dds_topic_to_ros_name(String) -> Result[@names.RosName, @errors.RosError]
 
 pub fn dds_type_to_ros_type(String) -> Result[@names.RosTypeIdentity, @errors.RosError]
 
+pub fn decode(@introspection.MessageSchema, Bytes) -> Result[@dynamic.Value, @errors.RosError]
+
 pub fn gid_from_guid(@core.Guid) -> Result[@rmw_dds_common.Gid, @errors.RosError]
+
+pub async fn load_message_schema(String) -> Result[@introspection.MessageSchema, @errors.RosError]
+
+pub async fn load_message_schema_for(@names.RosTypeIdentity) -> Result[@introspection.MessageSchema, @errors.RosError]
 
 pub fn ros_discovery_info_to_sedp(@discovery.SedpEndpointKind, @core.Guid) -> Result[@discovery.SedpEndpointData, @errors.RosError]
 
 pub fn ros_name_to_dds(String, @names.DdsTopicKind) -> Result[String, @errors.RosError]
+
+pub fn ros_parameter_type_is_valid(Int32) -> Bool
 
 pub fn ros_service_payload_from_cdr(Bytes) -> Result[(@endpoints.RosServicePayloadHeader, Bytes), @errors.RosError]
 
@@ -148,6 +202,8 @@ pub fn ros_type_hash_is_valid(String) -> Bool
 pub fn ros_type_path_to_dds(String) -> Result[String, @errors.RosError]
 
 pub fn ros_type_to_dds(String, String, String) -> Result[String, @errors.RosError]
+
+pub fn to_yaml(@dynamic.Value) -> Result[String, @errors.RosError]
 
 pub fn validate_ros_discovery_info_endpoint(@discovery.SedpEndpointData, @discovery.SedpEndpointKind) -> Result[Unit, @errors.RosError]
 
@@ -177,6 +233,8 @@ pub using @sensor_msgs {type JointState}
 pub using @sensor_msgs {type LaserScan}
 
 pub using @nav_msgs {type MapMetaData}
+
+pub using @introspection {type MessageSchema}
 
 pub using @sensor_msgs {type NavSatFix}
 
@@ -256,6 +314,12 @@ pub using @names {type RosTypeIdentity}
 
 pub using @names {type RosTypeReference}
 
+pub using @introspection {type SchemaCollection}
+
+pub using @introspection {type SchemaField}
+
+pub using @introspection {type SchemaMessage}
+
 pub using @std_msgs {type StringMessage}
 
 pub using @builtin_interfaces {type Time}
@@ -267,6 +331,8 @@ pub using @geometry_msgs {type TransformStamped}
 pub using @geometry_msgs {type Twist}
 
 pub using @geometry_msgs {type TwistWithCovariance}
+
+pub using @dynamic {type Value}
 
 pub using @geometry_msgs {type Vector3}
 

@@ -116,21 +116,21 @@ fn ManagedNodeFixture::close(self : ManagedNodeFixture) -> Unit {
 
 ///|
 async fn managed_node_fixture() -> ManagedNodeFixture {
-  let client_prefix = @rtps.GuidPrefix::from_array([
+  let client_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let server_prefix = @rtps.GuidPrefix::from_array([
+  let server_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let participant_id = @rtps.EntityId::new(b"prt", 0xC1).unwrap()
-  let spdp_reader = @rtps.EntityId::new(
+  let vendor_id = @core.VendorId::new(1, 15)
+  let participant_id = @core.EntityId::new(b"prt", 0xC1).unwrap()
+  let spdp_reader = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let spdp_writer = @rtps.EntityId::new(
+  let spdp_writer = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
   let client_discovery_socket = @wire.Udp::bind(
     @wire.udp_ipv4_addr(0x7F000001U, 0),
@@ -146,8 +146,8 @@ async fn managed_node_fixture() -> ManagedNodeFixture {
   let server_discovery_locator = server_discovery_socket
     .local_unicast_locator()
     .unwrap()
-  let client_data = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(client_prefix, participant_id),
+  let client_data = @rtps_discovery.SpdpParticipantData::new(
+    @core.Guid::new(client_prefix, participant_id),
     vendor_id,
     0,
     60,
@@ -155,8 +155,8 @@ async fn managed_node_fixture() -> ManagedNodeFixture {
     0,
   )
   client_data.add_metatraffic_unicast(client_discovery_locator)
-  let server_data = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(server_prefix, participant_id),
+  let server_data = @rtps_discovery.SpdpParticipantData::new(
+    @core.Guid::new(server_prefix, participant_id),
     vendor_id,
     0,
     60,

@@ -249,7 +249,7 @@ fn RosActionClient::is_dispatched(self : RosActionClient) -> Bool {
 /// Dispatcher-owned action clients reject this public entry point.
 pub async fn RosActionClient::handle_message(
   self : RosActionClient,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {

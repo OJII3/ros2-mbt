@@ -1,13 +1,13 @@
 ///|
 fn best_effort_test_handle(
   reader : DataReader,
-  submessage : @rtps.Submessage,
-) -> @rtps.DataSubmessage? {
-  let prefix = @rtps.GuidPrefix::from_array([
+  submessage : @core.Submessage,
+) -> @core.DataSubmessage? {
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let message = @rtps.Message::new(
-    @rtps.Header::new(prefix, @rtps.VendorId::new(1, 15)),
+  let message = @core.Message::new(
+    @core.Header::new(prefix, @core.VendorId::new(1, 15)),
   )
   message.add(submessage)
   match
@@ -21,8 +21,8 @@ fn best_effort_test_handle(
 fn best_effort_test_data(
   reader : DataReader,
   sequence : Int64,
-) -> @rtps.Submessage {
-  @rtps.DataSubmessage::new(
+) -> @core.Submessage {
+  @core.DataSubmessage::new(
     reader.state.reader_id,
     reader.state.writer_id,
     sequence,
@@ -36,9 +36,9 @@ fn best_effort_test_fragment(
   sequence : Int64,
   starting : UInt32,
   sample_size : UInt32,
-) -> @rtps.Submessage {
-  @rtps.DataFragSubmessage::new(
-    @rtps.EntityId::unknown(),
+) -> @core.Submessage {
+  @core.DataFragSubmessage::new(
+    @core.EntityId::unknown(),
     reader.state.writer_id,
     sequence,
     starting,
@@ -55,18 +55,20 @@ fn best_effort_test_fragment(
 async test "best-effort reader skips malformed DATA and keeps later submessages" {
   let socket = Udp::bind(udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer socket.close()
-  let reader = DataReader::new(
+  let reader = DataReader::new({
     socket,
-    @rtps.EntityId::new(b"rdr", 0x04).unwrap(),
-    @rtps.EntityId::new(b"wrt", 0x03).unwrap(),
-  )
-  let prefix = @rtps.GuidPrefix::from_array([
+    reader_id: @core.EntityId::new(b"rdr", 0x04).unwrap(),
+    writer_id: @core.EntityId::new(b"wrt", 0x03).unwrap(),
+    writer_prefix: None,
+    participant_prefix: None,
+  })
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let message = @rtps.Message::new(
-    @rtps.Header::new(prefix, @rtps.VendorId::new(1, 15)),
+  let message = @core.Message::new(
+    @core.Header::new(prefix, @core.VendorId::new(1, 15)),
   )
-  message.add(@rtps.Submessage::new(Data, 0x01, b"short"))
+  message.add(@core.Submessage::new(Data, 0x01, b"short"))
   message.add(best_effort_test_data(reader, 1L))
   let sample = match
     reader.handle_message(message, udp_ipv4_addr(0x7F000001U, 12345)).unwrap() {
@@ -80,11 +82,13 @@ async test "best-effort reader skips malformed DATA and keeps later submessages"
 async test "best-effort history stays bounded and rejects duplicate and expired DATA" {
   let socket = Udp::bind(udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer socket.close()
-  let reader = DataReader::new(
+  let reader = DataReader::new({
     socket,
-    @rtps.EntityId::new(b"rdr", 0x04).unwrap(),
-    @rtps.EntityId::new(b"wrt", 0x03).unwrap(),
-  )
+    reader_id: @core.EntityId::new(b"rdr", 0x04).unwrap(),
+    writer_id: @core.EntityId::new(b"wrt", 0x03).unwrap(),
+    writer_prefix: None,
+    participant_prefix: None,
+  })
   for sequence in 1..<10001 {
     assert_true(
       best_effort_test_handle(
@@ -126,11 +130,13 @@ async test "best-effort history stays bounded and rejects duplicate and expired 
 async test "best-effort caps incomplete samples and preserves out-of-order fragments" {
   let socket = Udp::bind(udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer socket.close()
-  let reader = DataReader::new(
+  let reader = DataReader::new({
     socket,
-    @rtps.EntityId::new(b"rdr", 0x04).unwrap(),
-    @rtps.EntityId::new(b"wrt", 0x03).unwrap(),
-  )
+    reader_id: @core.EntityId::new(b"rdr", 0x04).unwrap(),
+    writer_id: @core.EntityId::new(b"wrt", 0x03).unwrap(),
+    writer_prefix: None,
+    participant_prefix: None,
+  })
   for sequence in 1..<1001 {
     assert_true(
       best_effort_test_handle(
@@ -182,11 +188,13 @@ async test "best-effort caps incomplete samples and preserves out-of-order fragm
 async test "best-effort enforces its reassembly payload budget before allocating" {
   let socket = Udp::bind(udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer socket.close()
-  let reader = DataReader::new(
+  let reader = DataReader::new({
     socket,
-    @rtps.EntityId::new(b"rdr", 0x04).unwrap(),
-    @rtps.EntityId::new(b"wrt", 0x03).unwrap(),
-  )
+    reader_id: @core.EntityId::new(b"rdr", 0x04).unwrap(),
+    writer_id: @core.EntityId::new(b"wrt", 0x03).unwrap(),
+    writer_prefix: None,
+    participant_prefix: None,
+  })
   assert_true(
     best_effort_test_handle(
       reader,
@@ -197,7 +205,7 @@ async test "best-effort enforces its reassembly payload budget before allocating
   assert_eq(reader.state.state.incomplete_fragment_sequences().length(), 0)
   let payload = Bytes::from_array(Array::make(1024, 0))
   for sequence in 1..<4 {
-    let fragment = @rtps.DataFragSubmessage::new(
+    let fragment = @core.DataFragSubmessage::new(
       reader.state.reader_id,
       reader.state.writer_id,
       sequence.to_int64(),

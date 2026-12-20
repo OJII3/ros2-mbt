@@ -1,29 +1,29 @@
 ///|
 test "ROS discovery graph removes endpoints and participants from ROS graph" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
   ]).unwrap()
-  let participant_guid = @rtps.Guid::new(
+  let participant_guid = @core.Guid::new(
     prefix,
-    @rtps.EntityId::new(b"prt", 0xC1).unwrap(),
+    @core.EntityId::new(b"prt", 0xC1).unwrap(),
   )
-  let participant = @rtps.SpdpParticipantData::new(
+  let participant = @rtps_discovery.SpdpParticipantData::new(
     participant_guid,
-    @rtps.VendorId::new(1, 15),
+    @core.VendorId::new(1, 15),
     0,
     60,
     0,
-    @rtps.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
+    @rtps_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
   )
-  let publication = @rtps.SedpEndpointData::new(
+  let publication = @rtps_discovery.SedpEndpointData::new(
     Publication,
-    @rtps.Guid::new(prefix, @rtps.EntityId::new(b"pub", 0xC2).unwrap()),
+    @core.Guid::new(prefix, @core.EntityId::new(b"pub", 0xC2).unwrap()),
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
-  let subscription = @rtps.SedpEndpointData::new(
+  let subscription = @rtps_discovery.SedpEndpointData::new(
     Subscription,
-    @rtps.Guid::new(prefix, @rtps.EntityId::new(b"sub", 0xC7).unwrap()),
+    @core.Guid::new(prefix, @core.EntityId::new(b"sub", 0xC7).unwrap()),
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
@@ -83,22 +83,22 @@ test "ROS discovery graph upserts ROS participant entities" {
 ///|
 test "ROS discovery graph snapshots isolate ROS participant state" {
   let graph = @ros.RosDiscoveryGraph::new()
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant_guid = @rtps.Guid::new(
+  let participant_guid = @core.Guid::new(
     prefix,
-    @rtps.EntityId::new(b"prt", 0xC1).unwrap(),
+    @core.EntityId::new(b"prt", 0xC1).unwrap(),
   )
-  let publication = @rtps.SedpEndpointData::new(
+  let publication = @rtps_discovery.SedpEndpointData::new(
     Publication,
-    @rtps.Guid::new(prefix, @rtps.EntityId::new(b"pub", 0xC2).unwrap()),
+    @core.Guid::new(prefix, @core.EntityId::new(b"pub", 0xC2).unwrap()),
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
-  let subscription = @rtps.SedpEndpointData::new(
+  let subscription = @rtps_discovery.SedpEndpointData::new(
     Subscription,
-    @rtps.Guid::new(prefix, @rtps.EntityId::new(b"sub", 0xC7).unwrap()),
+    @core.Guid::new(prefix, @core.EntityId::new(b"sub", 0xC7).unwrap()),
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()

@@ -10,77 +10,58 @@ pub struct DataReader {
 ///|
 /// Sans-I/O best-effort RTPS reader state for one remote writer.
 pub struct DataReaderState {
-  priv reader_id : @rtps.EntityId
-  priv writer_id : @rtps.EntityId
-  priv writer_prefix : @rtps.GuidPrefix?
-  priv participant_prefix : @rtps.GuidPrefix?
+  priv reader_id : @core.EntityId
+  priv writer_id : @core.EntityId
+  priv writer_prefix : @core.GuidPrefix?
+  priv participant_prefix : @core.GuidPrefix?
   priv state : ReliableDataReader
 }
 
 ///|
+/// Raw wire settings for one best-effort reader. `writer_prefix` filters
+/// incoming GUID prefixes when present; `participant_prefix` filters INFO_DST
+/// destinations when present.
+pub(all) struct RtpsReaderConfig {
+  socket : Udp
+  reader_id : @core.EntityId
+  writer_id : @core.EntityId
+  writer_prefix : @core.GuidPrefix?
+  participant_prefix : @core.GuidPrefix?
+}
+
+///|
+/// Raw wire settings for a sans-I/O reader state.
+pub(all) struct RtpsReaderStateConfig {
+  reader_id : @core.EntityId
+  writer_id : @core.EntityId
+  writer_prefix : @core.GuidPrefix?
+  participant_prefix : @core.GuidPrefix?
+}
+
+///|
 /// Create a reader for one local reader entity and one remote writer entity.
-pub fn DataReader::new(
-  socket : Udp,
-  reader_id : @rtps.EntityId,
-  writer_id : @rtps.EntityId,
-) -> DataReader {
-  { socket, state: DataReaderState::new(reader_id, writer_id), }
+pub fn DataReader::new(config : RtpsReaderConfig) -> DataReader {
+  {
+    socket: config.socket,
+    state: DataReaderState::new({
+      reader_id: config.reader_id,
+      writer_id: config.writer_id,
+      writer_prefix: config.writer_prefix,
+      participant_prefix: config.participant_prefix,
+    }),
+  }
 }
 
 ///|
 /// Create a Sans-I/O reader for one local reader entity and one remote writer.
-pub fn DataReaderState::new(
-  reader_id : @rtps.EntityId,
-  writer_id : @rtps.EntityId,
-) -> DataReaderState {
+pub fn DataReaderState::new(config : RtpsReaderStateConfig) -> DataReaderState {
   {
-    reader_id,
-    writer_id,
-    writer_prefix: None,
-    participant_prefix: None,
-    state: ReliableDataReader::new(reader_id, writer_id),
+    reader_id: config.reader_id,
+    writer_id: config.writer_id,
+    writer_prefix: config.writer_prefix,
+    participant_prefix: config.participant_prefix,
+    state: ReliableDataReader::new(config.reader_id, config.writer_id),
   }
-}
-
-///|
-/// When `participant_prefix` is supplied, INFO_DST submessages addressed to
-/// another participant are filtered out.
-pub fn DataReader::new_for_publication(
-  socket : Udp,
-  reader_id : @rtps.EntityId,
-  publication : @rtps.SedpEndpointData,
-  participant_prefix? : @rtps.GuidPrefix,
-) -> Result[DataReader, @errors.RosError] {
-  match
-    DataReaderState::new_for_publication(
-      reader_id,
-      publication,
-      participant_prefix?,
-    ) {
-    Ok(state) => Ok({ socket, state, })
-    Err(message) => Err(message)
-  }
-}
-
-///|
-/// Create a Sans-I/O reader targeting a discovered SEDP publication endpoint.
-pub fn DataReaderState::new_for_publication(
-  reader_id : @rtps.EntityId,
-  publication : @rtps.SedpEndpointData,
-  participant_prefix? : @rtps.GuidPrefix,
-) -> Result[DataReaderState, @errors.RosError] {
-  if publication.kind() != Publication {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "a DataReader target must be an SEDP publication",
-      ),
-    )
-  }
-  Ok({
-    ..DataReaderState::new(reader_id, publication.endpoint_guid().entity_id()),
-    writer_prefix: Some(publication.endpoint_guid().prefix()),
-    participant_prefix,
-  })
 }
 
 ///|
@@ -93,7 +74,7 @@ pub fn DataReader::local_addr(self : DataReader) -> @socket.Addr {
 /// Receive one sample from the configured remote writer.
 pub async fn DataReader::receive(
   self : DataReader,
-) -> Result[(@rtps.DataSubmessage, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.DataSubmessage, @socket.Addr), @errors.RosError] {
   while true {
     let (message, source) = match
       receive_rtps_message_skipping_malformed(self.socket) {
@@ -114,9 +95,9 @@ pub async fn DataReader::receive(
 /// Process one already-received RTPS message for this reader.
 pub fn DataReader::handle_message(
   self : DataReader,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
-) -> Result[(@rtps.DataSubmessage, @socket.Addr)?, @errors.RosError] {
+) -> Result[(@core.DataSubmessage, @socket.Addr)?, @errors.RosError] {
   match self.state.handle_message(message) {
     Ok(Some(data)) => Ok(Some((data, source)))
     Ok(None) => Ok(None)
@@ -128,8 +109,8 @@ pub fn DataReader::handle_message(
 /// Process one already-received RTPS message without performing I/O.
 pub fn DataReaderState::handle_message(
   self : DataReaderState,
-  message : @rtps.Message,
-) -> Result[@rtps.DataSubmessage?, @errors.RosError] {
+  message : @core.Message,
+) -> Result[@core.DataSubmessage?, @errors.RosError] {
   let submessages = message.submessages()
   let destinations = match transport_destination_contexts(message) {
     Ok(value) => value
@@ -146,7 +127,7 @@ pub fn DataReaderState::handle_message(
     }
     match submessage.id() {
       Data => {
-        let data = match @rtps.DataSubmessage::from_submessage(submessage) {
+        let data = match @core.DataSubmessage::from_submessage(submessage) {
           Ok(value) => value
           Err(_) => continue
         }
@@ -156,7 +137,7 @@ pub fn DataReaderState::handle_message(
         }
         if (
             data.reader_id() != self.reader_id &&
-            data.reader_id() != @rtps.EntityId::unknown()
+            data.reader_id() != @core.EntityId::unknown()
           ) ||
           data.writer_id() != self.writer_id ||
           !prefix_matches {
@@ -175,7 +156,7 @@ pub fn DataReaderState::handle_message(
       }
       DataFrag => {
         let fragment = match
-          @rtps.DataFragSubmessage::from_submessage(submessage) {
+          @core.DataFragSubmessage::from_submessage(submessage) {
           Ok(value) => value
           Err(_) => continue
         }

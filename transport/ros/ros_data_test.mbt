@@ -5,10 +5,10 @@ async test "ROS subscription validates the topic identity" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let best_effort_qos = @rtps.SedpQos::new(
-    @rtps.RELIABILITY_BEST_EFFORT,
-    @rtps.DURABILITY_VOLATILE,
-    @rtps.HISTORY_KEEP_LAST,
+  let best_effort_qos = @rtps_discovery.SedpQos::new(
+    @rtps_discovery.RELIABILITY_BEST_EFFORT,
+    @rtps_discovery.DURABILITY_VOLATILE,
+    @rtps_discovery.HISTORY_KEEP_LAST,
     1,
   )
   let other_topic = match
@@ -17,15 +17,15 @@ async test "ROS subscription validates the topic identity" {
     Err(message) => fail(message.to_string())
   }
   let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let writer_id = match @rtps.EntityId::new(b"pub", 0xC2) {
+  let writer_id = match @core.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let reader_id = match @rtps.EntityId::new(b"sub", 0xC7) {
+  let reader_id = match @core.EntityId::new(b"sub", 0xC7) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -41,7 +41,7 @@ async test "ROS subscription validates the topic identity" {
     @ros.ros_topic_to_sedp(
       topic,
       Publication,
-      @rtps.Guid::new(prefix, writer_id),
+      @core.Guid::new(prefix, writer_id),
       qos=best_effort_qos,
     ) {
     Ok(value) => value
@@ -63,22 +63,22 @@ async test "ROS subscription receives a payload from the reliable publisher" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let best_effort_qos = @rtps.SedpQos::new(
-    @rtps.RELIABILITY_BEST_EFFORT,
-    @rtps.DURABILITY_VOLATILE,
-    @rtps.HISTORY_KEEP_LAST,
+  let best_effort_qos = @rtps_discovery.SedpQos::new(
+    @rtps_discovery.RELIABILITY_BEST_EFFORT,
+    @rtps_discovery.DURABILITY_VOLATILE,
+    @rtps_discovery.HISTORY_KEEP_LAST,
     1,
   )
   let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let writer_id = match @rtps.EntityId::new(b"pub", 0xC2) {
+  let writer_id = match @core.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let reader_id = match @rtps.EntityId::new(b"sub", 0xC7) {
+  let reader_id = match @core.EntityId::new(b"sub", 0xC7) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -98,7 +98,7 @@ async test "ROS subscription receives a payload from the reliable publisher" {
     @ros.ros_topic_to_sedp(
       topic,
       Publication,
-      @rtps.Guid::new(prefix, writer_id),
+      @core.Guid::new(prefix, writer_id),
       qos=best_effort_qos,
     ) {
     Ok(value) => value
@@ -109,7 +109,7 @@ async test "ROS subscription receives a payload from the reliable publisher" {
     @ros.ros_topic_to_sedp(
       topic,
       Subscription,
-      @rtps.Guid::new(prefix, reader_id),
+      @core.Guid::new(prefix, reader_id),
       qos=best_effort_qos,
     ) {
     Ok(value) => value
@@ -122,7 +122,7 @@ async test "ROS subscription receives a payload from the reliable publisher" {
         topic,
         socket: sender,
         guid_prefix: prefix,
-        vendor_id: @rtps.VendorId::new(1, 15),
+        vendor_id: @core.VendorId::new(1, 15),
         writer_id,
         first_sequence_number: 1L,
       },

@@ -1,15 +1,15 @@
 ///|
 async test "reliable ROS graph facade exchanges participant entities" {
   let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let writer_id = match @rtps.EntityId::new(b"pub", 0xC2) {
+  let writer_id = match @core.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let reader_id = match @rtps.EntityId::new(b"sub", 0xC7) {
+  let reader_id = match @core.EntityId::new(b"sub", 0xC7) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -28,7 +28,7 @@ async test "reliable ROS graph facade exchanges participant entities" {
   let publication = match
     @ros_types.ros_discovery_info_to_sedp(
       Publication,
-      @rtps.Guid::new(prefix, writer_id),
+      @core.Guid::new(prefix, writer_id),
     ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
@@ -37,7 +37,7 @@ async test "reliable ROS graph facade exchanges participant entities" {
   let subscription = match
     @ros_types.ros_discovery_info_to_sedp(
       Subscription,
-      @rtps.Guid::new(prefix, reader_id),
+      @core.Guid::new(prefix, reader_id),
     ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
@@ -47,7 +47,7 @@ async test "reliable ROS graph facade exchanges participant entities" {
     @ros.ReliableRosDiscoveryPublisher::new_for_subscription({
       socket: sender,
       guid_prefix: prefix,
-      vendor_id: @rtps.VendorId::new(1, 15),
+      vendor_id: @core.VendorId::new(1, 15),
       writer_id,
       subscription,
       first_sequence_number: 1L,
@@ -59,7 +59,7 @@ async test "reliable ROS graph facade exchanges participant entities" {
     @ros.ReliableRosDiscoverySubscription::new_for_publication({
       socket: receiver,
       guid_prefix: prefix,
-      vendor_id: @rtps.VendorId::new(1, 15),
+      vendor_id: @core.VendorId::new(1, 15),
       reader_id,
       publication,
     }) {
@@ -70,7 +70,7 @@ async test "reliable ROS graph facade exchanges participant entities" {
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
   let node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
   node.add_writer_gid(
-    @ros_types.gid_from_guid(@rtps.Guid::new(prefix, writer_id)).unwrap(),
+    @ros_types.gid_from_guid(@core.Guid::new(prefix, writer_id)).unwrap(),
   )
   info.add_node(node)
   match publisher.announce_once(info) {
@@ -104,18 +104,18 @@ async test "reliable ROS graph facade exchanges participant entities" {
 ///|
 test "ROS graph endpoint validation requires reliable matching SEDP data" {
   let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let writer_id = match @rtps.EntityId::new(b"pub", 0xC2) {
+  let writer_id = match @core.EntityId::new(b"pub", 0xC2) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   let endpoint = match
-    @rtps.SedpEndpointData::new(
+    @rtps_discovery.SedpEndpointData::new(
       Publication,
-      @rtps.Guid::new(prefix, writer_id),
+      @core.Guid::new(prefix, writer_id),
       @ros_types.ROS_DISCOVERY_INFO_TOPIC_NAME,
       @ros_types.ROS_DISCOVERY_INFO_TYPE_NAME,
     ) {
@@ -123,7 +123,11 @@ test "ROS graph endpoint validation requires reliable matching SEDP data" {
     Err(message) => fail(message.to_string())
   }
   endpoint.add_parameter(
-    @rtps.qos_reliability(@rtps.RELIABILITY_BEST_EFFORT, 0, 0),
+    @rtps_discovery.qos_reliability(
+      @rtps_discovery.RELIABILITY_BEST_EFFORT,
+      0,
+      0,
+    ),
   )
   assert_true(
     @ros_types.validate_ros_discovery_info_endpoint(endpoint, Publication)

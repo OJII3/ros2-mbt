@@ -3,10 +3,10 @@
 pub async fn send_ros_discovery_info(
   socket : @wire.Udp,
   info : @ros_types.ParticipantEntitiesInfo,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
-  reader_id : @rtps.EntityId,
-  writer_id : @rtps.EntityId,
+  guid_prefix : @core.GuidPrefix,
+  vendor_id : @core.VendorId,
+  reader_id : @core.EntityId,
+  writer_id : @core.EntityId,
   writer_sequence_number : Int64,
   destination : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
@@ -14,7 +14,7 @@ pub async fn send_ros_discovery_info(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let data = @rtps.DataSubmessage::new(
+  let data = @core.DataSubmessage::new(
     reader_id, writer_id, writer_sequence_number, payload,
   )
   @wire.send_rtps_message(
@@ -40,7 +40,7 @@ pub async fn receive_ros_discovery_info(
     if submessage.id() != Data {
       continue
     }
-    let data = match @rtps.DataSubmessage::from_submessage(submessage) {
+    let data = match @core.DataSubmessage::from_submessage(submessage) {
       Ok(value) => value
       Err(message) => return Err(message)
     }

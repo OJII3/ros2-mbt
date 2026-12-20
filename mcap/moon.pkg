@@ -22,3 +22,5 @@ import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/encoding/utf8",
 } for "test"
+
+supported_targets = "native"

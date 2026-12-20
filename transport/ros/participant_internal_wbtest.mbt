@@ -9,16 +9,16 @@ async fn[T] wbtest_receive(receive : async () -> T) -> T {
 ///|
 async fn wbtest_receive_message(
   socket : @wire.Udp,
-) -> Result[(@rtps.Message, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.Message, @socket.Addr), @errors.RosError] {
   @wire.receive_rtps_message(socket)
 }
 
 ///|
 async fn wbtest_send_data(
   socket : @wire.Udp,
-  data : @rtps.DataSubmessage,
-  guid_prefix : @rtps.GuidPrefix,
-  vendor_id : @rtps.VendorId,
+  data : @core.DataSubmessage,
+  guid_prefix : @core.GuidPrefix,
+  vendor_id : @core.VendorId,
   destination : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   @wire.send_rtps_message(
@@ -40,7 +40,7 @@ async fn wbtest_participant_history_sequences(
     for submessage in message.submessages() {
       if submessage.id() == Data {
         sequences.push(
-          @rtps.DataSubmessage::from_submessage(submessage)
+          @core.DataSubmessage::from_submessage(submessage)
           .unwrap()
           .writer_sequence_number(),
         )
@@ -60,20 +60,20 @@ async test "SPDP refresh reuses registered history and new or rediscovered peers
   defer remote1_socket.close()
   let remote2_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer remote2_socket.close()
-  let participant_id = @rtps.EntityId::new(
+  let participant_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let reader_id = @rtps.EntityId::new(
+  let reader_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let participants : Array[@rtps.SpdpParticipantData] = []
+  let participants : Array[@rtps_discovery.SpdpParticipantData] = []
   for id in 0..<3 {
     participants.push(
-      @rtps.SpdpParticipantData::new(
-        @rtps.Guid::new(
-          @rtps.GuidPrefix::from_array([
+      @rtps_discovery.SpdpParticipantData::new(
+        @core.Guid::new(
+          @core.GuidPrefix::from_array([
             id.to_byte(),
             1,
             2,
@@ -89,7 +89,7 @@ async test "SPDP refresh reuses registered history and new or rediscovered peers
           ]).unwrap(),
           participant_id,
         ),
-        @rtps.VendorId::new(1, 15),
+        @core.VendorId::new(1, 15),
         0,
         60,
         0U,
@@ -116,11 +116,11 @@ async test "SPDP refresh reuses registered history and new or rediscovered peers
   for id in 1..<3 {
     node
     .register_endpoint(
-      @rtps.SedpEndpointData::new(
+      @rtps_discovery.SedpEndpointData::new(
         Publication,
-        @rtps.Guid::new(
+        @core.Guid::new(
           participants[0].participant_guid().prefix(),
-          @rtps.EntityId::new(Bytes::from_array([id.to_byte(), 0, 0]), 0x02).unwrap(),
+          @core.EntityId::new(Bytes::from_array([id.to_byte(), 0, 0]), 0x02).unwrap(),
         ),
         "rt/chatter",
         "std_msgs::msg::dds_::String_",
@@ -189,12 +189,12 @@ async test "SPDP refresh reuses registered history and new or rediscovered peers
 
 ///|
 async test "automatic ROS graph information cache follows endpoint changes" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant = @wire.new_ddsi_participant({
+  let participant = @discovery.new_ddsi_participant({
     guid_prefix: prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
@@ -213,7 +213,7 @@ async test "automatic ROS graph information cache follows endpoint changes" {
   }).unwrap()
   node.set_ros_node_identity("/demo", "talker").unwrap()
   assert_true(node.ros_graph.latest_graph_info is Some(_))
-  let writer_id = @rtps.EntityId::new(b"pub", 0xC2).unwrap()
+  let writer_id = @core.EntityId::new(b"pub", 0xC2).unwrap()
   let topic = @ros_types.RosTopic::from_name(
     "/chatter", "std_msgs", "msg", "String",
   ).unwrap()
@@ -222,7 +222,7 @@ async test "automatic ROS graph information cache follows endpoint changes" {
     topic,
     Publication,
     writer_id,
-    @rtps.SedpQos::default(),
+    @rtps_discovery.SedpQos::default(),
   )
   .unwrap()
   let cached = match node.ros_graph.latest_graph_info {
@@ -230,7 +230,7 @@ async test "automatic ROS graph information cache follows endpoint changes" {
     None => fail("automatic ROS graph information was not cached")
   }
   assert_eq(cached.node_entities_info_seq()[0].writer_gid_seq().length(), 1)
-  node.unregister_endpoint(@rtps.Guid::new(prefix, writer_id)).unwrap()
+  node.unregister_endpoint(@core.Guid::new(prefix, writer_id)).unwrap()
   let cleared = match node.ros_graph.latest_graph_info {
     Some(value) => value
     None => fail("automatic ROS graph information was not refreshed")
@@ -241,12 +241,12 @@ async test "automatic ROS graph information cache follows endpoint changes" {
 
 ///|
 async test "endpoint registration separates admission from send failures" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let data = @wire.new_ddsi_participant({
+  let data = @discovery.new_ddsi_participant({
     guid_prefix: prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0U,
     participant_id: 0U,
     ip: 0x7F000001U,
@@ -263,9 +263,9 @@ async test "endpoint registration separates admission from send failures" {
     domain_id: 0U,
     first_sequence_number: 1L,
   }).unwrap()
-  let endpoint = @rtps.SedpEndpointData::new(
+  let endpoint = @rtps_discovery.SedpEndpointData::new(
     Publication,
-    @rtps.Guid::new(prefix, @rtps.EntityId::new(b"pub", 0x02).unwrap()),
+    @core.Guid::new(prefix, @core.EntityId::new(b"pub", 0x02).unwrap()),
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
@@ -275,21 +275,21 @@ async test "endpoint registration separates admission from send failures" {
   assert_true(node.register_endpoint(endpoint) is Err(_))
   assert_eq(node.local_endpoints().length(), 1)
 
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let spdp_writer_id = @rtps.EntityId::new(
+  let spdp_writer_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let spdp_reader_id = @rtps.EntityId::new(
+  let spdp_reader_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
   let remote_sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer remote_sender.close()
-  let remote = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(remote_prefix, spdp_writer_id),
+  let remote = @rtps_discovery.SpdpParticipantData::new(
+    @core.Guid::new(remote_prefix, spdp_writer_id),
     data.vendor_id(),
     0U,
     60,
@@ -309,9 +309,9 @@ async test "endpoint registration separates admission from send failures" {
     Err(message) => fail(message.to_string())
   }
   assert_true(received.1 is Participant(_))
-  let second = @rtps.SedpEndpointData::new(
+  let second = @rtps_discovery.SedpEndpointData::new(
     Publication,
-    @rtps.Guid::new(prefix, @rtps.EntityId::new(b"two", 0x02).unwrap()),
+    @core.Guid::new(prefix, @core.EntityId::new(b"two", 0x02).unwrap()),
     "rt/second",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
@@ -319,9 +319,9 @@ async test "endpoint registration separates admission from send failures" {
   assert_eq(node.local_endpoints().length(), 2)
   assert_eq(node.discovery.next_sedp_sequence_number(Publication), 3L)
   discovery_socket.close()
-  let third = @rtps.SedpEndpointData::new(
+  let third = @rtps_discovery.SedpEndpointData::new(
     Publication,
-    @rtps.Guid::new(prefix, @rtps.EntityId::new(b"tri", 0x02).unwrap()),
+    @core.Guid::new(prefix, @core.EntityId::new(b"tri", 0x02).unwrap()),
     "rt/third",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
@@ -339,31 +339,31 @@ async test "SPDP metadata changes replay retained SEDP from graph state" {
   defer user_socket.close()
   let remote_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer remote_socket.close()
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let participant_id = @rtps.EntityId::new(
+  let vendor_id = @core.VendorId::new(1, 15)
+  let participant_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let reader_id = @rtps.EntityId::new(
+  let reader_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let local_participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(local_prefix, participant_id),
+  let local_participant = @rtps_discovery.SpdpParticipantData::new(
+    @core.Guid::new(local_prefix, participant_id),
     vendor_id,
     0,
     60,
     0,
     0,
   )
-  let remote_participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(remote_prefix, participant_id),
+  let remote_participant = @rtps_discovery.SpdpParticipantData::new(
+    @core.Guid::new(remote_prefix, participant_id),
     vendor_id,
     0,
     60,
@@ -386,11 +386,11 @@ async test "SPDP metadata changes replay retained SEDP from graph state" {
   for id in 1..<3 {
     node
     .register_endpoint(
-      @rtps.SedpEndpointData::new(
+      @rtps_discovery.SedpEndpointData::new(
         Publication,
-        @rtps.Guid::new(
+        @core.Guid::new(
           local_prefix,
-          @rtps.EntityId::new(Bytes::from_array([id.to_byte(), 0, 0]), 0x02).unwrap(),
+          @core.EntityId::new(Bytes::from_array([id.to_byte(), 0, 0]), 0x02).unwrap(),
         ),
         "rt/chatter",
         "std_msgs::msg::dds_::String_",
@@ -402,7 +402,7 @@ async test "SPDP metadata changes replay retained SEDP from graph state" {
     let participant = if sequence == 1L {
       remote_participant
     } else {
-      let changed = @rtps.SpdpParticipantData::new(
+      let changed = @rtps_discovery.SpdpParticipantData::new(
         remote_participant.participant_guid(),
         vendor_id,
         0,
@@ -449,31 +449,31 @@ async test "failed SPDP replay retries on identical metadata and then suppresses
   defer user_socket.close()
   let remote_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer remote_socket.close()
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let participant_id = @rtps.EntityId::new(
+  let vendor_id = @core.VendorId::new(1, 15)
+  let participant_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let reader_id = @rtps.EntityId::new(
+  let reader_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let local_participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(local_prefix, participant_id),
+  let local_participant = @rtps_discovery.SpdpParticipantData::new(
+    @core.Guid::new(local_prefix, participant_id),
     vendor_id,
     0,
     60,
     0,
     0,
   )
-  let remote_participant = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(remote_prefix, participant_id),
+  let remote_participant = @rtps_discovery.SpdpParticipantData::new(
+    @core.Guid::new(remote_prefix, participant_id),
     vendor_id,
     0,
     60,
@@ -496,11 +496,11 @@ async test "failed SPDP replay retries on identical metadata and then suppresses
   for id in 1..<3 {
     node
     .register_endpoint(
-      @rtps.SedpEndpointData::new(
+      @rtps_discovery.SedpEndpointData::new(
         Publication,
-        @rtps.Guid::new(
+        @core.Guid::new(
           local_prefix,
-          @rtps.EntityId::new(Bytes::from_array([id.to_byte(), 0, 0]), 0x02).unwrap(),
+          @core.EntityId::new(Bytes::from_array([id.to_byte(), 0, 0]), 0x02).unwrap(),
         ),
         "rt/chatter",
         "std_msgs::msg::dds_::String_",
@@ -545,12 +545,12 @@ async test "failed SPDP replay retries on identical metadata and then suppresses
 
 ///|
 async test "endpoint rollback removes metadata when disposal fails" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant = @wire.new_ddsi_participant({
+  let participant = @discovery.new_ddsi_participant({
     guid_prefix: prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
@@ -566,21 +566,21 @@ async test "endpoint rollback removes metadata when disposal fails" {
     domain_id: 0,
     first_sequence_number: 1L,
   }).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let spdp_writer_id = @rtps.EntityId::new(
+  let spdp_writer_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let spdp_reader_id = @rtps.EntityId::new(
+  let spdp_reader_id = @core.EntityId::new(
     b"\x00\x01\x00",
-    @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
   let remote_sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer remote_sender.close()
-  let remote = @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(remote_prefix, spdp_writer_id),
+  let remote = @rtps_discovery.SpdpParticipantData::new(
+    @core.Guid::new(remote_prefix, spdp_writer_id),
     participant.vendor_id(),
     0U,
     60,
@@ -600,17 +600,17 @@ async test "endpoint rollback removes metadata when disposal fails" {
     is Participant(_),
   )
   node.set_ros_node_identity("/rollback", "talker").unwrap()
-  let publication_id = @rtps.EntityId::new(b"gph", 0xC2).unwrap()
-  let subscription_id = @rtps.EntityId::new(b"gph", 0xC7).unwrap()
+  let publication_id = @core.EntityId::new(b"gph", 0xC2).unwrap()
+  let subscription_id = @core.EntityId::new(b"gph", 0xC7).unwrap()
   node.register_ros_discovery_info(publication_id, subscription_id).unwrap()
   assert_eq(node.local_endpoints().length(), 2)
   assert_true(node.ros_graph.graph_publication_id is Some(_))
   discovery_socket.close()
-  node.rollback_endpoint_registration(@rtps.Guid::new(prefix, publication_id))
+  node.rollback_endpoint_registration(@core.Guid::new(prefix, publication_id))
   assert_eq(node.local_endpoints().length(), 1)
   assert_eq(
     node.local_endpoints()[0].endpoint_guid(),
-    @rtps.Guid::new(prefix, subscription_id),
+    @core.Guid::new(prefix, subscription_id),
   )
   assert_true(node.ros_graph.graph_publication_id is None)
   assert_true(node.ros_graph.latest_graph_info is Some(_))

@@ -1,24 +1,24 @@
 ///|
 async test "RosGraph forgets endpoints without breaking GUID pairing" {
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let prefix_a = @rtps.GuidPrefix::from_array([
+  let prefix_a = @core.GuidPrefix::from_array([
     1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let prefix_b = @rtps.GuidPrefix::from_array([
+  let prefix_b = @core.GuidPrefix::from_array([
     2, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let vendor_id = @rtps.VendorId::new(1, 15)
+  let vendor_id = @core.VendorId::new(1, 15)
   let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer socket.close()
   let locator = socket.local_unicast_locator().unwrap()
-  let graph_publication_id = @rtps.EntityId::new(b"gph", 0xC2).unwrap()
-  let graph_subscription_id = @rtps.EntityId::new(b"gph", 0xC7).unwrap()
+  let graph_publication_id = @core.EntityId::new(b"gph", 0xC2).unwrap()
+  let graph_subscription_id = @core.EntityId::new(b"gph", 0xC7).unwrap()
 
-  let subscription_a_guid = @rtps.Guid::new(
+  let subscription_a_guid = @core.Guid::new(
     prefix_a,
-    @rtps.EntityId::new(b"sub", 0xC7).unwrap(),
+    @core.EntityId::new(b"sub", 0xC7).unwrap(),
   )
   let subscription_a = @ros_types.ros_discovery_info_to_sedp(
     Subscription,
@@ -34,9 +34,9 @@ async test "RosGraph forgets endpoints without breaking GUID pairing" {
     first_sequence_number: 3L,
   }).unwrap()
 
-  let subscription_b_guid = @rtps.Guid::new(
+  let subscription_b_guid = @core.Guid::new(
     prefix_b,
-    @rtps.EntityId::new(b"sub", 0xC7).unwrap(),
+    @core.EntityId::new(b"sub", 0xC7).unwrap(),
   )
   let subscription_b = @ros_types.ros_discovery_info_to_sedp(
     Subscription,
@@ -52,9 +52,9 @@ async test "RosGraph forgets endpoints without breaking GUID pairing" {
     first_sequence_number: 7L,
   }).unwrap()
 
-  let publication_a_guid = @rtps.Guid::new(
+  let publication_a_guid = @core.Guid::new(
     prefix_a,
-    @rtps.EntityId::new(b"pub", 0xC2).unwrap(),
+    @core.EntityId::new(b"pub", 0xC2).unwrap(),
   )
   let publication_a = @ros_types.ros_discovery_info_to_sedp(
     Publication,
@@ -69,9 +69,9 @@ async test "RosGraph forgets endpoints without breaking GUID pairing" {
     publication: publication_a,
   }).unwrap()
 
-  let publication_b_guid = @rtps.Guid::new(
+  let publication_b_guid = @core.Guid::new(
     prefix_b,
-    @rtps.EntityId::new(b"pub", 0xC2).unwrap(),
+    @core.EntityId::new(b"pub", 0xC2).unwrap(),
   )
   let publication_b = @ros_types.ros_discovery_info_to_sedp(
     Publication,

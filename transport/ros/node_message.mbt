@@ -4,7 +4,7 @@
 pub async fn[T] RosNode::create_publisher_for(
   self : RosNode,
   topic_type : @ros_types.RosTopicType[T],
-  qos~ : @rtps.SedpQos = @rtps.SedpQos::reliable(),
+  qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),
 ) -> Result[RosNodePublisher[T], @errors.RosError] {
   let message_type = topic_type.message_type()
   self.create_publisher(
@@ -22,7 +22,7 @@ pub async fn[T] RosNode::create_subscription_for(
   self : RosNode,
   topic_type : @ros_types.RosTopicType[T],
   callback : async (T) -> Result[Unit, @errors.RosError],
-  qos~ : @rtps.SedpQos = @rtps.SedpQos::reliable(),
+  qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),
 ) -> Result[RosSubscriptionHandle, @errors.RosError] {
   let message_type = topic_type.message_type()
   self.create_subscription(

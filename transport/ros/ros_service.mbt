@@ -4,8 +4,8 @@ const SERVICE_REQUEST_HEARTBEAT_MS : Int32 = 200
 
 ///|
 fn validate_service_endpoint(
-  endpoint : @rtps.SedpEndpointData,
-  kind : @rtps.SedpEndpointKind,
+  endpoint : @rtps_discovery.SedpEndpointData,
+  kind : @rtps_discovery.SedpEndpointKind,
   topic_name : String,
   type_name : String,
 ) -> Result[Unit, @errors.RosError] {
@@ -27,8 +27,8 @@ fn validate_service_endpoint(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if qos.reliability() != @rtps.RELIABILITY_RELIABLE ||
-    qos.durability() != @rtps.DURABILITY_VOLATILE {
+  if qos.reliability() != @rtps_discovery.RELIABILITY_RELIABLE ||
+    qos.durability() != @rtps_discovery.DURABILITY_VOLATILE {
     return Err(
       @errors.RosError::protocol(
         "the discovered service endpoint has incompatible QoS",
@@ -40,17 +40,17 @@ fn validate_service_endpoint(
 
 ///|
 fn related_endpoint_guid(
-  endpoint : @rtps.SedpEndpointData,
-) -> Result[@rtps.Guid?, @errors.RosError] {
+  endpoint : @rtps_discovery.SedpEndpointData,
+) -> Result[@core.Guid?, @errors.RosError] {
   let parameters = match endpoint.to_parameter_list() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   for parameter in parameters.values() {
-    if parameter.id() != @rtps.PID_RELATED_ENTITY_GUID {
+    if parameter.id() != @core.PID_RELATED_ENTITY_GUID {
       continue
     }
-    let guid = match @rtps.Guid::from_bytes(parameter.value()) {
+    let guid = match @core.Guid::from_bytes(parameter.value()) {
       Ok(value) => value
       Err(message) =>
         return Err(
@@ -67,8 +67,8 @@ fn related_endpoint_guid(
 
 ///|
 fn validate_service_endpoint_pair(
-  request_endpoint : @rtps.SedpEndpointData,
-  response_endpoint : @rtps.SedpEndpointData,
+  request_endpoint : @rtps_discovery.SedpEndpointData,
+  response_endpoint : @rtps_discovery.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
   let request_related = match related_endpoint_guid(request_endpoint) {
     Ok(value) => value
@@ -116,9 +116,9 @@ pub extend RosServiceWireFormat with @moonbitlang/core/debug.Debug::{to_repr}
 ///|
 /// Return the service wire format used by a remote participant vendor.
 pub fn RosServiceWireFormat::from_vendor_id(
-  vendor_id : @rtps.VendorId,
+  vendor_id : @core.VendorId,
 ) -> RosServiceWireFormat {
-  if vendor_id == @rtps.VendorId::new(1, 16) {
+  if vendor_id == @core.VendorId::new(1, 16) {
     CycloneDdsPayload
   } else {
     DdsRpcInline
@@ -131,7 +131,7 @@ pub fn RosServiceWireFormat::from_vendor_id(
 /// inline payloads.
 pub fn RosParticipant::service_wire_format_for(
   self : RosParticipant,
-  endpoint : @rtps.SedpEndpointData,
+  endpoint : @rtps_discovery.SedpEndpointData,
 ) -> RosServiceWireFormat {
   match self.graph().participant_vendor_id(endpoint.participant_guid()) {
     Some(vendor) => RosServiceWireFormat::from_vendor_id(vendor)
@@ -140,7 +140,7 @@ pub fn RosParticipant::service_wire_format_for(
 }
 
 ///|
-fn service_payload_client_id(guid : @rtps.Guid) -> UInt64 {
+fn service_payload_client_id(guid : @core.Guid) -> UInt64 {
   let bytes = guid.to_bytes()
   let mut value = 0L.reinterpret_as_uint64()
   for index in 0..<8 {
@@ -161,12 +161,12 @@ pub(all) struct RosServiceClientConfig {
   service : @ros_types.RosService
   request_socket : @wire.Udp
   response_socket : @wire.Udp
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  request_writer_id : @rtps.EntityId
-  request_subscription : @rtps.SedpEndpointData
-  response_reader_id : @rtps.EntityId
-  response_publication : @rtps.SedpEndpointData
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  request_writer_id : @core.EntityId
+  request_subscription : @rtps_discovery.SedpEndpointData
+  response_reader_id : @core.EntityId
+  response_publication : @rtps_discovery.SedpEndpointData
   first_request_sequence_number : Int64
 }
 
@@ -276,7 +276,7 @@ fn RosServiceClient::is_open(self : RosServiceClient) -> Bool {
 /// datagrams internally.
 pub async fn RosServiceClient::handle_message(
   self : RosServiceClient,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -340,7 +340,7 @@ pub async fn[Req, Res] RosServiceClient::call(
 pub async fn RosServiceClient::request(
   self : RosServiceClient,
   serialized_request : Bytes,
-) -> Result[@rtps.SampleIdentity, @errors.RosError] {
+) -> Result[@core.SampleIdentity, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -354,7 +354,7 @@ pub async fn RosServiceClient::request(
 /// with this method.
 pub async fn RosServiceClient::receive_response(
   self : RosServiceClient,
-  request_identity : @rtps.SampleIdentity,
+  request_identity : @core.SampleIdentity,
 ) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
@@ -400,12 +400,12 @@ pub(all) struct RosServiceServerConfig {
   service : @ros_types.RosService
   request_socket : @wire.Udp
   response_socket : @wire.Udp
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  request_reader_id : @rtps.EntityId
-  request_publication : @rtps.SedpEndpointData
-  response_writer_id : @rtps.EntityId
-  response_subscription : @rtps.SedpEndpointData
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  request_reader_id : @core.EntityId
+  request_publication : @rtps_discovery.SedpEndpointData
+  response_writer_id : @core.EntityId
+  response_subscription : @rtps_discovery.SedpEndpointData
   first_response_sequence_number : Int64
 }
 
@@ -533,7 +533,7 @@ pub fn RosServiceServer::service(
 pub async fn[Req, Res] RosServiceServer::receive_request_for(
   self : RosServiceServer,
   service_type : @ros_types.RosServiceType[Req, Res],
-) -> Result[(Req, @rtps.SampleIdentity, @socket.Addr), @errors.RosError] {
+) -> Result[(Req, @core.SampleIdentity, @socket.Addr), @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -562,7 +562,7 @@ pub async fn[Req, Res] RosServiceServer::receive_request_for(
 /// `take_request_for` with a `RosServiceType`.
 pub async fn RosServiceServer::receive_request(
   self : RosServiceServer,
-) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr), @errors.RosError] {
+) -> Result[(Bytes, @core.SampleIdentity, @socket.Addr), @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -576,7 +576,7 @@ pub async fn RosServiceServer::receive_request(
 /// `RosServiceType`.
 pub async fn RosServiceServer::respond(
   self : RosServiceServer,
-  request_identity : @rtps.SampleIdentity,
+  request_identity : @core.SampleIdentity,
   serialized_response : Bytes,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -590,7 +590,7 @@ pub async fn RosServiceServer::respond(
 pub async fn[Req, Res] RosServiceServer::respond_for(
   self : RosServiceServer,
   service_type : @ros_types.RosServiceType[Req, Res],
-  request_identity : @rtps.SampleIdentity,
+  request_identity : @core.SampleIdentity,
   response : Res,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -628,7 +628,7 @@ pub async fn RosServiceServer::receive_response_control(
 /// datagrams internally.
 pub async fn RosServiceServer::handle_message(
   self : RosServiceServer,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -650,7 +650,7 @@ pub async fn RosServiceServer::handle_message(
 /// This is the low-level raw payload API; prefer `take_request_for`.
 pub fn RosServiceServer::take_request(
   self : RosServiceServer,
-) -> Result[(Bytes, @rtps.SampleIdentity, @socket.Addr)?, @errors.RosError] {
+) -> Result[(Bytes, @core.SampleIdentity, @socket.Addr)?, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -662,7 +662,7 @@ pub fn RosServiceServer::take_request(
 pub fn[Req, Res] RosServiceServer::take_request_for(
   self : RosServiceServer,
   service_type : @ros_types.RosServiceType[Req, Res],
-) -> Result[(Req, @rtps.SampleIdentity, @socket.Addr)?, @errors.RosError] {
+) -> Result[(Req, @core.SampleIdentity, @socket.Addr)?, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -690,10 +690,10 @@ pub fn[Req, Res] RosServiceServer::take_request_for(
 fn RosParticipant::service_client_config(
   self : RosParticipant,
   service : @ros_types.RosService,
-  request_writer_id : @rtps.EntityId,
-  request_subscription : @rtps.SedpEndpointData,
-  response_reader_id : @rtps.EntityId,
-  response_publication : @rtps.SedpEndpointData,
+  request_writer_id : @core.EntityId,
+  request_subscription : @rtps_discovery.SedpEndpointData,
+  response_reader_id : @core.EntityId,
+  response_publication : @rtps_discovery.SedpEndpointData,
 ) -> RosServiceClientConfig {
   let socket = self.user_socket()
   {
@@ -714,10 +714,10 @@ fn RosParticipant::service_client_config(
 fn RosParticipant::service_server_config(
   self : RosParticipant,
   service : @ros_types.RosService,
-  request_reader_id : @rtps.EntityId,
-  request_publication : @rtps.SedpEndpointData,
-  response_writer_id : @rtps.EntityId,
-  response_subscription : @rtps.SedpEndpointData,
+  request_reader_id : @core.EntityId,
+  request_publication : @rtps_discovery.SedpEndpointData,
+  response_writer_id : @core.EntityId,
+  response_subscription : @rtps_discovery.SedpEndpointData,
 ) -> RosServiceServerConfig {
   let socket = self.user_socket()
   {
@@ -741,7 +741,7 @@ async fn RosParticipant::register_managed_service_client(
   ownership : RosOwnedResources,
   request_type_hash? : String,
   response_type_hash? : String,
-) -> Result[(@rtps.EntityId, @rtps.EntityId), @errors.RosError] {
+) -> Result[(@core.EntityId, @core.EntityId), @errors.RosError] {
   let request_writer_id = match self.allocate_endpoint_id(0x03) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -772,7 +772,7 @@ async fn RosParticipant::register_managed_service_server(
   ownership : RosOwnedResources,
   request_type_hash? : String,
   response_type_hash? : String,
-) -> Result[(@rtps.EntityId, @rtps.EntityId), @errors.RosError] {
+) -> Result[(@core.EntityId, @core.EntityId), @errors.RosError] {
   let request_reader_id = match self.allocate_endpoint_id(0x04) {
     Ok(value) => value
     Err(message) => return Err(message)

@@ -1,12 +1,12 @@
 ///|
 priv struct RosGraphPublisherEntry {
-  guid : @rtps.Guid
+  guid : @core.Guid
   publisher : ReliableRosDiscoveryPublisher
 }
 
 ///|
 priv struct RosGraphSubscriptionEntry {
-  guid : @rtps.Guid
+  guid : @core.Guid
   subscription : ReliableRosDiscoverySubscription
 }
 
@@ -17,8 +17,8 @@ priv struct RosGraphSubscriptionEntry {
 /// Kept separate from `RosParticipant` so graph discovery can evolve without
 /// expanding the participant's socket and DDSI lifecycle state.
 pub struct RosGraph {
-  priv mut graph_publication_id : @rtps.EntityId?
-  priv mut graph_subscription_id : @rtps.EntityId?
+  priv mut graph_publication_id : @core.EntityId?
+  priv mut graph_subscription_id : @core.EntityId?
   priv mut ros_node_namespace : String?
   priv mut ros_node_name : String?
   priv mut latest_graph_info : @ros_types.ParticipantEntitiesInfo?
@@ -49,8 +49,8 @@ fn RosGraph::ros_discovery_snapshot(self : RosGraph) -> RosDiscoveryState {
 ///|
 fn RosGraph::set_graph_endpoint_ids(
   self : RosGraph,
-  publication_id : @rtps.EntityId,
-  subscription_id : @rtps.EntityId,
+  publication_id : @core.EntityId,
+  subscription_id : @core.EntityId,
 ) -> Unit {
   self.graph_publication_id = Some(publication_id)
   self.graph_subscription_id = Some(subscription_id)
@@ -82,12 +82,12 @@ fn RosGraph::subscription_count(self : RosGraph) -> Int32 {
 ///|
 fn RosGraph::forget_local_endpoint_metadata(
   self : RosGraph,
-  participant_guid : @rtps.Guid,
-  endpoint_guid : @rtps.Guid,
+  participant_guid : @core.Guid,
+  endpoint_guid : @core.Guid,
 ) -> Unit {
   let prefix = participant_guid.prefix()
   match self.graph_publication_id {
-    Some(id) if endpoint_guid == @rtps.Guid::new(prefix, id) => {
+    Some(id) if endpoint_guid == @core.Guid::new(prefix, id) => {
       self.graph_publication_id = None
       self.graph_publishers = []
       self.latest_graph_info = None
@@ -95,7 +95,7 @@ fn RosGraph::forget_local_endpoint_metadata(
     _ => ()
   }
   match self.graph_subscription_id {
-    Some(id) if endpoint_guid == @rtps.Guid::new(prefix, id) => {
+    Some(id) if endpoint_guid == @core.Guid::new(prefix, id) => {
       self.graph_subscription_id = None
       self.graph_subscriptions = []
     }
@@ -106,7 +106,7 @@ fn RosGraph::forget_local_endpoint_metadata(
 ///|
 fn RosGraph::remove_ros_discovery_endpoint(
   self : RosGraph,
-  endpoint_guid : @rtps.Guid,
+  endpoint_guid : @core.Guid,
 ) -> Unit {
   self.ros_discovery.remove_endpoint(endpoint_guid)
 }
@@ -114,7 +114,7 @@ fn RosGraph::remove_ros_discovery_endpoint(
 ///|
 fn RosGraph::remove_ros_discovery_participant(
   self : RosGraph,
-  participant_guid : @rtps.Guid,
+  participant_guid : @core.Guid,
 ) -> Unit {
   self.ros_discovery.remove_participant(participant_guid)
 }
@@ -130,7 +130,7 @@ fn RosGraph::ingest_ros_discovery_info(
 ///|
 fn RosGraph::configured_info(
   self : RosGraph,
-  participant_guid : @rtps.Guid,
+  participant_guid : @core.Guid,
   endpoints : LocalEndpointRegistry,
 ) -> Result[@ros_types.ParticipantEntitiesInfo, @errors.RosError] {
   match (self.ros_node_namespace, self.ros_node_name) {
@@ -164,7 +164,7 @@ async fn RosGraph::publish(
 ///|
 async fn RosGraph::set_node_identity(
   self : RosGraph,
-  participant_guid : @rtps.Guid,
+  participant_guid : @core.Guid,
   endpoints : LocalEndpointRegistry,
   node_namespace : String,
   node_name : String,
@@ -197,7 +197,7 @@ async fn RosGraph::publish_graph_info(
 ///|
 async fn RosGraph::refresh(
   self : RosGraph,
-  participant_guid : @rtps.Guid,
+  participant_guid : @core.Guid,
   endpoints : LocalEndpointRegistry,
 ) -> Result[Unit, @errors.RosError] {
   if self.ros_node_namespace is None || self.ros_node_name is None {
@@ -218,7 +218,7 @@ async fn RosGraph::refresh(
 ///|
 async fn RosGraph::dispatch_user_message(
   self : RosGraph,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
 ) -> Result[
   Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)],
@@ -258,8 +258,8 @@ async fn RosGraph::send_heartbeats(
 ///|
 fn RosGraph::forget_endpoint(
   self : RosGraph,
-  kind : @rtps.SedpEndpointKind,
-  endpoint_guid : @rtps.Guid,
+  kind : @rtps_discovery.SedpEndpointKind,
+  endpoint_guid : @core.Guid,
 ) -> Unit {
   match kind {
     Publication =>
@@ -276,10 +276,10 @@ fn RosGraph::forget_endpoint(
 ///|
 fn RosGraph::match_publication(
   self : RosGraph,
-  publication : @rtps.SedpEndpointData,
+  publication : @rtps_discovery.SedpEndpointData,
   socket : @wire.Udp,
-  participant_guid : @rtps.Guid,
-  vendor_id : @rtps.VendorId,
+  participant_guid : @core.Guid,
+  vendor_id : @core.VendorId,
 ) -> Result[Unit, @errors.RosError] {
   if publication.topic_name() != @ros_types.ROS_DISCOVERY_INFO_TOPIC_NAME ||
     publication.type_name() != @ros_types.ROS_DISCOVERY_INFO_TYPE_NAME {
@@ -294,7 +294,7 @@ fn RosGraph::match_publication(
     Ok(value) => value
     Err(_) => return Ok(())
   }
-  if qos.durability() != @rtps.DURABILITY_TRANSIENT_LOCAL ||
+  if qos.durability() != @rtps_discovery.DURABILITY_TRANSIENT_LOCAL ||
     !ros_endpoint_has_udp_v4_locator(publication) {
     return Ok(())
   }
@@ -324,10 +324,10 @@ fn RosGraph::match_publication(
 ///|
 async fn RosGraph::match_subscription(
   self : RosGraph,
-  subscription : @rtps.SedpEndpointData,
+  subscription : @rtps_discovery.SedpEndpointData,
   socket : @wire.Udp,
-  participant_guid : @rtps.Guid,
-  vendor_id : @rtps.VendorId,
+  participant_guid : @core.Guid,
+  vendor_id : @core.VendorId,
   announce_initial : Bool,
   current_info : @ros_types.ParticipantEntitiesInfo?,
 ) -> Result[Unit, @errors.RosError] {
@@ -385,11 +385,11 @@ async fn RosGraph::match_subscription(
 ///|
 async fn RosGraph::reconcile_endpoints(
   self : RosGraph,
-  publications : Array[@rtps.SedpEndpointData],
-  subscriptions : Array[@rtps.SedpEndpointData],
+  publications : Array[@rtps_discovery.SedpEndpointData],
+  subscriptions : Array[@rtps_discovery.SedpEndpointData],
   socket : @wire.Udp,
-  participant_guid : @rtps.Guid,
-  vendor_id : @rtps.VendorId,
+  participant_guid : @core.Guid,
+  vendor_id : @core.VendorId,
 ) -> Result[Unit, @errors.RosError] {
   for publication in publications {
     match
@@ -418,7 +418,7 @@ async fn RosGraph::reconcile_endpoints(
 ///|
 fn RosGraph::forget_participant(
   self : RosGraph,
-  participant_prefix : @rtps.GuidPrefix,
+  participant_prefix : @core.GuidPrefix,
 ) -> Unit {
   self.graph_subscriptions = self.graph_subscriptions.filter(fn(entry) {
     entry.guid.prefix() != participant_prefix

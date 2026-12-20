@@ -1,11 +1,11 @@
 ///|
 async test "typed message endpoints advertise the descriptor identity" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant = @wire.new_ddsi_participant({
+  let participant = @discovery.new_ddsi_participant({
     guid_prefix: prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
@@ -70,12 +70,12 @@ async test "typed message endpoints advertise the descriptor identity" {
 
 ///|
 async test "typed message endpoints support explicit best-effort QoS" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12,
   ]).unwrap()
-  let participant = @wire.new_ddsi_participant({
+  let participant = @discovery.new_ddsi_participant({
     guid_prefix: prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
@@ -99,7 +99,7 @@ async test "typed message endpoints support explicit best-effort QoS" {
   let string_topic = @ros_types.RosTopicType::from_name(
     "/strings", string_support,
   ).unwrap()
-  let be_qos = @rtps.SedpQos::best_effort()
+  let be_qos = @rtps_discovery.SedpQos::best_effort()
   let string_publisher = node
     .create_publisher_for(string_topic, qos=be_qos)
     .unwrap()
@@ -122,7 +122,7 @@ async test "typed message endpoints support explicit best-effort QoS" {
     if endpoint.type_name() == "std_msgs::msg::dds_::String_" {
       assert_eq(
         endpoint.qos().unwrap().reliability(),
-        @rtps.RELIABILITY_BEST_EFFORT,
+        @rtps_discovery.RELIABILITY_BEST_EFFORT,
       )
       string_count += 1
     }

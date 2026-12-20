@@ -5,15 +5,15 @@ async test "ROS graph-discovery info round-trips over UDP" {
   let node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
   info.add_node(node)
   let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let reader_id = match @rtps.EntityId::new(b"rdr", 0xC7) {
+  let reader_id = match @core.EntityId::new(b"rdr", 0xC7) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let writer_id = match @rtps.EntityId::new(b"wrt", 0xC2) {
+  let writer_id = match @core.EntityId::new(b"wrt", 0xC2) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -26,7 +26,7 @@ async test "ROS graph-discovery info round-trips over UDP" {
       sender,
       info,
       prefix,
-      @rtps.VendorId::new(1, 15),
+      @core.VendorId::new(1, 15),
       reader_id,
       writer_id,
       1L,

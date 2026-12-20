@@ -1,5 +1,5 @@
 ///|
-/// Reliable delivery, history, and discovery matching are intentionally kept
+/// Reliable delivery, history, and QoS matching are intentionally kept
 /// outside this helper. The writer only owns RTPS DATA sequence numbering.
 pub struct DataWriter {
   priv socket : Udp
@@ -10,44 +10,36 @@ pub struct DataWriter {
 ///|
 /// Sans-I/O best-effort RTPS writer state.
 pub struct DataWriterState {
-  priv guid_prefix : @rtps.GuidPrefix
-  priv vendor_id : @rtps.VendorId
-  priv reader_id : @rtps.EntityId
-  priv writer_id : @rtps.EntityId
-  priv reader_prefix : @rtps.GuidPrefix?
+  priv guid_prefix : @core.GuidPrefix
+  priv vendor_id : @core.VendorId
+  priv reader_id : @core.EntityId
+  priv writer_id : @core.EntityId
+  priv reader_prefix : @core.GuidPrefix?
   priv mut next_sequence_number : Int64
 }
 
 ///|
 /// `socket` is borrowed; the caller retains ownership and closes it.
+/// `destinations` must contain at least one address. `reader_prefix` adds an
+/// INFO_DST destination when present.
 pub(all) struct RtpsWriterConfig {
   socket : Udp
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  reader_id : @rtps.EntityId
-  writer_id : @rtps.EntityId
-  destination : @socket.Addr
-  first_sequence_number : Int64
-}
-
-///|
-/// `socket` is borrowed; the caller retains ownership and closes it.
-pub(all) struct RtpsSubscriptionWriterConfig {
-  socket : Udp
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  writer_id : @rtps.EntityId
-  subscription : @rtps.SedpEndpointData
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  reader_id : @core.EntityId
+  writer_id : @core.EntityId
+  destinations : Array[@socket.Addr]
+  reader_prefix : @core.GuidPrefix?
   first_sequence_number : Int64
 }
 
 ///|
 /// RTPS writer state settings without socket I/O.
 pub(all) struct RtpsWriterStateConfig {
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  reader_id : @rtps.EntityId
-  writer_id : @rtps.EntityId
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  reader_id : @core.EntityId
+  writer_id : @core.EntityId
   first_sequence_number : Int64
 }
 
@@ -56,6 +48,13 @@ pub(all) struct RtpsWriterStateConfig {
 pub fn DataWriter::new(
   config : RtpsWriterConfig,
 ) -> Result[DataWriter, @errors.RosError] {
+  if config.destinations.length() == 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an RTPS writer requires at least one destination",
+      ),
+    )
+  }
   let state = match
     DataWriterState::new({
       guid_prefix: config.guid_prefix,
@@ -67,7 +66,11 @@ pub fn DataWriter::new(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok({ socket: config.socket, destinations: [config.destination], state, })
+  let state = match config.reader_prefix {
+    Some(prefix) => state.with_reader_prefix(prefix)
+    None => state
+  }
+  Ok({ socket: config.socket, destinations: config.destinations.copy(), state, })
 }
 
 ///|
@@ -93,62 +96,10 @@ pub fn DataWriterState::new(
 }
 
 ///|
-/// Create a writer targeting a discovered SEDP subscription endpoint.
-pub fn DataWriter::new_for_subscription(
-  config : RtpsSubscriptionWriterConfig,
-) -> Result[DataWriter, @errors.RosError] {
-  let subscription = config.subscription
-  if subscription.kind() != Subscription {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "a DataWriter target must be an SEDP subscription",
-      ),
-    )
-  }
-  let unicast_locators = subscription.unicast_locators()
-  let locators = if unicast_locators.length() > 0 {
-    unicast_locators
-  } else {
-    subscription.multicast_locators()
-  }
-  if locators.length() == 0 {
-    return Err(
-      @errors.RosError::not_found(
-        "the discovered subscription has no UDP locators",
-      ),
-    )
-  }
-  let destinations = match udp_locator_to_addrs(locators) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let writer = match
-    DataWriter::new({
-      socket: config.socket,
-      guid_prefix: config.guid_prefix,
-      vendor_id: config.vendor_id,
-      reader_id: subscription.endpoint_guid().entity_id(),
-      writer_id: config.writer_id,
-      destination: destinations[0],
-      first_sequence_number: config.first_sequence_number,
-    }) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok({
-    ..writer,
-    destinations,
-    state: writer.state.with_reader_prefix(
-      subscription.endpoint_guid().prefix(),
-    ),
-  })
-}
-
-///|
 /// Configure the remote participant prefix used in INFO_DST.
 pub fn DataWriterState::with_reader_prefix(
   self : DataWriterState,
-  prefix : @rtps.GuidPrefix,
+  prefix : @core.GuidPrefix,
 ) -> DataWriterState {
   { ..self, reader_prefix: Some(prefix), }
 }
@@ -156,8 +107,8 @@ pub fn DataWriterState::with_reader_prefix(
 ///|
 fn DataWriterState::message_for_reader(
   self : DataWriterState,
-  message : @rtps.Message,
-) -> @rtps.Message {
+  message : @core.Message,
+) -> @core.Message {
   match self.reader_prefix {
     Some(prefix) => message.with_destination_guid_prefix(prefix)
     None => message
@@ -181,7 +132,7 @@ pub fn DataWriterState::next_sequence_number(self : DataWriterState) -> Int64 {
 pub fn DataWriterState::messages_for_write(
   self : DataWriterState,
   serialized_payload : Bytes,
-) -> Result[Array[@rtps.Message], @errors.RosError] {
+) -> Result[Array[@core.Message], @errors.RosError] {
   self.messages_for_write_at(self.next_sequence_number, serialized_payload)
 }
 
@@ -192,7 +143,7 @@ pub fn DataWriterState::messages_for_write_at(
   self : DataWriterState,
   sequence_number : Int64,
   serialized_payload : Bytes,
-) -> Result[Array[@rtps.Message], @errors.RosError] {
+) -> Result[Array[@core.Message], @errors.RosError] {
   if sequence_number < 1L {
     return Err(
       @errors.RosError::protocol(
@@ -207,13 +158,13 @@ pub fn DataWriterState::messages_for_write_at(
       ),
     )
   }
-  let data = @rtps.DataSubmessage::new(
+  let data = @core.DataSubmessage::new(
     self.reader_id,
     self.writer_id,
     sequence_number,
     serialized_payload,
   )
-  let messages : Array[@rtps.Message] = []
+  let messages : Array[@core.Message] = []
   if reliable_writer_data_fits_datagram(data) {
     messages.push(
       self.message_for_reader(data.to_message(self.guid_prefix, self.vendor_id)),
@@ -270,7 +221,7 @@ pub fn DataWriter::prepare_write_at(
   self : DataWriter,
   sequence_number : Int64,
   serialized_payload : Bytes,
-) -> Result[Array[@rtps.Message], @errors.RosError] {
+) -> Result[Array[@core.Message], @errors.RosError] {
   self.state.messages_for_write_at(sequence_number, serialized_payload)
 }
 
@@ -287,7 +238,7 @@ pub fn DataWriter::commit_prepared_write(
 /// Attempt every prepared message/destination and return the first failure.
 pub async fn DataWriter::send_prepared_write(
   self : DataWriter,
-  messages : Array[@rtps.Message],
+  messages : Array[@core.Message],
 ) -> Result[Unit, @errors.RosError] {
   let mut first_error : @errors.RosError? = None
   for message in messages {

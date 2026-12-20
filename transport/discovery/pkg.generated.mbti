@@ -11,9 +11,26 @@ import {
 // Values
 pub const DEFAULT_DISCOVERY_TIMEOUT_MS : Int32 = 10_000
 
+pub fn new_ddsi_participant(DdsiParticipantConfig) -> Result[@OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, @errors.RosError]
+
+pub fn wire_reader_config_for_publication(@wire.Udp, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, participant_prefix? : @core.GuidPrefix) -> Result[@wire.RtpsReaderConfig, @errors.RosError]
+
+pub fn wire_reader_session_config_for_publication(@wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[@wire.RtpsReaderSessionConfig, @errors.RosError]
+
+pub fn wire_writer_config_for_subscription(@wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, Int64) -> Result[@wire.RtpsWriterConfig, @errors.RosError]
+
 // Errors
 
 // Types and methods
+pub(all) struct DdsiParticipantConfig {
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  domain_id : UInt32
+  participant_id : UInt32
+  ip : UInt32
+  lease_seconds : Int32
+}
+
 type DiscoveryClock
 
 pub struct DiscoveryGraph {

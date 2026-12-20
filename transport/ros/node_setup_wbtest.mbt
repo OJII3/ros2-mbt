@@ -20,7 +20,7 @@ async test "RosNode::new_ddsi creates and closes a participant" {
     Err(message) => fail(message.to_string())
   }
   let participant = node.middleware.participant.participant()
-  assert_eq(participant.vendor_id(), @rtps.VendorId::new(1, 15))
+  assert_eq(participant.vendor_id(), @core.VendorId::new(1, 15))
   let prefix = participant.participant_guid().prefix().as_bytes().to_array()
   assert_eq(prefix[0], 1)
   assert_eq(prefix[1], 15)

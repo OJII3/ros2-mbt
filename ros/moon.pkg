@@ -1,6 +1,8 @@
 import {
   "OJII3/ros2-mbt/ros/discovery",
+  "OJII3/ros2-mbt/ros/dynamic",
   "OJII3/ros2-mbt/ros/endpoints",
+  "OJII3/ros2-mbt/ros/introspection",
   "OJII3/ros2-mbt/ros/messages/action_msgs",
   "OJII3/ros2-mbt/ros/messages/builtin_interfaces",
   "OJII3/ros2-mbt/ros/messages/geometry_msgs",
@@ -12,3 +14,13 @@ import {
   "OJII3/ros2-mbt/ros/names",
   "OJII3/ros2-mbt/ros/message_type",
 }
+
+import {
+  "moonbitlang/core/async",
+} for "test"
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/async" ],
+)
+
+supported_targets = "native"

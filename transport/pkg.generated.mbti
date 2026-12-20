@@ -4,6 +4,7 @@ package "OJII3/ros2-mbt/transport"
 import {
   "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/ros/endpoints",
+  "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
   "OJII3/ros2-mbt/rtps/core",
   "OJII3/ros2-mbt/transport/ros",
   "OJII3/ros2-mbt/transport/wire",
@@ -11,6 +12,44 @@ import {
 }
 
 // Values
+pub const ACKNACK_FLAG_FINAL : Byte = 0x02
+
+pub const ACKNACK_FLAG_LITTLE_ENDIAN : Byte = 0x01
+
+pub const BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER : UInt32 = 0x00000001
+
+pub const BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR : UInt32 = 0x00000002
+
+pub const BUILTIN_ENDPOINT_PUBLICATIONS_ANNOUNCER : UInt32 = 0x00000004
+
+pub const BUILTIN_ENDPOINT_PUBLICATIONS_DETECTOR : UInt32 = 0x00000008
+
+pub const BUILTIN_ENDPOINT_SUBSCRIPTIONS_ANNOUNCER : UInt32 = 0x00000010
+
+pub const BUILTIN_ENDPOINT_SUBSCRIPTIONS_DETECTOR : UInt32 = 0x00000020
+
+pub const DATA_FIXED_BODY_LENGTH : Int32 = 20
+
+pub const DATA_FLAG_DATA : Byte = 0x04
+
+pub const DATA_FLAG_INLINE_QOS : Byte = 0x02
+
+pub const DATA_FLAG_KEY : Byte = 0x08
+
+pub const DATA_FLAG_LITTLE_ENDIAN : Byte = 0x01
+
+pub const DATA_FRAG_FIXED_BODY_LENGTH : Int32 = 32
+
+pub const DATA_FRAG_FLAG_KEY : Byte = 0x04
+
+pub const DATA_FRAG_INLINE_QOS_OFFSET : Int32 = 28
+
+pub const DATA_INLINE_QOS_OFFSET : Int32 = 16
+
+pub const DATA_REPRESENTATION_XCDR1 : UInt16 = 0
+
+pub const DATA_REPRESENTATION_XCDR2 : UInt16 = 2
+
 pub const DDSI_DEFAULT_MULTICAST_IP : UInt32 = 0xEFFF0001
 
 pub const DDSI_DOMAIN_ID_GAIN : Int32 = 250
@@ -27,7 +66,191 @@ pub const DDSI_USER_MULTICAST_OFFSET : Int32 = 1
 
 pub const DDSI_USER_UNICAST_OFFSET : Int32 = 11
 
+pub const DEFAULT_DISCOVERY_TIMEOUT_MS : Int32 = 10_000
+
+pub const DESTINATION_ORDER_BY_RECEPTION_TIMESTAMP : UInt32 = 0
+
+pub const DESTINATION_ORDER_BY_SOURCE_TIMESTAMP : UInt32 = 1
+
+pub const DURABILITY_PERSISTENT : UInt32 = 3
+
+pub const DURABILITY_TRANSIENT : UInt32 = 2
+
+pub const DURABILITY_TRANSIENT_LOCAL : UInt32 = 1
+
+pub const DURABILITY_VOLATILE : UInt32 = 0
+
+pub const ENTITYID_SEDP_PUBLICATIONS_READER : Byte = 0xC7
+
+pub const ENTITYID_SEDP_PUBLICATIONS_WRITER : Byte = 0xC2
+
+pub const ENTITYID_SEDP_SUBSCRIPTIONS_READER : Byte = 0xC7
+
+pub const ENTITYID_SEDP_SUBSCRIPTIONS_WRITER : Byte = 0xC2
+
+pub const ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER : Byte = 0xC7
+
+pub const ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER : Byte = 0xC2
+
+pub const GAP_FLAG_LITTLE_ENDIAN : Byte = 0x01
+
+pub const HEADER_LENGTH : Int32 = 20
+
+pub const HEARTBEAT_BODY_LENGTH : Int32 = 28
+
+pub const HEARTBEAT_FLAG_FINAL : Byte = 0x02
+
+pub const HEARTBEAT_FLAG_LITTLE_ENDIAN : Byte = 0x01
+
+pub const HEARTBEAT_FRAG_BODY_LENGTH : Int32 = 24
+
+pub const HEARTBEAT_FRAG_FLAG_LITTLE_ENDIAN : Byte = 0x01
+
+pub const HISTORY_KEEP_ALL : UInt32 = 1
+
+pub const HISTORY_KEEP_LAST : UInt32 = 0
+
+pub const INFO_DESTINATION_FLAG_LITTLE_ENDIAN : Byte = 0x01
+
+pub const INFO_TIMESTAMP_FLAG_INVALIDATE : Byte = 0x02
+
+pub const INFO_TIMESTAMP_FLAG_LITTLE_ENDIAN : Byte = 0x01
+
+pub const LIVELINESS_AUTOMATIC : UInt32 = 0
+
+pub const LIVELINESS_MANUAL_BY_PARTICIPANT : UInt32 = 1
+
+pub const LIVELINESS_MANUAL_BY_TOPIC : UInt32 = 2
+
+pub const LOCATOR_KIND_UDP_V4 : Int32 = 1
+
+pub const LOCATOR_KIND_UDP_V6 : Int32 = 2
+
+pub const LOCATOR_LENGTH : Int32 = 24
+
 pub const MAX_DATAGRAM_SIZE : Int32 = 65535
+
+pub const NACK_FRAG_FLAG_LITTLE_ENDIAN : Byte = 0x01
+
+pub const OWNERSHIP_EXCLUSIVE : UInt32 = 1
+
+pub const OWNERSHIP_SHARED : UInt32 = 0
+
+pub const PID_BUILTIN_ENDPOINT_SET : UInt16 = 0x0058
+
+pub const PID_DATA_REPRESENTATION : UInt16 = 0x0073
+
+pub const PID_DEADLINE : UInt16 = 0x0023
+
+pub const PID_DEFAULT_MULTICAST_LOCATOR : UInt16 = 0x0048
+
+pub const PID_DEFAULT_UNICAST_LOCATOR : UInt16 = 0x0031
+
+pub const PID_DESTINATION_ORDER : UInt16 = 0x0025
+
+pub const PID_DOMAIN_ID : UInt16 = 0x000F
+
+pub const PID_DURABILITY : UInt16 = 0x001D
+
+pub const PID_ENDPOINT_GUID : UInt16 = 0x005A
+
+pub const PID_EXPECTS_INLINE_QOS : UInt16 = 0x0043
+
+pub const PID_HISTORY : UInt16 = 0x0040
+
+pub const PID_KEY_HASH : UInt16 = 0x0070
+
+pub const PID_LATENCY_BUDGET : UInt16 = 0x0027
+
+pub const PID_LIFESPAN : UInt16 = 0x002B
+
+pub const PID_LIVELINESS : UInt16 = 0x001B
+
+pub const PID_METATRAFFIC_MULTICAST_LOCATOR : UInt16 = 0x0033
+
+pub const PID_METATRAFFIC_UNICAST_LOCATOR : UInt16 = 0x0032
+
+pub const PID_MULTICAST_LOCATOR : UInt16 = 0x0030
+
+pub const PID_OWNERSHIP : UInt16 = 0x001F
+
+pub const PID_OWNERSHIP_STRENGTH : UInt16 = 0x0006
+
+pub const PID_PARTICIPANT_GUID : UInt16 = 0x0050
+
+pub const PID_PARTICIPANT_LEASE_DURATION : UInt16 = 0x0002
+
+pub const PID_PROTOCOL_VERSION : UInt16 = 0x0015
+
+pub const PID_RELATED_ENTITY_GUID : UInt16 = 0x0081
+
+pub const PID_RELATED_SAMPLE_IDENTITY : UInt16 = 0x0083
+
+pub const PID_RELIABILITY : UInt16 = 0x001A
+
+pub const PID_RESOURCE_LIMITS : UInt16 = 0x0041
+
+pub const PID_SENTINEL : UInt16 = 0x0001
+
+pub const PID_SERVICE_INSTANCE_NAME : UInt16 = 0x0080
+
+pub const PID_STATUS_INFO : UInt16 = 0x0071
+
+pub const PID_TOPIC_ALIASES : UInt16 = 0x0082
+
+pub const PID_TOPIC_NAME : UInt16 = 0x0005
+
+pub const PID_TYPE_MAX_SIZE_SERIALIZED : UInt16 = 0x0060
+
+pub const PID_TYPE_NAME : UInt16 = 0x0007
+
+pub const PID_UNICAST_LOCATOR : UInt16 = 0x002F
+
+pub const PID_USER_DATA : UInt16 = 0x002C
+
+pub const PID_VENDOR_ID : UInt16 = 0x0016
+
+pub const PROTOCOL_VERSION_MAJOR : Byte = 2
+
+pub const PROTOCOL_VERSION_MINOR : Byte = 3
+
+pub const RELIABILITY_BEST_EFFORT : UInt32 = 1
+
+pub const RELIABILITY_RELIABLE : UInt32 = 2
+
+pub const RELIABLE_READER_MAX_FRAGMENTED_BYTES : Int32 = 67108864
+
+pub const RELIABLE_READER_MAX_FRAGMENTED_SAMPLES : Int32 = 8
+
+pub const RELIABLE_READER_MAX_FRAGMENTED_SAMPLE_SIZE : Int32 = 67108864
+
+pub const RELIABLE_READER_MAX_FRAGMENTS_PER_SAMPLE : Int32 = 65536
+
+pub const RELIABLE_READER_MAX_GAP_RANGES : Int32 = 256
+
+pub const RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW : Int32 = 256
+
+pub const RELIABLE_WRITER_DEFAULT_FRAGMENT_SIZE : Int32 = 1200
+
+pub const RELIABLE_WRITER_DEFAULT_MAX_HISTORY_BYTES : Int32 = 16777216
+
+pub const RELIABLE_WRITER_DEFAULT_MAX_HISTORY_SAMPLES : Int32 = 1024
+
+pub const RELIABLE_WRITER_DEFAULT_MAX_READER_CONTROLS : Int32 = 256
+
+pub const SAMPLE_IDENTITY_UNKNOWN_SEQUENCE : Int64 = -4294967296
+
+pub const STATUS_INFO_ALIVE : UInt32 = 0x00000000
+
+pub const STATUS_INFO_DISPOSED : UInt32 = 0x00000001
+
+pub const STATUS_INFO_UNREGISTERED : UInt32 = 0x00000002
+
+pub const SUBMESSAGE_FLAG_LITTLE_ENDIAN : Byte = 0x01
+
+pub const SUBMESSAGE_HEADER_LENGTH : Int32 = 4
+
+pub fn bitmap_contains(Array[UInt32], Int32) -> Bool
 
 pub fn ddsi_default_spdp_multicast_addr(UInt32) -> Result[@socket.Addr, @errors.RosError]
 
@@ -41,13 +264,57 @@ pub fn ddsi_spdp_multicast_port(UInt32) -> Result[Int32, @errors.RosError]
 
 pub fn ddsi_spdp_unicast_port(UInt32, UInt32) -> Result[Int32, @errors.RosError]
 
+pub fn ddsi_udp_locator(@socket.Addr) -> Result[@core.Locator, @errors.RosError]
+
 pub fn ddsi_user_multicast_port(UInt32) -> Result[Int32, @errors.RosError]
 
 pub fn ddsi_user_unicast_port(UInt32, UInt32) -> Result[Int32, @errors.RosError]
 
-pub fn new_ddsi_participant(@wire.DdsiParticipantConfig) -> Result[@OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, @errors.RosError]
+pub fn new_ddsi_participant(@OJII3/ros2-mbt/transport/discovery.DdsiParticipantConfig) -> Result[@OJII3/ros2-mbt/rtps/discovery.SpdpParticipantData, @errors.RosError]
+
+pub fn qos_data_representation(Array[UInt16]) -> @core.Parameter
+
+pub fn qos_deadline(Int32, UInt32) -> @core.Parameter
+
+pub fn qos_destination_order(UInt32) -> @core.Parameter
+
+pub fn qos_durability(UInt32) -> @core.Parameter
+
+pub fn qos_expects_inline_qos(Bool) -> @core.Parameter
+
+pub fn qos_history(UInt32, Int32) -> @core.Parameter
+
+pub fn qos_latency_budget(Int32, UInt32) -> @core.Parameter
+
+pub fn qos_lifespan(Int32, UInt32) -> @core.Parameter
+
+pub fn qos_liveliness(UInt32, Int32, UInt32) -> @core.Parameter
+
+pub fn qos_ownership(UInt32) -> @core.Parameter
+
+pub fn qos_ownership_strength(Int32) -> @core.Parameter
+
+pub fn qos_reliability(UInt32, Int32, UInt32) -> @core.Parameter
+
+pub fn qos_resource_limits(Int32, Int32, Int32) -> @core.Parameter
+
+pub fn qos_type_max_size_serialized(UInt32) -> @core.Parameter
+
+pub fn qos_user_data(Bytes) -> @core.Parameter
+
+pub fn qos_user_data_type_hash(String) -> @core.Parameter
+
+pub async fn receive_ros_discovery_info(@wire.Udp) -> Result[(@rmw_dds_common.ParticipantEntitiesInfo, @socket.Addr), @errors.RosError]
+
+pub async fn receive_ros_discovery_info_reliable(@wire.ReliableDataReaderSession) -> Result[(@rmw_dds_common.ParticipantEntitiesInfo, @socket.Addr), @errors.RosError]
+
+pub async fn receive_rtps_datagram(@wire.Udp) -> Result[(@wire.RtpsDatagram, @socket.Addr), @errors.RosError]
 
 pub async fn receive_rtps_message(@wire.Udp) -> Result[(@core.Message, @socket.Addr), @errors.RosError]
+
+pub async fn receive_rtps_message_skipping_malformed(@wire.Udp) -> Result[(@core.Message, @socket.Addr), @errors.RosError]
+
+pub fn reliable_control_count_is_new(UInt32?, UInt32) -> Bool
 
 pub fn ros_service_request_to_sedp(@endpoints.RosService, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind, @core.Guid, qos? : @OJII3/ros2-mbt/rtps/discovery.SedpQos, type_hash? : String, related_endpoint? : @core.Guid) -> Result[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, @errors.RosError]
 
@@ -55,24 +322,60 @@ pub fn ros_service_response_to_sedp(@endpoints.RosService, @OJII3/ros2-mbt/rtps/
 
 pub fn ros_topic_to_sedp(@endpoints.RosTopic, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind, @core.Guid, qos? : @OJII3/ros2-mbt/rtps/discovery.SedpQos, type_hash? : String) -> Result[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, @errors.RosError]
 
+pub async fn send_ros_discovery_info(@wire.Udp, @rmw_dds_common.ParticipantEntitiesInfo, @core.GuidPrefix, @core.VendorId, @core.EntityId, @core.EntityId, Int64, @socket.Addr) -> Result[Unit, @errors.RosError]
+
 pub async fn send_rtps_message(@wire.Udp, @core.Message, @socket.Addr) -> Result[Unit, @errors.RosError]
 
+pub fn sender_control_count(@OJII3/ros2-mbt/rtps/discovery.DiscoverySender) -> Int32
+
+pub fn sender_control_counts(@OJII3/ros2-mbt/rtps/discovery.DiscoverySender, @core.GuidPrefix, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind) -> (UInt32?, UInt32?)?
+
 pub fn udp_ipv4_addr(UInt32, Int32) -> @socket.Addr
+
+pub fn udp_locator_to_addr(@core.Locator) -> Result[@socket.Addr, @errors.RosError]
+
+pub fn udp_locators_to_addrs(Array[@core.Locator]) -> Result[Array[@socket.Addr], @errors.RosError]
+
+pub fn wire_reader_config_for_publication(@wire.Udp, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, participant_prefix? : @core.GuidPrefix) -> Result[@wire.RtpsReaderConfig, @errors.RosError]
+
+pub fn wire_reader_session_config_for_publication(@wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[@wire.RtpsReaderSessionConfig, @errors.RosError]
+
+pub fn wire_writer_config_for_subscription(@wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, Int64) -> Result[@wire.RtpsWriterConfig, @errors.RosError]
 
 // Errors
 
 // Types and methods
 
 // Type aliases
+pub using @core {type AckNackSubmessage}
+
+pub using @core {type DataFragSubmessage}
+
 pub using @wire {type DataReader}
+
+pub using @wire {type DataReaderState}
+
+pub using @core {type DataSubmessage}
 
 pub using @wire {type DataWriter}
 
-pub using @wire {type DdsiParticipantConfig}
+pub using @wire {type DataWriterState}
+
+pub using @OJII3/ros2-mbt/transport/discovery {type DdsiParticipantConfig}
+
+pub using @OJII3/ros2-mbt/rtps/discovery {type DiscoveryEffects}
+
+pub using @OJII3/ros2-mbt/rtps/discovery {type DiscoveryEndpointConfig}
+
+pub using @OJII3/ros2-mbt/rtps/discovery {type DiscoveryEngine}
 
 pub using @OJII3/ros2-mbt/rtps/discovery {type DiscoveryEvent}
 
 pub using @OJII3/ros2-mbt/transport/discovery {type DiscoveryGraph}
+
+pub using @OJII3/ros2-mbt/rtps/discovery {type DiscoveryOutput}
+
+pub using @OJII3/ros2-mbt/rtps/discovery {type DiscoverySender}
 
 pub using @OJII3/ros2-mbt/transport/discovery {type DiscoveryService}
 
@@ -82,13 +385,55 @@ pub using @OJII3/ros2-mbt/transport/discovery {type DiscoverySessionConfig}
 
 pub using @OJII3/ros2-mbt/transport/discovery {type DiscoverySessionDefaultConfig}
 
+pub using @core {type EntityId}
+
 pub using @ros {type Executor}
+
+pub using @core {type GapSubmessage}
+
+pub using @core {type Guid}
+
+pub using @core {type GuidPrefix}
+
+pub using @core {type Header}
+
+pub using @core {type HeartbeatFragSubmessage}
+
+pub using @core {type HeartbeatSubmessage}
+
+pub using @core {type InfoDestinationSubmessage}
+
+pub using @core {type InfoTimestampSubmessage}
+
+pub using @core {type Locator}
+
+pub using @core {type Message}
+
+pub using @core {type NackFragSubmessage}
+
+pub using @core {type Parameter}
+
+pub using @core {type ParameterList}
+
+pub using @OJII3/ros2-mbt/rtps/discovery {type ParticipantEvent}
+
+pub using @core {type ProtocolVersion}
+
+pub using @core {type ReliableDataAcceptance}
 
 pub using @core {type ReliableDataReader}
 
 pub using @wire {type ReliableDataReaderSession}
 
 pub using @wire {type ReliableDataWriter}
+
+pub using @core {type ReliableDataWriterState}
+
+pub using @core {type ReliableDataWriterStateConfig}
+
+pub using @core {type ReliableFragmentedSample}
+
+pub using @core {type ReliablePreparedWrite}
 
 pub using @ros {type ReliableRosDiscoveryPublisher}
 
@@ -105,6 +450,12 @@ pub using @ros {type ReliableRosPublisherConfig}
 pub using @ros {type ReliableRosSubscription}
 
 pub using @ros {type ReliableRosSubscriptionConfig}
+
+pub using @core {type ReliableWriterControlPlan}
+
+pub using @core {type ReliableWriterHistoryPolicy}
+
+pub using @wire {type ReliableWriterPreparedWrite}
 
 pub using @ros {type RosActionClient}
 
@@ -127,6 +478,8 @@ pub using @ros {type RosActionServerConfig}
 pub using @ros {type RosActionServerEndpoints}
 
 pub using @ros {type RosDiscoveryGraph}
+
+pub using @ros {type RosGraph}
 
 pub using @ros {type RosNode}
 
@@ -160,12 +513,36 @@ pub using @ros {type RosSubscriptionHandle}
 
 pub using @ros {type RosTimerHandle}
 
-pub using @wire {type RtpsPublicationReaderConfig}
+pub using @wire {type RtpsDatagram}
 
-pub using @wire {type RtpsSubscriptionWriterConfig}
+pub using @wire {type RtpsReaderConfig}
+
+pub using @wire {type RtpsReaderSessionConfig}
+
+pub using @wire {type RtpsReaderStateConfig}
 
 pub using @wire {type RtpsWriterConfig}
 
+pub using @wire {type RtpsWriterStateConfig}
+
+pub using @core {type SampleIdentity}
+
+pub using @OJII3/ros2-mbt/rtps/discovery {type SedpEndpointData}
+
+pub using @OJII3/ros2-mbt/rtps/discovery {type SedpEndpointKind}
+
+pub using @OJII3/ros2-mbt/rtps/discovery {type SedpQos}
+
+pub using @OJII3/ros2-mbt/rtps/discovery {type SpdpParticipantData}
+
+pub using @OJII3/ros2-mbt/rtps/discovery {type SpdpState}
+
+pub using @core {type Submessage}
+
+pub using @core {type SubmessageId}
+
 pub using @wire {type Udp}
+
+pub using @core {type VendorId}
 
 // Traits

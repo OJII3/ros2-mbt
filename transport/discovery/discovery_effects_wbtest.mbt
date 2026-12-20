@@ -1,7 +1,7 @@
 ///|
 async fn wbtest_receive_data(
   socket : @wire.Udp,
-) -> Result[(@rtps.DataSubmessage, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.DataSubmessage, @socket.Addr), @errors.RosError] {
   let (message, source) = match @wire.receive_rtps_message(socket) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -10,7 +10,7 @@ async fn wbtest_receive_data(
     if submessage.id() != Data {
       continue
     }
-    let data = match @rtps.DataSubmessage::from_submessage(submessage) {
+    let data = match @core.DataSubmessage::from_submessage(submessage) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -26,13 +26,15 @@ async fn wbtest_receive_data(
 ///|
 
 ///|
-fn effects_test_participant(id : Byte) -> @rtps.SpdpParticipantData {
-  @rtps.SpdpParticipantData::new(
-    @rtps.Guid::new(
-      @rtps.GuidPrefix::from_array([id, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]).unwrap(),
-      @rtps.EntityId::new(b"prt", 0xC1).unwrap(),
+fn effects_test_participant(
+  id : Byte,
+) -> @participant_discovery.SpdpParticipantData {
+  @participant_discovery.SpdpParticipantData::new(
+    @core.Guid::new(
+      @core.GuidPrefix::from_array([id, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]).unwrap(),
+      @core.EntityId::new(b"prt", 0xC1).unwrap(),
     ),
-    @rtps.VendorId::new(1, 15),
+    @core.VendorId::new(1, 15),
     0,
     60,
     0U,
@@ -61,7 +63,7 @@ async test "discovery commits only accepted sends and retries the same sequence"
     @wire.receive_rtps_message(receiver).unwrap()
   })
   assert_eq(
-    @rtps.DataSubmessage::from_submessage(message.submessages()[0])
+    @core.DataSubmessage::from_submessage(message.submessages()[0])
     .unwrap()
     .writer_sequence_number(),
     1L,
@@ -76,7 +78,7 @@ async test "discovery commits only accepted sends and retries the same sequence"
     @wire.receive_rtps_message(receiver).unwrap()
   })
   assert_eq(
-    @rtps.DataSubmessage::from_submessage(message.submessages()[0])
+    @core.DataSubmessage::from_submessage(message.submessages()[0])
     .unwrap()
     .writer_sequence_number(),
     2L,
@@ -94,8 +96,8 @@ async test "a failed heartbeat response does not discard later discovery events"
     {
       socket,
       participant: effects_test_participant(0),
-      reader_id: @rtps.EntityId::unknown(),
-      writer_id: @rtps.EntityId::unknown(),
+      reader_id: @core.EntityId::unknown(),
+      writer_id: @core.EntityId::unknown(),
       destination: input.local_addr(),
       first_sequence_number: 1L,
     },
@@ -103,12 +105,12 @@ async test "a failed heartbeat response does not discard later discovery events"
   ).unwrap()
   defer session.close()
   let remote = effects_test_participant(1)
-  let kind = @rtps.SedpEndpointKind::Publication
-  let message = @rtps.Message::new(
-    @rtps.Header::new(remote.participant_guid().prefix(), remote.vendor_id()),
+  let kind = @participant_discovery.SedpEndpointKind::Publication
+  let message = @core.Message::new(
+    @core.Header::new(remote.participant_guid().prefix(), remote.vendor_id()),
   )
   message.add(
-    @rtps.HeartbeatSubmessage::new(
+    @core.HeartbeatSubmessage::new(
       kind.builtin_reader_id(),
       kind.builtin_writer_id(),
       1L,
@@ -119,11 +121,11 @@ async test "a failed heartbeat response does not discard later discovery events"
     .to_submessage(),
   )
   for sequence in 1..<3 {
-    let endpoint = @rtps.SedpEndpointData::new(
+    let endpoint = @participant_discovery.SedpEndpointData::new(
       Publication,
-      @rtps.Guid::new(
+      @core.Guid::new(
         remote.participant_guid().prefix(),
-        @rtps.EntityId::new(Bytes::from_array([sequence.to_byte(), 0, 0]), 0x02).unwrap(),
+        @core.EntityId::new(Bytes::from_array([sequence.to_byte(), 0, 0]), 0x02).unwrap(),
       ),
       "rt/chatter",
       "std_msgs::msg::dds_::String_",
@@ -187,7 +189,7 @@ async test "concurrent discovery flushes send each queued SPDP refresh once" {
       @wire.receive_rtps_message(receiver).unwrap()
     })
     assert_eq(
-      @rtps.DataSubmessage::from_submessage(message.submessages()[0])
+      @core.DataSubmessage::from_submessage(message.submessages()[0])
       .unwrap()
       .writer_sequence_number(),
       index.to_int64() + 1L,
@@ -209,8 +211,8 @@ async test "permanently invalid destinations are retained separately without blo
   }).unwrap()
   defer session.close()
   let good = @wire.ddsi_udp_locator(receiver.local_addr()).unwrap()
-  let ipv6 = @rtps.Locator::new(
-    @rtps.LOCATOR_KIND_UDP_V6,
+  let ipv6 = @core.Locator::new(
+    @core.LOCATOR_KIND_UDP_V6,
     7450U,
     Bytes::from_array(Array::make(16, 0)),
   ).unwrap()
@@ -219,11 +221,11 @@ async test "permanently invalid destinations are retained separately without blo
     destination in [
       ipv6,
       good,
-      @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 0U).unwrap(),
+      @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 0U).unwrap(),
       good,
     ] {
     let output = session.engine.announce_spdp(false).unwrap()[0]
-    let data = @rtps.DataSubmessage::from_submessage(
+    let data = @core.DataSubmessage::from_submessage(
       output.message.submessages()[0],
     ).unwrap()
     assert_eq(data.writer_sequence_number(), next_sequence)
@@ -238,7 +240,7 @@ async test "permanently invalid destinations are retained separately without blo
       @wire.receive_rtps_message(receiver).unwrap()
     })
     assert_eq(
-      @rtps.DataSubmessage::from_submessage(message.submessages()[0])
+      @core.DataSubmessage::from_submessage(message.submessages()[0])
       .unwrap()
       .writer_sequence_number(),
       delivered_sequence,
@@ -250,7 +252,7 @@ async test "permanently invalid destinations are retained separately without blo
   assert_eq(rejected.length(), 2)
   assert_eq(rejected[0].destination, ipv6)
   assert_eq(
-    @rtps.DataSubmessage::from_submessage(rejected[0].message.submessages()[0])
+    @core.DataSubmessage::from_submessage(rejected[0].message.submessages()[0])
     .unwrap()
     .writer_sequence_number(),
     1L,
@@ -277,13 +279,13 @@ async test "SEDP announcement wakes a receive sleeping on a long participant lea
   )
   let remote_message = remote
     .to_data_submessage(
-      @rtps.EntityId::new(
+      @core.EntityId::new(
         b"\x00\x01\x00",
-        @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+        @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
       ).unwrap(),
-      @rtps.EntityId::new(
+      @core.EntityId::new(
         b"\x00\x01\x00",
-        @rtps.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+        @participant_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
       ).unwrap(),
       1L,
     )
@@ -297,11 +299,11 @@ async test "SEDP announcement wakes a receive sleeping on a long participant lea
     )
     .unwrap(),
   )
-  let endpoint = @rtps.SedpEndpointData::new(
+  let endpoint = @participant_discovery.SedpEndpointData::new(
     Publication,
-    @rtps.Guid::new(
+    @core.Guid::new(
       session.participant.participant_guid().prefix(),
-      @rtps.EntityId::new(b"pub", 0x02).unwrap(),
+      @core.EntityId::new(b"pub", 0x02).unwrap(),
     ),
     "rt/wake",
     "std_msgs::msg::dds_::String_",
@@ -318,14 +320,14 @@ async test "SEDP announcement wakes a receive sleeping on a long participant lea
           if submessage.id() != Heartbeat {
             continue
           }
-          let heartbeat = @rtps.HeartbeatSubmessage::from_submessage(submessage).unwrap()
+          let heartbeat = @core.HeartbeatSubmessage::from_submessage(submessage).unwrap()
           if heartbeat.count() <= 2U {
             continue
           }
           let kind = endpoint.kind()
           @wire.send_rtps_message(
             remote_socket,
-            @rtps.AckNackSubmessage::new(
+            @core.AckNackSubmessage::new(
               kind.builtin_reader_id(),
               kind.builtin_writer_id(),
               1L,
@@ -364,11 +366,11 @@ async test "a receive with no deadline wakes when a concurrent announcement star
   remote.add_metatraffic_unicast(
     @wire.ddsi_udp_locator(remote_socket.local_addr()).unwrap(),
   )
-  let endpoint = @rtps.SedpEndpointData::new(
+  let endpoint = @participant_discovery.SedpEndpointData::new(
     Publication,
-    @rtps.Guid::new(
+    @core.Guid::new(
       session.participant.participant_guid().prefix(),
-      @rtps.EntityId::new(b"pub", 0x02).unwrap(),
+      @core.EntityId::new(b"pub", 0x02).unwrap(),
     ),
     "rt/wake",
     "std_msgs::msg::dds_::String_",

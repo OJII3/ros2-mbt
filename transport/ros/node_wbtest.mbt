@@ -1,10 +1,10 @@
 ///|
 async test "executor discards malformed RTPS datagrams before valid data" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let local_participant = @wire.new_ddsi_participant({
+  let vendor_id = @core.VendorId::new(1, 15)
+  let local_participant = @discovery.new_ddsi_participant({
     guid_prefix: prefix,
     vendor_id,
     domain_id: 0,
@@ -56,7 +56,7 @@ async test "executor discards malformed RTPS datagrams before valid data" {
         executor.shutdown()
         Ok(())
       },
-      qos=@rtps.SedpQos::best_effort(),
+      qos=@rtps_discovery.SedpQos::best_effort(),
     )
     .unwrap(),
   )
@@ -65,23 +65,23 @@ async test "executor discards malformed RTPS datagrams before valid data" {
       topic,
       "test_type_hash",
       fn(_value : String) { Ok(b"local") },
-      qos=@rtps.SedpQos::best_effort(),
+      qos=@rtps_discovery.SedpQos::best_effort(),
     )
     .unwrap()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let writer_id = @rtps.EntityId::new(b"pub", 0x03).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let writer_id = @core.EntityId::new(b"pub", 0x03).unwrap()
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
   let publication = ros_topic_to_sedp(
     topic,
     Publication,
-    @rtps.Guid::new(remote_prefix, writer_id),
-    qos=@rtps.SedpQos::new(
-      @rtps.RELIABILITY_RELIABLE,
-      @rtps.DURABILITY_TRANSIENT_LOCAL,
-      @rtps.HISTORY_KEEP_LAST,
+    @core.Guid::new(remote_prefix, writer_id),
+    qos=@rtps_discovery.SedpQos::new(
+      @rtps_discovery.RELIABILITY_RELIABLE,
+      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL,
+      @rtps_discovery.HISTORY_KEEP_LAST,
       1,
     ),
   ).unwrap()
@@ -91,14 +91,14 @@ async test "executor discards malformed RTPS datagrams before valid data" {
   let incompatible_reader = ros_topic_to_sedp(
     topic,
     Subscription,
-    @rtps.Guid::new(
-      @rtps.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).unwrap(),
-      @rtps.EntityId::new(b"sub", 0x04).unwrap(),
+    @core.Guid::new(
+      @core.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).unwrap(),
+      @core.EntityId::new(b"sub", 0x04).unwrap(),
     ),
-    qos=@rtps.SedpQos::new(
-      @rtps.RELIABILITY_RELIABLE,
-      @rtps.DURABILITY_VOLATILE,
-      @rtps.HISTORY_KEEP_LAST,
+    qos=@rtps_discovery.SedpQos::new(
+      @rtps_discovery.RELIABILITY_RELIABLE,
+      @rtps_discovery.DURABILITY_VOLATILE,
+      @rtps_discovery.HISTORY_KEEP_LAST,
       1,
     ),
   ).unwrap()
@@ -110,27 +110,27 @@ async test "executor discards malformed RTPS datagrams before valid data" {
   let unsupported_reader = ros_topic_to_sedp(
     topic,
     Subscription,
-    @rtps.Guid::new(
-      @rtps.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).unwrap(),
-      @rtps.EntityId::new(b"sub", 0x04).unwrap(),
+    @core.Guid::new(
+      @core.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).unwrap(),
+      @core.EntityId::new(b"sub", 0x04).unwrap(),
     ),
-    qos=@rtps.SedpQos::new(
-      @rtps.RELIABILITY_BEST_EFFORT,
-      @rtps.DURABILITY_VOLATILE,
-      @rtps.HISTORY_KEEP_LAST,
+    qos=@rtps_discovery.SedpQos::new(
+      @rtps_discovery.RELIABILITY_BEST_EFFORT,
+      @rtps_discovery.DURABILITY_VOLATILE,
+      @rtps_discovery.HISTORY_KEEP_LAST,
       1,
     ),
   ).unwrap()
   unsupported_reader.add_unicast_locator(
-    @rtps.Locator::new(123, 0U, Bytes::make(16, 0)).unwrap(),
+    @core.Locator::new(123, 0U, Bytes::make(16, 0)).unwrap(),
   )
   node.handle_discovery_event(Subscription(unsupported_reader)).unwrap()
   assert_eq(node_publisher.publisher.writer.writers.length(), 0)
   sender.send_to(b"malformed RTPS", user_socket.local_addr()).unwrap()
   @wire.send_rtps_message(
     sender,
-    @rtps.DataSubmessage::new(
-      @rtps.EntityId::new([0, 0, 1], 0x04).unwrap(),
+    @core.DataSubmessage::new(
+      @core.EntityId::new([0, 0, 1], 0x04).unwrap(),
       writer_id,
       2L,
       b"valid",
@@ -143,14 +143,14 @@ async test "executor discards malformed RTPS datagrams before valid data" {
 
 ///|
 async test "shared user socket dispatches reliable ROS graph DATA and ACKNACK" {
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let local_identity = @wire.new_ddsi_participant({
+  let vendor_id = @core.VendorId::new(1, 15)
+  let local_identity = @discovery.new_ddsi_participant({
     guid_prefix: local_prefix,
     vendor_id,
     domain_id: 0,
@@ -171,24 +171,24 @@ async test "shared user socket dispatches reliable ROS graph DATA and ACKNACK" {
   }).unwrap()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let reader_id = @rtps.EntityId::new(b"sub", 0x04).unwrap()
-  let writer_id = @rtps.EntityId::new(b"pub", 0x03).unwrap()
+  let reader_id = @core.EntityId::new(b"sub", 0x04).unwrap()
+  let writer_id = @core.EntityId::new(b"pub", 0x03).unwrap()
   participant.ros_graph.graph_subscription_id = Some(reader_id)
   participant.ros_graph.graph_publication_id = Some(writer_id)
-  let incompatible_publication = @rtps.SedpEndpointData::new(
+  let incompatible_publication = @rtps_discovery.SedpEndpointData::new(
     Publication,
-    @rtps.Guid::new(remote_prefix, writer_id),
+    @core.Guid::new(remote_prefix, writer_id),
     @ros_types.ROS_DISCOVERY_INFO_TOPIC_NAME,
     @ros_types.ROS_DISCOVERY_INFO_TYPE_NAME,
   ).unwrap()
   incompatible_publication.add_parameter(
-    @rtps.qos_reliability(@rtps.RELIABILITY_RELIABLE, 0, 0),
+    @rtps_discovery.qos_reliability(@rtps_discovery.RELIABILITY_RELIABLE, 0, 0),
   )
   incompatible_publication.add_parameter(
-    @rtps.qos_durability(@rtps.DURABILITY_TRANSIENT_LOCAL),
+    @rtps_discovery.qos_durability(@rtps_discovery.DURABILITY_TRANSIENT_LOCAL),
   )
   incompatible_publication.add_unicast_locator(
-    @rtps.Locator::new(123, 0U, Bytes::make(16, 0)).unwrap(),
+    @core.Locator::new(123, 0U, Bytes::make(16, 0)).unwrap(),
   )
   participant.ros_graph
   .match_publication(
@@ -198,17 +198,17 @@ async test "shared user socket dispatches reliable ROS graph DATA and ACKNACK" {
     vendor_id,
   )
   .unwrap()
-  let incompatible_subscription = @rtps.SedpEndpointData::new(
+  let incompatible_subscription = @rtps_discovery.SedpEndpointData::new(
     Subscription,
-    @rtps.Guid::new(remote_prefix, reader_id),
+    @core.Guid::new(remote_prefix, reader_id),
     @ros_types.ROS_DISCOVERY_INFO_TOPIC_NAME,
     @ros_types.ROS_DISCOVERY_INFO_TYPE_NAME,
   ).unwrap()
   incompatible_subscription.add_parameter(
-    @rtps.qos_reliability(@rtps.RELIABILITY_RELIABLE, 0, 0),
+    @rtps_discovery.qos_reliability(@rtps_discovery.RELIABILITY_RELIABLE, 0, 0),
   )
   incompatible_subscription.add_unicast_locator(
-    @rtps.Locator::new(123, 0U, Bytes::make(16, 0)).unwrap(),
+    @core.Locator::new(123, 0U, Bytes::make(16, 0)).unwrap(),
   )
   participant.ros_graph
   .match_subscription(
@@ -224,12 +224,12 @@ async test "shared user socket dispatches reliable ROS graph DATA and ACKNACK" {
   assert_eq(participant.ros_graph.graph_publishers.length(), 0)
   let publication = @ros_types.ros_discovery_info_to_sedp(
     Publication,
-    @rtps.Guid::new(remote_prefix, writer_id),
+    @core.Guid::new(remote_prefix, writer_id),
   ).unwrap()
   publication.add_unicast_locator(sender.local_unicast_locator().unwrap())
   let subscription = @ros_types.ros_discovery_info_to_sedp(
     Subscription,
-    @rtps.Guid::new(local_prefix, reader_id),
+    @core.Guid::new(local_prefix, reader_id),
   ).unwrap()
   subscription.add_unicast_locator(user_socket.local_unicast_locator().unwrap())
   let graph_reader = ReliableRosDiscoverySubscription::new_for_publication({
@@ -255,7 +255,7 @@ async test "shared user socket dispatches reliable ROS graph DATA and ACKNACK" {
     guid: subscription.endpoint_guid(),
     publisher: graph_writer,
   })
-  let gid = @ros_types.gid_from_guid(@rtps.Guid::new(remote_prefix, writer_id)).unwrap()
+  let gid = @ros_types.gid_from_guid(@core.Guid::new(remote_prefix, writer_id)).unwrap()
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
   let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
   graph_node.add_writer_gid(gid)
@@ -294,14 +294,14 @@ async test "shared user socket dispatches reliable ROS graph DATA and ACKNACK" {
 
 ///|
 async test "periodic graph HEARTBEAT recovers a missed initial DATA sample" {
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let local_identity = @wire.new_ddsi_participant({
+  let vendor_id = @core.VendorId::new(1, 15)
+  let local_identity = @discovery.new_ddsi_participant({
     guid_prefix: local_prefix,
     vendor_id,
     domain_id: 0,
@@ -323,18 +323,18 @@ async test "periodic graph HEARTBEAT recovers a missed initial DATA sample" {
   let node = RosNode::new(participant, "/node_test", "heartbeat_test").unwrap()
   let remote_receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer remote_receiver.close()
-  let publication_id = @rtps.EntityId::new(b"gph", 0x03).unwrap()
-  let subscription_id = @rtps.EntityId::new(b"gph", 0x04).unwrap()
+  let publication_id = @core.EntityId::new(b"gph", 0x03).unwrap()
+  let subscription_id = @core.EntityId::new(b"gph", 0x04).unwrap()
   let local_publication = @ros_types.ros_discovery_info_to_sedp(
     Publication,
-    @rtps.Guid::new(local_prefix, publication_id),
+    @core.Guid::new(local_prefix, publication_id),
   ).unwrap()
   local_publication.add_unicast_locator(
     user_socket.local_unicast_locator().unwrap(),
   )
   let remote_subscription = @ros_types.ros_discovery_info_to_sedp(
     Subscription,
-    @rtps.Guid::new(remote_prefix, subscription_id),
+    @core.Guid::new(remote_prefix, subscription_id),
   ).unwrap()
   remote_subscription.add_unicast_locator(
     remote_receiver.local_unicast_locator().unwrap(),
@@ -359,7 +359,7 @@ async test "periodic graph HEARTBEAT recovers a missed initial DATA sample" {
     publisher: local_writer,
   })
   let gid = @ros_types.gid_from_guid(
-    @rtps.Guid::new(local_prefix, publication_id),
+    @core.Guid::new(local_prefix, publication_id),
   ).unwrap()
   let info = @ros_types.ParticipantEntitiesInfo::new(gid)
   let graph_node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
@@ -396,11 +396,11 @@ async test "periodic graph HEARTBEAT recovers a missed initial DATA sample" {
 
 ///|
 async test "RosNode enforces QoS compatibility for publishers and subscriptions" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let local_participant = @wire.new_ddsi_participant({
+  let vendor_id = @core.VendorId::new(1, 15)
+  let local_participant = @discovery.new_ddsi_participant({
     guid_prefix: prefix,
     vendor_id,
     domain_id: 0,
@@ -429,7 +429,7 @@ async test "RosNode enforces QoS compatibility for publishers and subscriptions"
       topic,
       "test_hash",
       fn(_v : String) { Ok(b"data") },
-      qos=@rtps.SedpQos::best_effort(),
+      qos=@rtps_discovery.SedpQos::best_effort(),
     )
     .unwrap()
 
@@ -437,24 +437,24 @@ async test "RosNode enforces QoS compatibility for publishers and subscriptions"
     .create_publisher(topic, "test_hash", fn(_v : String) { Ok(b"data") })
     .unwrap()
 
-  let dummy_locator = @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let dummy_locator = @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap()
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
 
   let remote_rel_sub = ros_topic_to_sedp(
     topic,
     Subscription,
-    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"sb1", 0x04).unwrap()),
-    qos=@rtps.SedpQos::reliable(),
+    @core.Guid::new(remote_prefix, @core.EntityId::new(b"sb1", 0x04).unwrap()),
+    qos=@rtps_discovery.SedpQos::reliable(),
   ).unwrap()
   remote_rel_sub.add_unicast_locator(dummy_locator)
 
   let remote_be_sub = ros_topic_to_sedp(
     topic,
     Subscription,
-    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"sb2", 0x04).unwrap()),
-    qos=@rtps.SedpQos::best_effort(),
+    @core.Guid::new(remote_prefix, @core.EntityId::new(b"sb2", 0x04).unwrap()),
+    qos=@rtps_discovery.SedpQos::best_effort(),
   ).unwrap()
   remote_be_sub.add_unicast_locator(dummy_locator)
 
@@ -488,7 +488,7 @@ async test "RosNode enforces QoS compatibility for publishers and subscriptions"
         sub_received += 1
         Ok(())
       },
-      qos=@rtps.SedpQos::best_effort(),
+      qos=@rtps_discovery.SedpQos::best_effort(),
     )
     .unwrap(),
   )
@@ -496,16 +496,16 @@ async test "RosNode enforces QoS compatibility for publishers and subscriptions"
   let remote_be_pub = ros_topic_to_sedp(
     topic,
     Publication,
-    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"pb1", 0x03).unwrap()),
-    qos=@rtps.SedpQos::best_effort(),
+    @core.Guid::new(remote_prefix, @core.EntityId::new(b"pb1", 0x03).unwrap()),
+    qos=@rtps_discovery.SedpQos::best_effort(),
   ).unwrap()
   remote_be_pub.add_unicast_locator(dummy_locator)
 
   let remote_rel_pub = ros_topic_to_sedp(
     topic,
     Publication,
-    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"pb2", 0x03).unwrap()),
-    qos=@rtps.SedpQos::reliable(),
+    @core.Guid::new(remote_prefix, @core.EntityId::new(b"pb2", 0x03).unwrap()),
+    qos=@rtps_discovery.SedpQos::reliable(),
   ).unwrap()
   remote_rel_pub.add_unicast_locator(dummy_locator)
 
@@ -521,8 +521,8 @@ async test "RosNode enforces QoS compatibility for publishers and subscriptions"
 
 ///|
 fn wbtest_message_has_submessage(
-  message : @rtps.Message,
-  id : @rtps.SubmessageId,
+  message : @core.Message,
+  id : @core.SubmessageId,
 ) -> Bool {
   for submessage in message.submessages() {
     if submessage.id() == id {
@@ -534,14 +534,14 @@ fn wbtest_message_has_submessage(
 
 ///|
 async test "reliable RosNode publisher recovers dropped DATA sample via HEARTBEAT and ACKNACK" {
-  let local_prefix = @rtps.GuidPrefix::from_array([
+  let local_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let vendor_id = @rtps.VendorId::new(1, 15)
-  let local_identity = @wire.new_ddsi_participant({
+  let vendor_id = @core.VendorId::new(1, 15)
+  let local_identity = @discovery.new_ddsi_participant({
     guid_prefix: local_prefix,
     vendor_id,
     domain_id: 0,
@@ -570,21 +570,21 @@ async test "reliable RosNode publisher recovers dropped DATA sample via HEARTBEA
       topic,
       "test_type_hash",
       fn(value : Bytes) { Ok(value) },
-      qos=@rtps.SedpQos::reliable(),
+      qos=@rtps_discovery.SedpQos::reliable(),
     )
     .unwrap()
 
   let remote_receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer remote_receiver.close()
 
-  let writer_id = @rtps.EntityId::new(b"\x00\x00\x01", 0x03).unwrap()
-  let reader_id = @rtps.EntityId::new(b"sub", 0x04).unwrap()
+  let writer_id = @core.EntityId::new(b"\x00\x00\x01", 0x03).unwrap()
+  let reader_id = @core.EntityId::new(b"sub", 0x04).unwrap()
 
   let local_pub_sedp = ros_topic_to_sedp(
     topic,
     Publication,
-    @rtps.Guid::new(local_prefix, writer_id),
-    qos=@rtps.SedpQos::reliable(),
+    @core.Guid::new(local_prefix, writer_id),
+    qos=@rtps_discovery.SedpQos::reliable(),
   ).unwrap()
   local_pub_sedp.add_unicast_locator(
     user_socket.local_unicast_locator().unwrap(),
@@ -593,8 +593,8 @@ async test "reliable RosNode publisher recovers dropped DATA sample via HEARTBEA
   let remote_sub_sedp = ros_topic_to_sedp(
     topic,
     Subscription,
-    @rtps.Guid::new(remote_prefix, reader_id),
-    qos=@rtps.SedpQos::reliable(),
+    @core.Guid::new(remote_prefix, reader_id),
+    qos=@rtps_discovery.SedpQos::reliable(),
   ).unwrap()
   remote_sub_sedp.add_unicast_locator(
     remote_receiver.local_unicast_locator().unwrap(),
@@ -661,15 +661,15 @@ async test "reliable RosNode publisher recovers dropped DATA sample via HEARTBEA
 
 ///|
 async test "two RosNodes exchange typed reliable messages through Executor" {
-  let prefix1 = @rtps.GuidPrefix::from_array([
+  let prefix1 = @core.GuidPrefix::from_array([
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
   ]).unwrap()
-  let prefix2 = @rtps.GuidPrefix::from_array([
+  let prefix2 = @core.GuidPrefix::from_array([
     12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1,
   ]).unwrap()
-  let vendor_id = @rtps.VendorId::new(1, 15)
+  let vendor_id = @core.VendorId::new(1, 15)
 
-  let participant_id1 = @wire.new_ddsi_participant({
+  let participant_id1 = @discovery.new_ddsi_participant({
     guid_prefix: prefix1,
     vendor_id,
     domain_id: 0,
@@ -691,7 +691,7 @@ async test "two RosNodes exchange typed reliable messages through Executor" {
   let node1 = RosNode::new(participant1, "/demo", "talker").unwrap()
   defer node1.close()
 
-  let participant_id2 = @wire.new_ddsi_participant({
+  let participant_id2 = @discovery.new_ddsi_participant({
     guid_prefix: prefix2,
     vendor_id,
     domain_id: 0,
@@ -755,15 +755,15 @@ async test "two RosNodes exchange typed reliable messages through Executor" {
 
 ///|
 async test "RosNodePublisher reports the matched subscriber count" {
-  let prefix = @rtps.GuidPrefix::from_array([
+  let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @rtps.GuidPrefix::from_array([
+  let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let participant = @wire.new_ddsi_participant({
+  let participant = @discovery.new_ddsi_participant({
     guid_prefix: prefix,
-    vendor_id: @rtps.VendorId::new(1, 15),
+    vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
@@ -789,13 +789,13 @@ async test "RosNodePublisher reports the matched subscriber count" {
     .unwrap()
   assert_eq(publisher.subscriber_count(), 0)
 
-  let locator = @rtps.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap()
-  let subscriber_id = @rtps.EntityId::new(b"sb1", 0x04).unwrap()
+  let locator = @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap()
+  let subscriber_id = @core.EntityId::new(b"sb1", 0x04).unwrap()
   let subscription = ros_topic_to_sedp(
     topic,
     Subscription,
-    @rtps.Guid::new(remote_prefix, subscriber_id),
-    qos=@rtps.SedpQos::reliable(),
+    @core.Guid::new(remote_prefix, subscriber_id),
+    qos=@rtps_discovery.SedpQos::reliable(),
   ).unwrap()
   subscription.add_unicast_locator(locator)
   node.handle_discovery_event(Subscription(subscription)).unwrap()
@@ -810,8 +810,8 @@ async test "RosNodePublisher reports the matched subscriber count" {
   let other_subscription = ros_topic_to_sedp(
     other_topic,
     Subscription,
-    @rtps.Guid::new(remote_prefix, @rtps.EntityId::new(b"sb2", 0x04).unwrap()),
-    qos=@rtps.SedpQos::reliable(),
+    @core.Guid::new(remote_prefix, @core.EntityId::new(b"sb2", 0x04).unwrap()),
+    qos=@rtps_discovery.SedpQos::reliable(),
   ).unwrap()
   other_subscription.add_unicast_locator(locator)
   node.handle_discovery_event(Subscription(other_subscription)).unwrap()
@@ -820,7 +820,7 @@ async test "RosNodePublisher reports the matched subscriber count" {
   publisher.publish("data").unwrap()
   assert_eq(publisher.pending_sample_count(), 1)
   let writer_id = publisher.publisher.writer.writer_id
-  let acknack = @rtps.AckNackSubmessage::new(
+  let acknack = @core.AckNackSubmessage::new(
     subscriber_id,
     writer_id,
     2L,

@@ -101,8 +101,8 @@ fn RosRouteDirection::tag(self : RosRouteDirection) -> Byte {
 /// Build the exact routing key for one local endpoint and its remote peer.
 fn ros_dispatch_route_key(
   direction : RosRouteDirection,
-  local_id : @rtps.EntityId,
-  remote_guid : @rtps.Guid,
+  local_id : @core.EntityId,
+  remote_guid : @core.Guid,
 ) -> Bytes {
   let bytes : Array[Byte] = []
   bytes.push(direction.tag())
@@ -125,98 +125,98 @@ fn ros_push_dispatch_key(keys : Array[Bytes], key : Bytes) -> Unit {
 ///|
 /// Extract the local endpoint routing keys targeted by an RTPS message
 /// without decoding each endpoint's payload.
-fn ros_dispatch_target_keys(message : @rtps.Message) -> Array[Bytes] {
+fn ros_dispatch_target_keys(message : @core.Message) -> Array[Bytes] {
   let keys : Array[Bytes] = []
   let prefix = message.header().guid_prefix()
   for submessage in message.submessages() {
     match submessage.id() {
       Data =>
-        match @rtps.DataSubmessage::from_submessage(submessage) {
+        match @core.DataSubmessage::from_submessage(submessage) {
           Ok(data) =>
             ros_push_dispatch_key(
               keys,
               ros_dispatch_route_key(
                 Reader,
                 data.reader_id(),
-                @rtps.Guid::new(prefix, data.writer_id()),
+                @core.Guid::new(prefix, data.writer_id()),
               ),
             )
           Err(_) => ()
         }
       DataFrag =>
-        match @rtps.DataFragSubmessage::from_submessage(submessage) {
+        match @core.DataFragSubmessage::from_submessage(submessage) {
           Ok(data) =>
             ros_push_dispatch_key(
               keys,
               ros_dispatch_route_key(
                 Reader,
                 data.reader_id(),
-                @rtps.Guid::new(prefix, data.writer_id()),
+                @core.Guid::new(prefix, data.writer_id()),
               ),
             )
           Err(_) => ()
         }
       Heartbeat =>
-        match @rtps.HeartbeatSubmessage::from_submessage(submessage) {
+        match @core.HeartbeatSubmessage::from_submessage(submessage) {
           Ok(heartbeat) =>
             ros_push_dispatch_key(
               keys,
               ros_dispatch_route_key(
                 Reader,
                 heartbeat.reader_id(),
-                @rtps.Guid::new(prefix, heartbeat.writer_id()),
+                @core.Guid::new(prefix, heartbeat.writer_id()),
               ),
             )
           Err(_) => ()
         }
       HeartbeatFrag =>
-        match @rtps.HeartbeatFragSubmessage::from_submessage(submessage) {
+        match @core.HeartbeatFragSubmessage::from_submessage(submessage) {
           Ok(heartbeat) =>
             ros_push_dispatch_key(
               keys,
               ros_dispatch_route_key(
                 Reader,
                 heartbeat.reader_id(),
-                @rtps.Guid::new(prefix, heartbeat.writer_id()),
+                @core.Guid::new(prefix, heartbeat.writer_id()),
               ),
             )
           Err(_) => ()
         }
       Gap =>
-        match @rtps.GapSubmessage::from_submessage(submessage) {
+        match @core.GapSubmessage::from_submessage(submessage) {
           Ok(gap) =>
             ros_push_dispatch_key(
               keys,
               ros_dispatch_route_key(
                 Reader,
                 gap.reader_id(),
-                @rtps.Guid::new(prefix, gap.writer_id()),
+                @core.Guid::new(prefix, gap.writer_id()),
               ),
             )
           Err(_) => ()
         }
       AckNack =>
-        match @rtps.AckNackSubmessage::from_submessage(submessage) {
+        match @core.AckNackSubmessage::from_submessage(submessage) {
           Ok(acknack) =>
             ros_push_dispatch_key(
               keys,
               ros_dispatch_route_key(
                 Writer,
                 acknack.writer_id(),
-                @rtps.Guid::new(prefix, acknack.reader_id()),
+                @core.Guid::new(prefix, acknack.reader_id()),
               ),
             )
           Err(_) => ()
         }
       NackFrag =>
-        match @rtps.NackFragSubmessage::from_submessage(submessage) {
+        match @core.NackFragSubmessage::from_submessage(submessage) {
           Ok(nackfrag) =>
             ros_push_dispatch_key(
               keys,
               ros_dispatch_route_key(
                 Writer,
                 nackfrag.writer_id(),
-                @rtps.Guid::new(prefix, nackfrag.reader_id()),
+                @core.Guid::new(prefix, nackfrag.reader_id()),
               ),
             )
           Err(_) => ()
@@ -231,7 +231,7 @@ fn ros_dispatch_target_keys(message : @rtps.Message) -> Array[Bytes] {
 priv struct RosDispatchRoute {
   id : UInt64
   key : Bytes
-  handler : async (@rtps.Message, @socket.Addr) -> Result[
+  handler : async (@core.Message, @socket.Addr) -> Result[
     Unit,
     @errors.RosError,
   ]
@@ -259,9 +259,9 @@ fn RosEndpointDispatcher::new() -> RosEndpointDispatcher {
 fn RosEndpointDispatcher::register(
   self : RosEndpointDispatcher,
   direction : RosRouteDirection,
-  local_id : @rtps.EntityId,
-  remote_guid : @rtps.Guid,
-  handler : async (@rtps.Message, @socket.Addr) -> Result[
+  local_id : @core.EntityId,
+  remote_guid : @core.Guid,
+  handler : async (@core.Message, @socket.Addr) -> Result[
     Unit,
     @errors.RosError,
   ],
@@ -302,7 +302,7 @@ fn RosEndpointDispatcher::wake_all(self : RosEndpointDispatcher) -> Unit {
 ///|
 async fn RosEndpointDispatcher::dispatch(
   self : RosEndpointDispatcher,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   let routes = self.routes.copy()

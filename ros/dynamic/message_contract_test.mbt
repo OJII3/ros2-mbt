@@ -473,8 +473,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @std_msgs.Header::default()
   let payload = @std_msgs.Header::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("std_msgs/msg/String").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -482,8 +482,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @std_msgs.StringMessage::new("")
   let payload = @std_msgs.StringMessage::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("builtin_interfaces/msg/Time").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -491,8 +491,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @builtin_interfaces.Time::default()
   let payload = @builtin_interfaces.Time::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "builtin_interfaces/msg/Duration",
   ).unwrap()
@@ -502,8 +502,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @builtin_interfaces.Duration::default()
   let payload = @builtin_interfaces.Duration::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("geometry_msgs/msg/Vector3").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -511,8 +511,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @geometry_msgs.Vector3::default()
   let payload = @geometry_msgs.Vector3::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("geometry_msgs/msg/Twist").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -520,8 +520,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @geometry_msgs.Twist::default()
   let payload = @geometry_msgs.Twist::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("geometry_msgs/msg/Point").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -529,8 +529,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @geometry_msgs.Point::default()
   let payload = @geometry_msgs.Point::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "geometry_msgs/msg/Quaternion",
   ).unwrap()
@@ -540,8 +540,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @geometry_msgs.Quaternion::default()
   let payload = @geometry_msgs.Quaternion::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("geometry_msgs/msg/Pose").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -549,8 +549,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @geometry_msgs.Pose::default()
   let payload = @geometry_msgs.Pose::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("geometry_msgs/msg/Transform").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -558,8 +558,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @geometry_msgs.Transform::default()
   let payload = @geometry_msgs.Transform::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "geometry_msgs/msg/TransformStamped",
   ).unwrap()
@@ -569,8 +569,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @geometry_msgs.TransformStamped::default()
   let payload = @geometry_msgs.TransformStamped::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "geometry_msgs/msg/PoseStamped",
   ).unwrap()
@@ -580,8 +580,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @geometry_msgs.PoseStamped::default()
   let payload = @geometry_msgs.PoseStamped::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "geometry_msgs/msg/PoseWithCovariance",
   ).unwrap()
@@ -591,8 +591,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @geometry_msgs.PoseWithCovariance::default()
   let payload = @geometry_msgs.PoseWithCovariance::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "geometry_msgs/msg/TwistWithCovariance",
   ).unwrap()
@@ -602,8 +602,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @geometry_msgs.TwistWithCovariance::default()
   let payload = @geometry_msgs.TwistWithCovariance::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("nav_msgs/msg/Odometry").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -611,8 +611,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @nav_msgs.Odometry::default()
   let payload = @nav_msgs.Odometry::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("nav_msgs/msg/Path").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -620,8 +620,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @nav_msgs.Path::default()
   let payload = @nav_msgs.Path::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("nav_msgs/msg/MapMetaData").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -629,8 +629,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @nav_msgs.MapMetaData::default()
   let payload = @nav_msgs.MapMetaData::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("nav_msgs/msg/OccupancyGrid").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -638,8 +638,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @nav_msgs.OccupancyGrid::default()
   let payload = @nav_msgs.OccupancyGrid::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("sensor_msgs/msg/Imu").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -647,8 +647,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @sensor_msgs.Imu::default()
   let payload = @sensor_msgs.Imu::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("sensor_msgs/msg/LaserScan").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -656,8 +656,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @sensor_msgs.LaserScan::default()
   let payload = @sensor_msgs.LaserScan::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("sensor_msgs/msg/Image").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -665,8 +665,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @sensor_msgs.Image::default()
   let payload = @sensor_msgs.Image::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "sensor_msgs/msg/CompressedImage",
   ).unwrap()
@@ -676,8 +676,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @sensor_msgs.CompressedImage::default()
   let payload = @sensor_msgs.CompressedImage::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("sensor_msgs/msg/JointState").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -685,8 +685,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @sensor_msgs.JointState::default()
   let payload = @sensor_msgs.JointState::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("sensor_msgs/msg/PointField").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -694,8 +694,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @sensor_msgs.PointField::default()
   let payload = @sensor_msgs.PointField::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "sensor_msgs/msg/NavSatStatus",
   ).unwrap()
@@ -705,8 +705,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @sensor_msgs.NavSatStatus::default()
   let payload = @sensor_msgs.NavSatStatus::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "sensor_msgs/msg/RegionOfInterest",
   ).unwrap()
@@ -716,8 +716,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @sensor_msgs.RegionOfInterest::default()
   let payload = @sensor_msgs.RegionOfInterest::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("sensor_msgs/msg/CameraInfo").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -725,8 +725,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @sensor_msgs.CameraInfo::default()
   let payload = @sensor_msgs.CameraInfo::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("sensor_msgs/msg/PointCloud2").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -734,8 +734,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @sensor_msgs.PointCloud2::default()
   let payload = @sensor_msgs.PointCloud2::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("sensor_msgs/msg/NavSatFix").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -743,8 +743,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @sensor_msgs.NavSatFix::default()
   let payload = @sensor_msgs.NavSatFix::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("action_msgs/msg/GoalInfo").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -752,8 +752,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @action_msgs.RosActionGoalInfo::new(Bytes::make(16, 0), 0, 0U)
   let payload = @action_msgs.RosActionGoalInfo::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("action_msgs/msg/GoalStatus").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -764,8 +764,8 @@ async test "all built-in message schemas load and decode matching messages" {
     0,
   )
   let payload = @action_msgs.RosActionGoalStatus::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "action_msgs/msg/GoalStatusArray",
   ).unwrap()
@@ -775,8 +775,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @action_msgs.RosActionGoalStatusArray::new([])
   let payload = @action_msgs.RosActionGoalStatusArray::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "rcl_interfaces/msg/ParameterValue",
   ).unwrap()
@@ -786,8 +786,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message : @rcl_interfaces.RosParameterValue = NotSet
   let payload = @rcl_interfaces.RosParameterValue::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "rcl_interfaces/msg/ParameterDescriptor",
   ).unwrap()
@@ -804,8 +804,8 @@ async test "all built-in message schemas load and decode matching messages" {
     false,
   )
   let payload = @rcl_interfaces.RosParameterDescriptor::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "rcl_interfaces/msg/FloatingPointRange",
   ).unwrap()
@@ -819,8 +819,8 @@ async test "all built-in message schemas load and decode matching messages" {
   let payload = @rcl_interfaces.RosParameterFloatingPointRange::to_cdr_bytes(
     message,
   ).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "rcl_interfaces/msg/IntegerRange",
   ).unwrap()
@@ -830,8 +830,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @rcl_interfaces.RosParameterIntegerRange::new(0L, 0L, 0UL)
   let payload = @rcl_interfaces.RosParameterIntegerRange::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "rcl_interfaces/msg/ListParametersResult",
   ).unwrap()
@@ -841,8 +841,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @rcl_interfaces.RosParameterListResult::new([], [])
   let payload = @rcl_interfaces.RosParameterListResult::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "rcl_interfaces/msg/SetParametersResult",
   ).unwrap()
@@ -852,8 +852,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @rcl_interfaces.RosParameterSetResult::new(true, "")
   let payload = @rcl_interfaces.RosParameterSetResult::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema("rmw_dds_common/msg/Gid").unwrap()
   assert_eq(
     schema.root().identity(),
@@ -861,8 +861,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @rmw_dds_common.Gid::new(b"0123456789abcdef")
   let payload = @rmw_dds_common.Gid::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "rmw_dds_common/msg/NodeEntitiesInfo",
   ).unwrap()
@@ -872,8 +872,8 @@ async test "all built-in message schemas load and decode matching messages" {
   )
   let message = @rmw_dds_common.NodeEntitiesInfo::new("/demo", "node")
   let payload = @rmw_dds_common.NodeEntitiesInfo::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let schema = @introspection.load_message_schema(
     "rmw_dds_common/msg/ParticipantEntitiesInfo",
   ).unwrap()
@@ -885,13 +885,13 @@ async test "all built-in message schemas load and decode matching messages" {
     @rmw_dds_common.Gid::new(b"0123456789abcdef"),
   )
   let payload = @rmw_dds_common.ParticipantEntitiesInfo::to_cdr_bytes(message).unwrap()
-  let decoded = decode(schema, payload).unwrap()
-  assert_true(to_yaml(decoded).unwrap().length() > 0)
+  let decoded = @dynamic.decode(schema, payload).unwrap()
+  assert_true(@dynamic.to_yaml(decoded).unwrap().length() > 0)
   let uuid_schema = @introspection.load_message_schema(
     "unique_identifier_msgs/msg/UUID",
   ).unwrap()
   assert_eq(uuid_schema.root().type_name(), "UUID")
   let uuid_writer = @cdr.Writer::new()
   uuid_writer.write_byte_array(Bytes::make(16, 0))
-  assert_true(decode(uuid_schema, uuid_writer.to_bytes()) is Ok(_))
+  assert_true(@dynamic.decode(uuid_schema, uuid_writer.to_bytes()) is Ok(_))
 }

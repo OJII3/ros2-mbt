@@ -3,65 +3,52 @@
 /// only DATA samples, so unrelated RTPS traffic can share the same socket.
 pub struct ReliableDataReaderSession {
   priv socket : Udp
-  priv guid_prefix : @rtps.GuidPrefix
-  priv vendor_id : @rtps.VendorId
+  priv guid_prefix : @core.GuidPrefix
+  priv vendor_id : @core.VendorId
   priv destinations : Array[@socket.Addr]
-  priv writer_prefix : @rtps.GuidPrefix
+  priv writer_prefix : @core.GuidPrefix
   priv state : ReliableDataReader
-  priv mut pending_samples : Array[(@rtps.DataSubmessage, @socket.Addr)]
+  priv mut pending_samples : Array[(@core.DataSubmessage, @socket.Addr)]
   priv mut pending_sample_index : Int32
-  priv mut pending_heartbeats : Array[(@rtps.HeartbeatSubmessage, @socket.Addr)]
+  priv mut pending_heartbeats : Array[(@core.HeartbeatSubmessage, @socket.Addr)]
   priv mut pending_heartbeat_index : Int32
 }
 
 ///|
 /// `socket` is borrowed; the caller retains ownership and closes it.
-pub(all) struct RtpsPublicationReaderConfig {
+/// `writer_prefix` filters incoming RTPS message headers and addresses
+/// ACKNACK/NACK_FRAG controls. `destinations` must contain at least one
+/// address for those control messages.
+pub(all) struct RtpsReaderSessionConfig {
   socket : Udp
-  guid_prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  reader_id : @rtps.EntityId
-  publication : @rtps.SedpEndpointData
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  reader_id : @core.EntityId
+  writer_id : @core.EntityId
+  writer_prefix : @core.GuidPrefix
+  destinations : Array[@socket.Addr]
 }
 
 ///|
-/// Create a reliable reader for a discovered SEDP publication.
-pub fn ReliableDataReaderSession::new_for_publication(
-  config : RtpsPublicationReaderConfig,
+/// Create a reliable reader session with explicit wire-level identity and
+/// destination addresses.
+pub fn ReliableDataReaderSession::new(
+  config : RtpsReaderSessionConfig,
 ) -> Result[ReliableDataReaderSession, @errors.RosError] {
-  let publication = config.publication
-  if publication.kind() != Publication {
+  if config.destinations.length() == 0 {
     return Err(
       @errors.RosError::invalid_argument(
-        "a reliable reader target must be an SEDP publication",
+        "a reliable RTPS reader requires at least one destination",
       ),
     )
   }
-  let unicast_locators = publication.unicast_locators()
-  let locators = if unicast_locators.length() > 0 {
-    unicast_locators
-  } else {
-    publication.multicast_locators()
-  }
-  if locators.length() == 0 {
-    return Err(
-      @errors.RosError::not_found(
-        "the discovered publication has no UDP locators",
-      ),
-    )
-  }
-  let destinations = match udp_locator_to_addrs(locators) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let writer_id = publication.endpoint_guid().entity_id()
   Ok({
     socket: config.socket,
     guid_prefix: config.guid_prefix,
     vendor_id: config.vendor_id,
-    destinations,
-    writer_prefix: publication.endpoint_guid().prefix(),
-    state: ReliableDataReader::new(config.reader_id, writer_id),
+    destinations: config.destinations.copy(),
+    writer_prefix: config.writer_prefix,
+    state: ReliableDataReader::new(config.reader_id, config.writer_id),
     pending_samples: [],
     pending_sample_index: 0,
     pending_heartbeats: [],
@@ -72,7 +59,7 @@ pub fn ReliableDataReaderSession::new_for_publication(
 ///|
 fn ReliableDataReaderSession::take_pending_sample(
   self : ReliableDataReaderSession,
-) -> (@rtps.DataSubmessage, @socket.Addr)? {
+) -> (@core.DataSubmessage, @socket.Addr)? {
   if self.pending_sample_index >= self.pending_samples.length() {
     return None
   }
@@ -88,8 +75,8 @@ fn ReliableDataReaderSession::take_pending_sample(
 ///|
 fn ReliableDataReaderSession::drain_pending_samples(
   self : ReliableDataReaderSession,
-) -> Array[(@rtps.DataSubmessage, @socket.Addr)] {
-  let result : Array[(@rtps.DataSubmessage, @socket.Addr)] = []
+) -> Array[(@core.DataSubmessage, @socket.Addr)] {
+  let result : Array[(@core.DataSubmessage, @socket.Addr)] = []
   if self.pending_sample_index < self.pending_samples.length() {
     for index in self.pending_sample_index..<self.pending_samples.length() {
       result.push(self.pending_samples[index])
@@ -103,7 +90,7 @@ fn ReliableDataReaderSession::drain_pending_samples(
 ///|
 fn ReliableDataReaderSession::take_pending_heartbeat(
   self : ReliableDataReaderSession,
-) -> (@rtps.HeartbeatSubmessage, @socket.Addr)? {
+) -> (@core.HeartbeatSubmessage, @socket.Addr)? {
   if self.pending_heartbeat_index >= self.pending_heartbeats.length() {
     return None
   }
@@ -121,7 +108,7 @@ fn ReliableDataReaderSession::take_pending_heartbeat(
 /// destination, attempting all sends and returning the first failure.
 async fn ReliableDataReaderSession::send_control_messages(
   self : ReliableDataReaderSession,
-  messages : Array[@rtps.Message],
+  messages : Array[@core.Message],
 ) -> Result[Unit, @errors.RosError] {
   let mut first_error : @errors.RosError? = None
   for message in messages {
@@ -143,13 +130,13 @@ async fn ReliableDataReaderSession::send_control_messages(
 ///|
 async fn ReliableDataReaderSession::acknowledge_heartbeat(
   self : ReliableDataReaderSession,
-  heartbeat : @rtps.HeartbeatSubmessage,
+  heartbeat : @core.HeartbeatSubmessage,
 ) -> Result[Unit, @errors.RosError] {
   let acknacks = match self.state.acknacks_for_heartbeat(heartbeat) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let messages : Array[@rtps.Message] = []
+  let messages : Array[@core.Message] = []
   for acknack in acknacks {
     messages.push(
       acknack
@@ -163,13 +150,13 @@ async fn ReliableDataReaderSession::acknowledge_heartbeat(
 ///|
 async fn ReliableDataReaderSession::acknowledge_heartbeat_frag(
   self : ReliableDataReaderSession,
-  heartbeat : @rtps.HeartbeatFragSubmessage,
+  heartbeat : @core.HeartbeatFragSubmessage,
 ) -> Result[Unit, @errors.RosError] {
   let nackfrags = match self.state.nackfrags_for_heartbeat_frag(heartbeat) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let messages : Array[@rtps.Message] = []
+  let messages : Array[@core.Message] = []
   for nackfrag in nackfrags {
     messages.push(
       nackfrag
@@ -187,15 +174,15 @@ async fn ReliableDataReaderSession::acknowledge_heartbeat_frag(
 /// are skipped; fatal socket/I/O errors are returned to the caller.
 async fn ReliableDataReaderSession::process_message(
   self : ReliableDataReaderSession,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
   control_writer : ReliableDataWriter?,
-) -> Result[Array[(@rtps.HeartbeatSubmessage, @socket.Addr)], @errors.RosError] {
+) -> Result[Array[(@core.HeartbeatSubmessage, @socket.Addr)], @errors.RosError] {
   match control_writer {
     Some(writer) => ignore(writer.handle_control_message(message))
     None => ()
   }
-  let accepted_heartbeats : Array[(@rtps.HeartbeatSubmessage, @socket.Addr)] = []
+  let accepted_heartbeats : Array[(@core.HeartbeatSubmessage, @socket.Addr)] = []
   let destinations = match transport_destination_contexts(message) {
     Ok(value) => value
     Err(_) => return Ok(accepted_heartbeats)
@@ -217,7 +204,7 @@ async fn ReliableDataReaderSession::process_message(
         if header_prefix != self.writer_prefix {
           continue
         }
-        let data = match @rtps.DataSubmessage::from_submessage(submessage) {
+        let data = match @core.DataSubmessage::from_submessage(submessage) {
           Ok(value) => value
           Err(_) => continue
         }
@@ -232,7 +219,7 @@ async fn ReliableDataReaderSession::process_message(
           continue
         }
         let fragment = match
-          @rtps.DataFragSubmessage::from_submessage(submessage) {
+          @core.DataFragSubmessage::from_submessage(submessage) {
           Ok(value) => value
           Err(_) => continue
         }
@@ -246,7 +233,7 @@ async fn ReliableDataReaderSession::process_message(
         if header_prefix != self.writer_prefix {
           continue
         }
-        match @rtps.GapSubmessage::from_submessage(submessage) {
+        match @core.GapSubmessage::from_submessage(submessage) {
           Ok(gap) => ignore(self.state.accept_gap(gap))
           Err(_) => ()
         }
@@ -256,13 +243,13 @@ async fn ReliableDataReaderSession::process_message(
           continue
         }
         let heartbeat = match
-          @rtps.HeartbeatSubmessage::from_submessage(submessage) {
+          @core.HeartbeatSubmessage::from_submessage(submessage) {
           Ok(value) => value
           Err(_) => continue
         }
         if (
             heartbeat.reader_id() != self.state.reader_id() &&
-            heartbeat.reader_id() != @rtps.EntityId::unknown()
+            heartbeat.reader_id() != @core.EntityId::unknown()
           ) ||
           heartbeat.writer_id() != self.state.writer_id() {
           continue
@@ -282,13 +269,13 @@ async fn ReliableDataReaderSession::process_message(
           continue
         }
         let heartbeat = match
-          @rtps.HeartbeatFragSubmessage::from_submessage(submessage) {
+          @core.HeartbeatFragSubmessage::from_submessage(submessage) {
           Ok(value) => value
           Err(_) => continue
         }
         if (
             heartbeat.reader_id() != self.state.reader_id() &&
-            heartbeat.reader_id() != @rtps.EntityId::unknown()
+            heartbeat.reader_id() != @core.EntityId::unknown()
           ) ||
           heartbeat.writer_id() != self.state.writer_id() {
           continue
@@ -318,9 +305,9 @@ async fn ReliableDataReaderSession::process_message(
 /// send fails.
 pub async fn ReliableDataReaderSession::handle_message(
   self : ReliableDataReaderSession,
-  message : @rtps.Message,
+  message : @core.Message,
   source : @socket.Addr,
-) -> Result[Array[(@rtps.DataSubmessage, @socket.Addr)], @errors.RosError] {
+) -> Result[Array[(@core.DataSubmessage, @socket.Addr)], @errors.RosError] {
   match self.process_message(message, source, None) {
     Ok(_) => Ok(self.drain_pending_samples())
     Err(message) => Err(message)
@@ -335,7 +322,7 @@ pub async fn ReliableDataReaderSession::receive_data(
   self : ReliableDataReaderSession,
   writer? : ReliableDataWriter,
 ) -> Result[
-  (@rtps.DataSubmessage, @rtps.SampleIdentity, @socket.Addr),
+  (@core.DataSubmessage, @core.SampleIdentity, @socket.Addr),
   @errors.RosError,
 ] {
   self.receive_next_data(writer)
@@ -346,7 +333,7 @@ async fn ReliableDataReaderSession::receive_next_data(
   self : ReliableDataReaderSession,
   control_writer : ReliableDataWriter?,
 ) -> Result[
-  (@rtps.DataSubmessage, @rtps.SampleIdentity, @socket.Addr),
+  (@core.DataSubmessage, @core.SampleIdentity, @socket.Addr),
   @errors.RosError,
 ] {
   while true {
@@ -379,18 +366,18 @@ async fn ReliableDataReaderSession::receive_next_data(
 /// received on the same socket are handled while waiting.
 pub async fn ReliableDataReaderSession::receive_related_data(
   self : ReliableDataReaderSession,
-  request_identity : @rtps.SampleIdentity,
+  request_identity : @core.SampleIdentity,
   writer? : ReliableDataWriter,
-) -> Result[(@rtps.DataSubmessage, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.DataSubmessage, @socket.Addr), @errors.RosError] {
   self.receive_next_related_data(request_identity, writer)
 }
 
 ///|
 async fn ReliableDataReaderSession::receive_next_related_data(
   self : ReliableDataReaderSession,
-  request_identity : @rtps.SampleIdentity,
+  request_identity : @core.SampleIdentity,
   control_writer : ReliableDataWriter?,
-) -> Result[(@rtps.DataSubmessage, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.DataSubmessage, @socket.Addr), @errors.RosError] {
   while true {
     let (data, _, source) = match self.receive_next_data(control_writer) {
       Ok(value) => value
@@ -414,7 +401,7 @@ async fn ReliableDataReaderSession::receive_next_related_data(
 /// Receive a HEARTBEAT, acknowledge it, and return it to the caller.
 pub async fn ReliableDataReaderSession::receive_heartbeat(
   self : ReliableDataReaderSession,
-) -> Result[(@rtps.HeartbeatSubmessage, @socket.Addr), @errors.RosError] {
+) -> Result[(@core.HeartbeatSubmessage, @socket.Addr), @errors.RosError] {
   while true {
     match self.take_pending_heartbeat() {
       Some(value) => return Ok(value)

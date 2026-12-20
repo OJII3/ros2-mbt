@@ -17,8 +17,10 @@ import {
   "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
   "OJII3/ros2-mbt/ros/messages/sensor_msgs",
   "OJII3/ros2-mbt/ros/messages/std_msgs",
-} for "wbtest"
+} for "test"
 
 options(
   "allow-experimental-packages": [ "moonbitlang/core/async" ],
 )
+
+supported_targets = "native"

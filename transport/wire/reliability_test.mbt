@@ -1,13 +1,13 @@
 ///|
 fn transport_reliability_ids() -> Result[
-  (@rtps.EntityId, @rtps.EntityId),
+  (@core.EntityId, @core.EntityId),
   @errors.RosError,
 ] {
-  let reader_id = match @rtps.EntityId::new(b"rdr", 0xC7) {
+  let reader_id = match @core.EntityId::new(b"rdr", 0xC7) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let writer_id = match @rtps.EntityId::new(b"wrt", 0xC2) {
+  let writer_id = match @core.EntityId::new(b"wrt", 0xC2) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -17,7 +17,7 @@ fn transport_reliability_ids() -> Result[
 ///|
 async test "UDP sends and receives HEARTBEAT and ACKNACK" {
   let prefix = match
-    @rtps.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -26,12 +26,12 @@ async test "UDP sends and receives HEARTBEAT and ACKNACK" {
     Err(message) => fail(message.to_string())
   }
   let heartbeat = match
-    @rtps.HeartbeatSubmessage::new(reader_id, writer_id, 1L, 2L, 1U) {
+    @core.HeartbeatSubmessage::new(reader_id, writer_id, 1L, 2L, 1U) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   let acknack = match
-    @rtps.AckNackSubmessage::new(
+    @core.AckNackSubmessage::new(
       reader_id,
       writer_id,
       1L,
@@ -51,7 +51,7 @@ async test "UDP sends and receives HEARTBEAT and ACKNACK" {
       sender,
       heartbeat,
       prefix,
-      @rtps.VendorId::new(1, 15),
+      @core.VendorId::new(1, 15),
       receiver.local_addr(),
     ) {
     Ok(_) => ()
@@ -62,7 +62,7 @@ async test "UDP sends and receives HEARTBEAT and ACKNACK" {
       sender,
       acknack,
       prefix,
-      @rtps.VendorId::new(1, 15),
+      @core.VendorId::new(1, 15),
       receiver.local_addr(),
     ) {
     Ok(_) => ()

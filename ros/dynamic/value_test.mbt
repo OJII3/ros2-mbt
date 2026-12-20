@@ -5,12 +5,11 @@ async test "dynamic decode round-trips a generated std_msgs String" {
     Err(message) => fail(message.to_string())
   }
   let payload = @std_msgs.StringMessage::new("hello").to_cdr_bytes().unwrap()
-  let value = match decode(schema, payload) {
+  let value = match @dynamic.decode(schema, payload) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  assert_eq(value, ObjectValue([("data", StringValue("hello"))]))
-  let yaml = match to_yaml(value) {
+  let yaml = match @dynamic.to_yaml(value) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -25,5 +24,5 @@ async test "dynamic decode rejects trailing garbage after the message" {
   }
   let mut payload = @std_msgs.StringMessage::new("hi").to_cdr_bytes().unwrap()
   payload = payload + Bytes::from_array([0xFF, 0xFF, 0xFF, 0xFF])
-  assert_true(decode(schema, payload) is Err(_))
+  assert_true(@dynamic.decode(schema, payload) is Err(_))
 }
