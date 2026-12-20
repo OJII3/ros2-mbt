@@ -10,11 +10,12 @@ pub(all) struct RosActionServerConfig {
 }
 
 ///|
-/// Requests are consumed with the non-blocking `take_*` methods after
-/// `handle_message` has dispatched a received datagram, which is the
-/// shared-socket flow used by `RosServiceServer`. The intended loop is:
-/// receive a user-socket datagram with `participant.receive_user_message`
-/// and call `server.handle_message`, then take and answer any pending request.
+/// ROS action server dispatch and action state handling.
+///
+/// When attached to a `RosNode`/`Executor`, the executor dispatches user-socket
+/// datagrams to all action endpoints and callers consume requests with the
+/// non-blocking `take_*` APIs from callbacks or timers. Direct calls to
+/// `handle_message` remain available for unmanaged shared-socket loops.
 pub struct RosActionServer {
   priv action : @ros_types.RosAction
   priv send_goal_server : RosServiceServer
@@ -136,8 +137,8 @@ fn RosActionServer::ensure_open(
 /// further use.
 ///
 /// Closing an action server composed from `RosActionServerConfig` only stops
-/// action use; caller-owned endpoints, publishers, and sockets remain
-/// untouched. Closing is idempotent.
+/// action use; caller-owned endpoints and publishers remain untouched. Closing
+/// is idempotent.
 pub async fn RosActionServer::close(
   self : RosActionServer,
 ) -> Result[Unit, @errors.RosError] {
@@ -145,6 +146,7 @@ pub async fn RosActionServer::close(
     return Ok(())
   }
   self.closed = true
+  self.abort_dispatch()
   match self.ownership {
     Some(ownership) => {
       self.ownership = None
@@ -152,6 +154,49 @@ pub async fn RosActionServer::close(
     }
     None => Ok(())
   }
+}
+
+///|
+fn RosActionServer::attach_dispatch(self : RosActionServer) -> Unit {
+  self.send_goal_server.attach_dispatch()
+  self.get_result_server.attach_dispatch()
+  self.cancel_goal_server.attach_dispatch()
+}
+
+///|
+fn RosActionServer::abort_dispatch(self : RosActionServer) -> Unit {
+  self.send_goal_server.abort_dispatch()
+  self.get_result_server.abort_dispatch()
+  self.cancel_goal_server.abort_dispatch()
+}
+
+///|
+fn RosActionServer::is_open(self : RosActionServer) -> Bool {
+  !self.closed
+}
+
+///|
+/// Send periodic HEARTBEATs for the action's service responses, feedback, and
+/// status writers.
+pub async fn RosActionServer::send_heartbeats(
+  self : RosActionServer,
+) -> Result[Unit, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  if self.send_goal_server.send_heartbeats() is Err(message) {
+    return Err(message)
+  }
+  if self.get_result_server.send_heartbeats() is Err(message) {
+    return Err(message)
+  }
+  if self.cancel_goal_server.send_heartbeats() is Err(message) {
+    return Err(message)
+  }
+  if self.feedback_publisher.send_heartbeat() is Err(message) {
+    return Err(message)
+  }
+  self.status_publisher.send_heartbeat()
 }
 
 ///|
@@ -187,6 +232,7 @@ pub async fn RosActionServer::handle_message(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
+  self.attach_dispatch()
   if self.send_goal_server.handle_message(message, source) is Err(message) {
     return Err(message)
   }

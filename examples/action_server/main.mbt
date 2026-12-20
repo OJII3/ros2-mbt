@@ -1,10 +1,4 @@
 ///|
-priv enum ServerEvent {
-  Incoming(Result[(@rtps.Message, @socket.Addr), @errors.RosError])
-  Tick
-}
-
-///|
 fn fibonacci_sequence_payload(sequence : Array[Int32]) -> Bytes {
   let writer = @cdr.Writer::new()
   writer.write_u32(sequence.length().reinterpret_as_uint())
@@ -12,6 +6,32 @@ fn fibonacci_sequence_payload(sequence : Array[Int32]) -> Bytes {
     writer.write_i32(value)
   }
   writer.to_bytes()
+}
+
+///|
+priv struct FibonacciServerState {
+  mut has_goal : Bool
+  mut goal_id : Bytes
+  mut goal_order : Int32
+  mut sequence : Array[Int32]
+  mut finished_status : Int32?
+  mut cancel_requested : Bool
+  mut pending_result_goal_id : Bytes
+  mut pending_result_identity : @rtps.SampleIdentity?
+}
+
+///|
+fn FibonacciServerState::new() -> FibonacciServerState {
+  {
+    has_goal: false,
+    goal_id: b"",
+    goal_order: 0,
+    sequence: [],
+    finished_status: None,
+    cancel_requested: false,
+    pending_result_goal_id: b"",
+    pending_result_identity: None,
+  }
 }
 
 ///|
@@ -26,6 +46,225 @@ async fn respond_pending_result(
     status,
     fibonacci_sequence_payload(sequence),
   )
+}
+
+///|
+async fn fibonacci_server_tick(
+  server : @transport.RosActionServer,
+  state : FibonacciServerState,
+) -> Result[Unit, @errors.RosError] {
+  match server.take_cancel_goal_request() {
+    Ok(Some((cancel_request, cancel_identity))) => {
+      let cancel_goal_info = cancel_request.goal_info()
+      if state.has_goal &&
+        state.finished_status is None &&
+        cancel_goal_info.goal_id() == state.goal_id {
+        let response = match
+          @ros.RosCancelGoalResponse::new(0, [cancel_goal_info]) {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
+        match server.respond_cancel_goal(cancel_identity, response) {
+          Ok(_) => state.cancel_requested = true
+          Err(message) => return Err(message)
+        }
+      }
+    }
+    Ok(None) => ()
+    Err(message) => return Err(message)
+  }
+  match server.take_get_result_request_payload() {
+    Ok(Some((result_goal_id, result_identity))) =>
+      match state.finished_status {
+        Some(status) if state.has_goal && result_goal_id == state.goal_id =>
+          match
+            respond_pending_result(
+              server,
+              result_identity,
+              status,
+              state.sequence,
+            ) {
+            Ok(_) => ()
+            Err(message) => return Err(message)
+          }
+        _ => {
+          state.pending_result_goal_id = result_goal_id
+          state.pending_result_identity = Some(result_identity)
+        }
+      }
+    Ok(None) => ()
+    Err(message) => return Err(message)
+  }
+  if !state.has_goal || state.finished_status is Some(_) {
+    match server.take_send_goal_request_payload() {
+      Ok(Some((send_goal_request, goal_identity))) => {
+        let reader = match
+          @cdr.Reader::from_bytes(send_goal_request.goal_payload()) {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
+        let order = match reader.read_i32() {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
+        match server.respond_send_goal(goal_identity, true, 0, 0U) {
+          Ok(_) => ()
+          Err(message) => return Err(message)
+        }
+        state.goal_id = send_goal_request.goal_id()
+        state.goal_order = order
+        state.cancel_requested = false
+        state.sequence = if order <= 0 {
+          []
+        } else if order == 1 {
+          [0]
+        } else {
+          [0, 1]
+        }
+        state.has_goal = true
+        state.finished_status = None
+        match
+          server.publish_goal_status(
+            state.goal_id,
+            @ros.ROS_ACTION_GOAL_STATUS_ACCEPTED,
+            0,
+            0U,
+          ) {
+          Ok(_) => ()
+          Err(message) => return Err(message)
+        }
+        match
+          server.publish_goal_status(
+            state.goal_id,
+            @ros.ROS_ACTION_GOAL_STATUS_EXECUTING,
+            0,
+            0U,
+          ) {
+          Ok(_) => ()
+          Err(message) => return Err(message)
+        }
+        if state.sequence.length() >= state.goal_order {
+          match
+            server.publish_goal_status(
+              state.goal_id,
+              @ros.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
+              0,
+              0U,
+            ) {
+            Ok(_) => ()
+            Err(message) => return Err(message)
+          }
+          state.finished_status = Some(@ros.ROS_ACTION_GOAL_STATUS_SUCCEEDED)
+        }
+        println("Accepted Fibonacci goal order " + order.to_string())
+      }
+      Ok(None) => ()
+      Err(message) => return Err(message)
+    }
+  }
+  if state.has_goal && state.finished_status is None {
+    if state.cancel_requested {
+      match
+        server.publish_goal_status(
+          state.goal_id,
+          @ros.ROS_ACTION_GOAL_STATUS_CANCELED,
+          0,
+          0U,
+        ) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+      state.finished_status = Some(@ros.ROS_ACTION_GOAL_STATUS_CANCELED)
+      state.cancel_requested = false
+      match state.pending_result_identity {
+        Some(identity) if state.pending_result_goal_id == state.goal_id =>
+          match
+            respond_pending_result(
+              server,
+              identity,
+              @ros.ROS_ACTION_GOAL_STATUS_CANCELED,
+              state.sequence,
+            ) {
+            Ok(_) => state.pending_result_identity = None
+            Err(message) => return Err(message)
+          }
+        _ => ()
+      }
+      println("Canceled Fibonacci goal")
+    } else if state.sequence.length() < state.goal_order {
+      let next = state.sequence[state.sequence.length() - 1] +
+        state.sequence[state.sequence.length() - 2]
+      state.sequence.push(next)
+      match
+        server.publish_feedback_payload(
+          state.goal_id,
+          fibonacci_sequence_payload(state.sequence),
+        ) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+      if state.sequence.length() == state.goal_order {
+        match
+          server.publish_goal_status(
+            state.goal_id,
+            @ros.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
+            0,
+            0U,
+          ) {
+          Ok(_) => ()
+          Err(message) => return Err(message)
+        }
+        state.finished_status = Some(@ros.ROS_ACTION_GOAL_STATUS_SUCCEEDED)
+        match state.pending_result_identity {
+          Some(identity) if state.pending_result_goal_id == state.goal_id =>
+            match
+              respond_pending_result(
+                server,
+                identity,
+                @ros.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
+                state.sequence,
+              ) {
+              Ok(_) => state.pending_result_identity = None
+              Err(message) => return Err(message)
+            }
+          _ => ()
+        }
+        println(
+          "Completed Fibonacci goal: " +
+          state.sequence.map(fn(v) { v.to_string() }).join(", "),
+        )
+      }
+    }
+  }
+  Ok(())
+}
+
+///|
+async fn with_executor(
+  executor : @transport.Executor,
+  operation : async () -> Result[Unit, @errors.RosError],
+) -> Result[Unit, @errors.RosError] {
+  let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+  let mut spin_done = false
+  let mut operation_result : Result[Unit, @errors.RosError] = Ok(())
+  @async.with_task_group() <| group => {
+    group.spawn_bg(no_wait=true) <| () => {
+      spin_result = executor.spin()
+      spin_done = true
+    }
+    while !executor.is_running() {
+      @async.pause()
+    }
+    operation_result = operation()
+    executor.shutdown()
+    while !spin_done {
+      @async.pause()
+    }
+  }
+  match operation_result {
+    Err(message) => Err(message)
+    Ok(_) => spin_result
+  }
 }
 
 ///|
@@ -107,379 +346,58 @@ async fn main {
       return
     }
   }
-  match
-    participant.set_ros_node_identity("/demo", "moon_fibonacci_action_server") {
-    Ok(_) => ()
+  let node = match
+    @transport.RosNode::new(
+      participant, "/demo", "moon_fibonacci_action_server",
+    ) {
+    Ok(value) => value
     Err(message) => {
       println(message.to_string())
-      participant.close()
       return
     }
   }
-  match participant.register_default_ros_discovery_info() {
+  let executor = @transport.Executor::new()
+  match executor.add_node(node) {
     Ok(_) => ()
     Err(message) => {
       println(message.to_string())
-      participant.close()
+      node.close()
       return
     }
   }
   eprintln("FIBONACCI_ACTION_SERVER_READY")
-  let mut server_result : Result[@transport.RosActionServer, @errors.RosError] = Err(
-    @errors.RosError::invalid_state("action server creation did not run"),
-  )
-  @async.with_task_group() <| group => {
-    group.spawn_bg(no_wait=true) <| () => {
-      while true {
-        ignore(participant.announce_spdp_once())
-        ignore(participant.send_ros_discovery_heartbeats())
-        @async.sleep(200)
+  match
+    with_executor(executor, async fn() {
+      let server = match node.create_action_server(action, type_hashes) {
+        Ok(value) => value
+        Err(message) => return Err(message)
       }
-    }
-    server_result = participant.create_action_server(action, type_hashes)
-  }
-  let server_result = match server_result {
-    Ok(value) => value
-    Err(message) => {
-      println(message.to_string())
-      participant.close()
-      return
-    }
-  }
-
-  let mut result : Result[Unit, @errors.RosError] = Err(
-    @errors.RosError::invalid_state("action server dispatcher stopped"),
-  )
-  let mut server_handle : @transport.RosActionServer? = None
-  @async.with_task_group() <| group => {
-    let events : @aqueue.Queue[ServerEvent] = Queue(kind=Unbounded)
-    group.spawn_bg(no_wait=true) <| () => {
-      while true {
-        match participant.receive_discovery_once() {
-          Ok(_) => ()
-          Err(_) => return
+      let state = FibonacciServerState::new()
+      let timer = match
+        node.create_timer(100, async fn() {
+          fibonacci_server_tick(server, state)
+        }) {
+        Ok(value) => value
+        Err(message) => {
+          ignore(server.close())
+          return Err(message)
         }
       }
-    }
-    group.spawn_bg(no_wait=true) <| () => {
-      while true {
-        let incoming = participant.receive_user_message()
-        events.put(Incoming(incoming))
-        if incoming is Err(_) {
-          break
-        }
+      while executor.is_running() {
+        @async.sleep(100)
       }
-    }
-    group.spawn_bg(no_wait=true) <| () => {
-      while true {
-        events.put(Tick)
-        @async.sleep(200)
+      match timer.cancel() {
+        Ok(_) => ()
+        Err(message) => return Err(message)
       }
-    }
-
-    server_handle = Some(server_result)
-    let server : @transport.RosActionServer? = server_handle
-    let mut has_goal = false
-    let mut goal_id : Bytes = b""
-    let mut goal_order = 0
-    let mut sequence : Array[Int32] = []
-    let mut finished_status : Int32? = None
-    let mut cancel_requested = false
-    let mut pending_result_goal_id : Bytes = b""
-    let mut pending_result_identity : @rtps.SampleIdentity? = None
-
-    while true {
-      match events.get() {
-        Tick => {
-          match participant.announce_spdp_once() {
-            Ok(_) => ()
-            Err(message) => {
-              result = Err(message)
-              return
-            }
-          }
-          match participant.send_ros_discovery_heartbeats() {
-            Ok(_) => ()
-            Err(message) => {
-              result = Err(message)
-              return
-            }
-          }
-          match server {
-            Some(action_server) if has_goal && finished_status is None =>
-              if cancel_requested {
-                match
-                  action_server.publish_goal_status(
-                    goal_id,
-                    @ros.ROS_ACTION_GOAL_STATUS_CANCELED,
-                    0,
-                    0U,
-                  ) {
-                  Ok(_) => ()
-                  Err(message) => {
-                    result = Err(message)
-                    return
-                  }
-                }
-                finished_status = Some(@ros.ROS_ACTION_GOAL_STATUS_CANCELED)
-                cancel_requested = false
-                match pending_result_identity {
-                  Some(identity) if pending_result_goal_id == goal_id =>
-                    match
-                      respond_pending_result(
-                        action_server,
-                        identity,
-                        @ros.ROS_ACTION_GOAL_STATUS_CANCELED,
-                        sequence,
-                      ) {
-                      Ok(_) => pending_result_identity = None
-                      Err(message) => {
-                        result = Err(message)
-                        return
-                      }
-                    }
-                  _ => ()
-                }
-                println("Canceled Fibonacci goal")
-              } else if sequence.length() < goal_order {
-                let next = sequence[sequence.length() - 1] +
-                  sequence[sequence.length() - 2]
-                sequence.push(next)
-                match
-                  action_server.publish_feedback_payload(
-                    goal_id,
-                    fibonacci_sequence_payload(sequence),
-                  ) {
-                  Ok(_) => ()
-                  Err(message) => {
-                    result = Err(message)
-                    return
-                  }
-                }
-                if sequence.length() == goal_order {
-                  match
-                    action_server.publish_goal_status(
-                      goal_id,
-                      @ros.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
-                      0,
-                      0U,
-                    ) {
-                    Ok(_) => ()
-                    Err(message) => {
-                      result = Err(message)
-                      return
-                    }
-                  }
-                  finished_status = Some(@ros.ROS_ACTION_GOAL_STATUS_SUCCEEDED)
-                  match pending_result_identity {
-                    Some(identity) if pending_result_goal_id == goal_id =>
-                      match
-                        respond_pending_result(
-                          action_server,
-                          identity,
-                          @ros.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
-                          sequence,
-                        ) {
-                        Ok(_) => pending_result_identity = None
-                        Err(message) => {
-                          result = Err(message)
-                          return
-                        }
-                      }
-                    _ => ()
-                  }
-                  println(
-                    "Completed Fibonacci goal: " +
-                    sequence.map(fn(v) { v.to_string() }).join(", "),
-                  )
-                }
-              }
-            _ => ()
-          }
-        }
-        Incoming(Err(message)) => {
-          result = Err(message)
-          return
-        }
-        Incoming(Ok((message, source))) =>
-          match server {
-            Some(action_server) => {
-              match action_server.handle_message(message, source) {
-                Ok(_) => ()
-                Err(message) => {
-                  result = Err(message)
-                  return
-                }
-              }
-              match action_server.take_cancel_goal_request() {
-                Ok(Some((cancel_request, cancel_identity))) => {
-                  let cancel_goal_info = cancel_request.goal_info()
-                  if has_goal &&
-                    finished_status is None &&
-                    cancel_goal_info.goal_id() == goal_id {
-                    let response = match
-                      @ros.RosCancelGoalResponse::new(0, [cancel_goal_info]) {
-                      Ok(value) => value
-                      Err(message) => {
-                        result = Err(message)
-                        return
-                      }
-                    }
-                    match
-                      action_server.respond_cancel_goal(
-                        cancel_identity, response,
-                      ) {
-                      Ok(_) => cancel_requested = true
-                      Err(message) => {
-                        result = Err(message)
-                        return
-                      }
-                    }
-                  }
-                }
-                Ok(None) => ()
-                Err(message) => {
-                  result = Err(message)
-                  return
-                }
-              }
-              match action_server.take_get_result_request_payload() {
-                Ok(Some((result_goal_id, result_identity))) =>
-                  match finished_status {
-                    Some(status) if has_goal && result_goal_id == goal_id =>
-                      match
-                        respond_pending_result(
-                          action_server, result_identity, status, sequence,
-                        ) {
-                        Ok(_) => ()
-                        Err(message) => {
-                          result = Err(message)
-                          return
-                        }
-                      }
-                    _ => {
-                      pending_result_goal_id = result_goal_id
-                      pending_result_identity = Some(result_identity)
-                    }
-                  }
-                Ok(None) => ()
-                Err(message) => {
-                  result = Err(message)
-                  return
-                }
-              }
-              if !has_goal || finished_status is Some(_) {
-                match action_server.take_send_goal_request_payload() {
-                  Ok(Some((send_goal_request, goal_identity))) => {
-                    let reader = match
-                      @cdr.Reader::from_bytes(send_goal_request.goal_payload()) {
-                      Ok(value) => value
-                      Err(message) => {
-                        result = Err(message)
-                        return
-                      }
-                    }
-                    let order = match reader.read_i32() {
-                      Ok(value) => value
-                      Err(message) => {
-                        result = Err(message)
-                        return
-                      }
-                    }
-                    match
-                      action_server.respond_send_goal(
-                        goal_identity, true, 0, 0U,
-                      ) {
-                      Ok(_) => ()
-                      Err(message) => {
-                        result = Err(message)
-                        return
-                      }
-                    }
-                    goal_id = send_goal_request.goal_id()
-                    goal_order = order
-                    cancel_requested = false
-                    sequence = if order <= 0 {
-                      []
-                    } else if order == 1 {
-                      [0]
-                    } else {
-                      [0, 1]
-                    }
-                    has_goal = true
-                    finished_status = None
-                    match
-                      action_server.publish_goal_status(
-                        goal_id,
-                        @ros.ROS_ACTION_GOAL_STATUS_ACCEPTED,
-                        0,
-                        0U,
-                      ) {
-                      Ok(_) => ()
-                      Err(message) => {
-                        result = Err(message)
-                        return
-                      }
-                    }
-                    match
-                      action_server.publish_goal_status(
-                        goal_id,
-                        @ros.ROS_ACTION_GOAL_STATUS_EXECUTING,
-                        0,
-                        0U,
-                      ) {
-                      Ok(_) => ()
-                      Err(message) => {
-                        result = Err(message)
-                        return
-                      }
-                    }
-                    if sequence.length() >= goal_order {
-                      match
-                        action_server.publish_goal_status(
-                          goal_id,
-                          @ros.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
-                          0,
-                          0U,
-                        ) {
-                        Ok(_) => ()
-                        Err(message) => {
-                          result = Err(message)
-                          return
-                        }
-                      }
-                      finished_status = Some(
-                        @ros.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
-                      )
-                    }
-                    println(
-                      "Accepted Fibonacci goal order " + order.to_string(),
-                    )
-                  }
-                  Ok(None) => ()
-                  Err(message) => {
-                    result = Err(message)
-                    return
-                  }
-                }
-              }
-            }
-            None => ()
-          }
+      match server.send_heartbeats() {
+        Ok(_) => ()
+        Err(_) => ()
       }
-    }
-  }
-  match result {
+      server.close()
+    }) {
     Ok(_) => ()
     Err(message) => println(message.to_string())
   }
-  match server_handle {
-    Some(action_server) =>
-      match action_server.close() {
-        Ok(_) => ()
-        Err(message) => println(message.to_string())
-      }
-    None => ()
-  }
-  participant.close()
+  node.close()
 }

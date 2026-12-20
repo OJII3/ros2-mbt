@@ -57,6 +57,9 @@ pub struct RosParticipant {
   priv ros_graph : RosGraph
   priv discovery_state : ParticipantDiscoveryState
   priv mut next_entity_key : UInt32
+  priv mut discovery_version : UInt64
+  priv discovery_changed : @async.Cond
+  priv mut external_discovery_pumps : Int32
 }
 
 ///|
@@ -135,7 +138,29 @@ fn RosParticipant::from_discovery_session_with_socket(
     ros_graph: RosGraph::new(),
     discovery_state: ParticipantDiscoveryState::new(),
     next_entity_key: 1U,
+    discovery_version: 0UL,
+    discovery_changed: Cond(),
+    external_discovery_pumps: 0,
   })
+}
+
+///|
+fn RosParticipant::notify_discovery_change(self : RosParticipant) -> Unit {
+  self.discovery_version += 1UL
+  self.discovery_changed.broadcast()
+}
+
+///|
+fn RosParticipant::begin_external_discovery_pump(self : RosParticipant) -> Unit {
+  self.external_discovery_pumps += 1
+}
+
+///|
+fn RosParticipant::end_external_discovery_pump(self : RosParticipant) -> Unit {
+  if self.external_discovery_pumps > 0 {
+    self.external_discovery_pumps -= 1
+  }
+  self.notify_discovery_change()
 }
 
 ///|
@@ -490,6 +515,7 @@ pub async fn RosParticipant::receive_ros_discovery_info_from(
   self.state_lock.acquire()
   defer self.state_lock.release()
   self.ros_graph.ingest_ros_discovery_info(info)
+  self.notify_discovery_change()
   Ok((source, info))
 }
 
@@ -510,6 +536,7 @@ pub async fn RosParticipant::receive_ros_discovery_info_reliable(
   self.state_lock.acquire()
   defer self.state_lock.release()
   self.ros_graph.ingest_ros_discovery_info(info)
+  self.notify_discovery_change()
   Ok((source, info))
 }
 
@@ -534,9 +561,18 @@ async fn RosParticipant::dispatch_user_message(
   Array[(@ros_types.ParticipantEntitiesInfo, @socket.Addr)],
   @errors.RosError,
 ] {
-  self.with_state_lock(async fn(state) {
+  let result = self.with_state_lock(async fn(state) {
     state.dispatch_user_message(message, source)
   })
+  match result {
+    Ok(infos) => {
+      if infos.length() > 0 {
+        self.notify_discovery_change()
+      }
+      Ok(infos)
+    }
+    Err(message) => Err(message)
+  }
 }
 
 ///|
@@ -670,8 +706,14 @@ async fn RosParticipant::receive_discovery_once_unlocked(
         state.process_discovery_event(event)
       })
     }) {
-    Ok(_) => Ok((source, event))
-    Err(message) => Err(message)
+    Ok(_) => {
+      self.notify_discovery_change()
+      Ok((source, event))
+    }
+    Err(message) => {
+      self.notify_discovery_change()
+      Err(message)
+    }
   }
 }
 
@@ -702,9 +744,22 @@ async fn RosParticipant::receive_for_wait(
   if predicate(snapshot) {
     return Ok(Some(snapshot))
   }
+  if self.external_discovery_pumps > 0 {
+    return Ok(None)
+  }
   match self.receive_discovery_once_unlocked() {
     Ok(_) => Ok(None)
     Err(message) => Err(message)
+  }
+}
+
+///|
+async fn RosParticipant::wait_for_discovery_version(
+  self : RosParticipant,
+  version : UInt64,
+) -> Unit {
+  while self.discovery_version == version && self.external_discovery_pumps > 0 {
+    self.discovery_changed.wait()
   }
 }
 
@@ -728,15 +783,24 @@ async fn RosParticipant::wait_for_discovery_until(
   }
   let result = @async.with_timeout_opt(timeout_ms, async fn() {
     while true {
-      match self.receive_for_wait(predicate) {
-        Ok(Some(snapshot)) => return Ok(snapshot)
-        Ok(None) => {
-          let updated = self.graph()
-          if predicate(updated) {
-            return Ok(updated)
+      let version = self.discovery_version
+      let updated = self.graph()
+      if predicate(updated) {
+        return Ok(updated)
+      }
+      if self.external_discovery_pumps > 0 {
+        self.wait_for_discovery_version(version)
+      } else {
+        match self.receive_for_wait(predicate) {
+          Ok(Some(snapshot)) => return Ok(snapshot)
+          Ok(None) => {
+            let updated = self.graph()
+            if predicate(updated) {
+              return Ok(updated)
+            }
           }
+          Err(message) => return Err(message)
         }
-        Err(message) => return Err(message)
       }
     } nobreak {
       Err(@errors.RosError::invalid_state("discovery wait stopped"))

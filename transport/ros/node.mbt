@@ -5,6 +5,11 @@ pub struct RosNode {
   priv subscriptions : Array[RosNodeSubscriptionState]
   priv publishers : Array[RosNodePublisherEntry]
   priv timers : Array[RosNodeTimerState]
+  priv service_clients : Array[RosServiceClient]
+  priv service_servers : Array[RosServiceServer]
+  priv action_clients : Array[RosActionClient]
+  priv action_servers : Array[RosActionServer]
+  priv parameter_clients : Array[RosParameterClient]
   priv mut executor_attached : Bool
   priv mut closed : Bool
   priv mut next_timer_id : UInt64
@@ -89,6 +94,11 @@ pub async fn RosNode::new(
     subscriptions: [],
     publishers: [],
     timers: [],
+    service_clients: [],
+    service_servers: [],
+    action_clients: [],
+    action_servers: [],
+    parameter_clients: [],
     executor_attached: false,
     closed: false,
     next_timer_id: 1UL,
@@ -411,6 +421,22 @@ pub async fn RosNode::send_publisher_heartbeats(
       return Err(message)
     }
   }
+  let service_servers = self.service_servers.copy()
+  let action_servers = self.action_servers.copy()
+  for server in service_servers {
+    if server.is_open() {
+      if server.send_heartbeats() is Err(message) {
+        return Err(message)
+      }
+    }
+  }
+  for server in action_servers {
+    if server.is_open() {
+      if server.send_heartbeats() is Err(message) {
+        return Err(message)
+      }
+    }
+  }
   Ok(())
 }
 
@@ -442,6 +468,26 @@ fn RosNode::mark_closed(self : RosNode) -> Unit {
     subscription.active = false
   }
   self.subscriptions.clear()
+  for client in self.service_clients {
+    client.abort_dispatch()
+  }
+  self.service_clients.clear()
+  for server in self.service_servers {
+    server.abort_dispatch()
+  }
+  self.service_servers.clear()
+  for client in self.action_clients {
+    client.abort_dispatch()
+  }
+  self.action_clients.clear()
+  for server in self.action_servers {
+    server.abort_dispatch()
+  }
+  self.action_servers.clear()
+  for client in self.parameter_clients {
+    client.abort_dispatch()
+  }
+  self.parameter_clients.clear()
 }
 
 ///|
@@ -644,6 +690,20 @@ async fn RosNodeExecutorInterface::announce_spdp_forever(
   period_ms : Int32,
 ) -> Result[Unit, @errors.RosError] {
   self.node.middleware.announce_spdp_forever(period_ms)
+}
+
+///|
+fn RosNodeExecutorInterface::begin_discovery_pump(
+  self : RosNodeExecutorInterface,
+) -> Unit {
+  self.node.middleware.backend.begin_external_discovery_pump()
+}
+
+///|
+fn RosNodeExecutorInterface::end_discovery_pump(
+  self : RosNodeExecutorInterface,
+) -> Unit {
+  self.node.middleware.backend.end_external_discovery_pump()
 }
 
 ///|
@@ -859,6 +919,12 @@ pub fn Executor::add_node(
 }
 
 ///|
+/// Return whether this executor is currently spinning.
+pub fn Executor::is_running(self : Executor) -> Bool {
+  self.running
+}
+
+///|
 /// Request a running executor to stop.
 pub fn Executor::shutdown(self : Executor) -> Unit {
   if self.shutdown_requested {
@@ -899,7 +965,13 @@ pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
     )
   }
   self.running = true
+  for node in self.nodes {
+    node.begin_discovery_pump()
+  }
   defer {
+    for node in self.nodes {
+      node.end_discovery_pump()
+    }
     self.running = false
     self.detach_nodes()
   }
@@ -1114,6 +1186,61 @@ async fn RosNode::take_reader_payloads(
 }
 
 ///|
+async fn RosNode::handle_managed_incoming(
+  self : RosNode,
+  incoming : MiddlewareIncoming,
+) -> Result[Unit, @errors.RosError] {
+  self.lock.acquire()
+  let service_clients = self.service_clients.copy()
+  let service_servers = self.service_servers.copy()
+  let action_clients = self.action_clients.copy()
+  let action_servers = self.action_servers.copy()
+  let parameter_clients = self.parameter_clients.copy()
+  self.lock.release()
+  for client in service_clients {
+    if client.is_open() {
+      if client.handle_message(incoming.message, incoming.source)
+        is Err(message) {
+        return Err(message)
+      }
+    }
+  }
+  for server in service_servers {
+    if server.is_open() {
+      if server.handle_message(incoming.message, incoming.source)
+        is Err(message) {
+        return Err(message)
+      }
+    }
+  }
+  for client in action_clients {
+    if client.is_open() {
+      if client.handle_message(incoming.message, incoming.source)
+        is Err(message) {
+        return Err(message)
+      }
+    }
+  }
+  for server in action_servers {
+    if server.is_open() {
+      if server.handle_message(incoming.message, incoming.source)
+        is Err(message) {
+        return Err(message)
+      }
+    }
+  }
+  for client in parameter_clients {
+    if client.is_open() {
+      if client.handle_message(incoming.message, incoming.source)
+        is Err(message) {
+        return Err(message)
+      }
+    }
+  }
+  Ok(())
+}
+
+///|
 async fn RosNode::handle_message(
   self : RosNode,
   incoming : MiddlewareIncoming,
@@ -1148,5 +1275,5 @@ async fn RosNode::handle_message(
       }
     }
   }
-  Ok(())
+  self.handle_managed_incoming(incoming)
 }

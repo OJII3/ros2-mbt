@@ -170,10 +170,13 @@ pub(all) struct RosServiceClientConfig {
 ///|
 /// A ROS service client using reliable request/reply DATA endpoints.
 ///
-/// Clients created by `RosParticipant::create_service_client` own their local
-/// SEDP registrations; call `close` to unregister them. Clients created from a
-/// raw `RosServiceClientConfig` are unmanaged: `close` only stops use and
-/// leaves caller-owned endpoints and sockets untouched.
+/// Clients created by `RosParticipant::create_service_client` or
+/// `RosNode::create_service_client` own their local SEDP registrations; call
+/// `close` to unregister them. Node-created clients are attached to executor
+/// dispatch, so `receive_response` waits on queued datagrams instead of reading
+/// the socket. Clients created from a raw `RosServiceClientConfig` are
+/// unmanaged: `close` only stops use and leaves caller-owned endpoints and
+/// sockets untouched.
 pub struct RosServiceClient {
   priv middleware : MiddlewareServiceClient
   priv mut ownership : RosOwnedResources?
@@ -220,6 +223,7 @@ pub async fn RosServiceClient::close(
     return Ok(())
   }
   self.closed = true
+  self.middleware.abort_dispatch()
   match self.ownership {
     Some(ownership) => {
       self.ownership = None
@@ -227,6 +231,36 @@ pub async fn RosServiceClient::close(
     }
     None => Ok(())
   }
+}
+
+///|
+fn RosServiceClient::attach_dispatch(self : RosServiceClient) -> Unit {
+  self.middleware.attach_dispatch()
+}
+
+///|
+fn RosServiceClient::abort_dispatch(self : RosServiceClient) -> Unit {
+  self.middleware.abort_dispatch()
+}
+
+///|
+fn RosServiceClient::is_open(self : RosServiceClient) -> Bool {
+  !self.closed
+}
+
+///|
+/// Dispatch one user-socket datagram to this client's request control writer
+/// and response reader. Responses are retained for `receive_response`.
+pub async fn RosServiceClient::handle_message(
+  self : RosServiceClient,
+  message : @rtps.Message,
+  source : @socket.Addr,
+) -> Result[Unit, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  self.attach_dispatch()
+  self.middleware.handle_message(message, source)
 }
 
 ///|
@@ -346,10 +380,13 @@ pub(all) struct RosServiceServerConfig {
 ///|
 /// A ROS service server using reliable request/reply DATA endpoints.
 ///
-/// Servers created by `RosParticipant::create_service_server` own their local
-/// SEDP registrations; call `close` to unregister them. Servers created from a
-/// raw `RosServiceServerConfig` are unmanaged: `close` only stops use and
-/// leaves caller-owned endpoints and sockets untouched.
+/// Servers created by `RosParticipant::create_service_server` or
+/// `RosNode::create_service_server` own their local SEDP registrations; call
+/// `close` to unregister them. Node-created servers receive requests through
+/// executor dispatch and can wait in `receive_request` or consume retained
+/// requests with `take_request`. Servers created from a raw
+/// `RosServiceServerConfig` are unmanaged: `close` only stops use and leaves
+/// caller-owned endpoints and sockets untouched.
 pub struct RosServiceServer {
   priv middleware : MiddlewareServiceServer
   priv mut ownership : RosOwnedResources?
@@ -396,6 +433,7 @@ pub async fn RosServiceServer::close(
     return Ok(())
   }
   self.closed = true
+  self.middleware.abort_dispatch()
   match self.ownership {
     Some(ownership) => {
       self.ownership = None
@@ -403,6 +441,32 @@ pub async fn RosServiceServer::close(
     }
     None => Ok(())
   }
+}
+
+///|
+fn RosServiceServer::attach_dispatch(self : RosServiceServer) -> Unit {
+  self.middleware.attach_dispatch()
+}
+
+///|
+fn RosServiceServer::abort_dispatch(self : RosServiceServer) -> Unit {
+  self.middleware.abort_dispatch()
+}
+
+///|
+fn RosServiceServer::is_open(self : RosServiceServer) -> Bool {
+  !self.closed
+}
+
+///|
+/// Send periodic HEARTBEATs for retained service responses.
+pub async fn RosServiceServer::send_heartbeats(
+  self : RosServiceServer,
+) -> Result[Unit, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  self.middleware.send_heartbeats()
 }
 
 ///|
@@ -517,6 +581,7 @@ pub async fn RosServiceServer::handle_message(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
+  self.attach_dispatch()
   self.middleware.handle_message(message, source)
 }
 

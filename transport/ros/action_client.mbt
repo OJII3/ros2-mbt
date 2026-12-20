@@ -148,12 +148,12 @@ fn RosActionClient::ensure_open(
 }
 
 ///|
-/// Unregister all local endpoints owned by a managed action client, close any
-/// dedicated feedback/status sockets it created, and stop further use.
+/// Unregister all local endpoints owned by a managed action client and stop
+/// further use.
 ///
 /// Closing an action client composed from `RosActionClientConfig` only stops
-/// action use; caller-owned endpoints, subscribers, and sockets remain
-/// untouched. Closing is idempotent.
+/// action use; caller-owned endpoints and subscribers remain untouched.
+/// Closing is idempotent.
 pub async fn RosActionClient::close(
   self : RosActionClient,
 ) -> Result[Unit, @errors.RosError] {
@@ -161,6 +161,7 @@ pub async fn RosActionClient::close(
     return Ok(())
   }
   self.closed = true
+  self.abort_dispatch()
   match self.ownership {
     Some(ownership) => {
       self.ownership = None
@@ -168,6 +169,63 @@ pub async fn RosActionClient::close(
     }
     None => Ok(())
   }
+}
+
+///|
+fn RosActionClient::attach_dispatch(self : RosActionClient) -> Unit {
+  self.send_goal_client.attach_dispatch()
+  self.get_result_client.attach_dispatch()
+  self.cancel_goal_client.attach_dispatch()
+  self.feedback_subscription.attach_queued()
+  self.status_subscription.attach_queued()
+}
+
+///|
+fn RosActionClient::abort_dispatch(self : RosActionClient) -> Unit {
+  self.send_goal_client.abort_dispatch()
+  self.get_result_client.abort_dispatch()
+  self.cancel_goal_client.abort_dispatch()
+  self.feedback_subscription.abort_dispatch()
+  self.status_subscription.abort_dispatch()
+}
+
+///|
+fn RosActionClient::is_open(self : RosActionClient) -> Bool {
+  !self.closed
+}
+
+///|
+/// Dispatch one user-socket datagram to every service client and feedback or
+/// status subscription owned by this action client.
+pub async fn RosActionClient::handle_message(
+  self : RosActionClient,
+  message : @rtps.Message,
+  source : @socket.Addr,
+) -> Result[Unit, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  self.attach_dispatch()
+  if self.send_goal_client.is_open() {
+    if self.send_goal_client.handle_message(message, source) is Err(message) {
+      return Err(message)
+    }
+  }
+  if self.get_result_client.is_open() {
+    if self.get_result_client.handle_message(message, source) is Err(message) {
+      return Err(message)
+    }
+  }
+  if self.cancel_goal_client.is_open() {
+    if self.cancel_goal_client.handle_message(message, source) is Err(message) {
+      return Err(message)
+    }
+  }
+  if self.feedback_subscription.dispatch_queued_message(message, source)
+    is Err(message) {
+    return Err(message)
+  }
+  self.status_subscription.dispatch_queued_message(message, source)
 }
 
 ///|

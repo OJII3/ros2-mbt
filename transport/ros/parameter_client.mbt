@@ -278,11 +278,11 @@ pub(all) struct RosParameterClientConfig {
 /// parameter value variants, as well as set results, descriptors, and list
 /// results. The `*_integer_*` helpers remain as thin convenience wrappers.
 ///
-/// Clients created by `RosParticipant::create_parameter_client` own their
-/// twelve local SEDP endpoints; call `close` to unregister them. Clients
-/// constructed from `RosParameterClientConfig` are unmanaged: `close` only
-/// stops use of this parameter client and leaves the supplied service clients
-/// untouched.
+/// Clients created by `RosParticipant::create_parameter_client` or
+/// `RosNode::create_parameter_client` own their twelve local SEDP endpoints;
+/// call `close` to unregister them. Clients constructed from
+/// `RosParameterClientConfig` are unmanaged: `close` only stops use of this
+/// parameter client and leaves the supplied service clients untouched.
 pub struct RosParameterClient {
   priv get_client : RosServiceClient
   priv get_parameter_types_client : RosServiceClient
@@ -383,6 +383,7 @@ pub async fn RosParameterClient::close(
     return Ok(())
   }
   self.closed = true
+  self.abort_dispatch()
   match self.ownership {
     Some(ownership) => {
       self.ownership = None
@@ -416,6 +417,61 @@ pub async fn RosParameterClient::close(
     }
     None => Ok(())
   }
+}
+
+///|
+fn RosParameterClient::attach_dispatch(self : RosParameterClient) -> Unit {
+  self.get_client.attach_dispatch()
+  self.get_parameter_types_client.attach_dispatch()
+  self.set_client.attach_dispatch()
+  self.set_atomically_client.attach_dispatch()
+  self.list_client.attach_dispatch()
+  self.describe_client.attach_dispatch()
+}
+
+///|
+fn RosParameterClient::abort_dispatch(self : RosParameterClient) -> Unit {
+  self.get_client.abort_dispatch()
+  self.get_parameter_types_client.abort_dispatch()
+  self.set_client.abort_dispatch()
+  self.set_atomically_client.abort_dispatch()
+  self.list_client.abort_dispatch()
+  self.describe_client.abort_dispatch()
+}
+
+///|
+fn RosParameterClient::is_open(self : RosParameterClient) -> Bool {
+  !self.closed
+}
+
+///|
+/// Dispatch one user-socket datagram to all six parameter service clients.
+pub async fn RosParameterClient::handle_message(
+  self : RosParameterClient,
+  message : @rtps.Message,
+  source : @socket.Addr,
+) -> Result[Unit, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  self.attach_dispatch()
+  for
+    client in [
+      self.get_client,
+      self.get_parameter_types_client,
+      self.set_client,
+      self.set_atomically_client,
+      self.list_client,
+      self.describe_client,
+    ] {
+    if !client.is_open() {
+      continue
+    }
+    if client.handle_message(message, source) is Err(message) {
+      return Err(message)
+    }
+  }
+  Ok(())
 }
 
 ///|

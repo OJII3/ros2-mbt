@@ -1,14 +1,13 @@
 ///|
 /// Create a managed action client that registers its three service client
-/// endpoint pairs and reliable feedback/status subscriptions (with dedicated
-/// sockets), discovers the remote action server, constructs the composed
-/// client, and owns all created resources.
+/// endpoint pairs and reliable feedback/status subscriptions, discovers the
+/// remote action server, constructs the composed client, and owns all created
+/// resources.
 ///
 /// Discovery and construction are transactional: any failure rolls back the
-/// registered local endpoints and closes dedicated sockets. On success,
-/// `RosActionClient::close` unregisters all local endpoints and closes the
-/// dedicated feedback/status sockets. Service sockets are borrowed from the
-/// participant.
+/// registered local endpoints. On success, `RosActionClient::close`
+/// unregisters all local endpoints. All endpoints share the participant
+/// user-data socket.
 pub async fn RosParticipant::create_action_client(
   self : RosParticipant,
   action : @ros_types.RosAction,
@@ -58,28 +57,6 @@ pub async fn RosParticipant::create_action_client(
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    let feedback_socket = match self.bind_auxiliary_socket() {
-      Ok(socket) => {
-        ownership.track_socket(socket)
-        socket
-      }
-      Err(message) => return Err(message)
-    }
-    let status_socket = match self.bind_auxiliary_socket() {
-      Ok(socket) => {
-        ownership.track_socket(socket)
-        socket
-      }
-      Err(message) => return Err(message)
-    }
-    let feedback_locator = match feedback_socket.local_unicast_locator() {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    let status_locator = match status_socket.local_unicast_locator() {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
     let feedback_reader_id = match self.allocate_endpoint_id(0x04) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -102,23 +79,21 @@ pub async fn RosParticipant::create_action_client(
       @rtps.HISTORY_KEEP_LAST,
       1,
     )
-    if self.register_topic_endpoint_at(
+    if self.register_topic_endpoint(
         action.feedback_topic(),
         Subscription,
         feedback_reader_id,
         feedback_qos,
-        feedback_locator,
         type_hash=type_hashes.feedback,
       )
       is Err(message) {
       return Err(message)
     }
-    if self.register_topic_endpoint_at(
+    if self.register_topic_endpoint(
         action.status_topic(),
         Subscription,
         status_reader_id,
         status_qos,
-        status_locator,
         type_hash=type_hashes.status,
       )
       is Err(message) {
@@ -193,7 +168,7 @@ pub async fn RosParticipant::create_action_client(
     let feedback_subscription = match
       ReliableRosSubscription::new_for_publication({
         topic: action.feedback_topic(),
-        socket: feedback_socket,
+        socket: self.user_socket(),
         guid_prefix: self.local_participant_guid().prefix(),
         vendor_id: self.local_vendor_id(),
         reader_id: feedback_reader_id,
@@ -205,7 +180,7 @@ pub async fn RosParticipant::create_action_client(
     let status_subscription = match
       ReliableRosSubscription::new_for_publication({
         topic: action.status_topic(),
-        socket: status_socket,
+        socket: self.user_socket(),
         guid_prefix: self.local_participant_guid().prefix(),
         vendor_id: self.local_vendor_id(),
         reader_id: status_reader_id,

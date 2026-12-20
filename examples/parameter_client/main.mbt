@@ -105,6 +105,34 @@ async fn run_parameter_operations(
 }
 
 ///|
+async fn with_executor(
+  executor : @transport.Executor,
+  operation : async () -> Result[Unit, @errors.RosError],
+) -> Result[Unit, @errors.RosError] {
+  let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+  let mut spin_done = false
+  let mut operation_result : Result[Unit, @errors.RosError] = Ok(())
+  @async.with_task_group() <| group => {
+    group.spawn_bg(no_wait=true) <| () => {
+      spin_result = executor.spin()
+      spin_done = true
+    }
+    while !executor.is_running() {
+      @async.pause()
+    }
+    operation_result = operation()
+    executor.shutdown()
+    while !spin_done {
+      @async.pause()
+    }
+  }
+  match operation_result {
+    Err(message) => Err(message)
+    Ok(_) => spin_result
+  }
+}
+
+///|
 async fn main {
   let config = match @config.load() {
     Ok(value) => value
@@ -143,51 +171,35 @@ async fn main {
       return
     }
   }
-  match participant.set_ros_node_identity("/demo", "moon_parameter_client") {
-    Ok(_) => ()
-    Err(message) => {
-      println(message.to_string())
-      participant.close()
-      return
-    }
-  }
-  match participant.register_default_ros_discovery_info() {
-    Ok(_) => ()
-    Err(message) => {
-      println(message.to_string())
-      participant.close()
-      return
-    }
-  }
-  let mut client_result : Result[
-    @transport.RosParameterClient,
-    @errors.RosError,
-  ] = Err(
-    @errors.RosError::invalid_state("parameter client creation did not run"),
-  )
-  @async.with_task_group() <| group => {
-    group.spawn_bg(no_wait=true) <| () => {
-      match participant.announce_spdp_forever(1000) {
-        Ok(_) => ()
-        Err(message) => println(message.to_string())
-      }
-    }
-    client_result = participant.create_parameter_client(
-      "/demo/moon_parameter_server",
-    )
-  }
-  let parameter_client = match client_result {
+  let node = match
+    @transport.RosNode::new(participant, "/demo", "moon_parameter_client") {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())
-      participant.close()
       return
     }
   }
-  run_parameter_operations(parameter_client)
-  match parameter_client.close() {
+  let executor = @transport.Executor::new()
+  match executor.add_node(node) {
+    Ok(_) => ()
+    Err(message) => {
+      println(message.to_string())
+      node.close()
+      return
+    }
+  }
+  match
+    with_executor(executor, async fn() {
+      let client = match
+        node.create_parameter_client("/demo/moon_parameter_server") {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      run_parameter_operations(client)
+      client.close()
+    }) {
     Ok(_) => ()
     Err(message) => println(message.to_string())
   }
-  participant.close()
+  node.close()
 }

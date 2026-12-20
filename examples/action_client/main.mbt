@@ -2,30 +2,6 @@
 const ACTION_CLIENT_DISCOVERY_SETTLE_MS : Int32 = 1000
 
 ///|
-async fn with_discovery_keepalive(
-  participant : @transport.RosParticipant,
-  operation : async () -> Unit,
-) -> Unit {
-  @async.with_task_group() <| group => {
-    group.spawn_bg(no_wait=true) <| () => {
-      match participant.announce_spdp_forever(1000) {
-        Ok(_) => ()
-        Err(message) => fail(message.to_string())
-      }
-    }
-    group.spawn_bg(no_wait=true) <| () => {
-      while true {
-        match participant.receive_discovery_once() {
-          Ok(_) => ()
-          Err(_) => return
-        }
-      }
-    }
-    operation()
-  }
-}
-
-///|
 async fn receive_fibonacci_feedback(
   client : @transport.RosActionClient,
   goal : @transport.RosActionGoalHandle,
@@ -62,6 +38,34 @@ async fn receive_fibonacci_feedback(
 ///|
 fn format_int_sequence(sequence : Array[Int32]) -> String {
   sequence.map(fn(value) { value.to_string() }).join(", ")
+}
+
+///|
+async fn with_executor(
+  executor : @transport.Executor,
+  operation : async () -> Result[Unit, @errors.RosError],
+) -> Result[Unit, @errors.RosError] {
+  let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+  let mut spin_done = false
+  let mut operation_result : Result[Unit, @errors.RosError] = Ok(())
+  @async.with_task_group() <| group => {
+    group.spawn_bg(no_wait=true) <| () => {
+      spin_result = executor.spin()
+      spin_done = true
+    }
+    while !executor.is_running() {
+      @async.pause()
+    }
+    operation_result = operation()
+    executor.shutdown()
+    while !spin_done {
+      @async.pause()
+    }
+  }
+  match operation_result {
+    Err(message) => Err(message)
+    Ok(_) => spin_result
+  }
 }
 
 ///|
@@ -159,186 +163,186 @@ async fn main {
       return
     }
   }
-  match
-    participant.set_ros_node_identity("/demo", "moon_fibonacci_action_client") {
-    Ok(_) => ()
-    Err(message) => {
-      println(message.to_string())
-      participant.close()
-      return
-    }
-  }
-  match participant.register_default_ros_discovery_info() {
-    Ok(_) => ()
-    Err(message) => {
-      println(message.to_string())
-      participant.close()
-      return
-    }
-  }
-  let mut action_client_result : Result[
-    @transport.RosActionClient,
-    @errors.RosError,
-  ] = Err(@errors.RosError::invalid_state("action client creation did not run"))
-  @async.with_task_group() <| group => {
-    group.spawn_bg(no_wait=true) <| () => {
-      match participant.announce_spdp_forever(1000) {
-        Ok(_) => ()
-        Err(message) => fail(message.to_string())
-      }
-    }
-    action_client_result = participant.create_action_client(action, type_hashes)
-  }
-  let action_client = match action_client_result {
+  let node = match
+    @transport.RosNode::new(
+      participant, "/demo", "moon_fibonacci_action_client",
+    ) {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())
-      participant.close()
       return
     }
   }
-  with_discovery_keepalive(participant, async fn() {
-    @async.sleep(ACTION_CLIENT_DISCOVERY_SETTLE_MS)
-
-    let goal_id = Bytes::from_array([
-      1,
-      2,
-      3,
-      4,
-      5,
-      6,
-      7,
-      8,
-      9,
-      10,
-      11,
-      12,
-      13,
-      14,
-      15,
-      if cancel_requested {
-        17
-      } else {
-        16
-      },
-    ])
-    let goal_order = 6
-    let send_goal_writer = @cdr.Writer::new()
-    send_goal_writer.write_i32(goal_order)
-    let goal = match
-      action_client.send_goal_payload(goal_id, send_goal_writer.to_bytes()) {
-      Ok(value) => value
-      Err(message) => {
-        println(message.to_string())
-        return
-      }
-    }
-    println("Fibonacci goal accepted: " + goal.accepted().to_string())
-    if !goal.accepted() {
+  let executor = @transport.Executor::new()
+  match executor.add_node(node) {
+    Ok(_) => ()
+    Err(message) => {
+      println(message.to_string())
+      node.close()
       return
     }
-
-    let feedback_sequence = match
-      receive_fibonacci_feedback(action_client, goal) {
-      Ok(value) => value
-      Err(message) => {
-        println(message.to_string())
-        return
+  }
+  match
+    with_executor(executor, async fn() {
+      let action_client = match node.create_action_client(action, type_hashes) {
+        Ok(value) => value
+        Err(message) => return Err(message)
       }
-    }
-    println(
-      "Fibonacci feedback: [" + format_int_sequence(feedback_sequence) + "]",
-    )
-
-    if cancel_requested {
-      let cancel_response = match
-        action_client.request_cancel_goal(goal.goal_id()) {
+      @async.sleep(ACTION_CLIENT_DISCOVERY_SETTLE_MS)
+      let goal_id = Bytes::from_array([
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        if cancel_requested {
+          17
+        } else {
+          16
+        },
+      ])
+      let goal_order = 6
+      let send_goal_writer = @cdr.Writer::new()
+      send_goal_writer.write_i32(goal_order)
+      let goal = match
+        action_client.send_goal_payload(goal_id, send_goal_writer.to_bytes()) {
         Ok(value) => value
         Err(message) => {
           println(message.to_string())
-          return
+          ignore(action_client.close())
+          return Ok(())
         }
       }
-      let found_goal = cancel_response
-        .goals_canceling()
-        .any(fn(canceled_goal) { canceled_goal.goal_id() == goal.goal_id() })
-      if !found_goal {
-        println("CancelGoal response did not include the requested goal")
-        return
+      println("Fibonacci goal accepted: " + goal.accepted().to_string())
+      if !goal.accepted() {
+        ignore(action_client.close())
+        return Ok(())
       }
-      let cancel_return_code = cancel_response.return_code()
-      println("Fibonacci cancel return code: " + cancel_return_code.to_string())
-      if cancel_return_code != 0 {
-        return
-      }
-    }
-
-    let get_result_payload = match action_client.get_result_payload(goal) {
-      Ok(value) => value
-      Err(message) => {
-        println(message.to_string())
-        return
-      }
-    }
-    let get_result_reader = match @cdr.Reader::from_bytes(get_result_payload) {
-      Ok(value) => value
-      Err(message) => {
-        println(message.to_string())
-        return
-      }
-    }
-    let status = match get_result_reader.read_i8() {
-      Ok(value) => value
-      Err(message) => {
-        println(message.to_string())
-        return
-      }
-    }
-    let sequence_length = match get_result_reader.read_u32() {
-      Ok(value) => value.reinterpret_as_int()
-      Err(message) => {
-        println(message.to_string())
-        return
-      }
-    }
-    if sequence_length < 0 ||
-      sequence_length > get_result_reader.remaining() / 4 {
-      println("invalid Fibonacci result sequence length")
-      return
-    }
-    let sequence : Array[Int32] = []
-    for _ in 0..<sequence_length {
-      match get_result_reader.read_i32() {
-        Ok(value) => sequence.push(value)
+      let feedback_sequence = match
+        receive_fibonacci_feedback(action_client, goal) {
+        Ok(value) => value
         Err(message) => {
           println(message.to_string())
-          return
+          ignore(action_client.close())
+          return Ok(())
         }
       }
-    }
-    println("Fibonacci result status: " + status.to_string())
-    println("Fibonacci result: [" + format_int_sequence(sequence) + "]")
-    let status_topic_goal_status = match
-      action_client.receive_goal_terminal_status(goal) {
-      Ok(value) => value
-      Err(message) => {
-        println(message.to_string())
-        return
-      }
-    }
-    if status_topic_goal_status.status() != status {
       println(
-        "Fibonacci result and GoalStatusArray reported different terminal states",
+        "Fibonacci feedback: [" + format_int_sequence(feedback_sequence) + "]",
       )
-      return
-    }
-    println(
-      "Fibonacci status topic: " + status_topic_goal_status.status().to_string(),
-    )
-  })
-  match action_client.close() {
+      if cancel_requested {
+        let cancel_response = match
+          action_client.request_cancel_goal(goal.goal_id()) {
+          Ok(value) => value
+          Err(message) => {
+            println(message.to_string())
+            ignore(action_client.close())
+            return Ok(())
+          }
+        }
+        let found_goal = cancel_response
+          .goals_canceling()
+          .any(fn(canceled_goal) { canceled_goal.goal_id() == goal.goal_id() })
+        if !found_goal {
+          println("CancelGoal response did not include the requested goal")
+          ignore(action_client.close())
+          return Ok(())
+        }
+        let cancel_return_code = cancel_response.return_code()
+        println(
+          "Fibonacci cancel return code: " + cancel_return_code.to_string(),
+        )
+        if cancel_return_code != 0 {
+          ignore(action_client.close())
+          return Ok(())
+        }
+      }
+      let get_result_payload = match action_client.get_result_payload(goal) {
+        Ok(value) => value
+        Err(message) => {
+          println(message.to_string())
+          ignore(action_client.close())
+          return Ok(())
+        }
+      }
+      let get_result_reader = match
+        @cdr.Reader::from_bytes(get_result_payload) {
+        Ok(value) => value
+        Err(message) => {
+          println(message.to_string())
+          ignore(action_client.close())
+          return Ok(())
+        }
+      }
+      let status = match get_result_reader.read_i8() {
+        Ok(value) => value
+        Err(message) => {
+          println(message.to_string())
+          ignore(action_client.close())
+          return Ok(())
+        }
+      }
+      let sequence_length = match get_result_reader.read_u32() {
+        Ok(value) => value.reinterpret_as_int()
+        Err(message) => {
+          println(message.to_string())
+          ignore(action_client.close())
+          return Ok(())
+        }
+      }
+      if sequence_length < 0 ||
+        sequence_length > get_result_reader.remaining() / 4 {
+        println("invalid Fibonacci result sequence length")
+        ignore(action_client.close())
+        return Ok(())
+      }
+      let sequence : Array[Int32] = []
+      for _ in 0..<sequence_length {
+        match get_result_reader.read_i32() {
+          Ok(value) => sequence.push(value)
+          Err(message) => {
+            println(message.to_string())
+            ignore(action_client.close())
+            return Ok(())
+          }
+        }
+      }
+      println("Fibonacci result status: " + status.to_string())
+      println("Fibonacci result: [" + format_int_sequence(sequence) + "]")
+      let status_topic_goal_status = match
+        action_client.receive_goal_terminal_status(goal) {
+        Ok(value) => value
+        Err(message) => {
+          println(message.to_string())
+          ignore(action_client.close())
+          return Ok(())
+        }
+      }
+      if status_topic_goal_status.status() != status {
+        println(
+          "Fibonacci result and GoalStatusArray reported different terminal states",
+        )
+        ignore(action_client.close())
+        return Ok(())
+      }
+      println(
+        "Fibonacci status topic: " +
+        status_topic_goal_status.status().to_string(),
+      )
+      action_client.close()
+    }) {
     Ok(_) => ()
     Err(message) => println(message.to_string())
   }
-  participant.close()
+  node.close()
 }

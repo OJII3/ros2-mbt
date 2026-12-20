@@ -53,19 +53,30 @@ SEDP registration, discovery, construction, and cleanup:
 `create_service_server`/`create_service_server_for`,
 `create_action_client`/`create_action_client_for`,
 `create_action_server`/`create_action_server_for`, and
-`create_parameter_client`. They allocate entity IDs from the same participant
-allocator used by `RosNode` (`RosParticipant::allocate_endpoint_id`), roll back
-partial registrations on failure, and infer the remote service wire format when
-`wire_format` is omitted (`RosParticipant::service_wire_format_for` and
+`create_parameter_client`. `RosNode` exposes the same managed factories; they
+attach the returned endpoints to the node executor so one active `Executor`
+pumps discovery, heartbeats, and user-socket datagrams for topics, services,
+actions, and parameters together. Dispatch broadcasts each user datagram to
+every registered consumer, and blocking client calls, action feedback/status
+subscriptions, and service/action server request taking are woken from queued
+dispatch rather than reading the socket directly. Callers drive service and
+action servers from timer callbacks or the non-blocking `take_*` / `respond*`
+APIs while the executor owns transport. The factories allocate entity IDs from
+the same participant allocator used by `RosNode`
+(`RosParticipant::allocate_endpoint_id`), roll back partial registrations on
+failure, and infer the remote service wire format when `wire_format` is omitted
+(`RosParticipant::service_wire_format_for` and
 `RosServiceWireFormat::from_vendor_id`). Managed service clients/servers,
 action clients/servers, and parameter clients own their local endpoints and
-unregister them on `close`; managed action clients also own their dedicated
-feedback/status sockets. Raw `RosServiceClientConfig`,
-`RosServiceServerConfig`, `RosActionClientConfig`, `RosActionServerConfig`, and
-`RosParameterClientConfig` constructors remain unmanaged escape hatches whose
-`close` only stops use. Action wire type hashes that cannot be derived from
-`RosActionType` are grouped in `RosActionTypeHashes`. The service client/server
-constructors accept a `wire_format` label that defaults to `DdsRpcInline`.
+unregister them on `close`. All managed endpoints, including action client
+feedback/status subscriptions, use the participant user socket. Raw
+`RosServiceClientConfig`, `RosServiceServerConfig`, `RosActionClientConfig`,
+`RosActionServerConfig`, and `RosParameterClientConfig` constructors remain
+unmanaged escape hatches whose `close` only stops use; direct-socket blocking
+receive behavior is preserved when an endpoint is not attached to a node
+executor. Action wire type hashes that cannot be derived from `RosActionType`
+are grouped in `RosActionTypeHashes`. The service client/server constructors
+accept a `wire_format` label that defaults to `DdsRpcInline`.
 Transport endpoint, participant, action, parameter, and discovery constructors
 take descriptive `*Config` records instead of long positional argument lists;
 `DiscoverySession::new` and `new_default` also accept an optional
@@ -122,7 +133,10 @@ layers. `DiscoveryService::wait_for_graph` and
 `RosParticipant::wait_for_discovery` check the current snapshot before waiting,
 serialize event receives, and always ingest each event into the shared graph
 before releasing the receive lock, so concurrent waiters cannot steal events
-from one another. Both waits require a bounded timeout. Endpoint discovery
+from one another. When an executor discovery pump is active, waits observe the
+shared graph-change notification and recheck their predicate instead of
+contending for the discovery socket, so managed node factories work while the
+executor is spinning. Both waits require a bounded timeout. Endpoint discovery
 helpers (`RosActionEndpoints::discover`, `RosParameterEndpoints::discover`,
 `RosParticipant::wait_for_service_endpoints`, and
 `RosParticipant::wait_for_topic_endpoint`) use these bounded waits and accept a
@@ -322,7 +336,7 @@ Services and actions compose message descriptors into typed interfaces:
   `RosServiceClient::call(service_type, request)` encodes a request, performs
   the call, and decodes the response. `RosServiceServer::receive_request_for`,
   `take_request_for`, and `respond_for` provide typed request decoding and
-  response encoding for both dedicated-socket and shared-socket flows. The
+  response encoding for both direct-socket and shared-socket executor flows. The
   raw `Bytes` methods (`request`, `receive_response`, `receive_request`,
   `take_request`, and `respond`) remain low-level escape hatches.
 - `RosActionType[Goal, Result, Feedback]` combines a `RosAction` descriptor with

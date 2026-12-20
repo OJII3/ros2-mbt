@@ -2,72 +2,79 @@
 const SERVICE_CLIENT_DISCOVERY_SETTLE_MS : Int32 = 1000
 
 ///|
-async fn with_discovery_keepalive(
-  participant : @transport.RosParticipant,
-  operation : async () -> Unit,
-) -> Unit {
+async fn with_executor(
+  executor : @transport.Executor,
+  operation : async () -> Result[Unit, @errors.RosError],
+) -> Result[Unit, @errors.RosError] {
+  let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+  let mut spin_done = false
+  let mut operation_result : Result[Unit, @errors.RosError] = Ok(())
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
-      match participant.announce_spdp_forever(1000) {
-        Ok(_) => ()
-        Err(message) => println(message.to_string())
-      }
+      spin_result = executor.spin()
+      spin_done = true
     }
-    group.spawn_bg(no_wait=true) <| () => {
-      while true {
-        match participant.receive_discovery_once() {
-          Ok(_) => ()
-          Err(_) => return
-        }
-      }
+    while !executor.is_running() {
+      @async.pause()
     }
-    operation()
+    operation_result = operation()
+    executor.shutdown()
+    while !spin_done {
+      @async.pause()
+    }
+  }
+  match operation_result {
+    Err(message) => Err(message)
+    Ok(_) => spin_result
   }
 }
 
 ///|
 async fn run_service_request(
-  participant : @transport.RosParticipant,
-  client : @transport.RosServiceClient,
+  node : @transport.RosNode,
+  service : @ros.RosService,
 ) -> Unit {
-  let request_writer = @cdr.Writer::new()
-  request_writer.write_i64(2L)
-  request_writer.write_i64(3L)
-  let mut response_payload : Bytes? = None
-  let mut call_error : @errors.RosError? = None
-  with_discovery_keepalive(participant, async fn() {
-    @async.sleep(SERVICE_CLIENT_DISCOVERY_SETTLE_MS)
-    let request_identity = match client.request(request_writer.to_bytes()) {
-      Ok(value) => value
-      Err(message) => {
-        call_error = Some(message)
-        return
-      }
-    }
-    match client.receive_response(request_identity) {
-      Ok((payload, _)) => response_payload = Some(payload)
-      Err(message) => call_error = Some(message)
-    }
-  })
-  let response_payload = match response_payload {
-    Some(value) => value
-    None => {
-      match call_error {
-        Some(message) => println(message.to_string())
-        None => println("the service call did not run")
-      }
-      return
-    }
-  }
-  let response_reader = match @cdr.Reader::from_bytes(response_payload) {
+  let client = match
+    node.create_service_client(
+      service,
+      request_type_hash="RIHS01_000c5fd92d6b2e1a05949348f584d6d652adea1e92d691792011ac2273508302",
+      response_type_hash="RIHS01_de5c030d4af33cba2749310b249737b631594703f9300495f48bffb2b44dcc2f",
+    ) {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())
       return
     }
   }
-  match response_reader.read_i64() {
-    Ok(value) => println("AddTwoInts result: " + value.to_string())
+  @async.sleep(SERVICE_CLIENT_DISCOVERY_SETTLE_MS)
+  let request_writer = @cdr.Writer::new()
+  request_writer.write_i64(2L)
+  request_writer.write_i64(3L)
+  let request_identity = match client.request(request_writer.to_bytes()) {
+    Ok(value) => Some(value)
+    Err(message) => {
+      println(message.to_string())
+      None
+    }
+  }
+  match request_identity {
+    Some(identity) =>
+      match client.receive_response(identity) {
+        Ok((response_payload, _)) =>
+          match @cdr.Reader::from_bytes(response_payload) {
+            Ok(response_reader) =>
+              match response_reader.read_i64() {
+                Ok(value) => println("AddTwoInts result: " + value.to_string())
+                Err(message) => println(message.to_string())
+              }
+            Err(message) => println(message.to_string())
+          }
+        Err(message) => println(message.to_string())
+      }
+    None => ()
+  }
+  match client.close() {
+    Ok(_) => ()
     Err(message) => println(message.to_string())
   }
 }
@@ -119,50 +126,30 @@ async fn main {
       return
     }
   }
-  match participant.set_ros_node_identity("/demo", "moon_add_two_ints_client") {
-    Ok(_) => ()
-    Err(message) => {
-      println(message.to_string())
-      participant.close()
-      return
-    }
-  }
-  match participant.register_default_ros_discovery_info() {
-    Ok(_) => ()
-    Err(message) => {
-      println(message.to_string())
-      participant.close()
-      return
-    }
-  }
-  let mut client_result : Result[@transport.RosServiceClient, @errors.RosError] = Err(
-    @errors.RosError::invalid_state("service client creation did not run"),
-  )
-  @async.with_task_group() <| group => {
-    group.spawn_bg(no_wait=true) <| () => {
-      match participant.announce_spdp_forever(1000) {
-        Ok(_) => ()
-        Err(message) => println(message.to_string())
-      }
-    }
-    client_result = participant.create_service_client(
-      service,
-      request_type_hash="RIHS01_000c5fd92d6b2e1a05949348f584d6d652adea1e92d691792011ac2273508302",
-      response_type_hash="RIHS01_de5c030d4af33cba2749310b249737b631594703f9300495f48bffb2b44dcc2f",
-    )
-  }
-  let client = match client_result {
+  let node = match
+    @transport.RosNode::new(participant, "/demo", "moon_add_two_ints_client") {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())
-      participant.close()
       return
     }
   }
-  run_service_request(participant, client)
-  match client.close() {
+  let executor = @transport.Executor::new()
+  match executor.add_node(node) {
+    Ok(_) => ()
+    Err(message) => {
+      println(message.to_string())
+      node.close()
+      return
+    }
+  }
+  match
+    with_executor(executor, async fn() {
+      run_service_request(node, service)
+      Ok(())
+    }) {
     Ok(_) => ()
     Err(message) => println(message.to_string())
   }
-  participant.close()
+  node.close()
 }
