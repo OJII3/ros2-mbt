@@ -10,6 +10,9 @@ pub const ENCAPSULATION_LENGTH : Int32 = 4
 const CDR_ZERO_PADDING : Bytes = b"\x00\x00\x00\x00\x00\x00\x00\x00"
 
 ///|
+const WRITER_INITIAL_CAPACITY : Int32 = 128
+
+///|
 /// The writer starts with a CDR encapsulation header, so `to_bytes()` returns
 /// a complete ROS 2 serialized payload rather than only the serialized body.
 pub struct Writer {
@@ -43,7 +46,7 @@ fn Writer::with_header(
 ///|
 /// Create an empty CDR little-endian payload.
 pub fn Writer::new() -> Writer {
-  Writer::with_header(Buffer(), 0)
+  Writer::with_header(Buffer(capacity=WRITER_INITIAL_CAPACITY), 0)
 }
 
 ///|
@@ -51,7 +54,11 @@ pub fn Writer::new() -> Writer {
 pub fn Writer::with_capacity(size_hint : Int32) -> Writer {
   // Borrowed byte views bypass the scalar buffer, so a large hint is kept for
   // an eventual owned byte sequence instead of eagerly allocating it here.
-  let scalar_capacity = if size_hint > 16384 { 4096 } else { size_hint }
+  let scalar_capacity = if size_hint > 16384 {
+    4096
+  } else {
+    size_hint.max(WRITER_INITIAL_CAPACITY)
+  }
   let deferred_capacity = if size_hint > 16384 { size_hint } else { 0 }
   Writer::with_header(Buffer(capacity=scalar_capacity), deferred_capacity)
 }

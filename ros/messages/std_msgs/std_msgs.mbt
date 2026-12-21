@@ -47,7 +47,7 @@ pub fn StringMessage::read_cdr(
 pub fn StringMessage::to_cdr_bytes(
   self : StringMessage,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(12 + (5 + self.data.length() * 3))
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }

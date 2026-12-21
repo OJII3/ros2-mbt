@@ -174,3 +174,111 @@ test "reliable writer ignores stale counts and spoofed reader prefixes" {
   assert_false(@core.reliable_control_count_is_new(Some(1U), 1U))
   assert_false(@core.reliable_control_count_is_new(Some(2U), 1U))
 }
+
+///|
+test "reliable writer history lookups handle boundaries and gaps" {
+  let (reader_id, writer_id) = writer_test_ids()
+  let config = {
+    ..writer_test_config(reader_id, writer_id),
+    history_policy: KeepAll,
+    max_history_samples: 8,
+    max_history_bytes: 4096,
+  }
+  let writer = @core.ReliableDataWriterState::new(config).unwrap()
+  assert_false(writer.retains_sequence(1L))
+  let keyed = @core.Guid::new(writer_test_prefix(), reader_id)
+  for sequence in 1..<=4 {
+    let data = @core.DataSubmessage::new(
+      reader_id,
+      writer_id,
+      sequence.to_int64(),
+      b"sample",
+    )
+    let prepared = if sequence == 2 || sequence == 4 {
+      writer.prepare_data(data, key=keyed).unwrap()
+    } else {
+      writer.prepare_data(data).unwrap()
+    }
+    writer.commit_write(prepared).unwrap()
+  }
+  assert_eq(writer.history_sequence_numbers(), [1L, 3L, 4L])
+  assert_true(writer.retains_sequence(1L))
+  assert_false(writer.retains_sequence(2L))
+  assert_true(writer.retains_sequence(3L))
+  assert_true(writer.retains_sequence(4L))
+  assert_false(writer.retains_sequence(0L))
+  assert_false(writer.retains_sequence(5L))
+
+  let ack = @core.AckNackSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    4U,
+    [0xF0000000U],
+    1U,
+  ).unwrap()
+  let plan = writer.plan_acknack(None, ack, track_control=false).unwrap()
+  let messages = plan.messages()
+  assert_eq(messages.length(), 4)
+  let first_submessage = messages[0].submessages()[0]
+  assert_eq(first_submessage.id(), Data)
+  assert_eq(
+    @core.DataSubmessage::from_submessage(first_submessage)
+    .unwrap()
+    .writer_sequence_number(),
+    1L,
+  )
+  let third_submessage = messages[2].submessages()[0]
+  assert_eq(third_submessage.id(), Data)
+  assert_eq(
+    @core.DataSubmessage::from_submessage(third_submessage)
+    .unwrap()
+    .writer_sequence_number(),
+    3L,
+  )
+  let fourth_submessage = messages[3].submessages()[0]
+  assert_eq(fourth_submessage.id(), Data)
+  assert_eq(
+    @core.DataSubmessage::from_submessage(fourth_submessage)
+    .unwrap()
+    .writer_sequence_number(),
+    4L,
+  )
+  let gap_submessage = messages[1].submessages()[0]
+  assert_eq(gap_submessage.id(), Gap)
+  let gap = @core.GapSubmessage::from_submessage(gap_submessage).unwrap()
+  assert_eq(gap.gap_start(), 2L)
+  assert_eq(gap.gap_list_base(), 3L)
+  assert_true(gap.contains_sequence(2L))
+
+  let nack = @core.NackFragSubmessage::new(
+    reader_id,
+    writer_id,
+    2L,
+    1U,
+    1U,
+    [0x80000000U],
+    1U,
+  ).unwrap()
+  let missing_plan = writer
+    .plan_nackfrag(None, nack, track_control=false)
+    .unwrap()
+  assert_eq(missing_plan.messages().length(), 1)
+  let missing_gap = @core.GapSubmessage::from_submessage(
+    missing_plan.messages()[0].submessages()[0],
+  ).unwrap()
+  assert_true(missing_gap.contains_sequence(2L))
+  let retained_nack = @core.NackFragSubmessage::new(
+    reader_id,
+    writer_id,
+    3L,
+    1U,
+    1U,
+    [0x80000000U],
+    1U,
+  ).unwrap()
+  let retained_plan = writer
+    .plan_nackfrag(None, retained_nack, track_control=false)
+    .unwrap()
+  assert_eq(retained_plan.messages().length(), 0)
+}

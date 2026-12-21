@@ -101,7 +101,9 @@ pub fn Odometry::read_cdr(
 pub fn Odometry::to_cdr_bytes(
   self : Odometry,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(
+    36 + (5 + self.child_frame_id.length() * 3),
+  )
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -226,7 +228,7 @@ pub fn Path::read_cdr(reader : @cdr.Reader) -> Result[Path, @errors.RosError] {
 ///|
 /// Serialize the path as CDR bytes.
 pub fn Path::to_cdr_bytes(self : Path) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(20)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -375,7 +377,7 @@ pub fn MapMetaData::read_cdr(
 pub fn MapMetaData::to_cdr_bytes(
   self : MapMetaData,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(44 + 4 + 4 + 4)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -544,7 +546,7 @@ pub fn OccupancyGrid::read_cdr(
 pub fn OccupancyGrid::to_cdr_bytes(
   self : OccupancyGrid,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(28 + (4 + self.data.length() * 1))
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }

@@ -74,7 +74,7 @@ pub fn BoundedString::read_cdr(
 pub fn BoundedString::to_cdr_bytes(
   self : BoundedString,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(12 + (5 + self.name.length() * 3))
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }

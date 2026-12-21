@@ -186,7 +186,7 @@ pub fn Imu::read_cdr(reader : @cdr.Reader) -> Result[Imu, @errors.RosError] {
 ///|
 /// Serialize the IMU message as CDR bytes.
 pub fn Imu::to_cdr_bytes(self : Imu) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(60 + 72 + 72 + 72)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -432,7 +432,18 @@ pub fn LaserScan::read_cdr(
 pub fn LaserScan::to_cdr_bytes(
   self : LaserScan,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(
+    84 +
+    4 +
+    4 +
+    4 +
+    4 +
+    4 +
+    4 +
+    4 +
+    (4 + self.ranges.length() * 4) +
+    (4 + self.intensities.length() * 4),
+  )
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -936,7 +947,13 @@ pub fn JointState::read_cdr(
 pub fn JointState::to_cdr_bytes(
   self : JointState,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(
+    44 +
+    (5 + self.name.length() * 3) +
+    (4 + self.position.length() * 8) +
+    (4 + self.velocity.length() * 8) +
+    (4 + self.effort.length() * 8),
+  )
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -1099,7 +1116,9 @@ pub fn PointField::read_cdr(
 pub fn PointField::to_cdr_bytes(
   self : PointField,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(
+    36 + (5 + self.name.length() * 3) + 4 + 1 + 4,
+  )
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -1251,7 +1270,7 @@ pub fn NavSatStatus::read_cdr(
 pub fn NavSatStatus::to_cdr_bytes(
   self : NavSatStatus,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(20 + 1 + 2)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -1394,7 +1413,7 @@ pub fn RegionOfInterest::read_cdr(
 pub fn RegionOfInterest::to_cdr_bytes(
   self : RegionOfInterest,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(44 + 4 + 4 + 4 + 4 + 1)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -1680,7 +1699,18 @@ pub fn CameraInfo::read_cdr(
 pub fn CameraInfo::to_cdr_bytes(
   self : CameraInfo,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(
+    92 +
+    4 +
+    4 +
+    (5 + self.distortion_model.length() * 3) +
+    (4 + self.d.length() * 8) +
+    72 +
+    72 +
+    96 +
+    4 +
+    4,
+  )
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -2246,7 +2276,7 @@ pub fn NavSatFix::read_cdr(
 pub fn NavSatFix::to_cdr_bytes(
   self : NavSatFix,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(60 + 8 + 8 + 8 + 72 + 1)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }

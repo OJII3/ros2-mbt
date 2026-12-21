@@ -73,7 +73,7 @@ pub fn Header::read_cdr(
 ///|
 /// Serialize the header as CDR bytes.
 pub fn Header::to_cdr_bytes(self : Header) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(20 + (5 + self.frame_id.length() * 3))
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }

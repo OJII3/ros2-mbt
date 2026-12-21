@@ -89,9 +89,10 @@ pub fn EntityId::kind(self : EntityId) -> Byte {
 ///|
 /// Serialize an entity identifier.
 pub fn EntityId::to_bytes(self : EntityId) -> Bytes {
-  let buffer = @buffer.Buffer(capacity=4)
-  self.write_to(buffer)
-  buffer.to_bytes()
+  let bytes = FixedArray::make(4, b'\x00')
+  bytes.blit_from_bytes(0, self.key, 0, 3)
+  bytes[3] = self.kind
+  Bytes::from_array(bytes.unsafe_view(start=0, end=4))
 }
 
 ///|

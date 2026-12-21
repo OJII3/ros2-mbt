@@ -781,3 +781,24 @@ test "ROS message parser rejects unsupported definitions" {
     is Err(_),
   )
 }
+
+///|
+test "ROS message generator emits capacity hints for all field kinds" {
+  let definition = @compiler.parse_message(
+    "demo", "msg", "Hints", "string label\nint32[] values\nfloat64[4] covariance\nint16 scalar",
+  ).unwrap()
+  let generated = definition.generate_moonbit().unwrap()
+  assert_true(generated.contains("let writer = @cdr.Writer::with_capacity("))
+  assert_false(generated.contains("let writer = @cdr.Writer::new()"))
+  assert_true(generated.contains("(5 + self.label.length() * 3)"))
+  assert_true(generated.contains("(4 + self.values.length() * 4)"))
+  assert_true(generated.contains("+ 32"))
+  assert_true(generated.contains("+ 2"))
+
+  let scalar = @compiler.parse_message("demo", "msg", "Scalar", "int32 x").unwrap()
+  let scalar_generated = scalar.generate_moonbit().unwrap()
+  assert_true(
+    scalar_generated.contains("let writer = @cdr.Writer::with_capacity(12 + 4)"),
+  )
+  assert_false(scalar_generated.contains("let writer = @cdr.Writer::new()"))
+}

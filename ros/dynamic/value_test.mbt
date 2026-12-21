@@ -150,3 +150,157 @@ async test "dynamic rcl_interfaces schemas use ROS field names" {
   ).unwrap()
   assert_true(value_yaml.contains("type: 2\n"))
 }
+
+///|
+fn primitive_array_schema() -> @introspection.MessageSchema {
+  let root = @names.RosTypeIdentity::new("test_msgs", "msg", "PrimitiveArrays").unwrap()
+  @schema.resolve_message_schema(root, [
+    @rosidl.MessageSource::new(
+      "test_msgs", "msg", "PrimitiveArrays", "uint8 prefix\nfloat64[2] f64_fixed\nfloat32[] f32_values\nint32[<=4] i32_bounded\nuint32[3] u32_fixed\nstring<=5[] labels",
+    ).unwrap(),
+  ]).unwrap()
+}
+
+///|
+async test "dynamic decode reads fixed and bounded primitive arrays" {
+  let schema = primitive_array_schema()
+  let writer = @cdr.Writer::new()
+  writer.write_u8(7)
+  writer.write_f64_array([1.5, -2.25])
+  writer.write_u32(2U)
+  writer.write_f32_array([0.5F, -1.25F])
+  writer.write_u32(2U)
+  writer.write_i32_array([-1, 2])
+  writer.write_u32_array([4U, 5U, 6U])
+  writer.write_u32(2U)
+  writer.write_bounded_string("hi", 5).unwrap()
+  writer.write_bounded_string("ok", 5).unwrap()
+  let value = @dynamic.decode(schema, writer.to_bytes()).unwrap()
+  let yaml = @dynamic.to_yaml(value).unwrap()
+  assert_eq(
+    yaml, "prefix: 7\nf64_fixed: [1.5, -2.25]\nf32_values: [0.5, -1.25]\ni32_bounded: [-1, 2]\nu32_fixed: [4, 5, 6]\nlabels: [\"hi\", \"ok\"]\n",
+  )
+}
+
+///|
+async test "dynamic decode reads big-endian primitive arrays" {
+  let root = @names.RosTypeIdentity::new("test_msgs", "msg", "BEArray").unwrap()
+  let schema = @schema.resolve_message_schema(root, [
+    @rosidl.MessageSource::new(
+      "test_msgs", "msg", "BEArray", "float64[] values",
+    ).unwrap(),
+  ]).unwrap()
+  let payload = Bytes::from_array([
+    0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0x3F, 0xF8, 0, 0, 0, 0, 0, 0, 0xC0, 0x02,
+    0, 0, 0, 0, 0, 0,
+  ])
+  let value = @dynamic.decode(schema, payload).unwrap()
+  assert_eq(@dynamic.to_yaml(value).unwrap(), "values: [1.5, -2.25]\n")
+}
+
+///|
+async test "dynamic decode rejects bounded sequence overflow and truncated fixed arrays" {
+  let bounded_root = @names.RosTypeIdentity::new(
+    "test_msgs", "msg", "BoundedValues",
+  ).unwrap()
+  let bounded_schema = @schema.resolve_message_schema(bounded_root, [
+    @rosidl.MessageSource::new(
+      "test_msgs", "msg", "BoundedValues", "int32[<=2] values",
+    ).unwrap(),
+  ]).unwrap()
+  let writer = @cdr.Writer::new()
+  writer.write_u32(3U)
+  writer.write_i32_array([1, 2, 3])
+  match @dynamic.decode(bounded_schema, writer.to_bytes()) {
+    Ok(_) => fail("expected bounded sequence overflow")
+    Err(error) => {
+      assert_eq(error.kind(), CapacityExceeded)
+      assert_true(error.message().contains("declared bound"))
+    }
+  }
+  let fixed_root = @names.RosTypeIdentity::new(
+    "test_msgs", "msg", "FixedValues",
+  ).unwrap()
+  let fixed_schema = @schema.resolve_message_schema(fixed_root, [
+    @rosidl.MessageSource::new(
+      "test_msgs", "msg", "FixedValues", "float64[3] values",
+    ).unwrap(),
+  ]).unwrap()
+  let writer = @cdr.Writer::new()
+  writer.write_f64_array([1.0, 2.0])
+  match @dynamic.decode(fixed_schema, writer.to_bytes()) {
+    Ok(_) => fail("expected truncated fixed array error")
+    Err(error) => {
+      assert_eq(error.kind(), InvalidData)
+      assert_true(error.message().contains("truncated"))
+    }
+  }
+}
+
+///|
+async test "dynamic decode enforces bounded string fields in arrays" {
+  let root = @names.RosTypeIdentity::new("test_msgs", "msg", "BoundedStrings").unwrap()
+  let schema = @schema.resolve_message_schema(root, [
+    @rosidl.MessageSource::new(
+      "test_msgs", "msg", "BoundedStrings", "string<=2[] names",
+    ).unwrap(),
+  ]).unwrap()
+  let writer = @cdr.Writer::new()
+  writer.write_u32(1U)
+  writer.write_string("long")
+  match @dynamic.decode(schema, writer.to_bytes()) {
+    Ok(_) => fail("expected bounded string error")
+    Err(error) => {
+      assert_eq(error.kind(), CapacityExceeded)
+      assert_true(error.message().contains("character bound"))
+    }
+  }
+}
+
+///|
+async test "dynamic decode defers missing nested definitions for empty arrays" {
+  let root = @names.RosTypeIdentity::new(
+    "test_msgs", "msg", "MissingNestedArray",
+  ).unwrap()
+  let schema = @schema.resolve_message_schema(root, [
+    @rosidl.MessageSource::new(
+      "test_msgs", "msg", "MissingNestedArray", "Missing[] items",
+    ).unwrap(),
+  ]).unwrap()
+  let empty_writer = @cdr.Writer::new()
+  empty_writer.write_u32(0U)
+  let value = @dynamic.decode(schema, empty_writer.to_bytes()).unwrap()
+  assert_eq(@dynamic.to_yaml(value).unwrap(), "items: []\n")
+  let non_empty_writer = @cdr.Writer::new()
+  non_empty_writer.write_u32(1U)
+  non_empty_writer.write_f64(1.0)
+  match @dynamic.decode(schema, non_empty_writer.to_bytes()) {
+    Ok(_) => fail("expected missing nested definition error")
+    Err(error) => {
+      assert_eq(error.kind(), NotFound)
+      assert_true(error.message().contains("missing nested ROS message"))
+    }
+  }
+}
+
+///|
+async test "dynamic decode reads nested message arrays with mixed field shapes" {
+  let root = @names.RosTypeIdentity::new("test_msgs", "msg", "Outer").unwrap()
+  let schema = @schema.resolve_message_schema(root, [
+    @rosidl.MessageSource::new("test_msgs", "msg", "Outer", "Inner[] items").unwrap(),
+    @rosidl.MessageSource::new(
+      "test_msgs", "msg", "Inner", "float64[2] pair\nint32[<=3] counts\nstring<=4 name",
+    ).unwrap(),
+  ]).unwrap()
+  let writer = @cdr.Writer::new()
+  writer.write_u32(1U)
+  writer.write_f64_array([1.5, -2.25])
+  writer.write_u32(2U)
+  writer.write_i32_array([3, 4])
+  writer.write_bounded_string("ok", 4).unwrap()
+  let value = @dynamic.decode(schema, writer.to_bytes()).unwrap()
+  assert_eq(
+    @dynamic.to_yaml(value).unwrap(),
+    "items:\n  - pair: [1.5, -2.25]\n    counts: [3, 4]\n    name: \"ok\"\n",
+  )
+}

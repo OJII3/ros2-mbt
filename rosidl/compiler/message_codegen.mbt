@@ -307,15 +307,6 @@ fn rosidl_is_byte_array_field(field : MessageField) -> Bool {
 fn rosidl_generated_writer_constructor(
   definition : MessageDefinition,
 ) -> String {
-  let mut has_byte_array = false
-  for field in definition.fields {
-    if rosidl_is_byte_array_field(field) {
-      has_byte_array = true
-    }
-  }
-  if !has_byte_array {
-    return "@cdr.Writer::new()"
-  }
   let mut capacity = (4 + definition.fields.length() * 8).to_string()
   for field in definition.fields {
     match rosidl_field_capacity_term(field) {

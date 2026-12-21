@@ -391,6 +391,55 @@ test "RTPS DATA_FRAG fragmentation validates sizes and partitions the payload" {
 }
 
 ///|
+test "RTPS DATA payload serialization preserves inline QoS and sequence number" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let inline_qos = @core.ParameterList::new()
+  inline_qos.add(@core.Parameter::new(@core.PID_VENDOR_ID, b"\x01\x0F\x00\x00"))
+  let data = @core.DataSubmessage::new(
+    reader_id, writer_id, 4294967298L, b"key",
+  ).with_inline_qos(inline_qos.to_bytes())
+  let payload = data.to_payload()
+  assert_eq(payload.length(), data.to_payload_length())
+  assert_eq(
+    payload, b"\x00\x00\x10\x00rdr\xC7wrt\xC2\x01\x00\x00\x00\x02\x00\x00\x00\x16\x00\x04\x00\x01\x0F\x00\x00\x01\x00\x00\x00key",
+  )
+  let decoded = @core.DataSubmessage::from_submessage(
+    @core.Submessage::new(Data, data.flags(), payload),
+  ).unwrap()
+  assert_eq(decoded, data)
+}
+
+///|
+test "RTPS DATA_FRAG payload serialization preserves inline QoS and fields" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let inline_qos = @core.ParameterList::new()
+  inline_qos.add(@core.Parameter::new(@core.PID_VENDOR_ID, b"\x01\x0F\x00\x00"))
+  let data_frag = @core.DataFragSubmessage::new(
+      reader_id,
+      writer_id,
+      4294967298L,
+      2U,
+      (2 : Int32).to_uint16(),
+      (4 : Int32).to_uint16(),
+      10U,
+      b"efghij",
+    )
+    .unwrap()
+    .with_inline_qos(inline_qos.to_bytes())
+  let payload = data_frag.to_payload()
+  assert_eq(payload.length(), data_frag.to_payload_length())
+  assert_eq(
+    payload, b"\x00\x00\x1C\x00rdr\xC7wrt\xC2\x01\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x02\x00\x04\x00\x0A\x00\x00\x00\x16\x00\x04\x00\x01\x0F\x00\x00\x01\x00\x00\x00efghij",
+  )
+  let decoded = @core.DataFragSubmessage::from_submessage(
+    @core.Submessage::new(DataFrag, data_frag.flags(), payload),
+  ).unwrap()
+  assert_eq(decoded, data_frag)
+}
+
+///|
 test "RTPS DATA parser rejects non-positive sequence numbers" {
   let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()

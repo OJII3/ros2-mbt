@@ -261,21 +261,29 @@ pub fn DataSubmessage::to_payload_length(self : DataSubmessage) -> Int32 {
 ///|
 /// Serialize the DATA body without its four-byte submessage header.
 pub fn DataSubmessage::to_payload(self : DataSubmessage) -> Bytes {
-  let buffer = @buffer.Buffer(
-    capacity=DATA_FIXED_BODY_LENGTH +
-      self.inline_qos.length() +
-      self.serialized_payload.length(),
-  )
-  buffer.write_uint16_le(self.extra_flags)
-  buffer.write_uint16_le(self.octets_to_inline_qos)
-  self.reader_id.write_to(buffer)
-  self.writer_id.write_to(buffer)
+  let inline_qos_length = self.inline_qos.length()
+  let serialized_payload_length = self.serialized_payload.length()
+  let length = DATA_FIXED_BODY_LENGTH +
+    inline_qos_length +
+    serialized_payload_length
+  let bytes = FixedArray::make(length, b'\x00')
+  bytes.unsafe_write_uint16_le(0, self.extra_flags)
+  bytes.unsafe_write_uint16_le(2, self.octets_to_inline_qos)
+  bytes.blit_from_bytes(4, self.reader_id.key, 0, 3)
+  bytes[7] = self.reader_id.kind
+  bytes.blit_from_bytes(8, self.writer_id.key, 0, 3)
+  bytes[11] = self.writer_id.kind
   let sequence_number = self.writer_sequence_number.reinterpret_as_uint64()
-  buffer.write_uint_le((sequence_number >> 32).to_uint())
-  buffer.write_uint_le(sequence_number.to_uint())
-  buffer.write_bytesview(self.inline_qos)
-  buffer.write_bytesview(self.serialized_payload)
-  buffer.to_bytes()
+  bytes.unsafe_write_uint32_le(12, (sequence_number >> 32).to_uint())
+  bytes.unsafe_write_uint32_le(16, sequence_number.to_uint())
+  bytes.blit_from_bytes(20, self.inline_qos, 0, inline_qos_length)
+  bytes.blit_from_bytes(
+    20 + inline_qos_length,
+    self.serialized_payload,
+    0,
+    serialized_payload_length,
+  )
+  Bytes::from_array(bytes.unsafe_view(start=0, end=length))
 }
 
 ///|

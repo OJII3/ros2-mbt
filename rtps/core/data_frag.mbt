@@ -185,25 +185,33 @@ pub fn DataFragSubmessage::to_payload_length(
 ///|
 /// Serialize the DATA_FRAG body without its four-byte submessage header.
 pub fn DataFragSubmessage::to_payload(self : DataFragSubmessage) -> Bytes {
-  let buffer = @buffer.Buffer(
-    capacity=DATA_FRAG_FIXED_BODY_LENGTH +
-      self.inline_qos.length() +
-      self.serialized_payload.length(),
-  )
-  buffer.write_uint16_le(self.extra_flags)
-  buffer.write_uint16_le(self.octets_to_inline_qos)
-  self.reader_id.write_to(buffer)
-  self.writer_id.write_to(buffer)
+  let inline_qos_length = self.inline_qos.length()
+  let serialized_payload_length = self.serialized_payload.length()
+  let length = DATA_FRAG_FIXED_BODY_LENGTH +
+    inline_qos_length +
+    serialized_payload_length
+  let bytes = FixedArray::make(length, b'\x00')
+  bytes.unsafe_write_uint16_le(0, self.extra_flags)
+  bytes.unsafe_write_uint16_le(2, self.octets_to_inline_qos)
+  bytes.blit_from_bytes(4, self.reader_id.key, 0, 3)
+  bytes[7] = self.reader_id.kind
+  bytes.blit_from_bytes(8, self.writer_id.key, 0, 3)
+  bytes[11] = self.writer_id.kind
   let sequence_number = self.writer_sequence_number.reinterpret_as_uint64()
-  buffer.write_uint_le((sequence_number >> 32).to_uint())
-  buffer.write_uint_le(sequence_number.to_uint())
-  buffer.write_uint_le(self.fragment_starting_number)
-  buffer.write_uint16_le(self.fragments_in_submessage)
-  buffer.write_uint16_le(self.fragment_size)
-  buffer.write_uint_le(self.sample_size)
-  buffer.write_bytesview(self.inline_qos)
-  buffer.write_bytesview(self.serialized_payload)
-  buffer.to_bytes()
+  bytes.unsafe_write_uint32_le(12, (sequence_number >> 32).to_uint())
+  bytes.unsafe_write_uint32_le(16, sequence_number.to_uint())
+  bytes.unsafe_write_uint32_le(20, self.fragment_starting_number)
+  bytes.unsafe_write_uint16_le(24, self.fragments_in_submessage)
+  bytes.unsafe_write_uint16_le(26, self.fragment_size)
+  bytes.unsafe_write_uint32_le(28, self.sample_size)
+  bytes.blit_from_bytes(32, self.inline_qos, 0, inline_qos_length)
+  bytes.blit_from_bytes(
+    32 + inline_qos_length,
+    self.serialized_payload,
+    0,
+    serialized_payload_length,
+  )
+  Bytes::from_array(bytes.unsafe_view(start=0, end=length))
 }
 
 ///|

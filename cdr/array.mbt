@@ -199,12 +199,29 @@ pub fn Reader::read_u32_sequence(
 }
 
 ///|
+const CDR_BULK_ARRAY_THRESHOLD : Int32 = 32
+
+///|
 /// Write a CDR fixed-size `float64` array without a length prefix.
 pub fn Writer::write_f64_array(
   self : Writer,
   values : ArrayView[Double],
 ) -> Unit {
   self.align(8)
+  let length = values.length()
+  if length >= CDR_BULK_ARRAY_THRESHOLD {
+    let byte_length = length * 8
+    let bytes = FixedArray::make(byte_length, b'\x00')
+    let mut offset = 0
+    for value in values {
+      bytes.unsafe_write_uint64_le(offset, value.reinterpret_as_uint64())
+      offset += 8
+    }
+    self.current.write_bytesview(
+      Bytes::from_array(bytes.unsafe_view(start=0, end=byte_length)),
+    )
+    return
+  }
   for value in values {
     self.current.write_double_le(value)
   }
@@ -227,6 +244,20 @@ pub fn Writer::write_f32_array(
   values : ArrayView[Float],
 ) -> Unit {
   self.align(4)
+  let length = values.length()
+  if length >= CDR_BULK_ARRAY_THRESHOLD {
+    let byte_length = length * 4
+    let bytes = FixedArray::make(byte_length, b'\x00')
+    let mut offset = 0
+    for value in values {
+      bytes.unsafe_write_uint32_le(offset, value.reinterpret_as_uint())
+      offset += 4
+    }
+    self.current.write_bytesview(
+      Bytes::from_array(bytes.unsafe_view(start=0, end=byte_length)),
+    )
+    return
+  }
   for value in values {
     self.current.write_float_le(value)
   }
@@ -249,6 +280,20 @@ pub fn Writer::write_i32_array(
   values : ArrayView[Int32],
 ) -> Unit {
   self.align(4)
+  let length = values.length()
+  if length >= CDR_BULK_ARRAY_THRESHOLD {
+    let byte_length = length * 4
+    let bytes = FixedArray::make(byte_length, b'\x00')
+    let mut offset = 0
+    for value in values {
+      bytes.unsafe_write_uint32_le(offset, value.reinterpret_as_uint())
+      offset += 4
+    }
+    self.current.write_bytesview(
+      Bytes::from_array(bytes.unsafe_view(start=0, end=byte_length)),
+    )
+    return
+  }
   for value in values {
     self.current.write_int_le(value)
   }
@@ -271,6 +316,20 @@ pub fn Writer::write_u32_array(
   values : ArrayView[UInt32],
 ) -> Unit {
   self.align(4)
+  let length = values.length()
+  if length >= CDR_BULK_ARRAY_THRESHOLD {
+    let byte_length = length * 4
+    let bytes = FixedArray::make(byte_length, b'\x00')
+    let mut offset = 0
+    for value in values {
+      bytes.unsafe_write_uint32_le(offset, value)
+      offset += 4
+    }
+    self.current.write_bytesview(
+      Bytes::from_array(bytes.unsafe_view(start=0, end=byte_length)),
+    )
+    return
+  }
   for value in values {
     self.current.write_uint_le(value)
   }

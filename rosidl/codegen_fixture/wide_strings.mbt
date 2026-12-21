@@ -114,7 +114,12 @@ pub fn WideStrings::read_cdr(
 pub fn WideStrings::to_cdr_bytes(
   self : WideStrings,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(
+    28 +
+    (4 + self.data.length() * 4) +
+    (4 + self.bounded.length() * 4) +
+    (4 + self.values.length() * 4),
+  )
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }

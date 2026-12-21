@@ -65,7 +65,9 @@ pub fn RosParameterSetResult::read_cdr(
 pub fn RosParameterSetResult::to_cdr_bytes(
   self : RosParameterSetResult,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(
+    20 + 1 + (5 + self.reason.length() * 3),
+  )
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -172,7 +174,9 @@ pub fn RosParameterListResult::read_cdr(
 pub fn RosParameterListResult::to_cdr_bytes(
   self : RosParameterListResult,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(
+    20 + (5 + self.names.length() * 3) + (5 + self.prefixes.length() * 3),
+  )
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -290,7 +294,7 @@ pub fn RosParameterFloatingPointRange::read_cdr(
 pub fn RosParameterFloatingPointRange::to_cdr_bytes(
   self : RosParameterFloatingPointRange,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(28 + 8 + 8 + 8)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -406,7 +410,7 @@ pub fn RosParameterIntegerRange::read_cdr(
 pub fn RosParameterIntegerRange::to_cdr_bytes(
   self : RosParameterIntegerRange,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(28 + 8 + 8 + 8)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -656,7 +660,15 @@ pub fn RosParameterDescriptor::read_cdr(
 pub fn RosParameterDescriptor::to_cdr_bytes(
   self : RosParameterDescriptor,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(
+    68 +
+    (5 + self.name.length() * 3) +
+    1 +
+    (5 + self.description.length() * 3) +
+    (5 + self.additional_constraints.length() * 3) +
+    1 +
+    1,
+  )
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
