@@ -21,6 +21,15 @@ pub struct Udp {
 }
 
 ///|
+fn wire_io_error(context : String, err : Error) -> @errors.RosError {
+  @errors.RosError::wrap(
+    @errors.RosError::new(Io, Error::to_string(err)),
+    Io,
+    context,
+  )
+}
+
+///|
 fn bind_error_is_address_in_use(err : Error) -> Bool {
   match err {
     @os_error.OsError(_, raw_code~, ..) =>
@@ -94,8 +103,8 @@ pub fn Udp::set_multicast_interface(
     self.server.set_multicast_interface(interface_addr)
     Ok(())
   } catch {
-    _ =>
-      Err(@errors.RosError::io("could not select the UDP multicast interface"))
+    err =>
+      Err(wire_io_error("could not select the UDP multicast interface", err))
   }
 }
 
@@ -123,7 +132,7 @@ pub fn Udp::join_multicast_group(
     self.server.join_multicast_group(group)
     Ok(())
   } catch {
-    _ => Err(@errors.RosError::io("could not join UDP multicast group"))
+    err => Err(wire_io_error("could not join UDP multicast group", err))
   }
 }
 
@@ -141,7 +150,7 @@ pub async fn Udp::send_to(
     self.server.send(payload, destination)
     Ok(())
   } catch {
-    _ => Err(@errors.RosError::io("could not send a UDP datagram"))
+    err => Err(wire_io_error("could not send a UDP datagram", err))
   }
 }
 

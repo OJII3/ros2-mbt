@@ -26,7 +26,7 @@ pub async fn receive_rtps_datagram(
   socket : Udp,
 ) -> Result[(RtpsDatagram, @socket.Addr), @errors.RosError] {
   let (payload, source) = socket.receive() catch {
-    _ => return Err(@errors.RosError::io("could not receive an RTPS datagram"))
+    err => return Err(wire_io_error("could not receive an RTPS datagram", err))
   }
   match @core.Message::from_bytes(payload) {
     Ok(message) => Ok((Decoded(message), source))

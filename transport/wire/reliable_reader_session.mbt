@@ -178,8 +178,13 @@ async fn ReliableDataReaderSession::process_message(
   source : @socket.Addr,
   control_writer : ReliableDataWriter?,
 ) -> Result[Array[(@core.HeartbeatSubmessage, @socket.Addr)], @errors.RosError] {
+  let mut first_error : @errors.RosError? = None
   match control_writer {
-    Some(writer) => ignore(writer.handle_control_message(message))
+    Some(writer) =>
+      match writer.handle_control_message(message) {
+        Ok(_) => ()
+        Err(error) => first_error = Some(error)
+      }
     None => ()
   }
   let accepted_heartbeats : Array[(@core.HeartbeatSubmessage, @socket.Addr)] = []
@@ -189,7 +194,6 @@ async fn ReliableDataReaderSession::process_message(
   }
   let submessages = message.submessages_view()
   let header_prefix = message.header().guid_prefix()
-  let mut first_error : @errors.RosError? = None
   for index in 0..<submessages.length() {
     let submessage = submessages[index]
     if destinations.length() > 0 &&
@@ -424,7 +428,10 @@ async fn ReliableDataReaderSession::receive_next_data(
     }
     match self.process_message(message, source, control_writer) {
       Ok(_) => ()
-      Err(_) => ()
+      Err(message) =>
+        if self.pending_sample_count() == 0 {
+          return Err(message)
+        }
     }
   } nobreak {
     Err(@errors.RosError::invalid_state("reliable reader stopped"))
