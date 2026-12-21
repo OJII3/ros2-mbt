@@ -38,16 +38,17 @@ fn rosidl_hash_primitive_type_id(
 
 ///|
 fn rosidl_hash_json_quote(value : String) -> String {
-  let bytes = @utf8.encode(value)
-  let mut result = "\""
-  for byte in bytes {
-    match byte {
-      b'"' => result += "\\\""
-      b'\\' => result += "\\\\"
-      _ => result += @utf8.decode(Bytes::from_array([byte])) catch { _ => "" }
+  let output = StringBuilder()
+  output.write_char('"')
+  for char in value {
+    match char {
+      '"' => output.write_string("\\\"")
+      '\\' => output.write_string("\\\\")
+      _ => output.write_char(char)
     }
   }
-  result + "\""
+  output.write_char('"')
+  output.to_string()
 }
 
 ///|

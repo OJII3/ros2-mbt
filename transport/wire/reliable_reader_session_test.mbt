@@ -468,6 +468,42 @@ async test "reliable reader session discards malformed datagrams before valid DA
 }
 
 ///|
+async test "reliable reader session reports ACK send failure without queued DATA" {
+  let prefix = @core.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer receiver.close()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let reader = @wire.ReliableDataReaderSession::new(
+    raw_reader_session_config(receiver, prefix, reader_id, writer_id, [
+      @wire.udp_ipv4_addr(0xFFFFFFFFU, 9000),
+    ]),
+  ).unwrap()
+  let heartbeat = @core.HeartbeatSubmessage::new(
+    reader_id, writer_id, 1L, 1L, 1U,
+  ).unwrap()
+  match
+    send_heartbeat(
+      sender,
+      heartbeat,
+      prefix,
+      @core.VendorId::new(1, 15),
+      receiver.local_addr(),
+    ) {
+    Ok(_) => ()
+    Err(message) => fail(message.to_string())
+  }
+  match test_receive(() => reader.receive_data()) {
+    Err(error) => assert_eq(error.kind(), Io)
+    Ok(_) => fail("expected the ACK send failure to be reported")
+  }
+}
+
+///|
 async test "reliable reader session preserves accepted DATA when ACK send fails" {
   let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,

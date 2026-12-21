@@ -217,7 +217,16 @@ async fn read_raw_record(
   source : &@io.BinaryReader,
 ) -> Result[(Byte, Bytes), @errors.RosError] {
   let header = source.peek_exactly(9) catch {
-    _ => return read_raw_record_sequential(source)
+    UnexpectedEof => return read_raw_record_sequential(source)
+    LengthLimitExceeded => return read_raw_record_sequential(source)
+    err =>
+      return Err(
+        @errors.RosError::wrap(
+          @errors.RosError::new(Io, Error::to_string(err)),
+          Io,
+          "failed to peek MCAP record header",
+        ),
+      )
   }
   let opcode = header[0]
   let length = header.unsafe_read_uint64_le(1)
@@ -653,7 +662,16 @@ pub async fn Reader::next_record(
       }
       None => {
         let header_opt = try self.source.peek_exactly(9) catch {
-          _ => None
+          UnexpectedEof => None
+          LengthLimitExceeded => None
+          err =>
+            return Err(
+              @errors.RosError::wrap(
+                @errors.RosError::new(Io, Error::to_string(err)),
+                Io,
+                "failed to peek MCAP record header",
+              ),
+            )
         } noraise {
           header => Some(header)
         }
@@ -665,7 +683,16 @@ pub async fn Reader::next_record(
               let total = 9 + length.to_int()
               if total <= MCAP_PEEK_RECORD_MAX_BYTES {
                 let record_opt = try self.source.peek_exactly(total) catch {
-                  _ => None
+                  UnexpectedEof => None
+                  LengthLimitExceeded => None
+                  err =>
+                    return Err(
+                      @errors.RosError::wrap(
+                        @errors.RosError::new(Io, Error::to_string(err)),
+                        Io,
+                        "failed to peek MCAP record",
+                      ),
+                    )
                 } noraise {
                   record_view => Some(record_view)
                 }
