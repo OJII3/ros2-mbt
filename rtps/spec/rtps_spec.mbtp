@@ -7,6 +7,10 @@ fn uint32_to_int64_model(value : UInt32) -> Int64 = "model"
 fn uint32_to_int32_model(value : UInt32) -> Int32 = "model"
 
 ///|
+#proof_import("moonbit_builtin_prelude.Int")
+fn int32_to_int64_model(value : Int32) -> Int64 = "model"
+
+///|
 #proof_import("moonbit_builtin_prelude.Int64")
 fn int64_to_int32_model(value : Int64) -> Int32 = "model"
 
@@ -101,6 +105,39 @@ fn fragment_length_model(
   } else {
     fragment_size
   }
+}
+
+///|
+/// Infinite RTPS duration sentinel.
+predicate duration_is_infinite_model(
+  seconds : Int32,
+  nanoseconds : UInt32,
+) {
+  seconds == 0x7FFFFFFF && nanoseconds == 0xFFFFFFFFU
+}
+
+///|
+/// Well-formed RTPS duration in its parsed seconds/nanoseconds representation.
+predicate duration_valid_model(
+  seconds : Int32,
+  nanoseconds : UInt32,
+) {
+  0U <= nanoseconds &&
+  seconds >= 0 &&
+  (
+    nanoseconds < 1000000000U ||
+    duration_is_infinite_model(seconds, nanoseconds)
+  )
+}
+
+///|
+/// Finite RTPS duration rounded up to whole milliseconds.
+fn duration_milliseconds_model(
+  seconds : Int32,
+  nanoseconds : UInt32,
+) -> Int64 {
+  int32_to_int64_model(seconds) * 1000L +
+  (uint32_to_int64_model(nanoseconds) + 999999L) / 1000000L
 }
 
 ///|

@@ -101,6 +101,11 @@ fn SpdpState::receive_sample(
       }
       if participant.participant_guid() !=
         self.local_participant.participant_guid() {
+        let seconds = participant.lease_seconds()
+        let nanoseconds = participant.lease_nanoseconds()
+        if !@spec.duration_is_valid(seconds, nanoseconds) {
+          return []
+        }
         let deadline = discovery_spdp_lease_milliseconds(participant).map(fn(
           duration,
         ) {
@@ -127,17 +132,11 @@ fn discovery_spdp_lease_milliseconds(
 ) -> Int64? {
   let seconds = participant.lease_seconds()
   let nanoseconds = participant.lease_nanoseconds()
-  if seconds == 0x7FFFFFFF && nanoseconds == 0xFFFFFFFFU {
-    return None
+  if @spec.duration_is_infinite(seconds, nanoseconds) {
+    None
+  } else {
+    Some(@spec.duration_milliseconds(seconds, nanoseconds))
   }
-  if seconds < 0 || nanoseconds >= 1_000_000_000U {
-    return None
-  }
-  let fractional_milliseconds = (nanoseconds.to_uint64() + 999_999U.to_uint64()) /
-    1_000_000U.to_uint64()
-  Some(
-    seconds.to_int64() * 1000L + fractional_milliseconds.reinterpret_as_int64(),
-  )
 }
 
 ///|

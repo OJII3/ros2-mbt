@@ -4,6 +4,20 @@
 pub type ProofBV32
 
 ///|
+/// Widen an Int32 to Int64.
+///
+/// Trusted because `moon prove` does not currently lower Int32-to-Int64 casts
+/// in contracted bodies.
+fn proof_i32_to_i64(
+  value : Int32,
+) -> Int64 where {
+  proof_axiomatized: true,
+  proof_ensure: result => result == int32_to_int64_model(value),
+} {
+  value.to_int64()
+}
+
+///|
 /// Widen a UInt32 whose value fits in Int32.
 ///
 /// Trusted because `moon prove` does not currently lower UInt32-to-Int64
