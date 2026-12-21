@@ -108,9 +108,7 @@ pub fn Header::guid_prefix(self : Header) -> GuidPrefix {
 }
 
 ///|
-/// Serialize an RTPS message header in network byte order.
-pub fn Header::to_bytes(self : Header) -> Bytes {
-  let buffer = @buffer.Buffer(capacity=HEADER_LENGTH)
+fn Header::write_to(self : Header, buffer : @buffer.Buffer) -> Unit {
   buffer.write_byte(b'R')
   buffer.write_byte(b'T')
   buffer.write_byte(b'P')
@@ -120,6 +118,13 @@ pub fn Header::to_bytes(self : Header) -> Bytes {
   buffer.write_byte(self.vendor_id.major)
   buffer.write_byte(self.vendor_id.minor)
   buffer.write_bytesview(self.guid_prefix.as_bytes())
+}
+
+///|
+/// Serialize an RTPS message header in network byte order.
+pub fn Header::to_bytes(self : Header) -> Bytes {
+  let buffer = @buffer.Buffer(capacity=HEADER_LENGTH)
+  self.write_to(buffer)
   buffer.to_bytes()
 }
 
@@ -227,6 +232,19 @@ pub extend VendorId with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
 pub extend GuidPrefix with Eq::{not_equal, equal}
+
+///|
+pub impl Hash for GuidPrefix with fn hash(self : GuidPrefix) -> Int32 {
+  Hash::hash(self.bytes)
+}
+
+///|
+pub impl Hash for GuidPrefix with fn hash_combine(
+  self : GuidPrefix,
+  hasher : Hasher,
+) -> Unit {
+  hasher.combine_bytes(self.bytes)
+}
 
 ///|
 pub extend GuidPrefix with @moonbitlang/core/debug.Debug::{to_repr}

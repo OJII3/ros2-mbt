@@ -123,6 +123,8 @@ pub struct CompressedImage {
   data : Array[Byte]
 }
 pub fn CompressedImage::data(Self) -> Array[Byte]
+pub fn CompressedImage::data_length(Self) -> Int32
+pub fn CompressedImage::data_view(Self) -> ArrayView[Byte]
 pub fn CompressedImage::default() -> Self
 pub fn CompressedImage::equal(Self, Self) -> Bool
 pub fn CompressedImage::format(Self) -> String
@@ -147,6 +149,8 @@ pub struct Image {
   data : Array[Byte]
 }
 pub fn Image::data(Self) -> Array[Byte]
+pub fn Image::data_length(Self) -> Int32
+pub fn Image::data_view(Self) -> ArrayView[Byte]
 pub fn Image::default() -> Self
 pub fn Image::encoding(Self) -> String
 pub fn Image::equal(Self, Self) -> Bool
@@ -309,6 +313,8 @@ pub struct PointCloud2 {
   is_dense : Bool
 }
 pub fn PointCloud2::data(Self) -> Array[Byte]
+pub fn PointCloud2::data_length(Self) -> Int32
+pub fn PointCloud2::data_view(Self) -> ArrayView[Byte]
 pub fn PointCloud2::default() -> Self
 pub fn PointCloud2::equal(Self, Self) -> Bool
 pub fn PointCloud2::fields(Self) -> Array[PointField]

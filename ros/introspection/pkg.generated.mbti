@@ -59,6 +59,7 @@ pub struct SchemaMessage {
 }
 pub fn SchemaMessage::equal(Self, Self) -> Bool
 pub fn SchemaMessage::fields(Self) -> Array[SchemaField]
+pub fn SchemaMessage::fields_view(Self) -> ArrayView[SchemaField]
 pub fn SchemaMessage::identity(Self) -> @names.RosTypeIdentity
 pub fn SchemaMessage::interface_namespace(Self) -> String
 pub fn SchemaMessage::not_equal(Self, Self) -> Bool

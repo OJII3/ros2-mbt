@@ -1,6 +1,5 @@
 ///|
 priv struct SchemaInfo {
-  id : UInt16
   name : String
   encoding : String
   data : Bytes
@@ -8,7 +7,6 @@ priv struct SchemaInfo {
 
 ///|
 priv struct ChannelRoute {
-  id : UInt16
   topic_name : String
   schema_id : UInt16
   message_encoding : String
@@ -28,7 +26,7 @@ pub struct BagTopic {
 /// Catalog of the ROS 2 topics and channel routes in an MCAP file.
 pub struct BagCatalog {
   priv topics : Array[BagTopic]
-  priv routes : Array[ChannelRoute]
+  priv route_by_id : Map[UInt16, ChannelRoute]
   priv first_log_time_ns : UInt64?
 }
 
@@ -87,9 +85,10 @@ pub async fn scan_mcap_catalog(
   if reader.profile() != "ros2" {
     return Err(@errors.RosError::unsupported("MCAP profile must be ros2"))
   }
-  let schemas : Array[SchemaInfo] = []
-  let channels : Array[ChannelRoute] = []
+  let schemas : Map[UInt16, SchemaInfo] = Map([])
+  let route_by_id : Map[UInt16, ChannelRoute] = Map([])
   let topics : Array[BagTopic] = []
+  let topic_indices : Map[String, Int32] = Map([])
   let mut first_log_time_ns : UInt64? = None
   while true {
     let record = match reader.next_record() {
@@ -97,12 +96,12 @@ pub async fn scan_mcap_catalog(
       Err(message) => return Err(message)
     }
     match record {
-      None => return Ok({ topics, routes: channels, first_log_time_ns, })
+      None => return Ok({ topics, route_by_id, first_log_time_ns, })
       Some(Schema(id, name, encoding, data)) => {
         if id == 0U.to_uint16() {
           continue
         }
-        match schema_info_by_id(schemas, id) {
+        match schemas.get(id) {
           Some(existing) if existing.name != name ||
             existing.encoding != encoding ||
             existing.data != data =>
@@ -112,7 +111,7 @@ pub async fn scan_mcap_catalog(
               ),
             )
           Some(_) => ()
-          None => schemas.push({ id, name, encoding, data, })
+          None => schemas.set(id, { name, encoding, data, })
         }
       }
       Some(Channel(id, schema_id, topic_name, message_encoding, metadata)) => {
@@ -123,7 +122,7 @@ pub async fn scan_mcap_catalog(
             ),
           )
         }
-        let schema = match schema_info_by_id(schemas, schema_id) {
+        let schema = match schemas.get(schema_id) {
           Some(value) => value
           None =>
             return Err(
@@ -146,7 +145,7 @@ pub async fn scan_mcap_catalog(
             ),
           )
         }
-        match channel_route_by_id(channels, id) {
+        match route_by_id.get(id) {
           Some(route) if route.topic_name != topic_name ||
             route.schema_id != schema_id ||
             route.message_encoding != message_encoding ||
@@ -158,16 +157,16 @@ pub async fn scan_mcap_catalog(
             )
           Some(_) => ()
           None => {
-            channels.push({
-              id,
+            let route = ChannelRoute::{
               topic_name,
               schema_id,
               message_encoding,
               metadata,
-            })
+            }
+            route_by_id.set(id, route)
             let type_hash = metadata_value(metadata, "topic_type_hash")
             let qos_profile = metadata_value(metadata, "offered_qos_profiles")
-            match bag_topic_index(topics, topic_name) {
+            match topic_indices.get(topic_name) {
               Some(index) => {
                 if topics[index].type_name != schema.name {
                   return Err(
@@ -201,6 +200,7 @@ pub async fn scan_mcap_catalog(
                 } else {
                   []
                 }
+                topic_indices.set(topic_name, topics.length())
                 topics.push({
                   name: topic_name,
                   type_name: schema.name,
@@ -213,7 +213,7 @@ pub async fn scan_mcap_catalog(
         }
       }
       Some(Message(channel_id, _, log_time_ns, _, _)) => {
-        if channel_route_by_id(channels, channel_id) is None {
+        if route_by_id.get(channel_id) is None {
           return Err(
             @errors.RosError::not_found(
               "MCAP message references an unknown channel",
@@ -237,8 +237,7 @@ pub async fn scan_mcap_catalog(
         }
       }
       Some(Metadata(_, _)) => ()
-      Some(DataEnd) =>
-        return Ok({ topics, routes: channels, first_log_time_ns, })
+      Some(DataEnd) => return Ok({ topics, route_by_id, first_log_time_ns, })
     }
   } nobreak {
     Err(
@@ -248,31 +247,11 @@ pub async fn scan_mcap_catalog(
 }
 
 ///|
-fn schema_info_by_id(schemas : Array[SchemaInfo], id : UInt16) -> SchemaInfo? {
-  for schema in schemas {
-    if schema.id == id {
-      return Some(schema)
-    }
-  }
-  None
-}
-
-///|
 fn metadata_equal(
   left : Array[(String, String)],
   right : Array[(String, String)],
 ) -> Bool {
   left == right
-}
-
-///|
-fn channel_route_by_id(
-  channels : Array[ChannelRoute],
-  id : UInt16,
-) -> ChannelRoute? {
-  channels
-  .search_by(fn(channel) { channel.id == id })
-  .map(fn(index) { channels[index] })
 }
 
 ///|
@@ -378,7 +357,7 @@ pub async fn McapMessageSource::next(
         return Ok(None)
       }
       Some(Message(channel_id, _, log_time_ns, _, payload)) => {
-        let route = match channel_route_by_id(self.catalog.routes, channel_id) {
+        let route = match self.catalog.route_by_id.get(channel_id) {
           Some(value) => value
           None =>
             return Err(

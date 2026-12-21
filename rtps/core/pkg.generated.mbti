@@ -230,6 +230,7 @@ pub fn DataFragSubmessage::sample_size(Self) -> UInt32
 pub fn DataFragSubmessage::serialized_payload(Self) -> Bytes
 pub fn DataFragSubmessage::to_message(Self, GuidPrefix, VendorId) -> Message
 pub fn DataFragSubmessage::to_payload(Self) -> Bytes
+pub fn DataFragSubmessage::to_payload_length(Self) -> Int32
 pub fn DataFragSubmessage::to_repr(Self) -> @debug.Repr
 pub fn DataFragSubmessage::to_submessage(Self) -> Submessage
 pub fn DataFragSubmessage::with_inline_qos(Self, Bytes) -> Self
@@ -261,6 +262,7 @@ pub fn DataSubmessage::serialized_payload(Self) -> Bytes
 pub fn DataSubmessage::status_info(Self) -> Result[UInt32?, @errors.RosError]
 pub fn DataSubmessage::to_message(Self, GuidPrefix, VendorId) -> Message
 pub fn DataSubmessage::to_payload(Self) -> Bytes
+pub fn DataSubmessage::to_payload_length(Self) -> Int32
 pub fn DataSubmessage::to_repr(Self) -> @debug.Repr
 pub fn DataSubmessage::to_submessage(Self) -> Submessage
 pub fn DataSubmessage::with_inline_qos(Self, Bytes) -> Self
@@ -284,6 +286,7 @@ pub fn EntityId::not_equal(Self, Self) -> Bool
 pub fn EntityId::to_bytes(Self) -> Bytes
 pub fn EntityId::to_repr(Self) -> @debug.Repr
 pub fn EntityId::unknown() -> Self
+pub impl Hash for EntityId
 
 #derive(Eq, @debug.Debug)
 pub struct GapSubmessage {
@@ -325,6 +328,7 @@ pub fn Guid::not_equal(Self, Self) -> Bool
 pub fn Guid::prefix(Self) -> GuidPrefix
 pub fn Guid::to_bytes(Self) -> Bytes
 pub fn Guid::to_repr(Self) -> @debug.Repr
+pub impl Hash for Guid
 
 #derive(Eq, @debug.Debug)
 pub struct GuidPrefix {
@@ -336,6 +340,7 @@ pub fn GuidPrefix::from_array(Array[Byte]) -> Result[Self, @errors.RosError]
 pub fn GuidPrefix::new(Bytes) -> Result[Self, @errors.RosError]
 pub fn GuidPrefix::not_equal(Self, Self) -> Bool
 pub fn GuidPrefix::to_repr(Self) -> @debug.Repr
+pub impl Hash for GuidPrefix
 
 #derive(Eq, @debug.Debug)
 pub struct Header {
@@ -466,6 +471,7 @@ pub fn Message::header(Self) -> Header
 pub fn Message::new(Header) -> Self
 pub fn Message::not_equal(Self, Self) -> Bool
 pub fn Message::submessages(Self) -> Array[Submessage]
+pub fn Message::submessages_view(Self) -> ArrayView[Submessage]
 pub fn Message::to_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Message::to_repr(Self) -> @debug.Repr
 pub fn Message::with_destination_guid_prefix(Self, GuidPrefix) -> Self

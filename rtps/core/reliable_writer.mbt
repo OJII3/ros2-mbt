@@ -81,6 +81,7 @@ pub struct ReliablePreparedWrite {
   priv fragment_size : Int32
   priv fragment_count : Int32
   priv key : Guid?
+  priv bytes : Int32
 }
 
 ///|
@@ -158,6 +159,7 @@ priv struct ReliableWriterHistoryEntry {
   fragment_size : Int32
   fragment_count : Int32
   key : Guid?
+  bytes : Int32
 }
 
 ///|
@@ -195,6 +197,8 @@ pub struct ReliableDataWriterState {
   priv track_empty_controls : Bool
   priv max_reader_controls : Int32
   priv mut history : Array[ReliableWriterHistoryEntry]
+  priv mut history_total_bytes : Int32
+  priv keyed_history_bytes : Map[Guid, Int32]
   priv mut controls : Array[ReliableWriterReaderControl]
 }
 
@@ -250,6 +254,8 @@ pub fn ReliableDataWriterState::new(
     track_empty_controls: config.track_empty_controls,
     max_reader_controls: config.max_reader_controls,
     history: [],
+    history_total_bytes: 0,
+    keyed_history_bytes: Map([]),
     controls: [],
   })
 }
@@ -359,11 +365,7 @@ pub fn ReliableDataWriterState::history_length(
 pub fn ReliableDataWriterState::history_bytes(
   self : ReliableDataWriterState,
 ) -> Int32 {
-  let mut bytes = 0
-  for entry in self.history {
-    bytes += entry.data.to_payload().length()
-  }
-  bytes
+  self.history_total_bytes
 }
 
 ///|
@@ -468,12 +470,12 @@ fn reliable_writer_data_fits_datagram(
   fragment_size : Int32,
   overhead : Int32,
 ) -> Bool {
-  data.to_payload().length() + overhead <= fragment_size
+  data.to_payload_length() + overhead <= fragment_size
 }
 
 ///|
 fn reliable_writer_entry_bytes(data : DataSubmessage) -> Int32 {
-  data.to_payload().length()
+  data.to_payload_length()
 }
 
 ///|
@@ -482,20 +484,15 @@ fn ReliableDataWriterState::history_usage_without_key(
   self : ReliableDataWriterState,
   key : Guid?,
 ) -> (Int32, Int32) {
-  let mut count = 0
-  let mut bytes = 0
-  for entry in self.history {
-    let replaced = match (entry.key, key) {
-      (Some(previous), Some(key)) => previous == key
-      _ => false
-    }
-    if replaced {
-      continue
-    }
-    count += 1
-    bytes += reliable_writer_entry_bytes(entry.data)
+  match key {
+    None => (self.history.length(), self.history_total_bytes)
+    Some(key) =>
+      match self.keyed_history_bytes.get(key) {
+        Some(bytes) =>
+          (self.history.length() - 1, self.history_total_bytes - bytes)
+        None => (self.history.length(), self.history_total_bytes)
+      }
   }
-  (count, bytes)
 }
 
 ///|
@@ -530,6 +527,7 @@ fn ReliableDataWriterState::prepare_data_internal(
       ),
     )
   }
+  let bytes = reliable_writer_entry_bytes(data)
   let fragmented = !reliable_writer_data_fits_datagram(
     data,
     self.fragment_size,
@@ -556,7 +554,6 @@ fn ReliableDataWriterState::prepare_data_internal(
   } else {
     0
   }
-  let bytes = reliable_writer_entry_bytes(data)
   if bytes > self.max_history_bytes {
     return Err(
       @errors.RosError::capacity_exceeded(
@@ -583,6 +580,7 @@ fn ReliableDataWriterState::prepare_data_internal(
     fragment_size: self.fragment_size,
     fragment_count,
     key,
+    bytes,
   })
 }
 
@@ -644,18 +642,56 @@ pub fn ReliableDataWriterState::prepare_data(
 }
 
 ///|
+fn ReliableDataWriterState::compact_history(
+  self : ReliableDataWriterState,
+  keep : Int32,
+) -> Unit {
+  let history = self.history
+  if keep >= history.length() {
+    return
+  }
+  if keep == 0 {
+    self.history = []
+    return
+  }
+  history.truncate(keep)
+  history.release_unused(placeholder=history[0])
+}
+
+///|
 fn ReliableDataWriterState::evict_key(
   self : ReliableDataWriterState,
   key : Guid?,
 ) -> Unit {
   match key {
-    Some(key) =>
-      self.history = self.history.filter(fn(entry) {
-        match entry.key {
-          Some(entry_key) => entry_key != key
-          None => true
+    Some(key) => {
+      let history = self.history
+      let len = history.length()
+      let mut write = 0
+      let mut removed_bytes = 0
+      for read in 0..<len {
+        let entry = history[read]
+        let remove = match entry.key {
+          Some(entry_key) => entry_key == key
+          None => false
         }
-      })
+        if remove {
+          removed_bytes += entry.bytes
+        } else {
+          if write != read {
+            history[write] = entry
+          }
+          write += 1
+        }
+      }
+      if write < len {
+        self.compact_history(write)
+      }
+      if removed_bytes > 0 {
+        self.history_total_bytes -= removed_bytes
+        self.keyed_history_bytes.remove(key)
+      }
+    }
     None => ()
   }
 }
@@ -682,7 +718,7 @@ pub fn ReliableDataWriterState::commit_write(
       ),
     )
   }
-  let bytes = reliable_writer_entry_bytes(prepared.data)
+  let bytes = prepared.bytes
   let existing_key = prepared.key
   let (retained_count, retained_bytes) = self.history_usage_without_key(
     existing_key,
@@ -708,12 +744,30 @@ pub fn ReliableDataWriterState::commit_write(
   }
   self.evict_key(existing_key)
   if self.history_policy is KeepLast {
-    while self.history.length() > 0 &&
+    let history = self.history
+    let len = history.length()
+    let mut remove_count = 0
+    let mut removed_bytes = 0
+    while remove_count < len &&
           (
-            self.history.length() + 1 > self.max_history_samples ||
-            self.history_bytes() + bytes > self.max_history_bytes
+            len - remove_count + 1 > self.max_history_samples ||
+            self.history_total_bytes - removed_bytes + bytes >
+            self.max_history_bytes
           ) {
-      ignore(self.history.remove(0))
+      let entry = history[remove_count]
+      removed_bytes += entry.bytes
+      match entry.key {
+        Some(entry_key) => self.keyed_history_bytes.remove(entry_key)
+        None => ()
+      }
+      remove_count += 1
+    }
+    if remove_count > 0 {
+      for index in remove_count..<len {
+        history[index - remove_count] = history[index]
+      }
+      self.compact_history(len - remove_count)
+      self.history_total_bytes -= removed_bytes
     }
   }
   self.history.push({
@@ -722,7 +776,13 @@ pub fn ReliableDataWriterState::commit_write(
     fragment_size: prepared.fragment_size,
     fragment_count: prepared.fragment_count,
     key: prepared.key,
+    bytes,
   })
+  self.history_total_bytes += bytes
+  match prepared.key {
+    Some(key) => self.keyed_history_bytes.set(key, bytes)
+    None => ()
+  }
   self.max_committed_sequence = sequence_number
   if sequence_number == 0x7FFFFFFFFFFFFFFFL {
     self.sequence_exhausted = true
@@ -765,17 +825,7 @@ fn ReliableDataWriterState::fragment_message_for_entry(
     Err(message) => return Err(message)
   }
   let fragment = if (data.flags() & DATA_FLAG_KEY) != 0 {
-    match
-      DataFragSubmessage::from_submessage(
-        Submessage::new(
-          DataFrag,
-          fragment.flags() | DATA_FRAG_FLAG_KEY,
-          fragment.to_payload(),
-        ),
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
+    fragment.with_key_flag()
   } else {
     fragment
   }
@@ -820,6 +870,7 @@ pub fn ReliableDataWriterState::messages_for_prepared(
     fragment_size: prepared.fragment_size,
     fragment_count: prepared.fragment_count,
     key: prepared.key,
+    bytes: prepared.bytes,
   })
 }
 
@@ -1358,10 +1409,29 @@ pub fn ReliableDataWriterState::commit_control_plan(
   match plan.discard_before {
     Some(discard_before) =>
       if self.discard_acknowledged_history {
-        let retained = self.history.filter(fn(entry) {
-          entry.data.writer_sequence_number() >= discard_before
-        })
-        self.history = retained
+        let history = self.history
+        let len = history.length()
+        let mut write = 0
+        let mut removed_bytes = 0
+        for read in 0..<len {
+          let entry = history[read]
+          if entry.data.writer_sequence_number() >= discard_before {
+            if write != read {
+              history[write] = entry
+            }
+            write += 1
+          } else {
+            removed_bytes += entry.bytes
+            match entry.key {
+              Some(key) => self.keyed_history_bytes.remove(key)
+              None => ()
+            }
+          }
+        }
+        if write < len {
+          self.compact_history(write)
+        }
+        self.history_total_bytes -= removed_bytes
       }
     None => ()
   }

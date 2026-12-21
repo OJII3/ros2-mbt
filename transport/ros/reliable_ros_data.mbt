@@ -13,6 +13,49 @@ priv enum ReliableRosPreparedTarget {
 }
 
 ///|
+priv struct ReliableRosPreparedEntry {
+  target : ReliableRosTarget
+  prepared : ReliableRosPreparedTarget
+}
+
+///|
+fn ReliableRosTarget::commit_prepared(
+  self : ReliableRosTarget,
+  sequence_number : Int64,
+  prepared : ReliableRosPreparedTarget,
+) -> Result[Unit, @errors.RosError] {
+  match (self.reliable_writer, prepared) {
+    (Some(writer), PreparedReliable(value)) =>
+      writer.commit_prepared_write(value)
+    (None, PreparedBestEffort(_)) =>
+      match self.best_effort_writer {
+        Some(writer) => writer.commit_prepared_write(sequence_number)
+        None => Ok(())
+      }
+    _ => Ok(())
+  }
+}
+
+///|
+async fn ReliableRosTarget::send_prepared(
+  self : ReliableRosTarget,
+  prepared : ReliableRosPreparedTarget,
+) -> Result[Unit, @errors.RosError] {
+  match prepared {
+    PreparedReliable(value) =>
+      match self.reliable_writer {
+        Some(writer) => writer.send_prepared_write(value)
+        None => Ok(())
+      }
+    PreparedBestEffort(messages) =>
+      match self.best_effort_writer {
+        Some(writer) => writer.send_prepared_write(messages)
+        None => Ok(())
+      }
+  }
+}
+
+///|
 fn reliable_ros_target_new(
   socket : @wire.Udp,
   guid_prefix : @core.GuidPrefix,
@@ -401,8 +444,8 @@ async fn ReliableRosPublisher::publish(
   serialized_payload : Bytes,
 ) -> Result[Unit, @errors.RosError] {
   let sequence_number = self.next_sequence_number
-  let writers = self.writers.copy()
-  if writers.length() == 0 {
+  let writer_count = self.writers.length()
+  if writer_count == 0 {
     if sequence_number == 0x7FFFFFFFFFFFFFFFL {
       return Err(
         @errors.RosError::capacity_exceeded(
@@ -413,85 +456,90 @@ async fn ReliableRosPublisher::publish(
     self.next_sequence_number = sequence_number + 1L
     return Ok(())
   }
-  let prepared : Array[(Int32, ReliableRosPreparedTarget)] = []
-  for index in 0..<writers.length() {
-    let target = writers[index]
-    let prepared_target = match target.reliable_writer {
+  if writer_count == 1 {
+    let target = self.writers[0]
+    let prepared : ReliableRosPreparedTarget? = match target.reliable_writer {
       Some(writer) =>
         match writer.prepare_write_at(sequence_number, serialized_payload) {
-          Ok(value) => PreparedReliable(value)
+          Ok(value) => Some(PreparedReliable(value))
           Err(message) => return Err(message)
         }
       None =>
         match target.best_effort_writer {
           Some(writer) =>
             match writer.prepare_write_at(sequence_number, serialized_payload) {
-              Ok(value) => PreparedBestEffort(value)
+              Ok(value) => Some(PreparedBestEffort(value))
               Err(message) => return Err(message)
             }
-          None => continue
+          None => None
         }
     }
-    prepared.push((index, prepared_target))
-  }
-  for entry in prepared {
-    let (index, prepared_target) = entry
-    let target = writers[index]
-    match (target.reliable_writer, prepared_target) {
-      (Some(writer), PreparedReliable(value)) =>
-        match writer.commit_prepared_write(value) {
+    match prepared {
+      Some(value) =>
+        match target.commit_prepared(sequence_number, value) {
           Ok(_) => ()
           Err(message) => return Err(message)
         }
-      (None, PreparedBestEffort(_)) =>
-        match target.best_effort_writer {
-          Some(writer) =>
-            match writer.commit_prepared_write(sequence_number) {
-              Ok(_) => ()
-              Err(message) => return Err(message)
-            }
-          None => ()
-        }
-      _ => ()
+      None => ()
     }
-  }
-  if sequence_number == 0x7FFFFFFFFFFFFFFFL {
-    self.next_sequence_number = sequence_number
+    if sequence_number == 0x7FFFFFFFFFFFFFFFL {
+      self.next_sequence_number = sequence_number
+    } else {
+      self.next_sequence_number = sequence_number + 1L
+    }
+    match prepared {
+      Some(value) => target.send_prepared(value)
+      None => Ok(())
+    }
   } else {
-    self.next_sequence_number = sequence_number + 1L
-  }
-  let mut first_error : @errors.RosError? = None
-  for entry in prepared {
-    let (index, prepared_target) = entry
-    let target = writers[index]
-    let error = match prepared_target {
-      PreparedReliable(value) =>
-        match target.reliable_writer {
-          Some(writer) =>
-            match writer.send_prepared_write(value) {
-              Ok(_) => None
-              Err(message) => Some(message)
-            }
-          None => None
-        }
-      PreparedBestEffort(messages) =>
-        match target.best_effort_writer {
-          Some(writer) =>
-            match writer.send_prepared_write(messages) {
-              Ok(_) => None
-              Err(message) => Some(message)
-            }
-          None => None
-        }
+    let prepared : Array[ReliableRosPreparedEntry] = []
+    prepared.reserve_capacity(writer_count)
+    for target in self.writers {
+      let prepared_target = match target.reliable_writer {
+        Some(writer) =>
+          match writer.prepare_write_at(sequence_number, serialized_payload) {
+            Ok(value) => PreparedReliable(value)
+            Err(message) => return Err(message)
+          }
+        None =>
+          match target.best_effort_writer {
+            Some(writer) =>
+              match
+                writer.prepare_write_at(sequence_number, serialized_payload) {
+                Ok(value) => PreparedBestEffort(value)
+                Err(message) => return Err(message)
+              }
+            None => continue
+          }
+      }
+      prepared.push({ target, prepared: prepared_target, })
     }
-    match (first_error, error) {
-      (None, Some(message)) => first_error = Some(message)
-      _ => ()
+    for entry in prepared {
+      match entry.target.commit_prepared(sequence_number, entry.prepared) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
     }
-  }
-  match first_error {
-    Some(message) => Err(message)
-    None => Ok(())
+    if sequence_number == 0x7FFFFFFFFFFFFFFFL {
+      self.next_sequence_number = sequence_number
+    } else {
+      self.next_sequence_number = sequence_number + 1L
+    }
+    let mut first_error : @errors.RosError? = None
+    for entry in prepared {
+      let error = match entry.target.send_prepared(entry.prepared) {
+        Ok(_) => None
+        Err(message) => Some(message)
+      }
+      match (first_error, error) {
+        (None, Some(message)) => first_error = Some(message)
+        _ => ()
+      }
+    }
+    match first_error {
+      Some(message) => Err(message)
+      None => Ok(())
+    }
   }
 }
 
@@ -500,10 +548,17 @@ async fn ReliableRosPublisher::publish(
 async fn ReliableRosPublisher::send_heartbeat(
   self : ReliableRosPublisher,
 ) -> Result[Unit, @errors.RosError] {
-  let writers : Array[ReliableRosTarget] = []
-  for target in self.writers {
-    writers.push(target)
+  let writer_count = self.writers.length()
+  if writer_count == 0 {
+    return Ok(())
   }
+  if writer_count == 1 {
+    return match self.writers[0].reliable_writer {
+      Some(writer) => writer.send_heartbeat()
+      None => Ok(())
+    }
+  }
+  let writers = self.writers.copy()
   for target in writers {
     match target.reliable_writer {
       Some(writer) =>
@@ -664,10 +719,21 @@ async fn ReliableRosPublisher::handle_message(
   self : ReliableRosPublisher,
   message : @core.Message,
 ) -> Result[Unit, @errors.RosError] {
-  let writers : Array[ReliableRosTarget] = []
-  for target in self.writers {
-    writers.push(target)
+  let writer_count = self.writers.length()
+  if writer_count == 0 {
+    return Ok(())
   }
+  if writer_count == 1 {
+    return match self.writers[0].reliable_writer {
+      Some(writer) =>
+        match writer.handle_control_message(message) {
+          Ok(_) => Ok(())
+          Err(message) => Err(message)
+        }
+      None => Ok(())
+    }
+  }
+  let writers = self.writers.copy()
   for target in writers {
     match target.reliable_writer {
       Some(writer) =>

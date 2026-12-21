@@ -15,11 +15,13 @@ options(
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/io",
 } for "wbtest"
 
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/bench",
   "moonbitlang/core/encoding/utf8",
 } for "test"
 

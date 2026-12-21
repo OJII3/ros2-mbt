@@ -131,3 +131,83 @@ async test "reader rejects a stream without the MCAP magic" {
   }
   assert_true(Reader::new(handle) is Err(_))
 }
+
+///|
+async test "reader falls back to sequential reads for a truncated record header" {
+  let directory = @fs.tmpdir(prefix="ros2-mbt-mcap")
+  let path = join_test_path(directory, "reader_wbtest_truncated.mcap")
+  @fs.write_binary(path, b"\x89MCAP0\r\n\x01")
+  let handle = @fs.open(path, mode=ReadOnly) catch {
+    _ => fail("could not open test MCAP file")
+  }
+  defer handle.close()
+  defer {
+    @fs.remove(path, allow_missing=true)
+    @fs.remove(directory, allow_missing=true)
+  }
+  guard Reader::new(handle) is Err(error) else {
+    fail("expected truncated record header error")
+  }
+  assert_eq(error.kind(), InvalidData)
+  assert_true(error.message().contains("truncated"))
+  assert_true(error.message().contains("record length"))
+}
+
+///|
+/// A test reader whose `peek_exactly` always fails to exercise the fallback.
+pub struct NoPeekReader {
+  priv bytes : Bytes
+  priv mut offset : Int32
+  priv controller : @io.BinaryReaderController
+}
+
+///|
+impl @io.BinaryReaderImpl for NoPeekReader with fn name(_self) {
+  "test.NoPeekReader"
+}
+
+///|
+impl @io.BinaryReaderImpl for NoPeekReader with fn get_controller(self) {
+  self.controller
+}
+
+///|
+impl @io.BinaryReaderImpl for NoPeekReader with fn raw_read_impl(
+  self,
+  buf,
+  offset~,
+  max_len~,
+) {
+  let remaining = self.bytes.length() - self.offset
+  if remaining <= 0 {
+    return 0
+  }
+  let count = if max_len < remaining { max_len } else { remaining }
+  buf.blit_from_bytes(offset, self.bytes, self.offset, count)
+  self.offset += count
+  count
+}
+
+///|
+pub impl @io.BinaryReader for NoPeekReader with fn peek_exactly(self, len) {
+  let _ = (self, len)
+  raise LengthLimitExceeded
+}
+
+///|
+async test "reader falls back when peek_exactly is unavailable" {
+  let source = NoPeekReader::{
+    bytes: test_mcap_bytes(),
+    offset: 0,
+    controller: BinaryReaderController(),
+  }
+  let reader = match Reader::new(source) {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
+  assert_eq(reader.profile(), "ros2")
+  match reader.next_record() {
+    Ok(Some(Schema(_, name, _, _))) => assert_eq(name, "std_msgs/msg/String")
+    _ => fail("unexpected record")
+  }
+}

@@ -40,11 +40,9 @@ fn cdr_reader_read_u16(
   little_endian : Bool,
 ) -> UInt32 {
   if little_endian {
-    input[offset].to_int().reinterpret_as_uint() |
-    (input[offset + 1].to_int().reinterpret_as_uint() << 8)
+    input.unsafe_read_uint16_le(offset).to_uint()
   } else {
-    (input[offset].to_int().reinterpret_as_uint() << 8) |
-    input[offset + 1].to_int().reinterpret_as_uint()
+    input.unsafe_read_uint16_be(offset).to_uint()
   }
 }
 
@@ -56,15 +54,9 @@ fn cdr_reader_read_u32(
   little_endian : Bool,
 ) -> UInt32 {
   if little_endian {
-    input[offset].to_int().reinterpret_as_uint() |
-    (input[offset + 1].to_int().reinterpret_as_uint() << 8) |
-    (input[offset + 2].to_int().reinterpret_as_uint() << 16) |
-    (input[offset + 3].to_int().reinterpret_as_uint() << 24)
+    input.unsafe_read_uint32_le(offset)
   } else {
-    (input[offset].to_int().reinterpret_as_uint() << 24) |
-    (input[offset + 1].to_int().reinterpret_as_uint() << 16) |
-    (input[offset + 2].to_int().reinterpret_as_uint() << 8) |
-    input[offset + 3].to_int().reinterpret_as_uint()
+    input.unsafe_read_uint32_be(offset)
   }
 }
 
@@ -76,23 +68,9 @@ fn cdr_reader_read_u64(
   little_endian : Bool,
 ) -> UInt64 {
   if little_endian {
-    input[offset].to_int().to_uint64() |
-    (input[offset + 1].to_int().to_uint64() << 8) |
-    (input[offset + 2].to_int().to_uint64() << 16) |
-    (input[offset + 3].to_int().to_uint64() << 24) |
-    (input[offset + 4].to_int().to_uint64() << 32) |
-    (input[offset + 5].to_int().to_uint64() << 40) |
-    (input[offset + 6].to_int().to_uint64() << 48) |
-    (input[offset + 7].to_int().to_uint64() << 56)
+    input.unsafe_read_uint64_le(offset)
   } else {
-    (input[offset].to_int().to_uint64() << 56) |
-    (input[offset + 1].to_int().to_uint64() << 48) |
-    (input[offset + 2].to_int().to_uint64() << 40) |
-    (input[offset + 3].to_int().to_uint64() << 32) |
-    (input[offset + 4].to_int().to_uint64() << 24) |
-    (input[offset + 5].to_int().to_uint64() << 16) |
-    (input[offset + 6].to_int().to_uint64() << 8) |
-    input[offset + 7].to_int().to_uint64()
+    input.unsafe_read_uint64_be(offset)
   }
 }
 
@@ -360,7 +338,7 @@ pub fn Reader::read_bounded_string(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if cdr_utf8_character_count(value) > maximum_length {
+  if value.char_length() > maximum_length {
     return Err(
       @errors.RosError::capacity_exceeded(
         "CDR string exceeds its character bound",
@@ -465,11 +443,7 @@ pub fn Reader::read_bounded_wstring(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let units = match cdr_utf16_code_units(value) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  if units.length() > maximum_length {
+  if value.length() > maximum_length {
     return Err(
       @errors.RosError::capacity_exceeded(
         "CDR wide string exceeds its code-unit bound",

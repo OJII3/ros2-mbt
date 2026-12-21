@@ -39,7 +39,7 @@ const RELIABLE_WRITER_FRAGMENT_SIZE : Int32 = IPV4_UDP_PAYLOAD_BUDGET -
 
 ///|
 fn reliable_writer_data_fits_datagram(data : @core.DataSubmessage) -> Bool {
-  data.to_payload().length() + RELIABLE_WRITER_DATA_DATAGRAM_OVERHEAD <=
+  data.to_payload_length() + RELIABLE_WRITER_DATA_DATAGRAM_OVERHEAD <=
   RELIABLE_WRITER_FRAGMENT_SIZE
 }
 
@@ -416,18 +416,19 @@ async fn ReliableDataWriter::process_control_message(
   accept_acknack : Bool,
   accept_nackfrag : Bool,
 ) -> Result[(Bool, ReliableWriterControlEvent?), @errors.RosError] {
-  let destinations = match message.destination_contexts() {
+  let destinations = match transport_destination_contexts(message) {
     Ok(value) => value
     Err(_) => return Ok((false, None))
   }
-  let submessages = message.submessages()
+  let submessages = message.submessages_view()
   let mut handled = false
   let mut event : ReliableWriterControlEvent? = None
   let mut first_error : @errors.RosError? = None
   let header_prefix = message.header().guid_prefix()
   for index in 0..<submessages.length() {
     let submessage = submessages[index]
-    if !transport_destination_matches(
+    if destinations.length() > 0 &&
+      !transport_destination_matches(
         destinations[index],
         Some(self.state.guid_prefix()),
       ) {
@@ -578,14 +579,15 @@ pub fn ReliableDataWriter::has_incoming_control_message(
   self : ReliableDataWriter,
   message : @core.Message,
 ) -> Bool {
-  let destinations = match message.destination_contexts() {
+  let destinations = match transport_destination_contexts(message) {
     Ok(value) => value
     Err(_) => return false
   }
-  let submessages = message.submessages()
+  let submessages = message.submessages_view()
   for index in 0..<submessages.length() {
     let submessage = submessages[index]
-    if !transport_destination_matches(
+    if destinations.length() > 0 &&
+      !transport_destination_matches(
         destinations[index],
         Some(self.state.guid_prefix()),
       ) {

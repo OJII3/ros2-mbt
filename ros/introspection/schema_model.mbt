@@ -126,10 +126,19 @@ pub fn SchemaMessage::fields(self : SchemaMessage) -> Array[SchemaField] {
 }
 
 ///|
+/// Return a read-only view of the fields of this message without copying.
+pub fn SchemaMessage::fields_view(
+  self : SchemaMessage,
+) -> ArrayView[SchemaField] {
+  self.fields
+}
+
+///|
 /// A message definition and all nested definitions needed to decode it.
 pub struct MessageSchema {
   priv root : SchemaMessage
   priv definitions : Array[SchemaMessage]
+  priv by_identity : Map[String, SchemaMessage]
 }
 
 ///|
@@ -150,10 +159,5 @@ pub fn MessageSchema::find(
   self : MessageSchema,
   identity : @names.RosTypeIdentity,
 ) -> SchemaMessage? {
-  for definition in self.definitions {
-    if definition.identity == identity {
-      return Some(definition)
-    }
-  }
-  None
+  self.by_identity.get(identity.to_type_path())
 }

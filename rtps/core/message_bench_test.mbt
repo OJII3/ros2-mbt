@@ -107,3 +107,33 @@ test "bench RTPS DATA_FRAG 1200 B parse" (b : @bench.T) {
     b.keep(message.submessages().length())
   })
 }
+
+///|
+test "bench RTPS message 60 KiB serialize" (b : @bench.T) {
+  let payload = Bytes::from_array(Array::make(60 * 1024, b'\x2A'))
+  let message = bench_data_message(payload)
+  b.bench(fn() { b.keep(message.to_bytes().unwrap()) })
+}
+
+///|
+test "bench RTPS message 60 KiB parse" (b : @bench.T) {
+  let payload = Bytes::from_array(Array::make(60 * 1024, b'\x2A'))
+  let encoded = bench_data_message(payload).to_bytes().unwrap()
+  b.bench(fn() {
+    let message = @core.Message::from_bytes(encoded).unwrap()
+    b.keep(message.submessages_view().length())
+  })
+}
+
+///|
+test "bench RTPS DATA 60 KiB decode" (b : @bench.T) {
+  let payload = Bytes::from_array(Array::make(60 * 1024, b'\x2A'))
+  let encoded = bench_data_message(payload).to_bytes().unwrap()
+  b.bench(fn() {
+    let message = @core.Message::from_bytes(encoded).unwrap()
+    let data = @core.DataSubmessage::from_submessage(
+      message.submessages_view()[0],
+    ).unwrap()
+    b.keep(data.serialized_payload().length())
+  })
+}

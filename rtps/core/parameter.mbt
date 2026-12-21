@@ -353,9 +353,24 @@ fn ParameterList::from_bytes_with_endianness(
   input : Bytes,
   little_endian : Bool,
 ) -> Result[(ParameterList, Int32), @errors.RosError] {
+  ParameterList::from_bytes_with_endianness_range(
+    input,
+    0,
+    input.length(),
+    little_endian,
+  )
+}
+
+///|
+fn ParameterList::from_bytes_with_endianness_range(
+  input : Bytes,
+  start : Int32,
+  end : Int32,
+  little_endian : Bool,
+) -> Result[(ParameterList, Int32), @errors.RosError] {
   let result = ParameterList::new()
-  let mut offset = 0
-  while offset + 4 <= input.length() {
+  let mut offset = start
+  while offset + 4 <= end {
     let id = read_u16_with_endianness(input, offset, little_endian)
     let length = read_u16_with_endianness(input, offset + 2, little_endian).to_int()
     offset += 4
@@ -365,7 +380,7 @@ fn ParameterList::from_bytes_with_endianness(
           @errors.RosError::protocol("RTPS PID_SENTINEL must have zero length"),
         )
       }
-      return Ok((result, offset))
+      return Ok((result, offset - start))
     }
     if length % 4 != 0 {
       return Err(
@@ -374,7 +389,7 @@ fn ParameterList::from_bytes_with_endianness(
         ),
       )
     }
-    if offset + length > input.length() {
+    if offset + length > end {
       return Err(@errors.RosError::protocol("truncated RTPS parameter value"))
     }
     let value = bytes_from(input, offset, length)

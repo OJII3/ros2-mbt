@@ -24,6 +24,20 @@ test "CDR numeric arrays round trip" {
 }
 
 ///|
+test "CDR numeric arrays decode big-endian payloads" {
+  let payload = Bytes::from_array([
+    0, 0, 0, 0, 0x3F, 0xF8, 0, 0, 0, 0, 0, 0, 0xC0, 0x02, 0, 0, 0, 0, 0, 0, 0x3F,
+    0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 2, 0, 0, 0, 4, 1, 2, 3, 4,
+  ])
+  let reader = @cdr.Reader::from_bytes(payload).unwrap()
+  assert_eq(reader.read_f64_array(2).unwrap(), [1.5, -2.25])
+  assert_eq(reader.read_f32_array(1).unwrap(), [0.5F])
+  assert_eq(reader.read_i32_array(2).unwrap(), [-1, 2])
+  assert_eq(reader.read_u32_array(2).unwrap(), [4U, 0x01020304U])
+  assert_eq(reader.remaining(), 0)
+}
+
+///|
 test "CDR numeric arrays reject truncated or negative lengths" {
   let writer = @cdr.Writer::new()
   writer.write_f64_array([1.0, 2.0])

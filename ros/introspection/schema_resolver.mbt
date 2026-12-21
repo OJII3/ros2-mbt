@@ -43,6 +43,7 @@ pub fn resolve_message_schema(
   sources : Array[@rosidl.MessageSource],
 ) -> Result[MessageSchema, @errors.RosError] {
   let definitions : Array[SchemaMessage] = []
+  let by_identity : Map[String, SchemaMessage] = Map([])
   let mut root : SchemaMessage? = None
   for source in sources {
     let references = match @rosidl.message_referenced_types(source.source()) {
@@ -73,6 +74,10 @@ pub fn resolve_message_schema(
     if message.identity == root_identity {
       root = Some(message)
     }
+    let key = message.identity.to_type_path()
+    if by_identity.get(key) is None {
+      by_identity.set(key, message)
+    }
     definitions.push(message)
   }
   let root = match root {
@@ -84,7 +89,7 @@ pub fn resolve_message_schema(
         ),
       )
   }
-  Ok({ root, definitions, })
+  Ok({ root, definitions, by_identity, })
 }
 
 ///|

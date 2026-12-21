@@ -174,11 +174,12 @@ pub struct ReliableDataReader {
   priv writer_id : EntityId
   priv mut next_acknack_count : UInt32
   priv mut next_nackfrag_count : UInt32
-  priv mut samples : Array[Int64]
-  priv mut retired_received : Array[(Int64, Int64)]
+  priv samples : Array[Int64]
+  priv retired_received : Array[(Int64, Int64)]
   priv mut gaps : Array[GapSubmessage]
   priv mut fragments : Array[ReliableFragmentedSample]
-  priv mut abandoned_fragments : Array[Int64]
+  priv mut fragment_payload_bytes : Int32
+  priv abandoned_fragments : Array[Int64]
   priv mut acknowledged_through : Int64
   priv mut max_received_sequence : Int64
   priv mut accepted_sample_count : Int32
@@ -199,6 +200,7 @@ pub fn ReliableDataReader::new(
     retired_received: [],
     gaps: [],
     fragments: [],
+    fragment_payload_bytes: 0,
     abandoned_fragments: [],
     acknowledged_through: 0L,
     max_received_sequence: 0L,
@@ -291,10 +293,16 @@ fn reliable_reader_retired_received_contains(
   ranges : Array[(Int64, Int64)],
   sequence_number : Int64,
 ) -> Bool {
-  ranges.any(fn(range) {
+  for range in ranges {
     let (start, end) = range
-    start <= sequence_number && sequence_number <= end
-  })
+    if start > sequence_number {
+      return false
+    }
+    if sequence_number <= end {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -306,36 +314,49 @@ fn ReliableDataReader::retire_received_range(
   if end < start {
     return
   }
-  let mut start = start
-  let mut end = end
-  let merged : Array[(Int64, Int64)] = []
-  let mut inserted = false
-  for range in self.retired_received {
-    let (range_start, range_end) = range
-    if range_end < start - 1L {
-      merged.push((range_start, range_end))
-    } else if end < range_start - 1L {
-      if !inserted {
-        merged.push((start, end))
-        inserted = true
+  let ranges = self.retired_received
+  let len = ranges.length()
+  let mut merge_start_index = 0
+  while merge_start_index < len && ranges[merge_start_index].1 < start - 1L {
+    merge_start_index += 1
+  }
+  let mut merged_start = start
+  let mut merged_end = end
+  let mut merge_end_index = merge_start_index
+  while merge_end_index < len {
+    let (range_start, range_end) = ranges[merge_end_index]
+    if range_start > merged_end && range_start - merged_end > 1L {
+      break
+    }
+    if range_start < merged_start {
+      merged_start = range_start
+    }
+    if range_end > merged_end {
+      merged_end = range_end
+    }
+    merge_end_index += 1
+  }
+  if merge_end_index == merge_start_index {
+    ranges.insert(merge_start_index, (merged_start, merged_end))
+  } else {
+    ranges[merge_start_index] = (merged_start, merged_end)
+    let remove_count = merge_end_index - merge_start_index - 1
+    if remove_count > 0 {
+      for index in merge_end_index..<len {
+        ranges[index - remove_count] = ranges[index]
       }
-      merged.push((range_start, range_end))
-    } else {
-      if range_start < start {
-        start = range_start
-      }
-      if range_end > end {
-        end = range_end
-      }
+      ranges.truncate(len - remove_count)
     }
   }
-  if !inserted {
-    merged.push((start, end))
+  let max_ranges = RELIABLE_READER_MAX_RETIRED_RECEIVED_RANGES
+  let current_len = ranges.length()
+  if current_len > max_ranges {
+    let excess = current_len - max_ranges
+    for index in excess..<current_len {
+      ranges[index - excess] = ranges[index]
+    }
+    ranges.truncate(max_ranges)
   }
-  while merged.length() > RELIABLE_READER_MAX_RETIRED_RECEIVED_RANGES {
-    ignore(merged.remove(0))
-  }
-  self.retired_received = merged
 }
 
 ///|
@@ -359,6 +380,110 @@ pub fn ReliableDataReader::has_received_sequence(
 }
 
 ///|
+fn ReliableDataReader::compact_fragments(
+  self : ReliableDataReader,
+  keep : Int32,
+) -> Unit {
+  let fragments = self.fragments
+  if keep >= fragments.length() {
+    return
+  }
+  if keep == 0 {
+    self.fragments = []
+    return
+  }
+  fragments.truncate(keep)
+  fragments.release_unused(placeholder=fragments[0])
+}
+
+///|
+fn ReliableDataReader::remove_fragment_at(
+  self : ReliableDataReader,
+  index : Int32,
+) -> ReliableFragmentedSample {
+  let removed = self.fragments.remove(index)
+  if self.fragments.length() == 0 {
+    self.fragments = []
+  } else {
+    self.fragments.release_unused(placeholder=self.fragments[0])
+  }
+  removed
+}
+
+///|
+fn ReliableDataReader::compact_gaps(
+  self : ReliableDataReader,
+  keep : Int32,
+) -> Unit {
+  let gaps = self.gaps
+  if keep >= gaps.length() {
+    return
+  }
+  if keep == 0 {
+    self.gaps = []
+    return
+  }
+  gaps.truncate(keep)
+  gaps.release_unused(placeholder=gaps[0])
+}
+
+///|
+fn ReliableDataReader::remove_sample_prefix(
+  self : ReliableDataReader,
+  count : Int32,
+) -> Unit {
+  if count <= 0 {
+    return
+  }
+  let samples = self.samples
+  let len = samples.length()
+  if count >= len {
+    samples.clear()
+    return
+  }
+  for index in count..<len {
+    samples[index - count] = samples[index]
+  }
+  samples.truncate(len - count)
+}
+
+///|
+fn reliable_reader_sample_lower_bound(
+  samples : Array[Int64],
+  target : Int64,
+) -> Int32 {
+  let mut low = 0
+  let mut high = samples.length()
+  while low < high {
+    let middle = low + (high - low) / 2
+    if samples[middle] < target {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+  low
+}
+
+///|
+fn reliable_reader_sample_upper_bound(
+  samples : Array[Int64],
+  target : Int64,
+) -> Int32 {
+  let mut low = 0
+  let mut high = samples.length()
+  while low < high {
+    let middle = low + (high - low) / 2
+    if samples[middle] <= target {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+  low
+}
+
+///|
 fn ReliableDataReader::advance_acknowledged_through(
   self : ReliableDataReader,
   sequence_number : Int64,
@@ -367,47 +492,91 @@ fn ReliableDataReader::advance_acknowledged_through(
     return
   }
   self.acknowledged_through = sequence_number
-  let retained_samples : Array[Int64] = []
-  for sample_sequence_number in self.samples {
-    if sample_sequence_number > sequence_number {
-      retained_samples.push(sample_sequence_number)
+  let samples = self.samples
+  if samples.length() > 0 && samples[0] <= sequence_number {
+    let remove_count = reliable_reader_sample_upper_bound(
+      samples, sequence_number,
+    )
+    self.remove_sample_prefix(remove_count)
+  }
+  let fragments = self.fragments
+  if fragments.length() > 0 {
+    let len = fragments.length()
+    let mut write = 0
+    let mut removed_bytes = 0
+    for read in 0..<len {
+      let fragment = fragments[read]
+      if fragment.sequence_number > sequence_number {
+        if write != read {
+          fragments[write] = fragment
+        }
+        write += 1
+      } else {
+        removed_bytes += fragment.sample_size
+      }
+    }
+    if write < len {
+      self.compact_fragments(write)
+    }
+    self.fragment_payload_bytes -= removed_bytes
+  }
+  let gaps = self.gaps
+  if gaps.length() > 0 {
+    let len = gaps.length()
+    let mut write = 0
+    for read in 0..<len {
+      let gap = gaps[read]
+      if !reliable_reader_gap_is_covered_through(gap, sequence_number) {
+        if write != read {
+          gaps[write] = gap
+        }
+        write += 1
+      }
+    }
+    if write < len {
+      self.compact_gaps(write)
     }
   }
-  self.samples = retained_samples
-  let retained_fragments : Array[ReliableFragmentedSample] = []
-  for fragment in self.fragments {
-    if fragment.sequence_number > sequence_number {
-      retained_fragments.push(fragment)
+  let abandoned = self.abandoned_fragments
+  if abandoned.length() > 0 {
+    let len = abandoned.length()
+    let mut write = 0
+    for read in 0..<len {
+      let value = abandoned[read]
+      if value > sequence_number {
+        if write != read {
+          abandoned[write] = value
+        }
+        write += 1
+      }
+    }
+    if write < len {
+      abandoned.truncate(write)
     }
   }
-  self.fragments = retained_fragments
-  let retained_gaps : Array[GapSubmessage] = []
-  for gap in self.gaps {
-    if !reliable_reader_gap_is_covered_through(gap, sequence_number) {
-      retained_gaps.push(gap)
+  let ranges = self.retired_received
+  if ranges.length() > 0 {
+    let len = ranges.length()
+    let mut write = 0
+    for read in 0..<len {
+      let (start, end) = ranges[read]
+      if end <= sequence_number {
+        continue
+      }
+      let retained = if start <= sequence_number {
+        (sequence_number + 1L, end)
+      } else {
+        (start, end)
+      }
+      if write != read {
+        ranges[write] = retained
+      }
+      write += 1
+    }
+    if write < len {
+      ranges.truncate(write)
     }
   }
-  self.gaps = retained_gaps
-  let retained_abandoned : Array[Int64] = []
-  for abandoned in self.abandoned_fragments {
-    if abandoned > sequence_number {
-      retained_abandoned.push(abandoned)
-    }
-  }
-  self.abandoned_fragments = retained_abandoned
-  let retained_retired : Array[(Int64, Int64)] = []
-  for range in self.retired_received {
-    let (start, end) = range
-    if end <= sequence_number {
-      continue
-    }
-    if start <= sequence_number {
-      retained_retired.push((sequence_number + 1L, end))
-    } else {
-      retained_retired.push((start, end))
-    }
-  }
-  self.retired_received = retained_retired
 }
 
 ///|
@@ -415,23 +584,24 @@ fn ReliableDataReader::record_received_sequence(
   self : ReliableDataReader,
   sequence_number : Int64,
 ) -> Unit {
-  self.samples.push(sequence_number)
+  let samples = self.samples
+  let insert_index = reliable_reader_sample_lower_bound(
+    samples, sequence_number,
+  )
+  samples.insert(insert_index, sequence_number)
   if sequence_number > self.max_received_sequence {
     self.max_received_sequence = sequence_number
   }
   let window_start = self.received_window_start()
-  if window_start > 1L {
-    let retained : Array[Int64] = []
-    for sample_sequence_number in self.samples {
-      if sample_sequence_number >= window_start {
-        retained.push(sample_sequence_number)
-      } else {
-        self.retire_received_range(
-          sample_sequence_number, sample_sequence_number,
-        )
+  if window_start > 1L && samples.length() > 0 && samples[0] < window_start {
+    let remove_count = reliable_reader_sample_lower_bound(samples, window_start)
+    if remove_count > 0 {
+      for index in 0..<remove_count {
+        let retired = samples[index]
+        self.retire_received_range(retired, retired)
       }
+      self.remove_sample_prefix(remove_count)
     }
-    self.samples = retained
   }
   self.accepted_sample_count += 1
 }
@@ -497,14 +667,29 @@ pub fn ReliableDataReader::accept_gap(
   self.gaps.push(gap)
   if self.gaps.length() > RELIABLE_READER_MAX_GAP_RANGES {
     ignore(self.gaps.remove(0))
+    self.gaps.release_unused(placeholder=self.gaps[0])
   }
-  let retained_fragments : Array[ReliableFragmentedSample] = []
-  for fragment in self.fragments {
-    if !gap.contains_sequence(fragment.sequence_number) {
-      retained_fragments.push(fragment)
+  let fragments = self.fragments
+  if fragments.length() > 0 {
+    let len = fragments.length()
+    let mut write = 0
+    let mut removed_bytes = 0
+    for read in 0..<len {
+      let fragment = fragments[read]
+      if !gap.contains_sequence(fragment.sequence_number) {
+        if write != read {
+          fragments[write] = fragment
+        }
+        write += 1
+      } else {
+        removed_bytes += fragment.sample_size
+      }
     }
+    if write < len {
+      self.compact_fragments(write)
+    }
+    self.fragment_payload_bytes -= removed_bytes
   }
-  self.fragments = retained_fragments
   Ok(())
 }
 
@@ -560,6 +745,7 @@ pub fn ReliableDataReader::accept_data_frag(
         Err(message) => return Err(message)
       }
       self.fragments.push(sample)
+      self.fragment_payload_bytes += sample_size
       self.fragments.length() - 1
     }
   }
@@ -569,7 +755,8 @@ pub fn ReliableDataReader::accept_data_frag(
   if !self.fragments[index].is_complete() {
     return Ok(None)
   }
-  let sample = self.fragments.remove(index)
+  let sample = self.remove_fragment_at(index)
+  self.fragment_payload_bytes -= sample.sample_size
   let data = sample.to_data()
   self.record_received_sequence(data.writer_sequence_number())
   Ok(Some(data))
@@ -685,7 +872,21 @@ fn reliable_reader_has_sequence(
   samples : Array[Int64],
   sequence_number : Int64,
 ) -> Bool {
-  samples.contains(sequence_number)
+  let mut low = 0
+  let mut high = samples.length()
+  while low < high {
+    let middle = low + (high - low) / 2
+    let value = samples[middle]
+    if value == sequence_number {
+      return true
+    }
+    if value < sequence_number {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+  false
 }
 
 ///|
@@ -825,13 +1026,28 @@ pub fn ReliableDataReader::prune_best_effort_receive_state(
   sequence : Int64,
 ) -> Unit {
   self.advance_acknowledged_through(sequence - 256L)
-  let retained : Array[ReliableFragmentedSample] = []
-  for sample in self.fragments {
+  let fragments = self.fragments
+  if fragments.length() == 0 {
+    return
+  }
+  let len = fragments.length()
+  let mut write = 0
+  let mut removed_bytes = 0
+  for read in 0..<len {
+    let sample = fragments[read]
     if !self.has_received_sequence(sample.sequence_number) {
-      retained.push(sample)
+      if write != read {
+        fragments[write] = sample
+      }
+      write += 1
+    } else {
+      removed_bytes += sample.sample_size
     }
   }
-  self.fragments = retained
+  if write < len {
+    self.compact_fragments(write)
+  }
+  self.fragment_payload_bytes -= removed_bytes
 }
 
 ///|
@@ -850,11 +1066,7 @@ fn ReliableDataReader::remember_abandoned_fragment(
 pub fn ReliableDataReader::incomplete_fragment_payload_bytes(
   self : ReliableDataReader,
 ) -> Int32 {
-  let mut bytes = 0
-  for sample in self.fragments {
-    bytes += sample.sample_size
-  }
-  bytes
+  self.fragment_payload_bytes
 }
 
 ///|
@@ -883,13 +1095,13 @@ pub fn ReliableDataReader::accept_best_effort_fragment(
     }
   }
   if !already_pending {
+    let new_sample_size = fragment.sample_size().reinterpret_as_int()
     while true {
-      let mut payload_bytes = fragment.sample_size().reinterpret_as_int()
+      let payload_bytes = self.fragment_payload_bytes + new_sample_size
       let mut oldest_index = 0
-      for index in 0..<self.fragments.length() {
-        let sample = self.fragments[index]
-        payload_bytes += sample.sample_size
-        if sample.sequence_number < self.fragments[oldest_index].sequence_number {
+      for index in 1..<self.fragments.length() {
+        if self.fragments[index].sequence_number <
+          self.fragments[oldest_index].sequence_number {
           oldest_index = index
         }
       }
@@ -901,13 +1113,8 @@ pub fn ReliableDataReader::accept_best_effort_fragment(
         return Ok(None)
       }
       self.remember_abandoned_fragment(oldest.sequence_number)
-      let retained : Array[ReliableFragmentedSample] = []
-      for sample in self.fragments {
-        if sample.sequence_number != oldest.sequence_number {
-          retained.push(sample)
-        }
-      }
-      self.fragments = retained
+      let removed = self.remove_fragment_at(oldest_index)
+      self.fragment_payload_bytes -= removed.sample_size
     }
   }
   match self.accept_data_frag(fragment) {
@@ -925,11 +1132,11 @@ pub fn ReliableDataReader::accept_best_effort_fragment(
 pub fn ReliableDataReader::fragment_receive_usage(
   self : ReliableDataReader,
 ) -> (Int32, Int32) {
-  let mut bytes = 0
+  let mut slot_bytes = 0
   for sample in self.fragments {
-    bytes += sample.sample_size + sample.received.length() * 8
+    slot_bytes += sample.received.length() * 8
   }
-  (self.fragments.length(), bytes)
+  (self.fragments.length(), self.fragment_payload_bytes + slot_bytes)
 }
 
 ///|

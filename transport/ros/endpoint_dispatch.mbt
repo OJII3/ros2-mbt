@@ -96,193 +96,448 @@ priv enum RosRouteDirection {
 }
 
 ///|
+const ROS_ROUTE_READER_TAG : Byte = 0x01
+
+///|
+const ROS_ROUTE_WRITER_TAG : Byte = 0x02
+
+///|
 fn RosRouteDirection::tag(self : RosRouteDirection) -> Byte {
   match self {
-    Reader => 0x01
-    Writer => 0x02
+    Reader => ROS_ROUTE_READER_TAG
+    Writer => ROS_ROUTE_WRITER_TAG
   }
 }
 
 ///|
-/// Build the exact routing key for one local endpoint and its remote peer.
-fn ros_dispatch_route_key(
+/// Compact routing key for one local endpoint and its remote peer.
+///
+/// Entity IDs and GUID prefixes are packed as wire-order big-endian words so
+/// hot-path routing does not allocate byte arrays or buffers.
+priv struct RosDispatchKey {
+  direction : Byte
+  local_id : UInt32
+  remote_entity_id : UInt32
+  prefix0 : UInt32
+  prefix1 : UInt32
+  prefix2 : UInt32
+}
+
+///|
+fn ros_read_u32_be(input : Bytes, offset : Int32) -> UInt32 {
+  (input[offset].to_int().reinterpret_as_uint() << 24) |
+  (input[offset + 1].to_int().reinterpret_as_uint() << 16) |
+  (input[offset + 2].to_int().reinterpret_as_uint() << 8) |
+  input[offset + 3].to_int().reinterpret_as_uint()
+}
+
+///|
+fn ros_read_u16_endian(
+  input : Bytes,
+  offset : Int32,
+  little_endian : Bool,
+) -> UInt16 {
+  let value = if little_endian {
+    input[offset].to_int() | (input[offset + 1].to_int() << 8)
+  } else {
+    (input[offset].to_int() << 8) | input[offset + 1].to_int()
+  }
+  value.to_uint16()
+}
+
+///|
+fn ros_read_u32_endian(
+  input : Bytes,
+  offset : Int32,
+  little_endian : Bool,
+) -> UInt32 {
+  if little_endian {
+    input[offset].to_int().reinterpret_as_uint() |
+    (input[offset + 1].to_int().reinterpret_as_uint() << 8) |
+    (input[offset + 2].to_int().reinterpret_as_uint() << 16) |
+    (input[offset + 3].to_int().reinterpret_as_uint() << 24)
+  } else {
+    (input[offset].to_int().reinterpret_as_uint() << 24) |
+    (input[offset + 1].to_int().reinterpret_as_uint() << 16) |
+    (input[offset + 2].to_int().reinterpret_as_uint() << 8) |
+    input[offset + 3].to_int().reinterpret_as_uint()
+  }
+}
+
+///|
+fn ros_read_i64_endian(
+  input : Bytes,
+  offset : Int32,
+  little_endian : Bool,
+) -> Int64 {
+  let high = ros_read_u32_endian(input, offset, little_endian).to_uint64()
+  let low = ros_read_u32_endian(input, offset + 4, little_endian).to_uint64()
+  ((high << 32) | low).reinterpret_as_int64()
+}
+
+///|
+fn ros_pack_entity_id(entity_id : @core.EntityId) -> UInt32 {
+  let key = entity_id.key()
+  (key[0].to_int().reinterpret_as_uint() << 24) |
+  (key[1].to_int().reinterpret_as_uint() << 16) |
+  (key[2].to_int().reinterpret_as_uint() << 8) |
+  entity_id.kind().to_int().reinterpret_as_uint()
+}
+
+///|
+fn ros_dispatch_key(
   direction : RosRouteDirection,
   local_id : @core.EntityId,
   remote_guid : @core.Guid,
-) -> Bytes {
-  let bytes : Array[Byte] = []
-  bytes.push(direction.tag())
-  for byte in local_id.to_bytes() {
-    bytes.push(byte)
-  }
-  for byte in remote_guid.to_bytes() {
-    bytes.push(byte)
-  }
-  Bytes::from_array(bytes)
-}
-
-///|
-priv struct RosDispatchTarget {
-  direction : RosRouteDirection
-  local_id : @core.EntityId
-  remote_guid : @core.Guid
-  key : Bytes
-}
-
-///|
-fn ros_dispatch_target_new(
-  direction : RosRouteDirection,
-  local_id : @core.EntityId,
-  remote_guid : @core.Guid,
-) -> RosDispatchTarget {
+) -> RosDispatchKey {
+  let prefix = remote_guid.prefix().as_bytes()
   {
-    direction,
+    direction: direction.tag(),
+    local_id: ros_pack_entity_id(local_id),
+    remote_entity_id: ros_pack_entity_id(remote_guid.entity_id()),
+    prefix0: ros_read_u32_be(prefix, 0),
+    prefix1: ros_read_u32_be(prefix, 4),
+    prefix2: ros_read_u32_be(prefix, 8),
+  }
+}
+
+///|
+fn ros_dispatch_key_reader(
+  local_id : UInt32,
+  remote_entity_id : UInt32,
+  prefix0 : UInt32,
+  prefix1 : UInt32,
+  prefix2 : UInt32,
+) -> RosDispatchKey {
+  {
+    direction: ROS_ROUTE_READER_TAG,
     local_id,
-    remote_guid,
-    key: ros_dispatch_route_key(direction, local_id, remote_guid),
+    remote_entity_id,
+    prefix0,
+    prefix1,
+    prefix2,
   }
 }
 
 ///|
-fn ros_push_dispatch_target(
-  targets : Array[RosDispatchTarget],
-  target : RosDispatchTarget,
-) -> Unit {
-  if !targets.any(fn(existing) { existing.key == target.key }) {
-    targets.push(target)
+fn ros_dispatch_key_writer(
+  local_id : UInt32,
+  remote_entity_id : UInt32,
+  prefix0 : UInt32,
+  prefix1 : UInt32,
+  prefix2 : UInt32,
+) -> RosDispatchKey {
+  {
+    direction: ROS_ROUTE_WRITER_TAG,
+    local_id,
+    remote_entity_id,
+    prefix0,
+    prefix1,
+    prefix2,
   }
 }
 
 ///|
-/// Extract the local endpoint routing targets addressed by an RTPS message
-/// without decoding each endpoint's payload.
-fn ros_dispatch_targets(message : @core.Message) -> Array[RosDispatchTarget] {
-  let targets : Array[RosDispatchTarget] = []
-  let prefix = message.header().guid_prefix()
-  for submessage in message.submessages() {
-    match submessage.id() {
-      Data =>
-        match @core.DataSubmessage::from_submessage(submessage) {
-          Ok(data) =>
-            ros_push_dispatch_target(
-              targets,
-              ros_dispatch_target_new(
-                Reader,
-                data.reader_id(),
-                @core.Guid::new(prefix, data.writer_id()),
-              ),
-            )
-          Err(_) => ()
-        }
-      DataFrag =>
-        match @core.DataFragSubmessage::from_submessage(submessage) {
-          Ok(data) =>
-            ros_push_dispatch_target(
-              targets,
-              ros_dispatch_target_new(
-                Reader,
-                data.reader_id(),
-                @core.Guid::new(prefix, data.writer_id()),
-              ),
-            )
-          Err(_) => ()
-        }
-      Heartbeat =>
-        match @core.HeartbeatSubmessage::from_submessage(submessage) {
-          Ok(heartbeat) =>
-            ros_push_dispatch_target(
-              targets,
-              ros_dispatch_target_new(
-                Reader,
-                heartbeat.reader_id(),
-                @core.Guid::new(prefix, heartbeat.writer_id()),
-              ),
-            )
-          Err(_) => ()
-        }
-      HeartbeatFrag =>
-        match @core.HeartbeatFragSubmessage::from_submessage(submessage) {
-          Ok(heartbeat) =>
-            ros_push_dispatch_target(
-              targets,
-              ros_dispatch_target_new(
-                Reader,
-                heartbeat.reader_id(),
-                @core.Guid::new(prefix, heartbeat.writer_id()),
-              ),
-            )
-          Err(_) => ()
-        }
-      Gap =>
-        match @core.GapSubmessage::from_submessage(submessage) {
-          Ok(gap) =>
-            ros_push_dispatch_target(
-              targets,
-              ros_dispatch_target_new(
-                Reader,
-                gap.reader_id(),
-                @core.Guid::new(prefix, gap.writer_id()),
-              ),
-            )
-          Err(_) => ()
-        }
-      AckNack =>
-        match @core.AckNackSubmessage::from_submessage(submessage) {
-          Ok(acknack) =>
-            ros_push_dispatch_target(
-              targets,
-              ros_dispatch_target_new(
-                Writer,
-                acknack.writer_id(),
-                @core.Guid::new(prefix, acknack.reader_id()),
-              ),
-            )
-          Err(_) => ()
-        }
-      NackFrag =>
-        match @core.NackFragSubmessage::from_submessage(submessage) {
-          Ok(nackfrag) =>
-            ros_push_dispatch_target(
-              targets,
-              ros_dispatch_target_new(
-                Writer,
-                nackfrag.writer_id(),
-                @core.Guid::new(prefix, nackfrag.reader_id()),
-              ),
-            )
-          Err(_) => ()
-        }
-      _ => ()
-    }
-  }
-  targets
+fn RosDispatchKey::same(self : RosDispatchKey, other : RosDispatchKey) -> Bool {
+  self.direction == other.direction &&
+  self.local_id == other.local_id &&
+  self.remote_entity_id == other.remote_entity_id &&
+  self.prefix0 == other.prefix0 &&
+  self.prefix1 == other.prefix1 &&
+  self.prefix2 == other.prefix2
 }
 
 ///|
-fn RosDispatchTarget::matches_route(
-  self : RosDispatchTarget,
-  route : RosDispatchRoute,
+fn RosDispatchKey::matches_route_key(
+  self : RosDispatchKey,
+  route : RosDispatchKey,
 ) -> Bool {
-  if self.direction.tag() != route.direction.tag() {
+  if self.direction != route.direction {
     return false
   }
-  match self.direction {
-    Reader =>
-      if self.local_id == @core.EntityId::unknown() {
-        route.remote_guid == self.remote_guid
-      } else {
-        route.key == self.key
+  if self.direction == ROS_ROUTE_READER_TAG && self.local_id == 0U {
+    return self.remote_entity_id == route.remote_entity_id &&
+      self.prefix0 == route.prefix0 &&
+      self.prefix1 == route.prefix1 &&
+      self.prefix2 == route.prefix2
+  }
+  self.same(route)
+}
+
+///|
+fn ros_data_frag_range_valid(
+  fragment_starting_number : Int64,
+  fragments_in_submessage : Int64,
+  fragment_size : Int64,
+  sample_size : Int64,
+  payload_length : Int64,
+) -> Bool {
+  if fragment_starting_number < 1L ||
+    fragments_in_submessage < 1L ||
+    fragment_size < 1L ||
+    sample_size < 1L ||
+    payload_length < 1L {
+    false
+  } else {
+    let total_fragments = (sample_size + fragment_size - 1L) / fragment_size
+    let last_fragment = fragment_starting_number + fragments_in_submessage - 1L
+    let max_payload_length = fragment_size * fragments_in_submessage
+    let payload_offset = (fragment_starting_number - 1L) * fragment_size
+    if last_fragment > total_fragments ||
+      payload_length > max_payload_length ||
+      payload_offset + payload_length > sample_size {
+      false
+    } else if payload_length < max_payload_length {
+      last_fragment == total_fragments &&
+      payload_length == sample_size - payload_offset
+    } else {
+      true
+    }
+  }
+}
+
+///|
+/// Extract the routing target addressed by one RTPS submessage directly from
+/// its opaque payload without decoding or copying the serialized data.
+/// Malformed submessages are skipped, matching the full decoders.
+fn ros_dispatch_target_from_submessage(
+  submessage : @core.Submessage,
+  prefix0 : UInt32,
+  prefix1 : UInt32,
+  prefix2 : UInt32,
+) -> RosDispatchKey? {
+  let payload = submessage.payload
+  let flags = submessage.flags()
+  match submessage.id() {
+    Data => {
+      if (flags & 0x02) != 0 {
+        return match @core.DataSubmessage::from_submessage(submessage) {
+          Ok(data) =>
+            Some(
+              ros_dispatch_key_reader(
+                ros_pack_entity_id(data.reader_id()),
+                ros_pack_entity_id(data.writer_id()),
+                prefix0,
+                prefix1,
+                prefix2,
+              ),
+            )
+          Err(_) => None
+        }
       }
-    Writer => route.key == self.key
+      if payload.length() < 20 {
+        return None
+      }
+      let little_endian = (flags & 0x01) != 0
+      let octets_to_inline_qos = ros_read_u16_endian(payload, 2, little_endian)
+      if octets_to_inline_qos.to_int() < 16 ||
+        4 + octets_to_inline_qos.to_int() > payload.length() {
+        return None
+      }
+      if ros_read_i64_endian(payload, 12, little_endian) < 1L {
+        return None
+      }
+      let data_and_key_flags = flags & 0x0C
+      if data_and_key_flags != 0x04 && data_and_key_flags != 0x08 {
+        return None
+      }
+      Some(
+        ros_dispatch_key_reader(
+          ros_read_u32_be(payload, 4),
+          ros_read_u32_be(payload, 8),
+          prefix0,
+          prefix1,
+          prefix2,
+        ),
+      )
+    }
+    DataFrag => {
+      if (flags & 0x02) != 0 {
+        return match @core.DataFragSubmessage::from_submessage(submessage) {
+          Ok(data) =>
+            Some(
+              ros_dispatch_key_reader(
+                ros_pack_entity_id(data.reader_id()),
+                ros_pack_entity_id(data.writer_id()),
+                prefix0,
+                prefix1,
+                prefix2,
+              ),
+            )
+          Err(_) => None
+        }
+      }
+      if payload.length() < 32 {
+        return None
+      }
+      let little_endian = (flags & 0x01) != 0
+      let octets_to_inline_qos = ros_read_u16_endian(payload, 2, little_endian)
+      if octets_to_inline_qos.to_int() < 28 ||
+        4 + octets_to_inline_qos.to_int() > payload.length() {
+        return None
+      }
+      if ros_read_i64_endian(payload, 12, little_endian) < 1L {
+        return None
+      }
+      let fragment_starting_number = ros_read_u32_endian(
+        payload, 20, little_endian,
+      )
+      let fragments_in_submessage = ros_read_u16_endian(
+        payload, 24, little_endian,
+      )
+      let fragment_size = ros_read_u16_endian(payload, 26, little_endian)
+      let sample_size = ros_read_u32_endian(payload, 28, little_endian)
+      let payload_length = payload.length() -
+        (4 + octets_to_inline_qos.to_int())
+      if !ros_data_frag_range_valid(
+          fragment_starting_number.to_int64(),
+          fragments_in_submessage.to_int64(),
+          fragment_size.to_int64(),
+          sample_size.to_int64(),
+          payload_length.to_int64(),
+        ) {
+        return None
+      }
+      Some(
+        ros_dispatch_key_reader(
+          ros_read_u32_be(payload, 4),
+          ros_read_u32_be(payload, 8),
+          prefix0,
+          prefix1,
+          prefix2,
+        ),
+      )
+    }
+    Heartbeat => {
+      if payload.length() != 28 {
+        return None
+      }
+      let little_endian = (flags & 0x01) != 0
+      let first = ros_read_i64_endian(payload, 8, little_endian)
+      let last = ros_read_i64_endian(payload, 16, little_endian)
+      if first < 1L || last < first {
+        return None
+      }
+      Some(
+        ros_dispatch_key_reader(
+          ros_read_u32_be(payload, 0),
+          ros_read_u32_be(payload, 4),
+          prefix0,
+          prefix1,
+          prefix2,
+        ),
+      )
+    }
+    HeartbeatFrag => {
+      if payload.length() != 24 {
+        return None
+      }
+      let little_endian = (flags & 0x01) != 0
+      if ros_read_i64_endian(payload, 8, little_endian) < 1L ||
+        ros_read_u32_endian(payload, 16, little_endian) < 1U {
+        return None
+      }
+      Some(
+        ros_dispatch_key_reader(
+          ros_read_u32_be(payload, 0),
+          ros_read_u32_be(payload, 4),
+          prefix0,
+          prefix1,
+          prefix2,
+        ),
+      )
+    }
+    Gap => {
+      if payload.length() < 28 {
+        return None
+      }
+      let little_endian = (flags & 0x01) != 0
+      let gap_start = ros_read_i64_endian(payload, 8, little_endian)
+      let gap_list_base = ros_read_i64_endian(payload, 16, little_endian)
+      let num_bits = ros_read_u32_endian(payload, 24, little_endian)
+      if num_bits > 256U {
+        return None
+      }
+      let word_count = (num_bits.reinterpret_as_int() + 31) / 32
+      if payload.length() != 28 + word_count * 4 {
+        return None
+      }
+      if gap_start < 1L || gap_list_base < 1L || gap_list_base < gap_start {
+        return None
+      }
+      Some(
+        ros_dispatch_key_reader(
+          ros_read_u32_be(payload, 0),
+          ros_read_u32_be(payload, 4),
+          prefix0,
+          prefix1,
+          prefix2,
+        ),
+      )
+    }
+    AckNack => {
+      if payload.length() < 24 {
+        return None
+      }
+      let little_endian = (flags & 0x01) != 0
+      let bitmap_base = ros_read_i64_endian(payload, 8, little_endian)
+      let num_bits = ros_read_u32_endian(payload, 16, little_endian)
+      if num_bits > 256U {
+        return None
+      }
+      let word_count = (num_bits.reinterpret_as_int() + 31) / 32
+      if payload.length() != 24 + word_count * 4 {
+        return None
+      }
+      if bitmap_base < 0L || (bitmap_base == 0L && num_bits != 0U) {
+        return None
+      }
+      Some(
+        ros_dispatch_key_writer(
+          ros_read_u32_be(payload, 4),
+          ros_read_u32_be(payload, 0),
+          prefix0,
+          prefix1,
+          prefix2,
+        ),
+      )
+    }
+    NackFrag => {
+      if payload.length() < 28 {
+        return None
+      }
+      let little_endian = (flags & 0x01) != 0
+      let sequence_number = ros_read_i64_endian(payload, 8, little_endian)
+      let bitmap_base = ros_read_u32_endian(payload, 16, little_endian)
+      let num_bits = ros_read_u32_endian(payload, 20, little_endian)
+      if sequence_number < 1L || bitmap_base < 1U {
+        return None
+      }
+      if num_bits > 256U {
+        return None
+      }
+      let word_count = (num_bits.reinterpret_as_int() + 31) / 32
+      if payload.length() != 28 + word_count * 4 {
+        return None
+      }
+      Some(
+        ros_dispatch_key_writer(
+          ros_read_u32_be(payload, 4),
+          ros_read_u32_be(payload, 0),
+          prefix0,
+          prefix1,
+          prefix2,
+        ),
+      )
+    }
+    _ => None
   }
 }
 
 ///|
 priv struct RosDispatchRoute {
   id : UInt64
-  direction : RosRouteDirection
-  remote_guid : @core.Guid
-  key : Bytes
+  key : RosDispatchKey
   handler : async (@core.Message, @socket.Addr) -> Result[
     Unit,
     @errors.RosError,
@@ -294,12 +549,6 @@ priv struct RosDispatchRoute {
 /// Maximum number of unmatched datagrams retained while a newly discovered
 /// endpoint route is being registered.
 const ROS_DISPATCH_PENDING_MATCH_CAPACITY : Int32 = 64
-
-///|
-priv struct RosDispatchPendingMessage {
-  message : @core.Message
-  source : @socket.Addr
-}
 
 ///|
 /// Central registry routing incoming user-socket datagrams to the endpoint
@@ -317,7 +566,7 @@ priv struct RosEndpointDispatcher {
   mut routes : Array[RosDispatchRoute]
   mut next_id : UInt64
   buffer_unmatched : Bool
-  pending_unmatched : Array[RosDispatchPendingMessage]
+  mut pending_unmatched : Array[(@core.Message, @socket.Addr)]
 }
 
 ///|
@@ -346,9 +595,7 @@ fn RosEndpointDispatcher::register(
   self.next_id += 1UL
   self.routes.push({
     id,
-    direction,
-    remote_guid,
-    key: ros_dispatch_route_key(direction, local_id, remote_guid),
+    key: ros_dispatch_key(direction, local_id, remote_guid),
     handler,
     wake,
   })
@@ -366,31 +613,28 @@ fn RosEndpointDispatcher::unregister(
 ///|
 fn RosEndpointDispatcher::clear(self : RosEndpointDispatcher) -> Unit {
   self.routes.clear()
-  self.pending_unmatched.clear()
+  self.pending_unmatched = []
 }
 
 ///|
 fn RosEndpointDispatcher::take_pending_unmatched(
   self : RosEndpointDispatcher,
 ) -> Array[(@core.Message, @socket.Addr)] {
-  let pending = self.pending_unmatched.copy()
-  self.pending_unmatched.clear()
-  pending.map(fn(entry) { (entry.message, entry.source) })
+  let pending = self.pending_unmatched
+  self.pending_unmatched = []
+  pending
 }
 
 ///|
-fn RosEndpointDispatcher::buffer_unmatched(
+fn RosEndpointDispatcher::buffer_pending_unmatched(
   self : RosEndpointDispatcher,
   message : @core.Message,
   source : @socket.Addr,
 ) -> Unit {
-  if !self.buffer_unmatched || ros_dispatch_targets(message).length() == 0 {
-    return
-  }
   if self.pending_unmatched.length() >= ROS_DISPATCH_PENDING_MATCH_CAPACITY {
     ignore(self.pending_unmatched.remove(0))
   }
-  self.pending_unmatched.push({ message, source, })
+  self.pending_unmatched.push((message, source))
 }
 
 ///|
@@ -402,40 +646,101 @@ fn RosEndpointDispatcher::wake_all(self : RosEndpointDispatcher) -> Unit {
 }
 
 ///|
+priv struct RosDispatchMatches {
+  routes : Array[RosDispatchRoute]
+  had_targets : Bool
+}
+
+///|
+/// Match a message against a route snapshot without invoking handlers.
+///
+/// Targets are extracted in submessage order and matched against routes in
+/// registration order, deduplicating a route that matches multiple targets.
+fn ros_dispatch_route_matches(
+  routes : Array[RosDispatchRoute],
+  message : @core.Message,
+) -> RosDispatchMatches {
+  let matched : Array[RosDispatchRoute] = []
+  let mut had_targets = false
+  let prefix = message.header().guid_prefix().as_bytes()
+  let prefix0 = ros_read_u32_be(prefix, 0)
+  let prefix1 = ros_read_u32_be(prefix, 4)
+  let prefix2 = ros_read_u32_be(prefix, 8)
+  let mut seen_mask : UInt64 = 0UL
+  let mut seen_large : Array[Bool]? = None
+  for submessage in message.submessages_view() {
+    let target = match
+      ros_dispatch_target_from_submessage(submessage, prefix0, prefix1, prefix2) {
+      Some(value) => value
+      None => continue
+    }
+    had_targets = true
+    for index in 0..<routes.length() {
+      let already_seen = if index < 64 {
+        (seen_mask & (1UL << index)) != 0UL
+      } else {
+        match seen_large {
+          Some(flags) => flags[index]
+          None => false
+        }
+      }
+      if already_seen {
+        continue
+      }
+      let route = routes[index]
+      if !target.matches_route_key(route.key) {
+        continue
+      }
+      if index < 64 {
+        seen_mask = seen_mask | (1UL << index)
+      } else {
+        let flags = match seen_large {
+          Some(value) => value
+          None => {
+            let value = Array::make(routes.length(), false)
+            seen_large = Some(value)
+            value
+          }
+        }
+        flags[index] = true
+      }
+      matched.push(route)
+    }
+  }
+  { routes: matched, had_targets, }
+}
+
+///|
+priv struct RosDispatchOutcome {
+  matched : Bool
+  had_targets : Bool
+}
+
+///|
 async fn RosEndpointDispatcher::dispatch_to_routes(
   self : RosEndpointDispatcher,
   message : @core.Message,
   source : @socket.Addr,
-) -> Result[Bool, @errors.RosError] {
+) -> Result[RosDispatchOutcome, @errors.RosError] {
   let routes = self.routes.copy()
-  if routes.length() == 0 {
-    return Ok(false)
+  let matches = ros_dispatch_route_matches(routes, message)
+  if matches.routes.length() == 0 {
+    return Ok({ matched: false, had_targets: matches.had_targets, })
   }
-  let targets = ros_dispatch_targets(message)
-  if targets.length() == 0 {
-    return Ok(false)
-  }
-  let invoked : Array[UInt64] = []
   let mut first_error : @errors.RosError? = None
-  for target in targets {
-    for route in routes {
-      if invoked.contains(route.id) || !target.matches_route(route) {
-        continue
-      }
-      invoked.push(route.id)
-      match (route.handler)(message, source) {
-        Ok(_) => ()
-        Err(error) =>
-          match first_error {
-            None => first_error = Some(error)
-            Some(_) => ()
-          }
-      }
+  for route in matches.routes {
+    match (route.handler)(message, source) {
+      Ok(_) => ()
+      Err(error) =>
+        match first_error {
+          None => first_error = Some(error)
+          Some(_) => ()
+        }
     }
   }
   match first_error {
     Some(error) => Err(error)
-    None => Ok(invoked.length() > 0)
+    None => Ok({ matched: true, had_targets: true, })
   }
 }
 
@@ -445,10 +750,14 @@ async fn RosEndpointDispatcher::dispatch(
   message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
+  if self.routes.length() == 0 && !self.buffer_unmatched {
+    return Ok(())
+  }
   match self.dispatch_to_routes(message, source) {
-    Ok(true) => Ok(())
-    Ok(false) => {
-      self.buffer_unmatched(message, source)
+    Ok(outcome) => {
+      if !outcome.matched && outcome.had_targets && self.buffer_unmatched {
+        self.buffer_pending_unmatched(message, source)
+      }
       Ok(())
     }
     Err(error) => Err(error)

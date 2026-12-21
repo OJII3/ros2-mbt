@@ -18,10 +18,35 @@ pub struct Guid {
 pub extend EntityId with Eq::{not_equal, equal}
 
 ///|
+pub impl Hash for EntityId with fn hash(self : EntityId) -> Int32 {
+  Hash::hash(self.key) * 31 + self.kind.to_int()
+}
+
+///|
+pub impl Hash for EntityId with fn hash_combine(
+  self : EntityId,
+  hasher : Hasher,
+) -> Unit {
+  hasher.combine_bytes(self.key)
+  hasher.combine_byte(self.kind)
+}
+
+///|
 pub extend EntityId with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
 pub extend Guid with Eq::{not_equal, equal}
+
+///|
+pub impl Hash for Guid with fn hash(self : Guid) -> Int32 {
+  Hash::hash(self.prefix) * 31 + Hash::hash(self.entity_id)
+}
+
+///|
+pub impl Hash for Guid with fn hash_combine(self : Guid, hasher : Hasher) -> Unit {
+  hasher.combine(self.prefix)
+  hasher.combine(self.entity_id)
+}
 
 ///|
 pub extend Guid with @moonbitlang/core/debug.Debug::{to_repr}
@@ -86,6 +111,14 @@ pub fn EntityId::from_bytes(
     )
   }
   EntityId::new(bytes_from(input, 0, 3), input[3])
+}
+
+///|
+fn EntityId::from_bytes_at(
+  input : Bytes,
+  offset : Int32,
+) -> Result[EntityId, @errors.RosError] {
+  EntityId::new(bytes_from(input, offset, 3), input[offset + 3])
 }
 
 ///|

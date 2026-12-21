@@ -251,6 +251,14 @@ pub fn DataSubmessage::sample_identity(
 }
 
 ///|
+/// Return the serialized DATA body length without allocating it.
+pub fn DataSubmessage::to_payload_length(self : DataSubmessage) -> Int32 {
+  DATA_FIXED_BODY_LENGTH +
+  self.inline_qos.length() +
+  self.serialized_payload.length()
+}
+
+///|
 /// Serialize the DATA body without its four-byte submessage header.
 pub fn DataSubmessage::to_payload(self : DataSubmessage) -> Bytes {
   let buffer = @buffer.Buffer(
@@ -289,17 +297,23 @@ pub fn DataSubmessage::to_message(
 }
 
 ///|
-fn data_inline_qos_from_bytes(
-  input : Bytes,
+fn data_inline_qos_from_payload(
+  payload : Bytes,
+  offset : Int32,
   little_endian : Bool,
 ) -> Result[(Bytes, Int32), @errors.RosError] {
   let (parameters, consumed) = match
-    ParameterList::from_bytes_with_endianness(input, little_endian) {
+    ParameterList::from_bytes_with_endianness_range(
+      payload,
+      offset,
+      payload.length(),
+      little_endian,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if little_endian {
-    return Ok((bytes_from(input, 0, consumed), consumed))
+    return Ok((bytes_from(payload, offset, consumed), consumed))
   }
   Ok((parameters.to_bytes(), consumed))
 }
@@ -330,13 +344,11 @@ pub fn DataSubmessage::from_submessage(
     2,
     little_endian,
   )
-  let reader_id = match
-    EntityId::from_bytes(bytes_from(submessage.payload, 4, 4)) {
+  let reader_id = match EntityId::from_bytes_at(submessage.payload, 4) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let writer_id = match
-    EntityId::from_bytes(bytes_from(submessage.payload, 8, 4)) {
+  let writer_id = match EntityId::from_bytes_at(submessage.payload, 8) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -365,13 +377,12 @@ pub fn DataSubmessage::from_submessage(
       submessage.flags & DATA_FLAG_INLINE_QOS
     ) !=
     0 {
-    let remaining = bytes_from(
-      submessage.payload,
-      inline_qos_offset,
-      submessage.payload.length() - inline_qos_offset,
-    )
     let (decoded_inline_qos, consumed) = match
-      data_inline_qos_from_bytes(remaining, little_endian) {
+      data_inline_qos_from_payload(
+        submessage.payload,
+        inline_qos_offset,
+        little_endian,
+      ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }

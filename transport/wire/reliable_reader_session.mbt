@@ -187,7 +187,7 @@ async fn ReliableDataReaderSession::process_message(
     Ok(value) => value
     Err(_) => return Ok(accepted_heartbeats)
   }
-  let submessages = message.submessages()
+  let submessages = message.submessages_view()
   let header_prefix = message.header().guid_prefix()
   let mut first_error : @errors.RosError? = None
   for index in 0..<submessages.length() {
@@ -324,7 +324,7 @@ pub fn ReliableDataReaderSession::incoming_sample_upper_bound(
     Ok(value) => value
     Err(_) => return count
   }
-  let submessages = message.submessages()
+  let submessages = message.submessages_view()
   let header_prefix = message.header().guid_prefix()
   for index in 0..<submessages.length() {
     let submessage = submessages[index]

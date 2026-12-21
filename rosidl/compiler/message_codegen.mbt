@@ -131,6 +131,26 @@ pub fn MessageDefinition::generate_moonbit(
       field_type +
       " {\n"
     output += "  " + rosidl_generated_field_getter_value(field) + "\n}\n\n"
+    if rosidl_is_byte_array_field(field) {
+      output += "///|\n"
+      output += "pub fn " +
+        self.type_name +
+        "::" +
+        field.name +
+        "_view(self : " +
+        self.type_name +
+        ") -> ArrayView[Byte] {\n"
+      output += "  self." + field.name + "\n}\n\n"
+      output += "///|\n"
+      output += "pub fn " +
+        self.type_name +
+        "::" +
+        field.name +
+        "_length(self : " +
+        self.type_name +
+        ") -> Int32 {\n"
+      output += "  self." + field.name + ".length()\n}\n\n"
+    }
   }
   output += "///|\n"
   output += "pub fn " +
@@ -166,7 +186,7 @@ pub fn MessageDefinition::generate_moonbit(
     "::to_cdr_bytes(self : " +
     self.type_name +
     ") -> Result[Bytes, @errors.RosError] {\n"
-  output += "  let writer = @cdr.Writer::new()\n"
+  output += "  let writer = " + rosidl_generated_writer_constructor(self) + "\n"
   output += "  if self.write_cdr(writer) is Err(message) {\n"
   output += "    return Err(message)\n"
   output += "  }\n"
@@ -279,6 +299,61 @@ fn rosidl_generated_field_getter_value(field : MessageField) -> String {
 }
 
 ///|
+fn rosidl_is_byte_array_field(field : MessageField) -> Bool {
+  rosidl_is_byte_type(field.type_name) && rosidl_field_is_array(field)
+}
+
+///|
+fn rosidl_generated_writer_constructor(
+  definition : MessageDefinition,
+) -> String {
+  let mut has_byte_array = false
+  for field in definition.fields {
+    if rosidl_is_byte_array_field(field) {
+      has_byte_array = true
+    }
+  }
+  if !has_byte_array {
+    return "@cdr.Writer::new()"
+  }
+  let mut capacity = (4 + definition.fields.length() * 8).to_string()
+  for field in definition.fields {
+    match rosidl_field_capacity_term(field) {
+      Some(term) => capacity += " + " + term
+      None => ()
+    }
+  }
+  "@cdr.Writer::with_capacity(" + capacity + ")"
+}
+
+///|
+fn rosidl_field_capacity_term(field : MessageField) -> String? {
+  let value = "self." + field.name
+  let element_bytes = match field.type_name {
+    "bool" | "byte" | "char" | "int8" | "uint8" => Some(1)
+    "int16" | "uint16" => Some(2)
+    "int32" | "uint32" | "float32" => Some(4)
+    "int64" | "uint64" | "float64" => Some(8)
+    _ => None
+  }
+  match element_bytes {
+    Some(size) =>
+      match field.collection {
+        Scalar => Some(size.to_string())
+        FixedArray(length) => Some((length * size).to_string())
+        Sequence | BoundedSequence(_) =>
+          Some("(4 + " + value + ".length() * " + size.to_string() + ")")
+      }
+    None =>
+      match field.type_name {
+        "string" => Some("(5 + " + value + ".length() * 3)")
+        "wstring" => Some("(4 + " + value + ".length() * 4)")
+        _ => None
+      }
+  }
+}
+
+///|
 fn rosidl_generate_default_field(
   field : MessageField,
   nested_types : Array[MessageTypeReference],
@@ -382,22 +457,20 @@ fn rosidl_generate_writer(field : MessageField) -> String {
       Scalar => ()
       FixedArray(length) =>
         return rosidl_generate_fixed_array_check(field, length) +
-          "  writer.write_byte_array(Bytes::from_array(self." +
+          "  writer.write_byte_array_view(self." +
           field.name +
-          "))\n"
+          ")\n"
       Sequence =>
-        return "  writer.write_byte_sequence(Bytes::from_array(self." +
-          field.name +
-          "))\n"
+        return "  writer.write_byte_sequence_view(self." + field.name + ")\n"
       BoundedSequence(bound) =>
         return "  if self." +
           field.name +
           ".length() > " +
           bound.to_string() +
           " {\n    return Err(@errors.RosError::capacity_exceeded(\"generated ROS bounded sequence exceeds its bound\"))\n  }\n" +
-          "  writer.write_byte_sequence(Bytes::from_array(self." +
+          "  writer.write_byte_sequence_view(self." +
           field.name +
-          "))\n"
+          ")\n"
     }
   }
   if rosidl_bulk_array_suffix(field.type_name) is Some(suffix) {

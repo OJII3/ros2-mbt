@@ -105,7 +105,7 @@ fn DataReaderState::incoming_sample_upper_bound(
   self : DataReaderState,
   message : @core.Message,
 ) -> Int32 {
-  let submessages = message.submessages()
+  let submessages = message.submessages_view()
   let destinations = match transport_destination_contexts(message) {
     Ok(value) => value
     Err(_) => return 0
@@ -177,7 +177,7 @@ pub fn DataReaderState::handle_message(
   self : DataReaderState,
   message : @core.Message,
 ) -> Result[@core.DataSubmessage?, @errors.RosError] {
-  let submessages = message.submessages()
+  let submessages = message.submessages_view()
   let destinations = match transport_destination_contexts(message) {
     Ok(value) => value
     Err(_) => return Ok(None)

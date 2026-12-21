@@ -124,17 +124,16 @@ async fn SchemaLoader::collect_message_sources(
 ) -> Result[Array[@rosidl.MessageSource], @errors.RosError] {
   let pending : Array[@names.RosTypeIdentity] = [root]
   let sources : Array[@rosidl.MessageSource] = []
+  let visited : Set[String] = Set([])
   let mut cursor = 0
   while cursor < pending.length() {
     let current = pending[cursor]
     cursor += 1
-    if sources.any(fn(source) {
-        source.package_name() == current.package_name() &&
-        source.interface_namespace() == current.interface_namespace() &&
-        source.type_name() == current.type_name()
-      }) {
+    let key = current.to_type_path()
+    if visited.contains(key) {
       continue
     }
+    visited.insert(key)
     let source = match self.load_message_source(current) {
       Ok(value) => value
       Err(message) => return Err(message)
