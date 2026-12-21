@@ -12,11 +12,7 @@ test "ROS topic projection maps names and QoS into SEDP metadata" {
   let topic = @ros_types.RosTopic::from_name(
     "/chatter", "std_msgs", "msg", "String",
   ).unwrap()
-  let endpoint = @ros.ros_topic_to_sedp(
-    topic,
-    Publication,
-    sedp_test_guid(0xC2),
-  ).unwrap()
+  let endpoint = ros_topic_to_sedp(topic, Publication, sedp_test_guid(0xC2)).unwrap()
   assert_eq(endpoint.topic_name(), "rt/chatter")
   assert_eq(endpoint.type_name(), "std_msgs::msg::dds_::String_")
   let qos = endpoint.qos().unwrap()
@@ -28,7 +24,7 @@ test "ROS topic projection maps names and QoS into SEDP metadata" {
   assert_eq(qos.deadline_fraction(), 0xFFFFFFFFU)
   assert_eq(qos.liveliness(), @rtps_discovery.LIVELINESS_AUTOMATIC)
   assert_true(
-    @ros.ros_topic_to_sedp(
+    ros_topic_to_sedp(
       topic,
       Publication,
       sedp_test_guid(0xC2),
@@ -37,7 +33,7 @@ test "ROS topic projection maps names and QoS into SEDP metadata" {
     is Err(_),
   )
   assert_true(
-    @ros.ros_topic_to_sedp(
+    ros_topic_to_sedp(
       topic,
       Publication,
       sedp_test_guid(0xC2),
@@ -67,7 +63,7 @@ test "ROS topic projection advertises explicit type hashes and data representati
       250_000_000U,
     )
     .unwrap()
-  let endpoint = @ros.ros_topic_to_sedp(
+  let endpoint = ros_topic_to_sedp(
     topic,
     Publication,
     sedp_test_guid(0xC2),
@@ -90,13 +86,13 @@ test "ROS service projection links request and response endpoints" {
   ).unwrap()
   let request_guid = sedp_test_guid(0xC7)
   let response_guid = sedp_test_guid(0xC2)
-  let request = @ros.ros_service_request_to_sedp(
+  let request = ros_service_request_to_sedp(
     service,
     Subscription,
     request_guid,
     related_endpoint=response_guid,
   ).unwrap()
-  let response = @ros.ros_service_response_to_sedp(
+  let response = ros_service_response_to_sedp(
     service,
     Publication,
     response_guid,
@@ -124,7 +120,7 @@ test "ROS service projection links request and response endpoints" {
   ).unwrap()
   assert_eq(decoded_request.type_hash(), Ok(None))
   assert_true(
-    @ros.ros_service_request_to_sedp(
+    ros_service_request_to_sedp(
       service,
       Subscription,
       request_guid,

@@ -1,0 +1,35 @@
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
+  "OJII3/ros2-mbt/ros/names",
+  "OJII3/ros2-mbt/ros/introspection",
+  "OJII3/ros2-mbt/rosidl",
+  "OJII3/ros2-mbt/errors",
+}
+
+import {
+  "moonbitlang/core/async",
+  "OJII3/ros2-mbt/ros/names",
+  "OJII3/ros2-mbt/ros/messages/action_msgs",
+  "OJII3/ros2-mbt/ros/messages/builtin_interfaces",
+  "OJII3/ros2-mbt/ros/messages/geometry_msgs",
+  "OJII3/ros2-mbt/ros/messages/nav_msgs",
+  "OJII3/ros2-mbt/ros/messages/rcl_interfaces",
+  "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
+  "OJII3/ros2-mbt/ros/messages/sensor_msgs",
+  "OJII3/ros2-mbt/ros/messages/std_msgs",
+} for "test"
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+} for "wbtest"
+
+options(
+  "allow-experimental-packages": [
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/fs",
+  ],
+)
+
+supported_targets = "native"

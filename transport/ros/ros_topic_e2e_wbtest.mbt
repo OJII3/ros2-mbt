@@ -25,7 +25,7 @@ async test "ROS String topic flows through discovered best-effort endpoints" {
     1,
   )
   let publication = match
-    @ros.ros_topic_to_sedp(
+    ros_topic_to_sedp(
       topic,
       Publication,
       @core.Guid::new(prefix, writer_id),
@@ -35,7 +35,7 @@ async test "ROS String topic flows through discovered best-effort endpoints" {
     Err(message) => fail(message.to_string())
   }
   let subscription = match
-    @ros.ros_topic_to_sedp(
+    ros_topic_to_sedp(
       topic,
       Subscription,
       @core.Guid::new(prefix, reader_id),
@@ -246,7 +246,7 @@ async test "two discovery services establish a ROS String data path" {
     1,
   )
   let publication = match
-    @ros.ros_topic_to_sedp(
+    ros_topic_to_sedp(
       topic,
       Publication,
       @core.Guid::new(publisher_prefix, publisher_id),
@@ -256,7 +256,7 @@ async test "two discovery services establish a ROS String data path" {
     Err(message) => fail(message.to_string())
   }
   let subscription = match
-    @ros.ros_topic_to_sedp(
+    ros_topic_to_sedp(
       topic,
       Subscription,
       @core.Guid::new(subscriber_prefix, subscriber_id),

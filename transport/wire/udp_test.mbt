@@ -16,6 +16,29 @@ async test "UDP bind reports an address-in-use error" {
 }
 
 ///|
+async test "UDP bind error helper distinguishes collisions from other failures" {
+  let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer socket.close()
+  let collision = match @wire.Udp::bind(socket.local_addr()) {
+    Err(error) => error
+    Ok(other) => {
+      other.close()
+      fail("expected binding the same address to fail")
+    }
+  }
+  assert_true(@wire.udp_bind_error_is_address_in_use(collision))
+  let other = match @wire.Udp::bind(@wire.udp_ipv4_addr(0xC0000201U, 0)) {
+    Err(error) => error
+    Ok(other) => {
+      other.close()
+      fail("expected binding an unassigned IPv4 address to fail")
+    }
+  }
+  assert_false(@wire.udp_bind_error_is_address_in_use(other))
+  assert_true(other.message().contains("could not bind UDP socket"))
+}
+
+///|
 async test "UDP exposes its bound address as an RTPS locator" {
   let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer socket.close()

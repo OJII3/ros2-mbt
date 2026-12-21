@@ -52,6 +52,8 @@ pub async fn receive_rtps_message_skipping_malformed(Udp) -> Result[(@core.Messa
 
 pub async fn send_rtps_message(Udp, @core.Message, @socket.Addr) -> Result[Unit, @errors.RosError]
 
+pub fn udp_bind_error_is_address_in_use(@errors.RosError) -> Bool
+
 pub fn udp_ipv4_addr(UInt32, Int32) -> @socket.Addr
 
 pub fn udp_locator_to_addr(@core.Locator) -> Result[@socket.Addr, @errors.RosError]

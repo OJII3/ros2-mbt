@@ -1,8 +1,8 @@
 ///|
-/// Convenience facade re-exporting every public ROS data-model, message,
-/// introspection, and dynamic-message API from the canonical `ros/*`
-/// subpackages. Canonical subpackages remain importable directly when a
-/// narrower dependency is preferred.
+/// Convenience facade re-exporting the public ROS data-model, message, and
+/// endpoint APIs from the canonical `ros/*` subpackages. Canonical subpackages
+/// remain importable directly when a narrower dependency is preferred;
+/// schema loading and dynamic decoding live in `ros/schema` and `ros/dynamic`.
 
 ///|
 pub using @names {
@@ -51,19 +51,6 @@ pub using @discovery {
   ros_discovery_info_to_sedp,
   validate_ros_discovery_info_endpoint,
 }
-
-///|
-pub using @introspection {
-  load_message_schema,
-  load_message_schema_for,
-  type MessageSchema,
-  type SchemaCollection,
-  type SchemaField,
-  type SchemaMessage,
-}
-
-///|
-pub using @dynamic {decode, to_yaml, type Value}
 
 ///|
 pub using @std_msgs {

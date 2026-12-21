@@ -44,7 +44,7 @@ async test "reliable ROS graph facade exchanges participant entities" {
   }
   subscription.add_unicast_locator(receiver_locator)
   let publisher = match
-    @ros.ReliableRosDiscoveryPublisher::new_for_subscription({
+    ReliableRosDiscoveryPublisher::new_for_subscription({
       socket: sender,
       guid_prefix: prefix,
       vendor_id: @core.VendorId::new(1, 15),
@@ -56,7 +56,7 @@ async test "reliable ROS graph facade exchanges participant entities" {
     Err(message) => fail(message.to_string())
   }
   let subscriber = match
-    @ros.ReliableRosDiscoverySubscription::new_for_publication({
+    ReliableRosDiscoverySubscription::new_for_publication({
       socket: receiver,
       guid_prefix: prefix,
       vendor_id: @core.VendorId::new(1, 15),

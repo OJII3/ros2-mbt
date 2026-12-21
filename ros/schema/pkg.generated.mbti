@@ -1,0 +1,43 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "OJII3/ros2-mbt/ros/schema"
+
+import {
+  "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/ros/introspection",
+  "OJII3/ros2-mbt/ros/names",
+  "OJII3/ros2-mbt/rosidl/compiler",
+}
+
+// Values
+pub async fn load_message_schema(String, expected_type_hash? : String) -> Result[@introspection.MessageSchema, @errors.RosError]
+
+pub async fn load_message_schema_for(@names.RosTypeIdentity, expected_type_hash? : String) -> Result[@introspection.MessageSchema, @errors.RosError]
+
+pub fn message_schema_type_hash(@names.RosTypeIdentity, Array[@compiler.MessageSource]) -> Result[String, @errors.RosError]
+
+pub fn resolve_message_schema(@names.RosTypeIdentity, Array[@compiler.MessageSource]) -> Result[@introspection.MessageSchema, @errors.RosError]
+
+pub fn validate_message_schema_type_hash(@names.RosTypeIdentity, Array[@compiler.MessageSource], String) -> Result[Unit, @errors.RosError]
+
+pub fn validate_message_type_hash(String, String, String) -> Result[Unit, @errors.RosError]
+
+// Errors
+
+// Types and methods
+pub struct SchemaLoader {
+  // private fields
+}
+pub async fn SchemaLoader::load_message_schema(Self, String, expected_type_hash? : String) -> Result[@introspection.MessageSchema, @errors.RosError]
+pub async fn SchemaLoader::load_message_schema_for(Self, @names.RosTypeIdentity, expected_type_hash? : String) -> Result[@introspection.MessageSchema, @errors.RosError]
+pub fn SchemaLoader::new() -> Self
+
+// Type aliases
+pub using @introspection {type MessageSchema}
+
+pub using @introspection {type SchemaCollection}
+
+pub using @introspection {type SchemaField}
+
+pub using @introspection {type SchemaMessage}
+
+// Traits

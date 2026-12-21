@@ -53,6 +53,12 @@ const ROS_SERVICE_CONTROL_QUEUE_CAPACITY : Int32 = 64
 const ROS_SUBSCRIPTION_QUEUE_CAPACITY : Int32 = 64
 
 ///|
+/// Bounded capacity used for node subscriptions configured with KEEP_ALL
+/// history. KEEP_ALL has no finite depth, so the node retains at most this many
+/// pending samples per subscription and drops newly arriving samples once full.
+const ROS_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY : Int32 = 64
+
+///|
 /// Maximum number of buffered action feedback samples per action client.
 const ROS_ACTION_FEEDBACK_QUEUE_CAPACITY : Int32 = 256
 
@@ -452,12 +458,12 @@ async fn RosEndpointDispatcher::dispatch(
 ///|
 /// Explicit dispatch ownership fixed at endpoint construction.
 ///
-/// Raw `*Config` constructors create `DirectSocket` endpoints that read their
-/// borrowed socket directly. Managed factories create `Dispatched` endpoints
-/// that register routes with exactly one dispatcher and never read the socket
-/// themselves. `pump` is present for participant-level managed endpoints that
-/// can drive the participant's user socket on demand when no executor pump is
-/// active; executor-bound endpoints leave it unset.
+/// Internal direct-socket constructors create `DirectSocket` endpoints that
+/// read their borrowed socket directly. Managed factories create `Dispatched`
+/// endpoints that register routes with exactly one dispatcher and never read
+/// the socket themselves. `pump` is present for participant-level managed
+/// endpoints that can drive the participant's user socket on demand when no
+/// executor pump is active; executor-bound endpoints leave it unset.
 priv enum RosDispatchOwnership {
   DirectSocket
   Dispatched(RosEndpointDispatcher, RosParticipant?)

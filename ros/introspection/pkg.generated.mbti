@@ -4,13 +4,18 @@ package "OJII3/ros2-mbt/ros/introspection"
 import {
   "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/ros/names",
+  "OJII3/ros2-mbt/rosidl/compiler",
   "moonbitlang/core/debug",
 }
 
 // Values
-pub async fn load_message_schema(String) -> Result[MessageSchema, @errors.RosError]
+pub fn message_schema_type_hash(@names.RosTypeIdentity, Array[@compiler.MessageSource]) -> Result[String, @errors.RosError]
 
-pub async fn load_message_schema_for(@names.RosTypeIdentity) -> Result[MessageSchema, @errors.RosError]
+pub fn resolve_message_schema(@names.RosTypeIdentity, Array[@compiler.MessageSource]) -> Result[MessageSchema, @errors.RosError]
+
+pub fn validate_message_schema_type_hash(@names.RosTypeIdentity, Array[@compiler.MessageSource], String) -> Result[Unit, @errors.RosError]
+
+pub fn validate_message_type_hash(String, String, String) -> Result[Unit, @errors.RosError]
 
 // Errors
 

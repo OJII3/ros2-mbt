@@ -9,6 +9,7 @@ import {
 import {
   "moonbitlang/core/async",
   "OJII3/ros2-mbt/ros/message_type",
+  "OJII3/ros2-mbt/ros/schema",
   "OJII3/ros2-mbt/ros/messages/action_msgs",
   "OJII3/ros2-mbt/ros/messages/builtin_interfaces",
   "OJII3/ros2-mbt/ros/messages/geometry_msgs",

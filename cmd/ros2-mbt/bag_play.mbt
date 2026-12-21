@@ -334,7 +334,6 @@ async fn run_bag_play(
       "/ros2_mbt",
       "bag_player",
       domain_id=config.domain_id,
-      participant_id=91U,
       ip=config.ip,
       multicast_interface?=config.multicast_interface,
     ) {

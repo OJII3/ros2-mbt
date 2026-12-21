@@ -38,7 +38,7 @@ fn schema_message_from_definition(
 ///|
 /// Build an introspection schema model from resolved message sources without
 /// performing any I/O.
-fn resolve_message_schema(
+pub fn resolve_message_schema(
   root_identity : @names.RosTypeIdentity,
   sources : Array[@rosidl.MessageSource],
 ) -> Result[MessageSchema, @errors.RosError] {
@@ -85,4 +85,99 @@ fn resolve_message_schema(
       )
   }
   Ok({ root, definitions, })
+}
+
+///|
+/// Compute the RIHS01 type hash for a message from its resolved sources
+/// without performing any I/O.
+pub fn message_schema_type_hash(
+  root_identity : @names.RosTypeIdentity,
+  sources : Array[@rosidl.MessageSource],
+) -> Result[String, @errors.RosError] {
+  if root_identity.interface_namespace() != "msg" {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "message type hash computation requires a package/msg/Type identity",
+      ),
+    )
+  }
+  let workspace = @rosidl.MessageWorkspace::new()
+  for source in sources {
+    match workspace.add_source(source) {
+      Ok(_) => ()
+      Err(message) => return Err(message)
+    }
+  }
+  for source in sources {
+    let mapping = match
+      @rosidl.MessageImport::new(
+        source.package_name(),
+        "ros/messages/" + source.package_name(),
+        source.package_name(),
+      ) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    match workspace.add_import(mapping) {
+      Ok(_) => ()
+      Err(message) => return Err(message)
+    }
+  }
+  workspace.type_hash(
+    root_identity.package_name(),
+    root_identity.interface_namespace(),
+    root_identity.type_name(),
+  )
+}
+
+///|
+/// Validate a computed RIHS01 type hash against an expected hash, such as the
+/// one advertised by a discovered ROS 2 endpoint.
+pub fn validate_message_type_hash(
+  type_path : String,
+  expected_type_hash : String,
+  actual_type_hash : String,
+) -> Result[Unit, @errors.RosError] {
+  if !@names.ros_type_hash_is_valid(expected_type_hash) {
+    return Err(
+      @errors.RosError::invalid_data(
+        "the advertised ROS message type hash for " +
+        type_path +
+        " is not a valid RIHS01 hash: " +
+        expected_type_hash,
+      ),
+    )
+  }
+  if expected_type_hash != actual_type_hash {
+    return Err(
+      @errors.RosError::invalid_data(
+        "ROS message type hash mismatch for " +
+        type_path +
+        ": advertised " +
+        expected_type_hash +
+        ", local schema has " +
+        actual_type_hash,
+      ),
+    )
+  }
+  Ok(())
+}
+
+///|
+/// Validate that a message schema resolved from sources matches an expected
+/// RIHS01 type hash.
+pub fn validate_message_schema_type_hash(
+  root_identity : @names.RosTypeIdentity,
+  sources : Array[@rosidl.MessageSource],
+  expected_type_hash : String,
+) -> Result[Unit, @errors.RosError] {
+  let actual = match message_schema_type_hash(root_identity, sources) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  validate_message_type_hash(
+    root_identity.to_type_path(),
+    expected_type_hash,
+    actual,
+  )
 }

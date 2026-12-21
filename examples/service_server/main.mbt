@@ -102,7 +102,6 @@ async fn main {
       "/demo",
       "moon_add_two_ints_server",
       domain_id=config.domain_id,
-      participant_id=44U,
       ip=config.ip,
       multicast_interface?=config.multicast_interface,
     ) {

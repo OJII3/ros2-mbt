@@ -48,7 +48,6 @@ async fn main {
       "/demo",
       "moon_image_listener",
       domain_id=config.domain_id,
-      participant_id=43U,
       ip=config.ip,
       multicast_interface?=config.multicast_interface,
     ) {

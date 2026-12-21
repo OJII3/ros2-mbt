@@ -1,6 +1,7 @@
 ///|
 /// Project a ROS topic descriptor into its RTPS SEDP endpoint metadata.
-pub fn ros_topic_to_sedp(
+#warnings("-unused_default_value")
+fn ros_topic_to_sedp(
   topic : @ros_types.RosTopic,
   kind : @rtps_discovery.SedpEndpointKind,
   endpoint_guid : @core.Guid,
@@ -77,7 +78,8 @@ pub fn ros_topic_to_sedp(
 
 ///|
 /// Project a ROS service request topic into its RTPS SEDP endpoint metadata.
-pub fn ros_service_request_to_sedp(
+#warnings("-unused_optional_argument-unused_default_value")
+fn ros_service_request_to_sedp(
   service : @ros_types.RosService,
   kind : @rtps_discovery.SedpEndpointKind,
   endpoint_guid : @core.Guid,
@@ -98,7 +100,8 @@ pub fn ros_service_request_to_sedp(
 
 ///|
 /// Project a ROS service response topic into its RTPS SEDP endpoint metadata.
-pub fn ros_service_response_to_sedp(
+#warnings("-unused_optional_argument-unused_default_value")
+fn ros_service_response_to_sedp(
   service : @ros_types.RosService,
   kind : @rtps_discovery.SedpEndpointKind,
   endpoint_guid : @core.Guid,

@@ -146,7 +146,6 @@ async fn main {
       "/demo",
       "moon_parameter_client",
       domain_id=config.domain_id,
-      participant_id=48U,
       ip=config.ip,
       multicast_interface?=config.multicast_interface,
     ) {

@@ -21,15 +21,45 @@ pub struct Udp {
 }
 
 ///|
+fn bind_error_is_address_in_use(err : Error) -> Bool {
+  match err {
+    @os_error.OsError(_, raw_code~, ..) =>
+      // EADDRINUSE on Linux, macOS/BSD, and Windows respectively.
+      raw_code == 98 || raw_code == 48 || raw_code == 10048
+    _ => false
+  }
+}
+
+///|
+/// Return whether an error from `Udp::bind` indicates that the address is
+/// already in use by another socket. Other bind failures (invalid addresses,
+/// permissions, resource exhaustion) return `false`.
+pub fn udp_bind_error_is_address_in_use(error : @errors.RosError) -> Bool {
+  error.kind() == Io && error.message().contains("address already in use")
+}
+
+///|
 /// Bind a UDP socket to an address.
-/// Return bind failures as `Err`.
+/// Return bind failures as `Err`; address-in-use failures are reported with a
+/// stable message so callers can distinguish them from other bind failures.
 pub async fn Udp::bind(addr : @socket.Addr) -> Result[Udp, @errors.RosError] {
   Ok({
     server: UdpServer(addr),
     receive_buffer: FixedArray::make(MAX_DATAGRAM_SIZE, 0),
     send_lock: Mutex(),
   }) catch {
-    _ => Err(@errors.RosError::io("could not bind UDP socket"))
+    err if bind_error_is_address_in_use(err) =>
+      Err(
+        @errors.RosError::io(
+          "could not bind UDP socket: address already in use",
+        ),
+      )
+    err =>
+      Err(
+        @errors.RosError::io(
+          "could not bind UDP socket: " + Error::to_string(err),
+        ),
+      )
   }
 }
 
@@ -45,7 +75,12 @@ pub async fn Udp::multicast(
     receive_buffer: FixedArray::make(MAX_DATAGRAM_SIZE, 0),
     send_lock: Mutex(),
   }) catch {
-    _ => Err(@errors.RosError::io("could not bind UDP multicast socket"))
+    err =>
+      Err(
+        @errors.RosError::io(
+          "could not bind UDP multicast socket: " + Error::to_string(err),
+        ),
+      )
   }
 }
 

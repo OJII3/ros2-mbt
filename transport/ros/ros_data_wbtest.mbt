@@ -38,7 +38,7 @@ async test "ROS subscription validates the topic identity" {
     Err(message) => fail(message.to_string())
   }
   let publication = match
-    @ros.ros_topic_to_sedp(
+    ros_topic_to_sedp(
       topic,
       Publication,
       @core.Guid::new(prefix, writer_id),
@@ -49,7 +49,7 @@ async test "ROS subscription validates the topic identity" {
   }
   publication.add_unicast_locator(sender_locator)
   assert_true(
-    @ros.RosSubscription::new_for_publication(
+    RosSubscription::new_for_publication(
       other_topic, receiver, reader_id, publication,
     )
     is Err(_),
@@ -95,7 +95,7 @@ async test "ROS subscription receives a payload from the reliable publisher" {
     Err(message) => fail(message.to_string())
   }
   let publication = match
-    @ros.ros_topic_to_sedp(
+    ros_topic_to_sedp(
       topic,
       Publication,
       @core.Guid::new(prefix, writer_id),
@@ -106,7 +106,7 @@ async test "ROS subscription receives a payload from the reliable publisher" {
   }
   publication.add_unicast_locator(sender_locator)
   let subscription = match
-    @ros.ros_topic_to_sedp(
+    ros_topic_to_sedp(
       topic,
       Subscription,
       @core.Guid::new(prefix, reader_id),
@@ -117,7 +117,7 @@ async test "ROS subscription receives a payload from the reliable publisher" {
   }
   subscription.add_unicast_locator(receiver_locator)
   let publisher = match
-    @ros.ReliableRosPublisher::new(
+    ReliableRosPublisher::new(
       {
         topic,
         socket: sender,
@@ -132,7 +132,7 @@ async test "ROS subscription receives a payload from the reliable publisher" {
     Err(message) => fail(message.to_string())
   }
   let subscriber = match
-    @ros.RosSubscription::new_for_publication(
+    RosSubscription::new_for_publication(
       topic, receiver, reader_id, publication,
     ) {
     Ok(value) => value

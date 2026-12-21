@@ -1,6 +1,7 @@
 ///|
 /// Serialize and send one ROS graph-discovery sample as RTPS DATA.
-pub async fn send_ros_discovery_info(
+#warnings("-unused_value")
+async fn send_ros_discovery_info(
   socket : @wire.Udp,
   info : @ros_types.ParticipantEntitiesInfo,
   guid_prefix : @core.GuidPrefix,
@@ -26,7 +27,7 @@ pub async fn send_ros_discovery_info(
 
 ///|
 /// Receive and decode one ROS graph-discovery DATA sample.
-pub async fn receive_ros_discovery_info(
+async fn receive_ros_discovery_info(
   socket : @wire.Udp,
 ) -> Result[
   (@ros_types.ParticipantEntitiesInfo, @socket.Addr),
@@ -62,7 +63,7 @@ pub async fn receive_ros_discovery_info(
 
 ///|
 /// Receive and decode one reliable ROS graph-discovery sample.
-pub async fn receive_ros_discovery_info_reliable(
+async fn receive_ros_discovery_info_reliable(
   reader : @wire.ReliableDataReaderSession,
 ) -> Result[
   (@ros_types.ParticipantEntitiesInfo, @socket.Addr),
