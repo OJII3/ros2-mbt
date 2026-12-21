@@ -76,7 +76,7 @@ pub fn DiscoveryEngine::receive(
           Ok(value) => value
           Err(_) => continue
         }
-        if !self.can_receive_discovery_fragment(
+        if !self.state.can_receive_discovery_fragment(
             message.header().guid_prefix(),
             fragment,
           ) {
@@ -88,16 +88,19 @@ pub fn DiscoveryEngine::receive(
               fragment.reader_id() != @core.EntityId::unknown() {
               continue
             }
-            let reader_index = match
-              self.sedp_reader_index(
+            let (state, reader_index) = match
+              self.state.sedp_reader_index(
                 message.header().guid_prefix(),
                 fragment.writer_id(),
               ) {
               Ok(value) => value
               Err(message) => return Err(message)
             }
+            self.state = state
             let data = match
-              self.sedp_readers[reader_index].reader.accept_data_frag(fragment) {
+              self.state.sedp_readers[reader_index].reader.accept_data_frag(
+                fragment,
+              ) {
               Ok(value) => value
               Err(_) => continue
             }
@@ -125,16 +128,19 @@ pub fn DiscoveryEngine::receive(
               ) {
               continue
             }
-            let reader_index = match
-              self.spdp_fragment_reader_index(
+            let (state, reader_index) = match
+              self.state.spdp_fragment_reader_index(
                 message.header().guid_prefix(),
                 now_ms,
+                self.reader_id,
+                self.writer_id,
               ) {
               Ok(value) => value
               Err(message) => return Err(message)
             }
+            self.state = state
             let data = match
-              self.spdp_fragment_readers[reader_index].reader.accept_best_effort_fragment(
+              self.state.spdp_fragment_readers[reader_index].reader.accept_best_effort_fragment(
                 fragment,
               ) {
               Ok(value) => value
@@ -227,7 +233,7 @@ pub fn DiscoveryEngine::receive(
           Ok(value) => value
           Err(_) => continue
         }
-        let authenticated = self.spdp.has_participant_prefix(
+        let authenticated = self.state.spdp.has_participant_prefix(
           message.header().guid_prefix(),
         )
         match
@@ -253,7 +259,7 @@ pub fn DiscoveryEngine::receive(
           Ok(value) => value
           Err(_) => continue
         }
-        let authenticated = self.spdp.has_participant_prefix(
+        let authenticated = self.state.spdp.has_participant_prefix(
           message.header().guid_prefix(),
         )
         match

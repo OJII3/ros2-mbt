@@ -28,7 +28,7 @@ test "NACK_FRAG heartbeat limit admits the maximum fragment and rejects overflow
     0L,
   )
   assert_eq(rejected.outgoing.length(), 0)
-  assert_eq(engine.sedp_readers.length(), 0)
+  assert_eq(engine.state.sedp_readers.length(), 0)
 
   let accepted = engine_test_receive(
     engine,
@@ -36,7 +36,7 @@ test "NACK_FRAG heartbeat limit admits the maximum fragment and rejects overflow
     at_limit.to_submessage(),
     0L,
   )
-  assert_eq(engine.sedp_readers.length(), 1)
+  assert_eq(engine.state.sedp_readers.length(), 1)
   assert_eq(accepted.outgoing.length(), 16)
   for index in [0, accepted.outgoing.length() - 1] {
     let submessages = accepted.outgoing[index].message.submessages()

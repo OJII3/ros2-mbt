@@ -23,18 +23,18 @@ pub(all) struct DiscoveryEffects {
 }
 
 ///|
-struct DiscoveryRemoteDataReader {
+priv struct DiscoveryRemoteDataReader {
   writer_prefix : @core.GuidPrefix
   writer_id : @core.EntityId
   endpoint_sequences : Array[DiscoveryEndpointSequence]
   reader : @core.ReliableDataReader
-  mut expires_at : Int64?
+  expires_at : Int64?
 }
 
 ///|
-struct DiscoverySpdpWriterSequence {
+priv struct DiscoverySpdpWriterSequence {
   writer_prefix : @core.GuidPrefix
-  mut sequence_number : Int64
+  sequence_number : Int64
 }
 
 ///|
@@ -52,12 +52,7 @@ pub struct DiscoveryEngine {
   priv reader_id : @core.EntityId
   priv writer_id : @core.EntityId
   priv sender : DiscoverySender
-  priv spdp : SpdpState
-  priv mut heartbeat_deadline : Int64?
-  priv mut sedp_readers : Array[DiscoveryRemoteDataReader]
-  priv mut spdp_fragment_readers : Array[DiscoveryRemoteDataReader]
-  priv mut spdp_writer_sequences : Array[DiscoverySpdpWriterSequence]
-  priv mut current_time_ms : Int64
+  priv mut state : DiscoveryEngineState
 }
 
 ///|
@@ -75,12 +70,7 @@ pub fn DiscoveryEngine::new(
     reader_id: config.reader_id,
     writer_id: config.writer_id,
     sender,
-    spdp: SpdpState::new(participant),
-    heartbeat_deadline: None,
-    sedp_readers: [],
-    spdp_fragment_readers: [],
-    spdp_writer_sequences: [],
-    current_time_ms: 0L,
+    state: DiscoveryEngineState::new(SpdpState::new(participant)),
   })
 }
 
@@ -88,22 +78,7 @@ pub fn DiscoveryEngine::new(
 /// Return the earliest deadline for participant expiry, fragment reassembly,
 /// or SEDP heartbeat work.
 pub fn DiscoveryEngine::next_deadline(self : DiscoveryEngine) -> Int64? {
-  let mut deadline = self.spdp.next_deadline()
-  for readers in [self.sedp_readers, self.spdp_fragment_readers] {
-    for remote in readers {
-      if remote.expires_at is Some(expiry) {
-        deadline = match deadline {
-          Some(previous) => Some(previous.min(expiry))
-          None => Some(expiry)
-        }
-      }
-    }
-  }
-  match (deadline, self.heartbeat_deadline) {
-    (Some(a), Some(b)) => Some(a.min(b))
-    (Some(a), None) => Some(a)
-    (None, deadline) => deadline
-  }
+  self.state.next_deadline()
 }
 
 ///|
@@ -112,28 +87,21 @@ pub fn DiscoveryEngine::advance(
   self : DiscoveryEngine,
   now_ms : Int64,
 ) -> DiscoveryEffects {
-  self.current_time_ms = now_ms
-  let expired = fn(remote : DiscoveryRemoteDataReader) {
-    match remote.expires_at {
-      Some(deadline) => now_ms >= deadline
-      None => false
+  let result = self.state.advance(now_ms)
+  self.state = result.state
+  for event in result.events {
+    match event {
+      ParticipantRemoved(guid) =>
+        self.sender.forget_remote_participant(guid.prefix())
+      _ => ()
     }
   }
-  self.sedp_readers = self.sedp_readers.filter(fn(remote) { !expired(remote) })
-  self.spdp_fragment_readers = self.spdp_fragment_readers.filter(fn(remote) {
-    !expired(remote)
-  })
-  let events = self.spdp
-    .expire(now_ms)
-    .map(fn(event) { self.map_participant_event(event) })
-  let outgoing = match self.heartbeat_deadline {
-    Some(deadline) if now_ms >= deadline => {
-      self.heartbeat_deadline = Some(now_ms + 1000L)
-      self.sender.heartbeats(self.spdp.participants_for_read())
-    }
-    _ => []
+  let outgoing = if result.heartbeat_due {
+    self.sender.heartbeats(self.state.spdp.participants_for_read())
+  } else {
+    []
   }
-  { outgoing, events, }
+  { outgoing, events: result.events, }
 }
 
 ///|
@@ -170,8 +138,8 @@ pub fn DiscoveryEngine::announce_sedp(
   dispose : Bool,
 ) -> Result[Array[DiscoveryOutput], @errors.RosError] {
   let result = self.sender.announce_sedp(endpoint, remotes, dispose)
-  if result is Ok(_) && self.heartbeat_deadline is None {
-    self.heartbeat_deadline = Some(0L)
+  if result is Ok(_) {
+    self.state = self.state.schedule_initial_heartbeat()
   }
   result
 }
@@ -181,7 +149,7 @@ pub fn DiscoveryEngine::announce_sedp(
 pub fn DiscoveryEngine::participants(
   self : DiscoveryEngine,
 ) -> Array[SpdpParticipantData] {
-  self.spdp.participants()
+  self.state.spdp.participants()
 }
 
 ///|

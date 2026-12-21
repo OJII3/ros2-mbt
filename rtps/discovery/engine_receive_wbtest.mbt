@@ -275,15 +275,15 @@ test "participant expiry and dispose clear only that participant reliability and
   let other = engine_test_participant(2, 60)
   engine_test_seed_remote(engine, remote)
   engine_test_seed_remote(engine, other)
-  assert_eq(engine.sedp_readers.length(), 2)
-  assert_eq(engine.spdp_fragment_readers.length(), 2)
+  assert_eq(engine.state.sedp_readers.length(), 2)
+  assert_eq(engine.state.spdp_fragment_readers.length(), 2)
   assert_eq(sender_control_count(engine.sender), 2)
   let effects = engine.advance(1000L)
   assert_true(
     effects.events[0] is ParticipantRemoved(guid) &&
     guid == remote.participant_guid(),
   )
-  assert_eq(engine.sedp_readers.length(), 1)
+  assert_eq(engine.state.sedp_readers.length(), 1)
   assert_eq(sender_control_count(engine.sender), 1)
   assert_true(
     sender_control_counts(
@@ -294,12 +294,12 @@ test "participant expiry and dispose clear only that participant reliability and
     is Some(_),
   )
   assert_eq(
-    engine.sedp_readers[0].writer_prefix,
+    engine.state.sedp_readers[0].writer_prefix,
     other.participant_guid().prefix(),
   )
-  assert_eq(engine.spdp_fragment_readers.length(), 1)
+  assert_eq(engine.state.spdp_fragment_readers.length(), 1)
   assert_eq(
-    engine.spdp_fragment_readers[0].writer_prefix,
+    engine.state.spdp_fragment_readers[0].writer_prefix,
     other.participant_guid().prefix(),
   )
   ignore(
@@ -336,8 +336,8 @@ test "participant expiry and dispose clear only that participant reliability and
     effects.events[0] is ParticipantRemoved(guid) &&
     guid == remote.participant_guid(),
   )
-  assert_eq(engine.sedp_readers.length(), 1)
-  assert_eq(engine.spdp_fragment_readers.length(), 1)
+  assert_eq(engine.state.sedp_readers.length(), 1)
+  assert_eq(engine.state.spdp_fragment_readers.length(), 1)
 }
 
 ///|
@@ -356,8 +356,8 @@ test "ready announcement expires participant before rediscovery at the exact dea
   assert_eq(effects.events.length(), 2)
   assert_true(effects.events[0] is ParticipantRemoved(_))
   assert_true(effects.events[1] is Participant(_))
-  assert_eq(engine.sedp_readers.length(), 0)
-  assert_eq(engine.spdp_fragment_readers.length(), 0)
+  assert_eq(engine.state.sedp_readers.length(), 0)
+  assert_eq(engine.state.spdp_fragment_readers.length(), 0)
   assert_eq(engine.participants().length(), 1)
   assert_eq(engine.next_deadline(), Some(2000L))
 }
@@ -790,14 +790,14 @@ test "restarted SPDP announcement allows a peer to restart its SEDP writer" {
     0L,
   )
   assert_true(effects.outgoing.length() > 0)
-  assert_eq(engine.sedp_readers[0].reader.acknowledged_through(), 10L)
+  assert_eq(engine.state.sedp_readers[0].reader.acknowledged_through(), 10L)
   ignore(engine_test_receive(engine, remote, spdp, 1L))
-  assert_eq(engine.sedp_readers.length(), 1)
+  assert_eq(engine.state.sedp_readers.length(), 1)
   let restarted_spdp = remote
     .to_data_submessage(engine.reader_id, engine.writer_id, 4L)
     .to_submessage()
   ignore(engine_test_receive(engine, remote, restarted_spdp, 1L))
-  assert_eq(engine.sedp_readers.length(), 0)
+  assert_eq(engine.state.sedp_readers.length(), 0)
   let restarted = engine_test_data(endpoint, 1L).to_submessage()
   let effects = engine_test_receive(engine, remote, restarted, 1L)
   assert_true(effects.events[0] is Publication(_))

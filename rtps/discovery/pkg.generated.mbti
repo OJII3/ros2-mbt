@@ -145,8 +145,6 @@ pub(all) struct DiscoveryOutput {
   destination : @core.Locator
 }
 
-type DiscoveryRemoteDataReader
-
 pub struct DiscoverySender {
   // private fields
 }
@@ -160,8 +158,6 @@ pub fn DiscoverySender::next_sequence_number(Self) -> Int64
 pub fn DiscoverySender::replay_sedp(Self, SpdpParticipantData) -> Result[Array[DiscoveryOutput], @errors.RosError]
 pub fn DiscoverySender::retransmit_acknack(Self, @core.GuidPrefix, @core.AckNackSubmessage, @core.Locator) -> Result[Array[DiscoveryOutput], @errors.RosError]
 pub fn DiscoverySender::retransmit_nackfrag(Self, @core.GuidPrefix, @core.NackFragSubmessage, @core.Locator) -> Result[Array[DiscoveryOutput], @errors.RosError]
-
-type DiscoverySpdpWriterSequence
 
 type DiscoveryWriter
 
@@ -280,11 +276,11 @@ type SpdpRemoteParticipant
 pub struct SpdpState {
   // private fields
 }
-pub fn SpdpState::expire(Self, Int64) -> Array[ParticipantEvent]
+pub fn SpdpState::expire(Self, Int64) -> (Self, Array[ParticipantEvent])
 pub fn SpdpState::new(SpdpParticipantData) -> Self
 pub fn SpdpState::next_deadline(Self) -> Int64?
 pub fn SpdpState::participants(Self) -> Array[SpdpParticipantData]
-pub fn SpdpState::receive(Self, @core.DataSubmessage, Int64) -> Array[ParticipantEvent]
+pub fn SpdpState::receive(Self, @core.DataSubmessage, Int64) -> (Self, Array[ParticipantEvent])
 
 // Type aliases
 
