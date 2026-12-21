@@ -28,6 +28,80 @@ async test "dynamic decode rejects trailing garbage after the message" {
 }
 
 ///|
+fn malformed_scalar_array_schema() -> @introspection.MessageSchema {
+  let root = @names.RosTypeIdentity::new("test_msgs", "msg", "ScalarArray").unwrap()
+  @schema.resolve_message_schema(root, [
+    @rosidl.MessageSource::new(
+      "test_msgs", "msg", "ScalarArray", "float64[] values",
+    ).unwrap(),
+  ]).unwrap()
+}
+
+///|
+fn malformed_string_array_schema() -> @introspection.MessageSchema {
+  let root = @names.RosTypeIdentity::new("test_msgs", "msg", "StringArray").unwrap()
+  @schema.resolve_message_schema(root, [
+    @rosidl.MessageSource::new(
+      "test_msgs", "msg", "StringArray", "string[] values",
+    ).unwrap(),
+  ]).unwrap()
+}
+
+///|
+fn malformed_nested_array_schema() -> @introspection.MessageSchema {
+  let root = @names.RosTypeIdentity::new("test_msgs", "msg", "NestedArray").unwrap()
+  @schema.resolve_message_schema(root, [
+    @rosidl.MessageSource::new(
+      "test_msgs", "msg", "NestedArray", "Nested[] items",
+    ).unwrap(),
+    @rosidl.MessageSource::new("test_msgs", "msg", "Nested", "float64 x").unwrap(),
+  ]).unwrap()
+}
+
+///|
+async test "dynamic decode rejects huge scalar sequence with a short payload" {
+  let schema = malformed_scalar_array_schema()
+  let writer = @cdr.Writer::new()
+  writer.write_u32(1_000_000U)
+  match @dynamic.decode(schema, writer.to_bytes()) {
+    Ok(_) => fail("expected truncated scalar sequence error")
+    Err(error) => {
+      assert_eq(error.kind(), InvalidData)
+      assert_true(error.message().contains("truncated"))
+    }
+  }
+}
+
+///|
+async test "dynamic decode rejects huge string sequence with a short payload" {
+  let schema = malformed_string_array_schema()
+  let writer = @cdr.Writer::new()
+  writer.write_u32(1_000_000U)
+  match @dynamic.decode(schema, writer.to_bytes()) {
+    Ok(_) => fail("expected truncated string sequence error")
+    Err(error) => {
+      assert_eq(error.kind(), InvalidData)
+      assert_true(error.message().contains("truncated"))
+    }
+  }
+}
+
+///|
+async test "dynamic decode rejects huge nested sequence with a short payload" {
+  let schema = malformed_nested_array_schema()
+  let writer = @cdr.Writer::new()
+  writer.write_u32(1_000_000U)
+  writer.write_f64(1.0)
+  match @dynamic.decode(schema, writer.to_bytes()) {
+    Ok(_) => fail("expected truncated nested sequence error")
+    Err(error) => {
+      assert_eq(error.kind(), InvalidData)
+      assert_true(error.message().contains("truncated"))
+    }
+  }
+}
+
+///|
 async test "dynamic rcl_interfaces schemas use ROS field names" {
   let descriptor_schema = @schema.load_message_schema(
     "rcl_interfaces/msg/ParameterDescriptor",

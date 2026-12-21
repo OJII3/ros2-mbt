@@ -547,6 +547,18 @@ pub fn Image::data(self : Image) -> Array[Byte] {
 }
 
 ///|
+/// Return a view of the image data bytes.
+pub fn Image::data_view(self : Image) -> ArrayView[Byte] {
+  self.data
+}
+
+///|
+/// Return the image data length in bytes.
+pub fn Image::data_length(self : Image) -> Int32 {
+  self.data.length()
+}
+
+///|
 /// Serialize the image as ROS 2 CDR.
 pub fn Image::write_cdr(
   self : Image,
@@ -560,7 +572,7 @@ pub fn Image::write_cdr(
   writer.write_string(self.encoding)
   writer.write_u8(self.is_bigendian)
   writer.write_u32(self.step)
-  writer.write_byte_sequence(Bytes::from_array(self.data))
+  writer.write_byte_sequence_view(self.data)
   Ok(())
 }
 
@@ -610,7 +622,15 @@ pub fn Image::read_cdr(reader : @cdr.Reader) -> Result[Image, @errors.RosError] 
 ///|
 /// Serialize the image as CDR bytes.
 pub fn Image::to_cdr_bytes(self : Image) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(
+    60 +
+    4 +
+    4 +
+    (5 + self.encoding.length() * 3) +
+    1 +
+    4 +
+    (4 + self.data.length() * 1),
+  )
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -687,6 +707,18 @@ pub fn CompressedImage::data(self : CompressedImage) -> Array[Byte] {
 }
 
 ///|
+/// Return a view of the compressed image data bytes.
+pub fn CompressedImage::data_view(self : CompressedImage) -> ArrayView[Byte] {
+  self.data
+}
+
+///|
+/// Return the compressed image data length in bytes.
+pub fn CompressedImage::data_length(self : CompressedImage) -> Int32 {
+  self.data.length()
+}
+
+///|
 /// Serialize the compressed image as ROS 2 CDR.
 pub fn CompressedImage::write_cdr(
   self : CompressedImage,
@@ -696,7 +728,7 @@ pub fn CompressedImage::write_cdr(
     return Err(message)
   }
   writer.write_string(self.format)
-  writer.write_byte_sequence(Bytes::from_array(self.data))
+  writer.write_byte_sequence_view(self.data)
   Ok(())
 }
 
@@ -734,7 +766,9 @@ pub fn CompressedImage::read_cdr(
 pub fn CompressedImage::to_cdr_bytes(
   self : CompressedImage,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(
+    28 + (5 + self.format.length() * 3) + (4 + self.data.length() * 1),
+  )
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -1793,6 +1827,18 @@ pub fn PointCloud2::data(self : PointCloud2) -> Array[Byte] {
 }
 
 ///|
+/// Return a view of the point cloud data bytes.
+pub fn PointCloud2::data_view(self : PointCloud2) -> ArrayView[Byte] {
+  self.data
+}
+
+///|
+/// Return the point cloud data length in bytes.
+pub fn PointCloud2::data_length(self : PointCloud2) -> Int32 {
+  self.data.length()
+}
+
+///|
 /// Return whether all point values are finite.
 pub fn PointCloud2::is_dense(self : PointCloud2) -> Bool {
   self.is_dense
@@ -1818,7 +1864,7 @@ pub fn PointCloud2::write_cdr(
   writer.write_bool(self.is_bigendian)
   writer.write_u32(self.point_step)
   writer.write_u32(self.row_step)
-  writer.write_byte_sequence(Bytes::from_array(self.data))
+  writer.write_byte_sequence_view(self.data)
   writer.write_bool(self.is_dense)
   Ok(())
 }
@@ -1910,7 +1956,9 @@ pub fn PointCloud2::read_cdr(
 pub fn PointCloud2::to_cdr_bytes(
   self : PointCloud2,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(
+    76 + 4 + 4 + 1 + 4 + 4 + (4 + self.data.length() * 1) + 1,
+  )
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }

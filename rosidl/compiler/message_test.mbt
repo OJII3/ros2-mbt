@@ -472,14 +472,31 @@ test "ROS message generator bulk-copies byte collections" {
     "demo", "msg", "Blob", "uint8[] data\nbyte[4] id\nchar[<=8] text",
   ).unwrap()
   let generated = definition.generate_moonbit().unwrap()
+  assert_true(generated.contains("writer.write_byte_sequence_view(self.data)"))
+  assert_true(generated.contains("writer.write_byte_array_view(self.id)"))
+  assert_false(generated.contains("Bytes::from_array"))
   assert_true(
     generated.contains(
-      "writer.write_byte_sequence(Bytes::from_array(self.data))",
+      "pub fn Blob::data_view(self : Blob) -> ArrayView[Byte] {\n  self.data\n}",
     ),
   )
   assert_true(
-    generated.contains("writer.write_byte_array(Bytes::from_array(self.id))"),
+    generated.contains(
+      "pub fn Blob::data_length(self : Blob) -> Int32 {\n  self.data.length()\n}",
+    ),
   )
+  assert_true(
+    generated.contains(
+      "pub fn Blob::id_view(self : Blob) -> ArrayView[Byte] {\n  self.id\n}",
+    ),
+  )
+  assert_true(
+    generated.contains(
+      "pub fn Blob::id_length(self : Blob) -> Int32 {\n  self.id.length()\n}",
+    ),
+  )
+  assert_true(generated.contains("@cdr.Writer::with_capacity("))
+  assert_true(generated.contains("self.data.length() * 1"))
   assert_true(
     generated.contains("reader.read_byte_array_to_array(data_length)"),
   )

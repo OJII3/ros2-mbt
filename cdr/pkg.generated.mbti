@@ -61,7 +61,9 @@ pub fn Writer::write_bool(Self, Bool) -> Unit
 pub fn Writer::write_bounded_string(Self, String, Int32) -> Result[Unit, @errors.RosError]
 pub fn Writer::write_bounded_wstring(Self, String, Int32) -> Result[Unit, @errors.RosError]
 pub fn Writer::write_byte_array(Self, Bytes) -> Unit
+pub fn Writer::write_byte_array_view(Self, ArrayView[Byte]) -> Unit
 pub fn Writer::write_byte_sequence(Self, Bytes) -> Unit
+pub fn Writer::write_byte_sequence_view(Self, ArrayView[Byte]) -> Unit
 pub fn Writer::write_f32(Self, Float) -> Unit
 pub fn Writer::write_f32_array(Self, ArrayView[Float]) -> Unit
 pub fn Writer::write_f32_sequence(Self, ArrayView[Float]) -> Unit

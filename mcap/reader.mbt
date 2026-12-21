@@ -23,19 +23,19 @@ pub enum Record {
 pub struct Reader {
   priv source : &@io.BinaryReader
   priv profile : String
-  priv mut chunk : Bytes?
+  priv mut chunk : BytesView?
   priv mut chunk_offset : Int32
   priv mut ended : Bool
 }
 
 ///|
 priv struct Cursor {
-  bytes : Bytes
+  bytes : BytesView
   mut offset : Int32
 }
 
 ///|
-fn Cursor::new(bytes : Bytes) -> Cursor {
+fn Cursor::new(bytes : BytesView) -> Cursor {
   { bytes, offset: 0, }
 }
 
@@ -45,61 +45,79 @@ fn Cursor::remaining(self : Cursor) -> Int32 {
 }
 
 ///|
-fn Cursor::take(
+fn Cursor::take_view(
   self : Cursor,
   count : Int32,
-) -> Result[Bytes, @errors.RosError] {
+) -> Result[BytesView, @errors.RosError] {
   if count < 0 || count > self.remaining() {
     return Err(@errors.RosError::invalid_data("truncated MCAP record"))
   }
   let start = self.offset
-  self.offset += count
-  Ok(self.bytes[start:self.offset].to_owned())
+  let end = start + count
+  self.offset = end
+  Ok(self.bytes.unsafe_view(start~, end~))
 }
 
 ///|
-fn Cursor::read_u8(self : Cursor) -> Result[Byte, @errors.RosError] {
-  match self.take(1) {
-    Ok(bytes) => Ok(bytes[0])
+fn Cursor::take(
+  self : Cursor,
+  count : Int32,
+) -> Result[Bytes, @errors.RosError] {
+  match self.take_view(count) {
+    Ok(view) => Ok(view.to_owned())
     Err(message) => Err(message)
   }
 }
 
 ///|
-fn Cursor::read_u16(self : Cursor) -> Result[UInt16, @errors.RosError] {
-  let bytes = match self.take(2) {
-    Ok(value) => value
-    Err(message) => return Err(message)
+fn Cursor::read_u8(self : Cursor) -> Result[Byte, @errors.RosError] {
+  let offset = self.offset
+  if offset >= self.bytes.length() {
+    return Err(@errors.RosError::invalid_data("truncated MCAP record"))
   }
+  self.offset = offset + 1
+  Ok(self.bytes[offset])
+}
+
+///|
+fn Cursor::read_u16(self : Cursor) -> Result[UInt16, @errors.RosError] {
+  if self.remaining() < 2 {
+    return Err(@errors.RosError::invalid_data("truncated MCAP record"))
+  }
+  let offset = self.offset
+  self.offset = offset + 2
   Ok(
-    (bytes[0].to_int().reinterpret_as_uint() |
-    (bytes[1].to_int().reinterpret_as_uint() << 8)).to_uint16(),
+    (self.bytes[offset].to_int().reinterpret_as_uint() |
+    (self.bytes[offset + 1].to_int().reinterpret_as_uint() << 8)).to_uint16(),
   )
 }
 
 ///|
 fn Cursor::read_u32(self : Cursor) -> Result[UInt32, @errors.RosError] {
-  let bytes = match self.take(4) {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  if self.remaining() < 4 {
+    return Err(@errors.RosError::invalid_data("truncated MCAP record"))
   }
+  let offset = self.offset
+  self.offset = offset + 4
   Ok(
-    bytes[0].to_int().reinterpret_as_uint() |
-    (bytes[1].to_int().reinterpret_as_uint() << 8) |
-    (bytes[2].to_int().reinterpret_as_uint() << 16) |
-    (bytes[3].to_int().reinterpret_as_uint() << 24),
+    self.bytes[offset].to_int().reinterpret_as_uint() |
+    (self.bytes[offset + 1].to_int().reinterpret_as_uint() << 8) |
+    (self.bytes[offset + 2].to_int().reinterpret_as_uint() << 16) |
+    (self.bytes[offset + 3].to_int().reinterpret_as_uint() << 24),
   )
 }
 
 ///|
 fn Cursor::read_u64(self : Cursor) -> Result[UInt64, @errors.RosError] {
-  let bytes = match self.take(8) {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  if self.remaining() < 8 {
+    return Err(@errors.RosError::invalid_data("truncated MCAP record"))
   }
+  let offset = self.offset
+  self.offset = offset + 8
   let mut value = 0UL
   for index in 0..<8 {
-    value = value | (bytes[index].to_int().to_uint64() << (index * 8))
+    value = value |
+      (self.bytes[offset + index].to_int().to_uint64() << (index * 8))
   }
   Ok(value)
 }
@@ -117,7 +135,7 @@ fn Cursor::read_string(self : Cursor) -> Result[String, @errors.RosError] {
       ),
     )
   }
-  let bytes = match self.take(length.reinterpret_as_int()) {
+  let bytes = match self.take_view(length.reinterpret_as_int()) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -172,7 +190,7 @@ async fn read_exactly(
 }
 
 ///|
-async fn read_raw_record(
+async fn read_raw_record_sequential(
   source : &@io.BinaryReader,
 ) -> Result[(Byte, Bytes), @errors.RosError] {
   let opcode = match read_exactly(source, 1, "record opcode") {
@@ -186,6 +204,52 @@ async fn read_raw_record(
   let length = match Cursor::new(encoded_length).read_u64() {
     Ok(value) => value
     Err(message) => return Err(message)
+  }
+  if length > MCAP_MAX_RECORD_BYTES.to_uint64() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "MCAP record exceeds the 256 MiB size limit",
+      ),
+    )
+  }
+  let payload = match read_exactly(source, length.to_int(), "record payload") {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok((opcode, payload))
+}
+
+///|
+async fn read_raw_record(
+  source : &@io.BinaryReader,
+) -> Result[(Byte, Bytes), @errors.RosError] {
+  let header = source.peek_exactly(9) catch {
+    _ => return read_raw_record_sequential(source)
+  }
+  let opcode = header[0]
+  let mut length = 0UL
+  let mut index = 0
+  while index < 8 {
+    length = length | (header[1 + index].to_int().to_uint64() << (index * 8))
+    index += 1
+  }
+  source.drop_exactly(9) catch {
+    UnexpectedEof =>
+      return Err(@errors.RosError::invalid_data("truncated MCAP record header"))
+    LengthLimitExceeded =>
+      return Err(
+        @errors.RosError::capacity_exceeded(
+          "MCAP record header exceeds the supported size limit",
+        ),
+      )
+    err =>
+      return Err(
+        @errors.RosError::wrap(
+          @errors.RosError::new(Io, Error::to_string(err)),
+          Io,
+          "failed to read MCAP record header",
+        ),
+      )
   }
   if length > MCAP_MAX_RECORD_BYTES.to_uint64() {
     return Err(
@@ -260,7 +324,7 @@ pub fn Reader::profile(self : Reader) -> String {
 ///|
 fn parse_record(
   opcode : Byte,
-  payload : Bytes,
+  payload : BytesView,
 ) -> Result[Record?, @errors.RosError] {
   let cursor = Cursor::new(payload)
   match opcode {
@@ -312,7 +376,7 @@ fn parse_record(
         Err(message) => return Err(message)
       }
       let metadata_bytes = match
-        cursor.take(metadata_length.reinterpret_as_int()) {
+        cursor.take_view(metadata_length.reinterpret_as_int()) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
@@ -351,8 +415,8 @@ fn parse_record(
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      let data = match cursor.take(cursor.remaining()) {
-        Ok(value) => value
+      let data = match cursor.take_view(cursor.remaining()) {
+        Ok(value) => value.to_owned()
         Err(message) => return Err(message)
       }
       Ok(Some(Message(channel_id, sequence, log_time, publish_time, data)))
@@ -367,7 +431,7 @@ fn parse_record(
         Err(message) => return Err(message)
       }
       let metadata_bytes = match
-        cursor.take(metadata_length.reinterpret_as_int()) {
+        cursor.take_view(metadata_length.reinterpret_as_int()) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
@@ -390,7 +454,7 @@ fn parse_record(
       Ok(Some(Metadata(name, metadata)))
     }
     0x0F => {
-      if cursor.take(4) is Err(message) {
+      if cursor.take_view(4) is Err(message) {
         return Err(message)
       }
       match cursor.finish() {
@@ -403,7 +467,7 @@ fn parse_record(
 }
 
 ///|
-fn parse_chunk(payload : Bytes) -> Result[Bytes, @errors.RosError] {
+fn parse_chunk(payload : BytesView) -> Result[BytesView, @errors.RosError] {
   let cursor = Cursor::new(payload)
   for _ in 0..<2 {
     if cursor.read_u64() is Err(message) {
@@ -447,7 +511,7 @@ fn parse_chunk(payload : Bytes) -> Result[Bytes, @errors.RosError] {
       ),
     )
   }
-  let records = match cursor.take(compressed_size.to_int()) {
+  let records = match cursor.take_view(compressed_size.to_int()) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -461,22 +525,40 @@ fn parse_chunk(payload : Bytes) -> Result[Bytes, @errors.RosError] {
 }
 
 ///|
-fn crc32(bytes : Bytes) -> UInt32 {
-  let mut crc = 0xFFFFFFFFU
-  for byte in bytes {
-    crc = crc ^ byte.to_int().reinterpret_as_uint()
+fn crc32_table() -> FixedArray[UInt32] {
+  let table = FixedArray::make(256, 0U)
+  for index in 0..<256 {
+    let mut crc = index.reinterpret_as_uint()
     for _ in 0..<8 {
       crc = if (crc & 1U) == 1U { (crc >> 1) ^ 0xEDB88320U } else { crc >> 1 }
     }
+    table[index] = crc
+  }
+  table
+}
+
+///|
+let crc32_lookup : FixedArray[UInt32] = crc32_table()
+
+///|
+fn crc32(bytes : BytesView) -> UInt32 {
+  let mut crc = 0xFFFFFFFFU
+  let length = bytes.length()
+  let mut index = 0
+  while index < length {
+    let table_index = ((crc ^ bytes[index].to_int().reinterpret_as_uint()) &
+    0xFFU).reinterpret_as_int()
+    crc = (crc >> 8) ^ crc32_lookup[table_index]
+    index += 1
   }
   crc ^ 0xFFFFFFFFU
 }
 
 ///|
 fn next_record_in_chunk(
-  bytes : Bytes,
+  bytes : BytesView,
   offset : Int32,
-) -> Result[(Byte, Bytes, Int32), @errors.RosError] {
+) -> Result[(Byte, BytesView, Int32), @errors.RosError] {
   let cursor = Cursor::new(bytes)
   cursor.offset = offset
   let opcode = match cursor.read_u8() {
@@ -494,7 +576,7 @@ fn next_record_in_chunk(
       ),
     )
   }
-  let payload = match cursor.take(length.to_int()) {
+  let payload = match cursor.take_view(length.to_int()) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

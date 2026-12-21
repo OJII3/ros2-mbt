@@ -91,6 +91,9 @@ test "sensor_msgs Image round trips a camera-sized payload" {
   let encoded = image.to_cdr_bytes().unwrap()
   let decoded = @sensor_msgs.Image::from_cdr_bytes(encoded).unwrap()
   assert_eq(decoded.data().length(), size)
+  assert_eq(decoded.data_length(), size)
+  assert_eq(decoded.data_view().length(), size)
+  assert_eq(decoded.data_view()[0], data[0])
   assert_eq(decoded, image)
 }
 

@@ -1,4 +1,8 @@
 import {
+  "moonbitlang/core/bench",
+} for "wbtest"
+
+import {
   "moonbitlang/core/debug",
   "moonbitlang/core/env",
   "moonbitlang/core/async",

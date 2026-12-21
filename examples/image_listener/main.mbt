@@ -22,7 +22,7 @@ fn is_expected_image(image : @sensor_msgs.Image) -> Bool {
     image.step().reinterpret_as_int() != IMAGE_WIDTH * 3 {
     return false
   }
-  let data = image.data()
+  let data = image.data_view()
   if data.length() != IMAGE_BYTE_LENGTH {
     return false
   }
@@ -96,7 +96,7 @@ async fn main {
           "IMAGE_INVALID index=" +
           index.to_string() +
           " bytes=" +
-          image.data().length().to_string(),
+          image.data_length().to_string(),
         )
         executor.shutdown()
         return Ok(())
@@ -110,7 +110,7 @@ async fn main {
         "received image-" +
         index.to_string() +
         " bytes=" +
-        image.data().length().to_string(),
+        image.data_length().to_string(),
       )
       if received == IMAGE_COUNT {
         let elapsed_ms = @async.now() - first_ms

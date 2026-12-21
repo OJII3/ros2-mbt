@@ -12,13 +12,26 @@ pub fn Reader::read_f64_array(
     return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   self.offset = start + length * 8
-  let values = Array::make(length, 0.0)
-  for index in 0..<length {
-    values[index] = cdr_reader_read_u64(
-      self.bytes,
-      start + index * 8,
-      self.little_endian,
-    ).reinterpret_as_double()
+  let values : Array[Double] = Array::unsafe_make_uninit(length)
+  let bytes = self.bytes
+  let mut index = 0
+  let mut offset = start
+  if self.little_endian {
+    while index < length {
+      values[index] = bytes
+        .unsafe_read_uint64_le(offset)
+        .reinterpret_as_double()
+      index += 1
+      offset += 8
+    }
+  } else {
+    while index < length {
+      values[index] = bytes
+        .unsafe_read_uint64_be(offset)
+        .reinterpret_as_double()
+      index += 1
+      offset += 8
+    }
   }
   Ok(values)
 }
@@ -51,11 +64,26 @@ pub fn Reader::read_f32_array(
     return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   self.offset = start + length * 4
-  let values = Array::make(length, 0.0F)
-  for index in 0..<length {
-    values[index] = Float::reinterpret_from_uint(
-      cdr_reader_read_u32(self.bytes, start + index * 4, self.little_endian),
-    )
+  let values : Array[Float] = Array::unsafe_make_uninit(length)
+  let bytes = self.bytes
+  let mut index = 0
+  let mut offset = start
+  if self.little_endian {
+    while index < length {
+      values[index] = Float::reinterpret_from_uint(
+        bytes.unsafe_read_uint32_le(offset),
+      )
+      index += 1
+      offset += 4
+    }
+  } else {
+    while index < length {
+      values[index] = Float::reinterpret_from_uint(
+        bytes.unsafe_read_uint32_be(offset),
+      )
+      index += 1
+      offset += 4
+    }
   }
   Ok(values)
 }
@@ -88,13 +116,22 @@ pub fn Reader::read_i32_array(
     return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   self.offset = start + length * 4
-  let values = Array::make(length, 0)
-  for index in 0..<length {
-    values[index] = cdr_reader_read_u32(
-      self.bytes,
-      start + index * 4,
-      self.little_endian,
-    ).reinterpret_as_int()
+  let values : Array[Int32] = Array::unsafe_make_uninit(length)
+  let bytes = self.bytes
+  let mut index = 0
+  let mut offset = start
+  if self.little_endian {
+    while index < length {
+      values[index] = bytes.unsafe_read_uint32_le(offset).reinterpret_as_int()
+      index += 1
+      offset += 4
+    }
+  } else {
+    while index < length {
+      values[index] = bytes.unsafe_read_uint32_be(offset).reinterpret_as_int()
+      index += 1
+      offset += 4
+    }
   }
   Ok(values)
 }
@@ -127,13 +164,22 @@ pub fn Reader::read_u32_array(
     return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   self.offset = start + length * 4
-  let values = Array::make(length, 0U)
-  for index in 0..<length {
-    values[index] = cdr_reader_read_u32(
-      self.bytes,
-      start + index * 4,
-      self.little_endian,
-    )
+  let values : Array[UInt32] = Array::unsafe_make_uninit(length)
+  let bytes = self.bytes
+  let mut index = 0
+  let mut offset = start
+  if self.little_endian {
+    while index < length {
+      values[index] = bytes.unsafe_read_uint32_le(offset)
+      index += 1
+      offset += 4
+    }
+  } else {
+    while index < length {
+      values[index] = bytes.unsafe_read_uint32_be(offset)
+      index += 1
+      offset += 4
+    }
   }
   Ok(values)
 }
@@ -160,7 +206,7 @@ pub fn Writer::write_f64_array(
 ) -> Unit {
   self.align(8)
   for value in values {
-    self.buffer.write_double_le(value)
+    self.current.write_double_le(value)
   }
 }
 
@@ -182,7 +228,7 @@ pub fn Writer::write_f32_array(
 ) -> Unit {
   self.align(4)
   for value in values {
-    self.buffer.write_float_le(value)
+    self.current.write_float_le(value)
   }
 }
 
@@ -204,7 +250,7 @@ pub fn Writer::write_i32_array(
 ) -> Unit {
   self.align(4)
   for value in values {
-    self.buffer.write_int_le(value)
+    self.current.write_int_le(value)
   }
 }
 
@@ -226,7 +272,7 @@ pub fn Writer::write_u32_array(
 ) -> Unit {
   self.align(4)
   for value in values {
-    self.buffer.write_uint_le(value)
+    self.current.write_uint_le(value)
   }
 }
 

@@ -970,13 +970,24 @@ async fn RosNode::handle_message(
     self.lock.release()
     return Ok(())
   }
-  self.pending_subscription_payloads.clear()
+  if self.pending_subscription_payloads.length() > 0 {
+    self.pending_subscription_payloads.clear()
+  }
   self.lock.release()
   match self.middleware.dispatch_incoming(incoming) {
     Ok(_) => ()
-    Err(message) => return Err(message)
+    Err(message) => {
+      self.lock.acquire()
+      self.pending_subscription_payloads.clear()
+      self.lock.release()
+      return Err(message)
+    }
   }
   self.lock.acquire()
+  if self.pending_subscription_payloads.length() == 0 {
+    self.lock.release()
+    return Ok(())
+  }
   let pending = self.pending_subscription_payloads.copy()
   self.pending_subscription_payloads.clear()
   self.lock.release()

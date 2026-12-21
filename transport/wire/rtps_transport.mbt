@@ -96,7 +96,7 @@ fn transport_destination_matches(
 fn transport_destination_contexts(
   message : @core.Message,
 ) -> Result[Array[@core.GuidPrefix?], @errors.RosError] {
-  let submessages = message.submessages()
+  let submessages = message.submessages_view()
   if submessages.any(fn(submessage) { submessage.id() == InfoDestination }) {
     message.destination_contexts()
   } else {

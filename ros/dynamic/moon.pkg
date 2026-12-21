@@ -8,6 +8,8 @@ import {
 
 import {
   "moonbitlang/core/async",
+  "moonbitlang/core/bench",
+  "OJII3/ros2-mbt/rosidl",
   "OJII3/ros2-mbt/ros/message_type",
   "OJII3/ros2-mbt/ros/schema",
   "OJII3/ros2-mbt/ros/messages/action_msgs",

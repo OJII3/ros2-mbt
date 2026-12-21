@@ -37,12 +37,19 @@ pub fn Message::submessages(self : Message) -> Array[Submessage] {
 }
 
 ///|
+/// Return a read-only view over the RTPS message submessages without copying.
+pub fn Message::submessages_view(self : Message) -> ArrayView[Submessage] {
+  self.submessages.exact_view()
+}
+
+///|
 /// Return a copy with an INFO_DST submessage before the existing submessages.
 pub fn Message::with_destination_guid_prefix(
   self : Message,
   guid_prefix : GuidPrefix,
 ) -> Message {
   let message = Message::new(self.header)
+  message.submessages.reserve_capacity(self.submessages.length() + 1)
   message.add(InfoDestinationSubmessage::new(guid_prefix).to_submessage())
   for submessage in self.submessages {
     message.add(submessage)
@@ -96,7 +103,7 @@ pub fn Message::to_bytes(self : Message) -> Result[Bytes, @errors.RosError] {
     }
   }
   let buffer = @buffer.Buffer(capacity~)
-  buffer.write_bytesview(self.header.to_bytes())
+  self.header.write_to(buffer)
   for index in 0..<self.submessages.length() {
     let submessage = self.submessages[index]
     buffer.write_byte(submessage.id.to_byte())

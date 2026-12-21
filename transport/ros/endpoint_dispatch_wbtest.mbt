@@ -809,3 +809,343 @@ async test "dispatcher runs every matching route and returns the first error" {
   }
   assert_eq(b_calls, 1)
 }
+
+///|
+fn dispatch_test_message_with_submessage(
+  prefix : @core.GuidPrefix,
+  submessage : @core.Submessage,
+) -> @core.Message {
+  let message = @core.Message::new(
+    @core.Header::new(prefix, dispatch_test_vendor()),
+  )
+  message.add(submessage)
+  message
+}
+
+///|
+async test "dispatcher routes control submessages parsed directly from payload bytes" {
+  let dispatcher = RosEndpointDispatcher::new()
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let reader_id = @core.EntityId::new(b"sub", 0xC7).unwrap()
+  let local_writer_id = @core.EntityId::new(b"pub", 0xC2).unwrap()
+  let remote_writer_id = @core.EntityId::new(b"wrw", 0xC2).unwrap()
+  let remote_reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let mut reader_calls = 0
+  let mut writer_calls = 0
+  let _reader_route = dispatcher.register(
+    Reader,
+    reader_id,
+    @core.Guid::new(remote_prefix, remote_writer_id),
+    async fn(_message, _source) {
+      @async.pause()
+      reader_calls += 1
+      Ok(())
+    },
+    fn() {  },
+  )
+  let _writer_route = dispatcher.register(
+    Writer,
+    local_writer_id,
+    @core.Guid::new(remote_prefix, remote_reader_id),
+    async fn(_message, _source) {
+      @async.pause()
+      writer_calls += 1
+      Ok(())
+    },
+    fn() {  },
+  )
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let source = source_socket.local_addr()
+  let vendor = dispatch_test_vendor()
+  let messages : Array[@core.Message] = [
+    @core.HeartbeatSubmessage::new(reader_id, remote_writer_id, 1L, 2L, 1U)
+    .unwrap()
+    .to_message(remote_prefix, vendor),
+    @core.HeartbeatFragSubmessage::new(reader_id, remote_writer_id, 2L, 1U, 1U)
+    .unwrap()
+    .to_message(remote_prefix, vendor),
+    @core.GapSubmessage::new(reader_id, remote_writer_id, 1L, 2L, 0U, [])
+    .unwrap()
+    .to_message(remote_prefix, vendor),
+    @core.AckNackSubmessage::new(
+      remote_reader_id,
+      local_writer_id,
+      1L,
+      0U,
+      [],
+      1U,
+    )
+    .unwrap()
+    .to_message(remote_prefix, vendor),
+    @core.NackFragSubmessage::new(
+      remote_reader_id,
+      local_writer_id,
+      1L,
+      1U,
+      0U,
+      [],
+      1U,
+    )
+    .unwrap()
+    .to_message(remote_prefix, vendor),
+  ]
+  for message in messages {
+    dispatcher.dispatch(message, source).unwrap()
+  }
+  assert_eq(reader_calls, 3)
+  assert_eq(writer_calls, 2)
+}
+
+///|
+async test "dispatcher skips malformed direct-parsed submessages like full decoders" {
+  let dispatcher = RosEndpointDispatcher::new_buffering_unmatched()
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let reader_id = @core.EntityId::new(b"sub", 0xC7).unwrap()
+  let local_writer_id = @core.EntityId::new(b"pub", 0xC2).unwrap()
+  let remote_writer_id = @core.EntityId::new(b"wrw", 0xC2).unwrap()
+  let remote_reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let data_payload = @core.DataSubmessage::new(
+      reader_id, remote_writer_id, 1L, b"x",
+    )
+    .to_payload()
+    .to_array()
+  data_payload[2] = 0
+  let malformed_data = @core.Submessage::new(
+    Data,
+    @core.DATA_FLAG_LITTLE_ENDIAN | @core.DATA_FLAG_DATA,
+    Bytes::from_array(data_payload),
+  )
+  assert_true(@core.DataSubmessage::from_submessage(malformed_data) is Err(_))
+  let frag_payload = @core.DataFragSubmessage::new(
+      reader_id,
+      remote_writer_id,
+      2L,
+      1U,
+      1U.to_uint16(),
+      4U.to_uint16(),
+      4U,
+      b"abcd",
+    )
+    .unwrap()
+    .to_payload()
+    .to_array()
+  frag_payload[2] = 0
+  let malformed_frag = @core.Submessage::new(
+    DataFrag,
+    @core.DATA_FLAG_LITTLE_ENDIAN,
+    Bytes::from_array(frag_payload),
+  )
+  assert_true(
+    @core.DataFragSubmessage::from_submessage(malformed_frag) is Err(_),
+  )
+  let heartbeat_payload = @core.HeartbeatSubmessage::new(
+      reader_id, remote_writer_id, 1L, 2L, 1U,
+    )
+    .unwrap()
+    .to_payload()
+    .to_array()
+  for index in 8..<16 {
+    heartbeat_payload[index] = 0
+  }
+  let malformed_heartbeat = @core.Submessage::new(
+    Heartbeat,
+    @core.HEARTBEAT_FLAG_LITTLE_ENDIAN,
+    Bytes::from_array(heartbeat_payload),
+  )
+  assert_true(
+    @core.HeartbeatSubmessage::from_submessage(malformed_heartbeat) is Err(_),
+  )
+  let heartbeat_frag_payload = @core.HeartbeatFragSubmessage::new(
+      reader_id, remote_writer_id, 2L, 1U, 1U,
+    )
+    .unwrap()
+    .to_payload()
+    .to_array()
+  heartbeat_frag_payload[16] = 0
+  let malformed_heartbeat_frag = @core.Submessage::new(
+    HeartbeatFrag,
+    @core.HEARTBEAT_FRAG_FLAG_LITTLE_ENDIAN,
+    Bytes::from_array(heartbeat_frag_payload),
+  )
+  assert_true(
+    @core.HeartbeatFragSubmessage::from_submessage(malformed_heartbeat_frag)
+    is Err(_),
+  )
+  let gap_payload = @core.GapSubmessage::new(
+      reader_id,
+      remote_writer_id,
+      1L,
+      2L,
+      0U,
+      [],
+    )
+    .unwrap()
+    .to_payload()
+    .to_array()
+  gap_payload[8] = 3
+  let malformed_gap = @core.Submessage::new(
+    Gap,
+    @core.GAP_FLAG_LITTLE_ENDIAN,
+    Bytes::from_array(gap_payload),
+  )
+  assert_true(@core.GapSubmessage::from_submessage(malformed_gap) is Err(_))
+  let acknack_payload = @core.AckNackSubmessage::new(
+      remote_reader_id,
+      local_writer_id,
+      1L,
+      0U,
+      [],
+      1U,
+    )
+    .unwrap()
+    .to_payload()
+    .to_array()
+  acknack_payload[16] = 1
+  let malformed_acknack = @core.Submessage::new(
+    AckNack,
+    @core.ACKNACK_FLAG_LITTLE_ENDIAN,
+    Bytes::from_array(acknack_payload),
+  )
+  assert_true(
+    @core.AckNackSubmessage::from_submessage(malformed_acknack) is Err(_),
+  )
+  let nackfrag_payload = @core.NackFragSubmessage::new(
+      remote_reader_id,
+      local_writer_id,
+      1L,
+      1U,
+      0U,
+      [],
+      1U,
+    )
+    .unwrap()
+    .to_payload()
+    .to_array()
+  nackfrag_payload[16] = 0
+  let malformed_nackfrag = @core.Submessage::new(
+    NackFrag,
+    @core.NACK_FRAG_FLAG_LITTLE_ENDIAN,
+    Bytes::from_array(nackfrag_payload),
+  )
+  assert_true(
+    @core.NackFragSubmessage::from_submessage(malformed_nackfrag) is Err(_),
+  )
+  let malformed : Array[@core.Submessage] = [
+    malformed_data, malformed_frag, malformed_heartbeat, malformed_heartbeat_frag,
+    malformed_gap, malformed_acknack, malformed_nackfrag,
+  ]
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let source = source_socket.local_addr()
+  for submessage in malformed {
+    dispatcher
+    .dispatch(
+      dispatch_test_message_with_submessage(remote_prefix, submessage),
+      source,
+    )
+    .unwrap()
+  }
+  assert_eq(dispatcher.take_pending_unmatched().length(), 0)
+  let valid = @core.DataSubmessage::new(reader_id, remote_writer_id, 1L, b"ok").to_message(
+    remote_prefix,
+    dispatch_test_vendor(),
+  )
+  dispatcher.dispatch(valid, source).unwrap()
+  assert_eq(dispatcher.take_pending_unmatched().length(), 1)
+}
+
+///|
+async test "dispatcher routes DATA and DATA_FRAG with inline QoS through decoder fallback" {
+  let dispatcher = RosEndpointDispatcher::new()
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let reader_id = @core.EntityId::new(b"sub", 0xC7).unwrap()
+  let remote_writer_id = @core.EntityId::new(b"wrw", 0xC2).unwrap()
+  let mut calls = 0
+  let _route = dispatcher.register(
+    Reader,
+    reader_id,
+    @core.Guid::new(remote_prefix, remote_writer_id),
+    async fn(_message, _source) {
+      @async.pause()
+      calls += 1
+      Ok(())
+    },
+    fn() {  },
+  )
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let source = source_socket.local_addr()
+  let vendor = dispatch_test_vendor()
+  let inline_qos = @core.ParameterList::new()
+  inline_qos.add(@core.Parameter::new(@core.PID_VENDOR_ID, b"\x01\x0F\x00\x00"))
+  let inline_qos_bytes = inline_qos.to_bytes()
+  let data = @core.DataSubmessage::new(
+    reader_id, remote_writer_id, 1L, b"payload",
+  ).with_inline_qos(inline_qos_bytes)
+  dispatcher.dispatch(data.to_message(remote_prefix, vendor), source).unwrap()
+  assert_eq(calls, 1)
+  let frag = @core.DataFragSubmessage::new(
+      reader_id,
+      remote_writer_id,
+      2L,
+      1U,
+      1U.to_uint16(),
+      4U.to_uint16(),
+      4U,
+      b"abcd",
+    )
+    .unwrap()
+    .with_inline_qos(inline_qos_bytes)
+  dispatcher.dispatch(frag.to_message(remote_prefix, vendor), source).unwrap()
+  assert_eq(calls, 2)
+}
+
+///|
+async test "dispatcher deduplicates repeated targets with more than 64 routes" {
+  let dispatcher = RosEndpointDispatcher::new()
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let reader_id = @core.EntityId::new(b"sub", 0xC7).unwrap()
+  let local_writer_id = @core.EntityId::new(b"pub", 0xC2).unwrap()
+  let remote_writer_id = @core.EntityId::new(b"wrw", 0xC2).unwrap()
+  let remote_reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  for _ in 0..<64 {
+    ignore(
+      dispatcher.register(
+        Writer,
+        local_writer_id,
+        @core.Guid::new(remote_prefix, remote_reader_id),
+        async fn(_message, _source) {
+          @async.pause()
+          Ok(())
+        },
+        fn() {  },
+      ),
+    )
+  }
+  let mut calls = 0
+  let _target_route = dispatcher.register(
+    Reader,
+    reader_id,
+    @core.Guid::new(remote_prefix, remote_writer_id),
+    async fn(_message, _source) {
+      @async.pause()
+      calls += 1
+      Ok(())
+    },
+    fn() {  },
+  )
+  let message = @core.Message::new(
+    @core.Header::new(remote_prefix, dispatch_test_vendor()),
+  )
+  message.add(
+    @core.DataSubmessage::new(reader_id, remote_writer_id, 1L, b"one").to_submessage(),
+  )
+  message.add(
+    @core.DataSubmessage::new(reader_id, remote_writer_id, 2L, b"two").to_submessage(),
+  )
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  dispatcher.dispatch(message, source_socket.local_addr()).unwrap()
+  assert_eq(calls, 1)
+}

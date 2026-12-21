@@ -218,7 +218,7 @@ pub fn DiscoverySender::announce_spdp(
       self.next_sequence,
     )
   }
-  let messages : Array[@core.Message] = if data.to_payload().length() + 40 <=
+  let messages : Array[@core.Message] = if data.to_payload_length() + 40 <=
     DISCOVERY_FRAGMENT_SIZE {
     [
       data.to_message(

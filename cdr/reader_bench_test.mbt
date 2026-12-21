@@ -75,3 +75,84 @@ test "bench CDR writer 1080 f64 array" (b : @bench.T) {
     b.keep(writer)
   })
 }
+
+///|
+fn bench_big_endian_f64_payload(count : Int32) -> Bytes {
+  let bytes = Array::make(4 + count * 8, b'\x00')
+  for index in 0..<count {
+    let offset = 4 + index * 8
+    bytes[offset] = b'\x3F'
+    bytes[offset + 1] = b'\xF8'
+  }
+  Bytes::from_array(bytes)
+}
+
+///|
+test "bench CDR reader 1080 f64 array big-endian" (b : @bench.T) {
+  let payload = bench_big_endian_f64_payload(1080)
+  b.bench(fn() {
+    let reader = @cdr.Reader::from_bytes(payload).unwrap()
+    b.keep(reader.read_f64_array(1080).unwrap())
+  })
+}
+
+///|
+test "bench CDR writer bounded string" (b : @bench.T) {
+  b.bench(fn() {
+    let writer = @cdr.Writer::with_capacity(1024)
+    for _ in 0..<32 {
+      ignore(writer.write_bounded_string("sensor_msgs/msg/Image", 64))
+    }
+    b.keep(writer)
+  })
+}
+
+///|
+test "bench CDR writer 1 MiB byte sequence view" (b : @bench.T) {
+  let data = Array::make(1024 * 1024, b'\x5A')
+  b.bench(fn() {
+    let writer = @cdr.Writer::with_capacity(1024 * 1024 + 8)
+    writer.write_byte_sequence_view(data)
+    b.keep(writer.to_bytes())
+  })
+}
+
+///|
+test "bench CDR writer align_to" (b : @bench.T) {
+  b.bench(fn() {
+    let writer = @cdr.Writer::with_capacity(4096)
+    for _ in 0..<64 {
+      writer.write_u8(1)
+      writer.align_to(8)
+    }
+    b.keep(writer)
+  })
+}
+
+///|
+test "bench CDR writer small message with byte array and byte[N]" (b : @bench.T) {
+  let fixed : ReadOnlyArray[Byte] = [1, 2, 3, 4]
+  let small : Array[Byte] = Array::make(16, b'\x5A')
+  b.bench(fn() {
+    let writer = @cdr.Writer::with_capacity(64)
+    writer.write_u32(7U)
+    writer.write_byte_array_view(fixed)
+    writer.write_u32(16U)
+    writer.write_byte_sequence_view(small)
+    b.keep(writer.to_bytes())
+  })
+}
+
+///|
+test "bench CDR writer large string and byte array with large hint" (
+  b : @bench.T,
+) {
+  let text = "x".repeat(64 * 1024)
+  let data = Array::make(256 * 1024, b'\x5A')
+  b.bench(fn() {
+    let writer = @cdr.Writer::with_capacity(1024 * 1024)
+    writer.write_string(text)
+    writer.write_byte_sequence_view(data)
+    b.keep(writer.to_bytes())
+  })
+}

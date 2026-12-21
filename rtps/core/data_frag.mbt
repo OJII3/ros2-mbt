@@ -84,6 +84,13 @@ pub fn DataFragSubmessage::new(
 }
 
 ///|
+fn DataFragSubmessage::with_key_flag(
+  self : DataFragSubmessage,
+) -> DataFragSubmessage {
+  { ..self, flags: self.flags | DATA_FRAG_FLAG_KEY, }
+}
+
+///|
 /// Return a copy carrying an RTPS inline QoS parameter list.
 pub fn DataFragSubmessage::with_inline_qos(
   self : DataFragSubmessage,
@@ -166,6 +173,16 @@ pub fn DataFragSubmessage::serialized_payload(
 }
 
 ///|
+/// Return the serialized DATA_FRAG body length without allocating it.
+pub fn DataFragSubmessage::to_payload_length(
+  self : DataFragSubmessage,
+) -> Int32 {
+  DATA_FRAG_FIXED_BODY_LENGTH +
+  self.inline_qos.length() +
+  self.serialized_payload.length()
+}
+
+///|
 /// Serialize the DATA_FRAG body without its four-byte submessage header.
 pub fn DataFragSubmessage::to_payload(self : DataFragSubmessage) -> Bytes {
   let buffer = @buffer.Buffer(
@@ -237,13 +254,11 @@ pub fn DataFragSubmessage::from_submessage(
     2,
     little_endian,
   )
-  let reader_id = match
-    EntityId::from_bytes(bytes_from(submessage.payload, 4, 4)) {
+  let reader_id = match EntityId::from_bytes_at(submessage.payload, 4) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let writer_id = match
-    EntityId::from_bytes(bytes_from(submessage.payload, 8, 4)) {
+  let writer_id = match EntityId::from_bytes_at(submessage.payload, 8) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -290,13 +305,12 @@ pub fn DataFragSubmessage::from_submessage(
   let mut inline_qos = b""
   let mut payload_offset = inline_qos_offset
   if (submessage.flags() & DATA_FLAG_INLINE_QOS) != 0 {
-    let remaining = bytes_from(
-      submessage.payload,
-      inline_qos_offset,
-      submessage.payload.length() - inline_qos_offset,
-    )
     let (decoded_inline_qos, consumed) = match
-      data_inline_qos_from_bytes(remaining, little_endian) {
+      data_inline_qos_from_payload(
+        submessage.payload,
+        inline_qos_offset,
+        little_endian,
+      ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }

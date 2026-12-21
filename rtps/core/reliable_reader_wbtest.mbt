@@ -224,3 +224,14 @@ test "reliable reader bounds retained GAP ranges" {
   assert_true(reader.has_received_sequence(4000L))
   assert_false(reader.has_received_sequence(10L))
 }
+
+///|
+test "retire_received_range merges at the maximum sequence number" {
+  let reader_id = EntityId::unknown()
+  let writer_id = EntityId::new(b"abc", 0xC2).unwrap()
+  let reader = ReliableDataReader::new(reader_id, writer_id)
+  let max_sequence = 0x7FFFFFFFFFFFFFFFL
+  reader.retire_received_range(max_sequence - 1L, max_sequence - 1L)
+  reader.retire_received_range(max_sequence, max_sequence)
+  assert_eq(reader.retired_received, [(max_sequence - 1L, max_sequence)])
+}
