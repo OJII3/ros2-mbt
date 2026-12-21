@@ -129,41 +129,15 @@ fn find_action_endpoints(
 }
 
 ///|
-/// Wait until a matching ROS topic endpoint is discovered.
-pub async fn RosParticipant::wait_for_topic_endpoint(
-  self : RosParticipant,
-  topic : @ros_types.RosTopic,
-  kind : @rtps_discovery.SedpEndpointKind,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[@rtps_discovery.SedpEndpointData, @errors.RosError] {
-  let timeout_message = "timed out waiting for ROS topic endpoint after " +
-    timeout_ms.to_string() +
-    " ms"
-  let graph = match
-    self.wait_for_discovery_until(
-      fn(graph) { find_topic_endpoint(graph, topic, kind) is Some(_) },
-      timeout_ms,
-      timeout_message,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  match find_topic_endpoint(graph, topic, kind) {
-    Some(endpoint) => Ok(endpoint)
-    None => Err(@errors.RosError::timeout(timeout_message))
-  }
-}
-
-///|
 /// `request_kind` and `response_kind` select the SEDP roles of the remote
 /// service side: `(Subscription, Publication)` for a service server and
 /// `(Publication, Subscription)` for a service client.
-pub async fn RosParticipant::wait_for_service_endpoints(
+async fn RosParticipant::wait_for_service_endpoints(
   self : RosParticipant,
   service : @ros_types.RosService,
   request_kind : @rtps_discovery.SedpEndpointKind,
   response_kind : @rtps_discovery.SedpEndpointKind,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32,
 ) -> Result[
   (@rtps_discovery.SedpEndpointData, @rtps_discovery.SedpEndpointData),
   @errors.RosError,

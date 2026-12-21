@@ -129,7 +129,7 @@ pub fn RosServiceWireFormat::from_vendor_id(
 /// Infer the service wire format from the participant that published a
 /// discovered service endpoint. Unknown participants default to DDS-RPC
 /// inline payloads.
-pub fn RosParticipant::service_wire_format_for(
+fn RosParticipant::service_wire_format_for(
   self : RosParticipant,
   endpoint : @rtps_discovery.SedpEndpointData,
 ) -> RosServiceWireFormat {
@@ -150,14 +150,15 @@ fn service_payload_client_id(guid : @core.Guid) -> UInt64 {
 }
 
 ///|
+/// Internal direct-socket configuration for a `RosServiceClient`.
+///
 /// The request socket sends requests and the response socket receives replies.
 /// Both sockets are borrowed; the caller retains ownership and must close them.
 /// Pass the same socket as `request_socket` and `response_socket` when requests
 /// and responses share one user socket. Direct-socket clients created from this
 /// config read their sockets themselves, so at most one direct reader may block
-/// on a given socket; use the participant/node managed factories when multiple
-/// endpoints must share the user socket.
-pub(all) struct RosServiceClientConfig {
+/// on a given socket; managed clients share the participant user socket.
+priv struct RosServiceClientConfig {
   service : @ros_types.RosService
   request_socket : @wire.Udp
   response_socket : @wire.Udp
@@ -173,13 +174,15 @@ pub(all) struct RosServiceClientConfig {
 ///|
 /// A ROS service client using reliable request/reply DATA endpoints.
 ///
-/// Clients created by `RosParticipant::create_service_client` or
-/// `RosNode::create_service_client` own their local SEDP registrations; call
-/// `close` to unregister them. Node-created clients are attached to executor
-/// dispatch, so `receive_response` waits on queued datagrams instead of reading
-/// the socket. Clients created from a raw `RosServiceClientConfig` are
-/// unmanaged: `close` only stops use and leaves caller-owned endpoints and
-/// sockets untouched.
+/// Create clients with `RosParticipant::create_service_client` or
+/// `RosNode::create_service_client` (or their `*_for` typed variants). They
+/// discover the remote server, register their local SEDP endpoints, and own
+/// those registrations; call `close` to unregister them. Node-created clients
+/// are attached to executor dispatch, so `receive_response` waits on queued
+/// datagrams instead of reading the socket. The payload methods `request`,
+/// `receive_response`, and `receive_request_control` are low-level escape
+/// hatches for callers that already hold serialized CDR; prefer `call` with a
+/// `RosServiceType`.
 pub struct RosServiceClient {
   priv middleware : MiddlewareServiceClient
   priv mut ownership : RosOwnedResources?
@@ -201,11 +204,11 @@ fn RosServiceClient::new_with_dispatch(
 }
 
 ///|
+/// Internal direct-socket constructor used by the managed factories and tests.
 /// `wire_format` defaults to `DdsRpcInline`; use `CycloneDdsPayload` when the
-/// remote service implementation uses Cyclone DDS payload headers. Construction
-/// does not register endpoints; use `RosParticipant::create_service_client`
-/// for a managed client or register endpoints yourself as an escape hatch.
-pub fn RosServiceClient::new(
+/// remote service implementation uses Cyclone DDS payload headers.
+#warnings("-unused_value-unused_optional_argument")
+fn RosServiceClient::new(
   config : RosServiceClientConfig,
   wire_format~ : RosServiceWireFormat = DdsRpcInline,
 ) -> Result[RosServiceClient, @errors.RosError] {
@@ -229,12 +232,11 @@ fn RosServiceClient::ensure_open(
 }
 
 ///|
-/// Unregister endpoints owned by a managed client and stop further use.
+/// Unregister endpoints owned by the client and stop further use.
 ///
-/// Closing an unmanaged client constructed from `RosServiceClientConfig` only
-/// stops use; its caller-owned endpoints remain registered. Closing marks the
-/// handle closed immediately (new operations are rejected) while failed
-/// unregister attempts remain owned and are retried by a later `close`.
+/// Closing marks the handle closed immediately (new operations are rejected)
+/// while failed unregister attempts remain owned and are retried by a later
+/// `close`.
 pub async fn RosServiceClient::close(
   self : RosServiceClient,
 ) -> Result[Unit, @errors.RosError] {
@@ -272,9 +274,9 @@ fn RosServiceClient::is_open(self : RosServiceClient) -> Bool {
 
 ///|
 /// Process one datagram in direct-socket mode without reading the socket.
-/// Dispatcher-owned clients reject this public entry point; their owner routes
-/// datagrams internally.
-pub async fn RosServiceClient::handle_message(
+/// Dispatcher-owned clients reject this internal entry point; their owner
+/// routes datagrams internally.
+async fn RosServiceClient::handle_message(
   self : RosServiceClient,
   message : @core.Message,
   source : @socket.Addr,
@@ -389,14 +391,15 @@ pub async fn RosServiceClient::receive_request_control(
 }
 
 ///|
+/// Internal direct-socket configuration for a `RosServiceServer`.
+///
 /// The request socket receives requests and the response socket sends replies.
 /// Both sockets are borrowed; the caller retains ownership and must close them.
 /// Pass the same socket as `request_socket` and `response_socket` when requests
 /// and responses share one user socket. Direct-socket servers created from this
 /// config read their sockets themselves, so at most one direct reader may block
-/// on a given socket; use the participant/node managed factories when multiple
-/// endpoints must share the user socket.
-pub(all) struct RosServiceServerConfig {
+/// on a given socket; managed servers share the participant user socket.
+priv struct RosServiceServerConfig {
   service : @ros_types.RosService
   request_socket : @wire.Udp
   response_socket : @wire.Udp
@@ -412,13 +415,16 @@ pub(all) struct RosServiceServerConfig {
 ///|
 /// A ROS service server using reliable request/reply DATA endpoints.
 ///
-/// Servers created by `RosParticipant::create_service_server` or
-/// `RosNode::create_service_server` own their local SEDP registrations; call
-/// `close` to unregister them. Node-created servers receive requests through
-/// executor dispatch and can wait in `receive_request` or consume retained
-/// requests with `take_request`. Servers created from a raw
-/// `RosServiceServerConfig` are unmanaged: `close` only stops use and leaves
-/// caller-owned endpoints and sockets untouched.
+/// Create servers with `RosParticipant::create_service_server` or
+/// `RosNode::create_service_server` (or their `*_for` typed variants). They
+/// discover the remote client, register their local SEDP endpoints, and own
+/// those registrations; call `close` to unregister them. Node-created servers
+/// receive requests through executor dispatch and can wait in
+/// `receive_request` or consume retained requests with `take_request`. The
+/// payload methods `receive_request`, `take_request`, and `respond` are
+/// low-level escape hatches for callers that already hold serialized CDR;
+/// prefer `receive_request_for`, `take_request_for`, and `respond_for` with a
+/// `RosServiceType`.
 pub struct RosServiceServer {
   priv middleware : MiddlewareServiceServer
   priv mut ownership : RosOwnedResources?
@@ -440,11 +446,11 @@ fn RosServiceServer::new_with_dispatch(
 }
 
 ///|
+/// Internal direct-socket constructor used by the managed factories and tests.
 /// `wire_format` defaults to `DdsRpcInline`; use `CycloneDdsPayload` when the
-/// remote service implementation uses Cyclone DDS payload headers. Construction
-/// does not register endpoints; use `RosParticipant::create_service_server`
-/// for a managed server or register endpoints yourself as an escape hatch.
-pub fn RosServiceServer::new(
+/// remote service implementation uses Cyclone DDS payload headers.
+#warnings("-unused_value-unused_optional_argument")
+fn RosServiceServer::new(
   config : RosServiceServerConfig,
   wire_format~ : RosServiceWireFormat = DdsRpcInline,
 ) -> Result[RosServiceServer, @errors.RosError] {
@@ -468,12 +474,10 @@ fn RosServiceServer::ensure_open(
 }
 
 ///|
-/// Unregister endpoints owned by a managed server and stop further use.
+/// Unregister endpoints owned by the server and stop further use.
 ///
-/// Closing an unmanaged server constructed from `RosServiceServerConfig` only
-/// stops use; its caller-owned endpoints remain registered. Closing marks the
-/// handle closed immediately while failed unregister attempts remain owned and
-/// are retried by a later `close`.
+/// Closing marks the handle closed immediately while failed unregister attempts
+/// remain owned and are retried by a later `close`.
 pub async fn RosServiceServer::close(
   self : RosServiceServer,
 ) -> Result[Unit, @errors.RosError] {
@@ -550,7 +554,10 @@ pub async fn[Req, Res] RosServiceServer::receive_request_for(
   }
   let request = match service_type.decode_request(payload) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      self.middleware.discard_pending_payload_header(identity)
+      return Err(message)
+    }
   }
   Ok((request, identity, source))
 }
@@ -624,9 +631,9 @@ pub async fn RosServiceServer::receive_response_control(
 
 ///|
 /// Process one datagram in direct-socket mode without reading the socket.
-/// Dispatcher-owned servers reject this public entry point; their owner routes
-/// datagrams internally.
-pub async fn RosServiceServer::handle_message(
+/// Dispatcher-owned servers reject this internal entry point; their owner
+/// routes datagrams internally.
+async fn RosServiceServer::handle_message(
   self : RosServiceServer,
   message : @core.Message,
   source : @socket.Addr,
@@ -681,7 +688,10 @@ pub fn[Req, Res] RosServiceServer::take_request_for(
   let (payload, identity, source) = request
   let decoded = match service_type.decode_request(payload) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      self.middleware.discard_pending_payload_header(identity)
+      return Err(message)
+    }
   }
   Ok(Some((decoded, identity, source)))
 }

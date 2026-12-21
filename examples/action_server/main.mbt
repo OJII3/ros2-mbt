@@ -294,7 +294,6 @@ async fn main {
       "/demo",
       "moon_fibonacci_action_server",
       domain_id=config.domain_id,
-      participant_id=49U,
       ip=config.ip,
       multicast_interface?=config.multicast_interface,
     ) {

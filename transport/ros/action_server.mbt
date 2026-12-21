@@ -1,11 +1,11 @@
 ///|
-/// Transport endpoints for a `RosActionServer`.
+/// Internal transport endpoints for a `RosActionServer`.
 ///
-/// A server created from this raw config composes caller-owned endpoints in
-/// whatever mode they were constructed with; its direct `handle_message`
-/// entry point is available only when none of the constituents is
-/// dispatcher-bound. Each shared socket still requires a single direct reader.
-pub(all) struct RosActionServerConfig {
+/// This composes endpoints in whatever mode they were constructed with; its
+/// direct `handle_message` entry point is available only when none of the
+/// constituents is dispatcher-bound. Each shared socket still requires a
+/// single direct reader.
+priv struct RosActionServerConfig {
   action : @ros_types.RosAction
   send_goal_server : RosServiceServer
   get_result_server : RosServiceServer
@@ -17,13 +17,13 @@ pub(all) struct RosActionServerConfig {
 ///|
 /// ROS action server dispatch and action state handling.
 ///
-/// Managed factories create action servers bound to a route dispatcher whose
-/// constituent service/topic routes are registered once; callers consume
-/// requests with the non-blocking `take_*` APIs from callbacks or timers.
-/// `RosActionServer::new(RosActionServerConfig)` creates a direct-socket
-/// escape hatch where `handle_message` injects datagrams without switching
-/// mode; such a server and its endpoints must be the only direct readers of
-/// their sockets.
+/// Create servers with `RosParticipant::create_action_server` or
+/// `RosNode::create_action_server` (or their `*_for` typed variants); call
+/// `close` to unregister the endpoints they own. Servers are bound to a route
+/// dispatcher whose constituent service/topic routes are registered once;
+/// callers consume requests with the non-blocking `take_*` APIs from callbacks
+/// or timers. The `*_payload` methods are low-level escape hatches for callers
+/// that already hold serialized CDR.
 pub struct RosActionServer {
   priv action : @ros_types.RosAction
   priv send_goal_server : RosServiceServer
@@ -86,7 +86,7 @@ pub fn[GoalMsg] RosActionSendGoalRequest::goal(
 
 ///|
 /// Combine the five transport endpoints for one ROS 2 action server.
-pub fn RosActionServer::new(
+fn RosActionServer::new(
   config : RosActionServerConfig,
 ) -> Result[RosActionServer, @errors.RosError] {
   let action = config.action
@@ -141,12 +141,10 @@ fn RosActionServer::ensure_open(
 }
 
 ///|
-/// Unregister all local endpoints owned by a managed action server and stop
-/// further use.
+/// Unregister all local endpoints owned by the action server and stop further
+/// use.
 ///
-/// Closing an action server composed from `RosActionServerConfig` only stops
-/// action use; caller-owned endpoints and publishers remain untouched. The
-/// handle is marked closed immediately, while failed unregister attempts
+/// The handle is marked closed immediately, while failed unregister attempts
 /// remain owned and are retried by a later `close`.
 pub async fn RosActionServer::close(
   self : RosActionServer,
@@ -254,9 +252,10 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::ensure_action_type(
 
 ///|
 /// Process one datagram in direct-socket mode without reading the socket.
-/// Dispatcher-owned action servers reject this public entry point; their owner
-/// routes datagrams internally.
-pub async fn RosActionServer::handle_message(
+/// Dispatcher-owned action servers reject this internal entry point; their
+/// owner routes datagrams internally.
+#warnings("-unused_value")
+async fn RosActionServer::handle_message(
   self : RosActionServer,
   message : @core.Message,
   source : @socket.Addr,
@@ -306,7 +305,10 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
   let (payload, identity) = request
   let goal = match action_type.decode_goal(payload.goal_payload()) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      self.send_goal_server.middleware.discard_pending_payload_header(identity)
+      return Err(message)
+    }
   }
   Ok(Some(({ goal_id: payload.goal_id(), goal, }, identity)))
 }
@@ -331,7 +333,10 @@ pub fn RosActionServer::take_send_goal_request_payload(
   let (goal_id, goal_payload) = match
     ros_action_parse_send_goal_request(payload) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      self.send_goal_server.middleware.discard_pending_payload_header(identity)
+      return Err(message)
+    }
   }
   Ok(Some(({ goal_id, goal_payload, }, identity)))
 }
@@ -492,7 +497,10 @@ pub fn RosActionServer::take_get_result_request_payload(
   let (payload, identity, _) = request
   let goal_id = match ros_action_goal_id_from_request(payload) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      self.get_result_server.middleware.discard_pending_payload_header(identity)
+      return Err(message)
+    }
   }
   Ok(Some((goal_id, identity)))
 }
@@ -565,7 +573,12 @@ pub fn RosActionServer::take_cancel_goal_request(
   let cancel_request = match
     @ros_types.RosCancelGoalRequest::from_cdr_bytes(payload) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      self.cancel_goal_server.middleware.discard_pending_payload_header(
+        identity,
+      )
+      return Err(message)
+    }
   }
   Ok(Some((cancel_request, identity)))
 }
@@ -717,15 +730,15 @@ test "action feedback payload prefixes the goal id" {
 /// These are the client's endpoints seen from the server side: request
 /// publications, response subscriptions, and the feedback/status
 /// subscriptions.
-pub struct RosActionServerEndpoints {
-  priv send_goal_request_publication : @rtps_discovery.SedpEndpointData
-  priv send_goal_response_subscription : @rtps_discovery.SedpEndpointData
-  priv get_result_request_publication : @rtps_discovery.SedpEndpointData
-  priv get_result_response_subscription : @rtps_discovery.SedpEndpointData
-  priv cancel_goal_request_publication : @rtps_discovery.SedpEndpointData
-  priv cancel_goal_response_subscription : @rtps_discovery.SedpEndpointData
-  priv feedback_subscription : @rtps_discovery.SedpEndpointData
-  priv status_subscription : @rtps_discovery.SedpEndpointData
+priv struct RosActionServerEndpoints {
+  send_goal_request_publication : @rtps_discovery.SedpEndpointData
+  send_goal_response_subscription : @rtps_discovery.SedpEndpointData
+  get_result_request_publication : @rtps_discovery.SedpEndpointData
+  get_result_response_subscription : @rtps_discovery.SedpEndpointData
+  cancel_goal_request_publication : @rtps_discovery.SedpEndpointData
+  cancel_goal_response_subscription : @rtps_discovery.SedpEndpointData
+  feedback_subscription : @rtps_discovery.SedpEndpointData
+  status_subscription : @rtps_discovery.SedpEndpointData
 }
 
 ///|
@@ -758,10 +771,10 @@ fn RosActionServerEndpoints::from_graph(
 
 ///|
 /// Discover the service and topic endpoints for a ROS 2 action server within a bounded timeout.
-pub async fn RosActionServerEndpoints::discover(
+async fn RosActionServerEndpoints::discover(
   participant : RosParticipant,
   action : @ros_types.RosAction,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32,
 ) -> Result[RosActionServerEndpoints, @errors.RosError] {
   let timeout_message = "timed out waiting for ROS action server endpoints after " +
     timeout_ms.to_string() +
@@ -785,7 +798,7 @@ pub async fn RosActionServerEndpoints::discover(
 
 ///|
 /// Return the SendGoal request publication.
-pub fn RosActionServerEndpoints::send_goal_request_publication(
+fn RosActionServerEndpoints::send_goal_request_publication(
   self : RosActionServerEndpoints,
 ) -> @rtps_discovery.SedpEndpointData {
   self.send_goal_request_publication
@@ -793,7 +806,7 @@ pub fn RosActionServerEndpoints::send_goal_request_publication(
 
 ///|
 /// Return the SendGoal response subscription.
-pub fn RosActionServerEndpoints::send_goal_response_subscription(
+fn RosActionServerEndpoints::send_goal_response_subscription(
   self : RosActionServerEndpoints,
 ) -> @rtps_discovery.SedpEndpointData {
   self.send_goal_response_subscription
@@ -801,7 +814,7 @@ pub fn RosActionServerEndpoints::send_goal_response_subscription(
 
 ///|
 /// Return the GetResult request publication.
-pub fn RosActionServerEndpoints::get_result_request_publication(
+fn RosActionServerEndpoints::get_result_request_publication(
   self : RosActionServerEndpoints,
 ) -> @rtps_discovery.SedpEndpointData {
   self.get_result_request_publication
@@ -809,7 +822,7 @@ pub fn RosActionServerEndpoints::get_result_request_publication(
 
 ///|
 /// Return the GetResult response subscription.
-pub fn RosActionServerEndpoints::get_result_response_subscription(
+fn RosActionServerEndpoints::get_result_response_subscription(
   self : RosActionServerEndpoints,
 ) -> @rtps_discovery.SedpEndpointData {
   self.get_result_response_subscription
@@ -817,7 +830,7 @@ pub fn RosActionServerEndpoints::get_result_response_subscription(
 
 ///|
 /// Return the CancelGoal request publication.
-pub fn RosActionServerEndpoints::cancel_goal_request_publication(
+fn RosActionServerEndpoints::cancel_goal_request_publication(
   self : RosActionServerEndpoints,
 ) -> @rtps_discovery.SedpEndpointData {
   self.cancel_goal_request_publication
@@ -825,7 +838,7 @@ pub fn RosActionServerEndpoints::cancel_goal_request_publication(
 
 ///|
 /// Return the CancelGoal response subscription.
-pub fn RosActionServerEndpoints::cancel_goal_response_subscription(
+fn RosActionServerEndpoints::cancel_goal_response_subscription(
   self : RosActionServerEndpoints,
 ) -> @rtps_discovery.SedpEndpointData {
   self.cancel_goal_response_subscription
@@ -833,7 +846,7 @@ pub fn RosActionServerEndpoints::cancel_goal_response_subscription(
 
 ///|
 /// Return the feedback subscription.
-pub fn RosActionServerEndpoints::feedback_subscription(
+fn RosActionServerEndpoints::feedback_subscription(
   self : RosActionServerEndpoints,
 ) -> @rtps_discovery.SedpEndpointData {
   self.feedback_subscription
@@ -841,7 +854,7 @@ pub fn RosActionServerEndpoints::feedback_subscription(
 
 ///|
 /// Return the status subscription.
-pub fn RosActionServerEndpoints::status_subscription(
+fn RosActionServerEndpoints::status_subscription(
   self : RosActionServerEndpoints,
 ) -> @rtps_discovery.SedpEndpointData {
   self.status_subscription

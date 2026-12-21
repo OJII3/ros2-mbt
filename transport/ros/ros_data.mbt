@@ -1,5 +1,8 @@
 ///|
 /// A ROS topic subscription backed by a discovered best-effort RTPS publication.
+///
+/// Low-level direct-socket API used by the CLI. Prefer the managed
+/// `RosNode`/`RosParticipant` subscription factories for library applications.
 pub struct RosSubscription {
   priv topic : @ros_types.RosTopic
   priv reader : @wire.DataReader

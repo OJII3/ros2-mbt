@@ -1,6 +1,6 @@
 ///|
 priv struct ManagedTestContext {
-  participant : @ros.RosParticipant
+  participant : RosParticipant
   user_socket : @wire.Udp
   sender : @wire.Udp
   remote_prefix : @core.GuidPrefix
@@ -30,7 +30,7 @@ async fn managed_test_context() -> ManagedTestContext {
   let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let discovery_destination = discovery_socket.local_addr()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  let participant = @ros.RosParticipant::from_sockets({
+  let participant = RosParticipant::from_sockets({
     discovery_socket,
     user_socket,
     participant: participant_data,
@@ -111,14 +111,14 @@ async fn ManagedTestContext::send_service_server_endpoints(
     self.remote_prefix,
     managed_test_remote_entity(Bytes::from_array([0x70, tag, 0x02]), 0xC2),
   )
-  let request = @ros.ros_service_request_to_sedp(
+  let request = ros_service_request_to_sedp(
     service,
     Subscription,
     request_guid,
     related_endpoint=response_guid,
   ).unwrap()
   request.add_unicast_locator(self.remote_locator)
-  let response = @ros.ros_service_response_to_sedp(
+  let response = ros_service_response_to_sedp(
     service,
     Publication,
     response_guid,
@@ -143,14 +143,14 @@ async fn ManagedTestContext::send_service_client_endpoints(
     self.remote_prefix,
     managed_test_remote_entity(Bytes::from_array([0x71, tag, 0x02]), 0xC7),
   )
-  let request = @ros.ros_service_request_to_sedp(
+  let request = ros_service_request_to_sedp(
     service,
     Publication,
     request_guid,
     related_endpoint=response_guid,
   ).unwrap()
   request.add_unicast_locator(self.remote_locator)
-  let response = @ros.ros_service_response_to_sedp(
+  let response = ros_service_response_to_sedp(
     service,
     Subscription,
     response_guid,
@@ -180,7 +180,7 @@ async fn ManagedTestContext::send_topic_endpoint(
       },
     ),
   )
-  let endpoint = @ros.ros_topic_to_sedp(topic, kind, guid, qos~).unwrap()
+  let endpoint = ros_topic_to_sedp(topic, kind, guid, qos~).unwrap()
   endpoint.add_unicast_locator(self.remote_locator)
   self.send_endpoint(endpoint)
 }
@@ -281,7 +281,7 @@ async test "service pair registration rolls back the first endpoint on collision
   let fresh_request_id = @core.EntityId::new(b"new", 0x03).unwrap()
   let existing_response_guid = @core.Guid::new(prefix, existing_response_id)
   let fresh_request_guid = @core.Guid::new(prefix, fresh_request_id)
-  let existing = @ros.ros_service_response_to_sedp(
+  let existing = ros_service_response_to_sedp(
     service,
     Subscription,
     existing_response_guid,
@@ -423,7 +423,7 @@ async test "parameter discovery and managed client use the target node prefix" {
     ).unwrap()
     context.send_service_server_endpoints(service, tag)
   }
-  let endpoints = @ros.RosParameterEndpoints::discover(
+  let endpoints = RosParameterEndpoints::discover(
     context.participant,
     "/node",
     timeout_ms=1000,
@@ -460,11 +460,11 @@ async test "service wire format detection uses the remote vendor id" {
   let context = managed_test_context()
   defer context.close()
   assert_eq(
-    @ros.RosServiceWireFormat::from_vendor_id(@core.VendorId::new(1, 16)),
+    RosServiceWireFormat::from_vendor_id(@core.VendorId::new(1, 16)),
     CycloneDdsPayload,
   )
   assert_eq(
-    @ros.RosServiceWireFormat::from_vendor_id(@core.VendorId::new(1, 15)),
+    RosServiceWireFormat::from_vendor_id(@core.VendorId::new(1, 15)),
     DdsRpcInline,
   )
   let spdp_writer_id = @core.EntityId::new(

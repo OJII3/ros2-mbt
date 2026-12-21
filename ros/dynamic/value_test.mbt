@@ -1,6 +1,6 @@
 ///|
 async test "dynamic decode round-trips a generated std_msgs String" {
-  let schema = match @introspection.load_message_schema("std_msgs/msg/String") {
+  let schema = match @schema.load_message_schema("std_msgs/msg/String") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -18,7 +18,7 @@ async test "dynamic decode round-trips a generated std_msgs String" {
 
 ///|
 async test "dynamic decode rejects trailing garbage after the message" {
-  let schema = match @introspection.load_message_schema("std_msgs/msg/String") {
+  let schema = match @schema.load_message_schema("std_msgs/msg/String") {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -29,7 +29,7 @@ async test "dynamic decode rejects trailing garbage after the message" {
 
 ///|
 async test "dynamic rcl_interfaces schemas use ROS field names" {
-  let descriptor_schema = @introspection.load_message_schema(
+  let descriptor_schema = @schema.load_message_schema(
     "rcl_interfaces/msg/ParameterDescriptor",
   ).unwrap()
   assert_true(
@@ -59,7 +59,7 @@ async test "dynamic rcl_interfaces schemas use ROS field names" {
   let yaml = @dynamic.to_yaml(decoded).unwrap()
   assert_true(yaml.contains("type: 2\n"))
 
-  let value_schema = @introspection.load_message_schema(
+  let value_schema = @schema.load_message_schema(
     "rcl_interfaces/msg/ParameterValue",
   ).unwrap()
   assert_true(

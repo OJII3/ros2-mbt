@@ -1,11 +1,11 @@
 ///|
-/// Transport endpoints for a `RosActionClient`.
+/// Internal transport endpoints for a `RosActionClient`.
 ///
-/// A client created from this raw config composes caller-owned endpoints in
-/// whatever mode they were constructed with; its direct `handle_message`
-/// entry point is available only when none of the constituents is
-/// dispatcher-bound. Each shared socket still requires a single direct reader.
-pub(all) struct RosActionClientConfig {
+/// This composes endpoints in whatever mode they were constructed with; its
+/// direct `handle_message` entry point is available only when none of the
+/// constituents is dispatcher-bound. Each shared socket still requires a
+/// single direct reader.
+priv struct RosActionClientConfig {
   action : @ros_types.RosAction
   send_goal_client : RosServiceClient
   get_result_client : RosServiceClient
@@ -18,10 +18,13 @@ pub(all) struct RosActionClientConfig {
 /// A ROS 2 action client composed from its three service clients and two
 /// reliable topic subscriptions.
 ///
-/// The typed methods (`send_goal`, `get_result`, `receive_feedback`,
-/// `receive_goal_feedback`, and `cancel_goal`) take a `RosActionType` and
-/// exchange typed goal, result, and feedback values. The `*_payload` methods
-/// are low-level escape hatches for callers that already hold serialized CDR.
+/// Create clients with `RosParticipant::create_action_client` or
+/// `RosNode::create_action_client` (or their `*_for` typed variants); call
+/// `close` to unregister the endpoints they own. The typed methods (`send_goal`,
+/// `get_result`, `receive_feedback`, `receive_goal_feedback`, and `cancel_goal`)
+/// take a `RosActionType` and exchange typed goal, result, and feedback values.
+/// The `*_payload` methods are low-level escape hatches for callers that
+/// already hold serialized CDR.
 pub struct RosActionClient {
   priv action : @ros_types.RosAction
   priv send_goal_client : RosServiceClient
@@ -116,7 +119,7 @@ fn[ResultMsg] ros_action_result_new(
 
 ///|
 /// Combine the five transport endpoints for one ROS 2 action client.
-pub fn RosActionClient::new(
+fn RosActionClient::new(
   config : RosActionClientConfig,
 ) -> Result[RosActionClient, @errors.RosError] {
   let action = config.action
@@ -177,12 +180,10 @@ fn RosActionClient::ensure_open(
 }
 
 ///|
-/// Unregister all local endpoints owned by a managed action client and stop
-/// further use.
+/// Unregister all local endpoints owned by the action client and stop further
+/// use.
 ///
-/// Closing an action client composed from `RosActionClientConfig` only stops
-/// action use; caller-owned endpoints and subscribers remain untouched. The
-/// handle is marked closed immediately, while failed unregister attempts
+/// The handle is marked closed immediately, while failed unregister attempts
 /// remain owned and are retried by a later `close`.
 pub async fn RosActionClient::close(
   self : RosActionClient,
@@ -244,8 +245,9 @@ fn RosActionClient::is_dispatched(self : RosActionClient) -> Bool {
 
 ///|
 /// Process one datagram in direct-socket mode without reading the socket.
-/// Dispatcher-owned action clients reject this public entry point.
-pub async fn RosActionClient::handle_message(
+/// Dispatcher-owned action clients reject this internal entry point.
+#warnings("-unused_value")
+async fn RosActionClient::handle_message(
   self : RosActionClient,
   message : @core.Message,
   source : @socket.Addr,

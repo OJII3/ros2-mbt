@@ -186,7 +186,8 @@ fn RosParticipant::has_local_endpoint_registered(
 
 ///|
 /// Return a snapshot of the local SEDP endpoints registered with this participant.
-pub fn RosParticipant::local_endpoints(
+#warnings("-unused_value")
+fn RosParticipant::local_endpoints(
   self : RosParticipant,
 ) -> Array[@rtps_discovery.SedpEndpointData] {
   self.endpoints.snapshot()
@@ -194,7 +195,8 @@ pub fn RosParticipant::local_endpoints(
 
 ///|
 /// Build one ROS graph-discovery sample from the registered local endpoints.
-pub fn RosParticipant::participant_entities_info(
+#warnings("-unused_value")
+fn RosParticipant::participant_entities_info(
   self : RosParticipant,
   node_namespace : String,
   node_name : String,
@@ -227,7 +229,7 @@ async fn RosParticipantLocked::register_endpoint(
 /// The participant GUID in the endpoint is normalized to the local participant
 /// GUID. The endpoint is retained so it can be announced to participants that
 /// are discovered later.
-pub async fn RosParticipant::register_endpoint(
+async fn RosParticipant::register_endpoint(
   self : RosParticipant,
   endpoint : @rtps_discovery.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
@@ -258,7 +260,7 @@ async fn RosParticipantLocked::unregister_endpoint(
 
 ///|
 /// Dispose and forget one locally registered SEDP endpoint.
-pub async fn RosParticipant::unregister_endpoint(
+async fn RosParticipant::unregister_endpoint(
   self : RosParticipant,
   endpoint_guid : @core.Guid,
 ) -> Result[Unit, @errors.RosError] {
@@ -294,6 +296,8 @@ async fn RosParticipant::rollback_endpoint_registration(
 ///|
 /// When `type_hash` is supplied, it is advertised in the SEDP USER_DATA
 /// parameter as the RIHS01 type hash.
+///
+/// Low-level CLI escape hatch; prefer the managed endpoint factories.
 pub async fn RosParticipant::register_topic_endpoint(
   self : RosParticipant,
   topic : @ros_types.RosTopic,
@@ -374,7 +378,7 @@ async fn RosParticipantLocked::register_service_server(
 ///|
 /// Optional `request_type_hash` and `response_type_hash` values are advertised
 /// in the corresponding SEDP USER_DATA parameters.
-pub async fn RosParticipant::register_service_server(
+async fn RosParticipant::register_service_server(
   self : RosParticipant,
   service : @ros_types.RosService,
   request_reader_id : @core.EntityId,
@@ -451,7 +455,7 @@ async fn RosParticipantLocked::register_service_client(
 ///|
 /// Optional `request_type_hash` and `response_type_hash` values are advertised
 /// in the corresponding SEDP USER_DATA parameters.
-pub async fn RosParticipant::register_service_client(
+async fn RosParticipant::register_service_client(
   self : RosParticipant,
   service : @ros_types.RosService,
   request_writer_id : @core.EntityId,
@@ -547,7 +551,7 @@ async fn RosParticipantLocked::register_ros_discovery_info(
 
 ///|
 /// Register the reliable ROS graph-discovery publication and subscription.
-pub async fn RosParticipant::register_ros_discovery_info(
+async fn RosParticipant::register_ros_discovery_info(
   self : RosParticipant,
   publication_id : @core.EntityId,
   subscription_id : @core.EntityId,
@@ -560,6 +564,8 @@ pub async fn RosParticipant::register_ros_discovery_info(
 ///|
 /// Register the default ROS graph endpoints (`b"gph"` publication and
 /// subscription) and enable `ros_discovery_info` exchange.
+///
+/// Low-level CLI/graph setup helper.
 pub async fn RosParticipant::register_default_ros_discovery_info(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {

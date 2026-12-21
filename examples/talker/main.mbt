@@ -17,7 +17,6 @@ async fn main {
       "/demo",
       "moon_talker",
       domain_id=config.domain_id,
-      participant_id=42U,
       ip=config.ip,
       multicast_interface?=config.multicast_interface,
     ) {

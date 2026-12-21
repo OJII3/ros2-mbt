@@ -15,14 +15,14 @@ async test "typed message endpoints advertise the descriptor identity" {
   defer discovery_socket.close()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer user_socket.close()
-  let participant = @ros.RosParticipant::from_sockets({
+  let participant = RosParticipant::from_sockets({
     discovery_socket,
     user_socket,
     participant,
     domain_id: 0,
     first_sequence_number: 1L,
   }).unwrap()
-  let node = @ros.RosNode::new(participant, "/typed_test", "typed_test").unwrap()
+  let node = RosNode::new(participant, "/typed_test", "typed_test").unwrap()
   defer node.close()
 
   let string_support = @ros_types.StringMessage::type_support().unwrap()
@@ -85,14 +85,14 @@ async test "typed message endpoints support explicit best-effort QoS" {
   defer discovery_socket.close()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer user_socket.close()
-  let participant = @ros.RosParticipant::from_sockets({
+  let participant = RosParticipant::from_sockets({
     discovery_socket,
     user_socket,
     participant,
     domain_id: 0,
     first_sequence_number: 1L,
   }).unwrap()
-  let node = @ros.RosNode::new(participant, "/be_test", "be_test").unwrap()
+  let node = RosNode::new(participant, "/be_test", "be_test").unwrap()
   defer node.close()
 
   let string_support = @ros_types.StringMessage::type_support().unwrap()

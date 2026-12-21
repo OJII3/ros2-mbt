@@ -32,18 +32,23 @@ import {
 - `cdr` — CDR readers and writers
 - `errors` — structured errors (`ErrorKind`, `RosError`, context/cause chains)
 - `mcap` — streaming MCAP record reader
-- `ros` — ROS names, endpoints, message types, schema introspection, and
-  dynamic YAML decoding
+- `ros` — ROS names, endpoints, message types, and built-in message structs
+- `ros/introspection` — pure schema model and resolver
+- `ros/schema` — native `.msg` schema loader with `AMENT_PREFIX_PATH` lookup,
+  built-in fallbacks, RIHS01 type-hash validation, and caching
+- `ros/dynamic` — dynamic message decoding and YAML formatting
 - `rosbag` — ROS 2 MCAP catalog and playback scheduling
 - `rosidl` — `.msg`, `.srv`, and `.action` parsing and codec generation
 - `rtps` — RTPS wire and discovery types
-- `transport` — raw UDP/RTPS transport, discovery, and ROS topics, services,
-  actions, and parameters
+- `transport` — high-level ROS node, executor, and endpoint APIs over raw
+  UDP/RTPS transport and discovery
 
-The top-level `ros`, `rtps`, `rosidl`, and `transport` packages re-export the
-public APIs of their canonical subpackages. Import a subpackage directly when a
-narrower dependency is preferred (generated messages depend on
-`ros/message_type` and `ros/names`).
+The top-level `ros` and `rtps` packages re-export the public APIs of their
+canonical subpackages. `transport` exposes a curated high-level facade; import
+`transport/ros`, `transport/discovery`, and `transport/wire` directly for
+low-level APIs. Schema loading and dynamic decoding are not re-exported by
+`ros`; import `ros/schema` and `ros/dynamic` directly (generated messages depend
+on `ros/message_type` and `ros/names`).
 
 ## Quick start
 
@@ -118,8 +123,11 @@ ros2-mbt topic echo /chatter
 ```
 
 Schema definitions under `AMENT_PREFIX_PATH` are used when available, with
-bundled fallbacks for commonly used message types. The `ros2` executable is not
-required. The reader attaches to one publisher per invocation.
+bundled fallbacks for commonly used message types. The CLI validates the
+publisher's advertised RIHS01 type hash against the local schema and fails on
+mismatch; if no type hash is advertised, resolution falls back to the
+discovered type name. The `ros2` executable is not required. The reader attaches
+to one publisher per invocation.
 
 Replay a ROS 2 MCAP bag at its recorded timing:
 
@@ -144,9 +152,10 @@ durability cannot be replayed.
 ## Library usage
 
 `transport.RosNode` groups publishers, subscriptions, and timers.
-`RosNode::new_ddsi` creates a DDSI participant; participant IDs must be unique
-for each participant on the same host and domain. Endpoints default to reliable,
-volatile QoS and can be configured with `@rtps.SedpQos`.
+`RosNode::new_ddsi` creates a DDSI participant; when `participant_id` is
+omitted, an available ID is selected automatically. Explicit participant IDs
+must be unique for each participant on the same host and domain. Endpoints
+default to reliable, volatile QoS and can be configured with `@rtps.SedpQos`.
 
 ```moonbit nocheck
 import {
@@ -160,7 +169,6 @@ async main {
     "/demo",
     "talker",
     domain_id=0U,
-    participant_id=42U,
     ip=0x7F000001U,
   ).unwrap()
   let topic_type = @ros.RosTopicType::from_name(
@@ -228,7 +236,7 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 - Running multiple participants on the same host can be unreliable on macOS
   because of UDP multicast port sharing.
 - Not every ROS 2 message type or QoS combination has been tested.
-- Introspection and `ros/dynamic` decode messages and format YAML; dynamic
+- `ros/schema` and `ros/dynamic` decode messages and format YAML; dynamic
   message encoding is not implemented.
 
 ## Development

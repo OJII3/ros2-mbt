@@ -19,10 +19,18 @@ pub struct RosNode {
 }
 
 ///|
+priv enum RosSubscriptionQueueOverflowPolicy {
+  DropOldest
+  DropNewest
+}
+
+///|
 priv struct RosNodeSubscriptionState {
   topic : @ros_types.RosTopic
   reader_id : @core.EntityId
   qos : MiddlewareQos
+  queue_capacity : Int32
+  overflow_policy : RosSubscriptionQueueOverflowPolicy
   callback : async (Bytes) -> Result[Unit, @errors.RosError]
   mut readers : Array[RosNodeSubscriptionReader]
   mut active : Bool
@@ -313,10 +321,60 @@ pub async fn[T] RosNodePublisher::publish_without_heartbeat(
 }
 
 ///|
+fn RosNode::pending_subscription_count(
+  self : RosNode,
+  reader_id : @core.EntityId,
+) -> Int32 {
+  let mut count = 0
+  for item in self.pending_subscription_payloads {
+    if item.reader_id == reader_id {
+      count += 1
+    }
+  }
+  count
+}
+
+///|
+fn RosNode::enqueue_pending_subscription_payload(
+  self : RosNode,
+  reader_id : @core.EntityId,
+  payload : Bytes,
+  capacity : Int32,
+  overflow_policy : RosSubscriptionQueueOverflowPolicy,
+) -> Unit {
+  if capacity <= 0 {
+    return
+  }
+  match overflow_policy {
+    DropOldest =>
+      while self.pending_subscription_count(reader_id) >= capacity {
+        let mut removed = false
+        for index in 0..<self.pending_subscription_payloads.length() {
+          if self.pending_subscription_payloads[index].reader_id == reader_id {
+            ignore(self.pending_subscription_payloads.remove(index))
+            removed = true
+            break
+          }
+        }
+        if !removed {
+          break
+        }
+      }
+    DropNewest =>
+      if self.pending_subscription_count(reader_id) >= capacity {
+        return
+      }
+  }
+  self.pending_subscription_payloads.push({ reader_id, payload, })
+}
+
+///|
 fn RosNode::register_subscription_reader_route(
   self : RosNode,
   reader_id : @core.EntityId,
   reader : MiddlewareReader,
+  queue_capacity : Int32,
+  overflow_policy : RosSubscriptionQueueOverflowPolicy,
 ) -> UInt64 {
   let endpoint_guid = reader.endpoint_guid
   self.middleware.register_route(
@@ -333,26 +391,43 @@ fn RosNode::register_subscription_reader_route(
         return Ok(())
       }
       let incoming = reader.incoming_sample_upper_bound(message)
-      if incoming > 0 &&
-        self.pending_subscription_payloads.length() + incoming >
-        ROS_SUBSCRIPTION_QUEUE_CAPACITY {
-        return Err(
-          @errors.RosError::capacity_exceeded(
-            "the ROS node subscription dispatch queue is full",
-          ),
-        )
-      }
       let payloads = match reader.take_incoming({ message, source, }) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      for payload in payloads {
-        self.pending_subscription_payloads.push({ reader_id, payload, })
+      if incoming > 0 {
+        for payload in payloads {
+          self.enqueue_pending_subscription_payload(
+            reader_id, payload, queue_capacity, overflow_policy,
+          )
+        }
       }
       Ok(())
     },
     fn() {  },
   )
+}
+
+///|
+fn MiddlewareQos::subscription_queue_policy(
+  self : MiddlewareQos,
+) -> Result[(Int32, RosSubscriptionQueueOverflowPolicy), @errors.RosError] {
+  let history = self.history()
+  if history == @rtps_discovery.HISTORY_KEEP_LAST {
+    let depth = self.depth()
+    if depth <= 0 {
+      return Err(
+        @errors.RosError::invalid_argument(
+          "ROS topic history depth must be positive",
+        ),
+      )
+    }
+    Ok((depth, DropOldest))
+  } else if history == @rtps_discovery.HISTORY_KEEP_ALL {
+    Ok((ROS_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY, DropNewest))
+  } else {
+    Err(@errors.RosError::invalid_argument("ROS topic history QoS is invalid"))
+  }
 }
 
 ///|
@@ -377,6 +452,11 @@ pub async fn[T] RosNode::create_subscription(
         "only volatile durability is supported for user topics",
       ),
     )
+  }
+  let (queue_capacity, overflow_policy) = match
+    middleware_qos.subscription_queue_policy() {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   let reader_id = match self.next_entity_id(0x04) {
     Ok(value) => value
@@ -424,7 +504,9 @@ pub async fn[T] RosNode::create_subscription(
         return Err(message)
       }
     }
-    let route_id = self.register_subscription_reader_route(reader_id, reader)
+    let route_id = self.register_subscription_reader_route(
+      reader_id, reader, queue_capacity, overflow_policy,
+    )
     readers.push({ reader, route_id, })
   }
   self.lock.acquire()
@@ -442,6 +524,8 @@ pub async fn[T] RosNode::create_subscription(
     topic,
     reader_id,
     qos: middleware_qos,
+    queue_capacity,
+    overflow_policy,
     callback: message_callback,
     readers,
     active: true,
@@ -517,6 +601,8 @@ fn RosNode::add_publication(
     let route_id = self.register_subscription_reader_route(
       subscription.reader_id,
       reader,
+      subscription.queue_capacity,
+      subscription.overflow_policy,
     )
     self.subscriptions[index].readers.push({ reader, route_id, })
   }

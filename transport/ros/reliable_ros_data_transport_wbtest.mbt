@@ -37,21 +37,13 @@ async test "reliable ROS publisher and subscription exchange a CDR payload" {
     Err(message) => fail(message.to_string())
   }
   let publication = match
-    @ros.ros_topic_to_sedp(
-      topic,
-      Publication,
-      @core.Guid::new(prefix, writer_id),
-    ) {
+    ros_topic_to_sedp(topic, Publication, @core.Guid::new(prefix, writer_id)) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   publication.add_unicast_locator(sender_locator)
   let subscription = match
-    @ros.ros_topic_to_sedp(
-      topic,
-      Subscription,
-      @core.Guid::new(prefix, reader_id),
-    ) {
+    ros_topic_to_sedp(topic, Subscription, @core.Guid::new(prefix, reader_id)) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -61,7 +53,7 @@ async test "reliable ROS publisher and subscription exchange a CDR payload" {
     Err(message) => fail(message.to_string())
   }
   let second_subscription = match
-    @ros.ros_topic_to_sedp(
+    ros_topic_to_sedp(
       topic,
       Subscription,
       @core.Guid::new(prefix, second_reader_id),
@@ -71,7 +63,7 @@ async test "reliable ROS publisher and subscription exchange a CDR payload" {
   }
   second_subscription.add_unicast_locator(second_receiver_locator)
   let publisher = match
-    @ros.ReliableRosPublisher::new(
+    ReliableRosPublisher::new(
       {
         topic,
         socket: sender,
@@ -90,7 +82,7 @@ async test "reliable ROS publisher and subscription exchange a CDR payload" {
     Err(message) => fail(message.to_string())
   }
   let subscriber = match
-    @ros.ReliableRosSubscription::new_for_publication({
+    ReliableRosSubscription::new_for_publication({
       topic,
       socket: receiver,
       guid_prefix: prefix,
@@ -102,7 +94,7 @@ async test "reliable ROS publisher and subscription exchange a CDR payload" {
     Err(message) => fail(message.to_string())
   }
   let second_subscriber = match
-    @ros.ReliableRosSubscription::new_for_publication({
+    ReliableRosSubscription::new_for_publication({
       topic,
       socket: second_receiver,
       guid_prefix: prefix,
@@ -208,7 +200,7 @@ fn reliable_ros_test_subscription(
   reader_id : @core.EntityId,
   locator : @core.Locator,
 ) -> @rtps_discovery.SedpEndpointData {
-  let subscription = @ros.ros_topic_to_sedp(
+  let subscription = ros_topic_to_sedp(
     topic,
     Subscription,
     @core.Guid::new(prefix, reader_id),
@@ -253,7 +245,7 @@ async test "reliable ROS publisher keeps sequences and later subscriptions coher
   let second_subscription = reliable_ros_test_subscription(
     topic, prefix, second_reader_id, second_locator,
   )
-  let publisher = @ros.ReliableRosPublisher::new(
+  let publisher = ReliableRosPublisher::new(
     {
       topic,
       socket: sender,

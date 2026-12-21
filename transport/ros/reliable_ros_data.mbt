@@ -1,5 +1,5 @@
 ///|
-struct ReliableRosTarget {
+priv struct ReliableRosTarget {
   endpoint_guid : @core.Guid
   reliable_writer : @wire.ReliableDataWriter?
   best_effort_writer : @wire.DataWriter?
@@ -67,7 +67,7 @@ fn reliable_ros_target_new(
 
 ///|
 /// `socket` is borrowed; the caller retains ownership and closes it.
-pub(all) struct ReliableRosPublisherConfig {
+priv struct ReliableRosPublisherConfig {
   topic : @ros_types.RosTopic
   socket : @wire.Udp
   guid_prefix : @core.GuidPrefix
@@ -78,16 +78,16 @@ pub(all) struct ReliableRosPublisherConfig {
 
 ///|
 /// A reliable ROS topic publisher that can add discovered subscriptions.
-pub struct ReliableRosPublisher {
-  priv topic : @ros_types.RosTopic
-  priv socket : @wire.Udp
-  priv guid_prefix : @core.GuidPrefix
-  priv vendor_id : @core.VendorId
-  priv writer_id : @core.EntityId
-  priv mut writers : Array[ReliableRosTarget]
-  priv mut next_sequence_number : Int64
-  priv mut dispatcher : RosEndpointDispatcher?
-  priv route_lock : @async.Mutex?
+priv struct ReliableRosPublisher {
+  topic : @ros_types.RosTopic
+  socket : @wire.Udp
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  writer_id : @core.EntityId
+  mut writers : Array[ReliableRosTarget]
+  mut next_sequence_number : Int64
+  mut dispatcher : RosEndpointDispatcher?
+  route_lock : @async.Mutex?
 }
 
 ///|
@@ -119,7 +119,8 @@ fn ReliableRosPublisher::build(
 ///|
 /// When `subscription` is supplied, it must match the topic and is added as
 /// the initial discovered subscription; it defaults to no subscription.
-pub fn ReliableRosPublisher::new(
+#warnings("-unused_value-unused_default_value")
+fn ReliableRosPublisher::new(
   config : ReliableRosPublisherConfig,
   subscription? : @rtps_discovery.SedpEndpointData,
 ) -> Result[ReliableRosPublisher, @errors.RosError] {
@@ -213,7 +214,7 @@ fn ReliableRosPublisher::stop_dispatch(self : ReliableRosPublisher) -> Unit {
 
 ///|
 /// Add a matching discovered subscription to this topic publisher.
-pub fn ReliableRosPublisher::add_subscription(
+fn ReliableRosPublisher::add_subscription(
   self : ReliableRosPublisher,
   subscription : @rtps_discovery.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
@@ -271,7 +272,7 @@ pub fn ReliableRosPublisher::add_subscription(
 
 ///|
 /// Remove a subscription that left the topic.
-pub fn ReliableRosPublisher::remove_subscription(
+fn ReliableRosPublisher::remove_subscription(
   self : ReliableRosPublisher,
   endpoint_guid : @core.Guid,
 ) -> Unit {
@@ -288,7 +289,7 @@ pub fn ReliableRosPublisher::remove_subscription(
 
 ///|
 /// Remove all subscriptions owned by a participant that left the domain.
-pub fn ReliableRosPublisher::remove_subscriptions_from_participant(
+fn ReliableRosPublisher::remove_subscriptions_from_participant(
   self : ReliableRosPublisher,
   participant_prefix : @core.GuidPrefix,
 ) -> Unit {
@@ -305,7 +306,7 @@ pub fn ReliableRosPublisher::remove_subscriptions_from_participant(
 
 ///|
 /// Return the ROS topic represented by this publisher.
-pub fn ReliableRosPublisher::topic(
+fn ReliableRosPublisher::topic(
   self : ReliableRosPublisher,
 ) -> @ros_types.RosTopic {
   self.topic
@@ -313,15 +314,14 @@ pub fn ReliableRosPublisher::topic(
 
 ///|
 /// Return the number of matching remote subscriptions currently attached.
-pub fn ReliableRosPublisher::subscriber_count(
-  self : ReliableRosPublisher,
-) -> Int32 {
+fn ReliableRosPublisher::subscriber_count(self : ReliableRosPublisher) -> Int32 {
   self.writers.length()
 }
 
 ///|
 /// Return the next RTPS sequence number that will be published.
-pub fn ReliableRosPublisher::next_sequence_number(
+#warnings("-unused_value")
+fn ReliableRosPublisher::next_sequence_number(
   self : ReliableRosPublisher,
 ) -> Int64 {
   self.next_sequence_number
@@ -329,9 +329,7 @@ pub fn ReliableRosPublisher::next_sequence_number(
 
 ///|
 /// Return the number of samples retained for retransmission.
-pub fn ReliableRosPublisher::history_length(
-  self : ReliableRosPublisher,
-) -> Int32 {
+fn ReliableRosPublisher::history_length(self : ReliableRosPublisher) -> Int32 {
   self.writers.fold(init=0, fn(length, target) {
     match target.reliable_writer {
       Some(writer) => length.max(writer.history_length())
@@ -342,7 +340,8 @@ pub fn ReliableRosPublisher::history_length(
 
 ///|
 /// Bind every attached reliable target to a bounded KEEP_ALL history.
-pub fn ReliableRosPublisher::set_keep_all_history_limits(
+#warnings("-unused_value")
+fn ReliableRosPublisher::set_keep_all_history_limits(
   self : ReliableRosPublisher,
   max_samples : Int32,
   max_bytes : Int32,
@@ -362,7 +361,8 @@ pub fn ReliableRosPublisher::set_keep_all_history_limits(
 
 ///|
 /// Bind every attached reliable target to a bounded KEEP_LAST history.
-pub fn ReliableRosPublisher::set_keep_last_history_limits(
+#warnings("-unused_value")
+fn ReliableRosPublisher::set_keep_last_history_limits(
   self : ReliableRosPublisher,
   max_samples : Int32,
   max_bytes : Int32,
@@ -396,7 +396,7 @@ pub fn ReliableRosPublisher::set_keep_last_history_limits(
 /// next publish (and subscriptions added later) use a fresh sequence number.
 /// Retrying the payload publishes a new sample rather than reusing the failed
 /// sequence number.
-pub async fn ReliableRosPublisher::publish(
+async fn ReliableRosPublisher::publish(
   self : ReliableRosPublisher,
   serialized_payload : Bytes,
 ) -> Result[Unit, @errors.RosError] {
@@ -497,7 +497,7 @@ pub async fn ReliableRosPublisher::publish(
 
 ///|
 /// Announce the retained samples to the remote reliable reader.
-pub async fn ReliableRosPublisher::send_heartbeat(
+async fn ReliableRosPublisher::send_heartbeat(
   self : ReliableRosPublisher,
 ) -> Result[Unit, @errors.RosError] {
   let writers : Array[ReliableRosTarget] = []
@@ -553,7 +553,8 @@ async fn[T] ReliableRosPublisher::receive_control_submessage(
 
 ///|
 /// Receive a matching ACKNACK and retransmit requested samples.
-pub async fn ReliableRosPublisher::receive_acknack(
+#warnings("-unused_value")
+async fn ReliableRosPublisher::receive_acknack(
   self : ReliableRosPublisher,
 ) -> Result[(@core.AckNackSubmessage, @socket.Addr), @errors.RosError] {
   self.receive_control_submessage(
@@ -564,7 +565,8 @@ pub async fn ReliableRosPublisher::receive_acknack(
 
 ///|
 /// Apply an ACKNACK directly and retransmit requested samples.
-pub async fn ReliableRosPublisher::handle_acknack(
+#warnings("-unused_value")
+async fn ReliableRosPublisher::handle_acknack(
   self : ReliableRosPublisher,
   acknack : @core.AckNackSubmessage,
 ) -> Result[Unit, @errors.RosError] {
@@ -587,7 +589,8 @@ pub async fn ReliableRosPublisher::handle_acknack(
 
 ///|
 /// Receive a matching NACK_FRAG and retransmit requested fragments.
-pub async fn ReliableRosPublisher::receive_nackfrag(
+#warnings("-unused_value")
+async fn ReliableRosPublisher::receive_nackfrag(
   self : ReliableRosPublisher,
 ) -> Result[(@core.NackFragSubmessage, @socket.Addr), @errors.RosError] {
   self.receive_control_submessage(
@@ -598,7 +601,8 @@ pub async fn ReliableRosPublisher::receive_nackfrag(
 
 ///|
 /// Receive either ACKNACK or NACK_FRAG and retransmit the requested samples.
-pub async fn ReliableRosPublisher::receive_control(
+#warnings("-unused_value")
+async fn ReliableRosPublisher::receive_control(
   self : ReliableRosPublisher,
 ) -> Result[Unit, @errors.RosError] {
   while true {
@@ -632,7 +636,8 @@ pub async fn ReliableRosPublisher::receive_control(
 
 ///|
 /// Apply a NACK_FRAG directly and retransmit requested fragments.
-pub async fn ReliableRosPublisher::handle_nackfrag(
+#warnings("-unused_value")
+async fn ReliableRosPublisher::handle_nackfrag(
   self : ReliableRosPublisher,
   nackfrag : @core.NackFragSubmessage,
 ) -> Result[Unit, @errors.RosError] {
@@ -655,7 +660,7 @@ pub async fn ReliableRosPublisher::handle_nackfrag(
 
 ///|
 /// Process an RTPS control message for all reliable writers.
-pub async fn ReliableRosPublisher::handle_message(
+async fn ReliableRosPublisher::handle_message(
   self : ReliableRosPublisher,
   message : @core.Message,
 ) -> Result[Unit, @errors.RosError] {
@@ -676,9 +681,12 @@ pub async fn ReliableRosPublisher::handle_message(
 }
 
 ///|
+/// Low-level direct-socket configuration for a `ReliableRosSubscription`.
+///
 /// `socket` is borrowed; the caller retains ownership and closes it. A
 /// subscription created from this raw config reads the socket directly and
-/// must be the only direct reader of that socket.
+/// must be the only direct reader of that socket. Prefer the managed
+/// `RosNode`/`RosParticipant` subscription factories for library applications.
 pub(all) struct ReliableRosSubscriptionConfig {
   topic : @ros_types.RosTopic
   socket : @wire.Udp
@@ -690,6 +698,9 @@ pub(all) struct ReliableRosSubscriptionConfig {
 
 ///|
 /// A reliable ROS topic subscription backed by a discovered publication.
+///
+/// Low-level direct-socket API used by the CLI. Prefer the managed
+/// `RosNode`/`RosParticipant` subscription factories for library applications.
 pub struct ReliableRosSubscription {
   priv topic : @ros_types.RosTopic
   priv reader : @wire.ReliableDataReaderSession
@@ -918,7 +929,8 @@ fn ReliableRosSubscription::requeue_consumed_sample_front(
 
 ///|
 /// Receive a HEARTBEAT, acknowledge it, and return it to the caller.
-pub async fn ReliableRosSubscription::receive_heartbeat(
+#warnings("-unused_value")
+async fn ReliableRosSubscription::receive_heartbeat(
   self : ReliableRosSubscription,
 ) -> Result[(@core.HeartbeatSubmessage, @socket.Addr), @errors.RosError] {
   self.reader.receive_heartbeat()
@@ -926,7 +938,8 @@ pub async fn ReliableRosSubscription::receive_heartbeat(
 
 ///|
 /// Return the number of samples accepted by the subscription.
-pub fn ReliableRosSubscription::sample_count(
+#warnings("-unused_value")
+fn ReliableRosSubscription::sample_count(
   self : ReliableRosSubscription,
 ) -> Int32 {
   self.reader.sample_count()
@@ -934,7 +947,7 @@ pub fn ReliableRosSubscription::sample_count(
 
 ///|
 /// Process an RTPS message and return payloads of accepted DATA samples.
-pub async fn ReliableRosSubscription::handle_message(
+async fn ReliableRosSubscription::handle_message(
   self : ReliableRosSubscription,
   message : @core.Message,
   source : @socket.Addr,

@@ -45,7 +45,7 @@ async test "ROS participant ingests ros_discovery_info samples" {
     Err(message) => fail(message.to_string())
   }
   let ros_participant = match
-    @ros.RosParticipant::from_discovery_session(session, user_socket) {
+    RosParticipant::from_discovery_session(session, user_socket) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -54,7 +54,7 @@ async test "ROS participant ingests ros_discovery_info samples" {
   let node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
   info.add_node(node)
   match
-    @ros.send_ros_discovery_info(
+    send_ros_discovery_info(
       sender,
       info,
       prefix,
@@ -183,7 +183,7 @@ async test "reliable ros_discovery_info reaches a discovered reader" {
     Err(message) => fail(message.to_string())
   }
   let ros_participant = match
-    @ros.RosParticipant::from_discovery_session(service_session, user_socket) {
+    RosParticipant::from_discovery_session(service_session, user_socket) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }

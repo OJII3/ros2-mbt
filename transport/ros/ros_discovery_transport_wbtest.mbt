@@ -22,7 +22,7 @@ async test "ROS graph-discovery info round-trips over UDP" {
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   match
-    @ros.send_ros_discovery_info(
+    send_ros_discovery_info(
       sender,
       info,
       prefix,
@@ -36,7 +36,7 @@ async test "ROS graph-discovery info round-trips over UDP" {
     Err(message) => fail(message.to_string())
   }
   let (decoded, source) = match
-    test_receive(() => @ros.receive_ros_discovery_info(receiver)) {
+    test_receive(() => receive_ros_discovery_info(receiver)) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }

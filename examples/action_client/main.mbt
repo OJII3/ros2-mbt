@@ -144,7 +144,6 @@ async fn main {
       "/demo",
       "moon_fibonacci_action_client",
       domain_id=config.domain_id,
-      participant_id=if cancel_requested { 47U } else { 46U },
       ip=config.ip,
       multicast_interface?=config.multicast_interface,
     ) {

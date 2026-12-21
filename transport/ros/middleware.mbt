@@ -849,6 +849,16 @@ fn MiddlewareQos::is_transient_local(self : MiddlewareQos) -> Bool {
 }
 
 ///|
+fn MiddlewareQos::history(self : MiddlewareQos) -> UInt32 {
+  self.backend.history()
+}
+
+///|
+fn MiddlewareQos::depth(self : MiddlewareQos) -> Int32 {
+  self.backend.depth()
+}
+
+///|
 fn MiddlewareQos::compatible_with(
   self : MiddlewareQos,
   offered : MiddlewareQos,
@@ -1052,6 +1062,12 @@ fn MiddlewarePublisher::stop_dispatch(self : MiddlewarePublisher) -> Unit {
 ///|
 
 ///|
+priv struct RosServicePendingPayloadHeader {
+  request_identity : @core.SampleIdentity
+  header : @ros_types.RosServicePayloadHeader
+}
+
+///|
 priv struct MiddlewareServiceServer {
   service : @ros_types.RosService
   request_reader : @wire.ReliableDataReaderSession
@@ -1063,7 +1079,7 @@ priv struct MiddlewareServiceServer {
   response_subscription_guid : @core.Guid
   dispatch : RosDispatchOwnership
   route_ids : Array[UInt64]
-  mut pending_payload_header : @ros_types.RosServicePayloadHeader?
+  pending_payload_headers : Array[RosServicePendingPayloadHeader]
   pending_requests : Array[
     (@core.DataSubmessage, @core.SampleIdentity, @socket.Addr),
   ]
@@ -1150,7 +1166,7 @@ fn MiddlewareServiceServer::new_with_dispatch(
     response_subscription_guid: config.response_subscription.endpoint_guid(),
     dispatch,
     route_ids: [],
-    pending_payload_header: None,
+    pending_payload_headers: [],
     pending_requests: [],
     control_pending: 0,
     signal: RosDispatchSignal::new(),
@@ -1265,7 +1281,14 @@ fn MiddlewareServiceServer::decode_request(
             Ok(value) => value
             Err(message) => return Err(message)
           }
-          self.pending_payload_header = Some(header)
+          if self.pending_payload_headers.length() >=
+            ROS_SERVICE_REQUEST_QUEUE_CAPACITY {
+            ignore(self.pending_payload_headers.remove(0))
+          }
+          self.pending_payload_headers.push({
+            request_identity: identity,
+            header,
+          })
           return Ok((payload, identity, source))
         }
       }
@@ -1275,12 +1298,52 @@ fn MiddlewareServiceServer::decode_request(
 }
 
 ///|
+fn MiddlewareServiceServer::find_pending_payload_header(
+  self : MiddlewareServiceServer,
+  request_identity : @core.SampleIdentity,
+) -> Int32? {
+  self.pending_payload_headers.search_by(fn(entry) {
+    entry.request_identity == request_identity
+  })
+}
+
+///|
+fn MiddlewareServiceServer::pending_payload_header(
+  self : MiddlewareServiceServer,
+  request_identity : @core.SampleIdentity,
+) -> @ros_types.RosServicePayloadHeader? {
+  match self.find_pending_payload_header(request_identity) {
+    Some(index) => Some(self.pending_payload_headers[index].header)
+    None => None
+  }
+}
+
+///|
+fn MiddlewareServiceServer::remove_pending_payload_header(
+  self : MiddlewareServiceServer,
+  request_identity : @core.SampleIdentity,
+) -> Unit {
+  match self.find_pending_payload_header(request_identity) {
+    Some(index) => ignore(self.pending_payload_headers.remove(index))
+    None => ()
+  }
+}
+
+///|
+fn MiddlewareServiceServer::discard_pending_payload_header(
+  self : MiddlewareServiceServer,
+  request_identity : @core.SampleIdentity,
+) -> Unit {
+  self.remove_pending_payload_header(request_identity)
+}
+
+///|
 async fn MiddlewareServiceServer::respond(
   self : MiddlewareServiceServer,
   request_identity : @core.SampleIdentity,
   serialized_response : Bytes,
 ) -> Result[Unit, @errors.RosError] {
-  match self.pending_payload_header {
+  match self.pending_payload_header(request_identity) {
     Some(header) => {
       let payload = match header.to_cdr_payload(serialized_response) {
         Ok(value) => value
@@ -1289,7 +1352,7 @@ async fn MiddlewareServiceServer::respond(
       if self.response_writer.write(payload) is Err(message) {
         return Err(message)
       }
-      self.pending_payload_header = None
+      self.remove_pending_payload_header(request_identity)
     }
     None =>
       match
@@ -1408,6 +1471,8 @@ fn MiddlewareServiceServer::abort_dispatch(
   self : MiddlewareServiceServer,
 ) -> Unit {
   self.dispatch.unregister_routes(self.route_ids)
+  self.pending_payload_headers.clear()
+  self.pending_requests.clear()
   self.signal.close()
 }
 

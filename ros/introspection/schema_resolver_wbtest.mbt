@@ -21,3 +21,40 @@ test "message schema resolver builds a namespace-aware model without I/O" {
   ])
   assert_true(duplicate is Err(_))
 }
+
+///|
+test "message schema type hash matches rosidl workspace hashing" {
+  let root = @names.RosTypeIdentity::new("demo_msgs", "msg", "Pose").unwrap()
+  let sources = [
+    @rosidl.MessageSource::new("demo_msgs", "msg", "Pose", "Vector3 position").unwrap(),
+    @rosidl.MessageSource::new(
+      "demo_msgs", "msg", "Vector3", "float64 x\nfloat64 y\nfloat64 z",
+    ).unwrap(),
+  ]
+  assert_eq(
+    message_schema_type_hash(root, sources),
+    Ok(
+      "RIHS01_2dfc887d6b11780ee8fe04e575a313ee259383ad7e4193a3d0bffc6db3d8f328",
+    ),
+  )
+  assert_true(
+    validate_message_schema_type_hash(
+      root, sources, "RIHS01_2dfc887d6b11780ee8fe04e575a313ee259383ad7e4193a3d0bffc6db3d8f328",
+    )
+    is Ok(_),
+  )
+  match
+    validate_message_schema_type_hash(
+      root, sources, "RIHS01_0000000000000000000000000000000000000000000000000000000000000000",
+    ) {
+    Err(error) => {
+      assert_eq(error.kind(), InvalidData)
+      assert_true(error.message().contains("mismatch"))
+    }
+    Ok(_) => fail("expected type hash mismatch to fail")
+  }
+  match validate_message_schema_type_hash(root, sources, "not-a-hash") {
+    Err(error) => assert_eq(error.kind(), InvalidData)
+    Ok(_) => fail("expected malformed type hash to fail")
+  }
+}

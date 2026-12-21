@@ -1,7 +1,4 @@
 ///|
-const CLI_PARTICIPANT_ID : UInt32 = 90U
-
-///|
 const CLI_DISCOVERY_INTERVAL_MS : Int32 = 1000
 
 ///|
@@ -56,16 +53,13 @@ async fn new_cli_participant(
     None => config.ip
   }
   let participant = match
-    @transport.RosParticipant::new_ddsi(
-      {
-        guid_prefix: prefix,
-        vendor_id,
-        domain_id: config.domain_id,
-        participant_id: CLI_PARTICIPANT_ID,
-        ip: config.ip,
-        lease_seconds: 60,
-        first_sequence_number: 1L,
-      },
+    @transport.RosParticipant::new_ddsi_auto(
+      guid_prefix=prefix,
+      vendor_id~,
+      domain_id=config.domain_id,
+      ip=config.ip,
+      lease_seconds=60,
+      first_sequence_number=1L,
       multicast_interface~,
     ) {
     Ok(value) => value
@@ -233,8 +227,8 @@ fn find_topic_publication(
 
 ///|
 enum CliTopicSubscription {
-  Reliable(@transport.ReliableRosSubscription)
-  BestEffort(@transport.RosSubscription)
+  Reliable(@ros_transport.ReliableRosSubscription)
+  BestEffort(@ros_transport.RosSubscription)
 }
 
 ///|
@@ -299,7 +293,7 @@ async fn[T] with_topic_subscription(
   let is_reliable = publisher_qos.reliability() == @rtps.RELIABILITY_RELIABLE
   let subscription = if is_reliable {
     let reliable = match
-      @transport.ReliableRosSubscription::new_for_publication({
+      @ros_transport.ReliableRosSubscription::new_for_publication({
         topic,
         socket: user_socket,
         guid_prefix: cli.prefix,
@@ -313,7 +307,7 @@ async fn[T] with_topic_subscription(
     Reliable(reliable)
   } else {
     let best_effort = match
-      @transport.RosSubscription::new_for_publication(
+      @ros_transport.RosSubscription::new_for_publication(
         topic,
         user_socket,
         reader_id,

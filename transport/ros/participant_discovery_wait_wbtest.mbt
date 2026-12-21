@@ -1,6 +1,6 @@
 ///|
 async fn wait_test_participant() -> Result[
-  (@ros.RosParticipant, @wire.Udp, @wire.Udp, @socket.Addr, @core.GuidPrefix),
+  (RosParticipant, @wire.Udp, @wire.Udp, @socket.Addr, @core.GuidPrefix),
   @errors.RosError,
 ] {
   let local_prefix = @core.GuidPrefix::from_array([
@@ -21,7 +21,7 @@ async fn wait_test_participant() -> Result[
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let participant = match
-    @ros.RosParticipant::from_sockets({
+    RosParticipant::from_sockets({
       discovery_socket,
       user_socket,
       participant: participant_data,
@@ -219,7 +219,7 @@ async test "service and parameter endpoint discovery report clear timeouts" {
     "/fibonacci", "example_interfaces", "Fibonacci",
   ).unwrap()
   let started = @async.now()
-  match @ros.RosActionEndpoints::discover(participant, action, timeout_ms=50) {
+  match RosActionEndpoints::discover(participant, action, timeout_ms=50) {
     Ok(_) => fail("action discovery succeeded without any peer")
     Err(message) => {
       assert_eq(message.kind(), Timeout)
@@ -231,8 +231,7 @@ async test "service and parameter endpoint discovery report clear timeouts" {
     }
   }
   assert_true(@async.now() - started < 1000L)
-  match
-    @ros.RosParameterEndpoints::discover(participant, "/node", timeout_ms=50) {
+  match RosParameterEndpoints::discover(participant, "/node", timeout_ms=50) {
     Ok(_) => fail("parameter discovery succeeded without any peer")
     Err(message) => {
       assert_eq(message.kind(), Timeout)

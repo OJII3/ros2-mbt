@@ -1,6 +1,6 @@
 ///|
 fn print_dynamic_sample(
-  schema : @introspection.MessageSchema,
+  schema : @schema.MessageSchema,
   payload : Bytes,
 ) -> Result[Unit, @errors.RosError] {
   let value = match @dynamic.decode(schema, payload) {
@@ -19,7 +19,7 @@ fn print_dynamic_sample(
 ///|
 async fn echo_loop(
   subscription : CliTopicSubscription,
-  schema : @introspection.MessageSchema,
+  schema : @schema.MessageSchema,
 ) -> Result[Unit, @errors.RosError] {
   while true {
     let payload = match subscription.receive() {
@@ -54,8 +54,16 @@ async fn run_topic_echo(
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    let advertised_type_hash = match publication.type_hash() {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    let loader = @schema.SchemaLoader::new()
     let schema = match
-      @introspection.load_message_schema_for(ros_type_identity) {
+      loader.load_message_schema_for(
+        ros_type_identity,
+        expected_type_hash?=advertised_type_hash,
+      ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }

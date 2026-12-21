@@ -85,7 +85,8 @@ pub struct RosParticipant {
 
 ///|
 /// Socket and discovery settings for a borrowed-socket `RosParticipant`.
-pub(all) struct RosParticipantSocketConfig {
+#warnings("-struct_never_constructed")
+priv struct RosParticipantSocketConfig {
   discovery_socket : @wire.Udp
   user_socket : @wire.Udp
   participant : @rtps_discovery.SpdpParticipantData
@@ -101,7 +102,8 @@ pub(all) struct RosParticipantSocketConfig {
 /// the session was created, the session and its discovery socket are closed
 /// while `user_socket` stays open. The discovery session still announces to
 /// the DDSI multicast address for `domain_id`.
-pub fn RosParticipant::from_sockets(
+#warnings("-unused_value")
+fn RosParticipant::from_sockets(
   config : RosParticipantSocketConfig,
 ) -> Result[RosParticipant, @errors.RosError] {
   let session = match
@@ -123,7 +125,7 @@ pub fn RosParticipant::from_sockets(
 /// participant borrows `user_socket`; the caller retains ownership and closes
 /// it explicitly. If construction fails, the session and its discovery
 /// sockets are closed while `user_socket` stays open.
-pub fn RosParticipant::from_discovery_session(
+fn RosParticipant::from_discovery_session(
   session : @discovery.DiscoverySession,
   user_socket : @wire.Udp,
 ) -> Result[RosParticipant, @errors.RosError] {
@@ -273,7 +275,12 @@ fn OwnedSockets::disarm(self : OwnedSockets) -> Unit {
 }
 
 ///|
-/// DDSI-RTPS participant settings and identity.
+/// DDSI-RTPS participant settings and explicit participant identity.
+///
+/// `participant_id` selects the DDSI unicast ports and must be unique among
+/// participants on the same host and domain. Binding conflicts are returned
+/// as errors; use `new_ddsi_auto` to select an unused participant ID
+/// automatically.
 pub(all) struct RosParticipantDdsiConfig {
   guid_prefix : @core.GuidPrefix
   vendor_id : @core.VendorId
@@ -285,10 +292,107 @@ pub(all) struct RosParticipantDdsiConfig {
 }
 
 ///|
+/// Return the largest participant ID whose SPDP and user-data unicast ports
+/// stay inside both the UDP port range and the DDSI port window for
+/// `domain_id`. Each domain owns a 250-port window, so IDs are capped at 119
+/// even when the global port range would allow a larger value.
+fn max_ddsi_participant_id(
+  domain_id : UInt32,
+) -> Result[UInt32, @errors.RosError] {
+  let max_offset = if @wire.DDSI_SPDP_UNICAST_OFFSET >
+    @wire.DDSI_USER_UNICAST_OFFSET {
+    @wire.DDSI_SPDP_UNICAST_OFFSET
+  } else {
+    @wire.DDSI_USER_UNICAST_OFFSET
+  }
+  let max_domain = (65535 - @wire.DDSI_PORT_BASE - max_offset) /
+    @wire.DDSI_DOMAIN_ID_GAIN
+  if domain_id > max_domain.reinterpret_as_uint() {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the DDSI-RTPS domain ID is out of range",
+      ),
+    )
+  }
+  let domain = domain_id.reinterpret_as_int()
+  let remaining = 65535 -
+    @wire.DDSI_PORT_BASE -
+    domain * @wire.DDSI_DOMAIN_ID_GAIN -
+    max_offset
+  if remaining < 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the DDSI-RTPS domain ID is out of range",
+      ),
+    )
+  }
+  let global_limit = remaining / @wire.DDSI_PARTICIPANT_ID_GAIN
+  let domain_limit = (@wire.DDSI_DOMAIN_ID_GAIN - 1 - max_offset) /
+    @wire.DDSI_PARTICIPANT_ID_GAIN
+  Ok(global_limit.min(domain_limit).reinterpret_as_uint())
+}
+
+///|
 /// `multicast_interface` optionally selects the IPv4 interface for multicast
 /// sends and defaults to no explicit interface.
+///
+/// The explicit `config.participant_id` must fit within the domain's DDSI port
+/// window and is bound without retrying, so a conflicting participant on the
+/// same host and domain returns an error.
 pub async fn RosParticipant::new_ddsi(
   config : RosParticipantDdsiConfig,
+  multicast_interface? : UInt32,
+) -> Result[RosParticipant, @errors.RosError] {
+  let max_participant_id = match max_ddsi_participant_id(config.domain_id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if config.participant_id > max_participant_id {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the DDSI-RTPS participant ID " +
+        config.participant_id.to_string() +
+        " exceeds the maximum " +
+        max_participant_id.to_string() +
+        " for domain " +
+        config.domain_id.to_string(),
+      ),
+    )
+  }
+  let metatraffic_socket = match
+    @wire.Udp::ddsi_spdp_unicast(
+      config.domain_id,
+      config.participant_id,
+      config.ip,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let user_socket = match
+    @wire.Udp::ddsi_user_unicast(
+      config.domain_id,
+      config.participant_id,
+      config.ip,
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      metatraffic_socket.close()
+      return Err(message)
+    }
+  }
+  RosParticipant::new_ddsi_with_ports(
+    config,
+    metatraffic_socket,
+    user_socket,
+    multicast_interface?,
+  )
+}
+
+///|
+async fn RosParticipant::new_ddsi_with_ports(
+  config : RosParticipantDdsiConfig,
+  metatraffic_socket : @wire.Udp,
+  user_socket : @wire.Udp,
   multicast_interface? : UInt32,
 ) -> Result[RosParticipant, @errors.RosError] {
   let guid_prefix = config.guid_prefix
@@ -298,6 +402,10 @@ pub async fn RosParticipant::new_ddsi(
   let ip = config.ip
   let lease_seconds = config.lease_seconds
   let first_sequence_number = config.first_sequence_number
+  let setup_sockets = OwnedSockets::new()
+  defer setup_sockets.close_if_armed()
+  ignore(setup_sockets.own(metatraffic_socket))
+  ignore(setup_sockets.own(user_socket))
   let participant = match
     @discovery.new_ddsi_participant({
       guid_prefix,
@@ -311,8 +419,6 @@ pub async fn RosParticipant::new_ddsi(
     Err(message) => return Err(message)
   }
   let interface_addr = multicast_interface.map(fn(ip) { @socket.IpAddr::v4(ip) })
-  let setup_sockets = OwnedSockets::new()
-  defer setup_sockets.close_if_armed()
   let discovery_receive_socket = match
     @wire.Udp::ddsi_spdp_multicast(domain_id, interface_addr?) {
     Ok(value) => setup_sockets.own(value)
@@ -336,16 +442,6 @@ pub async fn RosParticipant::new_ddsi(
       }
     }
     None => ()
-  }
-  let metatraffic_socket = match
-    @wire.Udp::ddsi_spdp_unicast(domain_id, participant_id, ip) {
-    Ok(value) => setup_sockets.own(value)
-    Err(message) => return Err(message)
-  }
-  let user_socket = match
-    @wire.Udp::ddsi_user_unicast(domain_id, participant_id, ip) {
-    Ok(value) => setup_sockets.own(value)
-    Err(message) => return Err(message)
   }
   let session = match
     @discovery.DiscoverySession::new_default(
@@ -379,8 +475,88 @@ pub async fn RosParticipant::new_ddsi(
 }
 
 ///|
+/// Create a DDSI participant with an automatically allocated participant ID.
+///
+/// Candidate IDs are scanned in ascending order over the range whose DDSI
+/// SPDP and user-data unicast ports stay inside the domain's DDSI port window
+/// and the UDP port range for `domain_id`. A candidate whose unicast ports are
+/// already bound is skipped, cleaning up any socket bound for that attempt;
+/// other errors are returned immediately.
+/// Returns `CapacityExceeded` when every valid participant ID is in use.
+///
+/// `multicast_interface` optionally selects the IPv4 interface for multicast
+/// sends and defaults to no explicit interface.
+pub async fn RosParticipant::new_ddsi_auto(
+  guid_prefix~ : @core.GuidPrefix,
+  vendor_id~ : @core.VendorId,
+  domain_id~ : UInt32,
+  ip~ : UInt32,
+  lease_seconds~ : Int32,
+  first_sequence_number~ : Int64,
+  multicast_interface? : UInt32,
+) -> Result[RosParticipant, @errors.RosError] {
+  let max_participant_id = match max_ddsi_participant_id(domain_id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let mut participant_id = 0U
+  let mut last_collision : @errors.RosError? = None
+  while participant_id <= max_participant_id {
+    let metatraffic_socket = match
+      @wire.Udp::ddsi_spdp_unicast(domain_id, participant_id, ip) {
+      Ok(value) => value
+      Err(message) => {
+        if @wire.udp_bind_error_is_address_in_use(message) {
+          last_collision = Some(message)
+          participant_id += 1U
+          continue
+        }
+        return Err(message)
+      }
+    }
+    let user_socket = match
+      @wire.Udp::ddsi_user_unicast(domain_id, participant_id, ip) {
+      Ok(value) => value
+      Err(message) => {
+        metatraffic_socket.close()
+        if @wire.udp_bind_error_is_address_in_use(message) {
+          last_collision = Some(message)
+          participant_id += 1U
+          continue
+        }
+        return Err(message)
+      }
+    }
+    return RosParticipant::new_ddsi_with_ports(
+      {
+        guid_prefix,
+        vendor_id,
+        domain_id,
+        participant_id,
+        ip,
+        lease_seconds,
+        first_sequence_number,
+      },
+      metatraffic_socket,
+      user_socket,
+      multicast_interface?,
+    )
+  }
+  let message = "no DDSI-RTPS participant ID is available for domain " +
+    domain_id.to_string() +
+    ": all " +
+    (max_participant_id + 1U).to_string() +
+    " participant IDs are in use"
+  match last_collision {
+    Some(cause) => Err(@errors.RosError::wrap(cause, CapacityExceeded, message))
+    None => Err(@errors.RosError::capacity_exceeded(message))
+  }
+}
+
+///|
 /// Return the local SPDP participant data.
-pub fn RosParticipant::participant(
+#warnings("-unused_value")
+fn RosParticipant::participant(
   self : RosParticipant,
 ) -> @rtps_discovery.SpdpParticipantData {
   self.participant.copy()
@@ -399,7 +575,8 @@ fn RosParticipant::local_vendor_id(self : RosParticipant) -> @core.VendorId {
 ///|
 /// Allocate a fresh local endpoint entity identifier for `kind`.
 ///
-/// ROS nodes, managed services, actions, and parameter clients all allocate
+/// Low-level CLI escape hatch; prefer the managed endpoint factories. ROS
+/// nodes, managed services, actions, and parameter clients all allocate
 /// through this participant so endpoint identifiers cannot collide. The
 /// default ROS graph discovery key `b"gph"` is skipped.
 pub fn RosParticipant::allocate_endpoint_id(
@@ -449,14 +626,15 @@ fn RosParticipant::discovered_subscriptions_for_topic(
 
 ///|
 /// Return the locator advertised for the bound user-data socket.
-pub fn RosParticipant::user_locator(self : RosParticipant) -> @core.Locator {
+#warnings("-unused_value")
+fn RosParticipant::user_locator(self : RosParticipant) -> @core.Locator {
   self.user_locator
 }
 
 ///|
 /// Endpoint objects borrow the socket; its owner (the participant for
 /// `new_ddsi`, otherwise the caller) is responsible for closing it.
-pub fn RosParticipant::user_socket(self : RosParticipant) -> @wire.Udp {
+fn RosParticipant::user_socket(self : RosParticipant) -> @wire.Udp {
   self.user_socket.socket()
 }
 
@@ -472,7 +650,7 @@ pub fn RosParticipant::graph(self : RosParticipant) -> RosDiscoveryGraph {
 ///|
 /// The current endpoint set is cached immediately. Subsequent endpoint
 /// registration and removal refresh this sample automatically.
-pub async fn RosParticipant::set_ros_node_identity(
+async fn RosParticipant::set_ros_node_identity(
   self : RosParticipant,
   node_namespace : String,
   node_name : String,
@@ -487,7 +665,8 @@ pub async fn RosParticipant::set_ros_node_identity(
 
 ///|
 /// Return the number of remote ROS graph publishers discovered so far.
-pub fn RosParticipant::ros_discovery_publisher_count(
+#warnings("-unused_value")
+fn RosParticipant::ros_discovery_publisher_count(
   self : RosParticipant,
 ) -> Int32 {
   self.ros_graph.publisher_count()
@@ -495,6 +674,8 @@ pub fn RosParticipant::ros_discovery_publisher_count(
 
 ///|
 /// Return the number of remote ROS graph subscriptions discovered so far.
+///
+/// Low-level CLI/graph pumping helper.
 pub fn RosParticipant::ros_discovery_subscription_count(
   self : RosParticipant,
 ) -> Int32 {
@@ -511,7 +692,8 @@ async fn RosParticipantLocked::publish_ros_discovery_info(
 
 ///|
 /// Publish one local graph-discovery sample to every discovered subscription.
-pub async fn RosParticipant::publish_ros_discovery_info(
+#warnings("-unused_value")
+async fn RosParticipant::publish_ros_discovery_info(
   self : RosParticipant,
   info : @ros_types.ParticipantEntitiesInfo,
 ) -> Result[Unit, @errors.RosError] {
@@ -528,6 +710,8 @@ pub async fn RosParticipant::publish_ros_discovery_info(
 /// no graph publication is currently discovered. User-socket datagrams are
 /// dispatched to all reliable ROS graph endpoints together, so one graph
 /// subscription cannot consume datagrams intended for another.
+///
+/// Low-level CLI/graph pumping helper.
 pub async fn RosParticipant::receive_ros_discovery_info(
   self : RosParticipant,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
@@ -587,7 +771,8 @@ pub async fn RosParticipant::receive_ros_discovery_info(
 ///|
 /// Receive one `ros_discovery_info` sample from an explicitly supplied
 /// user-data socket and ingest it into the ROS participant graph.
-pub async fn RosParticipant::receive_ros_discovery_info_from(
+#warnings("-unused_value")
+async fn RosParticipant::receive_ros_discovery_info_from(
   self : RosParticipant,
   socket : @wire.Udp,
 ) -> Result[
@@ -611,7 +796,8 @@ pub async fn RosParticipant::receive_ros_discovery_info_from(
 ///|
 /// Receive one graph sample from a reliable discovered publication and ingest
 /// it into the ROS participant graph.
-pub async fn RosParticipant::receive_ros_discovery_info_reliable(
+#warnings("-unused_value")
+async fn RosParticipant::receive_ros_discovery_info_reliable(
   self : RosParticipant,
   reader : @wire.ReliableDataReaderSession,
 ) -> Result[
@@ -724,7 +910,7 @@ async fn RosParticipant::receive_and_dispatch_user_message_locked(
 ///
 /// Malformed RTPS datagrams are discarded while the caller waits for the next
 /// valid datagram; operational receive and dispatch failures are returned.
-pub async fn RosParticipant::receive_user_message(
+async fn RosParticipant::receive_user_message(
   self : RosParticipant,
 ) -> Result[(@core.Message, @socket.Addr), @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -765,7 +951,7 @@ async fn RosParticipantLocked::send_ros_discovery_heartbeats(
 
 ///|
 /// Send periodic HEARTBEATs for active ROS graph writers.
-pub async fn RosParticipant::send_ros_discovery_heartbeats(
+async fn RosParticipant::send_ros_discovery_heartbeats(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
   self.with_state_lock(async fn(state) {
@@ -778,7 +964,7 @@ pub async fn RosParticipant::send_ros_discovery_heartbeats(
 
 ///|
 /// Send one SPDP participant announcement.
-pub async fn RosParticipant::announce_spdp_once(
+async fn RosParticipant::announce_spdp_once(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -792,6 +978,8 @@ pub async fn RosParticipant::announce_spdp_once(
 
 ///|
 /// Announce the local participant until the surrounding async task is stopped.
+///
+/// Low-level CLI/graph pumping helper.
 pub async fn RosParticipant::announce_spdp_forever(
   self : RosParticipant,
   interval_ms : Int32,
@@ -851,6 +1039,8 @@ pub async fn RosParticipant::dispose_and_close(
 ///|
 /// Concurrent receivers are serialized and always publish the event into the
 /// shared graph before releasing the lock.
+///
+/// Low-level CLI/discovery pumping helper.
 pub async fn RosParticipant::receive_discovery_once(
   self : RosParticipant,
 ) -> Result[(@socket.Addr, @rtps_discovery.DiscoveryEvent), @errors.RosError] {
@@ -1019,6 +1209,8 @@ fn RosParticipant::close_resources_under_lock(self : RosParticipant) -> Unit {
 /// caller. Both are returned once; subsequent calls and use of this stale
 /// participant return `InvalidState`, and `close` on it is a no-op. Closing the
 /// returned discovery service and socket remains the caller's responsibility.
+///
+/// Low-level CLI escape hatch; prefer the managed `RosNode` APIs.
 pub fn RosParticipant::into_parts(
   self : RosParticipant,
 ) -> Result[(@discovery.DiscoveryService, @wire.Udp), @errors.RosError] {
