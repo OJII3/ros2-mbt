@@ -28,21 +28,28 @@ fn DiscoveryEngine::dispatch_sedp_data(
         return Ok(())
       }
       match SedpEndpointData::endpoint_guid_from_key_data(data) {
-        Ok(endpoint_guid) =>
-          if self.advance_endpoint_sequence(writer_prefix, data, endpoint_guid) {
+        Ok(endpoint_guid) => {
+          let (state, advanced) = self.state.advance_endpoint_sequence(
+            writer_prefix, data, endpoint_guid,
+          )
+          self.state = state
+          if advanced {
             events.push(EndpointRemoved(kind, endpoint_guid))
           }
+        }
         Err(_) => ()
       }
     }
     _ =>
       match SedpEndpointData::from_data_submessage(kind, data) {
         Ok(endpoint) => {
-          if !self.advance_endpoint_sequence(
-              writer_prefix,
-              data,
-              endpoint.endpoint_guid(),
-            ) {
+          let (state, advanced) = self.state.advance_endpoint_sequence(
+            writer_prefix,
+            data,
+            endpoint.endpoint_guid(),
+          )
+          self.state = state
+          if !advanced {
             return Ok(())
           }
           events.push(
@@ -59,18 +66,6 @@ fn DiscoveryEngine::dispatch_sedp_data(
 }
 
 ///|
-fn DiscoveryEngine::mark_sedp_reader_known(
-  self : DiscoveryEngine,
-  writer_prefix : @core.GuidPrefix,
-) -> Unit {
-  for index in 0..<self.sedp_readers.length() {
-    if self.sedp_readers[index].writer_prefix == writer_prefix {
-      self.sedp_readers[index].expires_at = None
-    }
-  }
-}
-
-///|
 fn DiscoveryEngine::apply_spdp_announcement(
   self : DiscoveryEngine,
   writer_prefix : @core.GuidPrefix,
@@ -79,7 +74,12 @@ fn DiscoveryEngine::apply_spdp_announcement(
   match announcement {
     New => ()
     Retransmitted => self.sender.forget_remote_participant(writer_prefix)
-    Restarted => self.forget_remote_participant_reliability(writer_prefix)
+    Restarted => {
+      self.state = self.state.forget_remote_participant_reliability(
+        writer_prefix,
+      )
+      self.sender.forget_remote_participant(writer_prefix)
+    }
   }
 }
 
@@ -114,19 +114,22 @@ fn DiscoveryEngine::dispatch_spdp_data(
   data : @core.DataSubmessage,
   now_ms : Int64,
 ) -> Unit {
-  let participant_events = self.spdp.receive(data, now_ms)
+  let (spdp, participant_events) = self.state.spdp.receive(data, now_ms)
+  self.state = { ..self.state, spdp, }
   if participant_events.length() == 0 {
     return
   }
-  let announcement = self.record_spdp_writer_sequence(
+  let (state, announcement) = self.state.record_spdp_writer_sequence(
     writer_prefix,
     data.writer_sequence_number(),
   )
+  self.state = state
   self.apply_spdp_announcement(writer_prefix, announcement)
   let replayed = announcement.replays_sedp()
   for event in participant_events {
     match event {
-      Participant(_) => self.mark_sedp_reader_known(writer_prefix)
+      Participant(_) =>
+        self.state = self.state.mark_sedp_reader_known(writer_prefix)
       ParticipantRemoved(_) => ()
     }
     if replayed {
@@ -142,11 +145,13 @@ fn DiscoveryEngine::record_sedp_gap(
   writer_prefix : @core.GuidPrefix,
   gap : @core.GapSubmessage,
 ) -> Result[Unit, @errors.RosError] {
-  let index = match self.sedp_reader_index(writer_prefix, gap.writer_id()) {
+  let (state, index) = match
+    self.state.sedp_reader_index(writer_prefix, gap.writer_id()) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  ignore(self.sedp_readers[index].reader.accept_gap(gap))
+  self.state = state
+  ignore(self.state.sedp_readers[index].reader.accept_gap(gap))
   Ok(())
 }
 

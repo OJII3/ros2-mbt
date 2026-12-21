@@ -52,8 +52,8 @@ test "discovery rejects oversized payload and bitmap claims before creating read
       1U,
     )
     ignore(engine_test_receive(engine, remote, fragment.to_submessage(), 0L))
-    assert_eq(engine.sedp_readers.length(), 0)
-    assert_eq(engine.fragment_receive_usage(), (0, 0))
+    assert_eq(engine.state.sedp_readers.length(), 0)
+    assert_eq(engine.state.fragment_receive_usage(), (0, 0))
   }
   let fragment = limits_test_fragment(
     engine.writer_id,
@@ -64,7 +64,7 @@ test "discovery rejects oversized payload and bitmap claims before creating read
     1U,
   )
   ignore(engine_test_receive(engine, remote, fragment.to_submessage(), 0L))
-  assert_eq(engine.spdp_fragment_readers.length(), 0)
+  assert_eq(engine.state.spdp_fragment_readers.length(), 0)
 }
 
 ///|
@@ -82,10 +82,10 @@ test "discovery fragment declared limits admit the exact maximum before allocati
   )
   let engine = engine_test_new()
   ignore(engine_test_receive(engine, remote, at_limit.to_submessage(), 0L))
-  assert_eq(engine.sedp_readers.length(), 1)
-  assert_true(engine.sedp_readers[0].reader.has_incomplete_fragment(1L))
+  assert_eq(engine.state.sedp_readers.length(), 1)
+  assert_true(engine.state.sedp_readers[0].reader.has_incomplete_fragment(1L))
   assert_eq(
-    engine.fragment_receive_usage(),
+    engine.state.fragment_receive_usage(),
     (
       1,
       at_limit_size.reinterpret_as_int() +
@@ -102,8 +102,8 @@ test "discovery fragment declared limits admit the exact maximum before allocati
   )
   let fresh = engine_test_new()
   ignore(engine_test_receive(fresh, remote, over_limit.to_submessage(), 0L))
-  assert_eq(fresh.sedp_readers.length(), 0)
-  assert_eq(fresh.fragment_receive_usage(), (0, 0))
+  assert_eq(fresh.state.sedp_readers.length(), 0)
+  assert_eq(fresh.state.fragment_receive_usage(), (0, 0))
 }
 
 ///|
@@ -122,7 +122,10 @@ test "discovery incomplete sample count is shared across writers and rejected se
     )
     ignore(engine_test_receive(engine, remote, fragment.to_submessage(), 0L))
   }
-  assert_eq(engine.fragment_receive_usage().0, DISCOVERY_MAX_INCOMPLETE_SAMPLES)
+  assert_eq(
+    engine.state.fragment_receive_usage().0,
+    DISCOVERY_MAX_INCOMPLETE_SAMPLES,
+  )
   let remote = engine_test_participant(100, 60)
   let first = limits_test_fragment(
     engine.writer_id,
@@ -133,7 +136,7 @@ test "discovery incomplete sample count is shared across writers and rejected se
     1U,
   )
   ignore(engine_test_receive(engine, remote, first.to_submessage(), 0L))
-  assert_eq(engine.spdp_fragment_readers.length(), 0)
+  assert_eq(engine.state.spdp_fragment_readers.length(), 0)
   let finished = limits_test_fragment(
     kind.builtin_writer_id(),
     kind.builtin_reader_id(),
@@ -151,12 +154,15 @@ test "discovery incomplete sample count is shared across writers and rejected se
     ),
   )
   assert_eq(
-    engine.fragment_receive_usage().0,
+    engine.state.fragment_receive_usage().0,
     DISCOVERY_MAX_INCOMPLETE_SAMPLES - 1,
   )
   ignore(engine_test_receive(engine, remote, first.to_submessage(), 0L))
-  assert_eq(engine.spdp_fragment_readers.length(), 1)
-  assert_eq(engine.fragment_receive_usage().0, DISCOVERY_MAX_INCOMPLETE_SAMPLES)
+  assert_eq(engine.state.spdp_fragment_readers.length(), 1)
+  assert_eq(
+    engine.state.fragment_receive_usage().0,
+    DISCOVERY_MAX_INCOMPLETE_SAMPLES,
+  )
 }
 
 ///|
@@ -181,7 +187,10 @@ test "discovery aggregate payload and fragment presence storage is shared across
       ),
     )
   }
-  assert_eq(engine.fragment_receive_usage(), (3, 3 * (1024 * 1024 + 1024 * 8)))
+  assert_eq(
+    engine.state.fragment_receive_usage(),
+    (3, 3 * (1024 * 1024 + 1024 * 8)),
+  )
   let remote = engine_test_participant(100, 60)
   let fragment = limits_test_fragment(
     engine.writer_id,
@@ -192,13 +201,13 @@ test "discovery aggregate payload and fragment presence storage is shared across
     1U,
   )
   ignore(engine_test_receive(engine, remote, fragment.to_submessage(), 0L))
-  assert_eq(engine.spdp_fragment_readers.length(), 0)
+  assert_eq(engine.state.spdp_fragment_readers.length(), 0)
   engine.forget_remote_participant(
     engine_test_participant(1, 60).participant_guid(),
   )
   ignore(engine_test_receive(engine, remote, fragment.to_submessage(), 0L))
-  assert_eq(engine.spdp_fragment_readers.length(), 1)
-  assert_eq(engine.fragment_receive_usage().0, 3)
+  assert_eq(engine.state.spdp_fragment_readers.length(), 1)
+  assert_eq(engine.state.fragment_receive_usage().0, 3)
 }
 
 ///|
@@ -244,8 +253,11 @@ test "undiscovered writer cap includes SPDP fragment state and heartbeat-only SE
       }
     }
   }
-  assert_eq(engine.sedp_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS - 1)
-  assert_eq(engine.spdp_fragment_readers.length(), 1)
+  assert_eq(
+    engine.state.sedp_readers.length(),
+    DISCOVERY_MAX_RECEIVE_WRITERS - 1,
+  )
+  assert_eq(engine.state.spdp_fragment_readers.length(), 1)
   assert_eq(engine.participants().length(), 0)
   let existing = engine_test_receive(
     engine,
@@ -254,8 +266,11 @@ test "undiscovered writer cap includes SPDP fragment state and heartbeat-only SE
     0L,
   )
   assert_true(existing.outgoing.length() > 0)
-  assert_eq(engine.sedp_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS - 1)
-  assert_eq(engine.spdp_fragment_readers.length(), 1)
+  assert_eq(
+    engine.state.sedp_readers.length(),
+    DISCOVERY_MAX_RECEIVE_WRITERS - 1,
+  )
+  assert_eq(engine.state.spdp_fragment_readers.length(), 1)
   match
     limits_test_receive_result(
       engine,
@@ -266,7 +281,7 @@ test "undiscovered writer cap includes SPDP fragment state and heartbeat-only SE
     Err(error) => assert_eq(error.kind(), CapacityExceeded)
     Ok(_) => fail("expected the discovery receive writer limit error")
   }
-  assert_eq(engine.spdp_fragment_readers.length(), 1)
+  assert_eq(engine.state.spdp_fragment_readers.length(), 1)
   let huge = @core.HeartbeatFragSubmessage::new(
     kind.builtin_reader_id(),
     kind.builtin_writer_id(),
@@ -282,7 +297,7 @@ test "undiscovered writer cap includes SPDP fragment state and heartbeat-only SE
     0L,
   )
   assert_eq(output.outgoing.length(), 0)
-  assert_eq(fresh.sedp_readers.length(), 0)
+  assert_eq(fresh.state.sedp_readers.length(), 0)
 }
 
 ///|
@@ -311,7 +326,7 @@ test "reliable sample admission retries a rejected sequence after another sample
     1U,
   )
   ignore(engine_test_receive(engine, remote, rejected.to_submessage(), 0L))
-  let reader = engine.sedp_readers[0].reader
+  let reader = engine.state.sedp_readers[0].reader
   assert_false(reader.has_received_sequence(rejected_sequence))
   assert_false(reader.has_incomplete_fragment(rejected_sequence))
   let final_fragment = limits_test_fragment(
@@ -360,7 +375,7 @@ test "unknown SPDP partial samples expire without traffic and free shared capaci
     }
     assert_eq(engine.participants().length(), 0)
     assert_eq(
-      engine.fragment_receive_usage().0,
+      engine.state.fragment_receive_usage().0,
       DISCOVERY_MAX_INCOMPLETE_SAMPLES,
     )
     assert_eq(
@@ -389,16 +404,16 @@ test "unknown SPDP partial samples expire without traffic and free shared capaci
     )
     ignore(engine.advance(now + DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS - 1L))
     assert_eq(
-      engine.spdp_fragment_readers.length(),
+      engine.state.spdp_fragment_readers.length(),
       DISCOVERY_MAX_INCOMPLETE_SAMPLES,
     )
     assert_eq(
-      engine.fragment_receive_usage().0,
+      engine.state.fragment_receive_usage().0,
       DISCOVERY_MAX_INCOMPLETE_SAMPLES,
     )
     ignore(engine.advance(now + DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS))
-    assert_eq(engine.fragment_receive_usage(), (0, 0))
-    assert_eq(engine.spdp_fragment_readers.length(), 0)
+    assert_eq(engine.state.fragment_receive_usage(), (0, 0))
+    assert_eq(engine.state.spdp_fragment_readers.length(), 0)
     assert_eq(engine.next_deadline(), None)
   }
   let kind = SedpEndpointKind::Publication
@@ -413,10 +428,10 @@ test "unknown SPDP partial samples expire without traffic and free shared capaci
   )
   let sedp_now = 3L * DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS
   ignore(engine_test_receive(engine, remote, first.to_submessage(), sedp_now))
-  assert_true(engine.sedp_readers[0].reader.has_incomplete_fragment(1L))
+  assert_true(engine.state.sedp_readers[0].reader.has_incomplete_fragment(1L))
   ignore(engine.advance(sedp_now + DISCOVERY_UNKNOWN_WRITER_FIXED_LIFETIME_MS))
-  assert_eq(engine.sedp_readers.length(), 0)
-  assert_eq(engine.fragment_receive_usage(), (0, 0))
+  assert_eq(engine.state.sedp_readers.length(), 0)
+  assert_eq(engine.state.fragment_receive_usage(), (0, 0))
 }
 
 ///|
@@ -439,11 +454,11 @@ test "repeated fragmented SPDP completions use bounded best effort sequence trac
     for fragment in fragments {
       ignore(engine_test_receive(engine, remote, fragment.to_submessage(), 0L))
     }
-    assert_eq(engine.fragment_receive_usage(), (0, 0))
-    assert_eq(engine.spdp_fragment_readers.length(), 1)
+    assert_eq(engine.state.fragment_receive_usage(), (0, 0))
+    assert_eq(engine.state.spdp_fragment_readers.length(), 1)
   }
   assert_eq(engine.participants().length(), 1)
-  let reader = engine.spdp_fragment_readers[0].reader
+  let reader = engine.state.spdp_fragment_readers[0].reader
   assert_true(reader.has_received_sequence(1L))
   assert_true(reader.has_received_sequence(2048L))
   assert_false(reader.has_received_sequence(2047L))
@@ -463,8 +478,8 @@ test "SEDP receive state expires for unknown prefixes and follows a known partic
       0L,
     ),
   )
-  assert_eq(engine.sedp_readers.length(), 1)
-  assert_true(engine.sedp_readers[0].expires_at is Some(_))
+  assert_eq(engine.state.sedp_readers.length(), 1)
+  assert_true(engine.state.sedp_readers[0].expires_at is Some(_))
   ignore(
     engine_test_receive(
       engine,
@@ -476,9 +491,9 @@ test "SEDP receive state expires for unknown prefixes and follows a known partic
     ),
   )
   assert_eq(engine.participants().length(), 1)
-  assert_true(engine.sedp_readers[0].expires_at is None)
+  assert_true(engine.state.sedp_readers[0].expires_at is None)
   ignore(engine.advance(100L + DISCOVERY_UNKNOWN_WRITER_FIXED_LIFETIME_MS + 1L))
-  assert_eq(engine.sedp_readers.length(), 1)
+  assert_eq(engine.state.sedp_readers.length(), 1)
   ignore(engine.advance(100L + 60_000L))
-  assert_eq(engine.sedp_readers.length(), 0)
+  assert_eq(engine.state.sedp_readers.length(), 0)
 }

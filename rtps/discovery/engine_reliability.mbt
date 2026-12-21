@@ -6,13 +6,14 @@ fn DiscoveryEngine::acknowledge_sedp_heartbeat(
   source : @core.Locator,
   outgoing : Array[DiscoveryOutput],
 ) -> Result[Unit, @errors.RosError] {
-  let index = match
-    self.sedp_reader_index(writer_prefix, heartbeat.writer_id()) {
+  let (state, index) = match
+    self.state.sedp_reader_index(writer_prefix, heartbeat.writer_id()) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  self.state = state
   let acknacks = match
-    self.sedp_readers[index].reader.acknacks_for_heartbeat(heartbeat) {
+    self.state.sedp_readers[index].reader.acknacks_for_heartbeat(heartbeat) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -65,13 +66,16 @@ fn DiscoveryEngine::acknowledge_sedp_heartbeat_frag(
     heartbeat.reader_id() != @core.EntityId::unknown() {
     return Ok(())
   }
-  let index = match
-    self.sedp_reader_index(writer_prefix, heartbeat.writer_id()) {
+  let (state, index) = match
+    self.state.sedp_reader_index(writer_prefix, heartbeat.writer_id()) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  self.state = state
   let nackfrags = match
-    self.sedp_readers[index].reader.nackfrags_for_heartbeat_frag(heartbeat) {
+    self.state.sedp_readers[index].reader.nackfrags_for_heartbeat_frag(
+      heartbeat,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

@@ -3,7 +3,7 @@
 /// clock; finite leases expire at (and after) their absolute deadline.
 pub struct SpdpState {
   priv local_participant : SpdpParticipantData
-  priv mut participants : Array[SpdpRemoteParticipant]
+  priv participants : Array[SpdpRemoteParticipant]
 }
 
 ///|
@@ -36,18 +36,22 @@ pub fn SpdpState::next_deadline(self : SpdpState) -> Int64? {
 }
 
 ///|
-fn SpdpState::remove(self : SpdpState, guid : @core.Guid) -> Unit {
-  self.participants = self.participants.filter(fn(remote) {
-    remote.participant.participant_guid() != guid
-  })
+fn SpdpState::remove(self : SpdpState, guid : @core.Guid) -> SpdpState {
+  {
+    ..self,
+    participants: self.participants.filter(fn(remote) {
+      remote.participant.participant_guid() != guid
+    }),
+  }
 }
 
 ///|
-/// Remove participants whose deadlines are at or before `now_ms`.
+/// Return the state with participants whose deadlines are at or before
+/// `now_ms` removed, together with their removal events.
 pub fn SpdpState::expire(
   self : SpdpState,
   now_ms : Int64,
-) -> Array[ParticipantEvent] {
+) -> (SpdpState, Array[ParticipantEvent]) {
   let events : Array[ParticipantEvent] = []
   let remaining : Array[SpdpRemoteParticipant] = []
   for remote in self.participants {
@@ -57,8 +61,7 @@ pub fn SpdpState::expire(
       _ => remaining.push(remote)
     }
   }
-  self.participants = remaining
-  events
+  ({ ..self, participants: remaining, }, events)
 }
 
 ///|
@@ -66,10 +69,10 @@ fn SpdpState::receive_sample(
   self : SpdpState,
   data : @core.DataSubmessage,
   now_ms : Int64,
-) -> Array[ParticipantEvent] {
+) -> (SpdpState, Array[ParticipantEvent]) {
   let status = match data.status_info() {
     Ok(value) => value
-    Err(_) => return []
+    Err(_) => return (self, [])
   }
   match status {
     Some(value) if (
@@ -77,14 +80,11 @@ fn SpdpState::receive_sample(
       ) !=
       0U => {
       if (data.flags() & @core.DATA_FLAG_KEY) == 0 {
-        return []
+        return (self, [])
       }
       match SpdpParticipantData::participant_guid_from_key_data(data) {
-        Ok(guid) => {
-          self.remove(guid)
-          [ParticipantRemoved(guid)]
-        }
-        Err(_) => []
+        Ok(guid) => (self.remove(guid), [ParticipantRemoved(guid)])
+        Err(_) => (self, [])
       }
     }
     _ => {
@@ -94,34 +94,37 @@ fn SpdpState::receive_sample(
           default_domain_id=self.local_participant.domain_id(),
         ) {
         Ok(value) => value
-        Err(_) => return []
+        Err(_) => return (self, [])
       }
       if participant.domain_id() != self.local_participant.domain_id() {
-        return []
+        return (self, [])
       }
-      if participant.participant_guid() !=
+      if participant.participant_guid() ==
         self.local_participant.participant_guid() {
-        let seconds = participant.lease_seconds()
-        let nanoseconds = participant.lease_nanoseconds()
-        if !@spec.duration_is_valid(seconds, nanoseconds) {
-          return []
-        }
-        let deadline = discovery_spdp_lease_milliseconds(participant).map(fn(
-          duration,
-        ) {
-          now_ms + duration
-        })
-        let remote = SpdpRemoteParticipant::{ participant, deadline, }
-        for index in 0..<self.participants.length() {
-          if self.participants[index].participant.participant_guid() ==
-            participant.participant_guid() {
-            self.participants[index] = remote
-            return [Participant(participant.copy())]
-          }
-        }
-        self.participants.push(remote)
+        return (self, [Participant(participant.copy())])
       }
-      [Participant(participant.copy())]
+      let seconds = participant.lease_seconds()
+      let nanoseconds = participant.lease_nanoseconds()
+      if !@spec.duration_is_valid(seconds, nanoseconds) {
+        return (self, [])
+      }
+      let deadline = discovery_spdp_lease_milliseconds(participant).map(fn(
+        duration,
+      ) {
+        now_ms + duration
+      })
+      let remote = SpdpRemoteParticipant::{ participant, deadline, }
+      for index in 0..<self.participants.length() {
+        if self.participants[index].participant.participant_guid() ==
+          participant.participant_guid() {
+          let participants = self.participants.copy()
+          participants[index] = remote
+          return ({ ..self, participants, }, [Participant(participant.copy())])
+        }
+      }
+      let participants = self.participants.copy()
+      participants.push(remote)
+      ({ ..self, participants, }, [Participant(participant.copy())])
     }
   }
 }
@@ -174,16 +177,18 @@ fn SpdpState::participants_for_read(
 }
 
 ///|
-/// Process due expiries before the incoming sample, even when the sample is
-/// malformed or refreshes a participant exactly at its deadline.
+/// Return the updated state and events, expiring due participants before the
+/// incoming sample even when the sample is malformed or refreshes a
+/// participant exactly at its deadline.
 pub fn SpdpState::receive(
   self : SpdpState,
   data : @core.DataSubmessage,
   now_ms : Int64,
-) -> Array[ParticipantEvent] {
-  let events = self.expire(now_ms)
-  for event in self.receive_sample(data, now_ms) {
+) -> (SpdpState, Array[ParticipantEvent]) {
+  let (next, events) = self.expire(now_ms)
+  let (next, received) = next.receive_sample(data, now_ms)
+  for event in received {
     events.push(event)
   }
-  events
+  (next, events)
 }
