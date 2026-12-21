@@ -217,7 +217,15 @@ pub fn Defaulted::read_cdr(
 pub fn Defaulted::to_cdr_bytes(
   self : Defaulted,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(
+    52 +
+    1 +
+    4 +
+    (5 + self.label.length() * 3) +
+    12 +
+    (4 + self.history.length() * 4) +
+    8,
+  )
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }

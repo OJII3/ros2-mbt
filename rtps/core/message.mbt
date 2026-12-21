@@ -102,32 +102,38 @@ pub fn Message::to_bytes(self : Message) -> Result[Bytes, @errors.RosError] {
       }
     }
   }
-  let buffer = @buffer.Buffer(capacity~)
-  self.header.write_to(buffer)
+  let bytes = FixedArray::make(capacity, b'\x00')
+  self.header.write_to_array(bytes, 0)
+  let mut offset = HEADER_LENGTH
   for index in 0..<self.submessages.length() {
     let submessage = self.submessages[index]
-    buffer.write_byte(submessage.id.to_byte())
-    buffer.write_byte(submessage.flags)
+    let payload_length = submessage.payload.length()
+    bytes[offset] = submessage.id.to_byte()
+    bytes[offset + 1] = submessage.flags
     if (submessage.flags & SUBMESSAGE_FLAG_LITTLE_ENDIAN) != 0 {
-      buffer.write_uint16_le(submessage.payload.length().to_uint16())
+      bytes.unsafe_write_uint16_le(offset + 2, payload_length.to_uint16())
     } else {
-      buffer.write_uint16_be(submessage.payload.length().to_uint16())
+      bytes.unsafe_write_uint16_be(offset + 2, payload_length.to_uint16())
     }
-    buffer.write_bytesview(submessage.payload)
+    bytes.blit_from_bytes(
+      offset + SUBMESSAGE_HEADER_LENGTH,
+      submessage.payload,
+      0,
+      payload_length,
+    )
+    offset += SUBMESSAGE_HEADER_LENGTH + payload_length
     if index + 1 < self.submessages.length() {
-      let remainder = (SUBMESSAGE_HEADER_LENGTH + submessage.payload.length()) %
-        4
+      let remainder = (SUBMESSAGE_HEADER_LENGTH + payload_length) % 4
       if remainder != 0 {
-        buffer.write_byte(Pad.to_byte())
-        buffer.write_byte(SUBMESSAGE_FLAG_LITTLE_ENDIAN)
-        buffer.write_uint16_le((4 - remainder).to_uint16())
-        for _ in 0..<(4 - remainder) {
-          buffer.write_byte(0)
-        }
+        let padding_length = 4 - remainder
+        bytes[offset] = Pad.to_byte()
+        bytes[offset + 1] = SUBMESSAGE_FLAG_LITTLE_ENDIAN
+        bytes.unsafe_write_uint16_le(offset + 2, padding_length.to_uint16())
+        offset += SUBMESSAGE_HEADER_LENGTH + padding_length
       }
     }
   }
-  Ok(buffer.to_bytes())
+  Ok(Bytes::from_array(bytes.unsafe_view(start=0, end=capacity)))
 }
 
 ///|

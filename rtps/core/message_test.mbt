@@ -93,6 +93,62 @@ test "RTPS message rejects oversized submessage payloads" {
 }
 
 ///|
+test "RTPS message pads every unaligned non-final submessage" {
+  let prefix = @core.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let message = @core.Message::new(
+    @core.Header::new(prefix, @core.VendorId::new(1, 15)),
+  )
+  message.add(@core.Submessage::new(InfoTimestamp, 0x01, b"a"))
+  message.add(@core.Submessage::new(Data, 0x01, b"bc"))
+  message.add(@core.Submessage::new(InfoDestination, 0x01, b"def"))
+  message.add(@core.Submessage::new(InfoTimestamp, 0x01, b"g"))
+  let encoded = message.to_bytes().unwrap()
+  assert_eq(
+    encoded, b"RTPS\x02\x03\x01\x0F\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x09\x01\x01\x00a\x01\x01\x03\x00\x00\x00\x00\x15\x01\x02\x00bc\x01\x01\x02\x00\x00\x00\x0E\x01\x03\x00def\x01\x01\x01\x00\x00\x09\x01\x01\x00g",
+  )
+  assert_eq(encoded.length(), 61)
+  let decoded = @core.Message::from_bytes(encoded).unwrap()
+  let submessages = decoded.submessages()
+  assert_eq(submessages.length(), 7)
+  assert_eq(submessages[0].payload, b"a")
+  assert_eq(submessages[1].id(), Pad)
+  assert_eq(submessages[1].payload.length(), 3)
+  assert_eq(submessages[2].payload, b"bc")
+  assert_eq(submessages[3].id(), Pad)
+  assert_eq(submessages[3].payload.length(), 2)
+  assert_eq(submessages[4].payload, b"def")
+  assert_eq(submessages[5].id(), Pad)
+  assert_eq(submessages[5].payload.length(), 1)
+  assert_eq(submessages[6].payload, b"g")
+}
+
+///|
+test "RTPS empty message serializes only its header" {
+  let prefix = @core.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let header = @core.Header::new(prefix, @core.VendorId::new(1, 15))
+  let message = @core.Message::new(header)
+  let encoded = message.to_bytes().unwrap()
+  assert_eq(encoded, header.to_bytes())
+  assert_eq(encoded.length(), @core.HEADER_LENGTH)
+  let decoded = @core.Message::from_bytes(encoded).unwrap()
+  assert_eq(decoded.header(), header)
+  assert_eq(decoded.submessages().length(), 0)
+}
+
+///|
+test "RTPS Submessage::to_bytes rejects oversized payloads" {
+  let submessage = @core.Submessage::new(Data, 0x01, Bytes::make(65536, 0))
+  match submessage.to_bytes() {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("expected oversized RTPS submessage to fail")
+  }
+}
+
+///|
 test "RTPS Message::submessages returns a snapshot" {
   let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,

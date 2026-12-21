@@ -175,6 +175,7 @@ pub struct ReliableDataReader {
   priv mut next_acknack_count : UInt32
   priv mut next_nackfrag_count : UInt32
   priv samples : Array[Int64]
+  priv mut sample_head : Int32
   priv retired_received : Array[(Int64, Int64)]
   priv mut gaps : Array[GapSubmessage]
   priv mut fragments : Array[ReliableFragmentedSample]
@@ -197,6 +198,7 @@ pub fn ReliableDataReader::new(
     next_acknack_count: 1U,
     next_nackfrag_count: 1U,
     samples: [],
+    sample_head: 0,
     retired_received: [],
     gaps: [],
     fragments: [],
@@ -247,7 +249,7 @@ pub fn ReliableDataReader::sample_count(self : ReliableDataReader) -> Int32 {
 pub fn ReliableDataReader::retained_sample_count(
   self : ReliableDataReader,
 ) -> Int32 {
-  self.samples.length()
+  self.samples.length() - self.sample_head
 }
 
 ///|
@@ -368,7 +370,11 @@ pub fn ReliableDataReader::has_received_sequence(
   if sequence_number <= self.acknowledged_through {
     return true
   }
-  if reliable_reader_has_sequence(self.samples, sequence_number) ||
+  if reliable_reader_has_sequence(
+      self.samples,
+      self.sample_head,
+      sequence_number,
+    ) ||
     reliable_reader_gap_contains_sequence(self.gaps, sequence_number) ||
     reliable_reader_retired_received_contains(
       self.retired_received,
@@ -428,6 +434,27 @@ fn ReliableDataReader::compact_gaps(
 }
 
 ///|
+fn ReliableDataReader::compact_samples(self : ReliableDataReader) -> Unit {
+  let head = self.sample_head
+  if head <= 0 {
+    return
+  }
+  let samples = self.samples
+  let len = samples.length()
+  if head >= len {
+    samples.clear()
+    self.sample_head = 0
+    return
+  }
+  let live = len - head
+  for index in 0..<live {
+    samples[index] = samples[head + index]
+  }
+  samples.truncate(live)
+  self.sample_head = 0
+}
+
+///|
 fn ReliableDataReader::remove_sample_prefix(
   self : ReliableDataReader,
   count : Int32,
@@ -436,23 +463,26 @@ fn ReliableDataReader::remove_sample_prefix(
     return
   }
   let samples = self.samples
-  let len = samples.length()
-  if count >= len {
+  let head = self.sample_head
+  let live = samples.length() - head
+  if count >= live {
     samples.clear()
+    self.sample_head = 0
     return
   }
-  for index in count..<len {
-    samples[index - count] = samples[index]
+  self.sample_head = head + count
+  if self.sample_head >= RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW {
+    self.compact_samples()
   }
-  samples.truncate(len - count)
 }
 
 ///|
 fn reliable_reader_sample_lower_bound(
   samples : Array[Int64],
+  head : Int32,
   target : Int64,
 ) -> Int32 {
-  let mut low = 0
+  let mut low = head
   let mut high = samples.length()
   while low < high {
     let middle = low + (high - low) / 2
@@ -468,9 +498,10 @@ fn reliable_reader_sample_lower_bound(
 ///|
 fn reliable_reader_sample_upper_bound(
   samples : Array[Int64],
+  head : Int32,
   target : Int64,
 ) -> Int32 {
-  let mut low = 0
+  let mut low = head
   let mut high = samples.length()
   while low < high {
     let middle = low + (high - low) / 2
@@ -493,10 +524,12 @@ fn ReliableDataReader::advance_acknowledged_through(
   }
   self.acknowledged_through = sequence_number
   let samples = self.samples
-  if samples.length() > 0 && samples[0] <= sequence_number {
+  let head = self.sample_head
+  if samples.length() > head && samples[head] <= sequence_number {
     let remove_count = reliable_reader_sample_upper_bound(
-      samples, sequence_number,
-    )
+        samples, head, sequence_number,
+      ) -
+      head
     self.remove_sample_prefix(remove_count)
   }
   let fragments = self.fragments
@@ -585,18 +618,24 @@ fn ReliableDataReader::record_received_sequence(
   sequence_number : Int64,
 ) -> Unit {
   let samples = self.samples
+  let head = self.sample_head
   let insert_index = reliable_reader_sample_lower_bound(
-    samples, sequence_number,
+    samples, head, sequence_number,
   )
   samples.insert(insert_index, sequence_number)
   if sequence_number > self.max_received_sequence {
     self.max_received_sequence = sequence_number
   }
   let window_start = self.received_window_start()
-  if window_start > 1L && samples.length() > 0 && samples[0] < window_start {
-    let remove_count = reliable_reader_sample_lower_bound(samples, window_start)
+  if window_start > 1L &&
+    samples.length() > head &&
+    samples[head] < window_start {
+    let remove_end = reliable_reader_sample_lower_bound(
+      samples, head, window_start,
+    )
+    let remove_count = remove_end - head
     if remove_count > 0 {
-      for index in 0..<remove_count {
+      for index in head..<remove_end {
         let retired = samples[index]
         self.retire_received_range(retired, retired)
       }
@@ -636,7 +675,7 @@ pub fn ReliableDataReader::accept_data(
     )
   }
   if sequence <= self.acknowledged_through ||
-    reliable_reader_has_sequence(self.samples, sequence) ||
+    reliable_reader_has_sequence(self.samples, self.sample_head, sequence) ||
     reliable_reader_gap_contains_sequence(self.gaps, sequence) ||
     reliable_reader_retired_received_contains(self.retired_received, sequence) {
     return Ok(Duplicate)
@@ -694,29 +733,19 @@ pub fn ReliableDataReader::accept_gap(
 }
 
 ///|
-/// Accept one DATA_FRAG and return a reassembled DATA when complete.
-pub fn ReliableDataReader::accept_data_frag(
+fn ReliableDataReader::fragment_index_of(
+  self : ReliableDataReader,
+  sequence : Int64,
+) -> Int32? {
+  self.fragments.search_by(fn(sample) { sample.sequence_number == sequence })
+}
+
+///|
+fn ReliableDataReader::accept_data_frag_at(
   self : ReliableDataReader,
   fragment : DataFragSubmessage,
+  existing_index : Int32?,
 ) -> Result[DataSubmessage?, @errors.RosError] {
-  if fragment.reader_id() != self.reader_id &&
-    fragment.reader_id() != EntityId::unknown() {
-    return Err(
-      @errors.RosError::protocol(
-        "the DATA_FRAG targets a different RTPS reader",
-      ),
-    )
-  }
-  if fragment.writer_id() != self.writer_id {
-    return Err(
-      @errors.RosError::protocol(
-        "the DATA_FRAG comes from a different RTPS writer",
-      ),
-    )
-  }
-  if self.has_received_sequence(fragment.writer_sequence_number()) {
-    return Ok(None)
-  }
   let sample_size = fragment.sample_size().reinterpret_as_int()
   let fragment_size = fragment.fragment_size().to_int()
   let total_fragments = if fragment_size > 0 {
@@ -729,10 +758,7 @@ pub fn ReliableDataReader::accept_data_frag(
     total_fragments > RELIABLE_READER_MAX_FRAGMENTS_PER_SAMPLE {
     return Ok(None)
   }
-  let index = self.fragments.search_by(fn(sample) {
-    sample.sequence_number == fragment.writer_sequence_number()
-  })
-  let index = match index {
+  let index = match existing_index {
     Some(value) => value
     None => {
       if self.fragments.length() >= RELIABLE_READER_MAX_FRAGMENTED_SAMPLES ||
@@ -760,6 +786,34 @@ pub fn ReliableDataReader::accept_data_frag(
   let data = sample.to_data()
   self.record_received_sequence(data.writer_sequence_number())
   Ok(Some(data))
+}
+
+///|
+/// Accept one DATA_FRAG and return a reassembled DATA when complete.
+pub fn ReliableDataReader::accept_data_frag(
+  self : ReliableDataReader,
+  fragment : DataFragSubmessage,
+) -> Result[DataSubmessage?, @errors.RosError] {
+  if fragment.reader_id() != self.reader_id &&
+    fragment.reader_id() != EntityId::unknown() {
+    return Err(
+      @errors.RosError::protocol(
+        "the DATA_FRAG targets a different RTPS reader",
+      ),
+    )
+  }
+  if fragment.writer_id() != self.writer_id {
+    return Err(
+      @errors.RosError::protocol(
+        "the DATA_FRAG comes from a different RTPS writer",
+      ),
+    )
+  }
+  let sequence = fragment.writer_sequence_number()
+  if self.has_received_sequence(sequence) {
+    return Ok(None)
+  }
+  self.accept_data_frag_at(fragment, self.fragment_index_of(sequence))
 }
 
 ///|
@@ -870,9 +924,10 @@ pub fn ReliableDataReader::nackfrag_for_heartbeat_frag(
 ///|
 fn reliable_reader_has_sequence(
   samples : Array[Int64],
+  head : Int32,
   sequence_number : Int64,
 ) -> Bool {
-  let mut low = 0
+  let mut low = head
   let mut high = samples.length()
   while low < high {
     let middle = low + (high - low) / 2
@@ -1087,14 +1142,8 @@ pub fn ReliableDataReader::accept_best_effort_fragment(
     fragment.sample_size() > 16U * 1024U * 1024U {
     return Ok(None)
   }
-  let mut already_pending = false
-  for sample in self.fragments {
-    if sample.sequence_number == sequence {
-      already_pending = true
-      break
-    }
-  }
-  if !already_pending {
+  let existing_index = self.fragment_index_of(sequence)
+  if existing_index is None {
     let new_sample_size = fragment.sample_size().reinterpret_as_int()
     while true {
       let payload_bytes = self.fragment_payload_bytes + new_sample_size
@@ -1117,7 +1166,7 @@ pub fn ReliableDataReader::accept_best_effort_fragment(
       self.fragment_payload_bytes -= removed.sample_size
     }
   }
-  match self.accept_data_frag(fragment) {
+  match self.accept_data_frag_at(fragment, existing_index) {
     Ok(data) => {
       self.prune_best_effort_receive_state(sequence)
       Ok(data)

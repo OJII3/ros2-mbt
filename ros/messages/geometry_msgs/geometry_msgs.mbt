@@ -80,7 +80,7 @@ pub fn Vector3::read_cdr(
 ///|
 /// Serialize `geometry_msgs/msg/Vector3` using CDR little-endian encoding.
 pub fn Vector3::to_cdr_bytes(self : Vector3) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(28 + 8 + 8 + 8)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -171,7 +171,7 @@ pub fn Twist::read_cdr(reader : @cdr.Reader) -> Result[Twist, @errors.RosError] 
 ///|
 /// Serialize `geometry_msgs/msg/Twist` using CDR little-endian encoding.
 pub fn Twist::to_cdr_bytes(self : Twist) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(20)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -278,7 +278,7 @@ pub fn Point::read_cdr(reader : @cdr.Reader) -> Result[Point, @errors.RosError] 
 ///|
 /// Serialize the point as CDR bytes.
 pub fn Point::to_cdr_bytes(self : Point) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(28 + 8 + 8 + 8)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -407,7 +407,7 @@ pub fn Quaternion::read_cdr(
 pub fn Quaternion::to_cdr_bytes(
   self : Quaternion,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(36 + 8 + 8 + 8 + 8)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -503,7 +503,7 @@ pub fn Pose::read_cdr(reader : @cdr.Reader) -> Result[Pose, @errors.RosError] {
 ///|
 /// Serialize the pose as CDR bytes.
 pub fn Pose::to_cdr_bytes(self : Pose) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(20)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -608,7 +608,7 @@ pub fn Transform::read_cdr(
 pub fn Transform::to_cdr_bytes(
   self : Transform,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(20)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -729,7 +729,9 @@ pub fn TransformStamped::read_cdr(
 pub fn TransformStamped::to_cdr_bytes(
   self : TransformStamped,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(
+    28 + (5 + self.child_frame_id.length() * 3),
+  )
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -833,7 +835,7 @@ pub fn PoseStamped::read_cdr(
 pub fn PoseStamped::to_cdr_bytes(
   self : PoseStamped,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(20)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -947,7 +949,7 @@ pub fn PoseWithCovariance::read_cdr(
 pub fn PoseWithCovariance::to_cdr_bytes(
   self : PoseWithCovariance,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(20 + 288)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -1121,7 +1123,7 @@ pub fn TwistWithCovariance::read_cdr(
 pub fn TwistWithCovariance::to_cdr_bytes(
   self : TwistWithCovariance,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(20 + 288)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }

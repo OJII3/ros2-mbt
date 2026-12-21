@@ -377,15 +377,46 @@ pub fn ReliableDataWriterState::history_sequence_numbers(
 }
 
 ///|
+/// Return the first history index whose sequence number is at least the target.
+fn ReliableDataWriterState::history_lower_bound(
+  self : ReliableDataWriterState,
+  sequence_number : Int64,
+) -> Int32 {
+  let history = self.history
+  let mut low = 0
+  let mut high = history.length()
+  while low < high {
+    let middle = low + (high - low) / 2
+    if history[middle].data.writer_sequence_number() < sequence_number {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+  low
+}
+
+///|
+fn ReliableDataWriterState::history_index_of(
+  self : ReliableDataWriterState,
+  sequence_number : Int64,
+) -> Int32? {
+  let index = self.history_lower_bound(sequence_number)
+  if index < self.history.length() &&
+    self.history[index].data.writer_sequence_number() == sequence_number {
+    Some(index)
+  } else {
+    None
+  }
+}
+
+///|
 /// Return whether a sequence number is currently retained in history.
 pub fn ReliableDataWriterState::retains_sequence(
   self : ReliableDataWriterState,
   sequence_number : Int64,
 ) -> Bool {
-  self.history.search_by(fn(entry) {
-    entry.data.writer_sequence_number() == sequence_number
-  })
-  is Some(_)
+  self.history_index_of(sequence_number) is Some(_)
 }
 
 ///|
@@ -897,17 +928,22 @@ fn ReliableDataWriterState::gap_for_missing_sequence(
   self : ReliableDataWriterState,
   sequence_number : Int64,
 ) -> Result[GapSubmessage, @errors.RosError] {
-  let mut start = 1L
-  let mut end = self.next_sequence_number
-  for entry in self.history {
-    let retained = entry.data.writer_sequence_number()
-    if retained < sequence_number {
-      start = retained + 1L
-    }
-    if retained > sequence_number {
-      end = retained
-      break
-    }
+  let index = self.history_lower_bound(sequence_number)
+  let mut start = if index > 0 {
+    self.history[index - 1].data.writer_sequence_number() + 1L
+  } else {
+    1L
+  }
+  let greater_index = if index < self.history.length() &&
+    self.history[index].data.writer_sequence_number() == sequence_number {
+    index + 1
+  } else {
+    index
+  }
+  let mut end = if greater_index < self.history.length() {
+    self.history[greater_index].data.writer_sequence_number()
+  } else {
+    self.next_sequence_number
   }
   if end < start {
     end = start
@@ -1223,9 +1259,7 @@ pub fn ReliableDataWriterState::plan_acknack(
     if sequence < 1L {
       continue
     }
-    let entry_index = self.history.search_by(fn(entry) {
-      entry.data.writer_sequence_number() == sequence
-    })
+    let entry_index = self.history_index_of(sequence)
     match entry_index {
       Some(index) => {
         let entry_messages = match self.entry_messages(self.history[index]) {
@@ -1302,9 +1336,7 @@ pub fn ReliableDataWriterState::plan_nackfrag(
     }
   }
   let messages : Array[Message] = []
-  let entry_index = self.history.search_by(fn(entry) {
-    entry.data.writer_sequence_number() == sequence
-  })
+  let entry_index = self.history_index_of(sequence)
   let mut found = false
   match entry_index {
     Some(index) => {

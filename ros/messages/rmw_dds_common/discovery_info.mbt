@@ -47,7 +47,7 @@ pub fn Gid::read_cdr(reader : @cdr.Reader) -> Result[Gid, @errors.RosError] {
 ///|
 /// Serialize a GID as CDR bytes.
 pub fn Gid::to_cdr_bytes(self : Gid) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(12 + 16)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -339,7 +339,11 @@ pub fn NodeEntitiesInfo::read_cdr(
 pub fn NodeEntitiesInfo::to_cdr_bytes(
   self : NodeEntitiesInfo,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(
+    36 +
+    (5 + self.node_namespace.length() * 3) +
+    (5 + self.node_name.length() * 3),
+  )
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -415,7 +419,7 @@ pub fn ParticipantEntitiesInfo::read_cdr(
 pub fn ParticipantEntitiesInfo::to_cdr_bytes(
   self : ParticipantEntitiesInfo,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(20)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }

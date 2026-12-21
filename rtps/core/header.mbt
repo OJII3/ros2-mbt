@@ -108,24 +108,28 @@ pub fn Header::guid_prefix(self : Header) -> GuidPrefix {
 }
 
 ///|
-fn Header::write_to(self : Header, buffer : @buffer.Buffer) -> Unit {
-  buffer.write_byte(b'R')
-  buffer.write_byte(b'T')
-  buffer.write_byte(b'P')
-  buffer.write_byte(b'S')
-  buffer.write_byte(self.protocol_version.major)
-  buffer.write_byte(self.protocol_version.minor)
-  buffer.write_byte(self.vendor_id.major)
-  buffer.write_byte(self.vendor_id.minor)
-  buffer.write_bytesview(self.guid_prefix.as_bytes())
+fn Header::write_to_array(
+  self : Header,
+  bytes : FixedArray[Byte],
+  offset : Int32,
+) -> Unit {
+  bytes[offset] = b'R'
+  bytes[offset + 1] = b'T'
+  bytes[offset + 2] = b'P'
+  bytes[offset + 3] = b'S'
+  bytes[offset + 4] = self.protocol_version.major
+  bytes[offset + 5] = self.protocol_version.minor
+  bytes[offset + 6] = self.vendor_id.major
+  bytes[offset + 7] = self.vendor_id.minor
+  bytes.blit_from_bytes(offset + 8, self.guid_prefix.as_bytes(), 0, 12)
 }
 
 ///|
 /// Serialize an RTPS message header in network byte order.
 pub fn Header::to_bytes(self : Header) -> Bytes {
-  let buffer = @buffer.Buffer(capacity=HEADER_LENGTH)
-  self.write_to(buffer)
-  buffer.to_bytes()
+  let bytes = FixedArray::make(HEADER_LENGTH, b'\x00')
+  self.write_to_array(bytes, 0)
+  Bytes::from_array(bytes.unsafe_view(start=0, end=HEADER_LENGTH))
 }
 
 ///|
@@ -307,18 +311,23 @@ pub fn Submessage::to_bytes(
       ),
     )
   }
-  let buffer = @buffer.Buffer(
-    capacity=SUBMESSAGE_HEADER_LENGTH + self.payload.length(),
-  )
-  buffer.write_byte(self.id.to_byte())
-  buffer.write_byte(self.flags)
+  let payload_length = self.payload.length()
+  let length = SUBMESSAGE_HEADER_LENGTH + payload_length
+  let bytes = FixedArray::make(length, b'\x00')
+  bytes[0] = self.id.to_byte()
+  bytes[1] = self.flags
   if (self.flags & SUBMESSAGE_FLAG_LITTLE_ENDIAN) != 0 {
-    buffer.write_uint16_le(self.payload.length().to_uint16())
+    bytes.unsafe_write_uint16_le(2, payload_length.to_uint16())
   } else {
-    buffer.write_uint16_be(self.payload.length().to_uint16())
+    bytes.unsafe_write_uint16_be(2, payload_length.to_uint16())
   }
-  buffer.write_bytesview(self.payload)
-  Ok(buffer.to_bytes())
+  bytes.blit_from_bytes(
+    SUBMESSAGE_HEADER_LENGTH,
+    self.payload,
+    0,
+    payload_length,
+  )
+  Ok(Bytes::from_array(bytes.unsafe_view(start=0, end=length)))
 }
 
 ///|

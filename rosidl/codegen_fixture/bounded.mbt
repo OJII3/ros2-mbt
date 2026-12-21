@@ -102,7 +102,7 @@ pub fn Bounded::read_cdr(
 ///|
 /// Serialize the bounded message as CDR bytes.
 pub fn Bounded::to_cdr_bytes(self : Bounded) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(12 + (4 + self.values.length() * 4))
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }

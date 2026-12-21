@@ -17,13 +17,13 @@ test "best effort fragment completions keep bounded sample history" {
       ).unwrap()
       let result = reader.accept_best_effort_fragment(fragment).unwrap()
       assert_eq(result is Some(_), number == 2)
-      assert_true(reader.samples.length() <= 256)
+      assert_true(reader.retained_sample_count() <= 256)
       assert_true(reader.fragments.length() <= 1)
       assert_eq(reader.gaps.length(), 0)
     }
   }
   assert_eq(reader.fragments.length(), 0)
-  assert_eq(reader.samples.length(), 256)
+  assert_eq(reader.retained_sample_count(), 256)
   assert_eq(reader.next_acknack_count(), 1U)
   assert_eq(reader.next_nackfrag_count(), 1U)
 }
@@ -223,6 +223,39 @@ test "reliable reader bounds retained GAP ranges" {
   assert_eq(reader.retained_gap_count(), RELIABLE_READER_MAX_GAP_RANGES)
   assert_true(reader.has_received_sequence(4000L))
   assert_false(reader.has_received_sequence(10L))
+}
+
+///|
+test "best-effort duplicate pending fragment does not evict other samples" {
+  let reader_id = EntityId::unknown()
+  let writer_id = EntityId::new(b"abc", 0xC2).unwrap()
+  let reader = ReliableDataReader::new(reader_id, writer_id)
+  for sequence in 1..<=4 {
+    let fragment = DataFragSubmessage::new(
+      reader_id,
+      writer_id,
+      sequence.to_int64(),
+      1U,
+      1U.to_uint16(),
+      4U.to_uint16(),
+      8U,
+      b"abcd",
+    ).unwrap()
+    assert_eq(reader.accept_best_effort_fragment(fragment), Ok(None))
+  }
+  let duplicate = DataFragSubmessage::new(
+    reader_id,
+    writer_id,
+    4L,
+    1U,
+    1U.to_uint16(),
+    4U.to_uint16(),
+    8U,
+    b"abcd",
+  ).unwrap()
+  assert_eq(reader.accept_best_effort_fragment(duplicate), Ok(None))
+  assert_eq(reader.incomplete_fragment_sequences(), [1L, 2L, 3L, 4L])
+  assert_eq(reader.abandoned_fragments.length(), 0)
 }
 
 ///|

@@ -70,7 +70,7 @@ pub fn Time::read_cdr(reader : @cdr.Reader) -> Result[Time, @errors.RosError] {
 ///|
 /// Serialize the time as CDR bytes.
 pub fn Time::to_cdr_bytes(self : Time) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(20 + 4 + 4)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -174,7 +174,7 @@ pub fn Duration::read_cdr(
 pub fn Duration::to_cdr_bytes(
   self : Duration,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(20 + 4 + 4)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }

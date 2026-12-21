@@ -8,6 +8,12 @@ const MCAP_MAX_RECORD_BYTES : Int32 = 268_435_456
 const MCAP_MAX_STRING_BYTES : Int32 = 1_048_576
 
 ///|
+/// Records up to this size are parsed from the reader's peeked buffer without
+/// an intermediate allocation; larger records use the owned read path so the
+/// buffered reader does not retain a huge buffer.
+const MCAP_PEEK_RECORD_MAX_BYTES : Int32 = 64 * 1024
+
+///|
 /// MCAP records needed to read a message stream.
 pub enum Record {
   Schema(UInt16, String, String, Bytes)
@@ -86,10 +92,7 @@ fn Cursor::read_u16(self : Cursor) -> Result[UInt16, @errors.RosError] {
   }
   let offset = self.offset
   self.offset = offset + 2
-  Ok(
-    (self.bytes[offset].to_int().reinterpret_as_uint() |
-    (self.bytes[offset + 1].to_int().reinterpret_as_uint() << 8)).to_uint16(),
-  )
+  Ok(self.bytes.unsafe_read_uint16_le(offset))
 }
 
 ///|
@@ -99,12 +102,7 @@ fn Cursor::read_u32(self : Cursor) -> Result[UInt32, @errors.RosError] {
   }
   let offset = self.offset
   self.offset = offset + 4
-  Ok(
-    self.bytes[offset].to_int().reinterpret_as_uint() |
-    (self.bytes[offset + 1].to_int().reinterpret_as_uint() << 8) |
-    (self.bytes[offset + 2].to_int().reinterpret_as_uint() << 16) |
-    (self.bytes[offset + 3].to_int().reinterpret_as_uint() << 24),
-  )
+  Ok(self.bytes.unsafe_read_uint32_le(offset))
 }
 
 ///|
@@ -114,12 +112,7 @@ fn Cursor::read_u64(self : Cursor) -> Result[UInt64, @errors.RosError] {
   }
   let offset = self.offset
   self.offset = offset + 8
-  let mut value = 0UL
-  for index in 0..<8 {
-    value = value |
-      (self.bytes[offset + index].to_int().to_uint64() << (index * 8))
-  }
-  Ok(value)
+  Ok(self.bytes.unsafe_read_uint64_le(offset))
 }
 
 ///|
@@ -227,12 +220,7 @@ async fn read_raw_record(
     _ => return read_raw_record_sequential(source)
   }
   let opcode = header[0]
-  let mut length = 0UL
-  let mut index = 0
-  while index < 8 {
-    length = length | (header[1 + index].to_int().to_uint64() << (index * 8))
-    index += 1
-  }
+  let length = header.unsafe_read_uint64_le(1)
   source.drop_exactly(9) catch {
     UnexpectedEof =>
       return Err(@errors.RosError::invalid_data("truncated MCAP record header"))
@@ -467,7 +455,33 @@ fn parse_record(
 }
 
 ///|
-fn parse_chunk(payload : BytesView) -> Result[BytesView, @errors.RosError] {
+async fn drop_record_bytes(
+  source : &@io.BinaryReader,
+  count : Int32,
+) -> Result[Unit, @errors.RosError] {
+  source.drop_exactly(count) catch {
+    UnexpectedEof =>
+      return Err(@errors.RosError::invalid_data("truncated MCAP record"))
+    LengthLimitExceeded =>
+      return Err(
+        @errors.RosError::capacity_exceeded(
+          "MCAP record exceeds the supported size limit",
+        ),
+      )
+    err =>
+      return Err(
+        @errors.RosError::wrap(
+          @errors.RosError::new(Io, Error::to_string(err)),
+          Io,
+          "failed to read MCAP record",
+        ),
+      )
+  }
+  Ok(())
+}
+
+///|
+fn parse_chunk(payload : BytesView) -> Result[Bytes, @errors.RosError] {
   let cursor = Cursor::new(payload)
   for _ in 0..<2 {
     if cursor.read_u64() is Err(message) {
@@ -521,34 +535,56 @@ fn parse_chunk(payload : BytesView) -> Result[BytesView, @errors.RosError] {
   if expected_crc != 0 && crc32(records) != expected_crc {
     return Err(@errors.RosError::invalid_data("MCAP chunk CRC32 mismatch"))
   }
-  Ok(records)
+  Ok(records.to_owned())
 }
 
 ///|
-fn crc32_table() -> FixedArray[UInt32] {
-  let table = FixedArray::make(256, 0U)
+fn crc32_tables() -> FixedArray[FixedArray[UInt32]] {
+  let tables = FixedArray::make(8, FixedArray::make(256, 0U))
+  for table_index in 0..<8 {
+    tables[table_index] = FixedArray::make(256, 0U)
+  }
   for index in 0..<256 {
     let mut crc = index.reinterpret_as_uint()
     for _ in 0..<8 {
       crc = if (crc & 1U) == 1U { (crc >> 1) ^ 0xEDB88320U } else { crc >> 1 }
     }
-    table[index] = crc
+    tables[0][index] = crc
   }
-  table
+  for table_index in 1..<8 {
+    for index in 0..<256 {
+      let previous = tables[table_index - 1][index]
+      tables[table_index][index] = (previous >> 8) ^
+        tables[0][(previous & 0xFFU).reinterpret_as_int()]
+    }
+  }
+  tables
 }
 
 ///|
-let crc32_lookup : FixedArray[UInt32] = crc32_table()
+let crc32_lookup : FixedArray[FixedArray[UInt32]] = crc32_tables()
 
 ///|
 fn crc32(bytes : BytesView) -> UInt32 {
   let mut crc = 0xFFFFFFFFU
   let length = bytes.length()
   let mut index = 0
+  while index + 8 <= length {
+    crc = crc ^ bytes.unsafe_read_uint32_le(index)
+    crc = crc32_lookup[7][(crc & 0xFFU).reinterpret_as_int()] ^
+      crc32_lookup[6][((crc >> 8) & 0xFFU).reinterpret_as_int()] ^
+      crc32_lookup[5][((crc >> 16) & 0xFFU).reinterpret_as_int()] ^
+      crc32_lookup[4][(crc >> 24).reinterpret_as_int()] ^
+      crc32_lookup[3][bytes[index + 4].to_int() & 0xFF] ^
+      crc32_lookup[2][bytes[index + 5].to_int() & 0xFF] ^
+      crc32_lookup[1][bytes[index + 6].to_int() & 0xFF] ^
+      crc32_lookup[0][bytes[index + 7].to_int() & 0xFF]
+    index += 8
+  }
   while index < length {
     let table_index = ((crc ^ bytes[index].to_int().reinterpret_as_uint()) &
     0xFFU).reinterpret_as_int()
-    crc = (crc >> 8) ^ crc32_lookup[table_index]
+    crc = (crc >> 8) ^ crc32_lookup[0][table_index]
     index += 1
   }
   crc ^ 0xFFFFFFFFU
@@ -616,19 +652,74 @@ pub async fn Reader::next_record(
         self.chunk_offset = 0
       }
       None => {
+        let header_opt = try self.source.peek_exactly(9) catch {
+          _ => None
+        } noraise {
+          header => Some(header)
+        }
+        match header_opt {
+          Some(header) => {
+            let opcode = header[0]
+            let length = header.unsafe_read_uint64_le(1)
+            if length <= MCAP_MAX_RECORD_BYTES.to_uint64() {
+              let total = 9 + length.to_int()
+              if total <= MCAP_PEEK_RECORD_MAX_BYTES {
+                let record_opt = try self.source.peek_exactly(total) catch {
+                  _ => None
+                } noraise {
+                  record_view => Some(record_view)
+                }
+                match record_opt {
+                  Some(record_view) => {
+                    let payload = record_view.unsafe_view(start=9, end=total)
+                    if opcode == 0x06 {
+                      let parsed_chunk = parse_chunk(payload)
+                      if drop_record_bytes(self.source, total) is Err(message) {
+                        return Err(message)
+                      }
+                      match parsed_chunk {
+                        Ok(bytes) => {
+                          self.chunk = Some(bytes.exact_view())
+                          self.chunk_offset = 0
+                          continue
+                        }
+                        Err(message) => return Err(message)
+                      }
+                    }
+                    let parsed = parse_record(opcode, payload)
+                    if drop_record_bytes(self.source, total) is Err(message) {
+                      return Err(message)
+                    }
+                    match parsed {
+                      Ok(Some(DataEnd)) => {
+                        self.ended = true
+                        return Ok(Some(DataEnd))
+                      }
+                      Ok(Some(record)) => return Ok(Some(record))
+                      Ok(None) => continue
+                      Err(message) => return Err(message)
+                    }
+                  }
+                  None => ()
+                }
+              }
+            }
+          }
+          None => ()
+        }
         let (opcode, payload) = match read_raw_record(self.source) {
           Ok(value) => value
           Err(message) => return Err(message)
         }
         if opcode == 0x06 {
-          self.chunk = match parse_chunk(payload) {
-            Ok(value) => Some(value)
+          self.chunk = match parse_chunk(payload.exact_view()) {
+            Ok(value) => Some(value.exact_view())
             Err(message) => return Err(message)
           }
           self.chunk_offset = 0
           continue
         }
-        match parse_record(opcode, payload) {
+        match parse_record(opcode, payload.exact_view()) {
           Ok(Some(DataEnd)) => {
             self.ended = true
             return Ok(Some(DataEnd))

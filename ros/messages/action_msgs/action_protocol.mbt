@@ -113,7 +113,7 @@ pub fn RosActionGoalInfo::read_cdr(
 pub fn RosActionGoalInfo::to_cdr_bytes(
   self : RosActionGoalInfo,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(28 + 16 + 4 + 4)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -225,7 +225,7 @@ pub fn RosActionGoalStatus::read_cdr(
 pub fn RosActionGoalStatus::to_cdr_bytes(
   self : RosActionGoalStatus,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(20 + 1)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -332,7 +332,7 @@ pub fn RosActionGoalStatusArray::read_cdr(
 pub fn RosActionGoalStatusArray::to_cdr_bytes(
   self : RosActionGoalStatusArray,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(12)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -415,7 +415,7 @@ pub fn RosCancelGoalRequest::read_cdr(
 pub fn RosCancelGoalRequest::to_cdr_bytes(
   self : RosCancelGoalRequest,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(12)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
@@ -542,7 +542,7 @@ pub fn RosCancelGoalResponse::read_cdr(
 pub fn RosCancelGoalResponse::to_cdr_bytes(
   self : RosCancelGoalResponse,
 ) -> Result[Bytes, @errors.RosError] {
-  let writer = @cdr.Writer::new()
+  let writer = @cdr.Writer::with_capacity(20 + 1)
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
