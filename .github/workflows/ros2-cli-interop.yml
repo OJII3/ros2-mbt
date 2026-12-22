@@ -34,7 +34,6 @@ jobs:
         run: nix develop --command just verify
 
   build-image:
-    needs: verify
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     permissions:
@@ -101,7 +100,9 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/ros2-mbt-build
-          key: ros2-mbt-build-${{ runner.os }}-${{ github.sha }}-${{ hashFiles('moon.mod', 'moon.pkg', '**/moon.pkg', '**/*.mbt', 'flake.lock', 'podman/ros2-jazzy/Containerfile') }}
+          key: ros2-mbt-build-${{ runner.os }}-${{ hashFiles('moon.mod', 'moon.pkg', '**/moon.pkg', '**/*.mbt', 'flake.lock', 'podman/ros2-jazzy/Containerfile') }}
+          restore-keys: |
+            ros2-mbt-build-${{ runner.os }}-
 
       - name: Prepare Podman environment
         env:
@@ -134,7 +135,6 @@ jobs:
         run: nix develop --command just interop-podman stop
 
   test-pull-request:
-    needs: verify
     if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
     runs-on: ubuntu-24.04
     env:
@@ -173,7 +173,9 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/ros2-mbt-build
-          key: ros2-mbt-build-${{ runner.os }}-${{ github.sha }}-${{ hashFiles('moon.mod', 'moon.pkg', '**/moon.pkg', '**/*.mbt', 'flake.lock', 'podman/ros2-jazzy/Containerfile') }}
+          key: ros2-mbt-build-${{ runner.os }}-${{ hashFiles('moon.mod', 'moon.pkg', '**/moon.pkg', '**/*.mbt', 'flake.lock', 'podman/ros2-jazzy/Containerfile') }}
+          restore-keys: |
+            ros2-mbt-build-${{ runner.os }}-
 
       - name: Prepare Podman environment
         env:
@@ -206,7 +208,7 @@ jobs:
         run: nix develop --command just interop-podman stop
 
   promote-main-image:
-    needs: test-published-image
+    needs: [verify, test-published-image]
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     permissions:
