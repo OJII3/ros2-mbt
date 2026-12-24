@@ -68,9 +68,9 @@ pub(all) enum EndpointKind {
 pub struct Graph {
   // private fields
 }
-pub fn Graph::add_endpoint(Self, EndpointInfo) -> Unit
-pub fn Graph::add_node(Self, NodeInfo) -> Unit
-pub fn Graph::add_service_endpoint(Self, ServiceEndpointInfo) -> Unit
+pub fn Graph::add_endpoint(Self, EndpointInfo) -> Result[Self, @errors.RosError]
+pub fn Graph::add_node(Self, NodeInfo) -> Self
+pub fn Graph::add_service_endpoint(Self, ServiceEndpointInfo) -> Result[Self, @errors.RosError]
 pub fn Graph::clients_info_by_service(Self, String) -> Array[ServiceEndpointInfo]
 pub fn Graph::count_clients(Self, String) -> Int32
 pub fn Graph::count_publishers(Self, String) -> Int32
@@ -80,9 +80,9 @@ pub fn Graph::endpoints(Self) -> Array[EndpointInfo]
 pub fn Graph::new() -> Self
 pub fn Graph::node_names(Self) -> Array[NodeInfo]
 pub fn Graph::publishers_info_by_topic(Self, String) -> Array[EndpointInfo]
-pub fn Graph::remove_endpoint(Self, Bytes) -> Unit
-pub fn Graph::remove_node(Self, String, String) -> Unit
-pub fn Graph::remove_service_endpoint(Self, Bytes) -> Unit
+pub fn Graph::remove_endpoint(Self, Bytes) -> Self
+pub fn Graph::remove_node(Self, String, String) -> Self
+pub fn Graph::remove_service_endpoint(Self, Bytes) -> Self
 pub fn Graph::service_endpoints(Self) -> Array[ServiceEndpointInfo]
 pub fn Graph::service_names_and_types(Self) -> Array[ServiceInfo]
 pub fn Graph::services_info_by_service(Self, String) -> Array[ServiceEndpointInfo]
@@ -110,6 +110,16 @@ pub fn NodeInfo::full_name(Self) -> String
 pub fn NodeInfo::name(Self) -> String
 pub fn NodeInfo::new(String, String) -> Self
 pub fn NodeInfo::node_namespace(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct PublisherOptions {
+  // private fields
+}
+pub fn PublisherOptions::new(String, String, String, Qos) -> Self
+pub fn PublisherOptions::qos(Self) -> Qos
+pub fn PublisherOptions::topic_name(Self) -> String
+pub fn PublisherOptions::type_hash(Self) -> String
+pub fn PublisherOptions::type_name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub struct Qos {
@@ -149,6 +159,13 @@ pub(all) enum Reliability {
 }
 
 #derive(Eq, @debug.Debug)
+pub struct RequestToken {
+  // private fields
+}
+pub fn RequestToken::new(Bytes) -> Self
+pub fn RequestToken::to_bytes(Self) -> Bytes
+
+#derive(Eq, @debug.Debug)
 pub struct ServiceEndpointInfo {
   // private fields
 }
@@ -175,12 +192,33 @@ pub fn ServiceInfo::new(String, Array[String]) -> Self
 pub fn ServiceInfo::types(Self) -> Array[String]
 
 #derive(Eq, @debug.Debug)
+pub struct ServiceOptions {
+  // private fields
+}
+pub fn ServiceOptions::new(String, String, String, String, Qos) -> Self
+pub fn ServiceOptions::qos(Self) -> Qos
+pub fn ServiceOptions::request_type_hash(Self) -> String
+pub fn ServiceOptions::response_type_hash(Self) -> String
+pub fn ServiceOptions::service_name(Self) -> String
+pub fn ServiceOptions::type_name(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub struct ServiceRequest {
   // private fields
 }
 pub fn ServiceRequest::new(Bytes, Bytes) -> Self
 pub fn ServiceRequest::payload(Self) -> Bytes
 pub fn ServiceRequest::token(Self) -> Bytes
+
+#derive(Eq, @debug.Debug)
+pub struct SubscriptionOptions {
+  // private fields
+}
+pub fn SubscriptionOptions::new(String, String, String, Qos) -> Self
+pub fn SubscriptionOptions::qos(Self) -> Qos
+pub fn SubscriptionOptions::topic_name(Self) -> String
+pub fn SubscriptionOptions::type_hash(Self) -> String
+pub fn SubscriptionOptions::type_name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub struct TopicInfo {
@@ -195,6 +233,8 @@ pub fn TopicInfo::types(Self) -> Array[String]
 // Traits
 pub(open) trait Client {
   async fn call(Self, Bytes) -> Result[Bytes, @errors.RosError]
+  async fn request(Self, Bytes) -> Result[RequestToken, @errors.RosError]
+  async fn receive_response(Self, RequestToken) -> Result[Bytes, @errors.RosError]
   fn service_name(Self) -> String
   fn type_name(Self) -> String
   async fn close(Self) -> Result[Unit, @errors.RosError]
@@ -205,10 +245,21 @@ pub(open) trait Context {
   fn close(Self) -> Unit
 }
 
+pub(open) trait ContextFactory {
+  async fn create_node(Self, String, String) -> Result[&Node, @errors.RosError]
+}
+
 pub(open) trait Node {
   async fn set_node_identity(Self, String, String) -> Result[Unit, @errors.RosError]
   fn graph(Self) -> Graph
   fn close(Self) -> Unit
+}
+
+pub(open) trait NodeFactory {
+  async fn create_publisher(Self, PublisherOptions) -> Result[&Publisher, @errors.RosError]
+  async fn create_subscription(Self, SubscriptionOptions) -> Result[&Subscription, @errors.RosError]
+  async fn create_client(Self, ServiceOptions) -> Result[&Client, @errors.RosError]
+  async fn create_service(Self, ServiceOptions) -> Result[&Service, @errors.RosError]
 }
 
 pub(open) trait Publisher {
@@ -217,7 +268,7 @@ pub(open) trait Publisher {
   fn type_name(Self) -> String
   fn type_hash(Self) -> String
   fn qos(Self) -> Qos
-  fn close(Self) -> Unit
+  async fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 pub(open) trait Service {
@@ -232,7 +283,7 @@ pub(open) trait Subscription {
   async fn take(Self) -> Result[Bytes?, @errors.RosError]
   fn topic_name(Self) -> String
   fn type_name(Self) -> String
-  fn close(Self) -> Unit
+  async fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 pub(open) trait TypeSupport {

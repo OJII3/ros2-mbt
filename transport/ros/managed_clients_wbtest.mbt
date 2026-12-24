@@ -1,6 +1,6 @@
 ///|
 priv struct ManagedTestContext {
-  participant : RosParticipant
+  participant : @rmw_dds.RosParticipant
   user_socket : @wire.Udp
   sender : @wire.Udp
   remote_prefix : @core.GuidPrefix
@@ -30,7 +30,7 @@ async fn managed_test_context() -> ManagedTestContext {
   let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let discovery_destination = discovery_socket.local_addr()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  let participant = RosParticipant::from_sockets({
+  let participant = @rmw_dds.RosParticipant::from_sockets({
     discovery_socket,
     user_socket,
     participant: participant_data,
@@ -483,11 +483,11 @@ async test "service wire format detection uses the remote vendor id" {
   let context = managed_test_context()
   defer context.close()
   assert_eq(
-    RosServiceWireFormat::from_vendor_id(@core.VendorId::new(1, 16)),
+    @rmw_dds.RosServiceWireFormat::from_vendor_id(@core.VendorId::new(1, 16)),
     CycloneDdsPayload,
   )
   assert_eq(
-    RosServiceWireFormat::from_vendor_id(@core.VendorId::new(1, 15)),
+    @rmw_dds.RosServiceWireFormat::from_vendor_id(@core.VendorId::new(1, 15)),
     DdsRpcInline,
   )
   let spdp_writer_id = @core.EntityId::new(

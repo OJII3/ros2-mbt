@@ -160,7 +160,7 @@ durability cannot be replayed.
 `RosNode::new_ddsi` creates a DDSI participant; when `participant_id` is
 omitted, an available ID is selected automatically. Explicit participant IDs
 must be unique for each participant on the same host and domain. Endpoints
-default to reliable, volatile QoS and can be configured with `@rtps.SedpQos`.
+default to reliable, volatile QoS and can be configured with `@rmw.Qos`.
 
 ```moonbit nocheck
 import {
@@ -199,6 +199,23 @@ subscription and timer callbacks sequentially. A node can belong to only one
 executor at a time. Publishers, subscriptions, and timers expose `is_active()`
 and idempotent `cancel()`, and closing a node deactivates its endpoints and
 stops dispatch.
+
+### QoS
+
+`@rmw.Qos` profiles are validated when an endpoint is created. The DDS backend
+supports only the XCDR1 data representation: profiles that include XCDR2 or an
+unknown representation are rejected. User topics support only volatile
+durability, so transient-local publisher and subscription profiles are
+rejected. Service endpoints accept only an exact
+`@rmw.Qos::services_default()` profile: reliable reliability, volatile
+durability, KEEP_LAST history with depth 10, unspecified deadline, lifespan,
+and liveliness lease duration, automatic liveliness, XCDR1 data
+representation, and `avoid_ros_namespace_conventions = false`. Any other
+service QoS profile is rejected as unsupported, including a different depth
+or history, explicit duration values, manual liveliness, XCDR2, or
+`avoid_ros_namespace_conventions = true`. A finite lifespan and
+`avoid_ros_namespace_conventions = true` also cannot be represented by the
+current SEDP QoS projection and are rejected for user topics as well.
 
 ### Typed APIs
 

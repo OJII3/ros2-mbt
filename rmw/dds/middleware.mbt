@@ -2,8 +2,11 @@
 priv struct MiddlewareEndpointInfo {
   topic_name : String
   type_name : String
+  ros_topic_name : String
+  ros_type_name : String
   type_hash : String
   qos : MiddlewareQos
+  ros_qos : @rmw.Qos
 }
 
 ///|
@@ -391,15 +394,7 @@ fn MiddlewareServiceClient::abort_dispatch(
 async fn MiddlewareServiceClient::wait_for_dispatch(
   self : MiddlewareServiceClient,
 ) -> Result[Unit, @errors.RosError] {
-  match self.dispatch.pump() {
-    Some(participant) =>
-      if participant.has_external_user_pump() {
-        Ok(())
-      } else {
-        participant.pump_user_message_once()
-      }
-    None => Ok(())
-  }
+  self.dispatch.pump_user_message_once()
 }
 
 ///|
@@ -551,6 +546,11 @@ async fn RosMiddleware::register_topic(
 }
 
 ///|
+/// Prepare a publisher for a user topic.
+///
+/// The DDS backend supports only XCDR1 data representation; a QoS profile
+/// advertising any other data representation is rejected before an endpoint is
+/// registered.
 fn RosMiddleware::prepare_publisher(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
@@ -564,6 +564,10 @@ fn RosMiddleware::prepare_publisher(
         "only volatile durability is supported for user topics",
       ),
     )
+  }
+  let ros_qos = match rmw_qos_from_sedp(qos.backend) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   let writer = match
     ReliableRosPublisher::new_with_dispatch(
@@ -582,7 +586,11 @@ fn RosMiddleware::prepare_publisher(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(MiddlewarePublisher::new(writer, topic, type_hash, qos))
+  Ok(
+    MiddlewarePublisher::new(
+      self, writer, topic, type_hash, qos, ros_qos, writer_id,
+    ),
+  )
 }
 
 ///|
@@ -718,7 +726,7 @@ pub fn MiddlewarePublisher::matches(
   match endpoint.qos() {
     Ok(requested) =>
       MiddlewareQos::from_backend(requested).compatible_with(self.info.qos) &&
-      ros_endpoint_has_udp_v4_locator(endpoint)
+      @dds_core.ros_endpoint_has_udp_v4_locator(endpoint)
     Err(_) => false
   }
 }
@@ -771,7 +779,7 @@ pub fn middleware_matches_reader(
 ) -> Bool {
   if publication.topic_name() != topic.dds_name() ||
     publication.type_name() != topic.dds_type_name() ||
-    !ros_endpoint_has_udp_v4_locator(publication) {
+    !@dds_core.ros_endpoint_has_udp_v4_locator(publication) {
     return false
   }
   match publication.qos() {
@@ -895,6 +903,17 @@ pub async fn RosMiddleware::announce_spdp_forever(
 }
 
 ///|
+/// DDS transport API used by the ROS layer: `from_rmw`.
+pub fn MiddlewareQos::from_rmw(
+  qos : @rmw.Qos,
+) -> Result[MiddlewareQos, @errors.RosError] {
+  match sedp_qos_from_rmw(qos) {
+    Ok(value) => Ok({ backend: value, })
+    Err(message) => Err(message)
+  }
+}
+
+///|
 /// DDS transport API used by the ROS layer: `from_backend`.
 pub fn MiddlewareQos::from_backend(
   qos : @rtps_discovery.SedpQos,
@@ -938,8 +957,13 @@ pub fn MiddlewareQos::compatible_with(
 ///|
 /// DDS transport type used by the ROS layer: `MiddlewarePublisher`.
 pub struct MiddlewarePublisher {
+  priv middleware : RosMiddleware
+  priv topic : @ros_types.RosTopic
   priv writer : ReliableRosPublisher
   priv info : MiddlewareEndpointInfo
+  priv endpoint_id : @core.EntityId
+  priv mut closed : Bool
+  priv mut known_subscriptions : Array[@core.Guid]
 }
 
 ///|
@@ -1041,23 +1065,79 @@ pub async fn MiddlewareReader::take_incoming(
 
 ///|
 fn MiddlewarePublisher::new(
+  middleware : RosMiddleware,
   writer : ReliableRosPublisher,
   topic : @ros_types.RosTopic,
   type_hash : String,
   qos : MiddlewareQos,
+  ros_qos : @rmw.Qos,
+  endpoint_id : @core.EntityId,
 ) -> MiddlewarePublisher {
   {
+    middleware,
+    topic,
     writer,
     info: {
       topic_name: topic.dds_name(),
       type_name: topic.dds_type_name(),
+      ros_topic_name: topic.ros_name(),
+      ros_type_name: topic.type_identity().to_type_path(),
       type_hash,
       qos,
+      ros_qos,
     },
+    endpoint_id,
+    closed: false,
+    known_subscriptions: [],
   }
 }
 
 ///|
+/// Reconcile attached targets with the subscriptions currently discovered for
+/// this topic: stale targets are removed and new matching subscriptions are
+/// attached.
+fn MiddlewarePublisher::reconcile_subscriptions(
+  self : MiddlewarePublisher,
+) -> Result[Unit, @errors.RosError] {
+  let discovered = self.middleware.subscriptions_for_topic(self.topic)
+  let matching : Array[@rtps_discovery.SedpEndpointData] = []
+  let known : Array[@core.Guid] = []
+  for subscription in discovered {
+    known.push(subscription.endpoint_guid())
+    if self.matches(subscription) {
+      matching.push(subscription)
+    }
+  }
+  for endpoint_guid in self.writer.subscription_guids() {
+    let mut present = false
+    for subscription in matching {
+      if subscription.endpoint_guid() == endpoint_guid {
+        present = true
+        break
+      }
+    }
+    if !present {
+      let mut was_discovered = false
+      for known_guid in self.known_subscriptions {
+        if known_guid == endpoint_guid {
+          was_discovered = true
+          break
+        }
+      }
+      if was_discovered {
+        self.remove_subscription(endpoint_guid)
+      }
+    }
+  }
+  self.known_subscriptions = known
+  for subscription in matching {
+    match self.add_subscription(subscription) {
+      Ok(_) => ()
+      Err(message) => return Err(message)
+    }
+  }
+  Ok(())
+}
 
 ///|
 /// DDS transport API used by the ROS layer: `publish`.
@@ -1065,6 +1145,13 @@ pub async fn MiddlewarePublisher::publish(
   self : MiddlewarePublisher,
   payload : Bytes,
 ) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the ROS publisher is closed"))
+  }
+  match self.reconcile_subscriptions() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
   self.writer.publish(payload)
 }
 
@@ -1140,6 +1227,31 @@ pub fn MiddlewarePublisher::remove_subscriptions_from_participant(
 /// DDS transport API used by the ROS layer: `stop_dispatch`.
 pub fn MiddlewarePublisher::stop_dispatch(self : MiddlewarePublisher) -> Unit {
   self.writer.stop_dispatch()
+}
+
+///|
+/// Stop dispatch and unregister the local SEDP endpoint owned by this
+/// publisher.
+///
+/// Closing is idempotent. Failed unregister attempts remain owned and are
+/// retried by a later `close`.
+pub async fn MiddlewarePublisher::close(
+  self : MiddlewarePublisher,
+) -> Result[Unit, @errors.RosError] {
+  self.closed = true
+  self.stop_dispatch()
+  if !self.middleware.has_local_endpoint(self.endpoint_id) {
+    return Ok(())
+  }
+  match self.middleware.unregister_endpoint(self.endpoint_id) {
+    Ok(_) => Ok(())
+    Err(message) =>
+      if !self.middleware.has_local_endpoint(self.endpoint_id) {
+        Ok(())
+      } else {
+        Err(message)
+      }
+  }
 }
 
 ///|
@@ -1312,7 +1424,7 @@ async fn MiddlewareServiceServer::receive_request(
       }
       if self.dispatch.pump() is Some(participant) &&
         !participant.has_external_user_pump() {
-        match participant.pump_user_message_once() {
+        match self.dispatch.pump_user_message_once() {
           Ok(_) => continue
           Err(message) => return Err(message)
         }
@@ -1474,7 +1586,7 @@ async fn MiddlewareServiceServer::receive_response_control(
     }
     if self.dispatch.pump() is Some(participant) &&
       !participant.has_external_user_pump() {
-      match participant.pump_user_message_once() {
+      match self.dispatch.pump_user_message_once() {
         Ok(_) => continue
         Err(message) => return Err(message)
       }
@@ -1585,7 +1697,7 @@ fn MiddlewareServiceServer::take_request(
 pub fn RosMiddleware::dispatch_ownership(
   self : RosMiddleware,
 ) -> RosDispatchOwnership {
-  Dispatched(self.dispatcher, None)
+  Dispatched(self.dispatcher, Some(self.participant))
 }
 
 ///|
@@ -1653,6 +1765,21 @@ pub fn RosMiddleware::take_pending_incoming(
   self.dispatcher
   .take_pending_unmatched()
   .map(fn(entry) { { message: entry.0, source: entry.1, } })
+}
+
+///|
+/// Re-buffer one unmatched datagram so a later reconciliation can route it.
+fn RosMiddleware::buffer_pending_incoming(
+  self : RosMiddleware,
+  incoming : MiddlewareIncoming,
+) -> Unit {
+  self.dispatcher.buffer_pending_unmatched(incoming.message, incoming.source)
+}
+
+///|
+/// Return the participant discovery version used to detect graph changes.
+fn RosMiddleware::discovery_version(self : RosMiddleware) -> UInt64 {
+  self.participant.discovery_version
 }
 
 ///|

@@ -15,7 +15,7 @@ async test "executor preserves subscription callback Io error kind and message" 
       fn(_payload : Bytes) {
         Err(@errors.RosError::io("subscription callback io failure"))
       },
-      qos=@rtps_discovery.SedpQos::best_effort(),
+      qos=@rmw.Qos::best_effort(),
     )
     .unwrap()
   let reader_id = subscription.reader_id
@@ -149,7 +149,7 @@ async test "pump gate delays next datagram until previous callback completes" {
         }
         Ok(())
       },
-      qos=@rtps_discovery.SedpQos::best_effort(),
+      qos=@rmw.Qos::best_effort(),
     )
     .unwrap()
   let reader_id = subscription.reader_id
@@ -235,7 +235,7 @@ async test "executor applies bounded backpressure while a callback is blocked" {
         }
         Ok(())
       },
-      qos=@rtps_discovery.SedpQos::best_effort(),
+      qos=@rmw.Qos::best_effort(),
     )
     .unwrap()
   let reader_id = subscription.reader_id
@@ -323,7 +323,7 @@ async test "bounded executor processes a datagram burst without loss" {
         }
         Ok(())
       },
-      qos=@rtps_discovery.SedpQos::best_effort(),
+      qos=@rmw.Qos::best_effort(),
     )
     .unwrap()
   let reader_id = subscription.reader_id

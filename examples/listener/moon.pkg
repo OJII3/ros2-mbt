@@ -2,7 +2,7 @@ import {
   "OJII3/ros2-mbt/config",
   "OJII3/ros2-mbt/ros",
   "OJII3/ros2-mbt/ros/messages/std_msgs",
-  "OJII3/ros2-mbt/rtps",
+  "OJII3/ros2-mbt/rmw",
   "OJII3/ros2-mbt/transport",
 }
 

@@ -60,6 +60,7 @@ pub struct MiddlewarePublisher {
   // private fields
 }
 pub fn MiddlewarePublisher::add_subscription(Self, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Result[Unit, @errors.RosError]
+pub async fn MiddlewarePublisher::close(Self) -> Result[Unit, @errors.RosError]
 pub async fn MiddlewarePublisher::handle_acknack(Self, @core.AckNackSubmessage) -> Result[Unit, @errors.RosError]
 pub fn MiddlewarePublisher::history_length(Self) -> Int32
 pub fn MiddlewarePublisher::matches(Self, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData) -> Bool
@@ -77,6 +78,7 @@ pub struct MiddlewareQos {
 pub fn MiddlewareQos::compatible_with(Self, Self) -> Bool
 pub fn MiddlewareQos::depth(Self) -> Int32
 pub fn MiddlewareQos::from_backend(@OJII3/ros2-mbt/rtps/discovery.SedpQos) -> Self
+pub fn MiddlewareQos::from_rmw(@rmw.Qos) -> Result[Self, @errors.RosError]
 pub fn MiddlewareQos::history(Self) -> UInt32
 pub fn MiddlewareQos::is_reliable(Self) -> Bool
 pub fn MiddlewareQos::is_transient_local(Self) -> Bool
@@ -136,6 +138,7 @@ pub fn ReliableRosPublisher::remove_subscriptions_from_participant(Self, @core.G
 pub async fn ReliableRosPublisher::send_heartbeat(Self) -> Result[Unit, @errors.RosError]
 pub fn ReliableRosPublisher::stop_dispatch(Self) -> Unit
 pub fn ReliableRosPublisher::subscriber_count(Self) -> Int32
+pub fn ReliableRosPublisher::subscription_guids(Self) -> Array[@core.Guid]
 pub fn ReliableRosPublisher::topic(Self) -> @endpoints.RosTopic
 
 pub(all) struct ReliableRosPublisherConfig {
@@ -170,6 +173,14 @@ pub(all) struct ReliableRosSubscriptionConfig {
   reader_id : @core.EntityId
   publication : @OJII3/ros2-mbt/rtps/discovery.SedpEndpointData
 }
+
+pub struct RmwSubscription {
+  // private fields
+}
+pub async fn RmwSubscription::close(Self) -> Result[Unit, @errors.RosError]
+pub fn RmwSubscription::topic_name(Self) -> String
+pub fn RmwSubscription::type_name(Self) -> String
+pub impl @rmw.Subscription for RmwSubscription
 
 pub struct RosDiscoveryGraph {
   // private fields
@@ -277,6 +288,7 @@ pub async fn RosMiddleware::unregister_endpoint(Self, @core.EntityId) -> Result[
 pub fn RosMiddleware::unregister_route(Self, UInt64) -> Unit
 pub async fn RosMiddleware::wait_datagram(Self) -> Result[MiddlewareIncoming, @errors.RosError]
 pub impl @rmw.Node for RosMiddleware
+pub impl @rmw.NodeFactory for RosMiddleware
 
 pub struct RosOwnedResources {
   participant : RosParticipant
@@ -337,6 +349,7 @@ pub fn RosParticipant::user_socket(Self) -> @wire.Udp
 pub async fn RosParticipant::wait_for_discovery(Self, (RosDiscoveryGraph) -> Bool, timeout_ms? : Int32) -> Result[RosDiscoveryGraph, @errors.RosError]
 pub async fn RosParticipant::wait_for_discovery_until(Self, (RosDiscoveryGraph) -> Bool, Int32, String) -> Result[RosDiscoveryGraph, @errors.RosError]
 pub impl @rmw.Context for RosParticipant
+pub impl @rmw.ContextFactory for RosParticipant
 
 pub(all) struct RosParticipantDdsiConfig {
   guid_prefix : @core.GuidPrefix

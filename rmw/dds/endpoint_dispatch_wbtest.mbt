@@ -16,10 +16,9 @@ fn dispatch_test_service() -> @ros_types.RosService {
 ///|
 fn dispatch_test_add_locator(
   endpoint : @rtps_discovery.SedpEndpointData,
+  socket : @wire.Udp,
 ) -> Unit {
-  endpoint.add_unicast_locator(
-    @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
-  )
+  endpoint.add_unicast_locator(socket.local_unicast_locator().unwrap())
 }
 
 ///|
@@ -39,14 +38,14 @@ fn dispatch_test_client_config(
     @core.Guid::new(remote_prefix, remote_request_reader_id),
     related_endpoint=@core.Guid::new(remote_prefix, remote_response_writer_id),
   ).unwrap()
-  dispatch_test_add_locator(request_subscription)
+  dispatch_test_add_locator(request_subscription, socket)
   let response_publication = ros_service_response_to_sedp(
     service,
     Publication,
     @core.Guid::new(remote_prefix, remote_response_writer_id),
     related_endpoint=@core.Guid::new(remote_prefix, remote_request_reader_id),
   ).unwrap()
-  dispatch_test_add_locator(response_publication)
+  dispatch_test_add_locator(response_publication, socket)
   {
     service,
     request_socket: socket,
@@ -78,14 +77,14 @@ fn dispatch_test_server_config(
     @core.Guid::new(remote_prefix, remote_request_writer_id),
     related_endpoint=@core.Guid::new(remote_prefix, remote_response_reader_id),
   ).unwrap()
-  dispatch_test_add_locator(request_publication)
+  dispatch_test_add_locator(request_publication, socket)
   let response_subscription = ros_service_response_to_sedp(
     service,
     Subscription,
     @core.Guid::new(remote_prefix, remote_response_reader_id),
     related_endpoint=@core.Guid::new(remote_prefix, remote_request_writer_id),
   ).unwrap()
-  dispatch_test_add_locator(response_subscription)
+  dispatch_test_add_locator(response_subscription, socket)
   {
     service,
     request_socket: socket,
@@ -115,7 +114,7 @@ fn dispatch_test_subscription(
     @core.Guid::new(remote_prefix, @core.EntityId::new(b"pub", 0xC2).unwrap()),
     qos=@rtps_discovery.SedpQos::reliable(),
   ).unwrap()
-  dispatch_test_add_locator(publication)
+  dispatch_test_add_locator(publication, socket)
   ReliableRosSubscription::new_for_publication({
     topic,
     socket,
@@ -1148,4 +1147,63 @@ async test "dispatcher deduplicates repeated targets with more than 64 routes" {
   defer source_socket.close()
   dispatcher.dispatch(message, source_socket.local_addr()).unwrap()
   assert_eq(calls, 1)
+}
+
+///|
+async test "on-demand pump dispatch completes even when the bounded wait times out" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let dispatcher = RosEndpointDispatcher::new()
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let reader_id = @core.EntityId::new(b"sub", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"pub", 0xC2).unwrap()
+  let mut handler_started = false
+  let mut release_handler = false
+  let mut delivered = false
+  let _route = dispatcher.register(
+    Reader,
+    reader_id,
+    @core.Guid::new(remote_prefix, writer_id),
+    async fn(_message, _source) {
+      handler_started = true
+      while !release_handler {
+        @async.sleep(1)
+      }
+      delivered = true
+      Ok(())
+    },
+    fn() {  },
+  )
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let message = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"sample").to_message(
+    remote_prefix,
+    dispatch_test_vendor(),
+  )
+  @wire.send_rtps_message(
+    source_socket,
+    message,
+    context.user_socket.local_addr(),
+  ).unwrap()
+  let mut result : Result[Unit, @errors.RosError]? = Some(Ok(()))
+  @async.with_timeout(2000, async fn() {
+    @async.with_task_group() <| group => {
+      group.spawn_bg() <| () => {
+        result = @async.with_timeout_opt(50, async fn() {
+          context.participant.pump_user_message_once_to(dispatcher)
+        })
+      }
+      while !handler_started {
+        @async.pause()
+      }
+      @async.sleep(200)
+      release_handler = true
+    }
+  })
+  match result {
+    None => ()
+    Some(Ok(_)) => ()
+    Some(Err(message)) => fail(message.to_string())
+  }
+  assert_true(delivered)
 }

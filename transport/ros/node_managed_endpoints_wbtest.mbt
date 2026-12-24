@@ -180,10 +180,10 @@ async fn managed_node_fixture() -> ManagedNodeFixture {
     destination: client_discovery_socket.local_addr(),
     first_sequence_number: 1L,
   }).unwrap()
-  let client_participant = RosParticipant::from_discovery_session(
+  let client_participant = @rmw_dds.RosParticipant::from_discovery_session(
     client_session, client_user_socket,
   ).unwrap()
-  let server_participant = RosParticipant::from_discovery_session(
+  let server_participant = @rmw_dds.RosParticipant::from_discovery_session(
     server_session, server_user_socket,
   ).unwrap()
   let client_node = RosNode::new(client_participant, "/test", "client").unwrap()
@@ -212,7 +212,7 @@ fn ManagedSpinState::new() -> ManagedSpinState {
 
 ///|
 async fn respond_pending_add(
-  server : RosServiceServer,
+  server : @rmw_dds.RosServiceServer,
   service_type : @ros_types.RosServiceType[
     ManagedAddRequest,
     ManagedAddResponse,
@@ -291,18 +291,22 @@ async test "node service endpoints share executor dispatch for concurrent calls"
         spin.done = true
       }
       wait_executor_running(executor)
-      let mut client1_result : Result[RosServiceClient, @errors.RosError] = Err(
-        @errors.RosError::invalid_state("client 1 creation did not run"),
-      )
-      let mut client2_result : Result[RosServiceClient, @errors.RosError] = Err(
-        @errors.RosError::invalid_state("client 2 creation did not run"),
-      )
-      let mut server1_result : Result[RosServiceServer, @errors.RosError] = Err(
-        @errors.RosError::invalid_state("server 1 creation did not run"),
-      )
-      let mut server2_result : Result[RosServiceServer, @errors.RosError] = Err(
-        @errors.RosError::invalid_state("server 2 creation did not run"),
-      )
+      let mut client1_result : Result[
+        @rmw_dds.RosServiceClient,
+        @errors.RosError,
+      ] = Err(@errors.RosError::invalid_state("client 1 creation did not run"))
+      let mut client2_result : Result[
+        @rmw_dds.RosServiceClient,
+        @errors.RosError,
+      ] = Err(@errors.RosError::invalid_state("client 2 creation did not run"))
+      let mut server1_result : Result[
+        @rmw_dds.RosServiceServer,
+        @errors.RosError,
+      ] = Err(@errors.RosError::invalid_state("server 1 creation did not run"))
+      let mut server2_result : Result[
+        @rmw_dds.RosServiceServer,
+        @errors.RosError,
+      ] = Err(@errors.RosError::invalid_state("server 2 creation did not run"))
       @async.with_task_group() <| setup => {
         setup.spawn_bg() <| () => {
           client1_result = fixture.client_node.create_service_client_for(
@@ -429,9 +433,10 @@ async test "node parameter client shares executor dispatch across six services" 
       let mut client_result : Result[RosParameterClient, @errors.RosError] = Err(
         @errors.RosError::invalid_state("parameter client did not run"),
       )
-      let mut servers_result : Result[Array[RosServiceServer], @errors.RosError] = Err(
-        @errors.RosError::invalid_state("parameter servers did not run"),
-      )
+      let mut servers_result : Result[
+        Array[@rmw_dds.RosServiceServer],
+        @errors.RosError,
+      ] = Err(@errors.RosError::invalid_state("parameter servers did not run"))
       @async.with_task_group() <| setup => {
         setup.spawn_bg() <| () => {
           client_result = fixture.client_node.create_parameter_client(
@@ -440,7 +445,7 @@ async test "node parameter client shares executor dispatch across six services" 
           )
         }
         setup.spawn_bg() <| () => {
-          let servers : Array[RosServiceServer] = []
+          let servers : Array[@rmw_dds.RosServiceServer] = []
           for (suffix, type_name) in specs {
             let service = @ros_types.RosService::from_name(
               "/node/" + suffix,
@@ -1059,7 +1064,7 @@ async test "closing node during managed discovery rejects factory without endpoi
   let fixture = managed_node_fixture()
   defer fixture.close()
   let service_type = managed_add_service_type("/race_service")
-  let mut result : Result[RosServiceClient, @errors.RosError] = Err(
+  let mut result : Result[@rmw_dds.RosServiceClient, @errors.RosError] = Err(
     @errors.RosError::invalid_state("factory did not run"),
   )
   let mut finished = false

@@ -33,7 +33,7 @@ pub async fn RosNode::new_ddsi(
   let multicast_interface = multicast_interface.unwrap_or(ip)
   let participant = match participant_id {
     Some(participant_id) =>
-      RosParticipant::new_ddsi(
+      @rmw_dds.RosParticipant::new_ddsi(
         {
           guid_prefix,
           vendor_id,
@@ -46,7 +46,7 @@ pub async fn RosNode::new_ddsi(
         multicast_interface~,
       )
     None =>
-      RosParticipant::new_ddsi_auto(
+      @rmw_dds.RosParticipant::new_ddsi_auto(
         guid_prefix~,
         vendor_id~,
         domain_id~,

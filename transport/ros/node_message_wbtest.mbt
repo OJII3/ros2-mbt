@@ -15,7 +15,7 @@ async test "typed message endpoints advertise the descriptor identity" {
   defer discovery_socket.close()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer user_socket.close()
-  let participant = RosParticipant::from_sockets({
+  let participant = @rmw_dds.RosParticipant::from_sockets({
     discovery_socket,
     user_socket,
     participant,
@@ -85,7 +85,7 @@ async test "typed message endpoints support explicit best-effort QoS" {
   defer discovery_socket.close()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer user_socket.close()
-  let participant = RosParticipant::from_sockets({
+  let participant = @rmw_dds.RosParticipant::from_sockets({
     discovery_socket,
     user_socket,
     participant,
@@ -99,7 +99,7 @@ async test "typed message endpoints support explicit best-effort QoS" {
   let string_topic = @ros_types.RosTopicType::from_name(
     "/strings", string_support,
   ).unwrap()
-  let be_qos = @rtps_discovery.SedpQos::best_effort()
+  let be_qos = @rmw.Qos::best_effort()
   let string_publisher = node
     .create_publisher_for(string_topic, qos=be_qos)
     .unwrap()

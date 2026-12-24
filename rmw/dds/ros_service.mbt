@@ -39,38 +39,12 @@ fn validate_service_endpoint(
 }
 
 ///|
-fn related_endpoint_guid(
-  endpoint : @rtps_discovery.SedpEndpointData,
-) -> Result[@core.Guid?, @errors.RosError] {
-  let parameters = match endpoint.to_parameter_list() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  for parameter in parameters.values() {
-    if parameter.id() != @core.PID_RELATED_ENTITY_GUID {
-      continue
-    }
-    let guid = match @core.Guid::from_bytes(parameter.value()) {
-      Ok(value) => value
-      Err(message) =>
-        return Err(
-          @errors.RosError::new(
-            message.kind(),
-            "invalid related service endpoint GUID: " + message.message(),
-          ),
-        )
-    }
-    return Ok(Some(guid))
-  }
-  Ok(None)
-}
-
-///|
 fn validate_service_endpoint_pair(
   request_endpoint : @rtps_discovery.SedpEndpointData,
   response_endpoint : @rtps_discovery.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
-  let request_related = match related_endpoint_guid(request_endpoint) {
+  let request_related = match
+    @dds_core.related_endpoint_guid(request_endpoint) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -83,7 +57,8 @@ fn validate_service_endpoint_pair(
       )
     _ => ()
   }
-  let response_related = match related_endpoint_guid(response_endpoint) {
+  let response_related = match
+    @dds_core.related_endpoint_guid(response_endpoint) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

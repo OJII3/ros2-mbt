@@ -5,8 +5,8 @@ pub struct RosNode {
   priv subscriptions : Array[RosNodeSubscriptionState]
   priv publishers : Array[RosNodePublisherEntry]
   priv timers : Array[RosNodeTimerState]
-  priv service_clients : Array[RosServiceClient]
-  priv service_servers : Array[RosServiceServer]
+  priv service_clients : Array[@rmw_dds.RosServiceClient]
+  priv service_servers : Array[@rmw_dds.RosServiceServer]
   priv action_clients : Array[RosActionClient]
   priv action_servers : Array[RosActionServer]
   priv parameter_clients : Array[RosParameterClient]
@@ -96,7 +96,7 @@ pub struct RosTimerHandle {
 ///|
 /// This configures the ROS node identity and builtin ROS graph endpoints.
 pub async fn RosNode::new(
-  participant : RosParticipant,
+  participant : @rmw_dds.RosParticipant,
   node_namespace : String,
   node_name : String,
 ) -> Result[RosNode, @errors.RosError] {
@@ -156,12 +156,22 @@ pub async fn[T] RosNode::create_publisher(
   topic : @ros_types.RosTopic,
   type_hash : String,
   encoder : (T) -> Result[Bytes, @errors.RosError],
-  qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),
+  qos~ : @rmw.Qos = @rmw.Qos::reliable(),
 ) -> Result[RosNodePublisher[T], @errors.RosError] {
   if self.closed {
     return Err(@errors.RosError::invalid_state("the ROS node is closed"))
   }
-  let middleware_qos = @rmw_dds.MiddlewareQos::from_backend(qos)
+  let middleware_qos = match @rmw_dds.MiddlewareQos::from_rmw(qos) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if middleware_qos.is_transient_local() {
+    return Err(
+      @errors.RosError::unsupported(
+        "only volatile durability is supported for user topics",
+      ),
+    )
+  }
   let writer_id = match self.next_entity_id(0x03) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -457,12 +467,15 @@ pub async fn[T] RosNode::create_subscription(
   type_hash : String,
   decoder : (Bytes) -> Result[T, @errors.RosError],
   callback : async (T) -> Result[Unit, @errors.RosError],
-  qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),
+  qos~ : @rmw.Qos = @rmw.Qos::reliable(),
 ) -> Result[RosSubscriptionHandle, @errors.RosError] {
   if self.closed {
     return Err(@errors.RosError::invalid_state("the ROS node is closed"))
   }
-  let middleware_qos = @rmw_dds.MiddlewareQos::from_backend(qos)
+  let middleware_qos = match @rmw_dds.MiddlewareQos::from_rmw(qos) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   if middleware_qos.is_transient_local() {
     return Err(
       @errors.RosError::unsupported(

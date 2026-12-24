@@ -4,7 +4,7 @@
 pub fn ros_topic_to_sedp(
   topic : @ros_types.RosTopic,
   kind : @rtps_discovery.SedpEndpointKind,
-  endpoint_guid : @core.Guid,
+  endpoint_guid : @rtps_core.Guid,
   qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),
   type_hash? : String,
 ) -> Result[@rtps_discovery.SedpEndpointData, @errors.RosError] {
@@ -89,10 +89,10 @@ pub fn ros_topic_to_sedp(
 pub fn ros_service_request_to_sedp(
   service : @ros_types.RosService,
   kind : @rtps_discovery.SedpEndpointKind,
-  endpoint_guid : @core.Guid,
+  endpoint_guid : @rtps_core.Guid,
   qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),
   type_hash? : String,
-  related_endpoint? : @core.Guid,
+  related_endpoint? : @rtps_core.Guid,
 ) -> Result[@rtps_discovery.SedpEndpointData, @errors.RosError] {
   ros_service_endpoint_to_sedp(
     kind,
@@ -111,10 +111,10 @@ pub fn ros_service_request_to_sedp(
 pub fn ros_service_response_to_sedp(
   service : @ros_types.RosService,
   kind : @rtps_discovery.SedpEndpointKind,
-  endpoint_guid : @core.Guid,
+  endpoint_guid : @rtps_core.Guid,
   qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),
   type_hash? : String,
-  related_endpoint? : @core.Guid,
+  related_endpoint? : @rtps_core.Guid,
 ) -> Result[@rtps_discovery.SedpEndpointData, @errors.RosError] {
   ros_service_endpoint_to_sedp(
     kind,
@@ -130,12 +130,12 @@ pub fn ros_service_response_to_sedp(
 ///|
 fn ros_service_endpoint_to_sedp(
   kind : @rtps_discovery.SedpEndpointKind,
-  endpoint_guid : @core.Guid,
+  endpoint_guid : @rtps_core.Guid,
   topic_name : String,
   type_name : String,
   qos : @rtps_discovery.SedpQos,
   type_hash : String?,
-  related_endpoint_guid : @core.Guid?,
+  related_endpoint_guid : @rtps_core.Guid?,
 ) -> Result[@rtps_discovery.SedpEndpointData, @errors.RosError] {
   if qos.reliability() != @rtps_discovery.RELIABILITY_RELIABLE {
     return Err(
@@ -176,7 +176,10 @@ fn ros_service_endpoint_to_sedp(
     match related_endpoint_guid {
       Some(guid) =>
         endpoint.add_parameter(
-          @core.Parameter::new(@core.PID_RELATED_ENTITY_GUID, guid.to_bytes()),
+          @rtps_core.Parameter::new(
+            @rtps_core.PID_RELATED_ENTITY_GUID,
+            guid.to_bytes(),
+          ),
         )
       None => ()
     }

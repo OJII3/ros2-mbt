@@ -248,13 +248,15 @@ fn ReliableRosPublisher::unregister_target_route(
 
 ///|
 /// DDS transport API used by the ROS layer: `stop_dispatch`.
+///
+/// Unregisters every target route and drops all attached subscription
+/// targets. After this call the publisher no longer dispatches control
+/// traffic or writes to previously discovered subscriptions.
 pub fn ReliableRosPublisher::stop_dispatch(self : ReliableRosPublisher) -> Unit {
-  if self.dispatcher is None {
-    return
-  }
   for target in self.writers {
     self.unregister_target_route(target)
   }
+  self.writers.clear()
   self.dispatcher = None
 }
 
@@ -364,6 +366,15 @@ pub fn ReliableRosPublisher::subscriber_count(
   self : ReliableRosPublisher,
 ) -> Int32 {
   self.writers.length()
+}
+
+///|
+/// Return the endpoint GUIDs of the subscriptions currently attached to this
+/// publisher.
+pub fn ReliableRosPublisher::subscription_guids(
+  self : ReliableRosPublisher,
+) -> Array[@core.Guid] {
+  self.writers.map(fn(target) { target.endpoint_guid })
 }
 
 ///|
@@ -924,7 +935,7 @@ async fn ReliableRosSubscription::receive_queued(
     }
     if self.dispatch.pump() is Some(participant) &&
       !participant.has_external_user_pump() {
-      match participant.pump_user_message_once() {
+      match self.dispatch.pump_user_message_once() {
         Ok(_) => continue
         Err(message) => return Err(message)
       }

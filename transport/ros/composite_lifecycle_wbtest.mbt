@@ -116,7 +116,7 @@ fn composite_subscription_config(
   remote_prefix : @core.GuidPrefix,
   socket : @wire.Udp,
   tag : Byte,
-) -> ReliableRosSubscriptionConfig {
+) -> @rmw_dds.ReliableRosSubscriptionConfig {
   let publication = @rmw_dds.ros_topic_to_sedp(
     topic,
     Publication,
@@ -164,7 +164,7 @@ fn composite_action_client_parts(
   socket : @wire.Udp,
   dispatch : @rmw_dds.RosDispatchOwnership,
 ) -> RosActionClient {
-  let send_goal_client = RosServiceClient::new_with_dispatch(
+  let send_goal_client = @rmw_dds.RosServiceClient::new_with_dispatch(
     composite_client_config(
       action.send_goal_service(),
       local_prefix,
@@ -175,7 +175,7 @@ fn composite_action_client_parts(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let get_result_client = RosServiceClient::new_with_dispatch(
+  let get_result_client = @rmw_dds.RosServiceClient::new_with_dispatch(
     composite_client_config(
       action.get_result_service(),
       local_prefix,
@@ -186,7 +186,7 @@ fn composite_action_client_parts(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let cancel_goal_client = RosServiceClient::new_with_dispatch(
+  let cancel_goal_client = @rmw_dds.RosServiceClient::new_with_dispatch(
     composite_client_config(
       action.cancel_goal_service(),
       local_prefix,
@@ -197,7 +197,7 @@ fn composite_action_client_parts(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let feedback_subscription = ReliableRosSubscription::new_with_dispatch(
+  let feedback_subscription = @rmw_dds.ReliableRosSubscription::new_with_dispatch(
     composite_subscription_config(
       action.feedback_topic(),
       local_prefix,
@@ -207,7 +207,7 @@ fn composite_action_client_parts(
     ),
     dispatch,
   ).unwrap()
-  let status_subscription = ReliableRosSubscription::new_with_dispatch(
+  let status_subscription = @rmw_dds.ReliableRosSubscription::new_with_dispatch(
     composite_subscription_config(
       action.status_topic(),
       local_prefix,
@@ -236,7 +236,7 @@ fn composite_action_server_parts(
   dispatcher : @rmw_dds.RosEndpointDispatcher,
 ) -> RosActionServer {
   let dispatch : @rmw_dds.RosDispatchOwnership = Dispatched(dispatcher, None)
-  let send_goal_server = RosServiceServer::new_with_dispatch(
+  let send_goal_server = @rmw_dds.RosServiceServer::new_with_dispatch(
     composite_server_config(
       action.send_goal_service(),
       local_prefix,
@@ -247,7 +247,7 @@ fn composite_action_server_parts(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let get_result_server = RosServiceServer::new_with_dispatch(
+  let get_result_server = @rmw_dds.RosServiceServer::new_with_dispatch(
     composite_server_config(
       action.get_result_service(),
       local_prefix,
@@ -258,7 +258,7 @@ fn composite_action_server_parts(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let cancel_goal_server = RosServiceServer::new_with_dispatch(
+  let cancel_goal_server = @rmw_dds.RosServiceServer::new_with_dispatch(
     composite_server_config(
       action.cancel_goal_service(),
       local_prefix,
@@ -316,7 +316,7 @@ fn composite_parameter_client(
 ) -> RosParameterClient {
   let services = ros_parameter_services("/node").unwrap()
   let dispatch : @rmw_dds.RosDispatchOwnership = Dispatched(dispatcher, None)
-  let get_client = RosServiceClient::new_with_dispatch(
+  let get_client = @rmw_dds.RosServiceClient::new_with_dispatch(
     composite_client_config(
       services.get.service,
       local_prefix,
@@ -327,7 +327,7 @@ fn composite_parameter_client(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let get_parameter_types_client = RosServiceClient::new_with_dispatch(
+  let get_parameter_types_client = @rmw_dds.RosServiceClient::new_with_dispatch(
     composite_client_config(
       services.get_parameter_types.service,
       local_prefix,
@@ -338,7 +338,7 @@ fn composite_parameter_client(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let set_client = RosServiceClient::new_with_dispatch(
+  let set_client = @rmw_dds.RosServiceClient::new_with_dispatch(
     composite_client_config(
       services.set.service,
       local_prefix,
@@ -349,7 +349,7 @@ fn composite_parameter_client(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let set_atomically_client = RosServiceClient::new_with_dispatch(
+  let set_atomically_client = @rmw_dds.RosServiceClient::new_with_dispatch(
     composite_client_config(
       services.set_atomically.service,
       local_prefix,
@@ -360,7 +360,7 @@ fn composite_parameter_client(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let list_client = RosServiceClient::new_with_dispatch(
+  let list_client = @rmw_dds.RosServiceClient::new_with_dispatch(
     composite_client_config(
       services.list.service,
       local_prefix,
@@ -371,7 +371,7 @@ fn composite_parameter_client(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let describe_client = RosServiceClient::new_with_dispatch(
+  let describe_client = @rmw_dds.RosServiceClient::new_with_dispatch(
     composite_client_config(
       services.describe.service,
       local_prefix,
@@ -412,12 +412,12 @@ async test "direct action client keeps queued receive mode after manual dispatch
   )
   let reader_id = feedback_config.reader_id
   let writer_id = feedback_config.publication.endpoint_guid().entity_id()
-  let feedback_subscription = ReliableRosSubscription::new_for_publication(
+  let feedback_subscription = @rmw_dds.ReliableRosSubscription::new_for_publication(
     feedback_config,
   ).unwrap()
   let client = RosActionClient::new({
     action,
-    send_goal_client: RosServiceClient::new(
+    send_goal_client: @rmw_dds.RosServiceClient::new(
       composite_client_config(
         action.send_goal_service(),
         local_prefix,
@@ -426,7 +426,7 @@ async test "direct action client keeps queued receive mode after manual dispatch
         1,
       ),
     ).unwrap(),
-    get_result_client: RosServiceClient::new(
+    get_result_client: @rmw_dds.RosServiceClient::new(
       composite_client_config(
         action.get_result_service(),
         local_prefix,
@@ -435,7 +435,7 @@ async test "direct action client keeps queued receive mode after manual dispatch
         2,
       ),
     ).unwrap(),
-    cancel_goal_client: RosServiceClient::new(
+    cancel_goal_client: @rmw_dds.RosServiceClient::new(
       composite_client_config(
         action.cancel_goal_service(),
         local_prefix,
@@ -445,7 +445,7 @@ async test "direct action client keeps queued receive mode after manual dispatch
       ),
     ).unwrap(),
     feedback_subscription,
-    status_subscription: ReliableRosSubscription::new_for_publication(
+    status_subscription: @rmw_dds.ReliableRosSubscription::new_for_publication(
       composite_subscription_config(
         action.status_topic(),
         local_prefix,
@@ -553,6 +553,42 @@ async test "raw-config composite close removes constituent routes and wakes rece
   assert_eq(parameter_dispatcher.route_count(), 0)
   parameter.close().unwrap()
   assert_eq(parameter_dispatcher.route_count(), 0)
+}
+
+///|
+async test "managed-ownership action feedback receive close wakes blocked receive" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let action = @ros_types.RosAction::from_name(
+    "/composite_action_close", "test_pkg", "Test",
+  ).unwrap()
+  let dispatcher = @rmw_dds.RosEndpointDispatcher::new()
+  let client = composite_action_client_parts(
+    action,
+    dispatch_test_prefix(0, 1),
+    dispatch_test_prefix(11, 10),
+    context.user_socket,
+    Dispatched(dispatcher, Some(context.participant)),
+  )
+  assert_eq(dispatcher.route_count(), 8)
+  let goal_id = Bytes::make(16, 1)
+  let mut blocked : Result[Bytes, @errors.RosError] = Ok(goal_id)
+  @async.with_timeout(1000, async fn() {
+    @async.with_task_group() <| group => {
+      group.spawn_bg() <| () => {
+        blocked = client.receive_feedback_payload(goal_id)
+      }
+      @async.pause()
+      @async.sleep(20)
+      client.close().unwrap()
+    }
+  })
+  match blocked {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("action client close did not wake blocked feedback receive")
+  }
+  assert_eq(dispatcher.route_count(), 0)
+  client.close().unwrap()
 }
 
 ///|

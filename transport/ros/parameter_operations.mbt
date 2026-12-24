@@ -45,7 +45,7 @@ fn ros_parameter_encode_list_request(
 
 ///|
 async fn ros_parameter_call(
-  client : RosServiceClient,
+  client : @rmw_dds.RosServiceClient,
   payload : Bytes,
 ) -> Result[Bytes, @errors.RosError] {
   let identity = match client.request(payload) {

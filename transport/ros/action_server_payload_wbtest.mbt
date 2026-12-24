@@ -75,15 +75,15 @@ fn action_server_payload_server(
     socket,
     3,
   )
-  let send_goal_server = RosServiceServer::new(
+  let send_goal_server = @rmw_dds.RosServiceServer::new(
     send_goal_config,
     wire_format=CycloneDdsPayload,
   ).unwrap()
-  let get_result_server = RosServiceServer::new(
+  let get_result_server = @rmw_dds.RosServiceServer::new(
     get_result_config,
     wire_format=CycloneDdsPayload,
   ).unwrap()
-  let cancel_goal_server = RosServiceServer::new(
+  let cancel_goal_server = @rmw_dds.RosServiceServer::new(
     cancel_goal_config,
     wire_format=CycloneDdsPayload,
   ).unwrap()

@@ -881,7 +881,7 @@ async fn RosParticipant::dispatch_incoming_user_message(
 }
 
 ///|
-async fn RosParticipant::receive_and_dispatch_user_message_locked(
+async fn RosParticipant::receive_user_message_locked(
   self : RosParticipant,
 ) -> Result[(@core.Message, @socket.Addr), @errors.RosError] {
   while true {
@@ -900,13 +900,27 @@ async fn RosParticipant::receive_and_dispatch_user_message_locked(
     }
     match
       @async.protect_from_cancel(async fn() {
-        self.dispatch_incoming_user_message(message, source)
+        self.dispatch_user_message(message, source)
       }) {
       Ok(_) => return Ok((message, source))
       Err(message) => return Err(message)
     }
   } nobreak {
     Err(@errors.RosError::invalid_state("user message receive loop stopped"))
+  }
+}
+
+///|
+async fn RosParticipant::receive_and_dispatch_user_message_locked(
+  self : RosParticipant,
+) -> Result[(@core.Message, @socket.Addr), @errors.RosError] {
+  let (message, source) = match self.receive_user_message_locked() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  match self.dispatcher.dispatch(message, source) {
+    Ok(_) => Ok((message, source))
+    Err(message) => Err(message)
   }
 }
 
@@ -932,8 +946,14 @@ pub async fn RosParticipant::receive_user_message(
 /// Read and dispatch one user-socket datagram for a participant-managed
 /// endpoint that is driving the socket on demand because no executor pump is
 /// active. Returns `Ok(())` without reading when an external pump is active.
-async fn RosParticipant::pump_user_message_once(
+///
+/// The datagram is routed to `dispatcher`, the dispatcher that owns the
+/// endpoint driving the socket. Once a datagram has been consumed from the
+/// socket, dispatch to `dispatcher` is protected from cancellation so a
+/// bounded wait cannot drop an accepted message.
+async fn RosParticipant::pump_user_message_once_to(
   self : RosParticipant,
+  dispatcher : RosEndpointDispatcher,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
@@ -943,10 +963,11 @@ async fn RosParticipant::pump_user_message_once(
   if self.has_external_user_pump() {
     return Ok(())
   }
-  match self.receive_and_dispatch_user_message_locked() {
-    Ok(_) => Ok(())
-    Err(message) => Err(message)
+  let (message, source) = match self.receive_user_message_locked() {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
+  @async.protect_from_cancel(async fn() { dispatcher.dispatch(message, source) })
 }
 
 ///|

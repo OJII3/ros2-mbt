@@ -141,7 +141,7 @@ fn dispatch_test_vendor() -> @core.VendorId {
 
 ///|
 priv struct DispatchTestParticipant {
-  participant : RosParticipant
+  participant : @rmw_dds.RosParticipant
   discovery_socket : @wire.Udp
   user_socket : @wire.Udp
 }
@@ -159,7 +159,7 @@ async fn dispatch_test_participant() -> DispatchTestParticipant {
   }).unwrap()
   let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  let participant = RosParticipant::from_sockets({
+  let participant = @rmw_dds.RosParticipant::from_sockets({
     discovery_socket,
     user_socket,
     participant: data,

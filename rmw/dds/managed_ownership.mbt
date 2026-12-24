@@ -68,10 +68,11 @@ pub async fn RosOwnedResources::close(
     }
     match self.participant.unregister_endpoint(guid) {
       Ok(_) => ()
-      Err(message) => {
-        remaining.push(guid)
-        errors.push(message)
-      }
+      Err(message) =>
+        if self.participant.has_local_endpoint_registered(guid) {
+          remaining.push(guid)
+          errors.push(message)
+        }
     }
   }
   self.endpoints.clear()

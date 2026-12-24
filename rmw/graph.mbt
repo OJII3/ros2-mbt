@@ -428,11 +428,12 @@ fn compare_service_endpoints(
 /// Topic endpoints (publishers and subscriptions) and service endpoints
 /// (clients and service servers) are stored separately. All query methods
 /// return deterministic, sorted snapshots; ties are broken by endpoint GID
-/// bytes. Collection methods update the cache in place.
+/// bytes. Collection methods return a new graph value and never mutate an
+/// existing snapshot.
 pub struct Graph {
-  priv mut nodes : Array[NodeInfo]
-  priv mut endpoints : Array[EndpointInfo]
-  priv mut service_endpoints : Array[ServiceEndpointInfo]
+  priv nodes : Array[NodeInfo]
+  priv endpoints : Array[EndpointInfo]
+  priv service_endpoints : Array[ServiceEndpointInfo]
 }
 
 ///|
@@ -442,109 +443,154 @@ pub fn Graph::new() -> Graph {
 }
 
 ///|
-/// Insert or replace a node.
-pub fn Graph::add_node(self : Graph, node : NodeInfo) -> Unit {
-  for index in 0..<self.nodes.length() {
-    if node_info_equal(self.nodes[index], node) {
-      self.nodes[index] = node
-      return
+/// Return a new graph with the node inserted or replaced.
+pub fn Graph::add_node(self : Graph, node : NodeInfo) -> Graph {
+  let nodes = self.nodes.copy()
+  for index in 0..<nodes.length() {
+    if node_info_equal(nodes[index], node) {
+      nodes[index] = node
+      return {
+        nodes,
+        endpoints: self.endpoints,
+        service_endpoints: self.service_endpoints,
+      }
     }
   }
-  self.nodes.push(node)
+  nodes.push(node)
+  {
+    nodes,
+    endpoints: self.endpoints,
+    service_endpoints: self.service_endpoints,
+  }
 }
 
 ///|
-/// Remove a node and every topic or service endpoint owned by it.
+/// Return a new graph without the node and every topic or service endpoint
+/// owned by it.
 pub fn Graph::remove_node(
   self : Graph,
   name : String,
   node_namespace : String,
-) -> Unit {
-  self.nodes = self.nodes.filter(fn(node) {
+) -> Graph {
+  let nodes = self.nodes.filter(fn(node) {
     node.name != name || node.node_namespace != node_namespace
   })
-  self.endpoints = self.endpoints.filter(fn(endpoint) {
+  let endpoints = self.endpoints.filter(fn(endpoint) {
     endpoint.node_name != name || endpoint.node_namespace != node_namespace
   })
-  self.service_endpoints = self.service_endpoints.filter(fn(endpoint) {
+  let service_endpoints = self.service_endpoints.filter(fn(endpoint) {
     endpoint.node_name != name || endpoint.node_namespace != node_namespace
   })
+  { nodes, endpoints, service_endpoints, }
 }
 
 ///|
-/// Insert or replace a topic endpoint.
+/// Return a new graph with the topic endpoint inserted or replaced.
 ///
-/// Endpoints with a non-empty GID replace the existing topic endpoint with the
-/// same GID. Endpoints without a GID are appended. Service endpoints must be
-/// added through `add_service_endpoint`.
-pub fn Graph::add_endpoint(self : Graph, endpoint : EndpointInfo) -> Unit {
-  if endpoint.gid.length() > 0 {
-    for index in 0..<self.endpoints.length() {
-      if self.endpoints[index].gid == endpoint.gid {
-        self.endpoints[index] = endpoint
-        return
-      }
+/// The endpoint GID must be non-empty and `kind` must be `Publisher` or
+/// `Subscription`; service endpoints must be added through
+/// `add_service_endpoint`. An endpoint with the same GID replaces the existing
+/// topic endpoint.
+pub fn Graph::add_endpoint(
+  self : Graph,
+  endpoint : EndpointInfo,
+) -> Result[Graph, @errors.RosError] {
+  if endpoint.gid.length() == 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a ROS topic endpoint GID must not be empty",
+      ),
+    )
+  }
+  match endpoint.kind {
+    Publisher | Subscription => ()
+    _ =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          "a ROS topic endpoint kind must be Publisher or Subscription",
+        ),
+      )
+  }
+  let endpoints = self.endpoints.copy()
+  for index in 0..<endpoints.length() {
+    if endpoints[index].gid == endpoint.gid {
+      endpoints[index] = endpoint
+      return Ok({
+        nodes: self.nodes,
+        endpoints,
+        service_endpoints: self.service_endpoints,
+      })
     }
   }
-  self.endpoints.push(endpoint)
+  endpoints.push(endpoint)
+  Ok({
+    nodes: self.nodes,
+    endpoints,
+    service_endpoints: self.service_endpoints,
+  })
 }
 
 ///|
-/// Insert or replace a service endpoint.
+/// Return a new graph with the service endpoint inserted or replaced.
 ///
-/// A service endpoint is identified by the pair of its reader and writer GIDs.
-/// It replaces an existing service endpoint when any non-empty GID of the new
-/// endpoint matches either GID of the existing endpoint. Endpoints with no
-/// GIDs are appended.
+/// `kind` must be `Client` or `Service` and both reader and writer GIDs must be
+/// non-empty. Every existing service endpoint sharing either the reader or
+/// writer GID is replaced by the new endpoint.
 pub fn Graph::add_service_endpoint(
   self : Graph,
   endpoint : ServiceEndpointInfo,
-) -> Unit {
-  let has_gid = endpoint.reader_gid.length() > 0 ||
-    endpoint.writer_gid.length() > 0
-  if has_gid {
-    for index in 0..<self.service_endpoints.length() {
-      let existing = self.service_endpoints[index]
-      let shares_reader = endpoint.reader_gid.length() > 0 &&
-        (
-          existing.reader_gid == endpoint.reader_gid ||
-          existing.writer_gid == endpoint.reader_gid
-        )
-      let shares_writer = endpoint.writer_gid.length() > 0 &&
-        (
-          existing.reader_gid == endpoint.writer_gid ||
-          existing.writer_gid == endpoint.writer_gid
-        )
-      if shares_reader || shares_writer {
-        self.service_endpoints[index] = endpoint
-        return
-      }
-    }
+) -> Result[Graph, @errors.RosError] {
+  match endpoint.kind {
+    Client | Service => ()
+    _ =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          "a ROS service endpoint kind must be Client or Service",
+        ),
+      )
   }
-  self.service_endpoints.push(endpoint)
+  if endpoint.reader_gid.length() == 0 || endpoint.writer_gid.length() == 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a ROS service endpoint requires non-empty reader and writer GIDs",
+      ),
+    )
+  }
+  let service_endpoints = self.service_endpoints.filter(fn(existing) {
+    existing.reader_gid != endpoint.reader_gid &&
+    existing.reader_gid != endpoint.writer_gid &&
+    existing.writer_gid != endpoint.reader_gid &&
+    existing.writer_gid != endpoint.writer_gid
+  })
+  service_endpoints.push(endpoint)
+  Ok({ nodes: self.nodes, endpoints: self.endpoints, service_endpoints, })
 }
 
 ///|
-/// Remove topic and service endpoints carrying the given GID.
-pub fn Graph::remove_endpoint(self : Graph, gid : Bytes) -> Unit {
+/// Return a new graph without topic and service endpoints carrying the given
+/// GID.
+pub fn Graph::remove_endpoint(self : Graph, gid : Bytes) -> Graph {
   if gid.length() == 0 {
-    return
+    return self
   }
-  self.endpoints = self.endpoints.filter(fn(endpoint) { endpoint.gid != gid })
-  self.service_endpoints = self.service_endpoints.filter(fn(endpoint) {
+  let endpoints = self.endpoints.filter(fn(endpoint) { endpoint.gid != gid })
+  let service_endpoints = self.service_endpoints.filter(fn(endpoint) {
     endpoint.reader_gid != gid && endpoint.writer_gid != gid
   })
+  { nodes: self.nodes, endpoints, service_endpoints, }
 }
 
 ///|
-/// Remove the service endpoint carrying the given reader or writer GID.
-pub fn Graph::remove_service_endpoint(self : Graph, gid : Bytes) -> Unit {
+/// Return a new graph without the service endpoint carrying the given reader
+/// or writer GID.
+pub fn Graph::remove_service_endpoint(self : Graph, gid : Bytes) -> Graph {
   if gid.length() == 0 {
-    return
+    return self
   }
-  self.service_endpoints = self.service_endpoints.filter(fn(endpoint) {
+  let service_endpoints = self.service_endpoints.filter(fn(endpoint) {
     endpoint.reader_gid != gid && endpoint.writer_gid != gid
   })
+  { nodes: self.nodes, endpoints: self.endpoints, service_endpoints, }
 }
 
 ///|
