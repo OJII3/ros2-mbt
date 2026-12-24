@@ -12,7 +12,7 @@ fn composite_client_config(
   remote_prefix : @core.GuidPrefix,
   socket : @wire.Udp,
   tag : Byte,
-) -> RosServiceClientConfig {
+) -> @rmw_dds.RosServiceClientConfig {
   let request_writer_id = @core.EntityId::new(
     Bytes::from_array([0x61, tag, 0x01]),
     0xC2,
@@ -29,14 +29,14 @@ fn composite_client_config(
     Bytes::from_array([0x62, tag, 0x02]),
     0xC2,
   ).unwrap()
-  let request_subscription = ros_service_request_to_sedp(
+  let request_subscription = @rmw_dds.ros_service_request_to_sedp(
     service,
     Subscription,
     @core.Guid::new(remote_prefix, remote_request_reader_id),
     related_endpoint=@core.Guid::new(remote_prefix, remote_response_writer_id),
   ).unwrap()
   composite_add_locator(request_subscription)
-  let response_publication = ros_service_response_to_sedp(
+  let response_publication = @rmw_dds.ros_service_response_to_sedp(
     service,
     Publication,
     @core.Guid::new(remote_prefix, remote_response_writer_id),
@@ -64,7 +64,7 @@ fn composite_server_config(
   remote_prefix : @core.GuidPrefix,
   socket : @wire.Udp,
   tag : Byte,
-) -> RosServiceServerConfig {
+) -> @rmw_dds.RosServiceServerConfig {
   let request_reader_id = @core.EntityId::new(
     Bytes::from_array([0x63, tag, 0x01]),
     0xC7,
@@ -81,14 +81,14 @@ fn composite_server_config(
     Bytes::from_array([0x64, tag, 0x02]),
     0xC7,
   ).unwrap()
-  let request_publication = ros_service_request_to_sedp(
+  let request_publication = @rmw_dds.ros_service_request_to_sedp(
     service,
     Publication,
     @core.Guid::new(remote_prefix, remote_request_writer_id),
     related_endpoint=@core.Guid::new(remote_prefix, remote_response_reader_id),
   ).unwrap()
   composite_add_locator(request_publication)
-  let response_subscription = ros_service_response_to_sedp(
+  let response_subscription = @rmw_dds.ros_service_response_to_sedp(
     service,
     Subscription,
     @core.Guid::new(remote_prefix, remote_response_reader_id),
@@ -117,7 +117,7 @@ fn composite_subscription_config(
   socket : @wire.Udp,
   tag : Byte,
 ) -> ReliableRosSubscriptionConfig {
-  let publication = ros_topic_to_sedp(
+  let publication = @rmw_dds.ros_topic_to_sedp(
     topic,
     Publication,
     @core.Guid::new(
@@ -143,7 +143,7 @@ fn composite_topic_subscription(
   remote_prefix : @core.GuidPrefix,
   tag : Byte,
 ) -> @rtps_discovery.SedpEndpointData {
-  let subscription = ros_topic_to_sedp(
+  let subscription = @rmw_dds.ros_topic_to_sedp(
     topic,
     Subscription,
     @core.Guid::new(
@@ -162,7 +162,7 @@ fn composite_action_client_parts(
   local_prefix : @core.GuidPrefix,
   remote_prefix : @core.GuidPrefix,
   socket : @wire.Udp,
-  dispatch : RosDispatchOwnership,
+  dispatch : @rmw_dds.RosDispatchOwnership,
 ) -> RosActionClient {
   let send_goal_client = RosServiceClient::new_with_dispatch(
     composite_client_config(
@@ -233,9 +233,9 @@ fn composite_action_server_parts(
   local_prefix : @core.GuidPrefix,
   remote_prefix : @core.GuidPrefix,
   socket : @wire.Udp,
-  dispatcher : RosEndpointDispatcher,
+  dispatcher : @rmw_dds.RosEndpointDispatcher,
 ) -> RosActionServer {
-  let dispatch = Dispatched(dispatcher, None)
+  let dispatch : @rmw_dds.RosDispatchOwnership = Dispatched(dispatcher, None)
   let send_goal_server = RosServiceServer::new_with_dispatch(
     composite_server_config(
       action.send_goal_service(),
@@ -269,7 +269,7 @@ fn composite_action_server_parts(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let feedback_publisher = ReliableRosPublisher::new_with_dispatch(
+  let feedback_publisher = @rmw_dds.ReliableRosPublisher::new_with_dispatch(
     {
       topic: action.feedback_topic(),
       socket,
@@ -284,7 +284,7 @@ fn composite_action_server_parts(
     dispatcher,
     None,
   ).unwrap()
-  let status_publisher = ReliableRosPublisher::new_with_dispatch(
+  let status_publisher = @rmw_dds.ReliableRosPublisher::new_with_dispatch(
     {
       topic: action.status_topic(),
       socket,
@@ -312,10 +312,10 @@ fn composite_parameter_client(
   local_prefix : @core.GuidPrefix,
   remote_prefix : @core.GuidPrefix,
   socket : @wire.Udp,
-  dispatcher : RosEndpointDispatcher,
+  dispatcher : @rmw_dds.RosEndpointDispatcher,
 ) -> RosParameterClient {
   let services = ros_parameter_services("/node").unwrap()
-  let dispatch = Dispatched(dispatcher, None)
+  let dispatch : @rmw_dds.RosDispatchOwnership = Dispatched(dispatcher, None)
   let get_client = RosServiceClient::new_with_dispatch(
     composite_client_config(
       services.get.service,
@@ -506,7 +506,7 @@ async test "raw-config composite close removes constituent routes and wakes rece
     "/composite_action", "test_pkg", "Test",
   ).unwrap()
 
-  let client_dispatcher = RosEndpointDispatcher::new()
+  let client_dispatcher = @rmw_dds.RosEndpointDispatcher::new()
   let client = composite_action_client_parts(
     action,
     local_prefix,
@@ -514,7 +514,7 @@ async test "raw-config composite close removes constituent routes and wakes rece
     socket,
     Dispatched(client_dispatcher, None),
   )
-  assert_eq(client_dispatcher.routes.length(), 8)
+  assert_eq(client_dispatcher.route_count(), 8)
   let goal_id = Bytes::make(16, 1)
   let mut blocked : Result[Bytes, @errors.RosError] = Ok(goal_id)
   @async.with_timeout(1000, async fn() {
@@ -530,29 +530,29 @@ async test "raw-config composite close removes constituent routes and wakes rece
     Err(error) => assert_eq(error.kind(), InvalidState)
     Ok(_) => fail("raw-config action client close did not wake blocked receive")
   }
-  assert_eq(client_dispatcher.routes.length(), 0)
+  assert_eq(client_dispatcher.route_count(), 0)
   client.close().unwrap()
-  assert_eq(client_dispatcher.routes.length(), 0)
+  assert_eq(client_dispatcher.route_count(), 0)
 
-  let server_dispatcher = RosEndpointDispatcher::new()
+  let server_dispatcher = @rmw_dds.RosEndpointDispatcher::new()
   let server = composite_action_server_parts(
     action, local_prefix, remote_prefix, socket, server_dispatcher,
   )
-  assert_eq(server_dispatcher.routes.length(), 8)
+  assert_eq(server_dispatcher.route_count(), 8)
   server.close().unwrap()
-  assert_eq(server_dispatcher.routes.length(), 0)
+  assert_eq(server_dispatcher.route_count(), 0)
   server.close().unwrap()
-  assert_eq(server_dispatcher.routes.length(), 0)
+  assert_eq(server_dispatcher.route_count(), 0)
 
-  let parameter_dispatcher = RosEndpointDispatcher::new()
+  let parameter_dispatcher = @rmw_dds.RosEndpointDispatcher::new()
   let parameter = composite_parameter_client(
     local_prefix, remote_prefix, socket, parameter_dispatcher,
   )
-  assert_eq(parameter_dispatcher.routes.length(), 12)
+  assert_eq(parameter_dispatcher.route_count(), 12)
   parameter.close().unwrap()
-  assert_eq(parameter_dispatcher.routes.length(), 0)
+  assert_eq(parameter_dispatcher.route_count(), 0)
   parameter.close().unwrap()
-  assert_eq(parameter_dispatcher.routes.length(), 0)
+  assert_eq(parameter_dispatcher.route_count(), 0)
 }
 
 ///|
@@ -620,14 +620,14 @@ async fn composite_send_service_server_endpoints(
     sender.prefix,
     @core.EntityId::new(Bytes::from_array([0x71, tag, 0x02]), 0xC2).unwrap(),
   )
-  let request = ros_service_request_to_sedp(
+  let request = @rmw_dds.ros_service_request_to_sedp(
     service,
     Subscription,
     request_guid,
     related_endpoint=response_guid,
   ).unwrap()
   composite_add_locator(request)
-  let response = ros_service_response_to_sedp(
+  let response = @rmw_dds.ros_service_response_to_sedp(
     service,
     Publication,
     response_guid,
@@ -652,14 +652,14 @@ async fn composite_send_service_client_endpoints(
     sender.prefix,
     @core.EntityId::new(Bytes::from_array([0x72, tag, 0x02]), 0xC7).unwrap(),
   )
-  let request = ros_service_request_to_sedp(
+  let request = @rmw_dds.ros_service_request_to_sedp(
     service,
     Publication,
     request_guid,
     related_endpoint=response_guid,
   ).unwrap()
   composite_add_locator(request)
-  let response = ros_service_response_to_sedp(
+  let response = @rmw_dds.ros_service_response_to_sedp(
     service,
     Subscription,
     response_guid,
@@ -685,7 +685,7 @@ async fn composite_send_topic_endpoint(
       0xC7
     },
   ).unwrap()
-  let endpoint = ros_topic_to_sedp(
+  let endpoint = @rmw_dds.ros_topic_to_sedp(
     topic,
     kind,
     @core.Guid::new(sender.prefix, entity_id),
@@ -758,11 +758,16 @@ async test "managed composite constructors remove partial constituent routes" {
   )
   sender.send_endpoint(invalid_status)
   match
-    context.participant.create_action_client(action, hashes, timeout_ms=1000) {
+    ros_participant_create_action_client(
+      context.participant,
+      action,
+      hashes,
+      timeout_ms=1000,
+    ) {
     Ok(_) => fail("action client construction succeeded with no status locator")
     Err(_) => ()
   }
-  assert_eq(context.participant.dispatcher.routes.length(), 0)
+  assert_eq(context.participant.dispatcher.route_count(), 0)
   assert_eq(context.participant.local_endpoints().length(), 0)
 }
 
@@ -801,7 +806,7 @@ async test "managed parameter constructor removes partial constituent routes" {
       sender.prefix,
       @core.EntityId::new(Bytes::from_array([0x71, tag, 0x02]), 0xC2).unwrap(),
     )
-    let request = ros_service_request_to_sedp(
+    let request = @rmw_dds.ros_service_request_to_sedp(
       service,
       Subscription,
       request_guid,
@@ -831,12 +836,17 @@ async test "managed parameter constructor removes partial constituent routes" {
     composite_add_locator(response)
     sender.send_endpoint(response)
   }
-  match context.participant.create_parameter_client("/node", timeout_ms=1000) {
+  match
+    ros_participant_create_parameter_client(
+      context.participant,
+      "/node",
+      timeout_ms=1000,
+    ) {
     Ok(_) =>
       fail("parameter client construction accepted a best-effort service")
     Err(error) => assert_eq(error.kind(), Protocol)
   }
-  assert_eq(context.participant.dispatcher.routes.length(), 0)
+  assert_eq(context.participant.dispatcher.route_count(), 0)
   assert_eq(context.participant.local_endpoints().length(), 0)
 }
 
@@ -888,11 +898,16 @@ async test "managed action server constructor removes partial constituent routes
   )
   sender.send_endpoint(invalid_status)
   match
-    context.participant.create_action_server(action, hashes, timeout_ms=1000) {
+    ros_participant_create_action_server(
+      context.participant,
+      action,
+      hashes,
+      timeout_ms=1000,
+    ) {
     Ok(_) => fail("action server construction succeeded with no status locator")
     Err(_) => ()
   }
-  assert_eq(context.participant.dispatcher.routes.length(), 0)
+  assert_eq(context.participant.dispatcher.route_count(), 0)
   assert_eq(context.participant.local_endpoints().length(), 0)
 }
 
@@ -907,7 +922,7 @@ async test "action client feedback overflow retains the sample for retry" {
   let action = @ros_types.RosAction::from_name(
     "/feedback_action", "test_pkg", "Test",
   ).unwrap()
-  let dispatcher = RosEndpointDispatcher::new()
+  let dispatcher = @rmw_dds.RosEndpointDispatcher::new()
   let client = composite_action_client_parts(
     action,
     local_prefix,
@@ -942,7 +957,7 @@ async test "action client feedback overflow retains the sample for retry" {
         overflow_done = true
       }
       @async.pause()
-      for index in 0..<ROS_ACTION_FEEDBACK_QUEUE_CAPACITY {
+      for index in 0..<@rmw_dds.ROS_ACTION_FEEDBACK_QUEUE_CAPACITY {
         let payload = make_payload(filler_goal, b"filler")
         let message = @core.DataSubmessage::new(
           feedback_reader_id, feedback_writer_id, sequence, payload,

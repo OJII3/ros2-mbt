@@ -10,17 +10,18 @@ priv struct RosActionServerConfig {
   send_goal_server : RosServiceServer
   get_result_server : RosServiceServer
   cancel_goal_server : RosServiceServer
-  feedback_publisher : ReliableRosPublisher
-  status_publisher : ReliableRosPublisher
+  feedback_publisher : @rmw_dds.ReliableRosPublisher
+  status_publisher : @rmw_dds.ReliableRosPublisher
 }
 
 ///|
 /// ROS action server dispatch and action state handling.
 ///
-/// Create servers with `RosParticipant::create_action_server` or
-/// `RosNode::create_action_server` (or their `*_for` typed variants); call
-/// `close` to unregister the endpoints they own. Servers are bound to a route
-/// dispatcher whose constituent service/topic routes are registered once;
+/// Create servers with `ros_participant_create_action_server` (or
+/// `ros_participant_create_action_server_for`) or
+/// `RosNode::create_action_server` (or `RosNode::create_action_server_for`);
+/// call `close` to unregister the endpoints they own. Servers are bound to a
+/// route dispatcher whose constituent service/topic routes are registered once;
 /// callers consume requests with the non-blocking `take_*` APIs from callbacks
 /// or timers. The `*_payload` methods are low-level escape hatches for callers
 /// that already hold serialized CDR.
@@ -29,9 +30,9 @@ pub struct RosActionServer {
   priv send_goal_server : RosServiceServer
   priv get_result_server : RosServiceServer
   priv cancel_goal_server : RosServiceServer
-  priv feedback_publisher : ReliableRosPublisher
-  priv status_publisher : ReliableRosPublisher
-  priv mut ownership : RosOwnedResources?
+  priv feedback_publisher : @rmw_dds.ReliableRosPublisher
+  priv status_publisher : @rmw_dds.ReliableRosPublisher
+  priv mut ownership : @rmw_dds.RosOwnedResources?
   priv mut closed : Bool
 }
 
@@ -306,7 +307,7 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
   let goal = match action_type.decode_goal(payload.goal_payload()) {
     Ok(value) => value
     Err(message) => {
-      self.send_goal_server.middleware.discard_pending_payload_header(identity)
+      self.send_goal_server.discard_pending_payload_header(identity)
       return Err(message)
     }
   }
@@ -334,7 +335,7 @@ pub fn RosActionServer::take_send_goal_request_payload(
     ros_action_parse_send_goal_request(payload) {
     Ok(value) => value
     Err(message) => {
-      self.send_goal_server.middleware.discard_pending_payload_header(identity)
+      self.send_goal_server.discard_pending_payload_header(identity)
       return Err(message)
     }
   }
@@ -498,7 +499,7 @@ pub fn RosActionServer::take_get_result_request_payload(
   let goal_id = match ros_action_goal_id_from_request(payload) {
     Ok(value) => value
     Err(message) => {
-      self.get_result_server.middleware.discard_pending_payload_header(identity)
+      self.get_result_server.discard_pending_payload_header(identity)
       return Err(message)
     }
   }
@@ -574,9 +575,7 @@ pub fn RosActionServer::take_cancel_goal_request(
     @ros_types.RosCancelGoalRequest::from_cdr_bytes(payload) {
     Ok(value) => value
     Err(message) => {
-      self.cancel_goal_server.middleware.discard_pending_payload_header(
-        identity,
-      )
+      self.cancel_goal_server.discard_pending_payload_header(identity)
       return Err(message)
     }
   }

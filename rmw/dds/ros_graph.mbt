@@ -1,11 +1,13 @@
 ///|
-priv struct RosGraphPublisherEntry {
+/// DDS transport type used by the ROS layer: `RosGraphPublisherEntry`.
+pub(all) struct RosGraphPublisherEntry {
   guid : @core.Guid
   publisher : ReliableRosDiscoveryPublisher
 }
 
 ///|
-priv struct RosGraphSubscriptionEntry {
+/// DDS transport type used by the ROS layer: `RosGraphSubscriptionEntry`.
+pub(all) struct RosGraphSubscriptionEntry {
   guid : @core.Guid
   subscription : ReliableRosDiscoverySubscription
 }
@@ -16,7 +18,7 @@ priv struct RosGraphSubscriptionEntry {
 ///
 /// Kept separate from `RosParticipant` so graph discovery can evolve without
 /// expanding the participant's socket and DDSI lifecycle state.
-priv struct RosGraph {
+pub(all) struct RosGraph {
   mut graph_publication_id : @core.EntityId?
   mut graph_subscription_id : @core.EntityId?
   mut ros_node_namespace : String?
@@ -24,7 +26,7 @@ priv struct RosGraph {
   mut latest_graph_info : @ros_types.ParticipantEntitiesInfo?
   mut graph_publishers : Array[RosGraphPublisherEntry]
   mut graph_subscriptions : Array[RosGraphSubscriptionEntry]
-  ros_discovery : RosDiscoveryState
+  priv ros_discovery : RosDiscoveryState
 }
 
 ///|
@@ -274,7 +276,8 @@ fn RosGraph::forget_endpoint(
 }
 
 ///|
-fn RosGraph::match_publication(
+/// Match a discovered ROS graph publication endpoint.
+pub fn RosGraph::match_publication(
   self : RosGraph,
   publication : @rtps_discovery.SedpEndpointData,
   socket : @wire.Udp,
@@ -322,7 +325,8 @@ fn RosGraph::match_publication(
 }
 
 ///|
-async fn RosGraph::match_subscription(
+/// Match a discovered ROS graph subscription endpoint.
+pub async fn RosGraph::match_subscription(
   self : RosGraph,
   subscription : @rtps_discovery.SedpEndpointData,
   socket : @wire.Udp,

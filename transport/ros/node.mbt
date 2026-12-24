@@ -1,7 +1,7 @@
 ///|
 /// A lightweight ROS node that groups topic entities and callbacks.
 pub struct RosNode {
-  priv middleware : RosMiddleware
+  priv middleware : @rmw_dds.RosMiddleware
   priv subscriptions : Array[RosNodeSubscriptionState]
   priv publishers : Array[RosNodePublisherEntry]
   priv timers : Array[RosNodeTimerState]
@@ -28,7 +28,7 @@ priv enum RosSubscriptionQueueOverflowPolicy {
 priv struct RosNodeSubscriptionState {
   topic : @ros_types.RosTopic
   reader_id : @core.EntityId
-  qos : MiddlewareQos
+  qos : @rmw_dds.MiddlewareQos
   queue_capacity : Int32
   overflow_policy : RosSubscriptionQueueOverflowPolicy
   callback : async (Bytes) -> Result[Unit, @errors.RosError]
@@ -38,7 +38,7 @@ priv struct RosNodeSubscriptionState {
 
 ///|
 priv struct RosNodeSubscriptionReader {
-  reader : MiddlewareReader
+  reader : @rmw_dds.MiddlewareReader
   route_id : UInt64
 }
 
@@ -51,7 +51,7 @@ priv struct RosNodeSubscriptionPayload {
 ///|
 priv struct RosNodePublisherEntry {
   writer_id : @core.EntityId
-  publisher : MiddlewarePublisher
+  publisher : @rmw_dds.MiddlewarePublisher
   mut active : Bool
 }
 
@@ -71,7 +71,7 @@ priv struct RosNodeTimerState {
 pub struct RosNodePublisher[T] {
   priv node : RosNode
   priv writer_id : @core.EntityId
-  priv publisher : MiddlewarePublisher
+  priv publisher : @rmw_dds.MiddlewarePublisher
   priv encoder : (T) -> Result[Bytes, @errors.RosError]
 }
 
@@ -101,9 +101,9 @@ pub async fn RosNode::new(
   node_name : String,
 ) -> Result[RosNode, @errors.RosError] {
   let lock = @async.Mutex()
-  let middleware = RosMiddleware::new(
+  let middleware = @rmw_dds.RosMiddleware::new(
     participant,
-    RosEndpointDispatcher::new_buffering_unmatched(),
+    @rmw_dds.RosEndpointDispatcher::new_buffering_unmatched(),
     lock,
   )
   match middleware.set_node_identity(node_namespace, node_name) {
@@ -161,7 +161,7 @@ pub async fn[T] RosNode::create_publisher(
   if self.closed {
     return Err(@errors.RosError::invalid_state("the ROS node is closed"))
   }
-  let middleware_qos = MiddlewareQos::from_backend(qos)
+  let middleware_qos = @rmw_dds.MiddlewareQos::from_backend(qos)
   let writer_id = match self.next_entity_id(0x03) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -246,6 +246,14 @@ pub async fn[T] RosNodePublisher::cancel(
 }
 
 ///|
+/// Return the local entity ID used by this publisher.
+pub fn[T] RosNodePublisher::writer_id(
+  self : RosNodePublisher[T],
+) -> @core.EntityId {
+  self.writer_id
+}
+
+///|
 /// Return the matched subscriber count, or zero when the publisher is inactive.
 /// Discovery events are processed by the executor, so the count reaches its
 /// final value only after the executor has delivered them.
@@ -290,7 +298,7 @@ pub async fn[T] RosNodePublisher::publish(
   if self.ensure_active() is Err(message) {
     return Err(message)
   }
-  match self.publisher.publish(payload) {
+  match publish_bytes(self.publisher, payload) {
     Ok(_) => self.publisher.send_heartbeat()
     Err(message) => Err(message)
   }
@@ -317,7 +325,16 @@ pub async fn[T] RosNodePublisher::publish_without_heartbeat(
   if self.ensure_active() is Err(message) {
     return Err(message)
   }
-  self.publisher.publish(payload)
+  publish_bytes(self.publisher, payload)
+}
+
+///|
+/// Publish a serialized payload through the RMW-neutral `Publisher` contract.
+async fn[P : @rmw.Publisher] publish_bytes(
+  publisher : P,
+  payload : Bytes,
+) -> Result[Unit, @errors.RosError] {
+  @rmw.Publisher::publish(publisher, payload)
 }
 
 ///|
@@ -372,7 +389,7 @@ fn RosNode::enqueue_pending_subscription_payload(
 fn RosNode::register_subscription_reader_route(
   self : RosNode,
   reader_id : @core.EntityId,
-  reader : MiddlewareReader,
+  reader : @rmw_dds.MiddlewareReader,
   queue_capacity : Int32,
   overflow_policy : RosSubscriptionQueueOverflowPolicy,
 ) -> UInt64 {
@@ -409,8 +426,8 @@ fn RosNode::register_subscription_reader_route(
 }
 
 ///|
-fn MiddlewareQos::subscription_queue_policy(
-  self : MiddlewareQos,
+fn subscription_queue_policy(
+  self : @rmw_dds.MiddlewareQos,
 ) -> Result[(Int32, RosSubscriptionQueueOverflowPolicy), @errors.RosError] {
   let history = self.history()
   if history == @rtps_discovery.HISTORY_KEEP_LAST {
@@ -424,7 +441,7 @@ fn MiddlewareQos::subscription_queue_policy(
     }
     Ok((depth, DropOldest))
   } else if history == @rtps_discovery.HISTORY_KEEP_ALL {
-    Ok((ROS_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY, DropNewest))
+    Ok((@rmw_dds.ROS_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY, DropNewest))
   } else {
     Err(@errors.RosError::invalid_argument("ROS topic history QoS is invalid"))
   }
@@ -445,7 +462,7 @@ pub async fn[T] RosNode::create_subscription(
   if self.closed {
     return Err(@errors.RosError::invalid_state("the ROS node is closed"))
   }
-  let middleware_qos = MiddlewareQos::from_backend(qos)
+  let middleware_qos = @rmw_dds.MiddlewareQos::from_backend(qos)
   if middleware_qos.is_transient_local() {
     return Err(
       @errors.RosError::unsupported(
@@ -454,7 +471,7 @@ pub async fn[T] RosNode::create_subscription(
     )
   }
   let (queue_capacity, overflow_policy) = match
-    middleware_qos.subscription_queue_policy() {
+    subscription_queue_policy(middleware_qos) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -486,7 +503,7 @@ pub async fn[T] RosNode::create_subscription(
   }
   let readers : Array[RosNodeSubscriptionReader] = []
   for publication in self.middleware.publications_for_topic(topic) {
-    if !middleware_matches_reader(topic, middleware_qos, publication) {
+    if !@rmw_dds.middleware_matches_reader(topic, middleware_qos, publication) {
       continue
     }
     let reader = match
@@ -575,7 +592,7 @@ fn RosNode::add_publication(
     if !subscription.active {
       continue
     }
-    if !middleware_matches_reader(
+    if !@rmw_dds.middleware_matches_reader(
         subscription.topic,
         subscription.qos,
         publication,
@@ -607,6 +624,12 @@ fn RosNode::add_publication(
     self.subscriptions[index].readers.push({ reader, route_id, })
   }
   Ok(())
+}
+
+///|
+/// Return the RMW graph snapshot including local and remote entities.
+pub fn RosNode::graph(self : RosNode) -> @rmw.Graph {
+  self.middleware.participant().to_rmw_graph()
 }
 
 ///|
@@ -960,7 +983,7 @@ fn RosNode::handle_discovery_event(
 /// queued subscription callbacks sequentially on the executor loop.
 async fn RosNode::handle_message(
   self : RosNode,
-  incoming : MiddlewareIncoming,
+  incoming : @rmw_dds.MiddlewareIncoming,
 ) -> Result[Unit, @errors.RosError] {
   if self.closed {
     return Ok(())

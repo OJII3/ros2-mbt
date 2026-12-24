@@ -16,13 +16,6 @@ async fn send_message(
 }
 
 ///|
-async fn receive_message(
-  socket : @wire.Udp,
-) -> Result[(@core.Message, @socket.Addr), @errors.RosError] {
-  @wire.receive_rtps_message(socket)
-}
-
-///|
 async fn send_data(
   socket : @wire.Udp,
   data : @core.DataSubmessage,
@@ -31,136 +24,6 @@ async fn send_data(
   destination : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   send_message(socket, data.to_message(guid_prefix, vendor_id), destination)
-}
-
-///|
-async fn send_acknack(
-  socket : @wire.Udp,
-  acknack : @core.AckNackSubmessage,
-  guid_prefix : @core.GuidPrefix,
-  vendor_id : @core.VendorId,
-  destination : @socket.Addr,
-) -> Result[Unit, @errors.RosError] {
-  send_message(socket, acknack.to_message(guid_prefix, vendor_id), destination)
-}
-
-///|
-async fn receive_heartbeat(
-  socket : @wire.Udp,
-) -> Result[(@core.HeartbeatSubmessage, @socket.Addr), @errors.RosError] {
-  let (message, source) = match receive_message(socket) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  for submessage in message.submessages() {
-    if submessage.id() != Heartbeat {
-      continue
-    }
-    let heartbeat = match
-      @core.HeartbeatSubmessage::from_submessage(submessage) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    return Ok((heartbeat, source))
-  }
-  Err(
-    @errors.RosError::not_found(
-      "RTPS datagram does not contain a HEARTBEAT submessage",
-    ),
-  )
-}
-
-///|
-async fn receive_discovery(
-  socket : @wire.Udp,
-) -> Result[(@rtps_discovery.DiscoveryEvent, @socket.Addr), @errors.RosError] {
-  while true {
-    let (message, source) = match receive_message(socket) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    for submessage in message.submessages() {
-      if submessage.id() != Data {
-        continue
-      }
-      let data = match @core.DataSubmessage::from_submessage(submessage) {
-        Ok(value) => value
-        Err(_) => continue
-      }
-      match
-        @rtps_discovery.SedpEndpointKind::from_builtin_writer_id(
-          data.writer_id(),
-        ) {
-        Ok(kind) => {
-          let status = match data.status_info() {
-            Ok(value) => value
-            Err(_) => continue
-          }
-          match status {
-            Some(value) if (
-                value &
-                (@core.STATUS_INFO_DISPOSED | @core.STATUS_INFO_UNREGISTERED)
-              ) !=
-              0U => {
-              if (data.flags() & @core.DATA_FLAG_KEY) == 0 {
-                continue
-              }
-              let endpoint_guid = match
-                @rtps_discovery.SedpEndpointData::endpoint_guid_from_key_data(
-                  data,
-                ) {
-                Ok(value) => value
-                Err(_) => continue
-              }
-              return Ok((EndpointRemoved(kind, endpoint_guid), source))
-            }
-            _ => ()
-          }
-          let endpoint = match
-            @rtps_discovery.SedpEndpointData::from_data_submessage(kind, data) {
-            Ok(value) => value
-            Err(_) => continue
-          }
-          match kind {
-            Publication => return Ok((Publication(endpoint), source))
-            Subscription => return Ok((Subscription(endpoint), source))
-          }
-        }
-        Err(_) => {
-          let status = match data.status_info() {
-            Ok(value) => value
-            Err(_) => continue
-          }
-          match status {
-            Some(value) if (
-                value &
-                (@core.STATUS_INFO_DISPOSED | @core.STATUS_INFO_UNREGISTERED)
-              ) !=
-              0U => {
-              if (data.flags() & @core.DATA_FLAG_KEY) == 0 {
-                continue
-              }
-              let participant_guid = match
-                @rtps_discovery.SpdpParticipantData::participant_guid_from_key_data(
-                  data,
-                ) {
-                Ok(value) => value
-                Err(_) => continue
-              }
-              return Ok((ParticipantRemoved(participant_guid), source))
-            }
-            _ => ()
-          }
-        }
-      }
-      match @rtps_discovery.SpdpParticipantData::from_data_submessage(data) {
-        Ok(participant) => return Ok((Participant(participant), source))
-        Err(_) => continue
-      }
-    }
-  } nobreak {
-    Err(@errors.RosError::invalid_state("discovery receive loop stopped"))
-  }
 }
 
 ///|
@@ -264,4 +127,51 @@ fn test_add_two_ints_service_type() -> @ros_types.RosServiceType[
   @ros_types.RosServiceType::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts", request_type, response_type,
   ).unwrap()
+}
+
+///|
+fn dispatch_test_prefix(first : Byte, second : Byte) -> @core.GuidPrefix {
+  @core.GuidPrefix::from_array([first, second, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]).unwrap()
+}
+
+///|
+fn dispatch_test_vendor() -> @core.VendorId {
+  @core.VendorId::new(1, 15)
+}
+
+///|
+priv struct DispatchTestParticipant {
+  participant : RosParticipant
+  discovery_socket : @wire.Udp
+  user_socket : @wire.Udp
+}
+
+///|
+async fn dispatch_test_participant() -> DispatchTestParticipant {
+  let prefix = dispatch_test_prefix(0, 1)
+  let data = @discovery.new_ddsi_participant({
+    guid_prefix: prefix,
+    vendor_id: dispatch_test_vendor(),
+    domain_id: 0,
+    participant_id: 0,
+    ip: 0x7F000001U,
+    lease_seconds: 60,
+  }).unwrap()
+  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let participant = RosParticipant::from_sockets({
+    discovery_socket,
+    user_socket,
+    participant: data,
+    domain_id: 0,
+    first_sequence_number: 1L,
+  }).unwrap()
+  { participant, discovery_socket, user_socket, }
+}
+
+///|
+fn DispatchTestParticipant::close(self : DispatchTestParticipant) -> Unit {
+  self.participant.close()
+  self.discovery_socket.close()
+  self.user_socket.close()
 }

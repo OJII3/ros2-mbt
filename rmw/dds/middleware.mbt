@@ -7,25 +7,29 @@ priv struct MiddlewareEndpointInfo {
 }
 
 ///|
-priv struct MiddlewareQos {
+/// DDS transport type used by the ROS layer: `MiddlewareQos`.
+pub struct MiddlewareQos {
   backend : @rtps_discovery.SedpQos
 }
 
 ///|
-priv struct RosMiddleware {
+/// DDS transport type used by the ROS layer: `RosMiddleware`.
+pub(all) struct RosMiddleware {
   participant : RosParticipant
   dispatcher : RosEndpointDispatcher
   lock : @async.Mutex
 }
 
 ///|
-priv struct MiddlewareIncoming {
+/// DDS transport type used by the ROS layer: `MiddlewareIncoming`.
+pub(all) struct MiddlewareIncoming {
   message : @core.Message
   source : @socket.Addr
 }
 
 ///|
-priv struct MiddlewareDiscovery {
+/// DDS transport type used by the ROS layer: `MiddlewareDiscovery`.
+pub(all) struct MiddlewareDiscovery {
   event : @rtps_discovery.DiscoveryEvent
 }
 
@@ -55,7 +59,8 @@ priv struct MiddlewareServiceClient {
 }
 
 ///|
-fn RosMiddleware::new(
+/// DDS transport API used by the ROS layer: `new`.
+pub fn RosMiddleware::new(
   participant : RosParticipant,
   dispatcher : RosEndpointDispatcher,
   lock : @async.Mutex,
@@ -518,7 +523,8 @@ async fn MiddlewareServiceClient::receive_request_control(
 }
 
 ///|
-async fn RosMiddleware::set_node_identity(
+/// DDS transport API used by the ROS layer: `set_node_identity`.
+pub async fn RosMiddleware::set_node_identity(
   self : RosMiddleware,
   node_namespace : String,
   name : String,
@@ -591,7 +597,8 @@ async fn RosMiddleware::register_publisher(
 }
 
 ///|
-priv struct RosPublisherRegistration {
+/// DDS transport type used by the ROS layer: `RosPublisherRegistration`.
+pub(all) struct RosPublisherRegistration {
   publisher : MiddlewarePublisher
   endpoint_id : @core.EntityId
   endpoint_existed : Bool
@@ -599,7 +606,8 @@ priv struct RosPublisherRegistration {
 }
 
 ///|
-async fn RosMiddleware::begin_publisher_registration(
+/// DDS transport API used by the ROS layer: `begin_publisher_registration`.
+pub async fn RosMiddleware::begin_publisher_registration(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
   type_hash : String,
@@ -625,12 +633,16 @@ async fn RosMiddleware::begin_publisher_registration(
 }
 
 ///|
-fn RosPublisherRegistration::commit(self : RosPublisherRegistration) -> Unit {
+/// DDS transport API used by the ROS layer: `commit`.
+pub fn RosPublisherRegistration::commit(
+  self : RosPublisherRegistration,
+) -> Unit {
   self.committed = true
 }
 
 ///|
-async fn RosPublisherRegistration::rollback(
+/// DDS transport API used by the ROS layer: `rollback`.
+pub async fn RosPublisherRegistration::rollback(
   self : RosPublisherRegistration,
   middleware : RosMiddleware,
 ) -> Unit {
@@ -640,7 +652,8 @@ async fn RosPublisherRegistration::rollback(
 }
 
 ///|
-async fn RosMiddleware::register_subscription(
+/// DDS transport API used by the ROS layer: `register_subscription`.
+pub async fn RosMiddleware::register_subscription(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
   type_hash : String,
@@ -651,7 +664,8 @@ async fn RosMiddleware::register_subscription(
 }
 
 ///|
-async fn RosMiddleware::unregister_endpoint(
+/// DDS transport API used by the ROS layer: `unregister_endpoint`.
+pub async fn RosMiddleware::unregister_endpoint(
   self : RosMiddleware,
   endpoint_id : @core.EntityId,
 ) -> Result[Unit, @errors.RosError] {
@@ -661,7 +675,8 @@ async fn RosMiddleware::unregister_endpoint(
 }
 
 ///|
-fn RosMiddleware::has_local_endpoint(
+/// DDS transport API used by the ROS layer: `has_local_endpoint`.
+pub fn RosMiddleware::has_local_endpoint(
   self : RosMiddleware,
   endpoint_id : @core.EntityId,
 ) -> Bool {
@@ -673,7 +688,8 @@ fn RosMiddleware::has_local_endpoint(
 }
 
 ///|
-async fn RosMiddleware::rollback_endpoint(
+/// DDS transport API used by the ROS layer: `rollback_endpoint`.
+pub async fn RosMiddleware::rollback_endpoint(
   self : RosMiddleware,
   endpoint_id : @core.EntityId,
 ) -> Unit {
@@ -683,7 +699,8 @@ async fn RosMiddleware::rollback_endpoint(
 }
 
 ///|
-fn MiddlewarePublisher::matches(
+/// DDS transport API used by the ROS layer: `matches`.
+pub fn MiddlewarePublisher::matches(
   self : MiddlewarePublisher,
   endpoint : @rtps_discovery.SedpEndpointData,
 ) -> Bool {
@@ -707,7 +724,8 @@ fn MiddlewarePublisher::matches(
 }
 
 ///|
-fn RosMiddleware::create_reader(
+/// DDS transport API used by the ROS layer: `create_reader`.
+pub fn RosMiddleware::create_reader(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
   reader_id : @core.EntityId,
@@ -745,7 +763,8 @@ fn RosMiddleware::create_reader(
 }
 
 ///|
-fn middleware_matches_reader(
+/// DDS transport API used by the ROS layer: `middleware_matches_reader`.
+pub fn middleware_matches_reader(
   topic : @ros_types.RosTopic,
   qos : MiddlewareQos,
   publication : @rtps_discovery.SedpEndpointData,
@@ -762,7 +781,8 @@ fn middleware_matches_reader(
 }
 
 ///|
-fn RosMiddleware::publications_for_topic(
+/// DDS transport API used by the ROS layer: `publications_for_topic`.
+pub fn RosMiddleware::publications_for_topic(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
 ) -> Array[@rtps_discovery.SedpEndpointData] {
@@ -770,7 +790,8 @@ fn RosMiddleware::publications_for_topic(
 }
 
 ///|
-fn RosMiddleware::subscriptions_for_topic(
+/// DDS transport API used by the ROS layer: `subscriptions_for_topic`.
+pub fn RosMiddleware::subscriptions_for_topic(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
 ) -> Array[@rtps_discovery.SedpEndpointData] {
@@ -778,26 +799,63 @@ fn RosMiddleware::subscriptions_for_topic(
 }
 
 ///|
-fn RosMiddleware::participant_guid(self : RosMiddleware) -> @core.Guid {
+/// Return the DDS participant backing this middleware.
+pub fn RosMiddleware::participant(self : RosMiddleware) -> RosParticipant {
+  self.participant
+}
+
+///|
+/// Apply an RTPS ACKNACK to the publisher's matched reliable writers.
+pub async fn MiddlewarePublisher::handle_acknack(
+  self : MiddlewarePublisher,
+  acknack : @core.AckNackSubmessage,
+) -> Result[Unit, @errors.RosError] {
+  self.writer.handle_acknack(acknack)
+}
+
+///|
+/// Return the number of pending service request payload headers.
+fn MiddlewareServiceServer::pending_payload_header_count(
+  self : MiddlewareServiceServer,
+) -> Int32 {
+  self.pending_payload_headers.length()
+}
+
+///|
+/// Return whether a pending service request payload header exists for an
+/// identity.
+fn MiddlewareServiceServer::has_pending_payload_header(
+  self : MiddlewareServiceServer,
+  request_identity : @core.SampleIdentity,
+) -> Bool {
+  self.find_pending_payload_header(request_identity) is Some(_)
+}
+
+///|
+/// DDS transport API used by the ROS layer: `participant_guid`.
+pub fn RosMiddleware::participant_guid(self : RosMiddleware) -> @core.Guid {
   self.participant.local_participant_guid()
 }
 
 ///|
 
 ///|
-fn RosMiddleware::close(self : RosMiddleware) -> Unit {
+/// DDS transport API used by the ROS layer: `close`.
+pub fn RosMiddleware::close(self : RosMiddleware) -> Unit {
   self.participant.close()
 }
 
 ///|
-async fn RosMiddleware::dispose_and_close(
+/// DDS transport API used by the ROS layer: `dispose_and_close`.
+pub async fn RosMiddleware::dispose_and_close(
   self : RosMiddleware,
 ) -> Result[Unit, @errors.RosError] {
   self.participant.dispose_and_close()
 }
 
 ///|
-async fn RosMiddleware::receive_discovery_once(
+/// DDS transport API used by the ROS layer: `receive_discovery_once`.
+pub async fn RosMiddleware::receive_discovery_once(
   self : RosMiddleware,
 ) -> Result[MiddlewareDiscovery, @errors.RosError] {
   let (_, event) = match self.participant.receive_discovery_once() {
@@ -808,7 +866,8 @@ async fn RosMiddleware::receive_discovery_once(
 }
 
 ///|
-async fn RosMiddleware::wait_datagram(
+/// DDS transport API used by the ROS layer: `wait_datagram`.
+pub async fn RosMiddleware::wait_datagram(
   self : RosMiddleware,
 ) -> Result[MiddlewareIncoming, @errors.RosError] {
   let (message, source) = match self.participant.receive_user_message() {
@@ -819,14 +878,16 @@ async fn RosMiddleware::wait_datagram(
 }
 
 ///|
-async fn RosMiddleware::send_discovery_heartbeats(
+/// DDS transport API used by the ROS layer: `send_discovery_heartbeats`.
+pub async fn RosMiddleware::send_discovery_heartbeats(
   self : RosMiddleware,
 ) -> Result[Unit, @errors.RosError] {
   self.participant.send_ros_discovery_heartbeats()
 }
 
 ///|
-async fn RosMiddleware::announce_spdp_forever(
+/// DDS transport API used by the ROS layer: `announce_spdp_forever`.
+pub async fn RosMiddleware::announce_spdp_forever(
   self : RosMiddleware,
   period_ms : Int32,
 ) -> Result[Unit, @errors.RosError] {
@@ -834,32 +895,40 @@ async fn RosMiddleware::announce_spdp_forever(
 }
 
 ///|
-fn MiddlewareQos::from_backend(qos : @rtps_discovery.SedpQos) -> MiddlewareQos {
+/// DDS transport API used by the ROS layer: `from_backend`.
+pub fn MiddlewareQos::from_backend(
+  qos : @rtps_discovery.SedpQos,
+) -> MiddlewareQos {
   { backend: qos, }
 }
 
 ///|
-fn MiddlewareQos::is_reliable(self : MiddlewareQos) -> Bool {
+/// DDS transport API used by the ROS layer: `is_reliable`.
+pub fn MiddlewareQos::is_reliable(self : MiddlewareQos) -> Bool {
   self.backend.reliability() == @rtps_discovery.RELIABILITY_RELIABLE
 }
 
 ///|
-fn MiddlewareQos::is_transient_local(self : MiddlewareQos) -> Bool {
+/// DDS transport API used by the ROS layer: `is_transient_local`.
+pub fn MiddlewareQos::is_transient_local(self : MiddlewareQos) -> Bool {
   self.backend.durability() != @rtps_discovery.DURABILITY_VOLATILE
 }
 
 ///|
-fn MiddlewareQos::history(self : MiddlewareQos) -> UInt32 {
+/// DDS transport API used by the ROS layer: `history`.
+pub fn MiddlewareQos::history(self : MiddlewareQos) -> UInt32 {
   self.backend.history()
 }
 
 ///|
-fn MiddlewareQos::depth(self : MiddlewareQos) -> Int32 {
+/// DDS transport API used by the ROS layer: `depth`.
+pub fn MiddlewareQos::depth(self : MiddlewareQos) -> Int32 {
   self.backend.depth()
 }
 
 ///|
-fn MiddlewareQos::compatible_with(
+/// DDS transport API used by the ROS layer: `compatible_with`.
+pub fn MiddlewareQos::compatible_with(
   self : MiddlewareQos,
   offered : MiddlewareQos,
 ) -> Bool {
@@ -867,15 +936,17 @@ fn MiddlewareQos::compatible_with(
 }
 
 ///|
-priv struct MiddlewarePublisher {
-  writer : ReliableRosPublisher
-  info : MiddlewareEndpointInfo
+/// DDS transport type used by the ROS layer: `MiddlewarePublisher`.
+pub struct MiddlewarePublisher {
+  priv writer : ReliableRosPublisher
+  priv info : MiddlewareEndpointInfo
 }
 
 ///|
-priv struct MiddlewareReader {
+/// DDS transport type used by the ROS layer: `MiddlewareReader`.
+pub(all) struct MiddlewareReader {
   endpoint_guid : @core.Guid
-  reader : MiddlewareReaderKind
+  priv reader : MiddlewareReaderKind
 }
 
 ///|
@@ -948,7 +1019,8 @@ async fn MiddlewareReader::take(
 }
 
 ///|
-fn MiddlewareReader::incoming_sample_upper_bound(
+/// DDS transport API used by the ROS layer: `incoming_sample_upper_bound`.
+pub fn MiddlewareReader::incoming_sample_upper_bound(
   self : MiddlewareReader,
   message : @core.Message,
 ) -> Int32 {
@@ -959,7 +1031,8 @@ fn MiddlewareReader::incoming_sample_upper_bound(
 }
 
 ///|
-async fn MiddlewareReader::take_incoming(
+/// DDS transport API used by the ROS layer: `take_incoming`.
+pub async fn MiddlewareReader::take_incoming(
   self : MiddlewareReader,
   incoming : MiddlewareIncoming,
 ) -> Result[Array[Bytes], @errors.RosError] {
@@ -987,7 +1060,8 @@ fn MiddlewarePublisher::new(
 ///|
 
 ///|
-async fn MiddlewarePublisher::publish(
+/// DDS transport API used by the ROS layer: `publish`.
+pub async fn MiddlewarePublisher::publish(
   self : MiddlewarePublisher,
   payload : Bytes,
 ) -> Result[Unit, @errors.RosError] {
@@ -995,24 +1069,30 @@ async fn MiddlewarePublisher::publish(
 }
 
 ///|
-async fn MiddlewarePublisher::send_heartbeat(
+/// DDS transport API used by the ROS layer: `send_heartbeat`.
+pub async fn MiddlewarePublisher::send_heartbeat(
   self : MiddlewarePublisher,
 ) -> Result[Unit, @errors.RosError] {
   self.writer.send_heartbeat()
 }
 
 ///|
-fn MiddlewarePublisher::subscriber_count(self : MiddlewarePublisher) -> Int32 {
+/// DDS transport API used by the ROS layer: `subscriber_count`.
+pub fn MiddlewarePublisher::subscriber_count(
+  self : MiddlewarePublisher,
+) -> Int32 {
   self.writer.subscriber_count()
 }
 
 ///|
-fn MiddlewarePublisher::history_length(self : MiddlewarePublisher) -> Int32 {
+/// DDS transport API used by the ROS layer: `history_length`.
+pub fn MiddlewarePublisher::history_length(self : MiddlewarePublisher) -> Int32 {
   self.writer.history_length()
 }
 
 ///|
-fn MiddlewarePublisher::add_subscription(
+/// DDS transport API used by the ROS layer: `add_subscription`.
+pub fn MiddlewarePublisher::add_subscription(
   self : MiddlewarePublisher,
   subscription : @rtps_discovery.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
@@ -1039,7 +1119,8 @@ fn MiddlewarePublisher::add_subscription(
 }
 
 ///|
-fn MiddlewarePublisher::remove_subscription(
+/// DDS transport API used by the ROS layer: `remove_subscription`.
+pub fn MiddlewarePublisher::remove_subscription(
   self : MiddlewarePublisher,
   endpoint_guid : @core.Guid,
 ) -> Unit {
@@ -1047,7 +1128,8 @@ fn MiddlewarePublisher::remove_subscription(
 }
 
 ///|
-fn MiddlewarePublisher::remove_subscriptions_from_participant(
+/// DDS transport API used by the ROS layer: `remove_subscriptions_from_participant`.
+pub fn MiddlewarePublisher::remove_subscriptions_from_participant(
   self : MiddlewarePublisher,
   prefix : @core.GuidPrefix,
 ) -> Unit {
@@ -1055,7 +1137,8 @@ fn MiddlewarePublisher::remove_subscriptions_from_participant(
 }
 
 ///|
-fn MiddlewarePublisher::stop_dispatch(self : MiddlewarePublisher) -> Unit {
+/// DDS transport API used by the ROS layer: `stop_dispatch`.
+pub fn MiddlewarePublisher::stop_dispatch(self : MiddlewarePublisher) -> Unit {
   self.writer.stop_dispatch()
 }
 
@@ -1498,14 +1581,16 @@ fn MiddlewareServiceServer::take_request(
 }
 
 ///|
-fn RosMiddleware::dispatch_ownership(
+/// DDS transport API used by the ROS layer: `dispatch_ownership`.
+pub fn RosMiddleware::dispatch_ownership(
   self : RosMiddleware,
 ) -> RosDispatchOwnership {
   Dispatched(self.dispatcher, None)
 }
 
 ///|
-fn RosMiddleware::allocate_endpoint_id(
+/// DDS transport API used by the ROS layer: `allocate_endpoint_id`.
+pub fn RosMiddleware::allocate_endpoint_id(
   self : RosMiddleware,
   kind : Byte,
 ) -> Result[@core.EntityId, @errors.RosError] {
@@ -1513,14 +1598,16 @@ fn RosMiddleware::allocate_endpoint_id(
 }
 
 ///|
-async fn RosMiddleware::trigger_default_ros_discovery_info(
+/// DDS transport API used by the ROS layer: `trigger_default_ros_discovery_info`.
+pub async fn RosMiddleware::trigger_default_ros_discovery_info(
   self : RosMiddleware,
 ) -> Result[Unit, @errors.RosError] {
   self.participant.register_default_ros_discovery_info()
 }
 
 ///|
-fn RosMiddleware::register_route(
+/// DDS transport API used by the ROS layer: `register_route`.
+pub fn RosMiddleware::register_route(
   self : RosMiddleware,
   direction : RosRouteDirection,
   local_id : @core.EntityId,
@@ -1535,7 +1622,8 @@ fn RosMiddleware::register_route(
 }
 
 ///|
-fn RosMiddleware::unregister_route(
+/// DDS transport API used by the ROS layer: `unregister_route`.
+pub fn RosMiddleware::unregister_route(
   self : RosMiddleware,
   route_id : UInt64,
 ) -> Unit {
@@ -1543,12 +1631,14 @@ fn RosMiddleware::unregister_route(
 }
 
 ///|
-fn RosMiddleware::clear_routes(self : RosMiddleware) -> Unit {
+/// DDS transport API used by the ROS layer: `clear_routes`.
+pub fn RosMiddleware::clear_routes(self : RosMiddleware) -> Unit {
   self.dispatcher.clear()
 }
 
 ///|
-async fn RosMiddleware::dispatch_incoming(
+/// DDS transport API used by the ROS layer: `dispatch_incoming`.
+pub async fn RosMiddleware::dispatch_incoming(
   self : RosMiddleware,
   incoming : MiddlewareIncoming,
 ) -> Result[Unit, @errors.RosError] {
@@ -1556,7 +1646,8 @@ async fn RosMiddleware::dispatch_incoming(
 }
 
 ///|
-fn RosMiddleware::take_pending_incoming(
+/// DDS transport API used by the ROS layer: `take_pending_incoming`.
+pub fn RosMiddleware::take_pending_incoming(
   self : RosMiddleware,
 ) -> Array[MiddlewareIncoming] {
   self.dispatcher
@@ -1565,7 +1656,8 @@ fn RosMiddleware::take_pending_incoming(
 }
 
 ///|
-async fn RosMiddleware::create_service_client(
+/// DDS transport API used by the ROS layer: `create_service_client`.
+pub async fn RosMiddleware::create_service_client(
   self : RosMiddleware,
   service : @ros_types.RosService,
   request_type_hash : String?,
@@ -1584,7 +1676,8 @@ async fn RosMiddleware::create_service_client(
 }
 
 ///|
-async fn RosMiddleware::create_service_server(
+/// DDS transport API used by the ROS layer: `create_service_server`.
+pub async fn RosMiddleware::create_service_server(
   self : RosMiddleware,
   service : @ros_types.RosService,
   request_type_hash : String?,
@@ -1603,68 +1696,27 @@ async fn RosMiddleware::create_service_server(
 }
 
 ///|
-async fn RosMiddleware::create_action_client(
-  self : RosMiddleware,
-  action : @ros_types.RosAction,
-  type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format : RosServiceWireFormat?,
-  timeout_ms : Int32,
-) -> Result[RosActionClient, @errors.RosError] {
-  self.participant.create_action_client_with_dispatch(
-    action,
-    type_hashes,
-    wire_format,
-    timeout_ms,
-    self.dispatch_ownership(),
-  )
-}
-
-///|
-async fn RosMiddleware::create_action_server(
-  self : RosMiddleware,
-  action : @ros_types.RosAction,
-  type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format : RosServiceWireFormat?,
-  timeout_ms : Int32,
-) -> Result[RosActionServer, @errors.RosError] {
-  self.participant.create_action_server_with_dispatch(
-    action,
-    type_hashes,
-    wire_format,
-    timeout_ms,
-    self.dispatch_ownership(),
-  )
-}
-
-///|
-async fn RosMiddleware::create_parameter_client(
-  self : RosMiddleware,
-  target : String,
-  timeout_ms : Int32,
-) -> Result[RosParameterClient, @errors.RosError] {
-  self.participant.create_parameter_client_with_dispatch(
-    target,
-    timeout_ms,
-    self.dispatch_ownership(),
-  )
-}
-
-///|
-fn RosMiddleware::begin_external_user_pump(self : RosMiddleware) -> Unit {
+/// DDS transport API used by the ROS layer: `begin_external_user_pump`.
+pub fn RosMiddleware::begin_external_user_pump(self : RosMiddleware) -> Unit {
   self.participant.begin_external_user_pump()
 }
 
 ///|
-fn RosMiddleware::end_external_user_pump(self : RosMiddleware) -> Unit {
+/// DDS transport API used by the ROS layer: `end_external_user_pump`.
+pub fn RosMiddleware::end_external_user_pump(self : RosMiddleware) -> Unit {
   self.participant.end_external_user_pump()
 }
 
 ///|
-fn RosMiddleware::begin_external_discovery_pump(self : RosMiddleware) -> Unit {
+/// DDS transport API used by the ROS layer: `begin_external_discovery_pump`.
+pub fn RosMiddleware::begin_external_discovery_pump(
+  self : RosMiddleware,
+) -> Unit {
   self.participant.begin_external_discovery_pump()
 }
 
 ///|
-fn RosMiddleware::end_external_discovery_pump(self : RosMiddleware) -> Unit {
+/// DDS transport API used by the ROS layer: `end_external_discovery_pump`.
+pub fn RosMiddleware::end_external_discovery_pump(self : RosMiddleware) -> Unit {
   self.participant.end_external_discovery_pump()
 }

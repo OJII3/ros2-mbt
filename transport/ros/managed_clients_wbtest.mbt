@@ -111,14 +111,14 @@ async fn ManagedTestContext::send_service_server_endpoints(
     self.remote_prefix,
     managed_test_remote_entity(Bytes::from_array([0x70, tag, 0x02]), 0xC2),
   )
-  let request = ros_service_request_to_sedp(
+  let request = @rmw_dds.ros_service_request_to_sedp(
     service,
     Subscription,
     request_guid,
     related_endpoint=response_guid,
   ).unwrap()
   request.add_unicast_locator(self.remote_locator)
-  let response = ros_service_response_to_sedp(
+  let response = @rmw_dds.ros_service_response_to_sedp(
     service,
     Publication,
     response_guid,
@@ -143,14 +143,14 @@ async fn ManagedTestContext::send_service_client_endpoints(
     self.remote_prefix,
     managed_test_remote_entity(Bytes::from_array([0x71, tag, 0x02]), 0xC7),
   )
-  let request = ros_service_request_to_sedp(
+  let request = @rmw_dds.ros_service_request_to_sedp(
     service,
     Publication,
     request_guid,
     related_endpoint=response_guid,
   ).unwrap()
   request.add_unicast_locator(self.remote_locator)
-  let response = ros_service_response_to_sedp(
+  let response = @rmw_dds.ros_service_response_to_sedp(
     service,
     Subscription,
     response_guid,
@@ -180,7 +180,7 @@ async fn ManagedTestContext::send_topic_endpoint(
       },
     ),
   )
-  let endpoint = ros_topic_to_sedp(topic, kind, guid, qos~).unwrap()
+  let endpoint = @rmw_dds.ros_topic_to_sedp(topic, kind, guid, qos~).unwrap()
   endpoint.add_unicast_locator(self.remote_locator)
   self.send_endpoint(endpoint)
 }
@@ -281,7 +281,7 @@ async test "service pair registration rolls back the first endpoint on collision
   let fresh_request_id = @core.EntityId::new(b"new", 0x03).unwrap()
   let existing_response_guid = @core.Guid::new(prefix, existing_response_id)
   let fresh_request_guid = @core.Guid::new(prefix, fresh_request_id)
-  let existing = ros_service_response_to_sedp(
+  let existing = @rmw_dds.ros_service_response_to_sedp(
     service,
     Subscription,
     existing_response_guid,
@@ -328,9 +328,12 @@ async test "managed action client registers resources and closes cleanly" {
       1,
     ),
   )
-  let client = context.participant
-    .create_action_client(action, managed_test_action_hashes(), timeout_ms=1000)
-    .unwrap()
+  let client = ros_participant_create_action_client(
+    context.participant,
+    action,
+    managed_test_action_hashes(),
+    timeout_ms=1000,
+  ).unwrap()
   assert_eq(client.action().ros_name(), "/fibonacci")
   assert_eq(context.participant.local_endpoints().length(), 8)
   client.close().unwrap()
@@ -368,9 +371,12 @@ async test "managed action server registers resources and closes cleanly" {
       1,
     ),
   )
-  let server = context.participant
-    .create_action_server(action, managed_test_action_hashes(), timeout_ms=1000)
-    .unwrap()
+  let server = ros_participant_create_action_server(
+    context.participant,
+    action,
+    managed_test_action_hashes(),
+    timeout_ms=1000,
+  ).unwrap()
   assert_eq(server.action().ros_name(), "/fibonacci")
   assert_eq(context.participant.local_endpoints().length(), 8)
   server.close().unwrap()
@@ -390,13 +396,23 @@ async test "managed action factories roll back on discovery timeout" {
   ).unwrap()
   let hashes = managed_test_action_hashes()
   match
-    context.participant.create_action_client(action, hashes, timeout_ms=20) {
+    ros_participant_create_action_client(
+      context.participant,
+      action,
+      hashes,
+      timeout_ms=20,
+    ) {
     Ok(_) => fail("action client discovery succeeded without a peer")
     Err(message) => assert_eq(message.kind(), Timeout)
   }
   assert_eq(context.participant.local_endpoints().length(), 0)
   match
-    context.participant.create_action_server(action, hashes, timeout_ms=20) {
+    ros_participant_create_action_server(
+      context.participant,
+      action,
+      hashes,
+      timeout_ms=20,
+    ) {
     Ok(_) => fail("action server discovery succeeded without a peer")
     Err(message) => assert_eq(message.kind(), Timeout)
   }
@@ -432,9 +448,11 @@ async test "parameter discovery and managed client use the target node prefix" {
     endpoints.get_request_subscription().type_name(),
     "rcl_interfaces::srv::dds_::GetParameters_Request_",
   )
-  let client = context.participant
-    .create_parameter_client("/node", timeout_ms=1000)
-    .unwrap()
+  let client = ros_participant_create_parameter_client(
+    context.participant,
+    "/node",
+    timeout_ms=1000,
+  ).unwrap()
   assert_eq(context.participant.local_endpoints().length(), 12)
   client.close().unwrap()
   assert_eq(context.participant.local_endpoints().length(), 0)
@@ -448,7 +466,12 @@ async test "parameter discovery and managed client use the target node prefix" {
 async test "managed parameter client rolls back all endpoints on timeout" {
   let context = managed_test_context()
   defer context.close()
-  match context.participant.create_parameter_client("/node", timeout_ms=20) {
+  match
+    ros_participant_create_parameter_client(
+      context.participant,
+      "/node",
+      timeout_ms=20,
+    ) {
     Ok(_) => fail("parameter client discovery succeeded without a peer")
     Err(message) => assert_eq(message.kind(), Timeout)
   }

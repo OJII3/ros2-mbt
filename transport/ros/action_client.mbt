@@ -18,13 +18,14 @@ priv struct RosActionClientConfig {
 /// A ROS 2 action client composed from its three service clients and two
 /// reliable topic subscriptions.
 ///
-/// Create clients with `RosParticipant::create_action_client` or
-/// `RosNode::create_action_client` (or their `*_for` typed variants); call
-/// `close` to unregister the endpoints they own. The typed methods (`send_goal`,
-/// `get_result`, `receive_feedback`, `receive_goal_feedback`, and `cancel_goal`)
-/// take a `RosActionType` and exchange typed goal, result, and feedback values.
-/// The `*_payload` methods are low-level escape hatches for callers that
-/// already hold serialized CDR.
+/// Create clients with `ros_participant_create_action_client` (or
+/// `ros_participant_create_action_client_for`) or
+/// `RosNode::create_action_client` (or `RosNode::create_action_client_for`);
+/// call `close` to unregister the endpoints they own. The typed methods
+/// (`send_goal`, `get_result`, `receive_feedback`, `receive_goal_feedback`, and
+/// `cancel_goal`) take a `RosActionType` and exchange typed goal, result, and
+/// feedback values. The `*_payload` methods are low-level escape hatches for
+/// callers that already hold serialized CDR.
 pub struct RosActionClient {
   priv action : @ros_types.RosAction
   priv send_goal_client : RosServiceClient
@@ -32,14 +33,14 @@ pub struct RosActionClient {
   priv cancel_goal_client : RosServiceClient
   priv feedback_subscription : ReliableRosSubscription
   priv status_subscription : ReliableRosSubscription
-  priv mut ownership : RosOwnedResources?
+  priv mut ownership : @rmw_dds.RosOwnedResources?
   priv mut closed : Bool
   priv feedback_pending : Array[RosActionFeedbackSample]
   priv status_pending : Array[RosActionStatusSample]
   priv mut feedback_fetching : Bool
   priv mut status_fetching : Bool
-  priv feedback_change : RosDispatchSignal
-  priv status_change : RosDispatchSignal
+  priv feedback_change : @rmw_dds.RosDispatchSignal
+  priv status_change : @rmw_dds.RosDispatchSignal
 }
 
 ///|
@@ -163,8 +164,8 @@ fn RosActionClient::new(
     status_pending: [],
     feedback_fetching: false,
     status_fetching: false,
-    feedback_change: RosDispatchSignal::new(),
-    status_change: RosDispatchSignal::new(),
+    feedback_change: @rmw_dds.RosDispatchSignal::new(),
+    status_change: @rmw_dds.RosDispatchSignal::new(),
   })
 }
 
@@ -578,7 +579,8 @@ pub async fn RosActionClient::receive_feedback_payload(
       self.feedback_change.notify()
       return Ok(payload)
     }
-    if self.feedback_pending.length() >= ROS_ACTION_FEEDBACK_QUEUE_CAPACITY {
+    if self.feedback_pending.length() >=
+      @rmw_dds.ROS_ACTION_FEEDBACK_QUEUE_CAPACITY {
       self.feedback_subscription.requeue_consumed_sample_front(payload, source)
       self.feedback_fetching = false
       self.feedback_change.notify()
@@ -752,7 +754,7 @@ pub async fn RosActionClient::receive_next_goal_status(
     }
     let statuses = status_array.status_list()
     if self.status_pending.length() + statuses.length() >
-      ROS_ACTION_STATUS_QUEUE_CAPACITY {
+      @rmw_dds.ROS_ACTION_STATUS_QUEUE_CAPACITY {
       self.status_subscription.requeue_consumed_sample_front(payload, source)
       self.status_fetching = false
       self.status_change.notify()

@@ -1,25 +1,28 @@
 ///|
 /// A versioned condition notification used to wake tasks waiting for queued
 /// endpoint traffic or graph changes without losing wakeups.
-priv struct RosDispatchSignal {
+pub(all) struct RosDispatchSignal {
   mut version : UInt64
-  changed : @async.Cond
+  priv changed : @async.Cond
   mut closed : Bool
 }
 
 ///|
-fn RosDispatchSignal::new() -> RosDispatchSignal {
+/// DDS transport API used by the ROS layer: `new`.
+pub fn RosDispatchSignal::new() -> RosDispatchSignal {
   { version: 0UL, changed: Cond(), closed: false, }
 }
 
 ///|
-fn RosDispatchSignal::notify(self : RosDispatchSignal) -> Unit {
+/// DDS transport API used by the ROS layer: `notify`.
+pub fn RosDispatchSignal::notify(self : RosDispatchSignal) -> Unit {
   self.version += 1UL
   self.changed.broadcast()
 }
 
 ///|
-fn RosDispatchSignal::close(self : RosDispatchSignal) -> Unit {
+/// DDS transport API used by the ROS layer: `close`.
+pub fn RosDispatchSignal::close(self : RosDispatchSignal) -> Unit {
   if !self.closed {
     self.closed = true
     self.notify()
@@ -27,7 +30,8 @@ fn RosDispatchSignal::close(self : RosDispatchSignal) -> Unit {
 }
 
 ///|
-async fn RosDispatchSignal::wait_after(
+/// DDS transport API used by the ROS layer: `wait_after`.
+pub async fn RosDispatchSignal::wait_after(
   self : RosDispatchSignal,
   version : UInt64,
 ) -> Unit {
@@ -38,11 +42,11 @@ async fn RosDispatchSignal::wait_after(
 
 ///|
 /// Maximum number of buffered service responses per service client.
-const ROS_SERVICE_RESPONSE_QUEUE_CAPACITY : Int32 = 64
+pub const ROS_SERVICE_RESPONSE_QUEUE_CAPACITY : Int32 = 64
 
 ///|
 /// Maximum number of buffered service requests per service server.
-const ROS_SERVICE_REQUEST_QUEUE_CAPACITY : Int32 = 64
+pub const ROS_SERVICE_REQUEST_QUEUE_CAPACITY : Int32 = 64
 
 ///|
 /// Maximum number of buffered service control notifications per endpoint.
@@ -56,15 +60,15 @@ const ROS_SUBSCRIPTION_QUEUE_CAPACITY : Int32 = 64
 /// Bounded capacity used for node subscriptions configured with KEEP_ALL
 /// history. KEEP_ALL has no finite depth, so the node retains at most this many
 /// pending samples per subscription and drops newly arriving samples once full.
-const ROS_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY : Int32 = 64
+pub const ROS_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY : Int32 = 64
 
 ///|
 /// Maximum number of buffered action feedback samples per action client.
-const ROS_ACTION_FEEDBACK_QUEUE_CAPACITY : Int32 = 256
+pub const ROS_ACTION_FEEDBACK_QUEUE_CAPACITY : Int32 = 256
 
 ///|
 /// Maximum number of buffered action status entries per action client.
-const ROS_ACTION_STATUS_QUEUE_CAPACITY : Int32 = 512
+pub const ROS_ACTION_STATUS_QUEUE_CAPACITY : Int32 = 512
 
 ///|
 /// Combine multiple cleanup failures into one structured error while keeping
@@ -90,7 +94,7 @@ fn ros_aggregate_errors(
 /// Direction of an endpoint route: reader routes receive DATA/HEARTBEAT/GAP
 /// traffic addressed to a local reader, writer routes receive ACKNACK/NACK_FRAG
 /// control addressed to a local writer.
-priv enum RosRouteDirection {
+pub(all) enum RosRouteDirection {
   Reader
   Writer
 }
@@ -562,24 +566,27 @@ const ROS_DISPATCH_PENDING_MATCH_CAPACITY : Int32 = 64
 /// that matched no route yet. Initial endpoint discovery can race with the
 /// first data sample from a remote publisher, so the executor retries these
 /// datagrams after discovery events create new routes.
-priv struct RosEndpointDispatcher {
-  mut routes : Array[RosDispatchRoute]
-  mut next_id : UInt64
-  buffer_unmatched : Bool
-  mut pending_unmatched : Array[(@core.Message, @socket.Addr)]
+pub struct RosEndpointDispatcher {
+  priv mut routes : Array[RosDispatchRoute]
+  priv mut next_id : UInt64
+  priv buffer_unmatched : Bool
+  priv mut pending_unmatched : Array[(@core.Message, @socket.Addr)]
 }
 
 ///|
-fn RosEndpointDispatcher::new() -> RosEndpointDispatcher {
+/// DDS transport API used by the ROS layer: `new`.
+pub fn RosEndpointDispatcher::new() -> RosEndpointDispatcher {
   { routes: [], next_id: 1UL, buffer_unmatched: false, pending_unmatched: [], }
 }
 
 ///|
-fn RosEndpointDispatcher::new_buffering_unmatched() -> RosEndpointDispatcher {
+/// DDS transport API used by the ROS layer: `new_buffering_unmatched`.
+pub fn RosEndpointDispatcher::new_buffering_unmatched() -> RosEndpointDispatcher {
   { routes: [], next_id: 1UL, buffer_unmatched: true, pending_unmatched: [], }
 }
 
 ///|
+/// DDS transport API used by the ROS layer: `register`.
 fn RosEndpointDispatcher::register(
   self : RosEndpointDispatcher,
   direction : RosRouteDirection,
@@ -603,6 +610,7 @@ fn RosEndpointDispatcher::register(
 }
 
 ///|
+/// DDS transport API used by the ROS layer: `unregister`.
 fn RosEndpointDispatcher::unregister(
   self : RosEndpointDispatcher,
   id : UInt64,
@@ -611,12 +619,14 @@ fn RosEndpointDispatcher::unregister(
 }
 
 ///|
-fn RosEndpointDispatcher::clear(self : RosEndpointDispatcher) -> Unit {
+/// DDS transport API used by the ROS layer: `clear`.
+pub fn RosEndpointDispatcher::clear(self : RosEndpointDispatcher) -> Unit {
   self.routes.clear()
   self.pending_unmatched = []
 }
 
 ///|
+/// DDS transport API used by the ROS layer: `take_pending_unmatched`.
 fn RosEndpointDispatcher::take_pending_unmatched(
   self : RosEndpointDispatcher,
 ) -> Array[(@core.Message, @socket.Addr)] {
@@ -626,6 +636,7 @@ fn RosEndpointDispatcher::take_pending_unmatched(
 }
 
 ///|
+/// DDS transport API used by the ROS layer: `buffer_pending_unmatched`.
 fn RosEndpointDispatcher::buffer_pending_unmatched(
   self : RosEndpointDispatcher,
   message : @core.Message,
@@ -638,6 +649,7 @@ fn RosEndpointDispatcher::buffer_pending_unmatched(
 }
 
 ///|
+/// DDS transport API used by the ROS layer: `wake_all`.
 fn RosEndpointDispatcher::wake_all(self : RosEndpointDispatcher) -> Unit {
   let routes = self.routes.copy()
   for route in routes {
@@ -717,6 +729,15 @@ priv struct RosDispatchOutcome {
 }
 
 ///|
+/// Return the number of registered routes.
+pub fn RosEndpointDispatcher::route_count(
+  self : RosEndpointDispatcher,
+) -> Int32 {
+  self.routes.length()
+}
+
+///|
+/// DDS transport API used by the ROS layer: `dispatch_to_routes`.
 async fn RosEndpointDispatcher::dispatch_to_routes(
   self : RosEndpointDispatcher,
   message : @core.Message,
@@ -745,7 +766,8 @@ async fn RosEndpointDispatcher::dispatch_to_routes(
 }
 
 ///|
-async fn RosEndpointDispatcher::dispatch(
+/// DDS transport API used by the ROS layer: `dispatch`.
+pub async fn RosEndpointDispatcher::dispatch(
   self : RosEndpointDispatcher,
   message : @core.Message,
   source : @socket.Addr,
@@ -773,12 +795,13 @@ async fn RosEndpointDispatcher::dispatch(
 /// the socket themselves. `pump` is present for participant-level managed
 /// endpoints that can drive the participant's user socket on demand when no
 /// executor pump is active; executor-bound endpoints leave it unset.
-priv enum RosDispatchOwnership {
+pub(all) enum RosDispatchOwnership {
   DirectSocket
   Dispatched(RosEndpointDispatcher, RosParticipant?)
 }
 
 ///|
+/// DDS transport API used by the ROS layer: `is_dispatched`.
 fn RosDispatchOwnership::is_dispatched(self : RosDispatchOwnership) -> Bool {
   match self {
     DirectSocket => false
@@ -787,6 +810,7 @@ fn RosDispatchOwnership::is_dispatched(self : RosDispatchOwnership) -> Bool {
 }
 
 ///|
+/// DDS transport API used by the ROS layer: `pump`.
 fn RosDispatchOwnership::pump(self : RosDispatchOwnership) -> RosParticipant? {
   match self {
     DirectSocket => None
@@ -795,6 +819,7 @@ fn RosDispatchOwnership::pump(self : RosDispatchOwnership) -> RosParticipant? {
 }
 
 ///|
+/// DDS transport API used by the ROS layer: `unregister_route`.
 fn RosDispatchOwnership::unregister_route(
   self : RosDispatchOwnership,
   route_id : UInt64?,
@@ -806,6 +831,7 @@ fn RosDispatchOwnership::unregister_route(
 }
 
 ///|
+/// DDS transport API used by the ROS layer: `unregister_routes`.
 fn RosDispatchOwnership::unregister_routes(
   self : RosDispatchOwnership,
   route_ids : Array[UInt64],

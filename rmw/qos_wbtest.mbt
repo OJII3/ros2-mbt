@@ -1,0 +1,146 @@
+///|
+test "QoS presets mirror ROS 2 profiles" {
+  let default = Qos::default()
+  assert_eq(default.reliability(), Reliable)
+  assert_eq(default.durability(), Volatile)
+  assert_eq(default.history(), KeepLast)
+  assert_eq(default.depth(), 10)
+  assert_eq(default.liveliness(), Automatic)
+  assert_true(default.deadline().is_unspecified())
+  assert_true(default.liveliness_lease_duration().is_unspecified())
+  assert_eq(default.data_representation(), [DATA_REPRESENTATION_XCDR1])
+  assert_true(default.validate() is Ok(_))
+
+  let system_default = Qos::system_default()
+  assert_eq(system_default.reliability(), default.reliability())
+  assert_eq(system_default.durability(), default.durability())
+  assert_eq(system_default.history(), default.history())
+  assert_eq(system_default.depth(), default.depth())
+
+  let sensor = Qos::sensor_data()
+  assert_eq(sensor.reliability(), BestEffort)
+  assert_eq(sensor.durability(), Volatile)
+  assert_eq(sensor.history(), KeepLast)
+  assert_eq(sensor.depth(), 5)
+
+  let transient = Qos::transient_local()
+  assert_eq(transient.reliability(), Reliable)
+  assert_eq(transient.durability(), TransientLocal)
+}
+
+///|
+test "QoS validation rejects invalid depth and durations" {
+  let zero_depth = Qos::new(Reliable, Volatile, KeepLast, 0)
+  assert_true(zero_depth.validate() is Err(_))
+  let keep_all = Qos::new(Reliable, Volatile, KeepAll, 0)
+  assert_true(keep_all.validate() is Ok(_))
+  let negative_depth = Qos::new(Reliable, Volatile, KeepAll, -1)
+  assert_true(negative_depth.validate() is Err(_))
+  let invalid_nsec = Duration::new(1UL, 1_000_000_000UL)
+  assert_true(Qos::default().with_deadline(invalid_nsec).validate() is Err(_))
+  let empty_representation = Qos::default().with_data_representation([])
+  assert_true(empty_representation.validate() is Err(_))
+  let unknown_representation = Qos::default().with_data_representation([9])
+  assert_true(unknown_representation.validate() is Err(_))
+  let xcdr2 = Qos::default().with_data_representation([
+    DATA_REPRESENTATION_XCDR2,
+  ])
+  assert_true(xcdr2.validate() is Ok(_))
+}
+
+///|
+test "QoS compatibility mirrors offered vs requested rules" {
+  let reliable = Qos::reliable()
+  let best_effort = Qos::best_effort()
+  assert_true(reliable.compatible_with(reliable))
+  assert_true(reliable.compatible_with(best_effort))
+  assert_false(best_effort.compatible_with(reliable))
+
+  let transient = Qos::transient_local()
+  let volatile_qos = Qos::reliable()
+  assert_true(transient.compatible_with(transient))
+  assert_true(transient.compatible_with(volatile_qos))
+  assert_false(volatile_qos.compatible_with(transient))
+
+  let offered_deadline = Qos::reliable().with_deadline(
+    Duration::from_seconds(1),
+  )
+  let requested_deadline = Qos::reliable().with_deadline(
+    Duration::from_seconds(2),
+  )
+  let looser_offered = Qos::reliable().with_deadline(Duration::from_seconds(3))
+  assert_true(offered_deadline.compatible_with(requested_deadline))
+  assert_true(offered_deadline.compatible_with(looser_offered))
+  assert_false(looser_offered.compatible_with(requested_deadline))
+  // Unspecified resolves to the implementation's infinite deadline.
+  assert_false(reliable.compatible_with(requested_deadline))
+  assert_true(offered_deadline.compatible_with(reliable))
+
+  let automatic = Qos::reliable().with_liveliness(Automatic)
+  let by_node = Qos::reliable().with_liveliness(ManualByNode)
+  let by_topic = Qos::reliable().with_liveliness(ManualByTopic)
+  assert_true(by_topic.compatible_with(by_node))
+  assert_true(by_node.compatible_with(automatic))
+  assert_false(automatic.compatible_with(by_node))
+  assert_false(by_node.compatible_with(by_topic))
+
+  let short_lease = Qos::reliable().with_liveliness_lease_duration(
+    Duration::from_seconds(1),
+  )
+  let long_lease = Qos::reliable().with_liveliness_lease_duration(
+    Duration::from_seconds(2),
+  )
+  assert_true(short_lease.compatible_with(long_lease))
+  assert_false(long_lease.compatible_with(short_lease))
+  assert_true(short_lease.compatible_with(reliable))
+  assert_false(reliable.compatible_with(long_lease))
+}
+
+///|
+test "QoS compatibility intersects data representations" {
+  let xcdr1 = Qos::reliable().with_data_representation([
+    DATA_REPRESENTATION_XCDR1,
+  ])
+  let xcdr2 = Qos::reliable().with_data_representation([
+    DATA_REPRESENTATION_XCDR2,
+  ])
+  let both = Qos::reliable().with_data_representation([
+    DATA_REPRESENTATION_XCDR1,
+    DATA_REPRESENTATION_XCDR2,
+  ])
+  assert_true(both.compatible_with(xcdr1))
+  assert_true(both.compatible_with(xcdr2))
+  assert_false(xcdr1.compatible_with(xcdr2))
+  assert_false(xcdr2.compatible_with(xcdr1))
+}
+
+///|
+test "Duration validation covers infinite and nanosecond boundaries" {
+  assert_true(Duration::infinite().is_valid())
+  assert_true(
+    Duration::new(DURATION_INFINITE_SECONDS, DURATION_INFINITE_NANOSECONDS).is_valid(),
+  )
+  assert_false(
+    Duration::new(
+      DURATION_INFINITE_SECONDS,
+      DURATION_INFINITE_NANOSECONDS + 1UL,
+    ).is_valid(),
+  )
+  assert_false(Duration::new(0UL, 1_000_000_000UL).is_valid())
+  assert_true(Duration::new(0x7FFFFFFFUL, 0UL).is_valid())
+  assert_true(Duration::new(1UL, 999_999_999UL).is_valid())
+}
+
+///|
+test "QoS compatibility rejects malformed durations" {
+  let good = Qos::reliable().with_deadline(Duration::from_seconds(1))
+  let invalid = Duration::new(1UL, 1_000_000_000UL)
+  let malformed_offered = Qos::reliable().with_deadline(invalid)
+  let malformed_requested = Qos::reliable().with_deadline(invalid)
+  assert_false(good.compatible_with(malformed_requested))
+  assert_false(malformed_offered.compatible_with(good))
+  assert_false(malformed_offered.compatible_with(malformed_requested))
+  let malformed_lease = Qos::reliable().with_liveliness_lease_duration(invalid)
+  assert_false(malformed_lease.compatible_with(Qos::reliable()))
+  assert_false(Qos::reliable().compatible_with(malformed_lease))
+}

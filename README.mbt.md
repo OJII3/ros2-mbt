@@ -39,6 +39,8 @@ import {
 - `ros/dynamic` — dynamic message decoding and YAML formatting
 - `rosbag` — ROS 2 MCAP catalog and playback scheduling
 - `rosidl` — `.msg`, `.srv`, and `.action` parsing and codec generation
+- `rmw` — RMW-neutral QoS, graph, and entity contracts
+- `rmw/dds` — DDS/RTPS backend and ROS discovery graph bridge
 - `rtps` — RTPS wire and discovery types
 - `transport` — high-level ROS node, executor, and endpoint APIs over raw
   UDP/RTPS transport and discovery
@@ -49,6 +51,9 @@ canonical subpackages. `transport` exposes a curated high-level facade; import
 low-level APIs. Schema loading and dynamic decoding are not re-exported by
 `ros`; import `ros/schema` and `ros/dynamic` directly (generated messages depend
 on `ros/message_type` and `ros/names`).
+
+The `rmw` and `rmw/dds` models are MoonBit-native abstractions used by this
+library's DDS backend. They are not a loadable ROS 2 `rmw` C ABI implementation.
 
 ## Quick start
 
@@ -209,6 +214,15 @@ stops dispatch.
   `get_parameter(s)`, `set_parameter(s)`, `set_parameters_atomically`,
   `get_parameter_type(s)`, `list_parameters`, and `describe_parameter(s)`.
 
+Participant-level action and parameter client factories are free functions:
+`ros_participant_create_action_client`,
+`ros_participant_create_action_client_for`,
+`ros_participant_create_action_server`,
+`ros_participant_create_action_server_for`, and
+`ros_participant_create_parameter_client`. The corresponding `RosNode` typed
+methods are unchanged. `RosNode::graph()` and `RosParticipant::to_rmw_graph()`
+return a snapshot that includes local endpoints.
+
 Generated and hand-written messages provide `type_support()` returning
 `Result[RosMessageType[T], RosError]` and CDR methods (`write_cdr`, `read_cdr`,
 `to_cdr_bytes`, `from_cdr_bytes`) that return `Result` and enforce bounds.
@@ -230,6 +244,8 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 - The API is experimental and may change between minor releases before 1.0.
 - Only the native backend is supported by the transport layer.
 - ROS graph interoperability is partial; full graph parity is not implemented.
+  Service graph entries are paired from discovered request/response endpoints
+  and currently carry an empty type hash.
 - DDS discovery requires UDP multicast/unicast on the network. The CLI uses
   `ROS2_MBT_IP` as its multicast interface by default (loopback for local use).
   Set `ROS2_MBT_MULTICAST_IP` to an interface's IPv4 address when needed.

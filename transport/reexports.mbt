@@ -7,6 +7,11 @@
 
 ///|
 pub using @ros_transport {
+  ros_participant_create_action_client,
+  ros_participant_create_action_client_for,
+  ros_participant_create_action_server,
+  ros_participant_create_action_server_for,
+  ros_participant_create_parameter_client,
   type Executor,
   type RosActionClient,
   type RosActionGoalHandle,

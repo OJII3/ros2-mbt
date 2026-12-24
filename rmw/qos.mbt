@@ -1,0 +1,482 @@
+///|
+/// ROS 2 CDR data representation identifiers.
+pub const DATA_REPRESENTATION_XCDR1 : UInt16 = 0
+
+///|
+/// ROS 2 CDR data representation identifiers.
+pub const DATA_REPRESENTATION_XCDR2 : UInt16 = 2
+
+///|
+/// The default ROS 2 deadline, lifespan, and liveliness lease duration.
+///
+/// Mirrors `RMW_DURATION_UNSPECIFIED`: the implementation default applies.
+/// The DDS backend currently resolves the unspecified value to an infinite
+/// duration.
+pub const DURATION_UNSPECIFIED_SECONDS : UInt64 = 0UL
+
+///|
+/// The nanoseconds component of `RMW_DURATION_UNSPECIFIED`.
+pub const DURATION_UNSPECIFIED_NANOSECONDS : UInt64 = 0UL
+
+///|
+/// The infinite duration sentinel, mirroring `RMW_DURATION_INFINITE`.
+pub const DURATION_INFINITE_SECONDS : UInt64 = 9223372036UL
+
+///|
+/// The nanoseconds component of `RMW_DURATION_INFINITE`.
+pub const DURATION_INFINITE_NANOSECONDS : UInt64 = 854775807UL
+
+///|
+/// A ROS 2 rmw time duration (`rmw_time_t`).
+#derive(Eq, Debug)
+pub struct Duration {
+  priv sec : UInt64
+  priv nsec : UInt64
+}
+
+///|
+/// Create a duration from seconds and nanoseconds.
+///
+/// Use `Duration::is_valid` to reject invalid durations. Constructors keep
+/// the raw components so that malformed values can be represented and
+/// diagnosed by validation.
+pub fn Duration::new(sec : UInt64, nsec : UInt64) -> Duration {
+  { sec, nsec, }
+}
+
+///|
+/// Create a duration from whole seconds.
+pub fn Duration::from_seconds(seconds : UInt64) -> Duration {
+  { sec: seconds, nsec: 0UL, }
+}
+
+///|
+/// Return the zero/unspecified duration (`RMW_DURATION_UNSPECIFIED`).
+///
+/// The DDS bridge treats an unspecified deadline, lifespan, or liveliness
+/// lease as the implementation default, which is the DDS infinite sentinel.
+/// A DDS duration encoded as `(0, 0)` is read back as unspecified.
+pub fn Duration::unspecified() -> Duration {
+  { sec: DURATION_UNSPECIFIED_SECONDS, nsec: DURATION_UNSPECIFIED_NANOSECONDS, }
+}
+
+///|
+/// Return the infinite duration (`RMW_DURATION_INFINITE`).
+pub fn Duration::infinite() -> Duration {
+  { sec: DURATION_INFINITE_SECONDS, nsec: DURATION_INFINITE_NANOSECONDS, }
+}
+
+///|
+/// Return the seconds component.
+pub fn Duration::sec(self : Duration) -> UInt64 {
+  self.sec
+}
+
+///|
+/// Return the nanoseconds component.
+pub fn Duration::nsec(self : Duration) -> UInt64 {
+  self.nsec
+}
+
+///|
+/// Return whether this is `RMW_DURATION_UNSPECIFIED`.
+pub fn Duration::is_unspecified(self : Duration) -> Bool {
+  self.sec == 0UL && self.nsec == 0UL
+}
+
+///|
+/// Return whether this is `RMW_DURATION_INFINITE`.
+pub fn Duration::is_infinite(self : Duration) -> Bool {
+  self.sec == DURATION_INFINITE_SECONDS &&
+  self.nsec == DURATION_INFINITE_NANOSECONDS
+}
+
+///|
+/// Validate the nanoseconds component and the infinite-duration bound.
+pub fn Duration::is_valid(self : Duration) -> Bool {
+  if self.nsec >= 1_000_000_000UL {
+    return false
+  }
+  self.sec < DURATION_INFINITE_SECONDS ||
+  (
+    self.sec == DURATION_INFINITE_SECONDS &&
+    self.nsec <= DURATION_INFINITE_NANOSECONDS
+  )
+}
+
+///|
+/// Resolve the unspecified duration to the implementation default.
+///
+/// The DDS backend defaults unspecified deadline, lifespan, and liveliness
+/// lease durations to infinite.
+fn Duration::resolved(self : Duration) -> Duration {
+  if self.is_unspecified() {
+    Duration::infinite()
+  } else {
+    self
+  }
+}
+
+///|
+/// Return whether this duration is less than or equal to `other`.
+fn Duration::less_or_equal(self : Duration, other : Duration) -> Bool {
+  self.sec < other.sec || (self.sec == other.sec && self.nsec <= other.nsec)
+}
+
+///|
+/// QoS reliability policy (`rmw_qos_reliability_policy_t`).
+#derive(Eq, Debug)
+pub(all) enum Reliability {
+  BestEffort
+  Reliable
+}
+
+///|
+/// QoS durability policy (`rmw_qos_durability_policy_t`).
+#derive(Eq, Debug)
+pub(all) enum Durability {
+  Volatile
+  TransientLocal
+}
+
+///|
+/// QoS history policy (`rmw_qos_history_policy_t`).
+#derive(Eq, Debug)
+pub(all) enum History {
+  KeepLast
+  KeepAll
+}
+
+///|
+/// QoS liveliness policy (`rmw_qos_liveliness_policy_t`).
+#derive(Eq, Debug)
+pub(all) enum Liveliness {
+  Automatic
+  ManualByNode
+  ManualByTopic
+}
+
+///|
+/// A ROS 2 QoS profile.
+///
+/// Mirrors `rmw_qos_profile_t`: history, depth, reliability, durability,
+/// deadline, lifespan, liveliness, liveliness lease duration, and
+/// ROS-namespace-convention handling. `data_representation` is carried as an
+/// extension because the DDS endpoint metadata already records it.
+#derive(Eq, Debug)
+pub struct Qos {
+  priv reliability : Reliability
+  priv durability : Durability
+  priv history : History
+  priv depth : Int32
+  priv deadline : Duration
+  priv lifespan : Duration
+  priv liveliness : Liveliness
+  priv liveliness_lease_duration : Duration
+  priv data_representation : Array[UInt16]
+  priv avoid_ros_namespace_conventions : Bool
+}
+
+///|
+/// Create a QoS profile with the ROS 2 defaults for duration and data
+/// representation fields.
+pub fn Qos::new(
+  reliability : Reliability,
+  durability : Durability,
+  history : History,
+  depth : Int32,
+) -> Qos {
+  {
+    reliability,
+    durability,
+    history,
+    depth,
+    deadline: Duration::unspecified(),
+    lifespan: Duration::unspecified(),
+    liveliness: Automatic,
+    liveliness_lease_duration: Duration::unspecified(),
+    data_representation: [DATA_REPRESENTATION_XCDR1],
+    avoid_ros_namespace_conventions: false,
+  }
+}
+
+///|
+/// Return a copy with the given deadline.
+pub fn Qos::with_deadline(self : Qos, deadline : Duration) -> Qos {
+  { ..self, deadline, }
+}
+
+///|
+/// Return a copy with the given lifespan.
+pub fn Qos::with_lifespan(self : Qos, lifespan : Duration) -> Qos {
+  { ..self, lifespan, }
+}
+
+///|
+/// Return a copy with the given liveliness policy.
+pub fn Qos::with_liveliness(self : Qos, liveliness : Liveliness) -> Qos {
+  { ..self, liveliness, }
+}
+
+///|
+/// Return a copy with the given liveliness lease duration.
+pub fn Qos::with_liveliness_lease_duration(
+  self : Qos,
+  liveliness_lease_duration : Duration,
+) -> Qos {
+  { ..self, liveliness_lease_duration, }
+}
+
+///|
+/// Return a copy with the given data representation set.
+pub fn Qos::with_data_representation(
+  self : Qos,
+  data_representation : Array[UInt16],
+) -> Qos {
+  { ..self, data_representation: data_representation.copy(), }
+}
+
+///|
+/// Return a copy that opts out of ROS namespace conventions when supported.
+pub fn Qos::with_avoid_ros_namespace_conventions(
+  self : Qos,
+  avoid_ros_namespace_conventions : Bool,
+) -> Qos {
+  { ..self, avoid_ros_namespace_conventions, }
+}
+
+///|
+/// Return the reliability policy.
+pub fn Qos::reliability(self : Qos) -> Reliability {
+  self.reliability
+}
+
+///|
+/// Return the durability policy.
+pub fn Qos::durability(self : Qos) -> Durability {
+  self.durability
+}
+
+///|
+/// Return the history policy.
+pub fn Qos::history(self : Qos) -> History {
+  self.history
+}
+
+///|
+/// Return the history depth.
+pub fn Qos::depth(self : Qos) -> Int32 {
+  self.depth
+}
+
+///|
+/// Return the deadline duration.
+pub fn Qos::deadline(self : Qos) -> Duration {
+  self.deadline
+}
+
+///|
+/// Return the lifespan duration.
+pub fn Qos::lifespan(self : Qos) -> Duration {
+  self.lifespan
+}
+
+///|
+/// Return the liveliness policy.
+pub fn Qos::liveliness(self : Qos) -> Liveliness {
+  self.liveliness
+}
+
+///|
+/// Return the liveliness lease duration.
+pub fn Qos::liveliness_lease_duration(self : Qos) -> Duration {
+  self.liveliness_lease_duration
+}
+
+///|
+/// Return the supported CDR data representations.
+pub fn Qos::data_representation(self : Qos) -> Array[UInt16] {
+  self.data_representation.copy()
+}
+
+///|
+/// Return whether ROS namespace conventions are bypassed.
+pub fn Qos::avoid_ros_namespace_conventions(self : Qos) -> Bool {
+  self.avoid_ros_namespace_conventions
+}
+
+///|
+/// Validate a QoS profile.
+///
+/// KEEP_LAST requires a positive depth, durations must be finite or the
+/// infinite sentinel, and the data representation set must be non-empty and
+/// contain only known representations.
+pub fn Qos::validate(self : Qos) -> Result[Unit, @errors.RosError] {
+  if self.depth < 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a ROS QoS history depth must not be negative",
+      ),
+    )
+  }
+  if self.history == KeepLast && self.depth <= 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a ROS QoS KEEP_LAST history depth must be positive",
+      ),
+    )
+  }
+  if !self.deadline.is_valid() {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the ROS QoS deadline duration is invalid",
+      ),
+    )
+  }
+  if !self.lifespan.is_valid() {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the ROS QoS lifespan duration is invalid",
+      ),
+    )
+  }
+  if !self.liveliness_lease_duration.is_valid() {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the ROS QoS liveliness lease duration is invalid",
+      ),
+    )
+  }
+  if self.data_representation.length() == 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the ROS QoS data representation must not be empty",
+      ),
+    )
+  }
+  for representation in self.data_representation {
+    if representation != DATA_REPRESENTATION_XCDR1 &&
+      representation != DATA_REPRESENTATION_XCDR2 {
+      return Err(
+        @errors.RosError::unsupported(
+          "the ROS QoS data representation is not XCDR1 or XCDR2",
+        ),
+      )
+    }
+  }
+  Ok(())
+}
+
+///|
+/// The ROS 2 default QoS profile: reliable, volatile, KEEP_LAST(10).
+pub fn Qos::default() -> Qos {
+  Qos::new(Reliable, Volatile, KeepLast, 10)
+}
+
+///|
+/// The implementation default profile.
+///
+/// The DDS backend resolves ROS system defaults to reliable, volatile,
+/// KEEP_LAST(10), matching `Qos::default()`.
+pub fn Qos::system_default() -> Qos {
+  Qos::default()
+}
+
+///|
+/// A reliable, volatile, KEEP_LAST profile.
+pub fn Qos::reliable(depth~ : Int32 = 10) -> Qos {
+  Qos::new(Reliable, Volatile, KeepLast, depth)
+}
+
+///|
+/// A best-effort, volatile, KEEP_LAST profile.
+pub fn Qos::best_effort(depth~ : Int32 = 10) -> Qos {
+  Qos::new(BestEffort, Volatile, KeepLast, depth)
+}
+
+///|
+/// A reliable, transient-local, KEEP_LAST profile.
+pub fn Qos::transient_local(depth~ : Int32 = 10) -> Qos {
+  Qos::new(Reliable, TransientLocal, KeepLast, depth)
+}
+
+///|
+/// The ROS 2 sensor-data QoS profile: best effort, volatile, KEEP_LAST(5).
+pub fn Qos::sensor_data() -> Qos {
+  Qos::best_effort(depth=5)
+}
+
+///|
+/// The ROS 2 services default QoS profile.
+pub fn Qos::services_default() -> Qos {
+  Qos::new(Reliable, Volatile, KeepLast, 10)
+}
+
+///|
+fn reliability_rank(policy : Reliability) -> Int32 {
+  match policy {
+    BestEffort => 0
+    Reliable => 1
+  }
+}
+
+///|
+fn durability_rank(policy : Durability) -> Int32 {
+  match policy {
+    Volatile => 0
+    TransientLocal => 1
+  }
+}
+
+///|
+fn liveliness_rank(policy : Liveliness) -> Int32 {
+  match policy {
+    Automatic => 0
+    ManualByNode => 1
+    ManualByTopic => 2
+  }
+}
+
+///|
+fn data_representation_intersects(
+  offered : Array[UInt16],
+  requested : Array[UInt16],
+) -> Bool {
+  for offered_value in offered {
+    for requested_value in requested {
+      if offered_value == requested_value {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
+/// Check whether this offered QoS satisfies a requested QoS.
+///
+/// Mirrors the DDS/ROS compatibility rules currently used by the backend:
+/// reliability and durability must be at least as strong as requested, the
+/// offered deadline must not be looser than requested, liveliness must be at
+/// least as strong as requested, the offered liveliness lease must not be
+/// longer than requested, and the data representations must intersect.
+/// Unspecified duration values resolve to infinite.
+pub fn Qos::compatible_with(self : Qos, requested : Qos) -> Bool {
+  if !self.deadline.is_valid() ||
+    !self.liveliness_lease_duration.is_valid() ||
+    !requested.deadline.is_valid() ||
+    !requested.liveliness_lease_duration.is_valid() {
+    return false
+  }
+  reliability_rank(self.reliability) >= reliability_rank(requested.reliability) &&
+  durability_rank(self.durability) >= durability_rank(requested.durability) &&
+  self.deadline.resolved().less_or_equal(requested.deadline.resolved()) &&
+  liveliness_rank(self.liveliness) >= liveliness_rank(requested.liveliness) &&
+  self.liveliness_lease_duration
+  .resolved()
+  .less_or_equal(requested.liveliness_lease_duration.resolved()) &&
+  data_representation_intersects(
+    self.data_representation,
+    requested.data_representation,
+  )
+}

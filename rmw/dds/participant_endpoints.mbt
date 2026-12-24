@@ -177,7 +177,8 @@ async fn LocalEndpointRegistry::dispose_all(
 }
 
 ///|
-fn RosParticipant::has_local_endpoint_registered(
+/// DDS transport API used by the ROS layer: `has_local_endpoint_registered`.
+pub fn RosParticipant::has_local_endpoint_registered(
   self : RosParticipant,
   endpoint_guid : @core.Guid,
 ) -> Bool {
@@ -187,7 +188,7 @@ fn RosParticipant::has_local_endpoint_registered(
 ///|
 /// Return a snapshot of the local SEDP endpoints registered with this participant.
 #warnings("-unused_value")
-fn RosParticipant::local_endpoints(
+pub fn RosParticipant::local_endpoints(
   self : RosParticipant,
 ) -> Array[@rtps_discovery.SedpEndpointData] {
   self.endpoints.snapshot()
@@ -196,7 +197,7 @@ fn RosParticipant::local_endpoints(
 ///|
 /// Build one ROS graph-discovery sample from the registered local endpoints.
 #warnings("-unused_value")
-fn RosParticipant::participant_entities_info(
+pub fn RosParticipant::participant_entities_info(
   self : RosParticipant,
   node_namespace : String,
   node_name : String,
@@ -229,7 +230,7 @@ async fn RosParticipantLocked::register_endpoint(
 /// The participant GUID in the endpoint is normalized to the local participant
 /// GUID. The endpoint is retained so it can be announced to participants that
 /// are discovered later.
-async fn RosParticipant::register_endpoint(
+pub async fn RosParticipant::register_endpoint(
   self : RosParticipant,
   endpoint : @rtps_discovery.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
@@ -260,7 +261,7 @@ async fn RosParticipantLocked::unregister_endpoint(
 
 ///|
 /// Dispose and forget one locally registered SEDP endpoint.
-async fn RosParticipant::unregister_endpoint(
+pub async fn RosParticipant::unregister_endpoint(
   self : RosParticipant,
   endpoint_guid : @core.Guid,
 ) -> Result[Unit, @errors.RosError] {
@@ -455,7 +456,7 @@ async fn RosParticipantLocked::register_service_client(
 ///|
 /// Optional `request_type_hash` and `response_type_hash` values are advertised
 /// in the corresponding SEDP USER_DATA parameters.
-async fn RosParticipant::register_service_client(
+pub async fn RosParticipant::register_service_client(
   self : RosParticipant,
   service : @ros_types.RosService,
   request_writer_id : @core.EntityId,

@@ -3,3 +3,7 @@ import {
 }
 
 supported_targets = "native"
+
+import {
+  "OJII3/ros2-mbt/ros",
+} for "test"

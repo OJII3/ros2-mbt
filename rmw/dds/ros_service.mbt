@@ -129,7 +129,7 @@ pub fn RosServiceWireFormat::from_vendor_id(
 /// Infer the service wire format from the participant that published a
 /// discovered service endpoint. Unknown participants default to DDS-RPC
 /// inline payloads.
-fn RosParticipant::service_wire_format_for(
+pub fn RosParticipant::service_wire_format_for(
   self : RosParticipant,
   endpoint : @rtps_discovery.SedpEndpointData,
 ) -> RosServiceWireFormat {
@@ -158,7 +158,7 @@ fn service_payload_client_id(guid : @core.Guid) -> UInt64 {
 /// and responses share one user socket. Direct-socket clients created from this
 /// config read their sockets themselves, so at most one direct reader may block
 /// on a given socket; managed clients share the participant user socket.
-priv struct RosServiceClientConfig {
+pub(all) struct RosServiceClientConfig {
   service : @ros_types.RosService
   request_socket : @wire.Udp
   response_socket : @wire.Udp
@@ -190,7 +190,8 @@ pub struct RosServiceClient {
 }
 
 ///|
-fn RosServiceClient::new_with_dispatch(
+/// DDS transport API used by the ROS layer: `new_with_dispatch`.
+pub fn RosServiceClient::new_with_dispatch(
   config : RosServiceClientConfig,
   wire_format : RosServiceWireFormat,
   dispatch : RosDispatchOwnership,
@@ -208,7 +209,7 @@ fn RosServiceClient::new_with_dispatch(
 /// `wire_format` defaults to `DdsRpcInline`; use `CycloneDdsPayload` when the
 /// remote service implementation uses Cyclone DDS payload headers.
 #warnings("-unused_value-unused_optional_argument")
-fn RosServiceClient::new(
+pub fn RosServiceClient::new(
   config : RosServiceClientConfig,
   wire_format~ : RosServiceWireFormat = DdsRpcInline,
 ) -> Result[RosServiceClient, @errors.RosError] {
@@ -216,7 +217,8 @@ fn RosServiceClient::new(
 }
 
 ///|
-fn RosServiceClient::is_dispatched(self : RosServiceClient) -> Bool {
+/// DDS transport API used by the ROS layer: `is_dispatched`.
+pub fn RosServiceClient::is_dispatched(self : RosServiceClient) -> Bool {
   self.middleware.dispatch.is_dispatched()
 }
 
@@ -258,7 +260,8 @@ pub async fn RosServiceClient::close(
 }
 
 ///|
-fn RosServiceClient::shutdown_with_node(self : RosServiceClient) -> Unit {
+/// DDS transport API used by the ROS layer: `shutdown_with_node`.
+pub fn RosServiceClient::shutdown_with_node(self : RosServiceClient) -> Unit {
   if self.closed {
     return
   }
@@ -268,7 +271,8 @@ fn RosServiceClient::shutdown_with_node(self : RosServiceClient) -> Unit {
 }
 
 ///|
-fn RosServiceClient::is_open(self : RosServiceClient) -> Bool {
+/// DDS transport API used by the ROS layer: `is_open`.
+pub fn RosServiceClient::is_open(self : RosServiceClient) -> Bool {
   !self.closed
 }
 
@@ -276,7 +280,7 @@ fn RosServiceClient::is_open(self : RosServiceClient) -> Bool {
 /// Process one datagram in direct-socket mode without reading the socket.
 /// Dispatcher-owned clients reject this internal entry point; their owner
 /// routes datagrams internally.
-async fn RosServiceClient::handle_message(
+pub async fn RosServiceClient::handle_message(
   self : RosServiceClient,
   message : @core.Message,
   source : @socket.Addr,
@@ -399,7 +403,7 @@ pub async fn RosServiceClient::receive_request_control(
 /// and responses share one user socket. Direct-socket servers created from this
 /// config read their sockets themselves, so at most one direct reader may block
 /// on a given socket; managed servers share the participant user socket.
-priv struct RosServiceServerConfig {
+pub(all) struct RosServiceServerConfig {
   service : @ros_types.RosService
   request_socket : @wire.Udp
   response_socket : @wire.Udp
@@ -432,7 +436,8 @@ pub struct RosServiceServer {
 }
 
 ///|
-fn RosServiceServer::new_with_dispatch(
+/// DDS transport API used by the ROS layer: `new_with_dispatch`.
+pub fn RosServiceServer::new_with_dispatch(
   config : RosServiceServerConfig,
   wire_format : RosServiceWireFormat,
   dispatch : RosDispatchOwnership,
@@ -450,7 +455,7 @@ fn RosServiceServer::new_with_dispatch(
 /// `wire_format` defaults to `DdsRpcInline`; use `CycloneDdsPayload` when the
 /// remote service implementation uses Cyclone DDS payload headers.
 #warnings("-unused_value-unused_optional_argument")
-fn RosServiceServer::new(
+pub fn RosServiceServer::new(
   config : RosServiceServerConfig,
   wire_format~ : RosServiceWireFormat = DdsRpcInline,
 ) -> Result[RosServiceServer, @errors.RosError] {
@@ -458,7 +463,8 @@ fn RosServiceServer::new(
 }
 
 ///|
-fn RosServiceServer::is_dispatched(self : RosServiceServer) -> Bool {
+/// DDS transport API used by the ROS layer: `is_dispatched`.
+pub fn RosServiceServer::is_dispatched(self : RosServiceServer) -> Bool {
   self.middleware.dispatch.is_dispatched()
 }
 
@@ -499,7 +505,8 @@ pub async fn RosServiceServer::close(
 }
 
 ///|
-fn RosServiceServer::shutdown_with_node(self : RosServiceServer) -> Unit {
+/// DDS transport API used by the ROS layer: `shutdown_with_node`.
+pub fn RosServiceServer::shutdown_with_node(self : RosServiceServer) -> Unit {
   if self.closed {
     return
   }
@@ -509,7 +516,8 @@ fn RosServiceServer::shutdown_with_node(self : RosServiceServer) -> Unit {
 }
 
 ///|
-fn RosServiceServer::is_open(self : RosServiceServer) -> Bool {
+/// DDS transport API used by the ROS layer: `is_open`.
+pub fn RosServiceServer::is_open(self : RosServiceServer) -> Bool {
   !self.closed
 }
 
@@ -630,10 +638,36 @@ pub async fn RosServiceServer::receive_response_control(
 }
 
 ///|
+/// Discard a retained request payload header without consuming the request.
+pub fn RosServiceServer::discard_pending_payload_header(
+  self : RosServiceServer,
+  request_identity : @core.SampleIdentity,
+) -> Unit {
+  self.middleware.discard_pending_payload_header(request_identity)
+}
+
+///|
+/// Return the number of retained service request payload headers.
+pub fn RosServiceServer::pending_payload_header_count(
+  self : RosServiceServer,
+) -> Int32 {
+  self.middleware.pending_payload_header_count()
+}
+
+///|
+/// Return whether a retained service request payload header exists.
+pub fn RosServiceServer::has_pending_payload_header(
+  self : RosServiceServer,
+  request_identity : @core.SampleIdentity,
+) -> Bool {
+  self.middleware.has_pending_payload_header(request_identity)
+}
+
+///|
 /// Process one datagram in direct-socket mode without reading the socket.
 /// Dispatcher-owned servers reject this internal entry point; their owner
 /// routes datagrams internally.
-async fn RosServiceServer::handle_message(
+pub async fn RosServiceServer::handle_message(
   self : RosServiceServer,
   message : @core.Message,
   source : @socket.Addr,
@@ -697,7 +731,9 @@ pub fn[Req, Res] RosServiceServer::take_request_for(
 }
 
 ///|
-fn RosParticipant::service_client_config(
+///
+/// Build the direct-service-client configuration from discovered endpoints.
+pub fn RosParticipant::service_client_config(
   self : RosParticipant,
   service : @ros_types.RosService,
   request_writer_id : @core.EntityId,
@@ -721,7 +757,9 @@ fn RosParticipant::service_client_config(
 }
 
 ///|
-fn RosParticipant::service_server_config(
+///
+/// Build the direct-service-server configuration from discovered endpoints.
+pub fn RosParticipant::service_server_config(
   self : RosParticipant,
   service : @ros_types.RosService,
   request_reader_id : @core.EntityId,
@@ -745,7 +783,9 @@ fn RosParticipant::service_server_config(
 }
 
 ///|
-async fn RosParticipant::register_managed_service_client(
+///
+/// Register the request/response endpoints for a managed service client.
+pub async fn RosParticipant::register_managed_service_client(
   self : RosParticipant,
   service : @ros_types.RosService,
   ownership : RosOwnedResources,
@@ -776,7 +816,9 @@ async fn RosParticipant::register_managed_service_client(
 }
 
 ///|
-async fn RosParticipant::register_managed_service_server(
+///
+/// Register the request/response endpoints for a managed service server.
+pub async fn RosParticipant::register_managed_service_server(
   self : RosParticipant,
   service : @ros_types.RosService,
   ownership : RosOwnedResources,

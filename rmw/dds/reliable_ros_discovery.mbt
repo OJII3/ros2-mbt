@@ -1,6 +1,6 @@
 ///|
 /// `socket` is borrowed; the caller retains ownership and closes it.
-priv struct ReliableRosDiscoveryPublisherConfig {
+pub(all) struct ReliableRosDiscoveryPublisherConfig {
   socket : @wire.Udp
   guid_prefix : @core.GuidPrefix
   vendor_id : @core.VendorId
@@ -11,13 +11,13 @@ priv struct ReliableRosDiscoveryPublisherConfig {
 
 ///|
 /// A reliable publisher for `rmw_dds_common/msg/ParticipantEntitiesInfo`.
-priv struct ReliableRosDiscoveryPublisher {
+pub struct ReliableRosDiscoveryPublisher {
   writer : @wire.ReliableDataWriter
 }
 
 ///|
 /// Create a graph-discovery publisher for a matching discovered subscription.
-fn ReliableRosDiscoveryPublisher::new_for_subscription(
+pub fn ReliableRosDiscoveryPublisher::new_for_subscription(
   config : ReliableRosDiscoveryPublisherConfig,
 ) -> Result[ReliableRosDiscoveryPublisher, @errors.RosError] {
   match
@@ -59,7 +59,7 @@ fn ReliableRosDiscoveryPublisher::next_sequence_number(
 ///|
 /// Return the number of graph samples retained for retransmission.
 #warnings("-unused_value")
-fn ReliableRosDiscoveryPublisher::history_length(
+pub fn ReliableRosDiscoveryPublisher::history_length(
   self : ReliableRosDiscoveryPublisher,
 ) -> Int32 {
   self.writer.history_length()
@@ -80,7 +80,7 @@ async fn ReliableRosDiscoveryPublisher::publish(
 
 ///|
 /// Publish one graph-discovery sample and announce it with a HEARTBEAT.
-async fn ReliableRosDiscoveryPublisher::announce_once(
+pub async fn ReliableRosDiscoveryPublisher::announce_once(
   self : ReliableRosDiscoveryPublisher,
   info : @ros_types.ParticipantEntitiesInfo,
 ) -> Result[Unit, @errors.RosError] {
@@ -141,7 +141,7 @@ async fn ReliableRosDiscoveryPublisher::handle_message(
 
 ///|
 /// `socket` is borrowed; the caller retains ownership and closes it.
-priv struct ReliableRosDiscoverySubscriptionConfig {
+pub(all) struct ReliableRosDiscoverySubscriptionConfig {
   socket : @wire.Udp
   guid_prefix : @core.GuidPrefix
   vendor_id : @core.VendorId
@@ -151,13 +151,13 @@ priv struct ReliableRosDiscoverySubscriptionConfig {
 
 ///|
 /// A reliable subscription for `rmw_dds_common/msg/ParticipantEntitiesInfo`.
-priv struct ReliableRosDiscoverySubscription {
+pub struct ReliableRosDiscoverySubscription {
   reader : @wire.ReliableDataReaderSession
 }
 
 ///|
 /// Create a graph-discovery subscription for a matching publication.
-fn ReliableRosDiscoverySubscription::new_for_publication(
+pub fn ReliableRosDiscoverySubscription::new_for_publication(
   config : ReliableRosDiscoverySubscriptionConfig,
 ) -> Result[ReliableRosDiscoverySubscription, @errors.RosError] {
   match
@@ -189,7 +189,7 @@ fn ReliableRosDiscoverySubscription::new_for_publication(
 ///|
 /// Receive and decode one graph-discovery sample.
 #warnings("-unused_value")
-async fn ReliableRosDiscoverySubscription::receive(
+pub async fn ReliableRosDiscoverySubscription::receive(
   self : ReliableRosDiscoverySubscription,
 ) -> Result[
   (@ros_types.ParticipantEntitiesInfo, @socket.Addr),
@@ -236,7 +236,7 @@ async fn ReliableRosDiscoverySubscription::handle_message(
 ///|
 /// Receive a HEARTBEAT, acknowledge it, and return it to the caller.
 #warnings("-unused_value")
-async fn ReliableRosDiscoverySubscription::receive_heartbeat(
+pub async fn ReliableRosDiscoverySubscription::receive_heartbeat(
   self : ReliableRosDiscoverySubscription,
 ) -> Result[(@core.HeartbeatSubmessage, @socket.Addr), @errors.RosError] {
   self.reader.receive_heartbeat()
@@ -245,7 +245,7 @@ async fn ReliableRosDiscoverySubscription::receive_heartbeat(
 ///|
 /// Return the number of graph samples accepted by the subscription.
 #warnings("-unused_value")
-fn ReliableRosDiscoverySubscription::sample_count(
+pub fn ReliableRosDiscoverySubscription::sample_count(
   self : ReliableRosDiscoverySubscription,
 ) -> Int32 {
   self.reader.sample_count()

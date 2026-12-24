@@ -1,7 +1,7 @@
 ///|
 /// Project a ROS topic descriptor into its RTPS SEDP endpoint metadata.
 #warnings("-unused_default_value")
-fn ros_topic_to_sedp(
+pub fn ros_topic_to_sedp(
   topic : @ros_types.RosTopic,
   kind : @rtps_discovery.SedpEndpointKind,
   endpoint_guid : @core.Guid,
@@ -25,10 +25,17 @@ fn ros_topic_to_sedp(
       @errors.RosError::invalid_argument("ROS topic history QoS is invalid"),
     )
   }
-  if qos.depth() <= 0 {
+  if qos.history() == @rtps_discovery.HISTORY_KEEP_LAST && qos.depth() <= 0 {
     return Err(
       @errors.RosError::invalid_argument(
-        "ROS topic history depth must be positive",
+        "ROS topic KEEP_LAST history depth must be positive",
+      ),
+    )
+  }
+  if qos.depth() < 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS topic history depth must not be negative",
       ),
     )
   }
@@ -79,7 +86,7 @@ fn ros_topic_to_sedp(
 ///|
 /// Project a ROS service request topic into its RTPS SEDP endpoint metadata.
 #warnings("-unused_optional_argument-unused_default_value")
-fn ros_service_request_to_sedp(
+pub fn ros_service_request_to_sedp(
   service : @ros_types.RosService,
   kind : @rtps_discovery.SedpEndpointKind,
   endpoint_guid : @core.Guid,
@@ -101,7 +108,7 @@ fn ros_service_request_to_sedp(
 ///|
 /// Project a ROS service response topic into its RTPS SEDP endpoint metadata.
 #warnings("-unused_optional_argument-unused_default_value")
-fn ros_service_response_to_sedp(
+pub fn ros_service_response_to_sedp(
   service : @ros_types.RosService,
   kind : @rtps_discovery.SedpEndpointKind,
   endpoint_guid : @core.Guid,

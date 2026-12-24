@@ -8,13 +8,13 @@
 /// registered local endpoints. On success, `RosActionClient::close`
 /// unregisters all local endpoints. All endpoints share the participant
 /// user-data socket.
-async fn RosParticipant::create_action_client_with_dispatch(
+async fn create_action_client_with_dispatch(
   self : RosParticipant,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
   wire_format : RosServiceWireFormat?,
   timeout_ms : Int32,
-  dispatch : RosDispatchOwnership,
+  dispatch : @rmw_dds.RosDispatchOwnership,
 ) -> Result[RosActionClient, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
@@ -26,7 +26,7 @@ async fn RosParticipant::create_action_client_with_dispatch(
       ),
     )
   }
-  let ownership = RosOwnedResources::new(self)
+  let ownership = @rmw_dds.RosOwnedResources::new(self)
   let built_clients : Array[RosServiceClient] = []
   let built_subscriptions : Array[ReliableRosSubscription] = []
   let result = ownership.complete_or_rollback(async fn() {
@@ -240,14 +240,15 @@ async fn RosParticipant::create_action_client_with_dispatch(
 
 ///|
 /// Create a managed action client bound to the participant dispatcher.
-pub async fn RosParticipant::create_action_client(
+pub async fn ros_participant_create_action_client(
   self : RosParticipant,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
   wire_format? : RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionClient, @errors.RosError] {
-  self.create_action_client_with_dispatch(
+  create_action_client_with_dispatch(
+    self,
     action,
     type_hashes,
     wire_format,
@@ -259,14 +260,15 @@ pub async fn RosParticipant::create_action_client(
 ///|
 /// Managed typed action client constructor using the action descriptor from
 /// `action_type`. Wire type hashes are supplied explicitly by `type_hashes`.
-pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosParticipant::create_action_client_for(
+pub async fn[GoalMsg, ResultMsg, FeedbackMsg] ros_participant_create_action_client_for(
   self : RosParticipant,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   type_hashes : @ros_types.RosActionTypeHashes,
   wire_format? : RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionClient, @errors.RosError] {
-  self.create_action_client(
+  ros_participant_create_action_client(
+    self,
     action_type.action(),
     type_hashes,
     wire_format?,
@@ -283,13 +285,13 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosParticipant::create_action_clie
 /// Discovery and construction are transactional: any failure rolls back the
 /// registered local endpoints. On success, `RosActionServer::close`
 /// unregisters all local endpoints. Sockets are borrowed from the participant.
-async fn RosParticipant::create_action_server_with_dispatch(
+async fn create_action_server_with_dispatch(
   self : RosParticipant,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
   wire_format : RosServiceWireFormat?,
   timeout_ms : Int32,
-  dispatch : RosDispatchOwnership,
+  dispatch : @rmw_dds.RosDispatchOwnership,
 ) -> Result[RosActionServer, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
@@ -310,9 +312,9 @@ async fn RosParticipant::create_action_server_with_dispatch(
         ),
       )
   }
-  let ownership = RosOwnedResources::new(self)
+  let ownership = @rmw_dds.RosOwnedResources::new(self)
   let built_servers : Array[RosServiceServer] = []
-  let built_publishers : Array[ReliableRosPublisher] = []
+  let built_publishers : Array[@rmw_dds.ReliableRosPublisher] = []
   let result = ownership.complete_or_rollback(async fn() {
     let send_goal = action.send_goal_service()
     let get_result = action.get_result_service()
@@ -460,7 +462,7 @@ async fn RosParticipant::create_action_server_with_dispatch(
     }
     built_servers.push(cancel_goal_server)
     let feedback_publisher = match
-      ReliableRosPublisher::new_with_dispatch(
+      @rmw_dds.ReliableRosPublisher::new_with_dispatch(
         {
           topic: action.feedback_topic(),
           socket: self.user_socket(),
@@ -478,7 +480,7 @@ async fn RosParticipant::create_action_server_with_dispatch(
     }
     built_publishers.push(feedback_publisher)
     let status_publisher = match
-      ReliableRosPublisher::new_with_dispatch(
+      @rmw_dds.ReliableRosPublisher::new_with_dispatch(
         {
           topic: action.status_topic(),
           socket: self.user_socket(),
@@ -526,14 +528,15 @@ async fn RosParticipant::create_action_server_with_dispatch(
 
 ///|
 /// Create a managed action server bound to the participant dispatcher.
-pub async fn RosParticipant::create_action_server(
+pub async fn ros_participant_create_action_server(
   self : RosParticipant,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
   wire_format? : RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionServer, @errors.RosError] {
-  self.create_action_server_with_dispatch(
+  create_action_server_with_dispatch(
+    self,
     action,
     type_hashes,
     wire_format,
@@ -545,14 +548,15 @@ pub async fn RosParticipant::create_action_server(
 ///|
 /// Managed typed action server constructor using the action descriptor from
 /// `action_type`. Wire type hashes are supplied explicitly by `type_hashes`.
-pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosParticipant::create_action_server_for(
+pub async fn[GoalMsg, ResultMsg, FeedbackMsg] ros_participant_create_action_server_for(
   self : RosParticipant,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   type_hashes : @ros_types.RosActionTypeHashes,
   wire_format? : RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionServer, @errors.RosError] {
-  self.create_action_server(
+  ros_participant_create_action_server(
+    self,
     action_type.action(),
     type_hashes,
     wire_format?,

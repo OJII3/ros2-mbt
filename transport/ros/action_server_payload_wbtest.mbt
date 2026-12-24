@@ -1,6 +1,6 @@
 ///|
 fn action_server_payload_request_message(
-  config : RosServiceServerConfig,
+  config : @rmw_dds.RosServiceServerConfig,
   remote_prefix : @core.GuidPrefix,
   tag : Byte,
   sequence : Int64,
@@ -27,7 +27,7 @@ fn action_server_payload_request_message(
 ///|
 async fn action_server_payload_send(
   server : RosActionServer,
-  config : RosServiceServerConfig,
+  config : @rmw_dds.RosServiceServerConfig,
   remote_prefix : @core.GuidPrefix,
   tag : Byte,
   sequence : Int64,
@@ -50,9 +50,9 @@ fn action_server_payload_server(
   socket : @wire.Udp,
 ) -> (
   RosActionServer,
-  RosServiceServerConfig,
-  RosServiceServerConfig,
-  RosServiceServerConfig,
+  @rmw_dds.RosServiceServerConfig,
+  @rmw_dds.RosServiceServerConfig,
+  @rmw_dds.RosServiceServerConfig,
 ) {
   let send_goal_config = composite_server_config(
     action.send_goal_service(),
@@ -87,7 +87,7 @@ fn action_server_payload_server(
     cancel_goal_config,
     wire_format=CycloneDdsPayload,
   ).unwrap()
-  let feedback_publisher = ReliableRosPublisher::new({
+  let feedback_publisher = @rmw_dds.ReliableRosPublisher::new({
     topic: action.feedback_topic(),
     socket,
     guid_prefix: local_prefix,
@@ -95,7 +95,7 @@ fn action_server_payload_server(
     writer_id: @core.EntityId::new(Bytes::from_array([0x68, 1, 0x01]), 0xC2).unwrap(),
     first_sequence_number: 1L,
   }).unwrap()
-  let status_publisher = ReliableRosPublisher::new({
+  let status_publisher = @rmw_dds.ReliableRosPublisher::new({
     topic: action.status_topic(),
     socket,
     guid_prefix: local_prefix,
@@ -147,10 +147,7 @@ async test "action server discards pending payload headers on malformed requests
     Err(_) => ()
     Ok(_) => fail("expected malformed SendGoal request to fail")
   }
-  assert_eq(
-    server.send_goal_server.middleware.pending_payload_headers.length(),
-    0,
-  )
+  assert_eq(server.send_goal_server.pending_payload_header_count(), 0)
 
   action_server_payload_send(
     server, send_goal_config, remote_prefix, 1, 2L, 1002UL, 102L, malformed_goal_body,
@@ -160,10 +157,7 @@ async test "action server discards pending payload headers on malformed requests
     Err(_) => ()
     Ok(_) => fail("expected malformed typed goal to fail")
   }
-  assert_eq(
-    server.send_goal_server.middleware.pending_payload_headers.length(),
-    0,
-  )
+  assert_eq(server.send_goal_server.pending_payload_header_count(), 0)
 
   action_server_payload_send(
     server, get_result_config, remote_prefix, 2, 3L, 1003UL, 103L, malformed_get_result,
@@ -173,10 +167,7 @@ async test "action server discards pending payload headers on malformed requests
     Err(_) => ()
     Ok(_) => fail("expected malformed GetResult request to fail")
   }
-  assert_eq(
-    server.get_result_server.middleware.pending_payload_headers.length(),
-    0,
-  )
+  assert_eq(server.get_result_server.pending_payload_header_count(), 0)
 
   action_server_payload_send(
     server, cancel_goal_config, remote_prefix, 3, 4L, 1004UL, 104L, malformed_cancel_goal,
@@ -186,10 +177,7 @@ async test "action server discards pending payload headers on malformed requests
     Err(_) => ()
     Ok(_) => fail("expected malformed CancelGoal request to fail")
   }
-  assert_eq(
-    server.cancel_goal_server.middleware.pending_payload_headers.length(),
-    0,
-  )
+  assert_eq(server.cancel_goal_server.pending_payload_header_count(), 0)
 
   action_server_payload_send(
     server, send_goal_config, remote_prefix, 1, 5L, 1005UL, 105L, valid_send_goal,
@@ -200,11 +188,8 @@ async test "action server discards pending payload headers on malformed requests
     Ok(None) => fail("expected retained SendGoal request")
     Err(_) => fail("expected valid SendGoal request to parse")
   }
-  assert_eq(
-    server.send_goal_server.middleware.pending_payload_headers.length(),
-    1,
-  )
-  for index in 0..<ROS_SERVICE_REQUEST_QUEUE_CAPACITY {
+  assert_eq(server.send_goal_server.pending_payload_header_count(), 1)
+  for index in 0..<@rmw_dds.ROS_SERVICE_REQUEST_QUEUE_CAPACITY {
     action_server_payload_send(
       server,
       send_goal_config,
@@ -221,13 +206,9 @@ async test "action server discards pending payload headers on malformed requests
       Ok(_) => fail("expected malformed SendGoal request to fail")
     }
   }
-  assert_eq(
-    server.send_goal_server.middleware.pending_payload_headers.length(),
-    1,
-  )
+  assert_eq(server.send_goal_server.pending_payload_header_count(), 1)
   assert_true(
-    server.send_goal_server.middleware.pending_payload_header(valid_identity)
-    is Some(_),
+    server.send_goal_server.has_pending_payload_header(valid_identity),
   )
   server.close().unwrap()
 }

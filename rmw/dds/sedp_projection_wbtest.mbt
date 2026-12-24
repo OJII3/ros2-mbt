@@ -80,6 +80,42 @@ test "ROS topic projection advertises explicit type hashes and data representati
 }
 
 ///|
+test "ROS topic projection accepts KEEP_ALL depth zero and rejects KEEP_LAST zero" {
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
+  let keep_all = @rtps_discovery.SedpQos::new(
+    @rtps_discovery.RELIABILITY_RELIABLE,
+    @rtps_discovery.DURABILITY_VOLATILE,
+    @rtps_discovery.HISTORY_KEEP_ALL,
+    0,
+  )
+  let endpoint = ros_topic_to_sedp(
+    topic,
+    Publication,
+    sedp_test_guid(0xC2),
+    qos=keep_all,
+  ).unwrap()
+  let decoded = endpoint.qos().unwrap()
+  assert_eq(decoded.history(), @rtps_discovery.HISTORY_KEEP_ALL)
+  assert_eq(decoded.depth(), 0)
+  assert_true(
+    ros_topic_to_sedp(
+      topic,
+      Publication,
+      sedp_test_guid(0xC2),
+      qos=@rtps_discovery.SedpQos::new(
+        @rtps_discovery.RELIABILITY_RELIABLE,
+        @rtps_discovery.DURABILITY_VOLATILE,
+        @rtps_discovery.HISTORY_KEEP_LAST,
+        0,
+      ),
+    )
+    is Err(_),
+  )
+}
+
+///|
 test "ROS service projection links request and response endpoints" {
   let service = @ros_types.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",

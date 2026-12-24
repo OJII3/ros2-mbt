@@ -84,3 +84,21 @@ test "RosMessageType rejects invalid identity and type hash metadata" {
     is Err(_),
   )
 }
+
+///|
+fn[T : @rmw.TypeSupport] message_type_test_type_path(support : T) -> String {
+  support.type_path()
+}
+
+///|
+fn[T : @rmw.TypeSupport] message_type_test_type_hash(support : T) -> String {
+  support.type_hash()
+}
+
+///|
+test "RosMessageType implements the rmw TypeSupport metadata contract" {
+  let hash = "RIHS01_0000000000000000000000000000000000000000000000000000000000000002"
+  let support = message_type_test_support("example", "msg", "Int", hash).unwrap()
+  assert_eq(message_type_test_type_path(support), "example/msg/Int")
+  assert_eq(message_type_test_type_hash(support), hash)
+}

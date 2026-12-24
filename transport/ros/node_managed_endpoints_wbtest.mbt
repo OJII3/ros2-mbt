@@ -659,10 +659,10 @@ async test "node action client and server use executor dispatch for all endpoint
       }
       let client = client_result.unwrap()
       let server = server_result.unwrap()
-      assert_eq(fixture.client_node.middleware.dispatcher.routes.length(), 8)
-      assert_eq(fixture.server_node.middleware.dispatcher.routes.length(), 8)
+      assert_eq(fixture.client_node.middleware.dispatcher.route_count(), 8)
+      assert_eq(fixture.server_node.middleware.dispatcher.route_count(), 8)
       assert_eq(
-        fixture.client_node.middleware.participant.dispatcher.routes.length(),
+        fixture.client_node.middleware.participant.dispatcher.route_count(),
         0,
       )
       let state = TestActionServerState::{
@@ -705,8 +705,8 @@ async test "node action client and server use executor dispatch for all endpoint
       timer.cancel().unwrap()
       client.close().unwrap()
       server.close().unwrap()
-      assert_eq(fixture.client_node.middleware.dispatcher.routes.length(), 0)
-      assert_eq(fixture.server_node.middleware.dispatcher.routes.length(), 0)
+      assert_eq(fixture.client_node.middleware.dispatcher.route_count(), 0)
+      assert_eq(fixture.server_node.middleware.dispatcher.route_count(), 0)
       executor.shutdown()
       while !spin.done {
         @async.pause()
