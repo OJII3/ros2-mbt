@@ -17,9 +17,8 @@ priv struct RosActionServerConfig {
 ///|
 /// ROS action server dispatch and action state handling.
 ///
-/// Create servers with `ros_participant_create_action_server` (or
-/// `ros_participant_create_action_server_for`) or
-/// `RosNode::create_action_server` (or `RosNode::create_action_server_for`);
+/// Create servers with `RosNode::create_action_server` (or
+/// `RosNode::create_action_server_for`);
 /// call `close` to unregister the endpoints they own. Servers are bound to a
 /// route dispatcher whose constituent service/topic routes are registered once;
 /// callers consume requests with the non-blocking `take_*` APIs from callbacks
@@ -292,13 +291,13 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
   self : RosActionServer,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
 ) -> Result[
-  (RosActionSendGoalRequest[GoalMsg], @core.SampleIdentity)?,
+  (RosActionSendGoalRequest[GoalMsg], @rmw.RequestToken)?,
   @errors.RosError,
 ] {
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
-  let request = match self.take_send_goal_request_payload() {
+  let request = match self.take_send_goal_request_payload_identity() {
     Ok(Some(value)) => value
     Ok(None) => return Ok(None)
     Err(message) => return Err(message)
@@ -311,7 +310,14 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
       return Err(message)
     }
   }
-  Ok(Some(({ goal_id: payload.goal_id(), goal, }, identity)))
+  Ok(
+    Some(
+      (
+        { goal_id: payload.goal_id(), goal, },
+        request_token_from_sample_identity(identity),
+      ),
+    ),
+  )
 }
 
 ///|
@@ -320,6 +326,20 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
 /// This is a low-level escape hatch; prefer `take_send_goal_request` with a
 /// `RosActionType`.
 pub fn RosActionServer::take_send_goal_request_payload(
+  self : RosActionServer,
+) -> Result[(RosActionSendGoalPayload, @rmw.RequestToken)?, @errors.RosError] {
+  match self.take_send_goal_request_payload_identity() {
+    Ok(Some((payload, identity))) =>
+      Ok(Some((payload, request_token_from_sample_identity(identity))))
+    Ok(None) => Ok(None)
+    Err(message) => Err(message)
+  }
+}
+
+///|
+/// Take one raw retained SendGoal request together with its internal sample
+/// identity.
+fn RosActionServer::take_send_goal_request_payload_identity(
   self : RosActionServer,
 ) -> Result[(RosActionSendGoalPayload, @core.SampleIdentity)?, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -346,7 +366,7 @@ pub fn RosActionServer::take_send_goal_request_payload(
 /// Answer a SendGoal request with the standard accepted/stamp response.
 pub async fn RosActionServer::respond_send_goal(
   self : RosActionServer,
-  request_identity : @core.SampleIdentity,
+  request_token : @rmw.RequestToken,
   accepted : Bool,
   stamp_sec : Int32,
   stamp_nanosec : UInt32,
@@ -358,7 +378,11 @@ pub async fn RosActionServer::respond_send_goal(
   writer.write_bool(accepted)
   writer.write_i32(stamp_sec)
   writer.write_u32(stamp_nanosec)
-  self.send_goal_server.respond(request_identity, writer.to_bytes())
+  let identity = match sample_identity_from_request_token(request_token) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.send_goal_server.respond(identity, writer.to_bytes())
 }
 
 ///|
@@ -472,7 +496,7 @@ pub async fn RosActionServer::publish_goal_status(
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_get_result_request(
   self : RosActionServer,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
-) -> Result[(Bytes, @core.SampleIdentity)?, @errors.RosError] {
+) -> Result[(Bytes, @rmw.RequestToken)?, @errors.RosError] {
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
@@ -485,6 +509,20 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_get_result_request
 /// This is a low-level escape hatch; prefer `take_get_result_request` with a
 /// `RosActionType`.
 pub fn RosActionServer::take_get_result_request_payload(
+  self : RosActionServer,
+) -> Result[(Bytes, @rmw.RequestToken)?, @errors.RosError] {
+  match self.take_get_result_request_payload_identity() {
+    Ok(Some((goal_id, identity))) =>
+      Ok(Some((goal_id, request_token_from_sample_identity(identity))))
+    Ok(None) => Ok(None)
+    Err(message) => Err(message)
+  }
+}
+
+///|
+/// Take one raw retained GetResult request together with its internal sample
+/// identity.
+fn RosActionServer::take_get_result_request_payload_identity(
   self : RosActionServer,
 ) -> Result[(Bytes, @core.SampleIdentity)?, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -511,7 +549,7 @@ pub fn RosActionServer::take_get_result_request_payload(
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::respond_get_result(
   self : RosActionServer,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
-  request_identity : @core.SampleIdentity,
+  request_token : @rmw.RequestToken,
   status : Int32,
   result : ResultMsg,
 ) -> Result[Unit, @errors.RosError] {
@@ -526,7 +564,11 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::respond_get_resul
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.get_result_server.respond(request_identity, payload)
+  let identity = match sample_identity_from_request_token(request_token) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.get_result_server.respond(identity, payload)
 }
 
 ///|
@@ -537,7 +579,7 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::respond_get_resul
 /// `RosActionType`.
 pub async fn RosActionServer::respond_get_result_payload(
   self : RosActionServer,
-  request_identity : @core.SampleIdentity,
+  request_token : @rmw.RequestToken,
   status : Int32,
   serialized_result : Bytes,
 ) -> Result[Unit, @errors.RosError] {
@@ -549,7 +591,11 @@ pub async fn RosActionServer::respond_get_result_payload(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.get_result_server.respond(request_identity, payload)
+  let identity = match sample_identity_from_request_token(request_token) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.get_result_server.respond(identity, payload)
 }
 
 ///|
@@ -559,7 +605,7 @@ pub async fn RosActionServer::respond_get_result_payload(
 pub fn RosActionServer::take_cancel_goal_request(
   self : RosActionServer,
 ) -> Result[
-  (@ros_types.RosCancelGoalRequest, @core.SampleIdentity)?,
+  (@ros_types.RosCancelGoalRequest, @rmw.RequestToken)?,
   @errors.RosError,
 ] {
   if self.ensure_open() is Err(message) {
@@ -579,14 +625,14 @@ pub fn RosActionServer::take_cancel_goal_request(
       return Err(message)
     }
   }
-  Ok(Some((cancel_request, identity)))
+  Ok(Some((cancel_request, request_token_from_sample_identity(identity))))
 }
 
 ///|
 /// Answer a CancelGoal request with the standard typed response message.
 pub async fn RosActionServer::respond_cancel_goal(
   self : RosActionServer,
-  request_identity : @core.SampleIdentity,
+  request_token : @rmw.RequestToken,
   response : @ros_types.RosCancelGoalResponse,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -596,7 +642,11 @@ pub async fn RosActionServer::respond_cancel_goal(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.cancel_goal_server.respond(request_identity, payload)
+  let identity = match sample_identity_from_request_token(request_token) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.cancel_goal_server.respond(identity, payload)
 }
 
 ///|

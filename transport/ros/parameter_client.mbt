@@ -278,8 +278,8 @@ priv struct RosParameterClientConfig {
 /// parameter value variants, as well as set results, descriptors, and list
 /// results. The `*_integer_*` helpers remain as thin convenience wrappers.
 ///
-/// Create clients with `ros_participant_create_parameter_client` or
-/// `RosNode::create_parameter_client`. They discover the remote parameter
+/// Create clients with `RosNode::create_parameter_client`. They discover the
+/// remote parameter
 /// services, own their twelve local SEDP endpoints, and unregister them on
 /// `close`.
 pub struct RosParameterClient {
@@ -693,30 +693,6 @@ async fn create_parameter_client_with_dispatch(
       Err(message)
     }
   }
-}
-
-///|
-/// Create a managed parameter client for the six standard parameter services
-/// of `target` (a fully qualified node name or parameter service prefix).
-///
-/// The factory allocates all twelve local entity IDs, registers all six
-/// service client endpoint pairs transactionally, discovers the remote
-/// endpoints, infers the wire format, and constructs the six service clients.
-/// Any failure rolls back every registered local endpoint. The returned client
-/// is bound to the participant dispatcher and owns all twelve endpoints;
-/// `RosParameterClient::close` unregisters them, retains failed releases for
-/// retry, and stops use.
-pub async fn ros_participant_create_parameter_client(
-  self : @rmw_dds.RosParticipant,
-  target : String,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[RosParameterClient, @errors.RosError] {
-  create_parameter_client_with_dispatch(
-    self,
-    target,
-    timeout_ms,
-    self.dispatch_ownership(),
-  )
 }
 
 ///|

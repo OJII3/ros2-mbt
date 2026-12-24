@@ -231,14 +231,19 @@ current SEDP QoS projection and are rejected for user topics as well.
   `get_parameter(s)`, `set_parameter(s)`, `set_parameters_atomically`,
   `get_parameter_type(s)`, `list_parameters`, and `describe_parameter(s)`.
 
-Participant-level action and parameter client factories are free functions:
-`ros_participant_create_action_client`,
-`ros_participant_create_action_client_for`,
-`ros_participant_create_action_server`,
-`ros_participant_create_action_server_for`, and
-`ros_participant_create_parameter_client`. The corresponding `RosNode` typed
-methods are unchanged. `RosNode::graph()` and `RosParticipant::to_rmw_graph()`
-return a snapshot that includes local endpoints.
+The `transport` facade exposes the high-level `RosNode` typed methods; use them
+for normal applications. DDS-specific low-level types such as
+`@rmw_dds.RosParticipant`, `@rmw_dds.RosDiscoveryGraph`, and
+`@rmw_dds.RosServiceWireFormat` live in `rmw/dds`; import `rmw/dds` directly
+when you need those low-level APIs. Participant-level action and parameter
+factories are internal and not public; create action and parameter clients
+through `RosNode`. The `RosServiceClient` and `RosServiceServer` types exported
+by the `transport` facade are high-level transport wrappers, distinct from the
+same-named DDS types in `rmw/dds`. Service and action wire formats are detected
+automatically from discovered peers; use the `rmw/dds` participant API when a
+DDS-specific wire format override is required. `RosNode::graph()` and
+`@rmw_dds.RosParticipant::to_rmw_graph()` return a snapshot that includes local
+endpoints.
 
 Generated and hand-written messages provide `type_support()` returning
 `Result[RosMessageType[T], RosError]` and CDR methods (`write_cdr`, `read_cdr`,

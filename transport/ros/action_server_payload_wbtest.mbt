@@ -208,7 +208,9 @@ async test "action server discards pending payload headers on malformed requests
   }
   assert_eq(server.send_goal_server.pending_payload_header_count(), 1)
   assert_true(
-    server.send_goal_server.has_pending_payload_header(valid_identity),
+    server.send_goal_server.has_pending_payload_header(
+      @core.SampleIdentity::from_bytes(valid_identity.to_bytes()).unwrap(),
+    ),
   )
   server.close().unwrap()
 }

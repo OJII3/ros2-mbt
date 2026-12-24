@@ -798,7 +798,7 @@ async test "managed composite constructors remove partial constituent routes" {
       context.participant,
       action,
       hashes,
-      timeout_ms=1000,
+      1000,
     ) {
     Ok(_) => fail("action client construction succeeded with no status locator")
     Err(_) => ()
@@ -873,11 +873,7 @@ async test "managed parameter constructor removes partial constituent routes" {
     sender.send_endpoint(response)
   }
   match
-    ros_participant_create_parameter_client(
-      context.participant,
-      "/node",
-      timeout_ms=1000,
-    ) {
+    ros_participant_create_parameter_client(context.participant, "/node", 1000) {
     Ok(_) =>
       fail("parameter client construction accepted a best-effort service")
     Err(error) => assert_eq(error.kind(), Protocol)
@@ -938,7 +934,7 @@ async test "managed action server constructor removes partial constituent routes
       context.participant,
       action,
       hashes,
-      timeout_ms=1000,
+      1000,
     ) {
     Ok(_) => fail("action server construction succeeded with no status locator")
     Err(_) => ()

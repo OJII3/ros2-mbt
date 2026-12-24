@@ -1,5 +1,5 @@
 ///|
-fn node_names(graph : @transport.RosDiscoveryGraph) -> Array[String] {
+fn node_names(graph : @rmw_dds.RosDiscoveryGraph) -> Array[String] {
   let result : Array[String] = []
   for participant in graph.ros_participants() {
     for node in participant.node_entities_info_seq() {

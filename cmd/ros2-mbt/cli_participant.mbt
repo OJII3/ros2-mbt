@@ -12,7 +12,7 @@ const CLI_SUBSCRIPTION_ENTITY_KIND : Byte = 0x04
 
 ///|
 struct CliParticipant {
-  participant : @transport.RosParticipant
+  participant : @rmw_dds.RosParticipant
   prefix : @rtps.GuidPrefix
   vendor_id : @rtps.VendorId
   mut closed : Bool
@@ -53,7 +53,7 @@ async fn new_cli_participant(
     None => config.ip
   }
   let participant = match
-    @transport.RosParticipant::new_ddsi_auto(
+    @rmw_dds.RosParticipant::new_ddsi_auto(
       guid_prefix=prefix,
       vendor_id~,
       domain_id=config.domain_id,
@@ -108,7 +108,7 @@ async fn[T] with_cli_participant(
 
 ///|
 async fn receive_graph_samples(
-  participant : @transport.RosParticipant,
+  participant : @rmw_dds.RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
   if participant.ros_discovery_subscription_count() == 0 {
     return Ok(())
@@ -122,7 +122,7 @@ async fn receive_graph_samples(
 
 ///|
 async fn spin_discovery(
-  participant : @transport.RosParticipant,
+  participant : @rmw_dds.RosParticipant,
   duration_ms : Int32,
   collect_graph : Bool,
 ) -> Result[Unit, @errors.RosError] {
@@ -191,7 +191,7 @@ fn normalize_ros_topic_name(name : String) -> Result[String, @errors.RosError] {
 
 ///|
 fn find_topic_publication(
-  participant : @transport.RosParticipant,
+  participant : @rmw_dds.RosParticipant,
   ros_name : String,
 ) -> Result[@rtps.SedpEndpointData, @errors.RosError] {
   let dds_name = match @ros.ros_topic_to_dds(ros_name) {
