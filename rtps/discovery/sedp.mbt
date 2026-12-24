@@ -205,6 +205,23 @@ pub fn SedpQos::with_liveliness(
 }
 
 ///|
+/// Set the liveliness policy while keeping the infinite lease duration.
+pub fn SedpQos::with_liveliness_infinite_lease(
+  self : SedpQos,
+  kind : UInt32,
+) -> Result[SedpQos, @errors.RosError] {
+  if kind > LIVELINESS_MANUAL_BY_TOPIC {
+    return Err(@errors.RosError::protocol("SEDP liveliness kind is invalid"))
+  }
+  Ok({
+    ..self.copy(),
+    liveliness: kind,
+    liveliness_lease_seconds: SEDP_QOS_DURATION_INFINITE_SECONDS,
+    liveliness_lease_fraction: SEDP_QOS_DURATION_INFINITE_FRACTION,
+  })
+}
+
+///|
 fn sedp_duration_is_valid(seconds : Int32, nanoseconds : UInt32) -> Bool {
   @spec.duration_is_valid(seconds, nanoseconds)
 }

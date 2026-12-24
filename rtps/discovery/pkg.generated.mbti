@@ -241,6 +241,7 @@ pub fn SedpQos::to_repr(Self) -> @debug.Repr
 pub fn SedpQos::with_data_representation(Self, Array[UInt16]) -> Self
 pub fn SedpQos::with_deadline(Self, Int32, UInt32) -> Result[Self, @errors.RosError]
 pub fn SedpQos::with_liveliness(Self, UInt32, Int32, UInt32) -> Result[Self, @errors.RosError]
+pub fn SedpQos::with_liveliness_infinite_lease(Self, UInt32) -> Result[Self, @errors.RosError]
 
 pub struct SpdpParticipantData {
   // private fields

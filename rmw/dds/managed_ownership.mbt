@@ -4,18 +4,22 @@
 /// Registrations are tracked before they are attempted so failed construction
 /// can roll back admission even when a SEDP send partially failed. `close`
 /// unregisters every tracked endpoint.
-priv struct RosOwnedResources {
+pub struct RosOwnedResources {
   participant : RosParticipant
   endpoints : Array[@core.Guid]
 }
 
 ///|
-fn RosOwnedResources::new(participant : RosParticipant) -> RosOwnedResources {
+/// DDS transport API used by the ROS layer: `new`.
+pub fn RosOwnedResources::new(
+  participant : RosParticipant,
+) -> RosOwnedResources {
   { participant, endpoints: [], }
 }
 
 ///|
-fn RosOwnedResources::track_endpoint(
+/// DDS transport API used by the ROS layer: `track_endpoint`.
+pub fn RosOwnedResources::track_endpoint(
   self : RosOwnedResources,
   endpoint_id : @core.EntityId,
 ) -> Unit {
@@ -36,7 +40,8 @@ async fn RosOwnedResources::rollback(self : RosOwnedResources) -> Unit {
 }
 
 ///|
-async fn[T] RosOwnedResources::complete_or_rollback(
+/// DDS transport API used by the ROS layer: `complete_or_rollback`.
+pub async fn[T] RosOwnedResources::complete_or_rollback(
   self : RosOwnedResources,
   operation : async () -> Result[T, @errors.RosError],
 ) -> Result[T, @errors.RosError] {
@@ -50,7 +55,8 @@ async fn[T] RosOwnedResources::complete_or_rollback(
 }
 
 ///|
-async fn RosOwnedResources::close(
+/// DDS transport API used by the ROS layer: `close`.
+pub async fn RosOwnedResources::close(
   self : RosOwnedResources,
 ) -> Result[Unit, @errors.RosError] {
   let endpoints = self.endpoints.copy()

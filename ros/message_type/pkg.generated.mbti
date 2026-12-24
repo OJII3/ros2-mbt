@@ -4,6 +4,7 @@ package "OJII3/ros2-mbt/ros/message_type"
 import {
   "OJII3/ros2-mbt/cdr",
   "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/rmw",
   "OJII3/ros2-mbt/ros/names",
 }
 
@@ -27,6 +28,7 @@ pub fn[T] RosMessageType::read_body(Self[T], @cdr.Reader) -> Result[T, @errors.R
 pub fn[T] RosMessageType::type_hash(Self[T]) -> String
 pub fn[T] RosMessageType::type_name(Self[T]) -> String
 pub fn[T] RosMessageType::write_body(Self[T], @cdr.Writer, T) -> Result[Unit, @errors.RosError]
+pub impl[T] @rmw.TypeSupport for RosMessageType[T]
 
 // Type aliases
 

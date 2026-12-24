@@ -45,8 +45,8 @@ const ROS_EXECUTOR_EVENT_CAPACITY : Int32 = 1
 
 ///|
 priv enum RosExecutorEvent {
-  Discovery(Int32, MiddlewareDiscovery, RosExecutorPumpGate)
-  Datagram(Int32, MiddlewareIncoming, RosExecutorPumpGate)
+  Discovery(Int32, @rmw_dds.MiddlewareDiscovery, RosExecutorPumpGate)
+  Datagram(Int32, @rmw_dds.MiddlewareIncoming, RosExecutorPumpGate)
   Timer(Int32, UInt64)
   Failure(@errors.RosError)
   Shutdown
@@ -142,14 +142,14 @@ async fn RosNodeExecutorInterface::send_heartbeats(
 ///|
 async fn RosNodeExecutorInterface::receive_discovery(
   self : RosNodeExecutorInterface,
-) -> Result[MiddlewareDiscovery, @errors.RosError] {
+) -> Result[@rmw_dds.MiddlewareDiscovery, @errors.RosError] {
   self.node.middleware.receive_discovery_once()
 }
 
 ///|
 async fn RosNodeExecutorInterface::receive_datagram(
   self : RosNodeExecutorInterface,
-) -> Result[MiddlewareIncoming, @errors.RosError] {
+) -> Result[@rmw_dds.MiddlewareIncoming, @errors.RosError] {
   self.node.middleware.wait_datagram()
 }
 
@@ -264,7 +264,7 @@ async fn RosNodeExecutorInterface::run_timer(
 ///|
 async fn RosNodeExecutorInterface::handle_discovery_event(
   self : RosNodeExecutorInterface,
-  event : MiddlewareDiscovery,
+  event : @rmw_dds.MiddlewareDiscovery,
 ) -> Result[Unit, @errors.RosError] {
   self.node.lock.acquire()
   defer self.node.lock.release()
@@ -274,7 +274,7 @@ async fn RosNodeExecutorInterface::handle_discovery_event(
 ///|
 async fn RosNodeExecutorInterface::handle_message(
   self : RosNodeExecutorInterface,
-  incoming : MiddlewareIncoming,
+  incoming : @rmw_dds.MiddlewareIncoming,
 ) -> Result[Unit, @errors.RosError] {
   self.node.handle_message(incoming)
 }

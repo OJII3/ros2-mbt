@@ -87,7 +87,7 @@ fn lifecycle_remote_publication(
   qos : @rtps_discovery.SedpQos,
   locator : @core.Locator,
 ) -> @rtps_discovery.SedpEndpointData {
-  let publication = ros_topic_to_sedp(
+  let publication = @rmw_dds.ros_topic_to_sedp(
     topic,
     Publication,
     @core.Guid::new(
@@ -106,7 +106,7 @@ fn lifecycle_remote_subscription(
   qos : @rtps_discovery.SedpQos,
   locator : @core.Locator,
 ) -> @rtps_discovery.SedpEndpointData {
-  let subscription = ros_topic_to_sedp(
+  let subscription = @rmw_dds.ros_topic_to_sedp(
     topic,
     Subscription,
     @core.Guid::new(
@@ -759,7 +759,7 @@ async test "failed subscription creation rolls back endpoint and node state" {
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let topic = lifecycle_topic()
-  let publication = ros_topic_to_sedp(
+  let publication = @rmw_dds.ros_topic_to_sedp(
     topic,
     Publication,
     @core.Guid::new(
@@ -794,7 +794,7 @@ async test "failed publisher creation rolls back endpoint and node state" {
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let topic = lifecycle_topic()
-  let subscription = ros_topic_to_sedp(
+  let subscription = @rmw_dds.ros_topic_to_sedp(
     topic,
     Subscription,
     @core.Guid::new(
@@ -1001,12 +1001,12 @@ async test "concurrent publishers serialize writer state and deliver every sampl
     ),
   )
   .unwrap()
-  let local_publication = ros_topic_to_sedp(
+  let local_publication = @rmw_dds.ros_topic_to_sedp(
     topic,
     Publication,
     @core.Guid::new(
       helper.participant.participant().participant_guid().prefix(),
-      publisher.publisher.writer.writer_id,
+      publisher.writer_id(),
     ),
     qos=@rtps_discovery.SedpQos::reliable(),
   ).unwrap()

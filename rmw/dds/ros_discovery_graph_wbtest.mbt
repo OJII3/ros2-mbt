@@ -27,7 +27,7 @@ test "ROS discovery graph removes endpoints and participants from ROS graph" {
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
-  let graph = @ros.RosDiscoveryGraph::new()
+  let graph = RosDiscoveryGraph::new()
   graph.ingest(Participant(participant))
   graph.ingest(Publication(publication))
   graph.ingest(Subscription(subscription))
@@ -70,7 +70,7 @@ test "ROS discovery graph upserts ROS participant entities" {
   let second = @ros_types.ParticipantEntitiesInfo::new(gid)
   let second_node = @ros_types.NodeEntitiesInfo::new("/demo", "listener")
   second.add_node(second_node)
-  let graph = @ros.RosDiscoveryGraph::new()
+  let graph = RosDiscoveryGraph::new()
   graph.ingest_ros_discovery_info(first)
   graph.ingest_ros_discovery_info(second)
   assert_eq(graph.ros_participant_count(), 1)
@@ -82,7 +82,7 @@ test "ROS discovery graph upserts ROS participant entities" {
 
 ///|
 test "ROS discovery graph snapshots isolate ROS participant state" {
-  let graph = @ros.RosDiscoveryGraph::new()
+  let graph = RosDiscoveryGraph::new()
   let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()

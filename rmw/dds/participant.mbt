@@ -61,20 +61,20 @@ priv enum RosParticipantLifecycle {
 /// owns SEDP replay tracking and discovery-event processing. This participant
 /// owns socket lifecycle and the serialization locks, and delegates operations
 /// to those collaborators.
-pub struct RosParticipant {
+pub(all) struct RosParticipant {
   priv participant : @rtps_discovery.SpdpParticipantData
   priv discovery : @discovery.DiscoveryService
   priv user_socket : RosParticipantUserSocket
   priv user_locator : @core.Locator
   priv endpoints : LocalEndpointRegistry
-  priv dispatcher : RosEndpointDispatcher
+  dispatcher : RosEndpointDispatcher
   priv receive_lock : @async.Mutex
   priv user_receive_lock : @async.Mutex
   priv state_lock : @async.Mutex
   priv mut spdp_socket : @wire.Udp?
-  priv ros_graph : RosGraph
+  ros_graph : RosGraph
   priv discovery_state : ParticipantDiscoveryState
-  priv mut next_entity_key : UInt32
+  mut next_entity_key : UInt32
   priv mut discovery_version : UInt64
   priv discovery_changed : @async.Cond
   priv mut external_discovery_pumps : Int32
@@ -86,7 +86,7 @@ pub struct RosParticipant {
 ///|
 /// Socket and discovery settings for a borrowed-socket `RosParticipant`.
 #warnings("-struct_never_constructed")
-priv struct RosParticipantSocketConfig {
+pub(all) struct RosParticipantSocketConfig {
   discovery_socket : @wire.Udp
   user_socket : @wire.Udp
   participant : @rtps_discovery.SpdpParticipantData
@@ -103,7 +103,7 @@ priv struct RosParticipantSocketConfig {
 /// while `user_socket` stays open. The discovery session still announces to
 /// the DDSI multicast address for `domain_id`.
 #warnings("-unused_value")
-fn RosParticipant::from_sockets(
+pub fn RosParticipant::from_sockets(
   config : RosParticipantSocketConfig,
 ) -> Result[RosParticipant, @errors.RosError] {
   let session = match
@@ -125,7 +125,7 @@ fn RosParticipant::from_sockets(
 /// participant borrows `user_socket`; the caller retains ownership and closes
 /// it explicitly. If construction fails, the session and its discovery
 /// sockets are closed while `user_socket` stays open.
-fn RosParticipant::from_discovery_session(
+pub fn RosParticipant::from_discovery_session(
   session : @discovery.DiscoverySession,
   user_socket : @wire.Udp,
 ) -> Result[RosParticipant, @errors.RosError] {
@@ -195,7 +195,8 @@ fn RosParticipant::ensure_open_under_lock(
 }
 
 ///|
-fn RosParticipant::ensure_open(
+/// DDS transport API used by the ROS layer: `ensure_open`.
+pub fn RosParticipant::ensure_open(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
   self.ensure_open_under_lock()
@@ -233,7 +234,8 @@ fn RosParticipant::has_external_user_pump(self : RosParticipant) -> Bool {
 }
 
 ///|
-fn RosParticipant::dispatch_ownership(
+/// DDS transport API used by the ROS layer: `dispatch_ownership`.
+pub fn RosParticipant::dispatch_ownership(
   self : RosParticipant,
 ) -> RosDispatchOwnership {
   Dispatched(self.dispatcher, Some(self))
@@ -556,19 +558,23 @@ pub async fn RosParticipant::new_ddsi_auto(
 ///|
 /// Return the local SPDP participant data.
 #warnings("-unused_value")
-fn RosParticipant::participant(
+pub fn RosParticipant::participant(
   self : RosParticipant,
 ) -> @rtps_discovery.SpdpParticipantData {
   self.participant.copy()
 }
 
 ///|
-fn RosParticipant::local_participant_guid(self : RosParticipant) -> @core.Guid {
+/// DDS transport API used by the ROS layer: `local_participant_guid`.
+pub fn RosParticipant::local_participant_guid(
+  self : RosParticipant,
+) -> @core.Guid {
   self.participant.participant_guid()
 }
 
 ///|
-fn RosParticipant::local_vendor_id(self : RosParticipant) -> @core.VendorId {
+/// DDS transport API used by the ROS layer: `local_vendor_id`.
+pub fn RosParticipant::local_vendor_id(self : RosParticipant) -> @core.VendorId {
   self.participant.vendor_id()
 }
 
@@ -627,14 +633,14 @@ fn RosParticipant::discovered_subscriptions_for_topic(
 ///|
 /// Return the locator advertised for the bound user-data socket.
 #warnings("-unused_value")
-fn RosParticipant::user_locator(self : RosParticipant) -> @core.Locator {
+pub fn RosParticipant::user_locator(self : RosParticipant) -> @core.Locator {
   self.user_locator
 }
 
 ///|
 /// Endpoint objects borrow the socket; its owner (the participant for
 /// `new_ddsi`, otherwise the caller) is responsible for closing it.
-fn RosParticipant::user_socket(self : RosParticipant) -> @wire.Udp {
+pub fn RosParticipant::user_socket(self : RosParticipant) -> @wire.Udp {
   self.user_socket.socket()
 }
 
@@ -831,7 +837,8 @@ async fn RosParticipantLocked::dispatch_user_message(
 }
 
 ///|
-async fn RosParticipant::dispatch_user_message(
+/// DDS transport API used by the ROS layer: `dispatch_user_message`.
+pub async fn RosParticipant::dispatch_user_message(
   self : RosParticipant,
   message : @core.Message,
   source : @socket.Addr,
@@ -910,7 +917,7 @@ async fn RosParticipant::receive_and_dispatch_user_message_locked(
 ///
 /// Malformed RTPS datagrams are discarded while the caller waits for the next
 /// valid datagram; operational receive and dispatch failures are returned.
-async fn RosParticipant::receive_user_message(
+pub async fn RosParticipant::receive_user_message(
   self : RosParticipant,
 ) -> Result[(@core.Message, @socket.Addr), @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -964,7 +971,7 @@ async fn RosParticipant::send_ros_discovery_heartbeats(
 
 ///|
 /// Send one SPDP participant announcement.
-async fn RosParticipant::announce_spdp_once(
+pub async fn RosParticipant::announce_spdp_once(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -1131,7 +1138,8 @@ async fn RosParticipant::wait_for_discovery_version(
 }
 
 ///|
-async fn RosParticipant::wait_for_discovery_until(
+/// DDS transport API used by the ROS layer: `wait_for_discovery_until`.
+pub async fn RosParticipant::wait_for_discovery_until(
   self : RosParticipant,
   predicate : (RosDiscoveryGraph) -> Bool,
   timeout_ms : Int32,

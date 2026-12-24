@@ -1,0 +1,241 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "OJII3/ros2-mbt/rmw"
+
+import {
+  "OJII3/ros2-mbt/errors",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const DATA_REPRESENTATION_XCDR1 : UInt16 = 0
+
+pub const DATA_REPRESENTATION_XCDR2 : UInt16 = 2
+
+pub const DURATION_INFINITE_NANOSECONDS : UInt64 = 854775807
+
+pub const DURATION_INFINITE_SECONDS : UInt64 = 9223372036
+
+pub const DURATION_UNSPECIFIED_NANOSECONDS : UInt64 = 0
+
+pub const DURATION_UNSPECIFIED_SECONDS : UInt64 = 0
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Durability {
+  Volatile
+  TransientLocal
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Duration {
+  // private fields
+}
+pub fn Duration::from_seconds(UInt64) -> Self
+pub fn Duration::infinite() -> Self
+pub fn Duration::is_infinite(Self) -> Bool
+pub fn Duration::is_unspecified(Self) -> Bool
+pub fn Duration::is_valid(Self) -> Bool
+pub fn Duration::new(UInt64, UInt64) -> Self
+pub fn Duration::nsec(Self) -> UInt64
+pub fn Duration::sec(Self) -> UInt64
+pub fn Duration::unspecified() -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct EndpointInfo {
+  // private fields
+}
+pub fn EndpointInfo::gid(Self) -> Bytes
+pub fn EndpointInfo::kind(Self) -> EndpointKind
+pub fn EndpointInfo::name(Self) -> String
+pub fn EndpointInfo::new(String, String, EndpointKind, String, String, String, Qos, Bytes) -> Self
+pub fn EndpointInfo::node(Self) -> NodeInfo
+pub fn EndpointInfo::node_name(Self) -> String
+pub fn EndpointInfo::node_namespace(Self) -> String
+pub fn EndpointInfo::qos(Self) -> Qos
+pub fn EndpointInfo::type_hash(Self) -> String
+pub fn EndpointInfo::type_name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EndpointKind {
+  Publisher
+  Subscription
+  Client
+  Service
+}
+
+pub struct Graph {
+  // private fields
+}
+pub fn Graph::add_endpoint(Self, EndpointInfo) -> Unit
+pub fn Graph::add_node(Self, NodeInfo) -> Unit
+pub fn Graph::add_service_endpoint(Self, ServiceEndpointInfo) -> Unit
+pub fn Graph::clients_info_by_service(Self, String) -> Array[ServiceEndpointInfo]
+pub fn Graph::count_clients(Self, String) -> Int32
+pub fn Graph::count_publishers(Self, String) -> Int32
+pub fn Graph::count_services(Self, String) -> Int32
+pub fn Graph::count_subscribers(Self, String) -> Int32
+pub fn Graph::endpoints(Self) -> Array[EndpointInfo]
+pub fn Graph::new() -> Self
+pub fn Graph::node_names(Self) -> Array[NodeInfo]
+pub fn Graph::publishers_info_by_topic(Self, String) -> Array[EndpointInfo]
+pub fn Graph::remove_endpoint(Self, Bytes) -> Unit
+pub fn Graph::remove_node(Self, String, String) -> Unit
+pub fn Graph::remove_service_endpoint(Self, Bytes) -> Unit
+pub fn Graph::service_endpoints(Self) -> Array[ServiceEndpointInfo]
+pub fn Graph::service_names_and_types(Self) -> Array[ServiceInfo]
+pub fn Graph::services_info_by_service(Self, String) -> Array[ServiceEndpointInfo]
+pub fn Graph::subscriptions_info_by_topic(Self, String) -> Array[EndpointInfo]
+pub fn Graph::topic_names_and_types(Self) -> Array[TopicInfo]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum History {
+  KeepLast
+  KeepAll
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Liveliness {
+  Automatic
+  ManualByNode
+  ManualByTopic
+}
+
+#derive(Eq, @debug.Debug)
+pub struct NodeInfo {
+  // private fields
+}
+pub fn NodeInfo::full_name(Self) -> String
+pub fn NodeInfo::name(Self) -> String
+pub fn NodeInfo::new(String, String) -> Self
+pub fn NodeInfo::node_namespace(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct Qos {
+  // private fields
+}
+pub fn Qos::avoid_ros_namespace_conventions(Self) -> Bool
+pub fn Qos::best_effort(depth? : Int32) -> Self
+pub fn Qos::compatible_with(Self, Self) -> Bool
+pub fn Qos::data_representation(Self) -> Array[UInt16]
+pub fn Qos::deadline(Self) -> Duration
+pub fn Qos::default() -> Self
+pub fn Qos::depth(Self) -> Int32
+pub fn Qos::durability(Self) -> Durability
+pub fn Qos::history(Self) -> History
+pub fn Qos::lifespan(Self) -> Duration
+pub fn Qos::liveliness(Self) -> Liveliness
+pub fn Qos::liveliness_lease_duration(Self) -> Duration
+pub fn Qos::new(Reliability, Durability, History, Int32) -> Self
+pub fn Qos::reliability(Self) -> Reliability
+pub fn Qos::reliable(depth? : Int32) -> Self
+pub fn Qos::sensor_data() -> Self
+pub fn Qos::services_default() -> Self
+pub fn Qos::system_default() -> Self
+pub fn Qos::transient_local(depth? : Int32) -> Self
+pub fn Qos::validate(Self) -> Result[Unit, @errors.RosError]
+pub fn Qos::with_avoid_ros_namespace_conventions(Self, Bool) -> Self
+pub fn Qos::with_data_representation(Self, Array[UInt16]) -> Self
+pub fn Qos::with_deadline(Self, Duration) -> Self
+pub fn Qos::with_lifespan(Self, Duration) -> Self
+pub fn Qos::with_liveliness(Self, Liveliness) -> Self
+pub fn Qos::with_liveliness_lease_duration(Self, Duration) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Reliability {
+  BestEffort
+  Reliable
+}
+
+#derive(Eq, @debug.Debug)
+pub struct ServiceEndpointInfo {
+  // private fields
+}
+pub fn ServiceEndpointInfo::endpoint_gids(Self) -> Array[Bytes]
+pub fn ServiceEndpointInfo::kind(Self) -> EndpointKind
+pub fn ServiceEndpointInfo::name(Self) -> String
+pub fn ServiceEndpointInfo::new(String, String, EndpointKind, String, String, String, Bytes, Bytes, Qos) -> Self
+pub fn ServiceEndpointInfo::node(Self) -> NodeInfo
+pub fn ServiceEndpointInfo::node_name(Self) -> String
+pub fn ServiceEndpointInfo::node_namespace(Self) -> String
+pub fn ServiceEndpointInfo::qos(Self) -> Qos
+pub fn ServiceEndpointInfo::reader_gid(Self) -> Bytes
+pub fn ServiceEndpointInfo::service_name(Self) -> String
+pub fn ServiceEndpointInfo::type_hash(Self) -> String
+pub fn ServiceEndpointInfo::type_name(Self) -> String
+pub fn ServiceEndpointInfo::writer_gid(Self) -> Bytes
+
+#derive(Eq, @debug.Debug)
+pub struct ServiceInfo {
+  // private fields
+}
+pub fn ServiceInfo::name(Self) -> String
+pub fn ServiceInfo::new(String, Array[String]) -> Self
+pub fn ServiceInfo::types(Self) -> Array[String]
+
+#derive(Eq, @debug.Debug)
+pub struct ServiceRequest {
+  // private fields
+}
+pub fn ServiceRequest::new(Bytes, Bytes) -> Self
+pub fn ServiceRequest::payload(Self) -> Bytes
+pub fn ServiceRequest::token(Self) -> Bytes
+
+#derive(Eq, @debug.Debug)
+pub struct TopicInfo {
+  // private fields
+}
+pub fn TopicInfo::name(Self) -> String
+pub fn TopicInfo::new(String, Array[String]) -> Self
+pub fn TopicInfo::types(Self) -> Array[String]
+
+// Type aliases
+
+// Traits
+pub(open) trait Client {
+  async fn call(Self, Bytes) -> Result[Bytes, @errors.RosError]
+  fn service_name(Self) -> String
+  fn type_name(Self) -> String
+  async fn close(Self) -> Result[Unit, @errors.RosError]
+}
+
+pub(open) trait Context {
+  fn graph(Self) -> Graph
+  fn close(Self) -> Unit
+}
+
+pub(open) trait Node {
+  async fn set_node_identity(Self, String, String) -> Result[Unit, @errors.RosError]
+  fn graph(Self) -> Graph
+  fn close(Self) -> Unit
+}
+
+pub(open) trait Publisher {
+  async fn publish(Self, Bytes) -> Result[Unit, @errors.RosError]
+  fn topic_name(Self) -> String
+  fn type_name(Self) -> String
+  fn type_hash(Self) -> String
+  fn qos(Self) -> Qos
+  fn close(Self) -> Unit
+}
+
+pub(open) trait Service {
+  fn take_request(Self) -> Result[ServiceRequest?, @errors.RosError]
+  async fn respond(Self, ServiceRequest, Bytes) -> Result[Unit, @errors.RosError]
+  fn service_name(Self) -> String
+  fn type_name(Self) -> String
+  async fn close(Self) -> Result[Unit, @errors.RosError]
+}
+
+pub(open) trait Subscription {
+  async fn take(Self) -> Result[Bytes?, @errors.RosError]
+  fn topic_name(Self) -> String
+  fn type_name(Self) -> String
+  fn close(Self) -> Unit
+}
+
+pub(open) trait TypeSupport {
+  fn type_path(Self) -> String
+  fn type_hash(Self) -> String
+}

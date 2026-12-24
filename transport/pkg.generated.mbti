@@ -2,10 +2,22 @@
 package "OJII3/ros2-mbt/transport"
 
 import {
+  "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/rmw/dds",
+  "OJII3/ros2-mbt/ros/endpoints",
   "OJII3/ros2-mbt/transport/ros",
 }
 
 // Values
+pub async fn ros_participant_create_action_client(@dds.RosParticipant, @endpoints.RosAction, @endpoints.RosActionTypeHashes, wire_format? : @dds.RosServiceWireFormat, timeout_ms? : Int32) -> Result[@ros.RosActionClient, @errors.RosError]
+
+pub async fn[GoalMsg, ResultMsg, FeedbackMsg] ros_participant_create_action_client_for(@dds.RosParticipant, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg], @endpoints.RosActionTypeHashes, wire_format? : @dds.RosServiceWireFormat, timeout_ms? : Int32) -> Result[@ros.RosActionClient, @errors.RosError]
+
+pub async fn ros_participant_create_action_server(@dds.RosParticipant, @endpoints.RosAction, @endpoints.RosActionTypeHashes, wire_format? : @dds.RosServiceWireFormat, timeout_ms? : Int32) -> Result[@ros.RosActionServer, @errors.RosError]
+
+pub async fn[GoalMsg, ResultMsg, FeedbackMsg] ros_participant_create_action_server_for(@dds.RosParticipant, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg], @endpoints.RosActionTypeHashes, wire_format? : @dds.RosServiceWireFormat, timeout_ms? : Int32) -> Result[@ros.RosActionServer, @errors.RosError]
+
+pub async fn ros_participant_create_parameter_client(@dds.RosParticipant, String, timeout_ms? : Int32) -> Result[@ros.RosParameterClient, @errors.RosError]
 
 // Errors
 
@@ -26,7 +38,7 @@ pub using @ros {type RosActionSendGoalRequest}
 
 pub using @ros {type RosActionServer}
 
-pub using @ros {type RosDiscoveryGraph}
+pub using @dds {type RosDiscoveryGraph}
 
 pub using @ros {type RosNode}
 
@@ -34,15 +46,15 @@ pub using @ros {type RosNodePublisher}
 
 pub using @ros {type RosParameterClient}
 
-pub using @ros {type RosParticipant}
+pub using @dds {type RosParticipant}
 
-pub using @ros {type RosParticipantDdsiConfig}
+pub using @dds {type RosParticipantDdsiConfig}
 
-pub using @ros {type RosServiceClient}
+pub using @dds {type RosServiceClient}
 
-pub using @ros {type RosServiceServer}
+pub using @dds {type RosServiceServer}
 
-pub using @ros {type RosServiceWireFormat}
+pub using @dds {type RosServiceWireFormat}
 
 pub using @ros {type RosSubscriptionHandle}
 

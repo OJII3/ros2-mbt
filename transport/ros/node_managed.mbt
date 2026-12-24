@@ -134,8 +134,13 @@ pub async fn RosNode::create_action_client(
 ) -> Result[RosActionClient, @errors.RosError] {
   self.create_managed_endpoint(
     async fn() {
-      self.middleware.create_action_client(
-        action, type_hashes, wire_format, timeout_ms,
+      create_action_client_with_dispatch(
+        self.middleware.participant(),
+        action,
+        type_hashes,
+        wire_format,
+        timeout_ms,
+        self.middleware.dispatch_ownership(),
       )
     },
     fn(node, endpoint) { node.action_clients.push(endpoint) },
@@ -171,8 +176,13 @@ pub async fn RosNode::create_action_server(
 ) -> Result[RosActionServer, @errors.RosError] {
   self.create_managed_endpoint(
     async fn() {
-      self.middleware.create_action_server(
-        action, type_hashes, wire_format, timeout_ms,
+      create_action_server_with_dispatch(
+        self.middleware.participant(),
+        action,
+        type_hashes,
+        wire_format,
+        timeout_ms,
+        self.middleware.dispatch_ownership(),
       )
     },
     fn(node, endpoint) { node.action_servers.push(endpoint) },
@@ -206,7 +216,14 @@ pub async fn RosNode::create_parameter_client(
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosParameterClient, @errors.RosError] {
   self.create_managed_endpoint(
-    async fn() { self.middleware.create_parameter_client(target, timeout_ms) },
+    async fn() {
+      create_parameter_client_with_dispatch(
+        self.middleware.participant(),
+        target,
+        timeout_ms,
+        self.middleware.dispatch_ownership(),
+      )
+    },
     fn(node, endpoint) { node.parameter_clients.push(endpoint) },
     async fn(endpoint) { endpoint.close() },
   )

@@ -23,4 +23,31 @@ test "transport facade exposes the curated high-level ROS transport API" {
   let _parameter_client : @transport.RosParameterClient? = None
   let _participant : @transport.RosParticipant? = None
   let _participant_config : @transport.RosParticipantDdsiConfig? = None
+  let _node_graph = fn(node : @transport.RosNode) { node.graph() }
+  let _factory_apis = facade_test_action_factory_apis
+}
+
+///|
+async fn facade_test_action_factory_apis(
+  participant : @transport.RosParticipant,
+  action : @ros.RosAction,
+  hashes : @ros.RosActionTypeHashes,
+  typed : @ros.RosActionType[Int32, Int32, Int32],
+) -> Unit {
+  let _ = @transport.ros_participant_create_action_client(
+    participant, action, hashes,
+  )
+  let _ = @transport.ros_participant_create_action_client_for(
+    participant, typed, hashes,
+  )
+  let _ = @transport.ros_participant_create_action_server(
+    participant, action, hashes,
+  )
+  let _ = @transport.ros_participant_create_action_server_for(
+    participant, typed, hashes,
+  )
+  let _ = @transport.ros_participant_create_parameter_client(
+    participant, "/node",
+  )
+  ()
 }

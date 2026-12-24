@@ -62,7 +62,7 @@ fn subscription_qos_publication(
   topic : @ros_types.RosTopic,
   qos : @rtps_discovery.SedpQos,
 ) -> @rtps_discovery.SedpEndpointData {
-  let publication = ros_topic_to_sedp(
+  let publication = @rmw_dds.ros_topic_to_sedp(
     topic,
     Publication,
     @core.Guid::new(
@@ -159,7 +159,7 @@ async test "node subscription KEEP_ALL overflow does not fail executor spin" {
   let topic = subscription_qos_topic()
   let executor = Executor::new()
   let received : Array[Bytes] = []
-  let capacity = ROS_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY
+  let capacity = @rmw_dds.ROS_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY
   let handle = context.node
     .create_subscription(
       topic,
