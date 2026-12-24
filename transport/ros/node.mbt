@@ -5,8 +5,8 @@ pub struct RosNode {
   priv subscriptions : Array[RosNodeSubscriptionState]
   priv publishers : Array[RosNodePublisherEntry]
   priv timers : Array[RosNodeTimerState]
-  priv service_clients : Array[RosServiceClient]
-  priv service_servers : Array[RosServiceServer]
+  priv service_clients : Array[@rmw_dds.RosServiceClient]
+  priv service_servers : Array[@rmw_dds.RosServiceServer]
   priv action_clients : Array[RosActionClient]
   priv action_servers : Array[RosActionServer]
   priv parameter_clients : Array[RosParameterClient]
@@ -96,7 +96,7 @@ pub struct RosTimerHandle {
 ///|
 /// This configures the ROS node identity and builtin ROS graph endpoints.
 pub async fn RosNode::new(
-  participant : RosParticipant,
+  participant : @rmw_dds.RosParticipant,
   node_namespace : String,
   node_name : String,
 ) -> Result[RosNode, @errors.RosError] {

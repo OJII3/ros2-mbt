@@ -134,7 +134,7 @@ async test "RosParticipant::new_ddsi_auto rejects an out-of-range domain" {
   let guid_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let result = RosParticipant::new_ddsi_auto(
+  let result = @rmw_dds.RosParticipant::new_ddsi_auto(
     guid_prefix~,
     vendor_id=@core.VendorId::new(1, 15),
     domain_id=233U,
@@ -150,7 +150,7 @@ async test "RosParticipant::new_ddsi_auto returns non-collision bind failures" {
   let guid_prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let result = RosParticipant::new_ddsi_auto(
+  let result = @rmw_dds.RosParticipant::new_ddsi_auto(
     guid_prefix~,
     vendor_id=@core.VendorId::new(1, 15),
     domain_id=0U,

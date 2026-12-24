@@ -12,7 +12,7 @@ priv struct RosActionEndpointSet {
 
 ///|
 fn find_action_endpoints(
-  graph : RosDiscoveryGraph,
+  graph : @rmw_dds.RosDiscoveryGraph,
   action : @ros_types.RosAction,
   request_kind : @rtps_discovery.SedpEndpointKind,
   response_kind : @rtps_discovery.SedpEndpointKind,

@@ -2,8 +2,11 @@
 priv struct MiddlewareEndpointInfo {
   topic_name : String
   type_name : String
+  ros_topic_name : String
+  ros_type_name : String
   type_hash : String
   qos : MiddlewareQos
+  ros_qos : @rmw.Qos
 }
 
 ///|
@@ -551,6 +554,11 @@ async fn RosMiddleware::register_topic(
 }
 
 ///|
+/// Prepare a publisher for a user topic.
+///
+/// The DDS backend supports only XCDR1 data representation; a QoS profile
+/// advertising any other data representation is rejected before an endpoint is
+/// registered.
 fn RosMiddleware::prepare_publisher(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
@@ -564,6 +572,10 @@ fn RosMiddleware::prepare_publisher(
         "only volatile durability is supported for user topics",
       ),
     )
+  }
+  let ros_qos = match rmw_qos_from_sedp(qos.backend) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   let writer = match
     ReliableRosPublisher::new_with_dispatch(
@@ -582,7 +594,7 @@ fn RosMiddleware::prepare_publisher(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(MiddlewarePublisher::new(writer, topic, type_hash, qos))
+  Ok(MiddlewarePublisher::new(writer, topic, type_hash, qos, ros_qos))
 }
 
 ///|
@@ -1045,14 +1057,18 @@ fn MiddlewarePublisher::new(
   topic : @ros_types.RosTopic,
   type_hash : String,
   qos : MiddlewareQos,
+  ros_qos : @rmw.Qos,
 ) -> MiddlewarePublisher {
   {
     writer,
     info: {
       topic_name: topic.dds_name(),
       type_name: topic.dds_type_name(),
+      ros_topic_name: topic.ros_name(),
+      ros_type_name: topic.type_identity().to_type_path(),
       type_hash,
       qos,
+      ros_qos,
     },
   }
 }

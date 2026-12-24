@@ -7,11 +7,11 @@
 /// single direct reader.
 priv struct RosActionClientConfig {
   action : @ros_types.RosAction
-  send_goal_client : RosServiceClient
-  get_result_client : RosServiceClient
-  cancel_goal_client : RosServiceClient
-  feedback_subscription : ReliableRosSubscription
-  status_subscription : ReliableRosSubscription
+  send_goal_client : @rmw_dds.RosServiceClient
+  get_result_client : @rmw_dds.RosServiceClient
+  cancel_goal_client : @rmw_dds.RosServiceClient
+  feedback_subscription : @rmw_dds.ReliableRosSubscription
+  status_subscription : @rmw_dds.ReliableRosSubscription
 }
 
 ///|
@@ -28,11 +28,11 @@ priv struct RosActionClientConfig {
 /// callers that already hold serialized CDR.
 pub struct RosActionClient {
   priv action : @ros_types.RosAction
-  priv send_goal_client : RosServiceClient
-  priv get_result_client : RosServiceClient
-  priv cancel_goal_client : RosServiceClient
-  priv feedback_subscription : ReliableRosSubscription
-  priv status_subscription : ReliableRosSubscription
+  priv send_goal_client : @rmw_dds.RosServiceClient
+  priv get_result_client : @rmw_dds.RosServiceClient
+  priv cancel_goal_client : @rmw_dds.RosServiceClient
+  priv feedback_subscription : @rmw_dds.ReliableRosSubscription
+  priv status_subscription : @rmw_dds.ReliableRosSubscription
   priv mut ownership : @rmw_dds.RosOwnedResources?
   priv mut closed : Bool
   priv feedback_pending : Array[RosActionFeedbackSample]
@@ -838,7 +838,7 @@ pub async fn RosActionClient::receive_goal_status(
 
 ///|
 async fn ros_action_client_request(
-  client : RosServiceClient,
+  client : @rmw_dds.RosServiceClient,
   serialized_request : Bytes,
 ) -> Result[Bytes, @errors.RosError] {
   let identity = match client.request(serialized_request) {

@@ -299,6 +299,211 @@ test "rmw graph pairs service endpoints by related GUID and fallback identity" {
 }
 
 ///|
+test "rmw graph omits service pair when related GUID is unresolved" {
+  let prefix = @core.GuidPrefix::from_array([
+    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52,
+  ]).unwrap()
+  let graph = RosDiscoveryGraph::new()
+  let service = @ros_types.RosService::from_name(
+    "/unresolved_service", "example_interfaces", "Unresolved",
+  ).unwrap()
+  let request_guid = @core.Guid::new(
+    prefix,
+    @core.EntityId::new(b"urq", 0x03).unwrap(),
+  )
+  let reply_guid = @core.Guid::new(
+    prefix,
+    @core.EntityId::new(b"urp", 0x04).unwrap(),
+  )
+  let missing_guid = @core.Guid::new(
+    prefix,
+    @core.EntityId::new(b"mis", 0x03).unwrap(),
+  )
+  // The request names a response GUID that is not present. Even though a
+  // matching response exists, the pair must not fall back to identity matching.
+  let request_publication = ros_service_request_to_sedp(
+    service,
+    Publication,
+    request_guid,
+    related_endpoint=missing_guid,
+  ).unwrap()
+  let reply_subscription = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    reply_guid,
+  ).unwrap()
+  graph.ingest(Publication(request_publication))
+  graph.ingest(Subscription(reply_subscription))
+  let rmw_graph = graph.to_rmw_graph()
+  assert_eq(rmw_graph.count_clients("/unresolved_service"), 0)
+  assert_eq(rmw_graph.count_services("/unresolved_service"), 0)
+  assert_eq(rmw_graph.service_endpoints().length(), 0)
+}
+
+///|
+test "rmw graph omits service pair when related GUID is malformed" {
+  let prefix = @core.GuidPrefix::from_array([
+    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72,
+  ]).unwrap()
+  let graph = RosDiscoveryGraph::new()
+  let service = @ros_types.RosService::from_name(
+    "/malformed_service", "example_interfaces", "Malformed",
+  ).unwrap()
+  let request_guid = @core.Guid::new(
+    prefix,
+    @core.EntityId::new(b"mrq", 0x03).unwrap(),
+  )
+  let reply_guid = @core.Guid::new(
+    prefix,
+    @core.EntityId::new(b"mrp", 0x04).unwrap(),
+  )
+  let request_publication = ros_service_request_to_sedp(
+    service,
+    Publication,
+    request_guid,
+  ).unwrap()
+  request_publication.add_parameter(
+    @core.Parameter::new(
+      @core.PID_RELATED_ENTITY_GUID,
+      Bytes::from_array([1, 2, 3]),
+    ),
+  )
+  let reply_subscription = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    reply_guid,
+  ).unwrap()
+  graph.ingest(Publication(request_publication))
+  graph.ingest(Subscription(reply_subscription))
+  let rmw_graph = graph.to_rmw_graph()
+  assert_eq(rmw_graph.count_clients("/malformed_service"), 0)
+  assert_eq(rmw_graph.count_services("/malformed_service"), 0)
+  assert_eq(rmw_graph.service_endpoints().length(), 0)
+}
+
+///|
+test "rmw graph omits service pair when response relation mismatches absent request relation" {
+  let prefix = @core.GuidPrefix::from_array([
+    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92,
+  ]).unwrap()
+  let graph = RosDiscoveryGraph::new()
+  let service = @ros_types.RosService::from_name(
+    "/response_mismatch_service", "example_interfaces", "ResponseMismatch",
+  ).unwrap()
+  let request_guid = @core.Guid::new(
+    prefix,
+    @core.EntityId::new(b"rmq", 0x03).unwrap(),
+  )
+  let reply_guid = @core.Guid::new(
+    prefix,
+    @core.EntityId::new(b"rmp", 0x04).unwrap(),
+  )
+  let other_guid = @core.Guid::new(
+    prefix,
+    @core.EntityId::new(b"oth", 0x03).unwrap(),
+  )
+  let request_publication = ros_service_request_to_sedp(
+    service,
+    Publication,
+    request_guid,
+  ).unwrap()
+  let reply_subscription = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    reply_guid,
+    related_endpoint=other_guid,
+  ).unwrap()
+  graph.ingest(Publication(request_publication))
+  graph.ingest(Subscription(reply_subscription))
+  let rmw_graph = graph.to_rmw_graph()
+  assert_eq(rmw_graph.count_clients("/response_mismatch_service"), 0)
+  assert_eq(rmw_graph.count_services("/response_mismatch_service"), 0)
+  assert_eq(rmw_graph.service_endpoints().length(), 0)
+}
+
+///|
+test "rmw graph omits service pair when response relation is malformed" {
+  let prefix = @core.GuidPrefix::from_array([
+    93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104,
+  ]).unwrap()
+  let graph = RosDiscoveryGraph::new()
+  let service = @ros_types.RosService::from_name(
+    "/malformed_response_service", "example_interfaces", "MalformedResponse",
+  ).unwrap()
+  let request_guid = @core.Guid::new(
+    prefix,
+    @core.EntityId::new(b"bmq", 0x03).unwrap(),
+  )
+  let reply_guid = @core.Guid::new(
+    prefix,
+    @core.EntityId::new(b"bmp", 0x04).unwrap(),
+  )
+  let request_publication = ros_service_request_to_sedp(
+    service,
+    Publication,
+    request_guid,
+  ).unwrap()
+  let reply_subscription = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    reply_guid,
+  ).unwrap()
+  reply_subscription.add_parameter(
+    @core.Parameter::new(
+      @core.PID_RELATED_ENTITY_GUID,
+      Bytes::from_array([1, 2, 3]),
+    ),
+  )
+  graph.ingest(Publication(request_publication))
+  graph.ingest(Subscription(reply_subscription))
+  let rmw_graph = graph.to_rmw_graph()
+  assert_eq(rmw_graph.count_clients("/malformed_response_service"), 0)
+  assert_eq(rmw_graph.count_services("/malformed_response_service"), 0)
+  assert_eq(rmw_graph.service_endpoints().length(), 0)
+}
+
+///|
+test "rmw graph omits service pair when response relation points to another request" {
+  let prefix = @core.GuidPrefix::from_array([
+    105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
+  ]).unwrap()
+  let graph = RosDiscoveryGraph::new()
+  let service = @ros_types.RosService::from_name(
+    "/mismatched_relation_service", "example_interfaces", "MismatchedRelation",
+  ).unwrap()
+  let request_guid = @core.Guid::new(
+    prefix,
+    @core.EntityId::new(b"cmq", 0x03).unwrap(),
+  )
+  let reply_guid = @core.Guid::new(
+    prefix,
+    @core.EntityId::new(b"cmp", 0x04).unwrap(),
+  )
+  let other_request_guid = @core.Guid::new(
+    prefix,
+    @core.EntityId::new(b"coq", 0x03).unwrap(),
+  )
+  let request_publication = ros_service_request_to_sedp(
+    service,
+    Publication,
+    request_guid,
+    related_endpoint=reply_guid,
+  ).unwrap()
+  let reply_subscription = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    reply_guid,
+    related_endpoint=other_request_guid,
+  ).unwrap()
+  graph.ingest(Publication(request_publication))
+  graph.ingest(Subscription(reply_subscription))
+  let rmw_graph = graph.to_rmw_graph()
+  assert_eq(rmw_graph.count_clients("/mismatched_relation_service"), 0)
+  assert_eq(rmw_graph.count_services("/mismatched_relation_service"), 0)
+  assert_eq(rmw_graph.service_endpoints().length(), 0)
+}
+
+///|
 test "rmw QoS conversion handles boundaries and malformed SEDP values" {
   let base = @rtps_discovery.SedpQos::new(
     @rtps_discovery.RELIABILITY_RELIABLE,

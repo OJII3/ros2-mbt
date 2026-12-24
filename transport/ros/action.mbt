@@ -23,7 +23,7 @@ priv struct RosActionEndpoints {
 
 ///|
 fn RosActionEndpoints::from_graph(
-  graph : RosDiscoveryGraph,
+  graph : @rmw_dds.RosDiscoveryGraph,
   action : @ros_types.RosAction,
 ) -> RosActionEndpoints? {
   let endpoints = match
@@ -46,7 +46,7 @@ fn RosActionEndpoints::from_graph(
 ///|
 /// Discover the service and topic endpoints for a ROS 2 action within a bounded timeout.
 async fn RosActionEndpoints::discover(
-  participant : RosParticipant,
+  participant : @rmw_dds.RosParticipant,
   action : @ros_types.RosAction,
   timeout_ms~ : Int32,
 ) -> Result[RosActionEndpoints, @errors.RosError] {

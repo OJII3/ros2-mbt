@@ -192,6 +192,70 @@ async test "rmw Publisher is implemented for MiddlewarePublisher" {
 }
 
 ///|
+async test "rmw Publisher rejects malformed DDS QoS at construction" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let middleware = RosMiddleware::new(
+    context.participant,
+    RosEndpointDispatcher::new_buffering_unmatched(),
+    Mutex(),
+  )
+  rmw_node_set_identity(middleware, "/demo", "invalid_qos_node").unwrap()
+  let writer_id = middleware.allocate_endpoint_id(0x03).unwrap()
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
+  let invalid_qos = MiddlewareQos::from_backend(
+    @rtps_discovery.SedpQos::new(99U, 0U, 0U, 1),
+  )
+  let result = middleware.begin_publisher_registration(
+    topic, "RIHS01_5555555555555555555555555555555555555555555555555555555555555555",
+    invalid_qos, writer_id,
+  )
+  assert_true(result is Err(_))
+  assert_false(middleware.has_local_endpoint(writer_id))
+  middleware.close()
+}
+
+///|
+async test "rmw Publisher rejects unsupported data representation at construction" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let middleware = RosMiddleware::new(
+    context.participant,
+    RosEndpointDispatcher::new_buffering_unmatched(),
+    Mutex(),
+  )
+  rmw_node_set_identity(middleware, "/demo", "xcdr2_node").unwrap()
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
+  let xcdr2_id = middleware.allocate_endpoint_id(0x03).unwrap()
+  let xcdr2_qos = MiddlewareQos::from_backend(
+    @rtps_discovery.SedpQos::reliable(depth=5).with_data_representation([
+      @rtps_discovery.DATA_REPRESENTATION_XCDR2,
+    ]),
+  )
+  let xcdr2_result = middleware.begin_publisher_registration(
+    topic, "RIHS01_6666666666666666666666666666666666666666666666666666666666666666",
+    xcdr2_qos, xcdr2_id,
+  )
+  assert_true(xcdr2_result is Err(_))
+  assert_false(middleware.has_local_endpoint(xcdr2_id))
+  let unknown_id = middleware.allocate_endpoint_id(0x03).unwrap()
+  let unknown_qos = MiddlewareQos::from_backend(
+    @rtps_discovery.SedpQos::reliable(depth=5).with_data_representation([9]),
+  )
+  let unknown_result = middleware.begin_publisher_registration(
+    topic, "RIHS01_7777777777777777777777777777777777777777777777777777777777777777",
+    unknown_qos, unknown_id,
+  )
+  assert_true(unknown_result is Err(_))
+  assert_false(middleware.has_local_endpoint(unknown_id))
+  middleware.close()
+}
+
+///|
 async test "rmw Subscription metadata is implemented for reliable subscriptions" {
   let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer socket.close()

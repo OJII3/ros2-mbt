@@ -9,9 +9,9 @@ pub const DATA_REPRESENTATION_XCDR2 : UInt16 = 2
 ///|
 /// The default ROS 2 deadline, lifespan, and liveliness lease duration.
 ///
-/// Mirrors `RMW_DURATION_UNSPECIFIED`: the implementation default applies.
-/// The DDS backend currently resolves the unspecified value to an infinite
-/// duration.
+/// Mirrors `RMW_DURATION_UNSPECIFIED`. This model's compatibility calculation
+/// treats an unspecified deadline, lifespan, or liveliness lease duration as
+/// infinite; this is a model convention, not a ROS 2 standard semantic.
 pub const DURATION_UNSPECIFIED_SECONDS : UInt64 = 0UL
 
 ///|
@@ -53,9 +53,8 @@ pub fn Duration::from_seconds(seconds : UInt64) -> Duration {
 ///|
 /// Return the zero/unspecified duration (`RMW_DURATION_UNSPECIFIED`).
 ///
-/// The DDS bridge treats an unspecified deadline, lifespan, or liveliness
-/// lease as the implementation default, which is the DDS infinite sentinel.
-/// A DDS duration encoded as `(0, 0)` is read back as unspecified.
+/// This model's compatibility calculation treats an unspecified deadline,
+/// lifespan, or liveliness lease duration as infinite.
 pub fn Duration::unspecified() -> Duration {
   { sec: DURATION_UNSPECIFIED_SECONDS, nsec: DURATION_UNSPECIFIED_NANOSECONDS, }
 }
@@ -105,10 +104,11 @@ pub fn Duration::is_valid(self : Duration) -> Bool {
 }
 
 ///|
-/// Resolve the unspecified duration to the implementation default.
+/// Resolve the unspecified duration for this model's compatibility calculation.
 ///
-/// The DDS backend defaults unspecified deadline, lifespan, and liveliness
-/// lease durations to infinite.
+/// In this model's compatibility calculation an unspecified deadline,
+/// lifespan, or liveliness lease duration is treated as infinite. This is a
+/// model convention, not a ROS 2 standard semantic.
 fn Duration::resolved(self : Duration) -> Duration {
   if self.is_unspecified() {
     Duration::infinite()
@@ -162,7 +162,7 @@ pub(all) enum Liveliness {
 /// Mirrors `rmw_qos_profile_t`: history, depth, reliability, durability,
 /// deadline, lifespan, liveliness, liveliness lease duration, and
 /// ROS-namespace-convention handling. `data_representation` is carried as an
-/// extension because the DDS endpoint metadata already records it.
+/// extension for middleware endpoint metadata.
 #derive(Eq, Debug)
 pub struct Qos {
   priv reliability : Reliability
@@ -374,10 +374,11 @@ pub fn Qos::default() -> Qos {
 }
 
 ///|
-/// The implementation default profile.
+/// The ROS 2 system default profile.
 ///
-/// The DDS backend resolves ROS system defaults to reliable, volatile,
-/// KEEP_LAST(10), matching `Qos::default()`.
+/// In this model `Qos::system_default()` resolves to
+/// reliable/volatile/KEEP_LAST(10), matching `Qos::default()`. ROS 2's actual
+/// `SYSTEM_DEFAULT` QoS profile is implementation-defined.
 pub fn Qos::system_default() -> Qos {
   Qos::default()
 }
@@ -455,18 +456,24 @@ fn data_representation_intersects(
 ///|
 /// Check whether this offered QoS satisfies a requested QoS.
 ///
-/// Mirrors the DDS/ROS compatibility rules currently used by the backend:
+/// Follows the ROS 2 RMW QoS compatibility rules with this model's duration
+/// convention:
 /// reliability and durability must be at least as strong as requested, the
 /// offered deadline must not be looser than requested, liveliness must be at
 /// least as strong as requested, the offered liveliness lease must not be
 /// longer than requested, and the data representations must intersect.
-/// Unspecified duration values resolve to infinite.
+/// In this model's compatibility calculation unspecified duration values are
+/// treated as infinite; this is a model convention, not a ROS 2 standard
+/// semantic. Both profiles must pass `Qos::validate`; malformed or unknown
+/// profiles are never compatible.
 pub fn Qos::compatible_with(self : Qos, requested : Qos) -> Bool {
-  if !self.deadline.is_valid() ||
-    !self.liveliness_lease_duration.is_valid() ||
-    !requested.deadline.is_valid() ||
-    !requested.liveliness_lease_duration.is_valid() {
-    return false
+  match self.validate() {
+    Ok(_) => ()
+    Err(_) => return false
+  }
+  match requested.validate() {
+    Ok(_) => ()
+    Err(_) => return false
   }
   reliability_rank(self.reliability) >= reliability_rank(requested.reliability) &&
   durability_rank(self.durability) >= durability_rank(requested.durability) &&

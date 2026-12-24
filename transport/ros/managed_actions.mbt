@@ -9,10 +9,10 @@
 /// unregisters all local endpoints. All endpoints share the participant
 /// user-data socket.
 async fn create_action_client_with_dispatch(
-  self : RosParticipant,
+  self : @rmw_dds.RosParticipant,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format : RosServiceWireFormat?,
+  wire_format : @rmw_dds.RosServiceWireFormat?,
   timeout_ms : Int32,
   dispatch : @rmw_dds.RosDispatchOwnership,
 ) -> Result[RosActionClient, @errors.RosError] {
@@ -27,8 +27,8 @@ async fn create_action_client_with_dispatch(
     )
   }
   let ownership = @rmw_dds.RosOwnedResources::new(self)
-  let built_clients : Array[RosServiceClient] = []
-  let built_subscriptions : Array[ReliableRosSubscription] = []
+  let built_clients : Array[@rmw_dds.RosServiceClient] = []
+  let built_subscriptions : Array[@rmw_dds.ReliableRosSubscription] = []
   let result = ownership.complete_or_rollback(async fn() {
     let send_goal = action.send_goal_service()
     let get_result = action.get_result_service()
@@ -130,7 +130,7 @@ async fn create_action_client_with_dispatch(
         )
     }
     let send_goal_client = match
-      RosServiceClient::new_with_dispatch(
+      @rmw_dds.RosServiceClient::new_with_dispatch(
         self.service_client_config(
           send_goal,
           send_goal_request_id,
@@ -146,7 +146,7 @@ async fn create_action_client_with_dispatch(
     }
     built_clients.push(send_goal_client)
     let get_result_client = match
-      RosServiceClient::new_with_dispatch(
+      @rmw_dds.RosServiceClient::new_with_dispatch(
         self.service_client_config(
           get_result,
           get_result_request_id,
@@ -162,7 +162,7 @@ async fn create_action_client_with_dispatch(
     }
     built_clients.push(get_result_client)
     let cancel_goal_client = match
-      RosServiceClient::new_with_dispatch(
+      @rmw_dds.RosServiceClient::new_with_dispatch(
         self.service_client_config(
           cancel_goal,
           cancel_goal_request_id,
@@ -178,7 +178,7 @@ async fn create_action_client_with_dispatch(
     }
     built_clients.push(cancel_goal_client)
     let feedback_subscription = match
-      ReliableRosSubscription::new_with_dispatch(
+      @rmw_dds.ReliableRosSubscription::new_with_dispatch(
         {
           topic: action.feedback_topic(),
           socket: self.user_socket(),
@@ -194,7 +194,7 @@ async fn create_action_client_with_dispatch(
     }
     built_subscriptions.push(feedback_subscription)
     let status_subscription = match
-      ReliableRosSubscription::new_with_dispatch(
+      @rmw_dds.ReliableRosSubscription::new_with_dispatch(
         {
           topic: action.status_topic(),
           socket: self.user_socket(),
@@ -241,10 +241,10 @@ async fn create_action_client_with_dispatch(
 ///|
 /// Create a managed action client bound to the participant dispatcher.
 pub async fn ros_participant_create_action_client(
-  self : RosParticipant,
+  self : @rmw_dds.RosParticipant,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format? : RosServiceWireFormat,
+  wire_format? : @rmw_dds.RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionClient, @errors.RosError] {
   create_action_client_with_dispatch(
@@ -261,10 +261,10 @@ pub async fn ros_participant_create_action_client(
 /// Managed typed action client constructor using the action descriptor from
 /// `action_type`. Wire type hashes are supplied explicitly by `type_hashes`.
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] ros_participant_create_action_client_for(
-  self : RosParticipant,
+  self : @rmw_dds.RosParticipant,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format? : RosServiceWireFormat,
+  wire_format? : @rmw_dds.RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionClient, @errors.RosError] {
   ros_participant_create_action_client(
@@ -286,10 +286,10 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] ros_participant_create_action_clie
 /// registered local endpoints. On success, `RosActionServer::close`
 /// unregisters all local endpoints. Sockets are borrowed from the participant.
 async fn create_action_server_with_dispatch(
-  self : RosParticipant,
+  self : @rmw_dds.RosParticipant,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format : RosServiceWireFormat?,
+  wire_format : @rmw_dds.RosServiceWireFormat?,
   timeout_ms : Int32,
   dispatch : @rmw_dds.RosDispatchOwnership,
 ) -> Result[RosActionServer, @errors.RosError] {
@@ -313,7 +313,7 @@ async fn create_action_server_with_dispatch(
       )
   }
   let ownership = @rmw_dds.RosOwnedResources::new(self)
-  let built_servers : Array[RosServiceServer] = []
+  let built_servers : Array[@rmw_dds.RosServiceServer] = []
   let built_publishers : Array[@rmw_dds.ReliableRosPublisher] = []
   let result = ownership.complete_or_rollback(async fn() {
     let send_goal = action.send_goal_service()
@@ -414,7 +414,7 @@ async fn create_action_server_with_dispatch(
         )
     }
     let send_goal_server = match
-      RosServiceServer::new_with_dispatch(
+      @rmw_dds.RosServiceServer::new_with_dispatch(
         self.service_server_config(
           send_goal,
           send_goal_request_id,
@@ -430,7 +430,7 @@ async fn create_action_server_with_dispatch(
     }
     built_servers.push(send_goal_server)
     let get_result_server = match
-      RosServiceServer::new_with_dispatch(
+      @rmw_dds.RosServiceServer::new_with_dispatch(
         self.service_server_config(
           get_result,
           get_result_request_id,
@@ -446,7 +446,7 @@ async fn create_action_server_with_dispatch(
     }
     built_servers.push(get_result_server)
     let cancel_goal_server = match
-      RosServiceServer::new_with_dispatch(
+      @rmw_dds.RosServiceServer::new_with_dispatch(
         self.service_server_config(
           cancel_goal,
           cancel_goal_request_id,
@@ -529,10 +529,10 @@ async fn create_action_server_with_dispatch(
 ///|
 /// Create a managed action server bound to the participant dispatcher.
 pub async fn ros_participant_create_action_server(
-  self : RosParticipant,
+  self : @rmw_dds.RosParticipant,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format? : RosServiceWireFormat,
+  wire_format? : @rmw_dds.RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionServer, @errors.RosError] {
   create_action_server_with_dispatch(
@@ -549,10 +549,10 @@ pub async fn ros_participant_create_action_server(
 /// Managed typed action server constructor using the action descriptor from
 /// `action_type`. Wire type hashes are supplied explicitly by `type_hashes`.
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] ros_participant_create_action_server_for(
-  self : RosParticipant,
+  self : @rmw_dds.RosParticipant,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format? : RosServiceWireFormat,
+  wire_format? : @rmw_dds.RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionServer, @errors.RosError] {
   ros_participant_create_action_server(

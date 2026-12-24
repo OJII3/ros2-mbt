@@ -32,7 +32,7 @@ async fn subscription_qos_context(name : String) -> SubscriptionQosContext {
   let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let user_addr = user_socket.local_addr()
-  let participant = RosParticipant::from_sockets({
+  let participant = @rmw_dds.RosParticipant::from_sockets({
     discovery_socket,
     user_socket,
     participant: participant_data,

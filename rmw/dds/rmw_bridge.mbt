@@ -71,6 +71,8 @@ fn rmw_liveliness_to_dds(kind : @rmw.Liveliness) -> UInt32 {
 /// durations map to `rmw::Duration::unspecified()`. Durability values stronger
 /// than transient-local are represented as `rmw::Durability::TransientLocal`
 /// because the ROS 2 rmw profile exposes only volatile and transient-local.
+/// The DDS backend supports only XCDR1 data representation, so SEDP QoS values
+/// containing another data representation are rejected.
 pub fn rmw_qos_from_sedp(
   qos : @rtps_discovery.SedpQos,
 ) -> Result[@rmw.Qos, @errors.RosError] {
@@ -467,9 +469,26 @@ fn rmw_used_guid(used : Array[Bytes], gid : Bytes) -> Bool {
 ///
 /// The primary lookup uses PID_RELATED_ENTITY_GUID from the request endpoint
 /// and requires the response endpoint kind (reads pair with writes) and
-/// service identity to match. When the relation is missing or does not resolve
-/// to a valid response, the first unused response with the same service name,
-/// type, and expected kind is selected deterministically by endpoint GUID.
+/// service identity to match. Both sides' PID_RELATED_ENTITY_GUID must agree:
+/// when the response carries a relation, it must be well-formed and point back
+/// to the request. When the relation is present but malformed or does not
+/// resolve to a valid response, no pair is produced. Only when the request's
+/// PID_RELATED_ENTITY_GUID is absent does the lookup fall back to selecting the
+/// first unused response with the same service name, type, and expected kind
+/// deterministically by endpoint GUID; a response whose own relation is
+/// malformed or points to a different request is skipped.
+fn rmw_service_response_matches_request(
+  request : @rtps_discovery.SedpEndpointData,
+  response : @rtps_discovery.SedpEndpointData,
+) -> Bool {
+  match related_endpoint_guid(response) {
+    Ok(None) => true
+    Ok(Some(related_guid)) => related_guid == request.endpoint_guid()
+    Err(_) => false
+  }
+}
+
+///|
 fn rmw_find_service_response(
   request : @rtps_discovery.SedpEndpointData,
   responses : Array[@rtps_discovery.SedpEndpointData],
@@ -485,17 +504,14 @@ fn rmw_find_service_response(
     Ok(value) => value
     Err(_) => return None
   }
-  let related = match related_endpoint_guid(request) {
-    Ok(value) => value
-    Err(_) => None
-  }
-  match related {
-    Some(related_guid) =>
+  match related_endpoint_guid(request) {
+    Ok(Some(related_guid)) => {
       for response in responses {
         let response_gid = response.endpoint_guid()
         if rmw_used_guid(used, response_gid.to_bytes()) ||
           response.kind() != expected_kind ||
-          response_gid != related_guid {
+          response_gid != related_guid ||
+          !rmw_service_response_matches_request(request, response) {
           continue
         }
         match rmw_service_response_identity(response) {
@@ -506,23 +522,28 @@ fn rmw_find_service_response(
           Err(_) => ()
         }
       }
-    None => ()
-  }
-  for response in responses {
-    let response_gid = response.endpoint_guid()
-    if rmw_used_guid(used, response_gid.to_bytes()) ||
-      response.kind() != expected_kind {
-      continue
+      None
     }
-    match rmw_service_response_identity(response) {
-      Ok((response_name, response_type)) =>
-        if response_name == name && response_type == type_name {
-          return Some(response)
+    Ok(None) => {
+      for response in responses {
+        let response_gid = response.endpoint_guid()
+        if rmw_used_guid(used, response_gid.to_bytes()) ||
+          response.kind() != expected_kind ||
+          !rmw_service_response_matches_request(request, response) {
+          continue
         }
-      Err(_) => ()
+        match rmw_service_response_identity(response) {
+          Ok((response_name, response_type)) =>
+            if response_name == name && response_type == type_name {
+              return Some(response)
+            }
+          Err(_) => ()
+        }
+      }
+      None
     }
+    Err(_) => None
   }
-  None
 }
 
 ///|
@@ -530,10 +551,10 @@ fn rmw_graph_from_endpoints(
   participants : Array[@ros_types.ParticipantEntitiesInfo],
   endpoints : Array[@rtps_discovery.SedpEndpointData],
 ) -> @rmw.Graph {
-  let result = @rmw.Graph::new()
+  let mut result = @rmw.Graph::new()
   for info in participants {
     for node in info.node_entities_info_seq() {
-      result.add_node(
+      result = result.add_node(
         @rmw.NodeInfo::new(node.node_name(), node.node_namespace()),
       )
     }
@@ -546,7 +567,11 @@ fn rmw_graph_from_endpoints(
         participants,
         rmw_endpoint_is_writer(endpoint),
       ) {
-      Some(info) => result.add_endpoint(info)
+      Some(info) =>
+        match result.add_endpoint(info) {
+          Ok(updated) => result = updated
+          Err(_) => ()
+        }
       None => ()
     }
   }
@@ -588,19 +613,23 @@ fn rmw_graph_from_endpoints(
       request_gid.to_bytes(),
       request_writer,
     )
-    result.add_service_endpoint(
-      @rmw.ServiceEndpointInfo::new(
-        node_name,
-        node_namespace,
-        kind,
-        name,
-        type_name,
-        "",
-        reader_gid.to_bytes(),
-        writer_gid.to_bytes(),
-        qos,
-      ),
-    )
+    match
+      result.add_service_endpoint(
+        @rmw.ServiceEndpointInfo::new(
+          node_name,
+          node_namespace,
+          kind,
+          name,
+          type_name,
+          "",
+          reader_gid.to_bytes(),
+          writer_gid.to_bytes(),
+          qos,
+        ),
+      ) {
+      Ok(updated) => result = updated
+      Err(_) => ()
+    }
     used.push(response_gid.to_bytes())
   }
   result

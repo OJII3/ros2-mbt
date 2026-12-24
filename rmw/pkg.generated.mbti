@@ -68,9 +68,9 @@ pub(all) enum EndpointKind {
 pub struct Graph {
   // private fields
 }
-pub fn Graph::add_endpoint(Self, EndpointInfo) -> Unit
-pub fn Graph::add_node(Self, NodeInfo) -> Unit
-pub fn Graph::add_service_endpoint(Self, ServiceEndpointInfo) -> Unit
+pub fn Graph::add_endpoint(Self, EndpointInfo) -> Result[Self, @errors.RosError]
+pub fn Graph::add_node(Self, NodeInfo) -> Self
+pub fn Graph::add_service_endpoint(Self, ServiceEndpointInfo) -> Result[Self, @errors.RosError]
 pub fn Graph::clients_info_by_service(Self, String) -> Array[ServiceEndpointInfo]
 pub fn Graph::count_clients(Self, String) -> Int32
 pub fn Graph::count_publishers(Self, String) -> Int32
@@ -80,9 +80,9 @@ pub fn Graph::endpoints(Self) -> Array[EndpointInfo]
 pub fn Graph::new() -> Self
 pub fn Graph::node_names(Self) -> Array[NodeInfo]
 pub fn Graph::publishers_info_by_topic(Self, String) -> Array[EndpointInfo]
-pub fn Graph::remove_endpoint(Self, Bytes) -> Unit
-pub fn Graph::remove_node(Self, String, String) -> Unit
-pub fn Graph::remove_service_endpoint(Self, Bytes) -> Unit
+pub fn Graph::remove_endpoint(Self, Bytes) -> Self
+pub fn Graph::remove_node(Self, String, String) -> Self
+pub fn Graph::remove_service_endpoint(Self, Bytes) -> Self
 pub fn Graph::service_endpoints(Self) -> Array[ServiceEndpointInfo]
 pub fn Graph::service_names_and_types(Self) -> Array[ServiceInfo]
 pub fn Graph::services_info_by_service(Self, String) -> Array[ServiceEndpointInfo]

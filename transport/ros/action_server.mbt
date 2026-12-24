@@ -7,9 +7,9 @@
 /// single direct reader.
 priv struct RosActionServerConfig {
   action : @ros_types.RosAction
-  send_goal_server : RosServiceServer
-  get_result_server : RosServiceServer
-  cancel_goal_server : RosServiceServer
+  send_goal_server : @rmw_dds.RosServiceServer
+  get_result_server : @rmw_dds.RosServiceServer
+  cancel_goal_server : @rmw_dds.RosServiceServer
   feedback_publisher : @rmw_dds.ReliableRosPublisher
   status_publisher : @rmw_dds.ReliableRosPublisher
 }
@@ -27,9 +27,9 @@ priv struct RosActionServerConfig {
 /// that already hold serialized CDR.
 pub struct RosActionServer {
   priv action : @ros_types.RosAction
-  priv send_goal_server : RosServiceServer
-  priv get_result_server : RosServiceServer
-  priv cancel_goal_server : RosServiceServer
+  priv send_goal_server : @rmw_dds.RosServiceServer
+  priv get_result_server : @rmw_dds.RosServiceServer
+  priv cancel_goal_server : @rmw_dds.RosServiceServer
   priv feedback_publisher : @rmw_dds.ReliableRosPublisher
   priv status_publisher : @rmw_dds.ReliableRosPublisher
   priv mut ownership : @rmw_dds.RosOwnedResources?
@@ -742,7 +742,7 @@ priv struct RosActionServerEndpoints {
 
 ///|
 fn RosActionServerEndpoints::from_graph(
-  graph : RosDiscoveryGraph,
+  graph : @rmw_dds.RosDiscoveryGraph,
   action : @ros_types.RosAction,
 ) -> RosActionServerEndpoints? {
   let endpoints = match
@@ -771,7 +771,7 @@ fn RosActionServerEndpoints::from_graph(
 ///|
 /// Discover the service and topic endpoints for a ROS 2 action server within a bounded timeout.
 async fn RosActionServerEndpoints::discover(
-  participant : RosParticipant,
+  participant : @rmw_dds.RosParticipant,
   action : @ros_types.RosAction,
   timeout_ms~ : Int32,
 ) -> Result[RosActionServerEndpoints, @errors.RosError] {

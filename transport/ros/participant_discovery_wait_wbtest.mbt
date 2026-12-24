@@ -1,6 +1,12 @@
 ///|
 async fn wait_test_participant() -> Result[
-  (RosParticipant, @wire.Udp, @wire.Udp, @socket.Addr, @core.GuidPrefix),
+  (
+    @rmw_dds.RosParticipant,
+    @wire.Udp,
+    @wire.Udp,
+    @socket.Addr,
+    @core.GuidPrefix,
+  ),
   @errors.RosError,
 ] {
   let local_prefix = @core.GuidPrefix::from_array([
@@ -21,7 +27,7 @@ async fn wait_test_participant() -> Result[
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let participant = match
-    RosParticipant::from_sockets({
+    @rmw_dds.RosParticipant::from_sockets({
       discovery_socket,
       user_socket,
       participant: participant_data,

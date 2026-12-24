@@ -227,8 +227,8 @@ fn find_topic_publication(
 
 ///|
 enum CliTopicSubscription {
-  Reliable(@ros_transport.ReliableRosSubscription)
-  BestEffort(@ros_transport.RosSubscription)
+  Reliable(@rmw_dds.ReliableRosSubscription)
+  BestEffort(@rmw_dds.RosSubscription)
 }
 
 ///|
@@ -293,7 +293,7 @@ async fn[T] with_topic_subscription(
   let is_reliable = publisher_qos.reliability() == @rtps.RELIABILITY_RELIABLE
   let subscription = if is_reliable {
     let reliable = match
-      @ros_transport.ReliableRosSubscription::new_for_publication({
+      @rmw_dds.ReliableRosSubscription::new_for_publication({
         topic,
         socket: user_socket,
         guid_prefix: cli.prefix,
@@ -307,7 +307,7 @@ async fn[T] with_topic_subscription(
     Reliable(reliable)
   } else {
     let best_effort = match
-      @ros_transport.RosSubscription::new_for_publication(
+      @rmw_dds.RosSubscription::new_for_publication(
         topic,
         user_socket,
         reader_id,

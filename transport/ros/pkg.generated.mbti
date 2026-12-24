@@ -170,22 +170,5 @@ pub fn RosTimerHandle::cancel(Self) -> Result[Unit, @errors.RosError]
 pub fn RosTimerHandle::is_active(Self) -> Bool
 
 // Type aliases
-pub using @dds {type ReliableRosSubscription}
-
-pub using @dds {type ReliableRosSubscriptionConfig}
-
-pub using @dds {type RosDiscoveryGraph}
-
-pub using @dds {type RosParticipant}
-
-pub using @dds {type RosParticipantDdsiConfig}
-
-pub using @dds {type RosServiceClient}
-
-pub using @dds {type RosServiceServer}
-
-pub using @dds {type RosServiceWireFormat}
-
-pub using @dds {type RosSubscription}
 
 // Traits

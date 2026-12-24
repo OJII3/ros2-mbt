@@ -12,6 +12,8 @@ test "QoS presets mirror ROS 2 profiles" {
   assert_true(default.validate() is Ok(_))
 
   let system_default = Qos::system_default()
+  // This model resolves SYSTEM_DEFAULT to reliable/volatile/KEEP_LAST(10);
+  // ROS 2's actual SYSTEM_DEFAULT is implementation-defined.
   assert_eq(system_default.reliability(), default.reliability())
   assert_eq(system_default.durability(), default.durability())
   assert_eq(system_default.history(), default.history())
@@ -38,6 +40,11 @@ test "QoS validation rejects invalid depth and durations" {
   assert_true(negative_depth.validate() is Err(_))
   let invalid_nsec = Duration::new(1UL, 1_000_000_000UL)
   assert_true(Qos::default().with_deadline(invalid_nsec).validate() is Err(_))
+  assert_true(Qos::default().with_lifespan(invalid_nsec).validate() is Err(_))
+  assert_true(
+    Qos::default().with_liveliness_lease_duration(invalid_nsec).validate()
+    is Err(_),
+  )
   let empty_representation = Qos::default().with_data_representation([])
   assert_true(empty_representation.validate() is Err(_))
   let unknown_representation = Qos::default().with_data_representation([9])
@@ -72,7 +79,8 @@ test "QoS compatibility mirrors offered vs requested rules" {
   assert_true(offered_deadline.compatible_with(requested_deadline))
   assert_true(offered_deadline.compatible_with(looser_offered))
   assert_false(looser_offered.compatible_with(requested_deadline))
-  // Unspecified resolves to the implementation's infinite deadline.
+  // This model's compatibility calculation treats unspecified as infinite;
+  // this is a model convention, not a ROS 2 standard semantic.
   assert_false(reliable.compatible_with(requested_deadline))
   assert_true(offered_deadline.compatible_with(reliable))
 
@@ -143,4 +151,33 @@ test "QoS compatibility rejects malformed durations" {
   let malformed_lease = Qos::reliable().with_liveliness_lease_duration(invalid)
   assert_false(malformed_lease.compatible_with(Qos::reliable()))
   assert_false(Qos::reliable().compatible_with(malformed_lease))
+}
+
+///|
+test "QoS compatibility rejects malformed and unknown profiles" {
+  let good = Qos::reliable()
+  let invalid_nsec = Duration::new(1UL, 1_000_000_000UL)
+  let empty_representation = Qos::reliable().with_data_representation([])
+  let unknown_representation = Qos::reliable().with_data_representation([9])
+  let malformed_lifespan = Qos::reliable().with_lifespan(invalid_nsec)
+  let malformed_lease = Qos::reliable().with_liveliness_lease_duration(
+    invalid_nsec,
+  )
+  let zero_depth = Qos::new(Reliable, Volatile, KeepLast, 0)
+  let negative_depth = Qos::new(Reliable, Volatile, KeepAll, -1)
+
+  assert_false(good.compatible_with(empty_representation))
+  assert_false(empty_representation.compatible_with(good))
+  assert_false(good.compatible_with(unknown_representation))
+  assert_false(unknown_representation.compatible_with(good))
+  assert_false(good.compatible_with(malformed_lifespan))
+  assert_false(malformed_lifespan.compatible_with(good))
+  assert_false(good.compatible_with(malformed_lease))
+  assert_false(malformed_lease.compatible_with(good))
+  assert_false(good.compatible_with(zero_depth))
+  assert_false(zero_depth.compatible_with(good))
+  assert_false(good.compatible_with(negative_depth))
+  assert_false(negative_depth.compatible_with(good))
+  assert_false(empty_representation.compatible_with(empty_representation))
+  assert_false(unknown_representation.compatible_with(unknown_representation))
 }

@@ -117,7 +117,7 @@ fn ros_parameter_services(
 
 ///|
 fn RosParameterEndpoints::from_graph(
-  graph : RosDiscoveryGraph,
+  graph : @rmw_dds.RosDiscoveryGraph,
   services : RosParameterServices,
 ) -> RosParameterEndpoints? {
   let get_service = services.get.service
@@ -231,7 +231,7 @@ fn RosParameterEndpoints::from_graph(
 /// parameter services of `target` (a fully qualified node name or parameter
 /// service prefix) within a bounded timeout.
 async fn RosParameterEndpoints::discover(
-  participant : RosParticipant,
+  participant : @rmw_dds.RosParticipant,
   target : String,
   timeout_ms~ : Int32,
 ) -> Result[RosParameterEndpoints, @errors.RosError] {
@@ -262,12 +262,12 @@ async fn RosParameterEndpoints::discover(
 ///|
 /// Internal six parameter service clients for a `RosParameterClient`.
 priv struct RosParameterClientConfig {
-  get_client : RosServiceClient
-  get_parameter_types_client : RosServiceClient
-  set_client : RosServiceClient
-  set_atomically_client : RosServiceClient
-  list_client : RosServiceClient
-  describe_client : RosServiceClient
+  get_client : @rmw_dds.RosServiceClient
+  get_parameter_types_client : @rmw_dds.RosServiceClient
+  set_client : @rmw_dds.RosServiceClient
+  set_atomically_client : @rmw_dds.RosServiceClient
+  list_client : @rmw_dds.RosServiceClient
+  describe_client : @rmw_dds.RosServiceClient
 }
 
 ///|
@@ -283,12 +283,12 @@ priv struct RosParameterClientConfig {
 /// services, own their twelve local SEDP endpoints, and unregister them on
 /// `close`.
 pub struct RosParameterClient {
-  priv get_client : RosServiceClient
-  priv get_parameter_types_client : RosServiceClient
-  priv set_client : RosServiceClient
-  priv set_atomically_client : RosServiceClient
-  priv list_client : RosServiceClient
-  priv describe_client : RosServiceClient
+  priv get_client : @rmw_dds.RosServiceClient
+  priv get_parameter_types_client : @rmw_dds.RosServiceClient
+  priv set_client : @rmw_dds.RosServiceClient
+  priv set_atomically_client : @rmw_dds.RosServiceClient
+  priv list_client : @rmw_dds.RosServiceClient
+  priv describe_client : @rmw_dds.RosServiceClient
   priv mut ownership : @rmw_dds.RosOwnedResources?
   priv mut closed : Bool
 }
@@ -481,7 +481,7 @@ async fn RosParameterClient::handle_message(
 
 ///|
 async fn register_managed_parameter_service(
-  self : RosParticipant,
+  self : @rmw_dds.RosParticipant,
   service : RosParameterService,
   ownership : @rmw_dds.RosOwnedResources,
 ) -> Result[(@core.EntityId, @core.EntityId), @errors.RosError] {
@@ -495,16 +495,16 @@ async fn register_managed_parameter_service(
 
 ///|
 fn parameter_service_client(
-  self : RosParticipant,
+  self : @rmw_dds.RosParticipant,
   service : RosParameterService,
   request_writer_id : @core.EntityId,
   request_subscription : @rtps_discovery.SedpEndpointData,
   response_reader_id : @core.EntityId,
   response_publication : @rtps_discovery.SedpEndpointData,
   dispatch : @rmw_dds.RosDispatchOwnership,
-) -> Result[RosServiceClient, @errors.RosError] {
+) -> Result[@rmw_dds.RosServiceClient, @errors.RosError] {
   let wire_format = self.service_wire_format_for(response_publication)
-  RosServiceClient::new_with_dispatch(
+  @rmw_dds.RosServiceClient::new_with_dispatch(
     self.service_client_config(
       service.service,
       request_writer_id,
@@ -520,7 +520,7 @@ fn parameter_service_client(
 ///|
 /// Create a managed parameter client bound to an explicit dispatch owner.
 async fn create_parameter_client_with_dispatch(
-  self : RosParticipant,
+  self : @rmw_dds.RosParticipant,
   target : String,
   timeout_ms : Int32,
   dispatch : @rmw_dds.RosDispatchOwnership,
@@ -540,7 +540,7 @@ async fn create_parameter_client_with_dispatch(
     Err(message) => return Err(message)
   }
   let ownership = @rmw_dds.RosOwnedResources::new(self)
-  let built_clients : Array[RosServiceClient] = []
+  let built_clients : Array[@rmw_dds.RosServiceClient] = []
   let result = ownership.complete_or_rollback(async fn() {
     let (get_request_id, get_response_id) = match
       register_managed_parameter_service(self, services.get, ownership) {
@@ -707,7 +707,7 @@ async fn create_parameter_client_with_dispatch(
 /// `RosParameterClient::close` unregisters them, retains failed releases for
 /// retry, and stops use.
 pub async fn ros_participant_create_parameter_client(
-  self : RosParticipant,
+  self : @rmw_dds.RosParticipant,
   target : String,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosParameterClient, @errors.RosError] {

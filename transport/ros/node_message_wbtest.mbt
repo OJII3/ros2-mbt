@@ -15,7 +15,7 @@ async test "typed message endpoints advertise the descriptor identity" {
   defer discovery_socket.close()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer user_socket.close()
-  let participant = RosParticipant::from_sockets({
+  let participant = @rmw_dds.RosParticipant::from_sockets({
     discovery_socket,
     user_socket,
     participant,
@@ -85,7 +85,7 @@ async test "typed message endpoints support explicit best-effort QoS" {
   defer discovery_socket.close()
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer user_socket.close()
-  let participant = RosParticipant::from_sockets({
+  let participant = @rmw_dds.RosParticipant::from_sockets({
     discovery_socket,
     user_socket,
     participant,

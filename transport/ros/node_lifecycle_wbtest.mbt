@@ -1,7 +1,7 @@
 ///|
 priv struct LifecycleNode {
   node : RosNode
-  participant : RosParticipant
+  participant : @rmw_dds.RosParticipant
   discovery_socket : @wire.Udp
   user_socket : @wire.Udp
   discovery_addr : @socket.Addr
@@ -25,7 +25,7 @@ async fn lifecycle_node(name : String) -> LifecycleNode {
   let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let discovery_addr = discovery_socket.local_addr()
   let user_addr = user_socket.local_addr()
-  let participant = RosParticipant::from_sockets({
+  let participant = @rmw_dds.RosParticipant::from_sockets({
     discovery_socket,
     user_socket,
     participant: participant_data,
@@ -1011,14 +1011,15 @@ async test "concurrent publishers serialize writer state and deliver every sampl
     qos=@rtps_discovery.SedpQos::reliable(),
   ).unwrap()
   local_publication.add_unicast_locator(helper.participant.user_locator())
-  let remote_subscription = ReliableRosSubscription::new_for_publication({
-    topic,
-    socket: remote_receiver,
-    guid_prefix: lifecycle_remote_prefix(),
-    vendor_id: @core.VendorId::new(1, 15),
-    reader_id: @core.EntityId::new(b"sub", 0x04).unwrap(),
-    publication: local_publication,
-  }).unwrap()
+  let remote_subscription = @rmw_dds.ReliableRosSubscription::new_for_publication({
+      topic,
+      socket: remote_receiver,
+      guid_prefix: lifecycle_remote_prefix(),
+      vendor_id: @core.VendorId::new(1, 15),
+      reader_id: @core.EntityId::new(b"sub", 0x04).unwrap(),
+      publication: local_publication,
+    },
+  ).unwrap()
   let task_count = 4
   let messages_per_task = 10
   let total = task_count * messages_per_task

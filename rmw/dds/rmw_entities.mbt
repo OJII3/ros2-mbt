@@ -1,28 +1,4 @@
 ///|
-fn rmw_topic_name_from_dds(dds_name : String) -> String {
-  match @names.dds_topic_to_ros_name(dds_name) {
-    Ok(value) => value.value()
-    Err(_) => dds_name
-  }
-}
-
-///|
-fn rmw_type_name_from_dds(dds_type_name : String) -> String {
-  match @names.dds_type_to_ros_type(dds_type_name) {
-    Ok(value) => value.to_type_path()
-    Err(_) => dds_type_name
-  }
-}
-
-///|
-fn MiddlewareQos::to_rmw_qos(self : MiddlewareQos) -> @rmw.Qos {
-  match rmw_qos_from_sedp(self.backend) {
-    Ok(value) => value
-    Err(_) => @rmw.Qos::default()
-  }
-}
-
-///|
 /// RMW context contract implemented for a DDS participant.
 pub impl @rmw.Context for RosParticipant with fn graph(self) {
   RosParticipant::to_rmw_graph(self)
@@ -61,12 +37,12 @@ pub impl @rmw.Publisher for MiddlewarePublisher with fn publish(self, payload) {
 
 ///|
 pub impl @rmw.Publisher for MiddlewarePublisher with fn topic_name(self) {
-  rmw_topic_name_from_dds(self.info.topic_name)
+  self.info.ros_topic_name
 }
 
 ///|
 pub impl @rmw.Publisher for MiddlewarePublisher with fn type_name(self) {
-  rmw_type_name_from_dds(self.info.type_name)
+  self.info.ros_type_name
 }
 
 ///|
@@ -76,7 +52,7 @@ pub impl @rmw.Publisher for MiddlewarePublisher with fn type_hash(self) {
 
 ///|
 pub impl @rmw.Publisher for MiddlewarePublisher with fn qos(self) {
-  self.info.qos.to_rmw_qos()
+  self.info.ros_qos
 }
 
 ///|

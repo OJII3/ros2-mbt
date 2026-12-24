@@ -9,8 +9,8 @@ import {
   "OJII3/ros2-mbt/rtps",
   "OJII3/ros2-mbt/ros/dynamic",
   "OJII3/ros2-mbt/ros/schema",
+  "OJII3/ros2-mbt/rmw/dds" @rmw_dds,
   "OJII3/ros2-mbt/transport",
-  "OJII3/ros2-mbt/transport/ros" @ros_transport,
   "OJII3/ros2-mbt/errors",
 }
 
