@@ -56,7 +56,7 @@ async test "executor discards malformed RTPS datagrams before valid data" {
         executor.shutdown()
         Ok(())
       },
-      qos=@rtps_discovery.SedpQos::best_effort(),
+      qos=@rmw.Qos::best_effort(),
     )
     .unwrap(),
   )
@@ -65,7 +65,7 @@ async test "executor discards malformed RTPS datagrams before valid data" {
       topic,
       "test_type_hash",
       fn(_value : String) { Ok(b"local") },
-      qos=@rtps_discovery.SedpQos::best_effort(),
+      qos=@rmw.Qos::best_effort(),
     )
     .unwrap()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
@@ -433,7 +433,7 @@ async test "RosNode enforces QoS compatibility for publishers and subscriptions"
       topic,
       "test_hash",
       fn(_v : String) { Ok(b"data") },
-      qos=@rtps_discovery.SedpQos::best_effort(),
+      qos=@rmw.Qos::best_effort(),
     )
     .unwrap()
 
@@ -492,7 +492,7 @@ async test "RosNode enforces QoS compatibility for publishers and subscriptions"
         sub_received += 1
         Ok(())
       },
-      qos=@rtps_discovery.SedpQos::best_effort(),
+      qos=@rmw.Qos::best_effort(),
     )
     .unwrap(),
   )
@@ -574,7 +574,7 @@ async test "reliable RosNode publisher recovers dropped DATA sample via HEARTBEA
       topic,
       "test_type_hash",
       fn(value : Bytes) { Ok(value) },
-      qos=@rtps_discovery.SedpQos::reliable(),
+      qos=@rmw.Qos::reliable(),
     )
     .unwrap()
 

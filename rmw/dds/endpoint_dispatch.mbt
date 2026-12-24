@@ -819,6 +819,40 @@ fn RosDispatchOwnership::pump(self : RosDispatchOwnership) -> RosParticipant? {
 }
 
 ///|
+/// Maximum wait slice used by on-demand endpoint pump loops so close and
+/// discovery changes are observed even while the user socket is idle.
+const ROS_DISPATCH_PUMP_WAIT_SLICE_MS : Int32 = 10
+
+///|
+/// Drive the participant user socket once for a dispatched endpoint when no
+/// external pump is active, routing the datagram to the ownership dispatcher.
+///
+/// The wait is bounded so an endpoint close or participant close wakes the
+/// caller promptly. Any datagram accepted from the socket is dispatched
+/// atomically under cancellation protection before the bounded wait can
+/// return, so a timeout never drops an accepted message.
+async fn RosDispatchOwnership::pump_user_message_once(
+  self : RosDispatchOwnership,
+) -> Result[Unit, @errors.RosError] {
+  match self {
+    DirectSocket => Ok(())
+    Dispatched(dispatcher, Some(participant)) =>
+      if participant.has_external_user_pump() {
+        Ok(())
+      } else {
+        match
+          @async.with_timeout_opt(ROS_DISPATCH_PUMP_WAIT_SLICE_MS, async fn() {
+            participant.pump_user_message_once_to(dispatcher)
+          }) {
+          Some(result) => result
+          None => Ok(())
+        }
+      }
+    Dispatched(_, None) => Ok(())
+  }
+}
+
+///|
 /// DDS transport API used by the ROS layer: `unregister_route`.
 fn RosDispatchOwnership::unregister_route(
   self : RosDispatchOwnership,

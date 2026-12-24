@@ -113,7 +113,8 @@ pub fn SubscriptionOptions::qos(self : SubscriptionOptions) -> Qos {
 pub struct ServiceOptions {
   priv service_name : String
   priv type_name : String
-  priv type_hash : String
+  priv request_type_hash : String
+  priv response_type_hash : String
   priv qos : Qos
 }
 
@@ -122,10 +123,11 @@ pub struct ServiceOptions {
 pub fn ServiceOptions::new(
   service_name : String,
   type_name : String,
-  type_hash : String,
+  request_type_hash : String,
+  response_type_hash : String,
   qos : Qos,
 ) -> ServiceOptions {
-  { service_name, type_name, type_hash, qos, }
+  { service_name, type_name, request_type_hash, response_type_hash, qos, }
 }
 
 ///|
@@ -141,9 +143,15 @@ pub fn ServiceOptions::type_name(self : ServiceOptions) -> String {
 }
 
 ///|
-/// Return the RIHS01 type hash, or an empty string when unknown.
-pub fn ServiceOptions::type_hash(self : ServiceOptions) -> String {
-  self.type_hash
+/// Return the RIHS01 request type hash, or an empty string when unknown.
+pub fn ServiceOptions::request_type_hash(self : ServiceOptions) -> String {
+  self.request_type_hash
+}
+
+///|
+/// Return the RIHS01 response type hash, or an empty string when unknown.
+pub fn ServiceOptions::response_type_hash(self : ServiceOptions) -> String {
+  self.response_type_hash
 }
 
 ///|

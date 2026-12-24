@@ -556,6 +556,42 @@ async test "raw-config composite close removes constituent routes and wakes rece
 }
 
 ///|
+async test "managed-ownership action feedback receive close wakes blocked receive" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let action = @ros_types.RosAction::from_name(
+    "/composite_action_close", "test_pkg", "Test",
+  ).unwrap()
+  let dispatcher = @rmw_dds.RosEndpointDispatcher::new()
+  let client = composite_action_client_parts(
+    action,
+    dispatch_test_prefix(0, 1),
+    dispatch_test_prefix(11, 10),
+    context.user_socket,
+    Dispatched(dispatcher, Some(context.participant)),
+  )
+  assert_eq(dispatcher.route_count(), 8)
+  let goal_id = Bytes::make(16, 1)
+  let mut blocked : Result[Bytes, @errors.RosError] = Ok(goal_id)
+  @async.with_timeout(1000, async fn() {
+    @async.with_task_group() <| group => {
+      group.spawn_bg() <| () => {
+        blocked = client.receive_feedback_payload(goal_id)
+      }
+      @async.pause()
+      @async.sleep(20)
+      client.close().unwrap()
+    }
+  })
+  match blocked {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("action client close did not wake blocked feedback receive")
+  }
+  assert_eq(dispatcher.route_count(), 0)
+  client.close().unwrap()
+}
+
+///|
 priv struct CompositeDiscoverySender {
   socket : @wire.Udp
   destination : @socket.Addr

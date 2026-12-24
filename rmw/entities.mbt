@@ -79,8 +79,13 @@ pub(open) trait Publisher {
   fn type_hash(Self) -> String
   /// Return the publisher's QoS profile.
   fn qos(Self) -> Qos
-  /// Stop dispatch and release local routes.
-  fn close(Self) -> Unit
+  /// Stop dispatch, release local routes, and unregister any local endpoint
+  /// owned by the publisher.
+  ///
+  /// Closing is idempotent. Implementations that own a registered local SEDP
+  /// endpoint (the DDS factory publisher) release it; failed releases remain
+  /// owned and are retried by a later `close`.
+  async fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 ///|
@@ -96,7 +101,15 @@ pub(open) trait Subscription {
   /// Return the full ROS type path.
   fn type_name(Self) -> String
   /// Stop dispatch and release local routes.
-  fn close(Self) -> Unit
+  ///
+  /// Implementations that own a registered local SEDP endpoint (the DDS
+  /// factory `RmwSubscription`) also unregister it and retry failed releases on
+  /// a later `close`. Low-level subscriptions created from a borrowed socket
+  /// and a discovered publication (`RosSubscription` and
+  /// `ReliableRosSubscription`) do not own a registered endpoint, so closing
+  /// them only stops dispatch and releases their local routes. Closing is
+  /// idempotent.
+  async fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 ///|

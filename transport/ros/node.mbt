@@ -156,12 +156,22 @@ pub async fn[T] RosNode::create_publisher(
   topic : @ros_types.RosTopic,
   type_hash : String,
   encoder : (T) -> Result[Bytes, @errors.RosError],
-  qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),
+  qos~ : @rmw.Qos = @rmw.Qos::reliable(),
 ) -> Result[RosNodePublisher[T], @errors.RosError] {
   if self.closed {
     return Err(@errors.RosError::invalid_state("the ROS node is closed"))
   }
-  let middleware_qos = @rmw_dds.MiddlewareQos::from_backend(qos)
+  let middleware_qos = match @rmw_dds.MiddlewareQos::from_rmw(qos) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if middleware_qos.is_transient_local() {
+    return Err(
+      @errors.RosError::unsupported(
+        "only volatile durability is supported for user topics",
+      ),
+    )
+  }
   let writer_id = match self.next_entity_id(0x03) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -457,12 +467,15 @@ pub async fn[T] RosNode::create_subscription(
   type_hash : String,
   decoder : (Bytes) -> Result[T, @errors.RosError],
   callback : async (T) -> Result[Unit, @errors.RosError],
-  qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),
+  qos~ : @rmw.Qos = @rmw.Qos::reliable(),
 ) -> Result[RosSubscriptionHandle, @errors.RosError] {
   if self.closed {
     return Err(@errors.RosError::invalid_state("the ROS node is closed"))
   }
-  let middleware_qos = @rmw_dds.MiddlewareQos::from_backend(qos)
+  let middleware_qos = match @rmw_dds.MiddlewareQos::from_rmw(qos) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   if middleware_qos.is_transient_local() {
     return Err(
       @errors.RosError::unsupported(

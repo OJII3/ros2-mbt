@@ -153,7 +153,7 @@ async test "subscription handle cancel stops callbacks and unregisters endpoint"
         received += 1
         Ok(())
       },
-      qos=@rtps_discovery.SedpQos::best_effort(),
+      qos=@rmw.Qos::best_effort(),
     )
     .unwrap()
   let reader_id = subscription.reader_id
@@ -234,7 +234,7 @@ async test "publisher handle cancel unregisters endpoint and rejects publishing"
         encode_calls += 1
         Ok(value)
       },
-      qos=@rtps_discovery.SedpQos::reliable(),
+      qos=@rmw.Qos::reliable(),
     )
     .unwrap()
   assert_true(publisher.is_active())
@@ -324,7 +324,7 @@ async test "publisher cancel remains safe after executor shutdown" {
       topic,
       "test_hash",
       fn(value : Bytes) { Ok(value) },
-      qos=@rtps_discovery.SedpQos::reliable(),
+      qos=@rmw.Qos::reliable(),
     )
     .unwrap()
   let executor = Executor::new()
@@ -373,7 +373,7 @@ async test "node close deactivates and clears publishers" {
         encode_calls += 1
         Ok(value)
       },
-      qos=@rtps_discovery.SedpQos::reliable(),
+      qos=@rmw.Qos::reliable(),
     )
     .unwrap()
   let second = helper.node
@@ -381,7 +381,7 @@ async test "node close deactivates and clears publishers" {
       topic,
       "test_hash",
       fn(value : Bytes) { Ok(value) },
-      qos=@rtps_discovery.SedpQos::best_effort(),
+      qos=@rmw.Qos::best_effort(),
     )
     .unwrap()
   helper.node
@@ -548,7 +548,7 @@ async test "decoder and subscription callback errors propagate from spin" {
         callback_calls += 1
         Ok(())
       },
-      qos=@rtps_discovery.SedpQos::best_effort(),
+      qos=@rmw.Qos::best_effort(),
     )
     .unwrap()
   let reader_id = subscription.reader_id
@@ -603,7 +603,7 @@ async test "subscription callback error propagates from spin" {
       fn(_payload : Bytes) {
         Err(@errors.RosError::invalid_state("subscription callback failed"))
       },
-      qos=@rtps_discovery.SedpQos::best_effort(),
+      qos=@rmw.Qos::best_effort(),
     )
     .unwrap()
   let reader_id = subscription.reader_id
@@ -909,6 +909,41 @@ async test "malformed discovery datagram is discarded before a valid SEDP endpoi
 }
 
 ///|
+async test "transient-local publisher rejection consumes no endpoint id" {
+  let helper = lifecycle_node("transient_local_publisher")
+  defer {
+    helper.node.close()
+    helper.user_socket.close()
+    helper.discovery_socket.close()
+  }
+  let topic = lifecycle_topic()
+  let initial_key = helper.participant.next_entity_key
+  let initial_endpoints = helper.participant.local_endpoints().length()
+  match
+    helper.node.create_publisher(
+      topic,
+      "test_hash",
+      fn(_value : String) { Ok(b"data") },
+      qos=@rmw.Qos::transient_local(),
+    ) {
+    Err(error) => assert_eq(error.kind(), Unsupported)
+    Ok(_) => fail("expected transient-local publisher QoS to be rejected")
+  }
+  assert_eq(helper.participant.next_entity_key, initial_key)
+  assert_eq(helper.participant.local_endpoints().length(), initial_endpoints)
+  assert_eq(helper.node.publishers.length(), 0)
+  // The next successful publisher still receives the first free endpoint ID.
+  let publisher = helper.node
+    .create_publisher(topic, "test_hash", fn(_value : String) { Ok(b"data") })
+    .unwrap()
+  assert_eq(helper.participant.next_entity_key, initial_key + 1U)
+  assert_eq(
+    publisher.writer_id().key()[2].to_int(),
+    initial_key.reinterpret_as_int(),
+  )
+}
+
+///|
 async test "duplicate endpoint creation failure leaves no ghost publisher" {
   let helper = lifecycle_node("duplicate_rollback")
   defer {
@@ -947,7 +982,7 @@ async test "publisher send failures return structured Io errors" {
       topic,
       "test_hash",
       fn(value : Bytes) { Ok(value) },
-      qos=@rtps_discovery.SedpQos::reliable(),
+      qos=@rmw.Qos::reliable(),
     )
     .unwrap()
   helper.node
@@ -985,7 +1020,7 @@ async test "concurrent publishers serialize writer state and deliver every sampl
       topic,
       "test_hash",
       fn(value : Bytes) { Ok(value) },
-      qos=@rtps_discovery.SedpQos::reliable(),
+      qos=@rmw.Qos::reliable(),
     )
     .unwrap()
   let remote_receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()

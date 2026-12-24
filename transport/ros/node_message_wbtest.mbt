@@ -99,7 +99,7 @@ async test "typed message endpoints support explicit best-effort QoS" {
   let string_topic = @ros_types.RosTopicType::from_name(
     "/strings", string_support,
   ).unwrap()
-  let be_qos = @rtps_discovery.SedpQos::best_effort()
+  let be_qos = @rmw.Qos::best_effort()
   let string_publisher = node
     .create_publisher_for(string_topic, qos=be_qos)
     .unwrap()

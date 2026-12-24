@@ -58,7 +58,7 @@ async fn main {
         }
         Ok(())
       },
-      qos=@rtps.SedpQos::best_effort(),
+      qos=@rmw.Qos::best_effort(),
     ) {
     Ok(_) => ()
     Err(message) => {

@@ -1148,3 +1148,62 @@ async test "dispatcher deduplicates repeated targets with more than 64 routes" {
   dispatcher.dispatch(message, source_socket.local_addr()).unwrap()
   assert_eq(calls, 1)
 }
+
+///|
+async test "on-demand pump dispatch completes even when the bounded wait times out" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let dispatcher = RosEndpointDispatcher::new()
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let reader_id = @core.EntityId::new(b"sub", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"pub", 0xC2).unwrap()
+  let mut handler_started = false
+  let mut release_handler = false
+  let mut delivered = false
+  let _route = dispatcher.register(
+    Reader,
+    reader_id,
+    @core.Guid::new(remote_prefix, writer_id),
+    async fn(_message, _source) {
+      handler_started = true
+      while !release_handler {
+        @async.sleep(1)
+      }
+      delivered = true
+      Ok(())
+    },
+    fn() {  },
+  )
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let message = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"sample").to_message(
+    remote_prefix,
+    dispatch_test_vendor(),
+  )
+  @wire.send_rtps_message(
+    source_socket,
+    message,
+    context.user_socket.local_addr(),
+  ).unwrap()
+  let mut result : Result[Unit, @errors.RosError]? = Some(Ok(()))
+  @async.with_timeout(2000, async fn() {
+    @async.with_task_group() <| group => {
+      group.spawn_bg() <| () => {
+        result = @async.with_timeout_opt(50, async fn() {
+          context.participant.pump_user_message_once_to(dispatcher)
+        })
+      }
+      while !handler_started {
+        @async.pause()
+      }
+      @async.sleep(200)
+      release_handler = true
+    }
+  })
+  match result {
+    None => ()
+    Some(Ok(_)) => ()
+    Some(Err(message)) => fail(message.to_string())
+  }
+  assert_true(delivered)
+}

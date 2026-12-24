@@ -107,7 +107,7 @@ pub impl @rmw.Publisher for MiddlewarePublisher with fn qos(self) {
 
 ///|
 pub impl @rmw.Publisher for MiddlewarePublisher with fn close(self) {
-  self.stop_dispatch()
+  MiddlewarePublisher::close(self)
 }
 
 ///|
@@ -132,6 +132,7 @@ pub impl @rmw.Subscription for ReliableRosSubscription with fn type_name(self) {
 ///|
 pub impl @rmw.Subscription for ReliableRosSubscription with fn close(self) {
   self.abort_dispatch()
+  Ok(())
 }
 
 ///|
@@ -156,6 +157,28 @@ pub impl @rmw.Subscription for RosSubscription with fn type_name(self) {
 ///|
 pub impl @rmw.Subscription for RosSubscription with fn close(self) {
   let _ = self
+  Ok(())
+}
+
+///|
+/// RMW subscription contract implemented for the factory pull-based wrapper.
+pub impl @rmw.Subscription for RmwSubscription with fn take(self) {
+  RmwSubscription::take_payload(self)
+}
+
+///|
+pub impl @rmw.Subscription for RmwSubscription with fn topic_name(self) {
+  RmwSubscription::topic_name(self)
+}
+
+///|
+pub impl @rmw.Subscription for RmwSubscription with fn type_name(self) {
+  RmwSubscription::type_name(self)
+}
+
+///|
+pub impl @rmw.Subscription for RmwSubscription with fn close(self) {
+  RmwSubscription::close(self)
 }
 
 ///|
@@ -248,4 +271,241 @@ pub impl @rmw.Service for RosServiceServer with fn type_name(self) {
 ///|
 pub impl @rmw.Service for RosServiceServer with fn close(self) {
   RosServiceServer::close(self)
+}
+
+///|
+fn rmw_topic_from_options(
+  topic_name : String,
+  type_name : String,
+) -> Result[@ros_types.RosTopic, @errors.RosError] {
+  @ros_types.RosTopic::from_type_path(topic_name, type_name)
+}
+
+///|
+fn rmw_service_from_options(
+  service_name : String,
+  type_name : String,
+) -> Result[@ros_types.RosService, @errors.RosError] {
+  let parts = type_name.split("/").collect()
+  if parts.length() != 3 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a ROS service type path must contain package/namespace/type",
+      ),
+    )
+  }
+  @ros_types.RosService::from_name(
+    service_name,
+    parts[0].to_owned(),
+    parts[2].to_owned(),
+    interface_namespace=parts[1].to_owned(),
+  )
+}
+
+///|
+fn rmw_optional_type_hash(hash : String) -> String? {
+  if hash == "" {
+    None
+  } else {
+    Some(hash)
+  }
+}
+
+///|
+fn validate_service_qos(
+  qos : @rmw.Qos,
+) -> Result[MiddlewareQos, @errors.RosError] {
+  let middleware_qos = match MiddlewareQos::from_rmw(qos) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if !middleware_qos.is_reliable() || middleware_qos.is_transient_local() {
+    return Err(
+      @errors.RosError::unsupported(
+        "only reliable volatile QoS is supported for services",
+      ),
+    )
+  }
+  if qos != @rmw.Qos::services_default() {
+    return Err(
+      @errors.RosError::unsupported(
+        "only the default service QoS profile is supported for services",
+      ),
+    )
+  }
+  Ok(middleware_qos)
+}
+
+///|
+/// RMW node factory implemented for the DDS middleware node.
+pub impl @rmw.NodeFactory for RosMiddleware with fn create_publisher(
+  self,
+  options,
+) {
+  let middleware_qos = match MiddlewareQos::from_rmw(options.qos()) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if middleware_qos.is_transient_local() {
+    return Err(
+      @errors.RosError::unsupported(
+        "only volatile durability is supported for user topics",
+      ),
+    )
+  }
+  let topic = match
+    rmw_topic_from_options(options.topic_name(), options.type_name()) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let writer_id = match self.allocate_endpoint_id(0x03) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let registration = match
+    self.begin_publisher_registration(
+      topic,
+      options.type_hash(),
+      middleware_qos,
+      writer_id,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  match registration.publisher.reconcile_subscriptions() {
+    Ok(_) => ()
+    Err(message) => {
+      registration.publisher.stop_dispatch()
+      registration.rollback(self)
+      return Err(message)
+    }
+  }
+  if self.participant.ensure_open() is Err(message) {
+    registration.publisher.stop_dispatch()
+    registration.rollback(self)
+    return Err(message)
+  }
+  registration.commit()
+  let publisher : &@rmw.Publisher = registration.publisher
+  Ok(publisher)
+}
+
+///|
+pub impl @rmw.NodeFactory for RosMiddleware with fn create_subscription(
+  self,
+  options,
+) {
+  let middleware_qos = match MiddlewareQos::from_rmw(options.qos()) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if middleware_qos.is_transient_local() {
+    return Err(
+      @errors.RosError::unsupported(
+        "only volatile durability is supported for user topics",
+      ),
+    )
+  }
+  let topic = match
+    rmw_topic_from_options(options.topic_name(), options.type_name()) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let reader_id = match self.allocate_endpoint_id(0x04) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let endpoint_existed = self.has_local_endpoint(reader_id)
+  match
+    self.register_subscription(
+      topic,
+      options.type_hash(),
+      middleware_qos,
+      reader_id,
+    ) {
+    Ok(_) => ()
+    Err(message) => {
+      if !endpoint_existed {
+        self.rollback_endpoint(reader_id)
+      }
+      return Err(message)
+    }
+  }
+  let subscription = match
+    RmwSubscription::new(self, topic, reader_id, middleware_qos) {
+    Ok(value) => value
+    Err(message) => {
+      if !endpoint_existed {
+        self.rollback_endpoint(reader_id)
+      }
+      return Err(message)
+    }
+  }
+  match subscription.reconcile() {
+    Ok(_) => ()
+    Err(message) => {
+      subscription.abort_local()
+      if !endpoint_existed {
+        self.rollback_endpoint(reader_id)
+      }
+      return Err(message)
+    }
+  }
+  let result : &@rmw.Subscription = subscription
+  Ok(result)
+}
+
+///|
+pub impl @rmw.NodeFactory for RosMiddleware with fn create_client(self, options) {
+  match validate_service_qos(options.qos()) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let service = match
+    rmw_service_from_options(options.service_name(), options.type_name()) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let client = match
+    self.create_service_client(
+      service,
+      rmw_optional_type_hash(options.request_type_hash()),
+      rmw_optional_type_hash(options.response_type_hash()),
+      None,
+      @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let result : &@rmw.Client = client
+  Ok(result)
+}
+
+///|
+pub impl @rmw.NodeFactory for RosMiddleware with fn create_service(
+  self,
+  options,
+) {
+  match validate_service_qos(options.qos()) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let service = match
+    rmw_service_from_options(options.service_name(), options.type_name()) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let server = match
+    self.create_service_server(
+      service,
+      rmw_optional_type_hash(options.request_type_hash()),
+      rmw_optional_type_hash(options.response_type_hash()),
+      None,
+      @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let result : &@rmw.Service = server
+  Ok(result)
 }
