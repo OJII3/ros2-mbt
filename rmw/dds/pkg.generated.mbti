@@ -337,6 +337,7 @@ pub fn RosParticipant::user_socket(Self) -> @wire.Udp
 pub async fn RosParticipant::wait_for_discovery(Self, (RosDiscoveryGraph) -> Bool, timeout_ms? : Int32) -> Result[RosDiscoveryGraph, @errors.RosError]
 pub async fn RosParticipant::wait_for_discovery_until(Self, (RosDiscoveryGraph) -> Bool, Int32, String) -> Result[RosDiscoveryGraph, @errors.RosError]
 pub impl @rmw.Context for RosParticipant
+pub impl @rmw.ContextFactory for RosParticipant
 
 pub(all) struct RosParticipantDdsiConfig {
   guid_prefix : @core.GuidPrefix

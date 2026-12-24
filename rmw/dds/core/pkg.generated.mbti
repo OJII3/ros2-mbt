@@ -1,0 +1,35 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "OJII3/ros2-mbt/rmw/dds/core"
+
+import {
+  "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/rmw",
+  "OJII3/ros2-mbt/ros/endpoints",
+  "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
+  "OJII3/ros2-mbt/rtps/discovery",
+}
+
+// Values
+pub fn related_endpoint_guid(@discovery.SedpEndpointData) -> Result[@OJII3/ros2-mbt/rtps/core.Guid?, @errors.RosError]
+
+pub fn rmw_graph_from_endpoints(Array[@rmw_dds_common.ParticipantEntitiesInfo], Array[@discovery.SedpEndpointData]) -> @rmw.Graph
+
+pub fn rmw_qos_from_sedp(@discovery.SedpQos) -> Result[@rmw.Qos, @errors.RosError]
+
+pub fn ros_endpoint_has_udp_v4_locator(@discovery.SedpEndpointData) -> Bool
+
+pub fn ros_service_request_to_sedp(@endpoints.RosService, @discovery.SedpEndpointKind, @OJII3/ros2-mbt/rtps/core.Guid, qos? : @discovery.SedpQos, type_hash? : String, related_endpoint? : @OJII3/ros2-mbt/rtps/core.Guid) -> Result[@discovery.SedpEndpointData, @errors.RosError]
+
+pub fn ros_service_response_to_sedp(@endpoints.RosService, @discovery.SedpEndpointKind, @OJII3/ros2-mbt/rtps/core.Guid, qos? : @discovery.SedpQos, type_hash? : String, related_endpoint? : @OJII3/ros2-mbt/rtps/core.Guid) -> Result[@discovery.SedpEndpointData, @errors.RosError]
+
+pub fn ros_topic_to_sedp(@endpoints.RosTopic, @discovery.SedpEndpointKind, @OJII3/ros2-mbt/rtps/core.Guid, qos? : @discovery.SedpQos, type_hash? : String) -> Result[@discovery.SedpEndpointData, @errors.RosError]
+
+pub fn sedp_qos_from_rmw(@rmw.Qos) -> Result[@discovery.SedpQos, @errors.RosError]
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

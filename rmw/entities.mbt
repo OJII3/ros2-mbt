@@ -104,6 +104,13 @@ pub(open) trait Subscription {
 pub(open) trait Client {
   /// Send a serialized request and wait for the serialized response.
   async fn call(Self, Bytes) -> Result[Bytes, @errors.RosError]
+  /// Send a serialized request and return its correlation token.
+  async fn request(Self, Bytes) -> Result[RequestToken, @errors.RosError]
+  /// Wait for and return the serialized response for a request token.
+  async fn receive_response(Self, RequestToken) -> Result[
+    Bytes,
+    @errors.RosError,
+  ]
   /// Return the ROS service name.
   fn service_name(Self) -> String
   /// Return the full ROS service type path.

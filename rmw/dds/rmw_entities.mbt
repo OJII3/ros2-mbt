@@ -10,6 +10,56 @@ pub impl @rmw.Context for RosParticipant with fn close(self) {
 }
 
 ///|
+/// RMW context factory implemented for a DDS participant.
+///
+/// `create_node` consumes the `RosParticipant` as the context and returns the
+/// participant's single node, a `RosMiddleware` handle. The node identity is
+/// configured on the participant, so a second call is rejected with
+/// `InvalidState` rather than overwriting it, and a closed participant is
+/// rejected without creating middleware. Closing the node closes the
+/// participant. If setup fails after the middleware is created, the middleware
+/// closes the participant before returning the error.
+pub impl @rmw.ContextFactory for RosParticipant with fn create_node(
+  self,
+  node_namespace,
+  node_name,
+) {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  if self.ros_graph.ros_node_namespace is Some(_) ||
+    self.ros_graph.ros_node_name is Some(_) {
+    return Err(
+      @errors.RosError::invalid_state(
+        "a node already exists for this ROS participant",
+      ),
+    )
+  }
+  let lock = @async.Mutex()
+  let middleware = RosMiddleware::new(
+    self,
+    RosEndpointDispatcher::new_buffering_unmatched(),
+    lock,
+  )
+  match middleware.set_node_identity(node_namespace, node_name) {
+    Ok(_) => ()
+    Err(message) => {
+      middleware.close()
+      return Err(message)
+    }
+  }
+  match middleware.trigger_default_ros_discovery_info() {
+    Ok(_) => ()
+    Err(message) => {
+      middleware.close()
+      return Err(message)
+    }
+  }
+  let node : &@rmw.Node = middleware
+  Ok(node)
+}
+
+///|
 /// RMW node contract implemented for the node middleware handle.
 pub impl @rmw.Node for RosMiddleware with fn set_node_identity(
   self,
@@ -114,6 +164,31 @@ pub impl @rmw.Client for RosServiceClient with fn call(self, payload) {
   let identity = match RosServiceClient::request(self, payload) {
     Ok(value) => value
     Err(message) => return Err(message)
+  }
+  match RosServiceClient::receive_response(self, identity) {
+    Ok((response, _source)) => Ok(response)
+    Err(message) => Err(message)
+  }
+}
+
+///|
+pub impl @rmw.Client for RosServiceClient with fn request(self, payload) {
+  match RosServiceClient::request(self, payload) {
+    Ok(identity) => Ok(@rmw.RequestToken::new(identity.to_bytes()))
+    Err(message) => Err(message)
+  }
+}
+
+///|
+pub impl @rmw.Client for RosServiceClient with fn receive_response(self, token) {
+  let identity = match @core.SampleIdentity::from_bytes(token.to_bytes()) {
+    Ok(value) => value
+    Err(_) =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          "the service response token is invalid",
+        ),
+      )
   }
   match RosServiceClient::receive_response(self, identity) {
     Ok((response, _source)) => Ok(response)

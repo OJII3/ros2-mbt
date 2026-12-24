@@ -100,6 +100,31 @@ async fn[C : @rmw.Client] rmw_client_close(
 }
 
 ///|
+async fn[C : @rmw.Client] rmw_client_request(
+  client : C,
+  payload : Bytes,
+) -> Result[@rmw.RequestToken, @errors.RosError] {
+  client.request(payload)
+}
+
+///|
+async fn[C : @rmw.Client] rmw_client_receive_response(
+  client : C,
+  token : @rmw.RequestToken,
+) -> Result[Bytes, @errors.RosError] {
+  client.receive_response(token)
+}
+
+///|
+async fn[F : @rmw.ContextFactory] rmw_context_factory_create_node(
+  factory : F,
+  node_namespace : String,
+  node_name : String,
+) -> Result[&@rmw.Node, @errors.RosError] {
+  factory.create_node(node_namespace, node_name)
+}
+
+///|
 fn[S : @rmw.Service] rmw_service_take(
   service : S,
 ) -> Result[@rmw.ServiceRequest?, @errors.RosError] {
@@ -139,6 +164,55 @@ async test "rmw Context is implemented for RosParticipant" {
   let graph = rmw_context_graph(context.participant)
   assert_eq(graph.node_names().length(), 0)
   rmw_context_close(context.participant)
+}
+
+///|
+async test "rmw ContextFactory creates a node for RosParticipant" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let node = rmw_context_factory_create_node(
+    context.participant,
+    "/demo",
+    "factory_node",
+  ).unwrap()
+  let graph = node.graph()
+  assert_eq(graph.node_names().length(), 1)
+  assert_eq(graph.node_names()[0].full_name(), "/demo/factory_node")
+  node.close()
+}
+
+///|
+async test "rmw ContextFactory rejects a second node for one participant" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let first = rmw_context_factory_create_node(
+    context.participant,
+    "/demo",
+    "first_node",
+  ).unwrap()
+  match
+    rmw_context_factory_create_node(context.participant, "/demo", "second_node") {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("a context must create at most one node")
+  }
+  let graph = first.graph()
+  assert_eq(graph.node_names().length(), 1)
+  assert_eq(graph.node_names()[0].full_name(), "/demo/first_node")
+  first.close()
+}
+
+///|
+async test "rmw ContextFactory rejects a closed participant without creating a node" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  context.participant.close()
+  match
+    rmw_context_factory_create_node(context.participant, "/demo", "closed_node") {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("a closed participant must not create a node")
+  }
+  assert_eq(rmw_context_graph(context.participant).node_names().length(), 0)
+  assert_eq(context.participant.local_endpoints().length(), 0)
 }
 
 ///|
@@ -367,6 +441,97 @@ async test "rmw Client and Service are implemented for service endpoints" {
     @rmw.ServiceRequest::new(b"request", identity.to_bytes()),
     b"response",
   )
+  rmw_client_close(client).unwrap()
+  rmw_service_close(server).unwrap()
+}
+
+///|
+async test "rmw Client request and receive_response convert request tokens" {
+  let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer socket.close()
+  let client = RosServiceClient::new(
+    dispatch_test_client_config(
+      dispatch_test_prefix(2, 3),
+      dispatch_test_prefix(0, 1),
+      socket,
+    ),
+  ).unwrap()
+  let token = rmw_client_request(client, b"request").unwrap()
+  let expected = @core.SampleIdentity::new(
+    @core.Guid::new(
+      dispatch_test_prefix(2, 3),
+      @core.EntityId::new(b"crs", 0xC7).unwrap(),
+    ),
+    1L,
+  ).unwrap()
+  assert_eq(token.to_bytes(), expected.to_bytes())
+  let invalid_length = rmw_client_receive_response(
+    client,
+    @rmw.RequestToken::new(b"short"),
+  )
+  match invalid_length {
+    Err(error) => {
+      assert_eq(error.kind(), InvalidArgument)
+      assert_eq(error.message(), "the service response token is invalid")
+    }
+    Ok(_) => fail("a malformed request token must be rejected")
+  }
+  let invalid_bytes = rmw_client_receive_response(
+    client,
+    @rmw.RequestToken::new(
+      Bytes::from_array([
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      ]),
+    ),
+  )
+  match invalid_bytes {
+    Err(error) => {
+      assert_eq(error.kind(), InvalidArgument)
+      assert_eq(error.message(), "the service response token is invalid")
+    }
+    Ok(_) => fail("an invalid request token must be rejected")
+  }
+  rmw_client_close(client).unwrap()
+}
+
+///|
+async test "rmw Client request and Service response round trip through receive_response" {
+  let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer socket.close()
+  let client_prefix = dispatch_test_prefix(0, 1)
+  let server_prefix = dispatch_test_prefix(2, 3)
+  let client = RosServiceClient::new(
+    dispatch_test_client_config(client_prefix, server_prefix, socket),
+  ).unwrap()
+  let server = RosServiceServer::new(
+    dispatch_test_server_config(server_prefix, client_prefix, socket),
+  ).unwrap()
+  let token = rmw_client_request(client, b"request").unwrap()
+  let (request_message, request_source) = test_receive(() => {
+    receive_message(socket)
+  }).unwrap()
+  server.handle_message(request_message, request_source).unwrap()
+  let (request_heartbeat, request_heartbeat_source) = test_receive(() => {
+    receive_message(socket)
+  }).unwrap()
+  server.handle_message(request_heartbeat, request_heartbeat_source).unwrap()
+  let request = match rmw_service_take(server).unwrap() {
+    Some(value) => value
+    None => fail("the service server did not receive the request")
+  }
+  assert_eq(request.payload(), b"request")
+  assert_eq(request.token(), token.to_bytes())
+  rmw_service_respond(server, request, b"response").unwrap()
+  let (response_message, response_source) = test_receive(() => {
+    receive_message(socket)
+  }).unwrap()
+  client.handle_message(response_message, response_source).unwrap()
+  let (response_heartbeat, response_heartbeat_source) = test_receive(() => {
+    receive_message(socket)
+  }).unwrap()
+  client.handle_message(response_heartbeat, response_heartbeat_source).unwrap()
+  let response = test_receive(() => rmw_client_receive_response(client, token)).unwrap()
+  assert_eq(response, b"response")
   rmw_client_close(client).unwrap()
   rmw_service_close(server).unwrap()
 }

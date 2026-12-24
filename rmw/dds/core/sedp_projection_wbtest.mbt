@@ -1,10 +1,10 @@
 ///|
-fn sedp_test_guid(kind : Byte) -> @core.Guid {
-  let prefix = @core.GuidPrefix::from_array([
+fn sedp_test_guid(kind : Byte) -> @rtps_core.Guid {
+  let prefix = @rtps_core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let entity_id = @core.EntityId::new(b"abc", kind).unwrap()
-  @core.Guid::new(prefix, entity_id)
+  let entity_id = @rtps_core.EntityId::new(b"abc", kind).unwrap()
+  @rtps_core.Guid::new(prefix, entity_id)
 }
 
 ///|

@@ -730,7 +730,7 @@ pub fn MiddlewarePublisher::matches(
   match endpoint.qos() {
     Ok(requested) =>
       MiddlewareQos::from_backend(requested).compatible_with(self.info.qos) &&
-      ros_endpoint_has_udp_v4_locator(endpoint)
+      @dds_core.ros_endpoint_has_udp_v4_locator(endpoint)
     Err(_) => false
   }
 }
@@ -783,7 +783,7 @@ pub fn middleware_matches_reader(
 ) -> Bool {
   if publication.topic_name() != topic.dds_name() ||
     publication.type_name() != topic.dds_type_name() ||
-    !ros_endpoint_has_udp_v4_locator(publication) {
+    !@dds_core.ros_endpoint_has_udp_v4_locator(publication) {
     return false
   }
   match publication.qos() {

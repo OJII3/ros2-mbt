@@ -1,0 +1,8 @@
+import {
+  "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/ros" @ros_types,
+  "OJII3/ros2-mbt/ros/names",
+  "OJII3/ros2-mbt/rmw",
+  "OJII3/ros2-mbt/rtps/core" @rtps_core,
+  "OJII3/ros2-mbt/rtps/discovery" @rtps_discovery,
+}

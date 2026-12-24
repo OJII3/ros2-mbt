@@ -298,7 +298,7 @@ pub fn RosGraph::match_publication(
     Err(_) => return Ok(())
   }
   if qos.durability() != @rtps_discovery.DURABILITY_TRANSIENT_LOCAL ||
-    !ros_endpoint_has_udp_v4_locator(publication) {
+    !@dds_core.ros_endpoint_has_udp_v4_locator(publication) {
     return Ok(())
   }
   let reader_id = match self.graph_subscription_id {
@@ -344,7 +344,7 @@ pub async fn RosGraph::match_subscription(
     Ok(_) => ()
     Err(_) => return Ok(())
   }
-  if !ros_endpoint_has_udp_v4_locator(subscription) {
+  if !@dds_core.ros_endpoint_has_udp_v4_locator(subscription) {
     return Ok(())
   }
   let writer_id = match self.graph_publication_id {

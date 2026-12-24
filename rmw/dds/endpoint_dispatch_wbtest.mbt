@@ -16,10 +16,9 @@ fn dispatch_test_service() -> @ros_types.RosService {
 ///|
 fn dispatch_test_add_locator(
   endpoint : @rtps_discovery.SedpEndpointData,
+  socket : @wire.Udp,
 ) -> Unit {
-  endpoint.add_unicast_locator(
-    @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
-  )
+  endpoint.add_unicast_locator(socket.local_unicast_locator().unwrap())
 }
 
 ///|
@@ -39,14 +38,14 @@ fn dispatch_test_client_config(
     @core.Guid::new(remote_prefix, remote_request_reader_id),
     related_endpoint=@core.Guid::new(remote_prefix, remote_response_writer_id),
   ).unwrap()
-  dispatch_test_add_locator(request_subscription)
+  dispatch_test_add_locator(request_subscription, socket)
   let response_publication = ros_service_response_to_sedp(
     service,
     Publication,
     @core.Guid::new(remote_prefix, remote_response_writer_id),
     related_endpoint=@core.Guid::new(remote_prefix, remote_request_reader_id),
   ).unwrap()
-  dispatch_test_add_locator(response_publication)
+  dispatch_test_add_locator(response_publication, socket)
   {
     service,
     request_socket: socket,
@@ -78,14 +77,14 @@ fn dispatch_test_server_config(
     @core.Guid::new(remote_prefix, remote_request_writer_id),
     related_endpoint=@core.Guid::new(remote_prefix, remote_response_reader_id),
   ).unwrap()
-  dispatch_test_add_locator(request_publication)
+  dispatch_test_add_locator(request_publication, socket)
   let response_subscription = ros_service_response_to_sedp(
     service,
     Subscription,
     @core.Guid::new(remote_prefix, remote_response_reader_id),
     related_endpoint=@core.Guid::new(remote_prefix, remote_request_writer_id),
   ).unwrap()
-  dispatch_test_add_locator(response_subscription)
+  dispatch_test_add_locator(response_subscription, socket)
   {
     service,
     request_socket: socket,
@@ -115,7 +114,7 @@ fn dispatch_test_subscription(
     @core.Guid::new(remote_prefix, @core.EntityId::new(b"pub", 0xC2).unwrap()),
     qos=@rtps_discovery.SedpQos::reliable(),
   ).unwrap()
-  dispatch_test_add_locator(publication)
+  dispatch_test_add_locator(publication, socket)
   ReliableRosSubscription::new_for_publication({
     topic,
     socket,
