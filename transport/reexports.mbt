@@ -6,22 +6,7 @@
 /// lower-level transport types are needed.
 
 ///|
-pub using @dds {
-  type RosDiscoveryGraph,
-  type RosParticipant,
-  type RosParticipantDdsiConfig,
-  type RosServiceClient,
-  type RosServiceServer,
-  type RosServiceWireFormat,
-}
-
-///|
 pub using @ros_transport {
-  ros_participant_create_action_client,
-  ros_participant_create_action_client_for,
-  ros_participant_create_action_server,
-  ros_participant_create_action_server_for,
-  ros_participant_create_parameter_client,
   type Executor,
   type RosActionClient,
   type RosActionGoalHandle,
@@ -32,6 +17,8 @@ pub using @ros_transport {
   type RosNode,
   type RosNodePublisher,
   type RosParameterClient,
+  type RosServiceClient,
+  type RosServiceServer,
   type RosSubscriptionHandle,
   type RosTimerHandle,
 }

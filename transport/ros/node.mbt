@@ -95,7 +95,7 @@ pub struct RosTimerHandle {
 
 ///|
 /// This configures the ROS node identity and builtin ROS graph endpoints.
-pub async fn RosNode::new(
+async fn RosNode::new(
   participant : @rmw_dds.RosParticipant,
   node_namespace : String,
   node_name : String,
@@ -256,11 +256,9 @@ pub async fn[T] RosNodePublisher::cancel(
 }
 
 ///|
-/// Return the local entity ID used by this publisher.
-pub fn[T] RosNodePublisher::writer_id(
-  self : RosNodePublisher[T],
-) -> @core.EntityId {
-  self.writer_id
+/// Return the local entity ID used by this publisher as opaque bytes.
+pub fn[T] RosNodePublisher::writer_id(self : RosNodePublisher[T]) -> Bytes {
+  self.writer_id.to_bytes()
 }
 
 ///|

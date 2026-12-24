@@ -824,7 +824,7 @@ async test "RosNodePublisher reports the matched subscriber count" {
 
   publisher.publish("data").unwrap()
   assert_eq(publisher.pending_sample_count(), 1)
-  let writer_id = publisher.writer_id()
+  let writer_id = @core.EntityId::from_bytes(publisher.writer_id()).unwrap()
   let acknack = @core.AckNackSubmessage::new(
     subscriber_id,
     writer_id,

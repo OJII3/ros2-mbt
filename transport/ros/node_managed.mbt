@@ -50,18 +50,26 @@ pub async fn RosNode::create_service_client(
   service : @ros_types.RosService,
   request_type_hash? : String,
   response_type_hash? : String,
-  wire_format? : @rmw_dds.RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[@rmw_dds.RosServiceClient, @errors.RosError] {
-  self.create_managed_endpoint(
-    async fn() {
-      self.middleware.create_service_client(
-        service, request_type_hash, response_type_hash, wire_format, timeout_ms,
-      )
-    },
-    fn(node, endpoint) { node.service_clients.push(endpoint) },
-    async fn(endpoint) { endpoint.close() },
-  )
+) -> Result[RosServiceClient, @errors.RosError] {
+  let client = match
+    self.create_managed_endpoint(
+      async fn() {
+        self.middleware.create_service_client(
+          service,
+          request_type_hash,
+          response_type_hash,
+          None,
+          timeout_ms,
+        )
+      },
+      fn(node, endpoint) { node.service_clients.push(endpoint) },
+      async fn(endpoint) { endpoint.close() },
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok(RosServiceClient::from_inner(client))
 }
 
 ///|
@@ -69,14 +77,12 @@ pub async fn RosNode::create_service_client(
 pub async fn[Req, Res] RosNode::create_service_client_for(
   self : RosNode,
   service_type : @ros_types.RosServiceType[Req, Res],
-  wire_format? : @rmw_dds.RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[@rmw_dds.RosServiceClient, @errors.RosError] {
+) -> Result[RosServiceClient, @errors.RosError] {
   self.create_service_client(
     service_type.service(),
     request_type_hash=service_type.request_type().type_hash(),
     response_type_hash=service_type.response_type().type_hash(),
-    wire_format?,
     timeout_ms~,
   )
 }
@@ -92,18 +98,26 @@ pub async fn RosNode::create_service_server(
   service : @ros_types.RosService,
   request_type_hash? : String,
   response_type_hash? : String,
-  wire_format? : @rmw_dds.RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[@rmw_dds.RosServiceServer, @errors.RosError] {
-  self.create_managed_endpoint(
-    async fn() {
-      self.middleware.create_service_server(
-        service, request_type_hash, response_type_hash, wire_format, timeout_ms,
-      )
-    },
-    fn(node, endpoint) { node.service_servers.push(endpoint) },
-    async fn(endpoint) { endpoint.close() },
-  )
+) -> Result[RosServiceServer, @errors.RosError] {
+  let server = match
+    self.create_managed_endpoint(
+      async fn() {
+        self.middleware.create_service_server(
+          service,
+          request_type_hash,
+          response_type_hash,
+          None,
+          timeout_ms,
+        )
+      },
+      fn(node, endpoint) { node.service_servers.push(endpoint) },
+      async fn(endpoint) { endpoint.close() },
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok(RosServiceServer::from_inner(server))
 }
 
 ///|
@@ -111,14 +125,12 @@ pub async fn RosNode::create_service_server(
 pub async fn[Req, Res] RosNode::create_service_server_for(
   self : RosNode,
   service_type : @ros_types.RosServiceType[Req, Res],
-  wire_format? : @rmw_dds.RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[@rmw_dds.RosServiceServer, @errors.RosError] {
+) -> Result[RosServiceServer, @errors.RosError] {
   self.create_service_server(
     service_type.service(),
     request_type_hash=service_type.request_type().type_hash(),
     response_type_hash=service_type.response_type().type_hash(),
-    wire_format?,
     timeout_ms~,
   )
 }
@@ -129,7 +141,6 @@ pub async fn RosNode::create_action_client(
   self : RosNode,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format? : @rmw_dds.RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionClient, @errors.RosError] {
   self.create_managed_endpoint(
@@ -138,7 +149,7 @@ pub async fn RosNode::create_action_client(
         self.middleware.participant(),
         action,
         type_hashes,
-        wire_format,
+        None,
         timeout_ms,
         self.middleware.dispatch_ownership(),
       )
@@ -154,15 +165,9 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_client_for(
   self : RosNode,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format? : @rmw_dds.RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionClient, @errors.RosError] {
-  self.create_action_client(
-    action_type.action(),
-    type_hashes,
-    wire_format?,
-    timeout_ms~,
-  )
+  self.create_action_client(action_type.action(), type_hashes, timeout_ms~)
 }
 
 ///|
@@ -171,7 +176,6 @@ pub async fn RosNode::create_action_server(
   self : RosNode,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format? : @rmw_dds.RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionServer, @errors.RosError] {
   self.create_managed_endpoint(
@@ -180,7 +184,7 @@ pub async fn RosNode::create_action_server(
         self.middleware.participant(),
         action,
         type_hashes,
-        wire_format,
+        None,
         timeout_ms,
         self.middleware.dispatch_ownership(),
       )
@@ -196,15 +200,9 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_server_for(
   self : RosNode,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format? : @rmw_dds.RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionServer, @errors.RosError] {
-  self.create_action_server(
-    action_type.action(),
-    type_hashes,
-    wire_format?,
-    timeout_ms~,
-  )
+  self.create_action_server(action_type.action(), type_hashes, timeout_ms~)
 }
 
 ///|

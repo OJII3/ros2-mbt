@@ -51,7 +51,7 @@ fn add_topic_endpoint(
 
 ///|
 fn topic_summaries(
-  graph : @transport.RosDiscoveryGraph,
+  graph : @rmw_dds.RosDiscoveryGraph,
   include_hidden_topics : Bool,
 ) -> Array[TopicSummary] {
   let topics : Array[TopicSummary] = []

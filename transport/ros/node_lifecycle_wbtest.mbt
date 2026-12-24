@@ -938,7 +938,7 @@ async test "transient-local publisher rejection consumes no endpoint id" {
     .unwrap()
   assert_eq(helper.participant.next_entity_key, initial_key + 1U)
   assert_eq(
-    publisher.writer_id().key()[2].to_int(),
+    @core.EntityId::from_bytes(publisher.writer_id()).unwrap().key()[2].to_int(),
     initial_key.reinterpret_as_int(),
   )
 }
@@ -1041,7 +1041,7 @@ async test "concurrent publishers serialize writer state and deliver every sampl
     Publication,
     @core.Guid::new(
       helper.participant.participant().participant_guid().prefix(),
-      publisher.writer_id(),
+      @core.EntityId::from_bytes(publisher.writer_id()).unwrap(),
     ),
     qos=@rtps_discovery.SedpQos::reliable(),
   ).unwrap()

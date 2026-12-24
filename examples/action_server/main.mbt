@@ -7,7 +7,7 @@ priv struct FibonacciServerState {
   mut finished_status : Int32?
   mut cancel_requested : Bool
   mut pending_result_goal_id : Bytes
-  mut pending_result_identity : @rtps.SampleIdentity?
+  mut pending_result_identity : @rmw.RequestToken?
 }
 
 ///|
@@ -32,7 +32,7 @@ async fn respond_pending_result(
     @example_interfaces.FibonacciResult,
     @example_interfaces.FibonacciFeedback,
   ],
-  identity : @rtps.SampleIdentity,
+  identity : @rmw.RequestToken,
   status : Int32,
   sequence : Array[Int32],
 ) -> Result[Unit, @errors.RosError] {

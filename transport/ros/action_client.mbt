@@ -18,9 +18,8 @@ priv struct RosActionClientConfig {
 /// A ROS 2 action client composed from its three service clients and two
 /// reliable topic subscriptions.
 ///
-/// Create clients with `ros_participant_create_action_client` (or
-/// `ros_participant_create_action_client_for`) or
-/// `RosNode::create_action_client` (or `RosNode::create_action_client_for`);
+/// Create clients with `RosNode::create_action_client` (or
+/// `RosNode::create_action_client_for`);
 /// call `close` to unregister the endpoints they own. The typed methods
 /// (`send_goal`, `get_result`, `receive_feedback`, `receive_goal_feedback`, and
 /// `cancel_goal`) take a `RosActionType` and exchange typed goal, result, and

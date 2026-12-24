@@ -175,3 +175,55 @@ fn DispatchTestParticipant::close(self : DispatchTestParticipant) -> Unit {
   self.discovery_socket.close()
   self.user_socket.close()
 }
+
+///|
+/// Create a managed action client bound to the participant dispatcher.
+async fn ros_participant_create_action_client(
+  self : @rmw_dds.RosParticipant,
+  action : @ros_types.RosAction,
+  type_hashes : @ros_types.RosActionTypeHashes,
+  timeout_ms : Int32,
+) -> Result[RosActionClient, @errors.RosError] {
+  create_action_client_with_dispatch(
+    self,
+    action,
+    type_hashes,
+    None,
+    timeout_ms,
+    self.dispatch_ownership(),
+  )
+}
+
+///|
+/// Create a managed action server bound to the participant dispatcher.
+async fn ros_participant_create_action_server(
+  self : @rmw_dds.RosParticipant,
+  action : @ros_types.RosAction,
+  type_hashes : @ros_types.RosActionTypeHashes,
+  timeout_ms : Int32,
+) -> Result[RosActionServer, @errors.RosError] {
+  create_action_server_with_dispatch(
+    self,
+    action,
+    type_hashes,
+    None,
+    timeout_ms,
+    self.dispatch_ownership(),
+  )
+}
+
+///|
+/// Create a managed parameter client for the six standard parameter services
+/// of `target` (a fully qualified node name or parameter service prefix).
+async fn ros_participant_create_parameter_client(
+  self : @rmw_dds.RosParticipant,
+  target : String,
+  timeout_ms : Int32,
+) -> Result[RosParameterClient, @errors.RosError] {
+  create_parameter_client_with_dispatch(
+    self,
+    target,
+    timeout_ms,
+    self.dispatch_ownership(),
+  )
+}

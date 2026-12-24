@@ -239,44 +239,6 @@ async fn create_action_client_with_dispatch(
 }
 
 ///|
-/// Create a managed action client bound to the participant dispatcher.
-pub async fn ros_participant_create_action_client(
-  self : @rmw_dds.RosParticipant,
-  action : @ros_types.RosAction,
-  type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format? : @rmw_dds.RosServiceWireFormat,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[RosActionClient, @errors.RosError] {
-  create_action_client_with_dispatch(
-    self,
-    action,
-    type_hashes,
-    wire_format,
-    timeout_ms,
-    self.dispatch_ownership(),
-  )
-}
-
-///|
-/// Managed typed action client constructor using the action descriptor from
-/// `action_type`. Wire type hashes are supplied explicitly by `type_hashes`.
-pub async fn[GoalMsg, ResultMsg, FeedbackMsg] ros_participant_create_action_client_for(
-  self : @rmw_dds.RosParticipant,
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
-  type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format? : @rmw_dds.RosServiceWireFormat,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[RosActionClient, @errors.RosError] {
-  ros_participant_create_action_client(
-    self,
-    action_type.action(),
-    type_hashes,
-    wire_format?,
-    timeout_ms~,
-  )
-}
-
-///|
 /// Create a managed action server that registers its three service server
 /// endpoint pairs and feedback/status topic publications, discovers the remote
 /// action client, constructs the composed server, and owns all registered
@@ -524,42 +486,4 @@ async fn create_action_server_with_dispatch(
       Err(message)
     }
   }
-}
-
-///|
-/// Create a managed action server bound to the participant dispatcher.
-pub async fn ros_participant_create_action_server(
-  self : @rmw_dds.RosParticipant,
-  action : @ros_types.RosAction,
-  type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format? : @rmw_dds.RosServiceWireFormat,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[RosActionServer, @errors.RosError] {
-  create_action_server_with_dispatch(
-    self,
-    action,
-    type_hashes,
-    wire_format,
-    timeout_ms,
-    self.dispatch_ownership(),
-  )
-}
-
-///|
-/// Managed typed action server constructor using the action descriptor from
-/// `action_type`. Wire type hashes are supplied explicitly by `type_hashes`.
-pub async fn[GoalMsg, ResultMsg, FeedbackMsg] ros_participant_create_action_server_for(
-  self : @rmw_dds.RosParticipant,
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
-  type_hashes : @ros_types.RosActionTypeHashes,
-  wire_format? : @rmw_dds.RosServiceWireFormat,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[RosActionServer, @errors.RosError] {
-  ros_participant_create_action_server(
-    self,
-    action_type.action(),
-    type_hashes,
-    wire_format?,
-    timeout_ms~,
-  )
 }

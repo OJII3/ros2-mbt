@@ -43,7 +43,7 @@ async fn serve_once(
   let timer = match
     node.create_timer(20, async fn() {
       match server.take_request_for(service_type) {
-        Ok(Some((request, identity, _))) => {
+        Ok(Some((request, identity))) => {
           let response = @example_interfaces.AddTwoIntsResponse::new(
             request.a() + request.b(),
           )

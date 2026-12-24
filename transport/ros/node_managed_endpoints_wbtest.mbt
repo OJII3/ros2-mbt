@@ -212,14 +212,14 @@ fn ManagedSpinState::new() -> ManagedSpinState {
 
 ///|
 async fn respond_pending_add(
-  server : @rmw_dds.RosServiceServer,
+  server : RosServiceServer,
   service_type : @ros_types.RosServiceType[
     ManagedAddRequest,
     ManagedAddResponse,
   ],
 ) -> Result[Unit, @errors.RosError] {
   match server.take_request_for(service_type) {
-    Ok(Some((request, identity, _))) => {
+    Ok(Some((request, identity))) => {
       let response = ManagedAddResponse::{ sum: request.a + request.b, }
       server.respond_for(service_type, identity, response)
     }
@@ -291,22 +291,18 @@ async test "node service endpoints share executor dispatch for concurrent calls"
         spin.done = true
       }
       wait_executor_running(executor)
-      let mut client1_result : Result[
-        @rmw_dds.RosServiceClient,
-        @errors.RosError,
-      ] = Err(@errors.RosError::invalid_state("client 1 creation did not run"))
-      let mut client2_result : Result[
-        @rmw_dds.RosServiceClient,
-        @errors.RosError,
-      ] = Err(@errors.RosError::invalid_state("client 2 creation did not run"))
-      let mut server1_result : Result[
-        @rmw_dds.RosServiceServer,
-        @errors.RosError,
-      ] = Err(@errors.RosError::invalid_state("server 1 creation did not run"))
-      let mut server2_result : Result[
-        @rmw_dds.RosServiceServer,
-        @errors.RosError,
-      ] = Err(@errors.RosError::invalid_state("server 2 creation did not run"))
+      let mut client1_result : Result[RosServiceClient, @errors.RosError] = Err(
+        @errors.RosError::invalid_state("client 1 creation did not run"),
+      )
+      let mut client2_result : Result[RosServiceClient, @errors.RosError] = Err(
+        @errors.RosError::invalid_state("client 2 creation did not run"),
+      )
+      let mut server1_result : Result[RosServiceServer, @errors.RosError] = Err(
+        @errors.RosError::invalid_state("server 1 creation did not run"),
+      )
+      let mut server2_result : Result[RosServiceServer, @errors.RosError] = Err(
+        @errors.RosError::invalid_state("server 2 creation did not run"),
+      )
       @async.with_task_group() <| setup => {
         setup.spawn_bg() <| () => {
           client1_result = fixture.client_node.create_service_client_for(
@@ -433,10 +429,9 @@ async test "node parameter client shares executor dispatch across six services" 
       let mut client_result : Result[RosParameterClient, @errors.RosError] = Err(
         @errors.RosError::invalid_state("parameter client did not run"),
       )
-      let mut servers_result : Result[
-        Array[@rmw_dds.RosServiceServer],
-        @errors.RosError,
-      ] = Err(@errors.RosError::invalid_state("parameter servers did not run"))
+      let mut servers_result : Result[Array[RosServiceServer], @errors.RosError] = Err(
+        @errors.RosError::invalid_state("parameter servers did not run"),
+      )
       @async.with_task_group() <| setup => {
         setup.spawn_bg() <| () => {
           client_result = fixture.client_node.create_parameter_client(
@@ -445,7 +440,7 @@ async test "node parameter client shares executor dispatch across six services" 
           )
         }
         setup.spawn_bg() <| () => {
-          let servers : Array[@rmw_dds.RosServiceServer] = []
+          let servers : Array[RosServiceServer] = []
           for (suffix, type_name) in specs {
             let service = @ros_types.RosService::from_name(
               "/node/" + suffix,
@@ -474,7 +469,7 @@ async test "node parameter client shares executor dispatch across six services" 
       let timer = fixture.server_node
         .create_timer(10, async fn() {
           match get_types_server.take_request() {
-            Ok(Some((_, identity, _))) => {
+            Ok(Some((_, identity))) => {
               let writer = @cdr.Writer::new()
               writer.write_u32(1U)
               writer.write_u8(2)
@@ -484,7 +479,7 @@ async test "node parameter client shares executor dispatch across six services" 
             Err(message) => return Err(message)
           }
           match set_server.take_request() {
-            Ok(Some((_, identity, _))) => {
+            Ok(Some((_, identity))) => {
               let writer = @cdr.Writer::new()
               writer.write_u32(1U)
               let result = @ros_types.RosParameterSetResult::new(true, "")
@@ -1064,7 +1059,7 @@ async test "closing node during managed discovery rejects factory without endpoi
   let fixture = managed_node_fixture()
   defer fixture.close()
   let service_type = managed_add_service_type("/race_service")
-  let mut result : Result[@rmw_dds.RosServiceClient, @errors.RosError] = Err(
+  let mut result : Result[RosServiceClient, @errors.RosError] = Err(
     @errors.RosError::invalid_state("factory did not run"),
   )
   let mut finished = false

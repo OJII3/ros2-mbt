@@ -332,7 +332,7 @@ async test "managed action client registers resources and closes cleanly" {
     context.participant,
     action,
     managed_test_action_hashes(),
-    timeout_ms=1000,
+    1000,
   ).unwrap()
   assert_eq(client.action().ros_name(), "/fibonacci")
   assert_eq(context.participant.local_endpoints().length(), 8)
@@ -375,7 +375,7 @@ async test "managed action server registers resources and closes cleanly" {
     context.participant,
     action,
     managed_test_action_hashes(),
-    timeout_ms=1000,
+    1000,
   ).unwrap()
   assert_eq(server.action().ros_name(), "/fibonacci")
   assert_eq(context.participant.local_endpoints().length(), 8)
@@ -400,7 +400,7 @@ async test "managed action factories roll back on discovery timeout" {
       context.participant,
       action,
       hashes,
-      timeout_ms=20,
+      20,
     ) {
     Ok(_) => fail("action client discovery succeeded without a peer")
     Err(message) => assert_eq(message.kind(), Timeout)
@@ -411,7 +411,7 @@ async test "managed action factories roll back on discovery timeout" {
       context.participant,
       action,
       hashes,
-      timeout_ms=20,
+      20,
     ) {
     Ok(_) => fail("action server discovery succeeded without a peer")
     Err(message) => assert_eq(message.kind(), Timeout)
@@ -451,7 +451,7 @@ async test "parameter discovery and managed client use the target node prefix" {
   let client = ros_participant_create_parameter_client(
     context.participant,
     "/node",
-    timeout_ms=1000,
+    1000,
   ).unwrap()
   assert_eq(context.participant.local_endpoints().length(), 12)
   client.close().unwrap()
@@ -467,11 +467,7 @@ async test "managed parameter client rolls back all endpoints on timeout" {
   let context = managed_test_context()
   defer context.close()
   match
-    ros_participant_create_parameter_client(
-      context.participant,
-      "/node",
-      timeout_ms=20,
-    ) {
+    ros_participant_create_parameter_client(context.participant, "/node", 20) {
     Ok(_) => fail("parameter client discovery succeeded without a peer")
     Err(message) => assert_eq(message.kind(), Timeout)
   }
