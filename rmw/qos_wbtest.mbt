@@ -79,13 +79,20 @@ test "QoS compatibility mirrors offered vs requested rules" {
     Duration::from_seconds(2),
   )
   let looser_offered = Qos::reliable().with_deadline(Duration::from_seconds(3))
+  let infinite_deadline = Qos::reliable().with_deadline(Duration::infinite())
   assert_true(offered_deadline.compatible_with(requested_deadline))
   assert_true(offered_deadline.compatible_with(looser_offered))
   assert_false(looser_offered.compatible_with(requested_deadline))
-  // This model's compatibility calculation treats unspecified as infinite,
-  // matching rmw_dds_common's QoS compatibility behavior.
+  // rmw_dds_common distinguishes an unspecified request from an explicit
+  // infinite duration: U -> F and U -> I fail, while F -> U, I -> U, F -> I,
+  // I -> F, and I -> I follow the finite/infinite order.
   assert_false(reliable.compatible_with(requested_deadline))
+  assert_false(reliable.compatible_with(infinite_deadline))
   assert_true(offered_deadline.compatible_with(reliable))
+  assert_true(infinite_deadline.compatible_with(reliable))
+  assert_true(offered_deadline.compatible_with(infinite_deadline))
+  assert_false(infinite_deadline.compatible_with(offered_deadline))
+  assert_true(infinite_deadline.compatible_with(infinite_deadline))
 
   let automatic = Qos::reliable().with_liveliness(Automatic)
   let by_node = Qos::reliable().with_liveliness(ManualByNode)
@@ -103,10 +110,18 @@ test "QoS compatibility mirrors offered vs requested rules" {
   let long_lease = Qos::reliable().with_liveliness_lease_duration(
     Duration::from_seconds(2),
   )
+  let infinite_lease = Qos::reliable().with_liveliness_lease_duration(
+    Duration::infinite(),
+  )
   assert_true(short_lease.compatible_with(long_lease))
   assert_false(long_lease.compatible_with(short_lease))
   assert_true(short_lease.compatible_with(reliable))
   assert_false(reliable.compatible_with(long_lease))
+  assert_false(reliable.compatible_with(infinite_lease))
+  assert_true(infinite_lease.compatible_with(reliable))
+  assert_true(short_lease.compatible_with(infinite_lease))
+  assert_false(infinite_lease.compatible_with(short_lease))
+  assert_true(infinite_lease.compatible_with(infinite_lease))
 }
 
 ///|

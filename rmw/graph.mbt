@@ -478,7 +478,7 @@ fn compare_service_endpoints(
 fn validate_topic_endpoint(
   endpoint : EndpointInfo,
 ) -> Result[Unit, @errors.RosError] {
-  if endpoint.gid.length() != 16 {
+  if !@spec.gid_is_valid(endpoint.gid.length()) {
     return Err(
       @errors.RosError::invalid_argument(
         "a ROS topic endpoint GID must be exactly 16 bytes",
@@ -510,22 +510,26 @@ fn validate_service_endpoint(
       )
   }
   let gid_count = endpoint.endpoint_gids.length()
-  if gid_count < 1 || gid_count > 2 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "a ROS service endpoint must carry one or two GIDs",
-      ),
-    )
-  }
-  if endpoint.qos_profiles.length() != gid_count {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "a ROS service endpoint must carry one QoS profile per GID",
-      ),
-    )
+  if !@spec.service_endpoint_shape_valid(
+      gid_count,
+      endpoint.qos_profiles.length(),
+    ) {
+    if gid_count < 1 || gid_count > 2 {
+      return Err(
+        @errors.RosError::invalid_argument(
+          "a ROS service endpoint must carry one or two GIDs",
+        ),
+      )
+    } else {
+      return Err(
+        @errors.RosError::invalid_argument(
+          "a ROS service endpoint must carry one QoS profile per GID",
+        ),
+      )
+    }
   }
   for gid in endpoint.endpoint_gids {
-    if gid.length() != 16 {
+    if !@spec.gid_is_valid(gid.length()) {
       return Err(
         @errors.RosError::invalid_argument(
           "a ROS service endpoint GID must be exactly 16 bytes",
@@ -538,7 +542,7 @@ fn validate_service_endpoint(
 
 ///|
 fn validate_graph_gid(gid : Bytes) -> Result[Unit, @errors.RosError] {
-  if gid.length() != 16 {
+  if !@spec.gid_is_valid(gid.length()) {
     Err(
       @errors.RosError::invalid_argument(
         "a ROS graph endpoint GID must be exactly 16 bytes",

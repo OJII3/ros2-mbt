@@ -1,0 +1,167 @@
+///|
+/// Well-formed ROS 2 rmw duration: nanoseconds below one second, and either
+/// below the infinite sentinel's seconds or exactly at it within the bound.
+predicate duration_valid_model(sec : UInt64, nsec : UInt64) {
+  nsec < 1000000000UL &&
+  (
+    sec < 9223372036UL ||
+    (sec == 9223372036UL && nsec <= 854775807UL)
+  )
+}
+
+///|
+/// `RMW_DURATION_UNSPECIFIED`: the zero duration.
+predicate duration_unspecified_model(sec : UInt64, nsec : UInt64) {
+  sec == 0UL && nsec == 0UL
+}
+
+///|
+/// Lexicographic duration order, with the infinite sentinel after finite
+/// durations.
+predicate duration_le_model(
+  left_sec : UInt64,
+  left_nsec : UInt64,
+  right_sec : UInt64,
+  right_nsec : UInt64,
+) {
+  left_sec < right_sec ||
+  (left_sec == right_sec && left_nsec <= right_nsec)
+}
+
+///|
+/// Three-state offered/requested duration compatibility from
+/// `rmw_dds_common`: an offered unspecified duration only satisfies an
+/// unspecified request, a requested unspecified duration accepts any valid
+/// offered duration, and otherwise the offered duration must not be longer
+/// than the requested duration.
+predicate duration_satisfies_offered_model(
+  offered_sec : UInt64,
+  offered_nsec : UInt64,
+  requested_sec : UInt64,
+  requested_nsec : UInt64,
+) {
+  if duration_unspecified_model(offered_sec, offered_nsec) {
+    duration_unspecified_model(requested_sec, requested_nsec)
+  } else {
+    if duration_unspecified_model(requested_sec, requested_nsec) {
+      true
+    } else {
+      duration_le_model(
+        offered_sec,
+        offered_nsec,
+        requested_sec,
+        requested_nsec,
+      )
+    }
+  }
+}
+
+///|
+/// Valid QoS history depth: non-negative, and positive for KEEP_LAST.
+predicate qos_depth_valid_model(history_keep_last : Bool, depth : Int32) {
+  0 <= depth && (history_keep_last → 0 < depth)
+}
+
+///|
+/// Every data representation in the prefix `[0, n)` is XCDR1 or XCDR2.
+predicate data_representation_prefix_valid_model(
+  xs : FixedArray[UInt16],
+  n : Int32,
+) {
+  ∀ i : Int32,
+    0 <= i && i < n → (xs[i] == 0 || xs[i] == 2)
+}
+
+///|
+/// A valid QoS data representation set: non-empty and only XCDR1/XCDR2.
+predicate data_representation_valid_model(xs : FixedArray[UInt16]) {
+  0 < xs.length() &&
+  data_representation_prefix_valid_model(xs, xs.length())
+}
+
+///|
+/// Membership of `value` in the prefix `[0, n)`.
+predicate contains_representation_prefix_model(
+  xs : FixedArray[UInt16],
+  value : UInt16,
+  n : Int32,
+) {
+  ∃ i : Int32, 0 <= i && i < n && xs[i] == value
+}
+
+///|
+/// Membership of `value` in a data representation set.
+predicate contains_representation_model(
+  xs : FixedArray[UInt16],
+  value : UInt16,
+) {
+  contains_representation_prefix_model(xs, value, xs.length())
+}
+
+///|
+/// Offered and requested data representation sets share an entry.
+predicate representation_intersects_prefix_model(
+  offered : FixedArray[UInt16],
+  requested : FixedArray[UInt16],
+  n : Int32,
+) {
+  ∃ i : Int32,
+    0 <= i &&
+    i < n &&
+    contains_representation_model(requested, offered[i])
+}
+
+///|
+/// Offered and requested data representation sets intersect.
+predicate representation_intersects_model(
+  offered : FixedArray[UInt16],
+  requested : FixedArray[UInt16],
+) {
+  representation_intersects_prefix_model(offered, requested, offered.length())
+}
+
+///|
+/// An offered reliable QoS satisfies both requested reliability policies;
+/// best-effort satisfies only best-effort.
+predicate reliability_compatible_model(
+  offered_reliable : Bool,
+  requested_reliable : Bool,
+) {
+  offered_reliable || !requested_reliable
+}
+
+///|
+/// An offered transient-local QoS satisfies both requested durabilities;
+/// volatile satisfies only volatile.
+predicate durability_compatible_model(
+  offered_transient_local : Bool,
+  requested_transient_local : Bool,
+) {
+  offered_transient_local || !requested_transient_local
+}
+
+///|
+/// Offered automatic liveliness cannot satisfy a request for manual-by-topic;
+/// all other liveliness combinations are compatible.
+predicate liveliness_compatible_model(
+  offered_automatic : Bool,
+  requested_manual_by_topic : Bool,
+) {
+  !(offered_automatic && requested_manual_by_topic)
+}
+
+///|
+/// A ROS graph endpoint GID has the fixed 16-byte `RMW_GID_STORAGE_SIZE`.
+predicate gid_valid_model(length : Int32) {
+  length == 16
+}
+
+///|
+/// A ROS 2 service endpoint carries one or two GIDs and exactly one QoS profile
+/// per GID.
+predicate service_endpoint_shape_valid_model(
+  gid_count : Int32,
+  qos_count : Int32,
+) {
+  1 <= gid_count && gid_count <= 2 && qos_count == gid_count
+}

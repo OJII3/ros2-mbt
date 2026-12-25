@@ -46,6 +46,8 @@ import {
 - `rosidl` — `.msg`, `.srv`, and `.action` parsing and codec generation
 - `rmw` — backend-neutral RMW data types and synchronous, non-blocking endpoint
   contracts (`Publisher`, `Subscription`, `Client`, `Service`, `TypeSupport`)
+- `rmw/spec` — validated RMW QoS and graph contract helpers checked with
+  `moon prove`
 - `rmw/dds/core` — pure, sans-I/O DDS/ROS state machine: discovery, pub/sub,
   services, ROS graph discovery, QoS/SEDP projection, and graph conversion.
   It owns no sockets, clocks, timers, locks, or async tasks.
@@ -268,6 +270,14 @@ Subscriptions configured with KEEP_ALL use a bounded queue of 64 pending
 samples; overflow reports `CapacityExceeded` through an endpoint error event
 and the newer sample is not queued. Internal `ros_discovery_info` endpoints
 are the only endpoints that use transient-local durability.
+
+QoS compatibility follows the ROS 2 offered/requested rules. Deadline and
+liveliness lease durations use `rmw_dds_common`'s three-state rule: an offered
+unspecified duration `(0, 0)` only satisfies an unspecified request, a
+requested unspecified duration accepts any valid offered duration, and an
+explicit infinite duration is ordered after every finite duration. These rules,
+QoS validation, data-representation intersection, and graph endpoint shape
+checks are modeled in `rmw/spec` and proved by `moon prove`.
 
 ### Typed APIs
 
