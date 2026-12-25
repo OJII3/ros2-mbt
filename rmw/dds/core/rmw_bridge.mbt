@@ -68,11 +68,14 @@ fn rmw_liveliness_to_dds(kind : @rmw.Liveliness) -> UInt32 {
 ///
 /// Infinite DDS durations map to `rmw::Duration::infinite()`, DDS 2^-32
 /// second fractions are converted to nanoseconds, and unspecified zero
-/// durations map to `rmw::Duration::unspecified()`. Deadline, liveliness lease,
-/// and lifespan durations are all mapped this way. Durability values stronger
-/// than transient-local (`DURABILITY_TRANSIENT` and `DURABILITY_PERSISTENT`)
-/// are rejected as unsupported because the ROS 2 rmw profile exposes only
-/// volatile and transient-local.
+/// durations map to `rmw::Duration::unspecified()`. A local deadline or
+/// liveliness lease that was projected from an unspecified ROS duration keeps
+/// its unspecified state through the SEDP value even though the wire value is
+/// the DDS infinite sentinel. Deadline, liveliness lease, and lifespan
+/// durations are all mapped this way. Durability values stronger than
+/// transient-local (`DURABILITY_TRANSIENT` and `DURABILITY_PERSISTENT`) are
+/// rejected as unsupported because the ROS 2 rmw profile exposes only volatile
+/// and transient-local.
 ///
 /// A missing PID_LIFESPAN parameter is read as the DDS infinite default, so an
 /// endpoint that omits it maps to `rmw::Duration::infinite()`.
@@ -116,10 +119,13 @@ pub fn rmw_qos_from_sedp(
         @errors.RosError::protocol("the DDS history policy is invalid"),
       )
   }
-  let deadline = match
-    dds_duration_to_rmw(qos.deadline_seconds(), qos.deadline_fraction()) {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  let deadline = if qos.deadline_unspecified() {
+    @rmw.Duration::unspecified()
+  } else {
+    match dds_duration_to_rmw(qos.deadline_seconds(), qos.deadline_fraction()) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
   }
   let lifespan = match
     dds_duration_to_rmw(qos.lifespan_seconds(), qos.lifespan_fraction()) {
@@ -130,13 +136,17 @@ pub fn rmw_qos_from_sedp(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let lease = match
-    dds_duration_to_rmw(
-      qos.liveliness_lease_seconds(),
-      qos.liveliness_lease_fraction(),
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  let lease = if qos.liveliness_lease_unspecified() {
+    @rmw.Duration::unspecified()
+  } else {
+    match
+      dds_duration_to_rmw(
+        qos.liveliness_lease_seconds(),
+        qos.liveliness_lease_fraction(),
+      ) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
   }
   let representations = qos.data_representation()
   if representations.length() == 0 {
@@ -180,8 +190,10 @@ pub fn rmw_qos_from_sedp(
 /// other than XCDR1 is rejected as unsupported), maps infinite/unspecified
 /// deadline, lifespan, and liveliness lease durations to the DDS infinite
 /// sentinel (the DDS default), and converts nanosecond durations to DDS 2^-32
-/// second fractions. A finite lifespan maps to seconds and a 2^-32 second
-/// fraction.
+/// second fractions. An unspecified deadline or liveliness lease also carries
+/// an explicit unspecified state so local matching preserves the ROS
+/// three-state rule; the wire value stays the infinite sentinel. A finite
+/// lifespan maps to seconds and a 2^-32 second fraction.
 /// `avoid_ros_namespace_conventions` cannot be represented by the current SEDP
 /// projection; a `true` namespace bypass is rejected.
 pub fn sedp_qos_from_rmw(
@@ -230,7 +242,9 @@ pub fn sedp_qos_from_rmw(
   let mut result = @rtps_discovery.SedpQos::new(
     reliability, durability, history, depth,
   ).with_data_representation(qos.data_representation())
-  if !qos.deadline().is_unspecified() && !qos.deadline().is_infinite() {
+  if qos.deadline().is_unspecified() {
+    result = result.with_deadline_unspecified()
+  } else if !qos.deadline().is_infinite() {
     let seconds = match rmw_duration_to_dds_seconds(qos.deadline().sec()) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -259,7 +273,12 @@ pub fn sedp_qos_from_rmw(
   }
   let lease = qos.liveliness_lease_duration()
   let liveliness = rmw_liveliness_to_dds(qos.liveliness())
-  result = if lease.is_unspecified() || lease.is_infinite() {
+  result = if lease.is_unspecified() {
+    match result.with_liveliness_unspecified_lease(liveliness) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+  } else if lease.is_infinite() {
     match result.with_liveliness_infinite_lease(liveliness) {
       Ok(value) => value
       Err(message) => return Err(message)

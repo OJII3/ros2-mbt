@@ -247,11 +247,13 @@ pub struct SedpQos {
 }
 pub fn SedpQos::best_effort(depth? : Int32) -> Self
 pub fn SedpQos::compatible_with(Self, Self) -> Bool
+pub fn SedpQos::compatible_with_remote(Self, Self, Bool) -> Bool
 pub fn SedpQos::copy(Self) -> Self
 pub fn SedpQos::data_representation(Self) -> Array[UInt16]
 pub fn SedpQos::deadline_fraction(Self) -> UInt32
 pub fn SedpQos::deadline_parameter(Self) -> @core.Parameter
 pub fn SedpQos::deadline_seconds(Self) -> Int32
+pub fn SedpQos::deadline_unspecified(Self) -> Bool
 pub fn SedpQos::default() -> Self
 pub fn SedpQos::depth(Self) -> Int32
 pub fn SedpQos::durability(Self) -> UInt32
@@ -263,6 +265,7 @@ pub fn SedpQos::lifespan_seconds(Self) -> Int32
 pub fn SedpQos::liveliness(Self) -> UInt32
 pub fn SedpQos::liveliness_lease_fraction(Self) -> UInt32
 pub fn SedpQos::liveliness_lease_seconds(Self) -> Int32
+pub fn SedpQos::liveliness_lease_unspecified(Self) -> Bool
 pub fn SedpQos::liveliness_parameter(Self) -> @core.Parameter
 pub fn SedpQos::new(UInt32, UInt32, UInt32, Int32) -> Self
 pub fn SedpQos::not_equal(Self, Self) -> Bool
@@ -271,9 +274,11 @@ pub fn SedpQos::reliable(depth? : Int32) -> Self
 pub fn SedpQos::to_repr(Self) -> @debug.Repr
 pub fn SedpQos::with_data_representation(Self, Array[UInt16]) -> Self
 pub fn SedpQos::with_deadline(Self, Int32, UInt32) -> Result[Self, @errors.RosError]
+pub fn SedpQos::with_deadline_unspecified(Self) -> Self
 pub fn SedpQos::with_lifespan(Self, Int32, UInt32) -> Result[Self, @errors.RosError]
 pub fn SedpQos::with_liveliness(Self, UInt32, Int32, UInt32) -> Result[Self, @errors.RosError]
 pub fn SedpQos::with_liveliness_infinite_lease(Self, UInt32) -> Result[Self, @errors.RosError]
+pub fn SedpQos::with_liveliness_unspecified_lease(Self, UInt32) -> Result[Self, @errors.RosError]
 
 pub struct SpdpParticipantData {
   // private fields

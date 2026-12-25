@@ -10,53 +10,6 @@ predicate duration_valid_model(sec : UInt64, nsec : UInt64) {
 }
 
 ///|
-/// `RMW_DURATION_UNSPECIFIED`: the zero duration.
-predicate duration_unspecified_model(sec : UInt64, nsec : UInt64) {
-  sec == 0UL && nsec == 0UL
-}
-
-///|
-/// Lexicographic duration order, with the infinite sentinel after finite
-/// durations.
-predicate duration_le_model(
-  left_sec : UInt64,
-  left_nsec : UInt64,
-  right_sec : UInt64,
-  right_nsec : UInt64,
-) {
-  left_sec < right_sec ||
-  (left_sec == right_sec && left_nsec <= right_nsec)
-}
-
-///|
-/// Three-state offered/requested duration compatibility from
-/// `rmw_dds_common`: an offered unspecified duration only satisfies an
-/// unspecified request, a requested unspecified duration accepts any valid
-/// offered duration, and otherwise the offered duration must not be longer
-/// than the requested duration.
-predicate duration_satisfies_offered_model(
-  offered_sec : UInt64,
-  offered_nsec : UInt64,
-  requested_sec : UInt64,
-  requested_nsec : UInt64,
-) {
-  if duration_unspecified_model(offered_sec, offered_nsec) {
-    duration_unspecified_model(requested_sec, requested_nsec)
-  } else {
-    if duration_unspecified_model(requested_sec, requested_nsec) {
-      true
-    } else {
-      duration_le_model(
-        offered_sec,
-        offered_nsec,
-        requested_sec,
-        requested_nsec,
-      )
-    }
-  }
-}
-
-///|
 /// Valid QoS history depth: non-negative, and positive for KEEP_LAST.
 predicate qos_depth_valid_model(history_keep_last : Bool, depth : Int32) {
   0 <= depth && (history_keep_last → 0 < depth)

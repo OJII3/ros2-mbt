@@ -126,8 +126,8 @@ fn parameter_service_prefix(
 ///
 /// Creation only allocates the six runtime service client handles; it does
 /// not wait for discovery or a running participant driver. Every operation
-/// waits (bounded by `timeout_ms`) until its target service has a
-/// bidirectional client/server match before sending a request.
+/// uses `timeout_ms` as a deadline for both the bidirectional client/server
+/// match wait and the response wait.
 pub struct RosParameterClient {
   priv participant : @runtime.DdsParticipant
   priv timeout_ms : Int32

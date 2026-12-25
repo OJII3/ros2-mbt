@@ -355,11 +355,34 @@ pub fn ClientHandle::try_receive_response(
 
 ///|
 /// Wait for the response matching `token`. Returns an error when the handle or
-/// participant closes while waiting.
+/// participant closes while waiting. When `timeout_ms` is supplied, the wait
+/// is bounded and a `Timeout` error is returned if no response arrives in
+/// time; omitting it waits until a response arrives or the handle/participant
+/// closes.
 pub async fn ClientHandle::receive_response(
   self : ClientHandle,
   token : @rmw.RequestToken,
+  timeout_ms? : Int32,
 ) -> Result[Bytes, @errors.RosError] {
+  let timeout_message = match timeout_ms {
+    Some(timeout) =>
+      if timeout <= 0 {
+        return Err(
+          @errors.RosError::invalid_argument(
+            "the service response timeout must be positive",
+          ),
+        )
+      } else {
+        "the service response wait timed out after " +
+        timeout.to_string() +
+        " ms"
+      }
+    None => ""
+  }
+  let deadline : Int64? = match timeout_ms {
+    Some(timeout) => Some(@async.now() + timeout.to_int64())
+    None => None
+  }
   while true {
     if self.closed {
       return Err(
@@ -391,7 +414,27 @@ pub async fn ClientHandle::receive_response(
       Ok(_) => ()
       Err(message) => return Err(message)
     }
-    self.participant.wait_for_change(version)
+    match deadline {
+      Some(deadline) => {
+        let remaining = deadline - @async.now()
+        if remaining <= 0L {
+          return Err(@errors.RosError::timeout(timeout_message))
+        }
+        let wait_ms = if remaining > RUNTIME_MAX_TIMEOUT_MS {
+          RUNTIME_MAX_TIMEOUT_MS.to_int()
+        } else {
+          remaining.to_int()
+        }
+        match
+          @async.with_timeout_opt(wait_ms, async fn() {
+            self.participant.wait_for_change(version)
+          }) {
+          None => continue
+          Some(_) => ()
+        }
+      }
+      None => self.participant.wait_for_change(version)
+    }
   } nobreak {
     Err(@errors.RosError::invalid_state("the service response wait stopped"))
   }
@@ -402,12 +445,13 @@ pub async fn ClientHandle::receive_response(
 pub async fn ClientHandle::call(
   self : ClientHandle,
   payload : Bytes,
+  timeout_ms? : Int32,
 ) -> Result[Bytes, @errors.RosError] {
   let token = match self.request(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.receive_response(token)
+  self.receive_response(token, timeout_ms?)
 }
 
 ///|

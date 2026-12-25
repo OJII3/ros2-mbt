@@ -135,6 +135,16 @@ async test "built-in schema hashes match generated message type hashes" {
       .type_hash(),
     ),
     (
+      "rcl_interfaces/msg/ParameterDescriptor",
+      @rcl_interfaces.RosParameterDescriptor::type_support()
+      .unwrap()
+      .type_hash(),
+    ),
+    (
+      "rcl_interfaces/msg/ParameterValue",
+      @rcl_interfaces.RosParameterValue::type_support().unwrap().type_hash(),
+    ),
+    (
       "rcl_interfaces/msg/SetParametersResult",
       @rcl_interfaces.RosParameterSetResult::type_support().unwrap().type_hash(),
     ),
@@ -181,18 +191,10 @@ async test "built-in schema hashes match generated message type hashes" {
 }
 
 ///|
-async test "built-in schema hashes match canonical ROS hashes where generated hashes differ" {
-  // `rcl_interfaces/msg/ParameterDescriptor` and `ParameterValue` have stale
-  // generated `type_support` hashes that differ from the ROS Jazzy schemas.
+async test "built-in schema hashes match canonical ROS hashes for messages without generated packages" {
   // `unique_identifier_msgs/msg/UUID` has no generated message package; it is
   // also exercised as a nested dependency of `action_msgs/msg/GoalInfo`.
   let cases : Array[(String, String)] = [
-    (
-      "rcl_interfaces/msg/ParameterDescriptor", "RIHS01_52175dbfda6c51153101d33d2a9da05743f66f02d5ab2ca9ec4709b46b73d704",
-    ),
-    (
-      "rcl_interfaces/msg/ParameterValue", "RIHS01_115fc089a387e23c7ecd3525c9189c379109119d6ab82e8dfbde0fdf6a7f9b68",
-    ),
     (
       "unique_identifier_msgs/msg/UUID", "RIHS01_1b8e8aca958cbea28fe6ef60bf6c19b683c97a9ef60bb34752067d0f2f7ab437",
     ),

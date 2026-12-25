@@ -5,8 +5,9 @@
 /// Creation only allocates the runtime handles and does not require a running
 /// participant driver. The typed methods exchange typed goal, result, and
 /// feedback values; the `*_payload` methods accept and return serialized CDR.
-/// Each operation waits (bounded by `timeout_ms`) for the endpoints it needs
-/// to match before it sends a request.
+/// Each request/response operation uses `timeout_ms` as a deadline for both
+/// the endpoint match wait and the response wait. Feedback and status
+/// subscription waits remain open-ended.
 pub struct RosActionClient {
   priv participant : @runtime.DdsParticipant
   priv action : @ros_types.RosAction
@@ -112,11 +113,13 @@ fn ros_action_status_qos() -> @rmw.Qos {
 async fn RosActionClient::wait_ready(
   self : RosActionClient,
   predicate : () -> Bool,
+  deadline : Int64,
+  timeout_ms : Int32,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let result = ros_wait_for_graph_condition(
+  let result = ros_wait_for_graph_condition_until(
     self.participant,
     fn() {
       if self.closed ||
@@ -129,7 +132,9 @@ async fn RosActionClient::wait_ready(
       }
       predicate()
     },
-    self.timeout_ms,
+    deadline,
+    timeout_ms,
+    "the ROS action discovery wait",
   )
   match result {
     Ok(_) => ()
@@ -146,15 +151,21 @@ async fn RosActionClient::wait_ready(
 /// matched so the server's status and feedback are not lost.
 async fn RosActionClient::wait_for_send_goal_ready(
   self : RosActionClient,
+  deadline : Int64,
+  timeout_ms : Int32,
 ) -> Result[Unit, @errors.RosError] {
   let send_goal_client = self.send_goal_client
   let feedback_subscription = self.feedback_subscription
   let status_subscription = self.status_subscription
-  self.wait_ready(fn() {
-    ros_client_matched(send_goal_client) &&
-    ros_subscription_matched(feedback_subscription) &&
-    ros_subscription_matched(status_subscription)
-  })
+  self.wait_ready(
+    fn() {
+      ros_client_matched(send_goal_client) &&
+      ros_subscription_matched(feedback_subscription) &&
+      ros_subscription_matched(status_subscription)
+    },
+    deadline,
+    timeout_ms,
+  )
 }
 
 ///|
@@ -357,7 +368,25 @@ async fn ros_action_client_request(
   serialized_request : Bytes,
   timeout_ms : Int32,
 ) -> Result[Bytes, @errors.RosError] {
-  match ros_wait_for_client_ready(participant, client, timeout_ms) {
+  let deadline = @async.now() + timeout_ms.to_int64()
+  ros_action_client_request_until(
+    participant, client, serialized_request, deadline, timeout_ms, "the ROS action request",
+  )
+}
+
+///|
+async fn ros_action_client_request_until(
+  participant : @runtime.DdsParticipant,
+  client : @runtime.ClientHandle,
+  serialized_request : Bytes,
+  deadline : Int64,
+  timeout_ms : Int32,
+  label : String,
+) -> Result[Bytes, @errors.RosError] {
+  match
+    ros_wait_for_client_ready_until(
+      participant, client, deadline, timeout_ms, label,
+    ) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
@@ -365,7 +394,7 @@ async fn ros_action_client_request(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  client.receive_response(token)
+  ros_receive_response_until(client, token, deadline, timeout_ms, label)
 }
 
 ///|
@@ -377,15 +406,18 @@ pub async fn RosActionClient::request_send_goal_payload(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  match self.wait_for_send_goal_ready() {
+  let deadline = @async.now() + self.timeout_ms.to_int64()
+  match self.wait_for_send_goal_ready(deadline, self.timeout_ms) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
-  ros_action_client_request(
+  ros_action_client_request_until(
     self.participant,
     self.send_goal_client,
     serialized_request,
+    deadline,
     self.timeout_ms,
+    "the ROS action request",
   )
 }
 

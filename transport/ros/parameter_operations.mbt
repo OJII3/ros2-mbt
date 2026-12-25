@@ -50,7 +50,11 @@ async fn ros_parameter_call(
   payload : Bytes,
   timeout_ms : Int32,
 ) -> Result[Bytes, @errors.RosError] {
-  match ros_wait_for_client_ready(participant, client, timeout_ms) {
+  let deadline = @async.now() + timeout_ms.to_int64()
+  match
+    ros_wait_for_client_ready_until(
+      participant, client, deadline, timeout_ms, "the ROS parameter request",
+    ) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
@@ -58,7 +62,10 @@ async fn ros_parameter_call(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let response = match client.receive_response(token) {
+  let response = match
+    ros_receive_response_until(
+      client, token, deadline, timeout_ms, "the ROS parameter request",
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

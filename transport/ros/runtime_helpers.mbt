@@ -160,6 +160,77 @@ async fn ros_wait_for_client_ready(
 }
 
 ///|
+/// Return the remaining milliseconds before `deadline`, or `None` when the
+/// deadline has already passed.
+fn ros_remaining_timeout_ms(deadline : Int64) -> Int32? {
+  let remaining = deadline - @async.now()
+  if remaining <= 0L {
+    None
+  } else if remaining > 2147483647L {
+    Some(2147483647)
+  } else {
+    Some(remaining.to_int())
+  }
+}
+
+///|
+/// Build the timeout error reported when an operation deadline elapses.
+fn ros_operation_timeout_error(
+  label : String,
+  timeout_ms : Int32,
+) -> @errors.RosError {
+  @errors.RosError::timeout(
+    label + " timed out after " + timeout_ms.to_string() + " ms",
+  )
+}
+
+///|
+/// Wait for a graph condition until `deadline`.
+async fn ros_wait_for_graph_condition_until(
+  participant : @runtime.DdsParticipant,
+  predicate : () -> Bool,
+  deadline : Int64,
+  timeout_ms : Int32,
+  label : String,
+) -> Result[Unit, @errors.RosError] {
+  match ros_remaining_timeout_ms(deadline) {
+    Some(remaining) =>
+      ros_wait_for_graph_condition(participant, predicate, remaining)
+    None => Err(ros_operation_timeout_error(label, timeout_ms))
+  }
+}
+
+///|
+/// Wait for a service client match until `deadline`.
+async fn ros_wait_for_client_ready_until(
+  participant : @runtime.DdsParticipant,
+  client : @runtime.ClientHandle,
+  deadline : Int64,
+  timeout_ms : Int32,
+  label : String,
+) -> Result[Unit, @errors.RosError] {
+  match ros_remaining_timeout_ms(deadline) {
+    Some(remaining) => ros_wait_for_client_ready(participant, client, remaining)
+    None => Err(ros_operation_timeout_error(label, timeout_ms))
+  }
+}
+
+///|
+/// Wait for a service response until `deadline`.
+async fn ros_receive_response_until(
+  client : @runtime.ClientHandle,
+  token : @rmw.RequestToken,
+  deadline : Int64,
+  timeout_ms : Int32,
+  label : String,
+) -> Result[Bytes, @errors.RosError] {
+  match ros_remaining_timeout_ms(deadline) {
+    Some(remaining) => client.receive_response(token, timeout_ms=remaining)
+    None => Err(ros_operation_timeout_error(label, timeout_ms))
+  }
+}
+
+///|
 /// Return whether a service client currently has at least one matched remote
 /// server. The runtime reports the bidirectional (request and response) match
 /// count, so a non-positive count means a request would not be deliverable.

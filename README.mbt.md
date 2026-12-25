@@ -32,6 +32,8 @@ import {
 - `cdr` — CDR readers and writers
 - `cdr/padding` — zero-fill padding checks for CDR buffers
 - `config` — runtime settings shared by the native examples and CLI
+- `duration/spec` — shared three-state duration compatibility contract proved
+  with `moon prove`
 - `errors` — structured errors (`ErrorKind`, `RosError`, context/cause chains)
 - `mcap` — streaming MCAP record reader
 - `ros` — ROS names, endpoints, message types, and built-in message structs
@@ -233,12 +235,25 @@ belong to only one executor at a time. Publishers, subscriptions, and timers
 expose `is_active()` and idempotent `cancel()`, and closing a node deactivates
 its endpoints and wakes blocked waits.
 
+Subscription and timer callback errors are recorded in a bounded queue instead
+of terminating the loop by default. `Executor::take_callback_errors()` returns
+the recorded failures with their node and callback source, and
+`Executor::set_callback_error_policy(Stop)` restores stop-on-error behavior.
+
 `RosNode::close` is async and idempotent, and delegates to the runtime
 participant; closing sends SEDP endpoint and SPDP participant dispose samples
 and reports failures. A `take` on a node subscription waits on
 the runtime signal and requires a running driver (normally `Executor::spin`).
 The synchronous `rmw` contracts never wait: they expose `take_now` and
 `try_receive_response` and leave waiting to the runtime.
+
+The runtime records semantic core events through `DdsParticipant::take_events`
+and endpoint/participant errors with their entity ids through
+`DdsParticipant::take_endpoint_errors`; an id of 0 denotes a participant-level
+failure. `RosNode::take_endpoint_errors` exposes the same error queue for the
+high-level node API. `last_endpoint_error` and `last_send_error` remain as
+most-recent debug views, and `dropped_event_count` /
+`dropped_endpoint_error_count` report queue overflow.
 
 ### QoS
 
@@ -275,21 +290,19 @@ QoS compatibility follows the ROS 2 offered/requested rules. Deadline and
 liveliness lease durations use `rmw_dds_common`'s three-state rule: an offered
 unspecified duration only satisfies an unspecified request, a requested
 unspecified duration accepts any valid offered duration, and an explicit
-infinite duration is ordered after every finite duration. The RMW-side rules,
-QoS validation, data-representation intersection, and graph endpoint shape
-checks are modeled in `rmw/spec` and proved by `moon prove`. The runtime SEDP
-matching path applies the same three-state rule to the DDS duration
-representation, treating `(0, 0)` as unspecified and the DDS infinite sentinel
-`(0x7FFFFFFF, 0xFFFFFFFF)` as infinite.
+infinite duration is ordered after every finite duration. The shared
+three-state rule is modeled in `duration/spec` and proved by `moon prove`; the
+RMW QoS rules, validation, data-representation intersection, and graph
+endpoint shape checks are modeled in `rmw/spec`.
 
-Both a local ROS unspecified duration and a local ROS explicit infinite
-duration are projected to the DDS infinite sentinel by the QoS conversion, so
-the runtime matcher cannot distinguish them. As a result, when the offered side
-is an unspecified duration and the requested side is an explicit infinite
-duration, `rmw::Qos::compatible_with` returns false while the runtime
-`SedpQos::compatible_with` can return true; this holds whether the local side
-is the offered or the requested one. This residual is a consequence of the DDS
-wire representation having no unspecified duration.
+The SEDP QoS projection preserves a local ROS unspecified deadline or
+liveliness lease in the projected `SedpQos` value while keeping the DDS
+infinite sentinel on the wire for interoperability. `rmw::Qos::compatible_with`
+and `SedpQos::compatible_with` therefore agree for local profiles. A remote ROS
+peer's unspecified duration still arrives as the DDS infinite sentinel, so the
+core endpoint matcher uses `SedpQos::compatible_with_remote`, which accepts a
+local unspecified offered duration against a remote infinite requested
+duration to keep the common default-QoS pairing compatible.
 
 ### Typed APIs
 
@@ -304,6 +317,12 @@ wire representation having no unspecified duration.
 - `RosParameterClient` exchanges typed `RosParameterValue` values and covers
   `get_parameter(s)`, `set_parameter(s)`, `set_parameters_atomically`,
   `get_parameter_type(s)`, `list_parameters`, and `describe_parameter(s)`.
+
+`RosServiceClient::call`, action request/response operations, and parameter
+client operations use their `timeout_ms` as a deadline for both the endpoint
+match wait and the response wait. The raw `receive_response` methods accept an
+optional `timeout_ms`; omitting it waits until a response arrives or the
+client closes.
 
 The `transport` facade re-exports the high-level `RosNode` typed methods and
 the RMW-neutral types and synchronous contracts from `rmw` (`Qos`, `Graph`,

@@ -108,6 +108,16 @@ pub fn RosNode::graph(self : RosNode) -> @rmw.Graph {
 }
 
 ///|
+/// Take buffered endpoint and participant errors from the node's runtime
+/// participant, oldest first. Errors that name an endpoint carry its core
+/// entity id; an id of 0 denotes a participant-level failure.
+pub fn RosNode::take_endpoint_errors(
+  self : RosNode,
+) -> Array[@runtime.EndpointErrorInfo] {
+  self.participant.take_endpoint_errors()
+}
+
+///|
 /// Spawn the node's runtime participant driver into `group`.
 ///
 /// This drives endpoint discovery, outgoing datagrams, and incoming samples
