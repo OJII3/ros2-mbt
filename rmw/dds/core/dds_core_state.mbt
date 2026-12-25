@@ -20,7 +20,8 @@ priv enum CoreWriter {
 priv struct CorePublisher {
   id : UInt64
   endpoint_guid : @rtps_core.Guid
-  topic : @ros_types.RosTopic
+  dds_topic_name : String
+  dds_type_name : String
   sedp_qos : @rtps_discovery.SedpQos
   type_hash : String
   history_policy : @rtps_core.ReliableWriterHistoryPolicy
@@ -52,7 +53,8 @@ priv enum CoreReader {
 priv struct CoreSubscription {
   id : UInt64
   endpoint_guid : @rtps_core.Guid
-  topic : @ros_types.RosTopic
+  dds_topic_name : String
+  dds_type_name : String
   sedp_qos : @rtps_discovery.SedpQos
   queue_capacity : Int32
   drop_oldest : Bool
@@ -67,4 +69,45 @@ priv struct CoreSubscription {
 priv struct CoreReplayedSedp {
   participant_guid : @rtps_core.Guid
   metadata : Bytes
+}
+
+///|
+/// One service request retained by a service server until `take_request_now`.
+priv struct CoreServicePendingRequest {
+  payload : Bytes
+  token : Bytes
+}
+
+///|
+/// One matched service response retained by a service client until
+/// `take_response_now`.
+priv struct CoreServicePendingResponse {
+  token : Bytes
+  payload : Bytes
+}
+
+///|
+/// One local service client: a request publisher and a response subscription.
+priv struct CoreServiceClient {
+  id : UInt64
+  request_publisher_id : UInt64
+  response_subscription_id : UInt64
+  payload_client_id : UInt64
+  response_reader_guid : @rtps_core.Guid
+  mut issued : Array[Bytes]
+  mut consumed : Array[Bytes]
+  mut responses : Array[CoreServicePendingResponse]
+  mut closed : Bool
+}
+
+///|
+/// One local service server: a request subscription and a response publisher.
+priv struct CoreServiceServer {
+  id : UInt64
+  request_subscription_id : UInt64
+  response_publisher_id : UInt64
+  mut pending_requests : Array[CoreServicePendingRequest]
+  mut issued : Array[Bytes]
+  mut responded : Array[Bytes]
+  mut closed : Bool
 }

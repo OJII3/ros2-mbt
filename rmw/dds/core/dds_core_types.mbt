@@ -42,6 +42,10 @@ pub fn Effect::kind(self : Effect) -> EffectKind {
 pub(all) enum Event {
   /// A subscription identified by its id has at least one buffered sample.
   SampleAvailable(UInt64)
+  /// A service server identified by its id has at least one buffered request.
+  RequestAvailable(UInt64)
+  /// A service client identified by its id has a response for the given token.
+  ResponseAvailable(UInt64, @rmw.RequestToken)
   /// The local or discovered discovery graph changed.
   GraphChanged
   /// The core was closed.

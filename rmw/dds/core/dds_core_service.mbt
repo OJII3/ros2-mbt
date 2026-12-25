@@ -1,0 +1,1123 @@
+///|
+/// Bounded capacity of the service server request queue.
+pub const DDS_CORE_SERVICE_REQUEST_QUEUE_CAPACITY : Int32 = 64
+
+///|
+/// Bounded capacity of the service client response queue.
+pub const DDS_CORE_SERVICE_RESPONSE_QUEUE_CAPACITY : Int32 = 64
+
+///|
+/// Bounded capacity of the outstanding service request token table.
+pub const DDS_CORE_SERVICE_ISSUED_REQUEST_CAPACITY : Int32 = 256
+
+///|
+/// Service payload wire format used by the remote ROS 2 implementation.
+priv enum CoreServiceWireFormat {
+  DdsRpcInline
+  CycloneDdsPayload
+}
+
+///|
+/// Decoded contents of an opaque service request/response token.
+priv struct CoreServiceTokenData {
+  wire_format : CoreServiceWireFormat
+  client_id : UInt64
+  sequence_number : Int64
+  response_guid : @rtps_core.Guid
+}
+
+///|
+const CORE_SERVICE_TOKEN_MAGIC : Byte = b'\x53'
+
+///|
+const CORE_SERVICE_TOKEN_LENGTH : Int32 = 34
+
+///|
+fn core_service_wire_format_from_vendor_id(
+  vendor_id : @rtps_core.VendorId,
+) -> CoreServiceWireFormat {
+  if vendor_id == @rtps_core.VendorId::new(1, 16) {
+    CycloneDdsPayload
+  } else {
+    DdsRpcInline
+  }
+}
+
+///|
+fn core_service_payload_client_id(guid : @rtps_core.Guid) -> UInt64 {
+  let bytes = guid.to_bytes()
+  let mut value = 0UL
+  for index in 0..<8 {
+    value = value | (bytes[index].to_int().to_uint64() << (index * 8))
+  }
+  value
+}
+
+///|
+fn core_service_read_u32_le(input : Bytes, offset : Int32) -> UInt32 {
+  input[offset].to_int().reinterpret_as_uint() |
+  (input[offset + 1].to_int().reinterpret_as_uint() << 8) |
+  (input[offset + 2].to_int().reinterpret_as_uint() << 16) |
+  (input[offset + 3].to_int().reinterpret_as_uint() << 24)
+}
+
+///|
+fn core_service_token_encode(
+  wire_format : CoreServiceWireFormat,
+  client_id : UInt64,
+  sequence_number : Int64,
+  response_guid : @rtps_core.Guid,
+) -> Bytes {
+  let buffer = @buffer.Buffer(capacity=CORE_SERVICE_TOKEN_LENGTH)
+  buffer.write_byte(CORE_SERVICE_TOKEN_MAGIC)
+  buffer.write_byte(
+    match wire_format {
+      DdsRpcInline => b'\x00'
+      CycloneDdsPayload => b'\x01'
+    },
+  )
+  buffer.write_uint_le((client_id >> 32).to_uint())
+  buffer.write_uint_le(client_id.to_uint())
+  let sequence = sequence_number.reinterpret_as_uint64()
+  buffer.write_uint_le((sequence >> 32).to_uint())
+  buffer.write_uint_le(sequence.to_uint())
+  buffer.write_bytesview(response_guid.to_bytes())
+  buffer.to_bytes()
+}
+
+///|
+fn core_service_token_decode(
+  bytes : Bytes,
+) -> Result[CoreServiceTokenData, @errors.RosError] {
+  if bytes.length() != CORE_SERVICE_TOKEN_LENGTH {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the service token has an invalid length",
+      ),
+    )
+  }
+  if bytes[0] != CORE_SERVICE_TOKEN_MAGIC {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the service token has an invalid header",
+      ),
+    )
+  }
+  let wire_format = match bytes[1] {
+    b'\x00' => DdsRpcInline
+    b'\x01' => CycloneDdsPayload
+    _ =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          "the service token has an unknown wire format",
+        ),
+      )
+  }
+  let client_high = core_service_read_u32_le(bytes, 2)
+  let client_low = core_service_read_u32_le(bytes, 6)
+  let client_id = (client_high.to_uint64() << 32) | client_low.to_uint64()
+  let sequence_high = core_service_read_u32_le(bytes, 10)
+  let sequence_low = core_service_read_u32_le(bytes, 14)
+  let sequence_number = ((sequence_high.to_uint64() << 32) |
+  sequence_low.to_uint64()).reinterpret_as_int64()
+  let response_guid = match
+    @rtps_core.Guid::from_bytes(bytes[18:34].to_owned()) {
+    Ok(value) => value
+    Err(_) =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          "the service token has an invalid response GUID",
+        ),
+      )
+  }
+  Ok({ wire_format, client_id, sequence_number, response_guid, })
+}
+
+///|
+fn core_service_optional_type_hash(
+  hash : String,
+) -> Result[String?, @errors.RosError] {
+  if hash == "" {
+    Ok(None)
+  } else if @ros_types.ros_type_hash_is_valid(hash) {
+    Ok(Some(hash))
+  } else {
+    Err(
+      @errors.RosError::invalid_argument(
+        "the ROS type hash is not a valid RIHS01 hash: " + hash,
+      ),
+    )
+  }
+}
+
+///|
+/// Validate service options and resolve the ROS service identity, SEDP QoS,
+/// and optional request/response type hashes.
+///
+/// Only the exact default service QoS profile is supported. User topic QoS
+/// constraints remain separate: service endpoints always use reliable,
+/// volatile, KEEP_LAST(10) endpoints.
+fn core_resolve_service_options(
+  options : @rmw.ServiceOptions,
+) -> Result[
+  (@ros_types.RosService, @rtps_discovery.SedpQos, String?, String?),
+  @errors.RosError,
+] {
+  let qos = options.qos()
+  let lifespan = qos.lifespan()
+  if !lifespan.is_unspecified() && !lifespan.is_infinite() {
+    return Err(
+      @errors.RosError::unsupported(
+        "finite lifespan is unsupported for services: the DDS backend does not enforce lifespan",
+      ),
+    )
+  }
+  if qos != @rmw.Qos::services_default() {
+    return Err(
+      @errors.RosError::unsupported(
+        "only the default service QoS profile is supported for services",
+      ),
+    )
+  }
+  let sedp_qos = match sedp_qos_from_rmw(qos) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let parts = options.type_name().split("/").collect()
+  if parts.length() != 3 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a ROS service type path must contain package/namespace/type",
+      ),
+    )
+  }
+  let service = match
+    @ros_types.RosService::from_name(
+      options.service_name(),
+      parts[0].to_owned(),
+      parts[2].to_owned(),
+      interface_namespace=parts[1].to_owned(),
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let request_hash = match
+    core_service_optional_type_hash(options.request_type_hash()) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response_hash = match
+    core_service_optional_type_hash(options.response_type_hash()) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok((service, sedp_qos, request_hash, response_hash))
+}
+
+///|
+fn core_build_service_local_endpoint(
+  service : @ros_types.RosService,
+  kind : @rtps_discovery.SedpEndpointKind,
+  is_request : Bool,
+  endpoint_guid : @rtps_core.Guid,
+  sedp_qos : @rtps_discovery.SedpQos,
+  type_hash : String?,
+  related_guid : @rtps_core.Guid,
+  participant_guid : @rtps_core.Guid,
+  locators : Array[@rtps_core.Locator],
+) -> Result[@rtps_discovery.SedpEndpointData, @errors.RosError] {
+  let endpoint = match is_request {
+    true =>
+      match
+        ros_service_request_to_sedp(
+          service,
+          kind,
+          endpoint_guid,
+          qos=sedp_qos,
+          type_hash?,
+          related_endpoint=related_guid,
+        ) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+    false =>
+      match
+        ros_service_response_to_sedp(
+          service,
+          kind,
+          endpoint_guid,
+          qos=sedp_qos,
+          type_hash?,
+          related_endpoint=related_guid,
+        ) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+  }
+  let endpoint = endpoint.with_participant_guid(participant_guid)
+  for locator in locators {
+    endpoint.add_unicast_locator(locator)
+  }
+  Ok(endpoint)
+}
+
+///|
+fn DdsCore::find_service_client_index(self : DdsCore, id : UInt64) -> Int32? {
+  self.service_clients.search_by(fn(client) { client.id == id })
+}
+
+///|
+fn DdsCore::find_service_server_index(self : DdsCore, id : UInt64) -> Int32? {
+  self.service_servers.search_by(fn(server) { server.id == id })
+}
+
+///|
+fn DdsCore::find_service_client_index_by_response_subscription(
+  self : DdsCore,
+  subscription_id : UInt64,
+) -> Int32? {
+  self.service_clients.search_by(fn(client) {
+    client.response_subscription_id == subscription_id
+  })
+}
+
+///|
+fn DdsCore::find_service_server_index_by_request_subscription(
+  self : DdsCore,
+  subscription_id : UInt64,
+) -> Int32? {
+  self.service_servers.search_by(fn(server) {
+    server.request_subscription_id == subscription_id
+  })
+}
+
+///|
+fn core_service_array_contains(entries : Array[Bytes], value : Bytes) -> Bool {
+  for entry in entries {
+    if entry == value {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn core_service_record_token(entries : Array[Bytes], token : Bytes) -> Unit {
+  if core_service_array_contains(entries, token) {
+    return
+  }
+  while entries.length() >= DDS_CORE_SERVICE_ISSUED_REQUEST_CAPACITY {
+    ignore(entries.remove(0))
+  }
+  entries.push(token)
+}
+
+///|
+/// Select the wire format used for requests from a client's matched remote
+/// server endpoints. Unknown or unmatched remotes default to DDS-RPC inline.
+fn DdsCore::service_wire_format_for_publisher(
+  self : DdsCore,
+  publisher_index : Int32,
+) -> CoreServiceWireFormat {
+  for target in self.publishers[publisher_index].targets {
+    match self.discovery_graph.participant_vendor_id(target.endpoint_guid) {
+      Some(vendor) => return core_service_wire_format_from_vendor_id(vendor)
+      None => ()
+    }
+  }
+  DdsRpcInline
+}
+
+///|
+/// Select the wire format used to decode a request and encode its response
+/// from the remote participant that published the request endpoint.
+fn DdsCore::service_wire_format_for_reader_target(
+  self : DdsCore,
+  target : CoreReaderTarget,
+) -> CoreServiceWireFormat {
+  match self.discovery_graph.participant_vendor_id(target.endpoint_guid) {
+    Some(vendor) => core_service_wire_format_from_vendor_id(vendor)
+    None => DdsRpcInline
+  }
+}
+
+///|
+/// Register a local service client: a request publisher paired with a response
+/// subscription. Both endpoints are announced through SEDP with
+/// PID_RELATED_ENTITY_GUID links.
+pub fn DdsCore::create_client(
+  self : DdsCore,
+  options : @rmw.ServiceOptions,
+  now_ms : Int64,
+) -> Result[UInt64, @errors.RosError] {
+  ignore(now_ms)
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
+  }
+  let (service, sedp_qos, request_hash, response_hash) = match
+    core_resolve_service_options(options) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let request_endpoint_id = match self.allocate_endpoint_id(0x03) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response_endpoint_id = match self.allocate_endpoint_id(0x04) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let prefix = self.participant_guid().prefix()
+  let request_guid = @rtps_core.Guid::new(prefix, request_endpoint_id)
+  let response_guid = @rtps_core.Guid::new(prefix, response_endpoint_id)
+  let request_endpoint = match
+    core_build_service_local_endpoint(
+      service,
+      Publication,
+      true,
+      request_guid,
+      sedp_qos,
+      request_hash,
+      response_guid,
+      self.participant_guid(),
+      self.user_locators,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response_endpoint = match
+    core_build_service_local_endpoint(
+      service,
+      Subscription,
+      false,
+      response_guid,
+      sedp_qos,
+      response_hash,
+      request_guid,
+      self.participant_guid(),
+      self.user_locators,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let request_publisher_id = match
+    self.register_publisher(
+      service.dds_request_name(),
+      service.dds_request_type_name(),
+      sedp_qos,
+      request_hash,
+      request_guid,
+      request_endpoint,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response_subscription_id = match
+    self.register_subscription(
+      service.dds_response_name(),
+      service.dds_response_type_name(),
+      sedp_qos,
+      response_guid,
+      response_endpoint,
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      match self.close_publisher(request_publisher_id) {
+        Ok(_) => ()
+        Err(_) => ()
+      }
+      return Err(message)
+    }
+  }
+  let id = self.next_id
+  self.next_id += 1UL
+  self.service_clients.push({
+    id,
+    request_publisher_id,
+    response_subscription_id,
+    payload_client_id: core_service_payload_client_id(request_guid),
+    response_reader_guid: response_guid,
+    issued: [],
+    consumed: [],
+    responses: [],
+    closed: false,
+  })
+  Ok(id)
+}
+
+///|
+/// Register a local service server: a request subscription paired with a
+/// response publisher. Both endpoints are announced through SEDP with
+/// PID_RELATED_ENTITY_GUID links.
+pub fn DdsCore::create_service(
+  self : DdsCore,
+  options : @rmw.ServiceOptions,
+  now_ms : Int64,
+) -> Result[UInt64, @errors.RosError] {
+  ignore(now_ms)
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
+  }
+  let (service, sedp_qos, request_hash, response_hash) = match
+    core_resolve_service_options(options) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let request_endpoint_id = match self.allocate_endpoint_id(0x04) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response_endpoint_id = match self.allocate_endpoint_id(0x03) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let prefix = self.participant_guid().prefix()
+  let request_guid = @rtps_core.Guid::new(prefix, request_endpoint_id)
+  let response_guid = @rtps_core.Guid::new(prefix, response_endpoint_id)
+  let request_endpoint = match
+    core_build_service_local_endpoint(
+      service,
+      Subscription,
+      true,
+      request_guid,
+      sedp_qos,
+      request_hash,
+      response_guid,
+      self.participant_guid(),
+      self.user_locators,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response_endpoint = match
+    core_build_service_local_endpoint(
+      service,
+      Publication,
+      false,
+      response_guid,
+      sedp_qos,
+      response_hash,
+      request_guid,
+      self.participant_guid(),
+      self.user_locators,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let request_subscription_id = match
+    self.register_subscription(
+      service.dds_request_name(),
+      service.dds_request_type_name(),
+      sedp_qos,
+      request_guid,
+      request_endpoint,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response_publisher_id = match
+    self.register_publisher(
+      service.dds_response_name(),
+      service.dds_response_type_name(),
+      sedp_qos,
+      response_hash,
+      response_guid,
+      response_endpoint,
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      match self.close_subscription(request_subscription_id) {
+        Ok(_) => ()
+        Err(_) => ()
+      }
+      return Err(message)
+    }
+  }
+  let id = self.next_id
+  self.next_id += 1UL
+  self.service_servers.push({
+    id,
+    request_subscription_id,
+    response_publisher_id,
+    pending_requests: [],
+    issued: [],
+    responded: [],
+    closed: false,
+  })
+  Ok(id)
+}
+
+///|
+/// Send one service request and return its opaque correlation token.
+///
+/// When no remote server endpoint is matched the request is not transmitted,
+/// but the publisher sequence number still advances and a valid token is
+/// returned; `take_response_now` then returns `Ok(None)`.
+pub fn DdsCore::request(
+  self : DdsCore,
+  client_id : UInt64,
+  payload : Bytes,
+  now_ms : Int64,
+) -> Result[@rmw.RequestToken, @errors.RosError] {
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
+  }
+  let index = match self.find_service_client_index(client_id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service client is not registered"),
+      )
+  }
+  let client = self.service_clients[index]
+  if client.closed {
+    return Err(@errors.RosError::invalid_state("the service client is closed"))
+  }
+  let publisher_index = match
+    self.find_publisher_index(client.request_publisher_id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found(
+          "the service request publisher is not registered",
+        ),
+      )
+  }
+  let publisher = self.publishers[publisher_index]
+  if publisher.closed {
+    return Err(
+      @errors.RosError::invalid_state("the service request publisher is closed"),
+    )
+  }
+  let wire_format = self.service_wire_format_for_publisher(publisher_index)
+  let sequence_number = publisher.next_sequence_number
+  let (wire_payload, related) = match wire_format {
+    DdsRpcInline => {
+      let related = @rtps_core.SampleIdentity::unknown_sequence(
+        client.response_reader_guid,
+      )
+      (payload, Some(related))
+    }
+    CycloneDdsPayload => {
+      let header = @ros_types.RosServicePayloadHeader::new(
+        client.payload_client_id,
+        sequence_number,
+      )
+      let wrapped = match header.to_cdr_payload(payload) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      (wrapped, None)
+    }
+  }
+  let used_sequence = match
+    self.publish_at(
+      client.request_publisher_id,
+      wire_payload,
+      now_ms,
+      related_sample_identity?=related,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let token = core_service_token_encode(
+    wire_format,
+    client.payload_client_id,
+    used_sequence,
+    client.response_reader_guid,
+  )
+  core_service_record_token(client.issued, token)
+  Ok(@rmw.RequestToken::new(token))
+}
+
+///|
+/// Take a matching service response without blocking.
+///
+/// Unknown or malformed tokens fail with `InvalidArgument`; a token whose
+/// response was already consumed fails with `InvalidState`; an issued token
+/// with no response yet returns `Ok(None)`.
+pub fn DdsCore::take_response_now(
+  self : DdsCore,
+  client_id : UInt64,
+  token : @rmw.RequestToken,
+) -> Result[Bytes?, @errors.RosError] {
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
+  }
+  let index = match self.find_service_client_index(client_id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service client is not registered"),
+      )
+  }
+  let client = self.service_clients[index]
+  if client.closed {
+    return Err(@errors.RosError::invalid_state("the service client is closed"))
+  }
+  let token_bytes = token.to_bytes()
+  match core_service_token_decode(token_bytes) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  if core_service_array_contains(client.consumed, token_bytes) {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the service response token has already been consumed",
+      ),
+    )
+  }
+  if !core_service_array_contains(client.issued, token_bytes) {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the service response token does not belong to this service client",
+      ),
+    )
+  }
+  match client.responses.search_by(fn(entry) { entry.token == token_bytes }) {
+    Some(response_index) => {
+      let response = client.responses.remove(response_index)
+      match client.issued.search_by(fn(entry) { entry == token_bytes }) {
+        Some(issued_index) => ignore(client.issued.remove(issued_index))
+        None => ()
+      }
+      core_service_record_token(client.consumed, token_bytes)
+      Ok(Some(response.payload))
+    }
+    None => Ok(None)
+  }
+}
+
+///|
+/// Take one pending service request without blocking.
+pub fn DdsCore::take_request_now(
+  self : DdsCore,
+  service_id : UInt64,
+) -> Result[@rmw.ServiceRequest?, @errors.RosError] {
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
+  }
+  let index = match self.find_service_server_index(service_id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service server is not registered"),
+      )
+  }
+  let server = self.service_servers[index]
+  if server.closed {
+    return Err(@errors.RosError::invalid_state("the service server is closed"))
+  }
+  if server.pending_requests.length() == 0 {
+    return Ok(None)
+  }
+  let request = server.pending_requests.remove(0)
+  Ok(
+    Some(
+      @rmw.ServiceRequest::new(
+        request.payload,
+        @rmw.RequestToken::new(request.token),
+      ),
+    ),
+  )
+}
+
+///|
+/// Send one service response for a previously taken request.
+///
+/// The same request can be responded to once. A duplicate response fails with
+/// `InvalidState`; a token that was never issued by this server fails with
+/// `InvalidArgument`.
+pub fn DdsCore::respond(
+  self : DdsCore,
+  service_id : UInt64,
+  request : @rmw.ServiceRequest,
+  payload : Bytes,
+  now_ms : Int64,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
+  }
+  let index = match self.find_service_server_index(service_id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service server is not registered"),
+      )
+  }
+  let server = self.service_servers[index]
+  if server.closed {
+    return Err(@errors.RosError::invalid_state("the service server is closed"))
+  }
+  let token_bytes = request.token().to_bytes()
+  if core_service_array_contains(server.responded, token_bytes) {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the service request token has already been responded to",
+      ),
+    )
+  }
+  if !core_service_array_contains(server.issued, token_bytes) {
+    return Err(
+      @errors.RosError::invalid_argument("the service request token is unknown"),
+    )
+  }
+  let token_data = match core_service_token_decode(token_bytes) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  match token_data.wire_format {
+    DdsRpcInline => {
+      let related = match
+        @rtps_core.SampleIdentity::new(
+          token_data.response_guid,
+          token_data.sequence_number,
+        ) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      match
+        self.publish_at(
+          server.response_publisher_id,
+          payload,
+          now_ms,
+          related_sample_identity=related,
+        ) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+    }
+    CycloneDdsPayload => {
+      let header = @ros_types.RosServicePayloadHeader::new(
+        token_data.client_id,
+        token_data.sequence_number,
+      )
+      let wrapped = match header.to_cdr_payload(payload) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      match self.publish_at(server.response_publisher_id, wrapped, now_ms) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+    }
+  }
+  match server.issued.search_by(fn(entry) { entry == token_bytes }) {
+    Some(issued_index) => ignore(server.issued.remove(issued_index))
+    None => ()
+  }
+  core_service_record_token(server.responded, token_bytes)
+  Ok(())
+}
+
+///|
+/// Close a service client and dispose its request/response endpoints.
+///
+/// Closing is idempotent. Unknown ids fail with `NotFound`.
+pub fn DdsCore::close_client(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[Unit, @errors.RosError] {
+  let index = match self.find_service_client_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service client is not registered"),
+      )
+  }
+  let client = self.service_clients[index]
+  if !client.closed {
+    client.closed = true
+    client.issued = []
+    client.consumed = []
+    client.responses = []
+  }
+  let mut first_error : @errors.RosError? = None
+  match self.close_publisher(client.request_publisher_id) {
+    Ok(_) => ()
+    Err(message) =>
+      match first_error {
+        None => first_error = Some(message)
+        Some(_) => ()
+      }
+  }
+  match self.close_subscription(client.response_subscription_id) {
+    Ok(_) => ()
+    Err(message) =>
+      match first_error {
+        None => first_error = Some(message)
+        Some(_) => ()
+      }
+  }
+  match first_error {
+    Some(message) => Err(message)
+    None => Ok(())
+  }
+}
+
+///|
+/// Close a service server and dispose its request/response endpoints.
+///
+/// Closing is idempotent. Unknown ids fail with `NotFound`.
+pub fn DdsCore::close_service(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[Unit, @errors.RosError] {
+  let index = match self.find_service_server_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service server is not registered"),
+      )
+  }
+  let server = self.service_servers[index]
+  if !server.closed {
+    server.closed = true
+    server.pending_requests = []
+    server.issued = []
+    server.responded = []
+  }
+  let mut first_error : @errors.RosError? = None
+  match self.close_subscription(server.request_subscription_id) {
+    Ok(_) => ()
+    Err(message) =>
+      match first_error {
+        None => first_error = Some(message)
+        Some(_) => ()
+      }
+  }
+  match self.close_publisher(server.response_publisher_id) {
+    Ok(_) => ()
+    Err(message) =>
+      match first_error {
+        None => first_error = Some(message)
+        Some(_) => ()
+      }
+  }
+  match first_error {
+    Some(message) => Err(message)
+    None => Ok(())
+  }
+}
+
+///|
+/// Return the number of buffered requests for a local service server.
+pub fn DdsCore::service_pending_request_count(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[Int32, @errors.RosError] {
+  let index = match self.find_service_server_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service server is not registered"),
+      )
+  }
+  Ok(self.service_servers[index].pending_requests.length())
+}
+
+///|
+/// Return the number of matched responses buffered for a local service client.
+pub fn DdsCore::client_pending_response_count(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[Int32, @errors.RosError] {
+  let index = match self.find_service_client_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service client is not registered"),
+      )
+  }
+  Ok(self.service_clients[index].responses.length())
+}
+
+///|
+/// Return the number of matched remote service servers for a local client.
+pub fn DdsCore::client_matched_server_count(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[Int32, @errors.RosError] {
+  let index = match self.find_service_client_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service client is not registered"),
+      )
+  }
+  self.publisher_matched_subscription_count(
+    self.service_clients[index].request_publisher_id,
+  )
+}
+
+///|
+/// Return the number of matched remote service clients for a local server.
+pub fn DdsCore::service_matched_client_count(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[Int32, @errors.RosError] {
+  let index = match self.find_service_server_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service server is not registered"),
+      )
+  }
+  self.subscription_matched_publication_count(
+    self.service_servers[index].request_subscription_id,
+  )
+}
+
+///|
+/// Decode one response sample for an issued token, if it matches.
+fn core_service_response_payload_for_token(
+  token : CoreServiceTokenData,
+  data : @rtps_core.DataSubmessage,
+) -> Bytes? {
+  match token.wire_format {
+    DdsRpcInline =>
+      match data.related_sample_identity() {
+        Ok(Some(related)) =>
+          match
+            @rtps_core.SampleIdentity::new(
+              token.response_guid,
+              token.sequence_number,
+            ) {
+            Ok(expected) =>
+              if related == expected {
+                Some(data.serialized_payload())
+              } else {
+                None
+              }
+            Err(_) => None
+          }
+        _ => None
+      }
+    CycloneDdsPayload =>
+      match @ros_types.ros_service_payload_from_cdr(data.serialized_payload()) {
+        Ok((header, body)) =>
+          if header.client_id() == token.client_id &&
+            header.sequence_number() == token.sequence_number {
+            Some(body)
+          } else {
+            None
+          }
+        Err(_) => None
+      }
+  }
+}
+
+///|
+/// Route one accepted response sample to a service client.
+fn DdsCore::handle_service_client_response(
+  self : DdsCore,
+  client_index : Int32,
+  target : CoreReaderTarget,
+  data : @rtps_core.DataSubmessage,
+) -> Unit {
+  ignore(target)
+  let client = self.service_clients[client_index]
+  if client.closed {
+    return
+  }
+  let mut matched_token : Bytes? = None
+  let mut matched_payload : Bytes? = None
+  for token_bytes in client.issued {
+    let token = match core_service_token_decode(token_bytes) {
+      Ok(value) => value
+      Err(_) => continue
+    }
+    match core_service_response_payload_for_token(token, data) {
+      Some(payload) => {
+        matched_token = Some(token_bytes)
+        matched_payload = Some(payload)
+        break
+      }
+      None => ()
+    }
+  }
+  let token_bytes = match matched_token {
+    Some(value) => value
+    None => return
+  }
+  let payload = match matched_payload {
+    Some(value) => value
+    None => return
+  }
+  if client.responses.any(fn(entry) { entry.token == token_bytes }) {
+    return
+  }
+  if client.responses.length() >= DDS_CORE_SERVICE_RESPONSE_QUEUE_CAPACITY {
+    self.emit_endpoint_error(
+      client.id,
+      @errors.RosError::capacity_exceeded(
+        "the ROS service client response queue is full",
+      ),
+    )
+    return
+  }
+  client.responses.push({ token: token_bytes, payload, })
+  self.events.push(
+    ResponseAvailable(client.id, @rmw.RequestToken::new(token_bytes)),
+  )
+}
+
+///|
+/// Route one accepted request sample to a service server.
+fn DdsCore::handle_service_server_request(
+  self : DdsCore,
+  server_index : Int32,
+  target : CoreReaderTarget,
+  data : @rtps_core.DataSubmessage,
+) -> Unit {
+  let server = self.service_servers[server_index]
+  if server.closed {
+    return
+  }
+  let wire_format = self.service_wire_format_for_reader_target(target)
+  let identity = match data.sample_identity(target.endpoint_guid.prefix()) {
+    Ok(value) => value
+    Err(message) => {
+      self.emit_endpoint_error(server.id, message)
+      return
+    }
+  }
+  let response_guid = match data.related_sample_identity() {
+    Ok(Some(related)) => related.writer_guid()
+    _ => identity.writer_guid()
+  }
+  let (payload, client_id, sequence_number) = match wire_format {
+    DdsRpcInline =>
+      (
+        data.serialized_payload(),
+        core_service_payload_client_id(identity.writer_guid()),
+        identity.sequence_number(),
+      )
+    CycloneDdsPayload => {
+      let (header, body) = match
+        @ros_types.ros_service_payload_from_cdr(data.serialized_payload()) {
+        Ok(value) => value
+        Err(message) => {
+          self.emit_endpoint_error(server.id, message)
+          return
+        }
+      }
+      (body, header.client_id(), header.sequence_number())
+    }
+  }
+  if server.pending_requests.length() >= DDS_CORE_SERVICE_REQUEST_QUEUE_CAPACITY {
+    self.emit_endpoint_error(
+      server.id,
+      @errors.RosError::capacity_exceeded(
+        "the ROS service server request queue is full",
+      ),
+    )
+    return
+  }
+  let token = core_service_token_encode(
+    wire_format, client_id, sequence_number, response_guid,
+  )
+  core_service_record_token(server.issued, token)
+  server.pending_requests.push({ payload, token, })
+  self.events.push(RequestAvailable(server.id))
+}

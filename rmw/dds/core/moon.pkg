@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/buffer",
   "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/ros" @ros_types,
   "OJII3/ros2-mbt/ros/names",

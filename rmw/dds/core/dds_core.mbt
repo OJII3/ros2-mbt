@@ -8,6 +8,8 @@ pub struct DdsCore {
   priv local_endpoints : Array[@rtps_discovery.SedpEndpointData]
   priv publishers : Array[CorePublisher]
   priv subscriptions : Array[CoreSubscription]
+  priv service_clients : Array[CoreServiceClient]
+  priv service_servers : Array[CoreServiceServer]
   priv mut effects : Array[Effect]
   priv mut events : Array[Event]
   priv mut replayed_sedp : Array[CoreReplayedSedp]
@@ -73,6 +75,8 @@ pub fn DdsCore::new(
     local_endpoints: [],
     publishers: [],
     subscriptions: [],
+    service_clients: [],
+    service_servers: [],
     effects: [],
     events: [],
     replayed_sedp: [],
@@ -322,6 +326,22 @@ pub fn DdsCore::close(
     match self.close_subscription(id) {
       Ok(_) => ()
       Err(message) => return Err(message)
+    }
+  }
+  for client in self.service_clients {
+    if !client.closed {
+      client.closed = true
+      client.issued = []
+      client.consumed = []
+      client.responses = []
+    }
+  }
+  for server in self.service_servers {
+    if !server.closed {
+      server.closed = true
+      server.pending_requests = []
+      server.issued = []
+      server.responded = []
     }
   }
   let outputs = match self.engine.announce_spdp(true) {

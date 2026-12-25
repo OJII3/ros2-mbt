@@ -139,8 +139,8 @@ fn CorePublisher::matches_subscription(
   self : CorePublisher,
   subscription : @rtps_discovery.SedpEndpointData,
 ) -> Bool {
-  if subscription.topic_name() != self.topic.dds_name() ||
-    subscription.type_name() != self.topic.dds_type_name() {
+  if subscription.topic_name() != self.dds_topic_name ||
+    subscription.type_name() != self.dds_type_name {
     return false
   }
   match subscription.type_hash() {
@@ -166,8 +166,8 @@ fn CoreSubscription::matches_publication(
   self : CoreSubscription,
   publication : @rtps_discovery.SedpEndpointData,
 ) -> Bool {
-  if publication.topic_name() != self.topic.dds_name() ||
-    publication.type_name() != self.topic.dds_type_name() {
+  if publication.topic_name() != self.dds_topic_name ||
+    publication.type_name() != self.dds_type_name {
     return false
   }
   if !ros_endpoint_has_udp_v4_locator(publication) {
@@ -226,6 +226,84 @@ pub fn DdsCore::create_publisher(
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  self.register_publisher(
+    topic.dds_name(),
+    topic.dds_type_name(),
+    sedp_qos,
+    type_hash,
+    endpoint_guid,
+    endpoint,
+  )
+}
+
+///|
+/// Register a local user-topic subscription and announce it through SEDP.
+///
+/// The returned id identifies the subscription for `take_now` and
+/// `close_subscription`. KEEP_LAST queues drop the oldest sample on overflow;
+/// KEEP_ALL queues are bounded and report overflow through an event.
+pub fn DdsCore::create_subscription(
+  self : DdsCore,
+  options : @rmw.SubscriptionOptions,
+  now_ms : Int64,
+) -> Result[UInt64, @errors.RosError] {
+  ignore(now_ms)
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
+  }
+  let (topic, sedp_qos, type_hash) = match
+    core_resolve_topic_options(
+      options.topic_name(),
+      options.type_name(),
+      options.type_hash(),
+      options.qos(),
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let endpoint_id = match self.allocate_endpoint_id(0x04) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let endpoint_guid = @rtps_core.Guid::new(
+    self.participant_guid().prefix(),
+    endpoint_id,
+  )
+  let endpoint = match
+    core_build_local_endpoint(
+      topic,
+      Subscription,
+      endpoint_guid,
+      sedp_qos,
+      type_hash,
+      self.participant_guid(),
+      self.user_locators,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.register_subscription(
+    topic.dds_name(),
+    topic.dds_type_name(),
+    sedp_qos,
+    endpoint_guid,
+    endpoint,
+  )
+}
+
+///|
+/// Register one already-built local publisher endpoint and announce it through
+/// SEDP. The endpoint GUID is supplied by the caller so service clients and
+/// servers can build related request/response endpoint pairs first.
+fn DdsCore::register_publisher(
+  self : DdsCore,
+  dds_topic_name : String,
+  dds_type_name : String,
+  sedp_qos : @rtps_discovery.SedpQos,
+  type_hash : String?,
+  endpoint_guid : @rtps_core.Guid,
+  endpoint : @rtps_discovery.SedpEndpointData,
+) -> Result[UInt64, @errors.RosError] {
   let (history_policy, max_history_samples, max_history_bytes) = match
     sedp_qos.history() {
     @rtps_discovery.HISTORY_KEEP_LAST =>
@@ -246,7 +324,8 @@ pub fn DdsCore::create_publisher(
   let publisher = CorePublisher::{
     id,
     endpoint_guid,
-    topic,
+    dds_topic_name,
+    dds_type_name,
     sedp_qos,
     type_hash: match type_hash {
       Some(hash) => hash
@@ -283,61 +362,27 @@ pub fn DdsCore::create_publisher(
 }
 
 ///|
-/// Register a local user-topic subscription and announce it through SEDP.
-///
-/// The returned id identifies the subscription for `take_now` and
-/// `close_subscription`. KEEP_LAST queues drop the oldest sample on overflow;
-/// KEEP_ALL queues are bounded and report overflow through an event.
-pub fn DdsCore::create_subscription(
+/// Register one already-built local subscription endpoint and announce it
+/// through SEDP.
+fn DdsCore::register_subscription(
   self : DdsCore,
-  options : @rmw.SubscriptionOptions,
-  now_ms : Int64,
+  dds_topic_name : String,
+  dds_type_name : String,
+  sedp_qos : @rtps_discovery.SedpQos,
+  endpoint_guid : @rtps_core.Guid,
+  endpoint : @rtps_discovery.SedpEndpointData,
 ) -> Result[UInt64, @errors.RosError] {
-  ignore(now_ms)
-  if self.closed {
-    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
-  }
-  let (topic, sedp_qos, type_hash) = match
-    core_resolve_topic_options(
-      options.topic_name(),
-      options.type_name(),
-      options.type_hash(),
-      options.qos(),
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
   let (queue_capacity, drop_oldest) = match sedp_qos.history() {
     @rtps_discovery.HISTORY_KEEP_LAST => (sedp_qos.depth(), true)
     _ => (DDS_CORE_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY, false)
-  }
-  let endpoint_id = match self.allocate_endpoint_id(0x04) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let endpoint_guid = @rtps_core.Guid::new(
-    self.participant_guid().prefix(),
-    endpoint_id,
-  )
-  let endpoint = match
-    core_build_local_endpoint(
-      topic,
-      Subscription,
-      endpoint_guid,
-      sedp_qos,
-      type_hash,
-      self.participant_guid(),
-      self.user_locators,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
   }
   let id = self.next_id
   self.next_id += 1UL
   let subscription = CoreSubscription::{
     id,
     endpoint_guid,
-    topic,
+    dds_topic_name,
+    dds_type_name,
     sedp_qos,
     queue_capacity,
     drop_oldest,
@@ -503,8 +548,8 @@ fn DdsCore::reconcile_publisher_at(
     return Ok(())
   }
   let discovered = self.discovery_graph.find_subscriptions(
-    publisher.topic.dds_name(),
-    publisher.topic.dds_type_name(),
+    publisher.dds_topic_name,
+    publisher.dds_type_name,
   )
   let retained : Array[CoreWriterTarget] = []
   for target in publisher.targets {
@@ -556,8 +601,8 @@ fn DdsCore::reconcile_subscription_at(
     return Ok(())
   }
   let discovered = self.discovery_graph.find_publications(
-    subscription.topic.dds_name(),
-    subscription.topic.dds_type_name(),
+    subscription.dds_topic_name,
+    subscription.dds_type_name,
   )
   let retained : Array[CoreReaderTarget] = []
   for target in subscription.targets {
@@ -724,6 +769,24 @@ pub fn DdsCore::publish(
   payload : Bytes,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
+  match self.publish_at(id, payload, now_ms) {
+    Ok(_) => Ok(())
+    Err(message) => Err(message)
+  }
+}
+
+///|
+/// Publish one serialized payload and return the RTPS sequence number used.
+///
+/// `related_sample_identity` attaches the DDS-RPC request identity to reliable
+/// targets. Service endpoints use it for inline request/response correlation.
+fn DdsCore::publish_at(
+  self : DdsCore,
+  id : UInt64,
+  payload : Bytes,
+  now_ms : Int64,
+  related_sample_identity? : @rtps_core.SampleIdentity,
+) -> Result[Int64, @errors.RosError] {
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -750,13 +813,18 @@ pub fn DdsCore::publish(
       )
     }
     publisher.next_sequence_number = sequence_number + 1L
-    return Ok(())
+    return Ok(sequence_number)
   }
   let prepared : Array[CorePreparedEntry] = []
   for target in publisher.targets {
     let entry = match target.writer {
       Reliable(state) => {
-        let value = match state.prepare_write_at(sequence_number, payload) {
+        let value = match
+          state.prepare_write_at(
+            sequence_number,
+            payload,
+            related_sample_identity?,
+          ) {
           Ok(value) => value
           Err(message) => return Err(message)
         }
@@ -823,7 +891,7 @@ pub fn DdsCore::publish(
       BestEffort(_) => ()
     }
   }
-  Ok(())
+  Ok(sequence_number)
 }
 
 ///|
@@ -935,7 +1003,7 @@ fn DdsCore::handle_user_message(
             None => ()
           }
           for (data, _locator) in state.drain_pending_samples() {
-            match self.enqueue_sample(subscription, data.serialized_payload()) {
+            match self.deliver_subscription_sample(subscription, target, data) {
               Ok(true) => added = true
               Ok(false) => ()
               Err(error) => self.emit_endpoint_error(subscription.id, error)
@@ -946,7 +1014,7 @@ fn DdsCore::handle_user_message(
           match state.handle_message(message) {
             Ok(Some(data)) =>
               match
-                self.enqueue_sample(subscription, data.serialized_payload()) {
+                self.deliver_subscription_sample(subscription, target, data) {
                 Ok(true) => added = true
                 Ok(false) => ()
                 Err(error) => self.emit_endpoint_error(subscription.id, error)
@@ -961,6 +1029,34 @@ fn DdsCore::handle_user_message(
     }
   }
   Ok(())
+}
+
+///|
+/// Deliver one accepted sample to its owner. User-topic subscriptions enqueue
+/// the raw payload; service subscriptions route the full DATA submessage to
+/// the owning client or server so request/response headers are preserved.
+fn DdsCore::deliver_subscription_sample(
+  self : DdsCore,
+  subscription : CoreSubscription,
+  target : CoreReaderTarget,
+  data : @rtps_core.DataSubmessage,
+) -> Result[Bool, @errors.RosError] {
+  match
+    self.find_service_client_index_by_response_subscription(subscription.id) {
+    Some(index) => {
+      self.handle_service_client_response(index, target, data)
+      Ok(false)
+    }
+    None =>
+      match
+        self.find_service_server_index_by_request_subscription(subscription.id) {
+        Some(index) => {
+          self.handle_service_server_request(index, target, data)
+          Ok(false)
+        }
+        None => self.enqueue_sample(subscription, data.serialized_payload())
+      }
+  }
 }
 
 ///|
