@@ -219,6 +219,35 @@ test "rmw QoS normalizes mixed SEDP data representations and rejects unsupported
 }
 
 ///|
+/// Known residual: a local ROS unspecified duration and a local ROS explicit
+/// infinite duration both project to the DDS infinite sentinel, so the runtime
+/// SEDP matcher cannot distinguish them even though the RMW model can. This
+/// test fixes the resulting difference between the two matchers.
+test "rmw and runtime QoS matchers differ for unspecified vs explicit infinite durations" {
+  let offered = @rmw.Qos::reliable().with_deadline(@rmw.Duration::unspecified())
+  let requested = @rmw.Qos::reliable().with_deadline(@rmw.Duration::infinite())
+  assert_false(offered.compatible_with(requested))
+  let offered_sedp = sedp_qos_from_rmw(offered).unwrap()
+  let requested_sedp = sedp_qos_from_rmw(requested).unwrap()
+  assert_eq(offered_sedp.deadline_seconds(), 0x7FFFFFFF)
+  assert_eq(requested_sedp.deadline_seconds(), 0x7FFFFFFF)
+  assert_true(offered_sedp.compatible_with(requested_sedp))
+
+  let offered_lease = @rmw.Qos::reliable().with_liveliness_lease_duration(
+    @rmw.Duration::unspecified(),
+  )
+  let requested_lease = @rmw.Qos::reliable().with_liveliness_lease_duration(
+    @rmw.Duration::infinite(),
+  )
+  assert_false(offered_lease.compatible_with(requested_lease))
+  let offered_lease_sedp = sedp_qos_from_rmw(offered_lease).unwrap()
+  let requested_lease_sedp = sedp_qos_from_rmw(requested_lease).unwrap()
+  assert_eq(offered_lease_sedp.liveliness_lease_seconds(), 0x7FFFFFFF)
+  assert_eq(requested_lease_sedp.liveliness_lease_seconds(), 0x7FFFFFFF)
+  assert_true(offered_lease_sedp.compatible_with(requested_lease_sedp))
+}
+
+///|
 test "rmw QoS preserves lifespan across SEDP conversion" {
   let finite = @rmw.Qos::reliable().with_lifespan(
     @rmw.Duration::new(4UL, 250_000_000UL),

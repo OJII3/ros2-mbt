@@ -126,6 +126,65 @@ test "SedpQos compatible_with checks DDS offered and requested rules" {
 }
 
 ///|
+test "SedpQos compatible_with applies the deadline three-state rule" {
+  let base = @discovery.SedpQos::reliable()
+  let unspecified = base.with_deadline(0, 0U).unwrap()
+  let one_second = base.with_deadline(1, 0U).unwrap()
+  let two_seconds = base.with_deadline(2, 0U).unwrap()
+  let one_and_half_seconds = base.with_deadline(1, 500_000_000U).unwrap()
+  let infinite = base.with_deadline(0x7FFFFFFF, 0xFFFFFFFFU).unwrap()
+
+  // An offered unspecified deadline only satisfies an unspecified request.
+  assert_true(unspecified.compatible_with(unspecified))
+  assert_false(unspecified.compatible_with(two_seconds))
+  assert_false(unspecified.compatible_with(infinite))
+
+  // A requested unspecified deadline accepts any offered duration.
+  assert_true(one_second.compatible_with(unspecified))
+  assert_true(infinite.compatible_with(unspecified))
+
+  // Finite offered deadlines must not exceed finite requested deadlines.
+  assert_true(one_second.compatible_with(two_seconds))
+  assert_false(two_seconds.compatible_with(one_second))
+  assert_true(one_second.compatible_with(one_and_half_seconds))
+  assert_false(one_and_half_seconds.compatible_with(one_second))
+
+  // The infinite sentinel is ordered after every finite duration.
+  assert_false(infinite.compatible_with(two_seconds))
+  assert_true(two_seconds.compatible_with(infinite))
+  assert_true(infinite.compatible_with(infinite))
+}
+
+///|
+test "SedpQos compatible_with applies the liveliness lease three-state rule" {
+  let base = @discovery.SedpQos::reliable()
+  let unspecified = base
+    .with_liveliness(@discovery.LIVELINESS_AUTOMATIC, 0, 0U)
+    .unwrap()
+  let one_second = base
+    .with_liveliness(@discovery.LIVELINESS_AUTOMATIC, 1, 0U)
+    .unwrap()
+  let two_seconds = base
+    .with_liveliness(@discovery.LIVELINESS_AUTOMATIC, 2, 0U)
+    .unwrap()
+  let infinite = base
+    .with_liveliness(@discovery.LIVELINESS_AUTOMATIC, 0x7FFFFFFF, 0xFFFFFFFFU)
+    .unwrap()
+
+  // Only the lease duration changes; the liveliness kind stays automatic.
+  assert_true(unspecified.compatible_with(unspecified))
+  assert_false(unspecified.compatible_with(two_seconds))
+  assert_false(unspecified.compatible_with(infinite))
+  assert_true(one_second.compatible_with(unspecified))
+  assert_true(infinite.compatible_with(unspecified))
+  assert_true(one_second.compatible_with(two_seconds))
+  assert_false(two_seconds.compatible_with(one_second))
+  assert_false(infinite.compatible_with(two_seconds))
+  assert_true(two_seconds.compatible_with(infinite))
+  assert_true(infinite.compatible_with(infinite))
+}
+
+///|
 test "SedpQos lifespan defaults to DDS infinite and encodes finite and infinite values" {
   let qos = @discovery.SedpQos::reliable()
   assert_eq(qos.lifespan_seconds(), 0x7FFFFFFF)

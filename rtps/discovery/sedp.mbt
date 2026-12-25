@@ -842,18 +842,66 @@ fn sedp_duration_le(
 }
 
 ///|
+/// Return whether an offered deadline or liveliness lease duration satisfies a
+/// requested one, following the three-state rule of `rmw_dds_common`.
+///
+/// This matcher and the ROS bridge treat the DDS duration `(0, 0)` as
+/// unspecified, consistent with the existing `rmw_bridge` conversion that reads
+/// a DDS `(0, 0)` duration back as `rmw::Duration::unspecified()`. The infinite
+/// sentinel `(0x7FFFFFFF, 0xFFFFFFFF)` is the DDS infinite duration. An offered
+/// unspecified duration only satisfies an unspecified request, a requested
+/// unspecified duration accepts any offered duration, and otherwise the offered
+/// duration must not be longer than the requested duration. The infinite
+/// sentinel is the lexicographic maximum, so the ordinary ordering already
+/// places it after every finite duration.
+///
+/// A non-ROS DDS peer that sends an explicit zero deadline `(0, 0)` used to
+/// satisfy any request under the previous plain ordering (`0 <= requested`);
+/// it is now treated as an offered unspecified duration and no longer satisfies
+/// requests other than unspecified ones.
+fn sedp_duration_satisfies_offered(
+  offered_seconds : Int32,
+  offered_fraction : UInt32,
+  requested_seconds : Int32,
+  requested_fraction : UInt32,
+) -> Bool {
+  if offered_seconds == 0 && offered_fraction == 0U {
+    requested_seconds == 0 && requested_fraction == 0U
+  } else if requested_seconds == 0 && requested_fraction == 0U {
+    true
+  } else {
+    sedp_duration_le(
+      offered_seconds, offered_fraction, requested_seconds, requested_fraction,
+    )
+  }
+}
+
+///|
 /// Check whether an offered QoS is compatible with a requested subscription QoS.
+///
+/// Reliability and durability follow the DDS offered/requested ordering,
+/// liveliness requires the offered kind to be at least the requested kind, and
+/// the data representations must intersect. Lifespan is not compared.
+///
+/// Deadline and liveliness lease durations follow the three-state rule
+/// described for `sedp_duration_satisfies_offered`: this matcher treats DDS
+/// `(0, 0)` as unspecified and the DDS infinite sentinel
+/// `(0x7FFFFFFF, 0xFFFFFFFF)` as infinite. An offered unspecified duration
+/// only satisfies an unspecified request, a requested unspecified duration
+/// accepts any offered duration, and otherwise the offered duration must not
+/// exceed the requested duration, with the infinite sentinel ordered after
+/// every finite duration.
 pub fn SedpQos::compatible_with(self : SedpQos, requested : SedpQos) -> Bool {
   self.reliability >= requested.reliability &&
   self.durability >= requested.durability &&
-  sedp_duration_le(
+  sedp_duration_satisfies_offered(
     self.deadline_seconds,
     self.deadline_fraction,
     requested.deadline_seconds,
     requested.deadline_fraction,
   ) &&
   self.liveliness >= requested.liveliness &&
-  sedp_duration_le(
+  sedp_duration_satisfies_offered(
     self.liveliness_lease_seconds,
     self.liveliness_lease_fraction,
     requested.liveliness_lease_seconds,

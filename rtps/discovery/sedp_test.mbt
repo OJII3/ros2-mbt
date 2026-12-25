@@ -36,6 +36,75 @@ fn sedp_test_octet_sequence_be(value : Bytes) -> Bytes {
 }
 
 ///|
+/// Build a publication or subscription that carries PID_DEADLINE only when a
+/// deadline is supplied; an omitted parameter means the DDS infinite default.
+fn sedp_test_deadline_endpoint(
+  kind : @discovery.SedpEndpointKind,
+  deadline : (Int32, UInt32)?,
+) -> @discovery.SedpEndpointData {
+  let endpoint = match kind {
+    Publication =>
+      @discovery.SedpEndpointData::new(
+        Publication,
+        sedp_test_guid(0xC2).unwrap(),
+        "rt/chatter",
+        "std_msgs::msg::dds_::String_",
+      ).unwrap()
+    Subscription =>
+      @discovery.SedpEndpointData::new(
+        Subscription,
+        sedp_test_guid(0xC7).unwrap(),
+        "rt/chatter",
+        "std_msgs::msg::dds_::String_",
+      ).unwrap()
+  }
+  match deadline {
+    Some((seconds, nanoseconds)) =>
+      endpoint.add_parameter(@discovery.qos_deadline(seconds, nanoseconds))
+    None => ()
+  }
+  endpoint
+}
+
+///|
+/// Build a publication or subscription that carries PID_LIVELINESS only when a
+/// lease is supplied; an omitted parameter means the DDS infinite default. The
+/// liveliness kind is always automatic so only the lease duration varies.
+fn sedp_test_liveliness_endpoint(
+  kind : @discovery.SedpEndpointKind,
+  lease : (Int32, UInt32)?,
+) -> @discovery.SedpEndpointData {
+  let endpoint = match kind {
+    Publication =>
+      @discovery.SedpEndpointData::new(
+        Publication,
+        sedp_test_guid(0xC2).unwrap(),
+        "rt/chatter",
+        "std_msgs::msg::dds_::String_",
+      ).unwrap()
+    Subscription =>
+      @discovery.SedpEndpointData::new(
+        Subscription,
+        sedp_test_guid(0xC7).unwrap(),
+        "rt/chatter",
+        "std_msgs::msg::dds_::String_",
+      ).unwrap()
+  }
+  match lease {
+    Some((seconds, nanoseconds)) =>
+      endpoint.add_parameter(
+        @discovery.qos_liveliness(
+          @discovery.LIVELINESS_AUTOMATIC,
+          seconds,
+          nanoseconds,
+        ),
+      )
+    None => ()
+  }
+  endpoint
+}
+
+///|
 test "SEDP endpoint data round trips required fields and locators" {
   let endpoint_guid = match sedp_test_guid(0xC2) {
     Ok(value) => value
@@ -509,6 +578,134 @@ test "SEDP matches deadline and liveliness offered/requested QoS" {
     @discovery.qos_liveliness(@discovery.LIVELINESS_AUTOMATIC, 2, 0U),
   )
   assert_false(publication.qos_compatible_with(lease_too_strict).unwrap())
+}
+
+///|
+test "SEDP deadline parameters follow the three-state offered/requested rule" {
+  let unspecified_publication = sedp_test_deadline_endpoint(
+    Publication,
+    Some((0, 0U)),
+  )
+  let unspecified_subscription = sedp_test_deadline_endpoint(
+    Subscription,
+    Some((0, 0U)),
+  )
+  let infinite_publication = sedp_test_deadline_endpoint(Publication, None)
+  let infinite_subscription = sedp_test_deadline_endpoint(Subscription, None)
+  let finite_publication = sedp_test_deadline_endpoint(
+    Publication,
+    Some((2, 0U)),
+  )
+  let finite_subscription = sedp_test_deadline_endpoint(
+    Subscription,
+    Some((2, 0U)),
+  )
+
+  // An offered (0, 0) deadline only satisfies an unspecified request, so it is
+  // incompatible with the omitted parameter's DDS infinite default.
+  assert_false(
+    unspecified_publication.qos_compatible_with(infinite_subscription).unwrap(),
+  )
+
+  // A requested (0, 0) deadline accepts any offered duration, including the
+  // omitted parameter's infinite default and another unspecified duration.
+  assert_true(
+    infinite_publication.qos_compatible_with(unspecified_subscription).unwrap(),
+  )
+  assert_true(
+    unspecified_publication
+    .qos_compatible_with(unspecified_subscription)
+    .unwrap(),
+  )
+  assert_true(
+    finite_publication.qos_compatible_with(unspecified_subscription).unwrap(),
+  )
+
+  // An offered (0, 0) deadline does not satisfy a finite request.
+  assert_false(
+    unspecified_publication.qos_compatible_with(finite_subscription).unwrap(),
+  )
+}
+
+///|
+test "SEDP liveliness lease parameters follow the three-state offered/requested rule" {
+  let unspecified_publication = sedp_test_liveliness_endpoint(
+    Publication,
+    Some((0, 0U)),
+  )
+  let unspecified_subscription = sedp_test_liveliness_endpoint(
+    Subscription,
+    Some((0, 0U)),
+  )
+  let infinite_publication = sedp_test_liveliness_endpoint(Publication, None)
+  let infinite_subscription = sedp_test_liveliness_endpoint(Subscription, None)
+  let one_second_publication = sedp_test_liveliness_endpoint(
+    Publication,
+    Some((1, 0U)),
+  )
+  let one_second_subscription = sedp_test_liveliness_endpoint(
+    Subscription,
+    Some((1, 0U)),
+  )
+  let two_seconds_publication = sedp_test_liveliness_endpoint(
+    Publication,
+    Some((2, 0U)),
+  )
+  let two_seconds_subscription = sedp_test_liveliness_endpoint(
+    Subscription,
+    Some((2, 0U)),
+  )
+
+  // An offered (0, 0) lease only satisfies an unspecified request, so it is
+  // incompatible with the omitted parameter's DDS infinite default and with a
+  // finite request.
+  assert_false(
+    unspecified_publication.qos_compatible_with(infinite_subscription).unwrap(),
+  )
+  assert_false(
+    unspecified_publication
+    .qos_compatible_with(two_seconds_subscription)
+    .unwrap(),
+  )
+
+  // A requested (0, 0) lease accepts any offered duration, including the
+  // omitted parameter's infinite default, a finite lease, and another
+  // unspecified lease.
+  assert_true(
+    infinite_publication.qos_compatible_with(unspecified_subscription).unwrap(),
+  )
+  assert_true(
+    one_second_publication
+    .qos_compatible_with(unspecified_subscription)
+    .unwrap(),
+  )
+  assert_true(
+    unspecified_publication
+    .qos_compatible_with(unspecified_subscription)
+    .unwrap(),
+  )
+
+  // Finite offered leases must not exceed finite requested leases, and the
+  // omitted parameter's infinite default is ordered after every finite lease.
+  assert_true(
+    one_second_publication
+    .qos_compatible_with(two_seconds_subscription)
+    .unwrap(),
+  )
+  assert_false(
+    two_seconds_publication
+    .qos_compatible_with(one_second_subscription)
+    .unwrap(),
+  )
+  assert_false(
+    infinite_publication.qos_compatible_with(two_seconds_subscription).unwrap(),
+  )
+  assert_true(
+    one_second_publication.qos_compatible_with(infinite_subscription).unwrap(),
+  )
+  assert_true(
+    infinite_publication.qos_compatible_with(infinite_subscription).unwrap(),
+  )
 }
 
 ///|
