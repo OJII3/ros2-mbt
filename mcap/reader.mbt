@@ -183,42 +183,18 @@ async fn read_exactly(
 }
 
 ///|
-async fn read_raw_record_sequential(
-  source : &@io.BinaryReader,
-) -> Result[(Byte, Bytes), @errors.RosError] {
-  let opcode = match read_exactly(source, 1, "record opcode") {
-    Ok(value) => value[0]
-    Err(message) => return Err(message)
-  }
-  let encoded_length = match read_exactly(source, 8, "record length") {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let length = match Cursor::new(encoded_length).read_u64() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  if length > MCAP_MAX_RECORD_BYTES.to_uint64() {
-    return Err(
-      @errors.RosError::capacity_exceeded(
-        "MCAP record exceeds the 256 MiB size limit",
-      ),
-    )
-  }
-  let payload = match read_exactly(source, length.to_int(), "record payload") {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok((opcode, payload))
-}
-
-///|
 async fn read_raw_record(
   source : &@io.BinaryReader,
 ) -> Result[(Byte, Bytes), @errors.RosError] {
   let header = source.peek_exactly(9) catch {
-    UnexpectedEof => return read_raw_record_sequential(source)
-    LengthLimitExceeded => return read_raw_record_sequential(source)
+    UnexpectedEof =>
+      return Err(@errors.RosError::invalid_data("truncated MCAP record header"))
+    LengthLimitExceeded =>
+      return Err(
+        @errors.RosError::capacity_exceeded(
+          "MCAP record header cannot be peeked within the supported size limit",
+        ),
+      )
     err =>
       return Err(
         @errors.RosError::wrap(

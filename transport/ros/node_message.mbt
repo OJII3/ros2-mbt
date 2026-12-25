@@ -1,7 +1,7 @@
 ///|
 /// Create a publisher from a typed topic descriptor carrying validated topic
 /// metadata and message codecs.
-pub async fn[T] RosNode::create_publisher_for(
+pub fn[T] RosNode::create_publisher_for(
   self : RosNode,
   topic_type : @ros_types.RosTopicType[T],
   qos~ : @rmw.Qos = @rmw.Qos::reliable(),
@@ -18,7 +18,7 @@ pub async fn[T] RosNode::create_publisher_for(
 ///|
 /// Create a subscription from a typed topic descriptor carrying validated
 /// topic metadata and message codecs.
-pub async fn[T] RosNode::create_subscription_for(
+pub fn[T] RosNode::create_subscription_for(
   self : RosNode,
   topic_type : @ros_types.RosTopicType[T],
   callback : async (T) -> Result[Unit, @errors.RosError],

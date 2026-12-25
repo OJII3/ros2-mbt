@@ -53,7 +53,7 @@ async test "action send_goal, feedback, result, and terminal status" {
         .unwrap()
       let state = ActionServerTestState::new()
       let timer = server_node
-        .create_timer(5, async fn() {
+        .create_timer(5, fn() {
           match server.take_send_goal_request(action_type) {
             Ok(Some((request, token))) => {
               state.goal_id = request.goal_id()
@@ -146,8 +146,8 @@ async test "action send_goal, feedback, result, and terminal status" {
       terminal_result.unwrap().status(),
       @ros_types.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
     )
-    ignore(server_node.dispose_and_close())
-    ignore(client_node.dispose_and_close())
+    ignore(server_node.close())
+    ignore(client_node.close())
   })
 }
 
@@ -178,7 +178,7 @@ async test "action server creation does not wait for a client" {
       }
     }
     assert_eq(spin_result, Ok(()))
-    ignore(node.dispose_and_close())
+    ignore(node.close())
   })
 }
 
@@ -219,7 +219,7 @@ async test "action client operations time out without a server" {
       Ok(_) => fail("the action send_goal succeeded without a server")
       Err(error) => assert_eq(error.kind(), Timeout)
     }
-    ignore(node.dispose_and_close())
+    ignore(node.close())
   })
 }
 
@@ -237,7 +237,7 @@ async test "action client creation does not require a running driver" {
       action_type.action().feedback_topic().ros_name(),
     )
     client.close().unwrap()
-    ignore(node.dispose_and_close())
+    ignore(node.close())
   })
 }
 
@@ -295,7 +295,7 @@ async test "action status transient-local replays to a late action client" {
       status_result.unwrap().status(),
       @ros_types.ROS_ACTION_GOAL_STATUS_EXECUTING,
     )
-    ignore(server_node.dispose_and_close())
-    ignore(client_node.dispose_and_close())
+    ignore(server_node.close())
+    ignore(client_node.close())
   })
 }

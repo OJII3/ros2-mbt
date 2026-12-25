@@ -50,13 +50,13 @@ async fn main {
         Ok(value) => value
         Err(message) => {
           println(message.to_string())
-          ignore(node.dispose_and_close())
+          ignore(node.close())
           return
         }
       }
     Err(message) => {
       println(message.to_string())
-      ignore(node.dispose_and_close())
+      ignore(node.close())
       return
     }
   }
@@ -64,7 +64,7 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())
-      ignore(node.dispose_and_close())
+      ignore(node.close())
       return
     }
   }
@@ -73,7 +73,7 @@ async fn main {
     Ok(_) => ()
     Err(message) => {
       println(message.to_string())
-      ignore(node.dispose_and_close())
+      ignore(node.close())
       return
     }
   }
@@ -85,7 +85,7 @@ async fn main {
   let mut streaming = false
   let mut next_index : Int32 = 0
   match
-    node.create_timer(IMAGE_PERIOD_MS, async fn() {
+    node.create_timer(IMAGE_PERIOD_MS, fn() {
       if !streaming {
         if publisher.subscriber_count() == 0 {
           if @async.now() - started_ms >= IMAGE_SUBSCRIBER_TIMEOUT_MS {
@@ -142,7 +142,7 @@ async fn main {
     Ok(_) => ()
     Err(message) => println(message.to_string())
   }
-  match node.dispose_and_close() {
+  match node.close() {
     Ok(_) => ()
     Err(message) => println(message.to_string())
   }

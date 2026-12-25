@@ -35,8 +35,8 @@ async test "service client/server call over runtime handles" {
     }
     assert_eq(spin_result, Ok(()))
     assert_eq(response_result, Ok({ sum: 5L, }))
-    ignore(server_node.dispose_and_close())
-    ignore(client_node.dispose_and_close())
+    ignore(server_node.close())
+    ignore(client_node.close())
   })
 }
 
@@ -117,8 +117,8 @@ async test "service raw request, take_request, respond, and validation" {
       }
     }
     assert_eq(spin_result, Ok(()))
-    ignore(server_node.dispose_and_close())
-    ignore(client_node.dispose_and_close())
+    ignore(server_node.close())
+    ignore(client_node.close())
   })
 }
 
@@ -151,7 +151,7 @@ async test "service call times out without a matched server" {
       }
     }
     assert_eq(spin_result, Ok(()))
-    ignore(node.dispose_and_close())
+    ignore(node.close())
   })
 }
 
@@ -192,7 +192,7 @@ async test "service call wakes when the client closes" {
       Err(error) => assert_eq(error.kind(), InvalidState)
       Ok(_) => fail("the closed service client call must fail")
     }
-    ignore(node.dispose_and_close())
+    ignore(node.close())
   })
 }
 
@@ -282,8 +282,8 @@ async test "service client waits when only the request side matches" {
       Ok(_) => fail("the service call succeeded without a response-side match")
       Err(error) => assert_eq(error.kind(), Timeout)
     }
-    ignore(client_node.dispose_and_close())
-    ignore(probe_node.dispose_and_close())
+    ignore(client_node.close())
+    ignore(probe_node.close())
   })
 }
 
@@ -354,8 +354,8 @@ async test "service server ignores requests until the response side matches" {
         fail("the server did not take the queued request after matching")
       Err(error) => fail(error.to_string())
     }
-    ignore(server_node.dispose_and_close())
-    ignore(client_node.dispose_and_close())
-    ignore(probe_node.dispose_and_close())
+    ignore(server_node.close())
+    ignore(client_node.close())
+    ignore(probe_node.close())
   })
 }

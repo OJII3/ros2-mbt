@@ -41,7 +41,6 @@ pub fn DdsParticipant::create_internal_subscription(Self, String, String, @rmw.Q
 pub fn DdsParticipant::create_publisher(Self, @rmw.PublisherOptions) -> Result[PublisherHandle, @errors.RosError]
 pub fn DdsParticipant::create_service(Self, @rmw.ServiceOptions) -> Result[ServiceHandle, @errors.RosError]
 pub fn DdsParticipant::create_subscription(Self, @rmw.SubscriptionOptions) -> Result[SubscriptionHandle, @errors.RosError]
-pub async fn DdsParticipant::dispose_and_close(Self) -> Result[Unit, @errors.RosError]
 pub fn DdsParticipant::graph(Self) -> @rmw.Graph
 pub fn DdsParticipant::is_closed(Self) -> Bool
 pub fn DdsParticipant::is_driver_running(Self) -> Bool

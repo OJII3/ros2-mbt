@@ -233,7 +233,7 @@ async test "parameter client get and set over runtime handles" {
     assert_eq(set_result, Ok(true))
     assert_eq(get_result, Ok(99L))
     assert_eq(typed_result, Ok(IntegerValue(99L)))
-    ignore(server_node.dispose_and_close())
-    ignore(client_node.dispose_and_close())
+    ignore(server_node.close())
+    ignore(client_node.close())
   })
 }

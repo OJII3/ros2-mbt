@@ -26,7 +26,7 @@ async fn main {
     Ok(_) => ()
     Err(message) => {
       println(message.to_string())
-      ignore(node.dispose_and_close())
+      ignore(node.close())
       return
     }
   }
@@ -36,13 +36,13 @@ async fn main {
         Ok(value) => value
         Err(message) => {
           println(message.to_string())
-          ignore(node.dispose_and_close())
+          ignore(node.close())
           return
         }
       }
     Err(message) => {
       println(message.to_string())
-      ignore(node.dispose_and_close())
+      ignore(node.close())
       return
     }
   }
@@ -63,7 +63,7 @@ async fn main {
     Ok(_) => ()
     Err(message) => {
       println(message.to_string())
-      ignore(node.dispose_and_close())
+      ignore(node.close())
       return
     }
   }
@@ -71,7 +71,7 @@ async fn main {
     Ok(_) => ()
     Err(message) => println(message.to_string())
   }
-  match node.dispose_and_close() {
+  match node.close() {
     Ok(_) => ()
     Err(message) => println(message.to_string())
   }

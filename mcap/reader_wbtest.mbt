@@ -133,7 +133,7 @@ async test "reader rejects a stream without the MCAP magic" {
 }
 
 ///|
-async test "reader falls back to sequential reads for a truncated record header" {
+async test "reader reports a truncated record header" {
   let directory = @fs.tmpdir(prefix="ros2-mbt-mcap")
   let path = join_test_path(directory, "reader_wbtest_truncated.mcap")
   @fs.write_binary(path, b"\x89MCAP0\r\n\x01")
@@ -150,11 +150,11 @@ async test "reader falls back to sequential reads for a truncated record header"
   }
   assert_eq(error.kind(), InvalidData)
   assert_true(error.message().contains("truncated"))
-  assert_true(error.message().contains("record length"))
+  assert_true(error.message().contains("record header"))
 }
 
 ///|
-/// A test reader whose `peek_exactly` always fails to exercise the fallback.
+/// A test reader whose `peek_exactly` always fails with a length limit error.
 pub struct NoPeekReader {
   priv bytes : Bytes
   priv mut offset : Int32
@@ -195,21 +195,18 @@ pub impl @io.BinaryReader for NoPeekReader with fn peek_exactly(self, len) {
 }
 
 ///|
-async test "reader falls back when peek_exactly is unavailable" {
+async test "reader rejects a record header that cannot be peeked" {
   let source = NoPeekReader::{
     bytes: test_mcap_bytes(),
     offset: 0,
     controller: BinaryReaderController(),
   }
-  let reader = match Reader::new(source) {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
+  guard Reader::new(source) is Err(error) else {
+    fail("expected capacity exceeded error")
   }
-  assert_eq(reader.profile(), "ros2")
-  match reader.next_record() {
-    Ok(Some(Schema(_, name, _, _))) => assert_eq(name, "std_msgs/msg/String")
-    _ => fail("unexpected record")
-  }
+  assert_eq(error.kind(), CapacityExceeded)
+  assert_true(error.message().contains("peeked"))
+  assert_true(error.message().contains("record header"))
 }
 
 ///|

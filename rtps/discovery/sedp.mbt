@@ -369,7 +369,9 @@ pub fn SedpQos::best_effort(depth~ : Int32 = 10) -> SedpQos {
 }
 
 ///|
-/// Best-effort fallback QoS for endpoint parameters omitted from SEDP.
+/// Base QoS applied to omitted SEDP endpoint parameters: best-effort
+/// reliability, volatile durability, and keep-last history depth 1.
+/// `SedpEndpointData::qos` overrides reliability to Reliable for publications.
 pub fn SedpQos::default() -> SedpQos {
   SedpQos::new(
     RELIABILITY_BEST_EFFORT,
@@ -667,6 +669,9 @@ pub fn SedpEndpointData::qos(
 ) -> Result[SedpQos, @errors.RosError] {
   let defaults = SedpQos::default()
   let mut reliability = match self.kind {
+    // DDSI/RTPS defaults publications to Reliable and subscriptions to Best
+    // Effort. Fast DDS may omit PID_RELIABILITY, so a publication without the
+    // parameter must still be treated as Reliable.
     Publication => RELIABILITY_RELIABLE
     Subscription => defaults.reliability
   }

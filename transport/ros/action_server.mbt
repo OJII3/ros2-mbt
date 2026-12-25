@@ -332,8 +332,7 @@ pub fn RosActionServer::take_send_goal_request_payload(
 
 ///|
 /// Answer a SendGoal request with the standard accepted/stamp response.
-#warnings("-unused_async")
-pub async fn RosActionServer::respond_send_goal(
+pub fn RosActionServer::respond_send_goal(
   self : RosActionServer,
   request_token : @rmw.RequestToken,
   accepted : Bool,
@@ -399,8 +398,7 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_typed_get_result_response(
 
 ///|
 /// Encode and publish one typed feedback sample for `goal_id`.
-#warnings("-unused_async")
-pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::publish_feedback(
+pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::publish_feedback(
   self : RosActionServer,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal_id : Bytes,
@@ -422,8 +420,7 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::publish_feedback(
 
 ///|
 /// Publish one raw feedback sample for `goal_id` as generated CDR bytes.
-#warnings("-unused_async")
-pub async fn RosActionServer::publish_feedback_payload(
+pub fn RosActionServer::publish_feedback_payload(
   self : RosActionServer,
   goal_id : Bytes,
   serialized_feedback : Bytes,
@@ -441,8 +438,7 @@ pub async fn RosActionServer::publish_feedback_payload(
 
 ///|
 /// Publish a one-entry GoalStatusArray with `status` for `goal_id`.
-#warnings("-unused_async")
-pub async fn RosActionServer::publish_goal_status(
+pub fn RosActionServer::publish_goal_status(
   self : RosActionServer,
   goal_id : Bytes,
   status : Int32,
@@ -517,8 +513,7 @@ pub fn RosActionServer::take_get_result_request_payload(
 
 ///|
 /// Answer a GetResult request with a status byte and a typed result value.
-#warnings("-unused_async")
-pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::respond_get_result(
+pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::respond_get_result(
   self : RosActionServer,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   request_token : @rmw.RequestToken,
@@ -547,8 +542,7 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::respond_get_resul
 ///|
 /// Answer a GetResult request with a status byte and raw generated result
 /// bytes.
-#warnings("-unused_async")
-pub async fn RosActionServer::respond_get_result_payload(
+pub fn RosActionServer::respond_get_result_payload(
   self : RosActionServer,
   request_token : @rmw.RequestToken,
   status : Int32,
@@ -612,8 +606,7 @@ pub fn RosActionServer::take_cancel_goal_request(
 
 ///|
 /// Answer a CancelGoal request with the standard typed response message.
-#warnings("-unused_async")
-pub async fn RosActionServer::respond_cancel_goal(
+pub fn RosActionServer::respond_cancel_goal(
   self : RosActionServer,
   request_token : @rmw.RequestToken,
   response : @ros_types.RosCancelGoalResponse,

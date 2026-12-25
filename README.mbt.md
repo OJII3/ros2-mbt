@@ -231,9 +231,9 @@ belong to only one executor at a time. Publishers, subscriptions, and timers
 expose `is_active()` and idempotent `cancel()`, and closing a node deactivates
 its endpoints and wakes blocked waits.
 
-`RosNode::close` and `RosNode::dispose_and_close` are async, idempotent, and
-delegate to the runtime participant; the latter also sends SEDP endpoint
-dispose samples and reports failures. A `take` on a node subscription waits on
+`RosNode::close` is async and idempotent, and delegates to the runtime
+participant; closing sends SEDP endpoint and SPDP participant dispose samples
+and reports failures. A `take` on a node subscription waits on
 the runtime signal and requires a running driver (normally `Executor::spin`).
 The synchronous `rmw` contracts never wait: they expose `take_now` and
 `try_receive_response` and leave waiting to the runtime.

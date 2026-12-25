@@ -48,23 +48,3 @@ pub async fn receive_rtps_message(
     Malformed(message) => Err(message)
   }
 }
-
-///|
-/// Receive the next decodable RTPS message, discarding malformed datagrams
-/// while still propagating fatal socket/I/O failures.
-pub async fn receive_rtps_message_skipping_malformed(
-  socket : Udp,
-) -> Result[(@core.Message, @socket.Addr), @errors.RosError] {
-  while true {
-    let (datagram, source) = match receive_rtps_datagram(socket) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    match datagram {
-      Decoded(message) => return Ok((message, source))
-      Malformed(_) => continue
-    }
-  } nobreak {
-    Err(@errors.RosError::invalid_state("RTPS receive loop stopped"))
-  }
-}
