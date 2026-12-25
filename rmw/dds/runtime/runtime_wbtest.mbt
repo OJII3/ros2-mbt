@@ -152,8 +152,8 @@ async test "runtime discovers peers and delivers pub/sub samples" {
       "listener",
     ).unwrap()
     @async.with_task_group() <| group => {
-      group.spawn_bg(no_wait=true) <| () => { publisher_participant.run() }
-      group.spawn_bg(no_wait=true) <| () => { subscriber_participant.run() }
+      publisher_participant.spawn_driver(group)
+      subscriber_participant.spawn_driver(group)
       let qos = @rmw.Qos::reliable(depth=4)
       let publisher = publisher_participant
         .create_publisher(
@@ -212,8 +212,8 @@ async test "runtime service request, response, and call" {
       "client",
     ).unwrap()
     @async.with_task_group() <| group => {
-      group.spawn_bg(no_wait=true) <| () => { server_participant.run() }
-      group.spawn_bg(no_wait=true) <| () => { client_participant.run() }
+      server_participant.spawn_driver(group)
+      client_participant.spawn_driver(group)
       let qos = @rmw.Qos::services_default()
       let service = server_participant
         .create_service(
@@ -302,8 +302,8 @@ async test "runtime exchanges node identity and graph snapshots" {
       runtime_test_prefix(81),
     )
     @async.with_task_group() <| group => {
-      group.spawn_bg(no_wait=true) <| () => { talker_participant.run() }
-      group.spawn_bg(no_wait=true) <| () => { listener_participant.run() }
+      talker_participant.spawn_driver(group)
+      listener_participant.spawn_driver(group)
       ignore(
         talker_participant
         .wait_for_graph(
@@ -357,7 +357,7 @@ async test "runtime close wakes blocked take and is idempotent" {
       Some(b"unexpected"),
     )
     @async.with_task_group() <| group => {
-      group.spawn_bg(no_wait=true) <| () => { participant.run() }
+      participant.spawn_driver(group)
       group.spawn_bg() <| () => { take_result = subscription.take() }
       @async.sleep(30)
       participant.close().unwrap()
@@ -390,8 +390,8 @@ async test "runtime close is idempotent and flushes dispose effects" {
     ).unwrap()
     let qos = @rmw.Qos::reliable(depth=4)
     @async.with_task_group() <| group => {
-      group.spawn_bg(no_wait=true) <| () => { closing.run() }
-      group.spawn_bg(no_wait=true) <| () => { observer.run() }
+      closing.spawn_driver(group)
+      observer.spawn_driver(group)
       let publisher = closing
         .create_publisher(
           @rmw.PublisherOptions::new(
@@ -548,8 +548,8 @@ async test "runtime driver wakes on publish effects before the next deadline" {
       participant_id=111U,
     ).unwrap()
     @async.with_task_group() <| group => {
-      group.spawn_bg(no_wait=true) <| () => { publisher_participant.run() }
-      group.spawn_bg(no_wait=true) <| () => { subscriber_participant.run() }
+      publisher_participant.spawn_driver(group)
+      subscriber_participant.spawn_driver(group)
       let qos = @rmw.Qos::reliable(depth=4)
       let publisher = publisher_participant
         .create_publisher(
@@ -600,8 +600,8 @@ async test "runtime internal transient-local endpoints publish and subscribe" {
       participant_id=113U,
     ).unwrap()
     @async.with_task_group() <| group => {
-      group.spawn_bg(no_wait=true) <| () => { publisher_participant.run() }
-      group.spawn_bg(no_wait=true) <| () => { subscriber_participant.run() }
+      publisher_participant.spawn_driver(group)
+      subscriber_participant.spawn_driver(group)
       let qos = @rmw.Qos::transient_local(depth=1)
       let topic = "rt/runtime_internal_status"
       let type_name = "action_msgs/msg/GoalStatusArray"
@@ -673,7 +673,7 @@ async test "runtime close completes cleanup after cancellation and can rebind po
     participant.shared.send_lock.acquire()
     let mut close_result : Result[Unit, @errors.RosError]? = None
     @async.with_task_group() <| group => {
-      group.spawn_bg(no_wait=true) <| () => { participant.run() }
+      participant.spawn_driver(group)
       @async.pause()
       group.spawn_bg(no_wait=true) <| () => {
         @async.sleep(20)
@@ -846,11 +846,9 @@ async fn runtime_test_cancel_driver_flushes(
       )
       .unwrap()
     @async.with_task_group() <| group => {
-      group.spawn_bg(no_wait=true) <| () => { subscriber_participant.run() }
+      subscriber_participant.spawn_driver(group)
       @async.with_task_group() <| sender_group => {
-        sender_group.spawn_bg(no_wait=true) <| () => {
-          publisher_participant.run()
-        }
+        publisher_participant.spawn_driver(sender_group)
         assert_true(
           runtime_wait_for_pubsub_match(publisher, subscription, 5000),
         )
@@ -939,8 +937,8 @@ async test "runtime surfaces sample events and subscription overflow endpoint er
       "listener",
     ).unwrap()
     @async.with_task_group() <| group => {
-      group.spawn_bg(no_wait=true) <| () => { publisher_participant.run() }
-      group.spawn_bg(no_wait=true) <| () => { subscriber_participant.run() }
+      publisher_participant.spawn_driver(group)
+      subscriber_participant.spawn_driver(group)
       let keep_all = @rmw.Qos::new(Reliable, Volatile, KeepAll, 0)
       let publisher = publisher_participant
         .create_publisher(
@@ -1004,7 +1002,7 @@ async test "runtime client response wait honors a timeout" {
       "client_timeout",
     ).unwrap()
     @async.with_task_group() <| group => {
-      group.spawn_bg(no_wait=true) <| () => { participant.run() }
+      participant.spawn_driver(group)
       let client = participant
         .create_client(
           @rmw.ServiceOptions::new(
@@ -1032,6 +1030,177 @@ async test "runtime client response wait honors a timeout" {
       }
       client.close().unwrap()
       participant.close().unwrap()
+    }
+  })
+}
+
+///|
+async test "runtime driver stop wakes blocked waiters with InvalidState" {
+  @async.with_timeout(10000, async fn() {
+    let participant = runtime_test_participant(
+      runtime_test_prefix(249),
+      "/runtime_stop_waiters",
+      "node",
+    ).unwrap()
+    let qos = @rmw.Qos::reliable(depth=4)
+    let subscription = participant
+      .create_subscription(
+        @rmw.SubscriptionOptions::new(
+          "/runtime_stop_waiters_topic", "std_msgs/msg/String", "", qos,
+        ),
+      )
+      .unwrap()
+    let client = participant
+      .create_client(
+        @rmw.ServiceOptions::new(
+          "/runtime_stop_waiters_service",
+          "std_srvs/srv/Empty",
+          "",
+          "",
+          @rmw.Qos::services_default(),
+        ),
+      )
+      .unwrap()
+    let service = participant
+      .create_service(
+        @rmw.ServiceOptions::new(
+          "/runtime_stop_waiters_service",
+          "std_srvs/srv/Empty",
+          "",
+          "",
+          @rmw.Qos::services_default(),
+        ),
+      )
+      .unwrap()
+    let token = client.request(b"request").unwrap()
+    let mut take_result : Result[Bytes?, @errors.RosError] = Ok(None)
+    let mut response_result : Result[Bytes, @errors.RosError] = Ok(b"")
+    let mut request_result : Result[@rmw.ServiceRequest?, @errors.RosError] = Ok(
+      None,
+    )
+    let mut graph_result : Result[@rmw.Graph, @errors.RosError] = Ok(
+      participant.graph(),
+    )
+    let mut completed = 0
+    @async.with_task_group() <| group => {
+      @async.with_task_group() <| driver_group => {
+        participant.spawn_driver(driver_group)
+        participant.ensure_driver_ready().unwrap()
+        group.spawn_bg() <| () => {
+          take_result = subscription.take()
+          completed += 1
+        }
+        group.spawn_bg() <| () => {
+          response_result = client.receive_response(token)
+          completed += 1
+        }
+        group.spawn_bg() <| () => {
+          request_result = service.take_request()
+          completed += 1
+        }
+        group.spawn_bg() <| () => {
+          graph_result = participant.wait_for_graph(
+            fn(_graph) { false },
+            timeout_ms=5000,
+          )
+          completed += 1
+        }
+        @async.sleep(10)
+        // Leaving the driver task group cancels the driver task. The
+        // participant stays open, so waiters must wake because the driver
+        // state transitioned to Stopped.
+      }
+      assert_eq(participant.driver_state(), Stopped)
+      let deadline = @async.now() + 3000L
+      while completed < 4 && @async.now() < deadline {
+        @async.sleep(1)
+      }
+      assert_eq(completed, 4)
+    }
+    match take_result {
+      Err(error) => assert_eq(error.kind(), InvalidState)
+      Ok(_) => fail("take must fail after the driver stops")
+    }
+    match response_result {
+      Err(error) => assert_eq(error.kind(), InvalidState)
+      Ok(_) => fail("receive_response must fail after the driver stops")
+    }
+    match request_result {
+      Err(error) => assert_eq(error.kind(), InvalidState)
+      Ok(_) => fail("take_request must fail after the driver stops")
+    }
+    match graph_result {
+      Err(error) => assert_eq(error.kind(), InvalidState)
+      Ok(_) => fail("wait_for_graph must fail after the driver stops")
+    }
+    subscription.close().unwrap()
+    service.close().unwrap()
+    client.close().unwrap()
+    participant.close().unwrap()
+  })
+}
+
+///|
+async test "runtime ensure_driver_ready waits for a spawned driver" {
+  @async.with_timeout(10000, async fn() {
+    let participant = runtime_test_participant(
+      runtime_test_prefix(251),
+      "/runtime_spawned_wait",
+      "node",
+    ).unwrap()
+    match participant.ensure_driver_ready() {
+      Err(error) => assert_eq(error.kind(), InvalidState)
+      Ok(_) => fail("a participant without a driver must not be ready")
+    }
+    let mut ready : Result[Unit, @errors.RosError] = Err(
+      @errors.RosError::invalid_state("not ready yet"),
+    )
+    @async.with_task_group() <| group => {
+      participant.spawn_driver(group)
+      assert_eq(participant.driver_state(), Spawned)
+      ready = @async.with_timeout(2000, async fn() {
+        participant.ensure_driver_ready()
+      })
+      assert_true(participant.is_driver_running())
+    }
+    assert_eq(ready, Ok(()))
+    assert_eq(participant.driver_state(), Stopped)
+    match participant.ensure_driver_ready() {
+      Err(error) => assert_eq(error.kind(), InvalidState)
+      Ok(_) => fail("a stopped driver must not be ready")
+    }
+    participant.close().unwrap()
+  })
+}
+
+///|
+async test "runtime closed participant rejects waits without polling" {
+  @async.with_timeout(5000, async fn() {
+    let participant = runtime_test_participant(
+      runtime_test_prefix(253),
+      "/runtime_closed_wait",
+      "node",
+    ).unwrap()
+    let qos = @rmw.Qos::reliable(depth=4)
+    let subscription = participant
+      .create_subscription(
+        @rmw.SubscriptionOptions::new(
+          "/runtime_closed_wait_topic", "std_msgs/msg/String", "", qos,
+        ),
+      )
+      .unwrap()
+    participant.close().unwrap()
+    match subscription.take() {
+      Err(error) => assert_eq(error.kind(), InvalidState)
+      Ok(_) => fail("take on a closed participant must fail")
+    }
+    let ready = @async.with_timeout_opt(300, async fn() {
+      participant.ensure_driver_ready()
+    })
+    match ready {
+      Some(Err(error)) => assert_eq(error.kind(), InvalidState)
+      Some(Ok(_)) => fail("a closed participant must not be ready")
+      None => fail("ensure_driver_ready must not wait on a closed participant")
     }
   })
 }

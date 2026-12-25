@@ -290,11 +290,16 @@ async fn RuntimeShared::shutdown(
     self.inbox.close(clear=true)
     self.close_sockets()
     self.change.close()
-    while self.driver_running {
+    while self.driver_state == Running {
       let version = self.driver_done.version
       self.driver_done.wait_after(version)
     }
-    self.driver_started = false
+    if self.driver_state == Spawned {
+      // A driver was spawned but never entered `run()`. The participant is
+      // already closed, so the pending task will return immediately; publish
+      // `Stopped` and wake any waiter observing the driver state.
+      self.set_driver_state(Stopped)
+    }
     self.shutdown_complete = true
     match first_error {
       Some(error) => Err(error)

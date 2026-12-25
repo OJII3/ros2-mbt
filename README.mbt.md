@@ -230,10 +230,28 @@ async main {
 `Executor::spin` starts the async `rmw/dds/runtime` driver for each node and
 then runs subscription and timer callbacks sequentially. The driver owns
 discovery, datagram I/O, protocol deadlines, heartbeats, and effect sending;
-there is no on-demand socket pump or polling loop in `transport`. A node can
-belong to only one executor at a time. Publishers, subscriptions, and timers
-expose `is_active()` and idempotent `cancel()`, and closing a node deactivates
-its endpoints and wakes blocked waits.
+there is no on-demand socket pump or polling loop in `transport`. Driver
+readiness is event-driven: the runtime publishes `DriverState` transitions
+(`NotSpawned`, `Spawned`, `Running`, `Stopped`) and notifies its change signal,
+so the executor and runtime waiters wake on state changes instead of polling.
+A node can belong to only one executor at a time. Publishers, subscriptions,
+and timers expose `is_active()` and idempotent `cancel()`, and closing a node
+deactivates its endpoints and wakes blocked waits.
+
+Each executor pass runs due user timers first and then delivers at most
+`EXECUTOR_SAMPLES_PER_SUBSCRIPTION` (8) samples to each subscription. When
+queued samples remain after a pass, the executor yields with `@async.pause()`
+before the next pass so one busy subscription cannot starve timers or other
+subscriptions. Timer deadlines are anchored to the previous deadline instead
+of the current time, so drift does not accumulate. If a timer falls behind,
+missed ticks are skipped by advancing to the next future deadline; a timer
+callback runs at most once per pass.
+
+Subscription and timer callbacks still run one at a time. Shutdown is checked
+at the start of every pass and between callbacks, and each callback races the
+executor shutdown signal: if shutdown wins, the slow async callback is
+cancelled so it cannot block shutdown. A callback that must finish cleanup can
+opt out of cancellation with `@async.protect_from_cancel`.
 
 Subscription and timer callback errors are recorded in a bounded queue instead
 of terminating the loop by default. `Executor::take_callback_errors()` returns
@@ -242,10 +260,17 @@ the recorded failures with their node and callback source, and
 
 `RosNode::close` is async and idempotent, and delegates to the runtime
 participant; closing sends SEDP endpoint and SPDP participant dispose samples
-and reports failures. A `take` on a node subscription waits on
-the runtime signal and requires a running driver (normally `Executor::spin`).
-The synchronous `rmw` contracts never wait: they expose `take_now` and
-`try_receive_response` and leave waiting to the runtime.
+and reports failures. A `take` on a node subscription waits on the runtime
+signal and requires a ready driver (normally `Executor::spin`).
+`DdsParticipant::ensure_driver_ready()` is the public readiness check used by
+transport helpers: it returns `Ok` for a `Running` driver, returns
+`InvalidState` immediately for `NotSpawned`, `Stopped`, or a closed
+participant, and waits on the change signal for up to one second while a
+spawned driver starts. Driver transitions notify `change`, so waiters blocked
+in `take`, `receive_response`, `take_request`, and graph waits wake and report
+`InvalidState` when the driver stops instead of hanging. The synchronous `rmw`
+contracts never wait: they expose `take_now` and `try_receive_response` and
+leave waiting to the runtime.
 
 The runtime records semantic core events through `DdsParticipant::take_events`
 and endpoint/participant errors with their entity ids through

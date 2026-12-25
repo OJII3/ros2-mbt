@@ -122,7 +122,8 @@ pub fn RosNode::take_endpoint_errors(
 ///
 /// This drives endpoint discovery, outgoing datagrams, and incoming samples
 /// without attaching the node to an `Executor`. It is a no-op when the node is
-/// closed or its participant driver already started.
+/// closed or its participant driver is already spawned or running; a stopped
+/// driver can be spawned again.
 pub fn RosNode::spawn_driver(self : RosNode, group : @async.TaskGroup) -> Unit {
   if self.closed {
     return
