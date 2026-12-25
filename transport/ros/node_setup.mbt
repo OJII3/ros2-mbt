@@ -15,7 +15,7 @@ pub async fn RosNode::new_ddsi(
   ip~ : UInt32 = 0x7F000001U,
   multicast_interface? : UInt32,
 ) -> Result[RosNode, @errors.RosError] {
-  let vendor_id = @core.VendorId::new(1, 15)
+  let vendor_id = @rmw_dds.VendorId::new(1, 15)
   guard @env.rand(12) is Some(random) else {
     return Err(
       @errors.RosError::io(
@@ -26,7 +26,7 @@ pub async fn RosNode::new_ddsi(
   let prefix_bytes = random.to_array()
   prefix_bytes[0] = 1
   prefix_bytes[1] = 15
-  let guid_prefix = match @core.GuidPrefix::from_array(prefix_bytes) {
+  let guid_prefix = match @rmw_dds.GuidPrefix::from_array(prefix_bytes) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -34,15 +34,15 @@ pub async fn RosNode::new_ddsi(
   let participant = match participant_id {
     Some(participant_id) =>
       @rmw_dds.RosParticipant::new_ddsi(
-        {
-          guid_prefix,
-          vendor_id,
-          domain_id,
-          participant_id,
-          ip,
-          lease_seconds: 60,
-          first_sequence_number: 1L,
-        },
+        @rmw_dds.RosParticipantDdsiConfig::new(
+          guid_prefix~,
+          vendor_id~,
+          domain_id~,
+          participant_id~,
+          ip~,
+          lease_seconds=60,
+          first_sequence_number=1L,
+        ),
         multicast_interface~,
       )
     None =>

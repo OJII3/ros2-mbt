@@ -27,7 +27,7 @@ async fn create_action_client_with_dispatch(
     )
   }
   let ownership = @rmw_dds.RosOwnedResources::new(self)
-  let built_clients : Array[@rmw_dds.RosServiceClient] = []
+  let built_clients : Array[@rmw_dds.DdsServiceClient] = []
   let built_subscriptions : Array[@rmw_dds.ReliableRosSubscription] = []
   let result = ownership.complete_or_rollback(async fn() {
     let send_goal = action.send_goal_service()
@@ -73,19 +73,9 @@ async fn create_action_client_with_dispatch(
       Err(message) => return Err(message)
     }
     ownership.track_endpoint(status_reader_id)
-    let feedback_qos = @rtps_discovery.SedpQos::new(
-      @rtps_discovery.RELIABILITY_RELIABLE,
-      @rtps_discovery.DURABILITY_VOLATILE,
-      @rtps_discovery.HISTORY_KEEP_LAST,
-      10,
-    )
-    let status_qos = @rtps_discovery.SedpQos::new(
-      @rtps_discovery.RELIABILITY_RELIABLE,
-      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL,
-      @rtps_discovery.HISTORY_KEEP_LAST,
-      1,
-    )
-    if self.register_topic_endpoint(
+    let feedback_qos = @rmw.Qos::reliable(depth=10)
+    let status_qos = @rmw.Qos::transient_local(depth=1)
+    if self.register_topic_endpoint_with_qos(
         action.feedback_topic(),
         Subscription,
         feedback_reader_id,
@@ -95,7 +85,7 @@ async fn create_action_client_with_dispatch(
       is Err(message) {
       return Err(message)
     }
-    if self.register_topic_endpoint(
+    if self.register_topic_endpoint_with_qos(
         action.status_topic(),
         Subscription,
         status_reader_id,
@@ -130,7 +120,7 @@ async fn create_action_client_with_dispatch(
         )
     }
     let send_goal_client = match
-      @rmw_dds.RosServiceClient::new_with_dispatch(
+      @rmw_dds.DdsServiceClient::new_with_dispatch(
         self.service_client_config(
           send_goal,
           send_goal_request_id,
@@ -146,7 +136,7 @@ async fn create_action_client_with_dispatch(
     }
     built_clients.push(send_goal_client)
     let get_result_client = match
-      @rmw_dds.RosServiceClient::new_with_dispatch(
+      @rmw_dds.DdsServiceClient::new_with_dispatch(
         self.service_client_config(
           get_result,
           get_result_request_id,
@@ -162,7 +152,7 @@ async fn create_action_client_with_dispatch(
     }
     built_clients.push(get_result_client)
     let cancel_goal_client = match
-      @rmw_dds.RosServiceClient::new_with_dispatch(
+      @rmw_dds.DdsServiceClient::new_with_dispatch(
         self.service_client_config(
           cancel_goal,
           cancel_goal_request_id,
@@ -179,14 +169,14 @@ async fn create_action_client_with_dispatch(
     built_clients.push(cancel_goal_client)
     let feedback_subscription = match
       @rmw_dds.ReliableRosSubscription::new_with_dispatch(
-        {
-          topic: action.feedback_topic(),
-          socket: self.user_socket(),
-          guid_prefix: self.local_participant_guid().prefix(),
-          vendor_id: self.local_vendor_id(),
-          reader_id: feedback_reader_id,
-          publication: endpoints.feedback_publication(),
-        },
+        @rmw_dds.ReliableRosSubscriptionConfig::new(
+          topic=action.feedback_topic(),
+          socket=self.user_socket(),
+          guid_prefix=self.local_participant_guid().prefix(),
+          vendor_id=self.local_vendor_id(),
+          reader_id=feedback_reader_id,
+          publication=endpoints.feedback_publication(),
+        ),
         dispatch,
       ) {
       Ok(value) => value
@@ -195,14 +185,14 @@ async fn create_action_client_with_dispatch(
     built_subscriptions.push(feedback_subscription)
     let status_subscription = match
       @rmw_dds.ReliableRosSubscription::new_with_dispatch(
-        {
-          topic: action.status_topic(),
-          socket: self.user_socket(),
-          guid_prefix: self.local_participant_guid().prefix(),
-          vendor_id: self.local_vendor_id(),
-          reader_id: status_reader_id,
-          publication: endpoints.status_publication(),
-        },
+        @rmw_dds.ReliableRosSubscriptionConfig::new(
+          topic=action.status_topic(),
+          socket=self.user_socket(),
+          guid_prefix=self.local_participant_guid().prefix(),
+          vendor_id=self.local_vendor_id(),
+          reader_id=status_reader_id,
+          publication=endpoints.status_publication(),
+        ),
         dispatch,
       ) {
       Ok(value) => value
@@ -275,7 +265,7 @@ async fn create_action_server_with_dispatch(
       )
   }
   let ownership = @rmw_dds.RosOwnedResources::new(self)
-  let built_servers : Array[@rmw_dds.RosServiceServer] = []
+  let built_servers : Array[@rmw_dds.DdsServiceServer] = []
   let built_publishers : Array[@rmw_dds.ReliableRosPublisher] = []
   let result = ownership.complete_or_rollback(async fn() {
     let send_goal = action.send_goal_service()
@@ -321,19 +311,9 @@ async fn create_action_server_with_dispatch(
       Err(message) => return Err(message)
     }
     ownership.track_endpoint(status_writer_id)
-    let feedback_qos = @rtps_discovery.SedpQos::new(
-      @rtps_discovery.RELIABILITY_RELIABLE,
-      @rtps_discovery.DURABILITY_VOLATILE,
-      @rtps_discovery.HISTORY_KEEP_LAST,
-      10,
-    )
-    let status_qos = @rtps_discovery.SedpQos::new(
-      @rtps_discovery.RELIABILITY_RELIABLE,
-      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL,
-      @rtps_discovery.HISTORY_KEEP_LAST,
-      1,
-    )
-    if self.register_topic_endpoint(
+    let feedback_qos = @rmw.Qos::reliable(depth=10)
+    let status_qos = @rmw.Qos::transient_local(depth=1)
+    if self.register_topic_endpoint_with_qos(
         action.feedback_topic(),
         Publication,
         feedback_writer_id,
@@ -343,7 +323,7 @@ async fn create_action_server_with_dispatch(
       is Err(message) {
       return Err(message)
     }
-    if self.register_topic_endpoint(
+    if self.register_topic_endpoint_with_qos(
         action.status_topic(),
         Publication,
         status_writer_id,
@@ -376,7 +356,7 @@ async fn create_action_server_with_dispatch(
         )
     }
     let send_goal_server = match
-      @rmw_dds.RosServiceServer::new_with_dispatch(
+      @rmw_dds.DdsServiceServer::new_with_dispatch(
         self.service_server_config(
           send_goal,
           send_goal_request_id,
@@ -392,7 +372,7 @@ async fn create_action_server_with_dispatch(
     }
     built_servers.push(send_goal_server)
     let get_result_server = match
-      @rmw_dds.RosServiceServer::new_with_dispatch(
+      @rmw_dds.DdsServiceServer::new_with_dispatch(
         self.service_server_config(
           get_result,
           get_result_request_id,
@@ -408,7 +388,7 @@ async fn create_action_server_with_dispatch(
     }
     built_servers.push(get_result_server)
     let cancel_goal_server = match
-      @rmw_dds.RosServiceServer::new_with_dispatch(
+      @rmw_dds.DdsServiceServer::new_with_dispatch(
         self.service_server_config(
           cancel_goal,
           cancel_goal_request_id,
@@ -425,14 +405,14 @@ async fn create_action_server_with_dispatch(
     built_servers.push(cancel_goal_server)
     let feedback_publisher = match
       @rmw_dds.ReliableRosPublisher::new_with_dispatch(
-        {
-          topic: action.feedback_topic(),
-          socket: self.user_socket(),
-          guid_prefix: self.local_participant_guid().prefix(),
-          vendor_id: self.local_vendor_id(),
-          writer_id: feedback_writer_id,
-          first_sequence_number: 1L,
-        },
+        @rmw_dds.ReliableRosPublisherConfig::new(
+          topic=action.feedback_topic(),
+          socket=self.user_socket(),
+          guid_prefix=self.local_participant_guid().prefix(),
+          vendor_id=self.local_vendor_id(),
+          writer_id=feedback_writer_id,
+          first_sequence_number=1L,
+        ),
         Some(endpoints.feedback_subscription()),
         dispatcher,
         None,
@@ -443,14 +423,14 @@ async fn create_action_server_with_dispatch(
     built_publishers.push(feedback_publisher)
     let status_publisher = match
       @rmw_dds.ReliableRosPublisher::new_with_dispatch(
-        {
-          topic: action.status_topic(),
-          socket: self.user_socket(),
-          guid_prefix: self.local_participant_guid().prefix(),
-          vendor_id: self.local_vendor_id(),
-          writer_id: status_writer_id,
-          first_sequence_number: 1L,
-        },
+        @rmw_dds.ReliableRosPublisherConfig::new(
+          topic=action.status_topic(),
+          socket=self.user_socket(),
+          guid_prefix=self.local_participant_guid().prefix(),
+          vendor_id=self.local_vendor_id(),
+          writer_id=status_writer_id,
+          first_sequence_number=1L,
+        ),
         Some(endpoints.status_subscription()),
         dispatcher,
         None,

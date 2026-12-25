@@ -1,23 +1,23 @@
 ///|
 fn action_server_payload_request_message(
   config : @rmw_dds.RosServiceServerConfig,
-  remote_prefix : @core.GuidPrefix,
+  remote_prefix : @rmw_dds.GuidPrefix,
   tag : Byte,
   sequence : Int64,
   client_id : UInt64,
   header_sequence : Int64,
   body : Bytes,
-) -> @core.Message {
+) -> @rmw_dds.Message {
   let header = @ros_types.RosServicePayloadHeader::new(
     client_id, header_sequence,
   )
   let payload = header.to_cdr_payload(body).unwrap()
-  let writer_id = @core.EntityId::new(
+  let writer_id = @rmw_dds.EntityId::new(
     Bytes::from_array([0x64, tag, 0x01]),
     0xC2,
   ).unwrap()
-  @core.DataSubmessage::new(
-    config.request_reader_id,
+  @rmw_dds.DataSubmessage::new(
+    config.request_reader_id(),
     writer_id,
     sequence,
     payload,
@@ -28,7 +28,7 @@ fn action_server_payload_request_message(
 async fn action_server_payload_send(
   server : RosActionServer,
   config : @rmw_dds.RosServiceServerConfig,
-  remote_prefix : @core.GuidPrefix,
+  remote_prefix : @rmw_dds.GuidPrefix,
   tag : Byte,
   sequence : Int64,
   client_id : UInt64,
@@ -45,9 +45,9 @@ async fn action_server_payload_send(
 ///|
 fn action_server_payload_server(
   action : @ros_types.RosAction,
-  local_prefix : @core.GuidPrefix,
-  remote_prefix : @core.GuidPrefix,
-  socket : @wire.Udp,
+  local_prefix : @rmw_dds.GuidPrefix,
+  remote_prefix : @rmw_dds.GuidPrefix,
+  socket : @rmw_dds.Udp,
 ) -> (
   RosActionServer,
   @rmw_dds.RosServiceServerConfig,
@@ -75,34 +75,38 @@ fn action_server_payload_server(
     socket,
     3,
   )
-  let send_goal_server = @rmw_dds.RosServiceServer::new(
+  let send_goal_server = @rmw_dds.DdsServiceServer::new(
     send_goal_config,
     wire_format=CycloneDdsPayload,
   ).unwrap()
-  let get_result_server = @rmw_dds.RosServiceServer::new(
+  let get_result_server = @rmw_dds.DdsServiceServer::new(
     get_result_config,
     wire_format=CycloneDdsPayload,
   ).unwrap()
-  let cancel_goal_server = @rmw_dds.RosServiceServer::new(
+  let cancel_goal_server = @rmw_dds.DdsServiceServer::new(
     cancel_goal_config,
     wire_format=CycloneDdsPayload,
   ).unwrap()
-  let feedback_publisher = @rmw_dds.ReliableRosPublisher::new({
-    topic: action.feedback_topic(),
-    socket,
-    guid_prefix: local_prefix,
-    vendor_id: dispatch_test_vendor(),
-    writer_id: @core.EntityId::new(Bytes::from_array([0x68, 1, 0x01]), 0xC2).unwrap(),
-    first_sequence_number: 1L,
-  }).unwrap()
-  let status_publisher = @rmw_dds.ReliableRosPublisher::new({
-    topic: action.status_topic(),
-    socket,
-    guid_prefix: local_prefix,
-    vendor_id: dispatch_test_vendor(),
-    writer_id: @core.EntityId::new(Bytes::from_array([0x68, 2, 0x01]), 0xC2).unwrap(),
-    first_sequence_number: 1L,
-  }).unwrap()
+  let feedback_publisher = @rmw_dds.ReliableRosPublisher::new(
+    @rmw_dds.ReliableRosPublisherConfig::new(
+      topic=action.feedback_topic(),
+      socket~,
+      guid_prefix=local_prefix,
+      vendor_id=dispatch_test_vendor(),
+      writer_id=@rmw_dds.EntityId::new(Bytes::from_array([0x68, 1, 0x01]), 0xC2).unwrap(),
+      first_sequence_number=1L,
+    ),
+  ).unwrap()
+  let status_publisher = @rmw_dds.ReliableRosPublisher::new(
+    @rmw_dds.ReliableRosPublisherConfig::new(
+      topic=action.status_topic(),
+      socket~,
+      guid_prefix=local_prefix,
+      vendor_id=dispatch_test_vendor(),
+      writer_id=@rmw_dds.EntityId::new(Bytes::from_array([0x68, 2, 0x01]), 0xC2).unwrap(),
+      first_sequence_number=1L,
+    ),
+  ).unwrap()
   let server = RosActionServer::new({
     action,
     send_goal_server,
@@ -118,9 +122,9 @@ fn action_server_payload_server(
 async test "action server discards pending payload headers on malformed requests" {
   let local_prefix = dispatch_test_prefix(0, 1)
   let remote_prefix = dispatch_test_prefix(11, 10)
-  let server_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let server_socket = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer server_socket.close()
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let sender = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let source = sender.local_addr()
   let action_type = test_action_type()
@@ -209,7 +213,7 @@ async test "action server discards pending payload headers on malformed requests
   assert_eq(server.send_goal_server.pending_payload_header_count(), 1)
   assert_true(
     server.send_goal_server.has_pending_payload_header(
-      @core.SampleIdentity::from_bytes(valid_identity.to_bytes()).unwrap(),
+      @rmw_dds.SampleIdentity::from_bytes(valid_identity.to_bytes()).unwrap(),
     ),
   )
   server.close().unwrap()

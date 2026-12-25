@@ -23,14 +23,14 @@ fn service_correlation_server_config(
   let local_response_writer_id = @core.EntityId::new(b"srs", 0xC2).unwrap()
   let remote_request_writer_id = @core.EntityId::new(b"crq", 0xC2).unwrap()
   let remote_response_reader_id = @core.EntityId::new(b"crs", 0xC7).unwrap()
-  let request_publication = ros_service_request_to_sedp(
+  let request_publication = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
     @core.Guid::new(remote_prefix, remote_request_writer_id),
     related_endpoint=@core.Guid::new(remote_prefix, remote_response_reader_id),
   ).unwrap()
   request_publication.add_unicast_locator(request_locator)
-  let response_subscription = ros_service_response_to_sedp(
+  let response_subscription = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
     @core.Guid::new(remote_prefix, remote_response_reader_id),
@@ -135,7 +135,7 @@ async fn service_correlation_exercise(dispatched : Bool) -> Unit {
   let source = sender.local_addr()
   let server = if dispatched {
     let dispatcher = RosEndpointDispatcher::new()
-    let server = RosServiceServer::new_with_dispatch(
+    let server = DdsServiceServer::new_with_dispatch(
       config,
       CycloneDdsPayload,
       Dispatched(dispatcher, None),
@@ -144,7 +144,7 @@ async fn service_correlation_exercise(dispatched : Bool) -> Unit {
     dispatcher.dispatch(message2, source).unwrap()
     server
   } else {
-    let server = RosServiceServer::new(config, wire_format=CycloneDdsPayload).unwrap()
+    let server = DdsServiceServer::new(config, wire_format=CycloneDdsPayload).unwrap()
     server.handle_message(message1, source).unwrap()
     server.handle_message(message2, source).unwrap()
     server
@@ -206,21 +206,23 @@ async test "CycloneDdsPayload service server retries with retained header after 
   let message = service_correlation_request_message(
     config, remote_prefix, writer_id, 1L, 4444UL, 404L, 7L,
   )
-  let server = RosServiceServer::new(config, wire_format=CycloneDdsPayload).unwrap()
+  let server = DdsServiceServer::new(config, wire_format=CycloneDdsPayload).unwrap()
   server.handle_message(message, sender.local_addr()).unwrap()
   let (payload, identity, _) = server.take_request().unwrap().unwrap()
   assert_eq(payload, service_correlation_body(7L))
-  server.middleware.response_writer.set_keep_all_history_limits(1, 1).unwrap()
+  server.middleware.unwrap().response_writer
+  .set_keep_all_history_limits(1, 1)
+  .unwrap()
   match server.respond(identity, service_correlation_body(17L)) {
     Err(error) => assert_eq(error.kind(), CapacityExceeded)
     Ok(_) => fail("expected the response write to fail")
   }
-  assert_eq(server.middleware.pending_payload_headers.length(), 1)
-  server.middleware.response_writer
+  assert_eq(server.middleware.unwrap().pending_payload_headers.length(), 1)
+  server.middleware.unwrap().response_writer
   .set_keep_all_history_limits(64, 1024 * 1024)
   .unwrap()
   server.respond(identity, service_correlation_body(17L)).unwrap()
-  assert_eq(server.middleware.pending_payload_headers.length(), 0)
+  assert_eq(server.middleware.unwrap().pending_payload_headers.length(), 0)
   let responses = service_correlation_receive_responses(receiver, 1)
   let (client_id, header_sequence, body) = responses[0]
   assert_eq(client_id, 4444UL)
@@ -254,18 +256,22 @@ async test "CycloneDdsPayload service server responds out of order without losin
   let message2 = service_correlation_request_message(
     config, remote_prefix, writer_id, 2L, 2222UL, 202L, 2L,
   )
-  let server = RosServiceServer::new(config, wire_format=CycloneDdsPayload).unwrap()
+  let server = DdsServiceServer::new(config, wire_format=CycloneDdsPayload).unwrap()
   server.handle_message(message1, source).unwrap()
   server.handle_message(message2, source).unwrap()
   let (_, identity1, _) = server.take_request().unwrap().unwrap()
   let (_, identity2, _) = server.take_request().unwrap().unwrap()
-  assert_eq(server.middleware.pending_payload_headers.length(), 2)
+  assert_eq(server.middleware.unwrap().pending_payload_headers.length(), 2)
   server.respond(identity2, service_correlation_body(22L)).unwrap()
-  assert_eq(server.middleware.pending_payload_headers.length(), 1)
-  assert_true(server.middleware.pending_payload_header(identity2) is None)
-  assert_true(server.middleware.pending_payload_header(identity1) is Some(_))
+  assert_eq(server.middleware.unwrap().pending_payload_headers.length(), 1)
+  assert_true(
+    server.middleware.unwrap().pending_payload_header(identity2) is None,
+  )
+  assert_true(
+    server.middleware.unwrap().pending_payload_header(identity1) is Some(_),
+  )
   server.respond(identity1, service_correlation_body(11L)).unwrap()
-  assert_eq(server.middleware.pending_payload_headers.length(), 0)
+  assert_eq(server.middleware.unwrap().pending_payload_headers.length(), 0)
   let responses = service_correlation_receive_responses(receiver, 2)
   let mut matched1 = false
   let mut matched2 = false
@@ -305,7 +311,7 @@ async test "CycloneDdsPayload service server bounds and evicts retained request 
   )
   let writer_id = @core.EntityId::new(b"crq", 0xC2).unwrap()
   let source = sender.local_addr()
-  let server = RosServiceServer::new(config, wire_format=CycloneDdsPayload).unwrap()
+  let server = DdsServiceServer::new(config, wire_format=CycloneDdsPayload).unwrap()
   let identities : Array[@core.SampleIdentity] = []
   let total = ROS_SERVICE_REQUEST_QUEUE_CAPACITY + 5
   for index in 0..<total {
@@ -323,20 +329,30 @@ async test "CycloneDdsPayload service server bounds and evicts retained request 
     identities.push(identity)
   }
   assert_eq(
-    server.middleware.pending_payload_headers.length(),
+    server.middleware.unwrap().pending_payload_headers.length(),
     ROS_SERVICE_REQUEST_QUEUE_CAPACITY,
   )
-  assert_true(server.middleware.pending_payload_header(identities[0]) is None)
+  assert_true(
+    server.middleware.unwrap().pending_payload_header(identities[0]) is None,
+  )
+  assert_eq(
+    server.middleware.unwrap().issued_requests.length(),
+    ROS_SERVICE_REQUEST_QUEUE_CAPACITY,
+  )
+  assert_true(
+    server.middleware.unwrap().find_issued_request(identities[0]) is None,
+  )
   let latest_index = total - 1
   assert_true(
-    server.middleware.pending_payload_header(identities[latest_index])
+    server.middleware.unwrap().pending_payload_header(identities[latest_index])
     is Some(_),
   )
   server
   .respond(identities[latest_index], service_correlation_body(999L))
   .unwrap()
   assert_true(
-    server.middleware.pending_payload_header(identities[latest_index]) is None,
+    server.middleware.unwrap().pending_payload_header(identities[latest_index])
+    is None,
   )
   let responses = service_correlation_receive_responses(receiver, 1)
   let (client_id, header_sequence, body) = responses[0]
@@ -365,7 +381,7 @@ async test "CycloneDdsPayload service server close clears retained request heade
   )
   let writer_id = @core.EntityId::new(b"crq", 0xC2).unwrap()
   let source = sender.local_addr()
-  let server = RosServiceServer::new(config, wire_format=CycloneDdsPayload).unwrap()
+  let server = DdsServiceServer::new(config, wire_format=CycloneDdsPayload).unwrap()
   for index in 0..<2 {
     let message = service_correlation_request_message(
       config,
@@ -379,10 +395,10 @@ async test "CycloneDdsPayload service server close clears retained request heade
     server.handle_message(message, source).unwrap()
     ignore(server.take_request().unwrap().unwrap())
   }
-  assert_eq(server.middleware.pending_payload_headers.length(), 2)
+  assert_eq(server.middleware.unwrap().pending_payload_headers.length(), 2)
   server.close().unwrap()
-  assert_eq(server.middleware.pending_payload_headers.length(), 0)
-  assert_eq(server.middleware.pending_requests.length(), 0)
+  assert_eq(server.middleware.unwrap().pending_payload_headers.length(), 0)
+  assert_eq(server.middleware.unwrap().pending_requests.length(), 0)
 }
 
 ///|
@@ -406,7 +422,7 @@ async test "CycloneDdsPayload service server drops retained header when typed de
   let message = service_correlation_request_message(
     config, remote_prefix, writer_id, 1L, 5555UL, 505L, 1L,
   )
-  let server = RosServiceServer::new(config, wire_format=CycloneDdsPayload).unwrap()
+  let server = DdsServiceServer::new(config, wire_format=CycloneDdsPayload).unwrap()
   server.handle_message(message, sender.local_addr()).unwrap()
   let request_type : @ros_types.RosMessageType[TestAddTwoIntsRequest] = @ros_types.RosMessageType::from_parts(
     "test_pkg",
@@ -443,6 +459,48 @@ async test "CycloneDdsPayload service server drops retained header when typed de
     Err(error) => assert_eq(error.kind(), InvalidData)
     Ok(_) => fail("expected typed request decoding to fail")
   }
-  assert_eq(server.middleware.pending_payload_headers.length(), 0)
+  assert_eq(server.middleware.unwrap().pending_payload_headers.length(), 0)
+  server.close().unwrap()
+}
+
+///|
+async test "CycloneDdsPayload service server rejects unknown and duplicate request tokens" {
+  let local_prefix = service_correlation_prefix(0, 1)
+  let remote_prefix = service_correlation_prefix(11, 10)
+  let server_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer server_socket.close()
+  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer receiver.close()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let config = service_correlation_server_config(
+    local_prefix,
+    remote_prefix,
+    server_socket,
+    receiver.local_unicast_locator().unwrap(),
+    sender.local_unicast_locator().unwrap(),
+  )
+  let writer_id = @core.EntityId::new(b"crq", 0xC2).unwrap()
+  let message = service_correlation_request_message(
+    config, remote_prefix, writer_id, 1L, 6666UL, 606L, 3L,
+  )
+  let server = DdsServiceServer::new(config, wire_format=CycloneDdsPayload).unwrap()
+  let unknown = @core.SampleIdentity::new(
+    @core.Guid::new(remote_prefix, writer_id),
+    99L,
+  ).unwrap()
+  match server.respond(unknown, service_correlation_body(99L)) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("Cyclone DDS server accepted an unknown request token")
+  }
+  server.handle_message(message, sender.local_addr()).unwrap()
+  let (_, identity, _) = server.take_request().unwrap().unwrap()
+  server.respond(identity, service_correlation_body(33L)).unwrap()
+  match server.respond(identity, service_correlation_body(44L)) {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("Cyclone DDS server accepted a duplicate response")
+  }
+  let responses = service_correlation_receive_responses(receiver, 1)
+  assert_eq(responses[0].2, service_correlation_body(33L))
   server.close().unwrap()
 }

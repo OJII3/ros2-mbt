@@ -2,25 +2,29 @@
 const TEST_RECEIVE_TIMEOUT_MS : Int32 = 5_000
 
 ///|
+/// A valid RIHS01 type hash for tests that do not exercise type matching.
+const TEST_TYPE_HASH : String = "RIHS01_1111111111111111111111111111111111111111111111111111111111111111"
+
+///|
 async fn[T] test_receive(receive : async () -> T) -> T {
   @async.with_timeout(TEST_RECEIVE_TIMEOUT_MS, receive)
 }
 
 ///|
 async fn send_message(
-  socket : @wire.Udp,
-  message : @core.Message,
+  socket : @rmw_dds.Udp,
+  message : @rmw_dds.Message,
   destination : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
-  @wire.send_rtps_message(socket, message, destination)
+  @rmw_dds.send_rtps_message(socket, message, destination)
 }
 
 ///|
 async fn send_data(
-  socket : @wire.Udp,
-  data : @core.DataSubmessage,
-  guid_prefix : @core.GuidPrefix,
-  vendor_id : @core.VendorId,
+  socket : @rmw_dds.Udp,
+  data : @rmw_dds.DataSubmessage,
+  guid_prefix : @rmw_dds.GuidPrefix,
+  vendor_id : @rmw_dds.VendorId,
   destination : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   send_message(socket, data.to_message(guid_prefix, vendor_id), destination)
@@ -130,26 +134,28 @@ fn test_add_two_ints_service_type() -> @ros_types.RosServiceType[
 }
 
 ///|
-fn dispatch_test_prefix(first : Byte, second : Byte) -> @core.GuidPrefix {
-  @core.GuidPrefix::from_array([first, second, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]).unwrap()
+fn dispatch_test_prefix(first : Byte, second : Byte) -> @rmw_dds.GuidPrefix {
+  @rmw_dds.GuidPrefix::from_array([
+    first, second, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
 }
 
 ///|
-fn dispatch_test_vendor() -> @core.VendorId {
-  @core.VendorId::new(1, 15)
+fn dispatch_test_vendor() -> @rmw_dds.VendorId {
+  @rmw_dds.VendorId::new(1, 15)
 }
 
 ///|
 priv struct DispatchTestParticipant {
   participant : @rmw_dds.RosParticipant
-  discovery_socket : @wire.Udp
-  user_socket : @wire.Udp
+  discovery_socket : @rmw_dds.Udp
+  user_socket : @rmw_dds.Udp
 }
 
 ///|
 async fn dispatch_test_participant() -> DispatchTestParticipant {
   let prefix = dispatch_test_prefix(0, 1)
-  let data = @discovery.new_ddsi_participant({
+  let data = @rmw_dds.new_ddsi_participant({
     guid_prefix: prefix,
     vendor_id: dispatch_test_vendor(),
     domain_id: 0,
@@ -157,15 +163,19 @@ async fn dispatch_test_participant() -> DispatchTestParticipant {
     ip: 0x7F000001U,
     lease_seconds: 60,
   }).unwrap()
-  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  let participant = @rmw_dds.RosParticipant::from_sockets({
-    discovery_socket,
-    user_socket,
-    participant: data,
-    domain_id: 0,
-    first_sequence_number: 1L,
-  }).unwrap()
+  let discovery_socket = @rmw_dds.Udp::bind(
+    @rmw_dds.udp_ipv4_addr(0x7F000001U, 0),
+  ).unwrap()
+  let user_socket = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let participant = @rmw_dds.RosParticipant::from_sockets(
+    @rmw_dds.RosParticipantSocketConfig::new(
+      discovery_socket~,
+      user_socket~,
+      participant=data,
+      domain_id=0,
+      first_sequence_number=1L,
+    ),
+  ).unwrap()
   { participant, discovery_socket, user_socket, }
 }
 

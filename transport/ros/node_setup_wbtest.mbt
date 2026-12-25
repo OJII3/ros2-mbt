@@ -19,25 +19,21 @@ async test "RosNode::new_ddsi creates and closes a participant" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let participant = node.middleware.participant.participant()
-  assert_eq(participant.vendor_id(), @core.VendorId::new(1, 15))
+  let participant = node.middleware.participant().participant()
+  assert_eq(participant.vendor_id(), @rmw_dds.VendorId::new(1, 15))
   let prefix = participant.participant_guid().prefix().as_bytes().to_array()
   assert_eq(prefix[0], 1)
   assert_eq(prefix[1], 15)
   assert_eq(
-    node.middleware.participant.ros_graph.ros_node_namespace,
+    node.middleware.participant().ros_node_namespace(),
     Some("/node_setup_test"),
   )
   assert_eq(
-    node.middleware.participant.ros_graph.ros_node_name,
+    node.middleware.participant().ros_node_name(),
     Some("node_setup_test"),
   )
-  assert_true(
-    node.middleware.participant.ros_graph.graph_publication_id is Some(_),
-  )
-  assert_true(
-    node.middleware.participant.ros_graph.graph_subscription_id is Some(_),
-  )
+  assert_true(node.middleware.participant().graph_publication_id() is Some(_))
+  assert_true(node.middleware.participant().graph_subscription_id() is Some(_))
   node.dispose_and_close().unwrap()
 }
 
@@ -55,8 +51,8 @@ async test "RosNode::new_ddsi auto-allocates distinct participant IDs" {
     Err(message) => fail(message.to_string())
   }
   defer second.close()
-  let first_port = first.middleware.participant.user_locator().port()
-  let second_port = second.middleware.participant.user_locator().port()
+  let first_port = first.middleware.participant().user_locator().port()
+  let second_port = second.middleware.participant().user_locator().port()
   assert_true(first_port != second_port)
   first.dispose_and_close().unwrap()
   second.dispose_and_close().unwrap()
@@ -76,10 +72,10 @@ async test "RosNode::new_ddsi preserves explicit participant IDs and auto skips 
     Err(message) => fail(message.to_string())
   }
   defer explicit.close()
-  let explicit_port = explicit.middleware.participant.user_locator().port()
+  let explicit_port = explicit.middleware.participant().user_locator().port()
   assert_eq(
     explicit_port,
-    @wire.ddsi_user_unicast_port(210U, 0U).unwrap().reinterpret_as_uint(),
+    @rmw_dds.ddsi_user_unicast_port(210U, 0U).unwrap().reinterpret_as_uint(),
   )
   let conflict = RosNode::new_ddsi(
     "/auto_test",
@@ -95,11 +91,11 @@ async test "RosNode::new_ddsi preserves explicit participant IDs and auto skips 
     Err(message) => fail(message.to_string())
   }
   defer auto.close()
-  let auto_port = auto.middleware.participant.user_locator().port()
+  let auto_port = auto.middleware.participant().user_locator().port()
   assert_true(auto_port != explicit_port)
   assert_eq(
     auto_port,
-    @wire.ddsi_user_unicast_port(210U, 1U).unwrap().reinterpret_as_uint(),
+    @rmw_dds.ddsi_user_unicast_port(210U, 1U).unwrap().reinterpret_as_uint(),
   )
   auto.dispose_and_close().unwrap()
   explicit.dispose_and_close().unwrap()
@@ -113,17 +109,18 @@ async test "RosNode::new_ddsi repeated create and close releases participant por
       Ok(value) => value
       Err(message) => fail(message.to_string())
     }
-    let user_port = node.middleware.participant.user_locator().port()
-    let spdp_port = node.middleware.participant
+    let user_port = node.middleware.participant().user_locator().port()
+    let spdp_port = node.middleware
+    .participant()
     .participant()
     .metatraffic_unicast_locators()[0].port()
     node.dispose_and_close().unwrap()
-    let user_probe = @wire.Udp::bind(
-      @wire.udp_ipv4_addr(0x7F000001U, user_port.reinterpret_as_int()),
+    let user_probe = @rmw_dds.Udp::bind(
+      @rmw_dds.udp_ipv4_addr(0x7F000001U, user_port.reinterpret_as_int()),
     ).unwrap()
     user_probe.close()
-    let spdp_probe = @wire.Udp::bind(
-      @wire.udp_ipv4_addr(0x7F000001U, spdp_port.reinterpret_as_int()),
+    let spdp_probe = @rmw_dds.Udp::bind(
+      @rmw_dds.udp_ipv4_addr(0x7F000001U, spdp_port.reinterpret_as_int()),
     ).unwrap()
     spdp_probe.close()
   }
@@ -131,12 +128,12 @@ async test "RosNode::new_ddsi repeated create and close releases participant por
 
 ///|
 async test "RosParticipant::new_ddsi_auto rejects an out-of-range domain" {
-  let guid_prefix = @core.GuidPrefix::from_array([
+  let guid_prefix = @rmw_dds.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
   let result = @rmw_dds.RosParticipant::new_ddsi_auto(
     guid_prefix~,
-    vendor_id=@core.VendorId::new(1, 15),
+    vendor_id=@rmw_dds.VendorId::new(1, 15),
     domain_id=233U,
     ip=0x7F000001U,
     lease_seconds=60,
@@ -147,12 +144,12 @@ async test "RosParticipant::new_ddsi_auto rejects an out-of-range domain" {
 
 ///|
 async test "RosParticipant::new_ddsi_auto returns non-collision bind failures" {
-  let guid_prefix = @core.GuidPrefix::from_array([
+  let guid_prefix = @rmw_dds.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
   let result = @rmw_dds.RosParticipant::new_ddsi_auto(
     guid_prefix~,
-    vendor_id=@core.VendorId::new(1, 15),
+    vendor_id=@rmw_dds.VendorId::new(1, 15),
     domain_id=0U,
     ip=0xC0000201U,
     lease_seconds=60,

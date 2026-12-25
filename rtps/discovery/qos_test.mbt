@@ -124,3 +124,44 @@ test "SedpQos compatible_with checks DDS offered and requested rules" {
   assert_true(transient_local.compatible_with(reliable))
   assert_false(reliable.compatible_with(transient_local))
 }
+
+///|
+test "SedpQos lifespan defaults to DDS infinite and encodes finite and infinite values" {
+  let qos = @discovery.SedpQos::reliable()
+  assert_eq(qos.lifespan_seconds(), 0x7FFFFFFF)
+  assert_eq(qos.lifespan_fraction(), 0xFFFFFFFFU)
+  assert_eq(qos.lifespan_parameter().id(), @core.PID_LIFESPAN)
+  assert_eq(
+    qos.lifespan_parameter().value(),
+    b"\xFF\xFF\xFF\x7F\xFF\xFF\xFF\xFF",
+  )
+
+  let finite = qos.with_lifespan(3, 500_000_000U).unwrap()
+  assert_eq(finite.lifespan_seconds(), 3)
+  assert_eq(finite.lifespan_fraction(), 0x80000000U)
+  assert_eq(
+    finite.lifespan_parameter().value(),
+    b"\x03\x00\x00\x00\x00\x00\x00\x80",
+  )
+
+  let infinite = qos.with_lifespan(0x7FFFFFFF, 0xFFFFFFFFU).unwrap()
+  assert_eq(infinite.lifespan_seconds(), 0x7FFFFFFF)
+  assert_eq(infinite.lifespan_fraction(), 0xFFFFFFFFU)
+  assert_eq(
+    infinite.lifespan_parameter().value(),
+    b"\xFF\xFF\xFF\x7F\xFF\xFF\xFF\xFF",
+  )
+
+  // The raw setter still represents the zero duration, but the default is the
+  // DDS infinite sentinel.
+  let zero = qos.with_lifespan(0, 0U).unwrap()
+  assert_eq(zero.lifespan_seconds(), 0)
+  assert_eq(zero.lifespan_fraction(), 0U)
+  assert_eq(
+    zero.lifespan_parameter().value(),
+    b"\x00\x00\x00\x00\x00\x00\x00\x00",
+  )
+
+  assert_true(qos.with_lifespan(-1, 0U) is Err(_))
+  assert_true(qos.with_lifespan(0, 1_000_000_000U) is Err(_))
+}

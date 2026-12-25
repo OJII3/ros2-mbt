@@ -97,7 +97,7 @@ async fn RosParticipant::register_topic_endpoint_at(
   type_hash? : String,
 ) -> Result[Unit, @errors.RosError] {
   let endpoint = match
-    ros_topic_to_sedp(
+    @dds_core.ros_topic_to_sedp(
       topic,
       kind,
       @core.Guid::new(self.local_participant_guid().prefix(), endpoint_id),

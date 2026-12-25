@@ -12,28 +12,59 @@ priv struct MiddlewareEndpointInfo {
 ///|
 /// DDS transport type used by the ROS layer: `MiddlewareQos`.
 pub struct MiddlewareQos {
-  backend : @rtps_discovery.SedpQos
+  priv backend : @rtps_discovery.SedpQos
+  priv configured : @rmw.Qos?
 }
 
 ///|
 /// DDS transport type used by the ROS layer: `RosMiddleware`.
-pub(all) struct RosMiddleware {
-  participant : RosParticipant
-  dispatcher : RosEndpointDispatcher
-  lock : @async.Mutex
+pub struct RosMiddleware {
+  priv participant : RosParticipant
+  priv dispatcher : RosEndpointDispatcher
+  priv lock : @async.Mutex
+  priv mut closed : Bool
 }
 
 ///|
 /// DDS transport type used by the ROS layer: `MiddlewareIncoming`.
-pub(all) struct MiddlewareIncoming {
-  message : @core.Message
-  source : @socket.Addr
+pub struct MiddlewareIncoming {
+  priv message : @core.Message
+  priv source : @socket.Addr
+}
+
+///|
+/// Create an incoming datagram wrapper.
+pub fn MiddlewareIncoming::new(
+  message : @core.Message,
+  source : @socket.Addr,
+) -> MiddlewareIncoming {
+  { message, source, }
+}
+
+///|
+/// Return the RTPS message carried by this incoming datagram.
+pub fn MiddlewareIncoming::message(self : MiddlewareIncoming) -> @core.Message {
+  self.message
+}
+
+///|
+/// Return the UDP source address of this incoming datagram.
+pub fn MiddlewareIncoming::source(self : MiddlewareIncoming) -> @socket.Addr {
+  self.source
 }
 
 ///|
 /// DDS transport type used by the ROS layer: `MiddlewareDiscovery`.
-pub(all) struct MiddlewareDiscovery {
-  event : @rtps_discovery.DiscoveryEvent
+pub struct MiddlewareDiscovery {
+  priv event : @rtps_discovery.DiscoveryEvent
+}
+
+///|
+/// Return the discovery event carried by this notification.
+pub fn MiddlewareDiscovery::event(
+  self : MiddlewareDiscovery,
+) -> @rtps_discovery.DiscoveryEvent {
+  self.event
 }
 
 ///|
@@ -44,7 +75,6 @@ priv struct RosServiceResponseSample {
 
 ///|
 priv struct MiddlewareServiceClient {
-  service : @ros_types.RosService
   request_writer : @wire.ReliableDataWriter
   response_reader : @wire.ReliableDataReaderSession
   response_reader_guid : @core.Guid
@@ -57,6 +87,9 @@ priv struct MiddlewareServiceClient {
   dispatch : RosDispatchOwnership
   route_ids : Array[UInt64]
   responses : Array[RosServiceResponseSample]
+  issued_requests : Array[@core.SampleIdentity]
+  consumed_requests : Array[@core.SampleIdentity]
+  participant : RosParticipant?
   mut control_pending : Int32
   signal : RosDispatchSignal
 }
@@ -68,7 +101,37 @@ pub fn RosMiddleware::new(
   dispatcher : RosEndpointDispatcher,
   lock : @async.Mutex,
 ) -> RosMiddleware {
-  { participant, dispatcher, lock, }
+  { participant, dispatcher, lock, closed: false, }
+}
+
+///|
+/// Check that the middleware and its participant are still usable.
+fn RosMiddleware::ensure_open(
+  self : RosMiddleware,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the ROS middleware is closed"))
+  }
+  self.participant.ensure_usable()
+}
+
+///|
+/// Track an endpoint signal so closing the middleware wakes and closes it.
+fn RosMiddleware::track_signal(
+  self : RosMiddleware,
+  signal : RosDispatchSignal,
+) -> Unit {
+  self.dispatcher.track_signal(signal)
+}
+
+///|
+/// Stop tracking an endpoint signal when the endpoint closes so long-lived
+/// middleware does not retain closed endpoint signals.
+fn RosMiddleware::untrack_signal(
+  self : RosMiddleware,
+  signal : RosDispatchSignal,
+) -> Unit {
+  self.dispatcher.untrack_signal(signal)
 }
 
 ///|
@@ -140,7 +203,6 @@ fn MiddlewareServiceClient::new_with_dispatch(
     Err(message) => return Err(message)
   }
   let client = MiddlewareServiceClient::{
-    service,
     request_writer,
     response_reader,
     response_reader_guid: @core.Guid::new(
@@ -158,6 +220,9 @@ fn MiddlewareServiceClient::new_with_dispatch(
     dispatch,
     route_ids: [],
     responses: [],
+    issued_requests: [],
+    consumed_requests: [],
+    participant: dispatch.pump(),
     control_pending: 0,
     signal: RosDispatchSignal::new(),
   }
@@ -172,6 +237,7 @@ fn MiddlewareServiceClient::register_routes(
   match self.dispatch {
     DirectSocket => ()
     Dispatched(dispatcher, _) => {
+      dispatcher.track_signal(self.signal)
       let wake = fn() { self.signal.notify() }
       let writer_route = dispatcher.register(
         Writer,
@@ -194,10 +260,91 @@ fn MiddlewareServiceClient::register_routes(
 }
 
 ///|
-fn MiddlewareServiceClient::service(
+fn MiddlewareServiceClient::ensure_usable(
   self : MiddlewareServiceClient,
-) -> @ros_types.RosService {
-  self.service
+) -> Result[Unit, @errors.RosError] {
+  if self.signal.closed {
+    return Err(
+      @errors.RosError::invalid_state("the ROS service client is closed"),
+    )
+  }
+  match self.participant {
+    Some(participant) => participant.ensure_usable()
+    None => Ok(())
+  }
+}
+
+///|
+fn MiddlewareServiceClient::find_issued_request(
+  self : MiddlewareServiceClient,
+  request_identity : @core.SampleIdentity,
+) -> Int32? {
+  self.issued_requests.search_by(fn(entry) { entry == request_identity })
+}
+
+///|
+/// Record an issued request token while keeping the outstanding token table
+/// bounded. Oldest unresponded tokens are evicted first.
+fn MiddlewareServiceClient::record_issued_request(
+  self : MiddlewareServiceClient,
+  request_identity : @core.SampleIdentity,
+) -> Unit {
+  if self.find_issued_request(request_identity) is Some(_) {
+    return
+  }
+  while self.issued_requests.length() >= ROS_SERVICE_ISSUED_REQUEST_CAPACITY {
+    ignore(self.issued_requests.remove(0))
+  }
+  self.issued_requests.push(request_identity)
+}
+
+///|
+fn MiddlewareServiceClient::was_request_consumed(
+  self : MiddlewareServiceClient,
+  request_identity : @core.SampleIdentity,
+) -> Bool {
+  self.consumed_requests.any(fn(entry) { entry == request_identity })
+}
+
+///|
+fn MiddlewareServiceClient::validate_request_token(
+  self : MiddlewareServiceClient,
+  request_identity : @core.SampleIdentity,
+) -> Result[Unit, @errors.RosError] {
+  match self.ensure_usable() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  if self.find_issued_request(request_identity) is Some(_) {
+    return Ok(())
+  }
+  if self.was_request_consumed(request_identity) {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the service response token has already been consumed",
+      ),
+    )
+  }
+  Err(
+    @errors.RosError::invalid_argument(
+      "the service response token does not belong to this service client",
+    ),
+  )
+}
+
+///|
+fn MiddlewareServiceClient::consume_request_token(
+  self : MiddlewareServiceClient,
+  request_identity : @core.SampleIdentity,
+) -> Unit {
+  match self.find_issued_request(request_identity) {
+    Some(index) => ignore(self.issued_requests.remove(index))
+    None => ()
+  }
+  if self.consumed_requests.length() >= ROS_SERVICE_ISSUED_REQUEST_CAPACITY {
+    ignore(self.consumed_requests.remove(0))
+  }
+  self.consumed_requests.push(request_identity)
 }
 
 ///|
@@ -205,6 +352,10 @@ async fn MiddlewareServiceClient::request(
   self : MiddlewareServiceClient,
   serialized_request : Bytes,
 ) -> Result[@core.SampleIdentity, @errors.RosError] {
+  match self.ensure_usable() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
   let identity = match self.wire_format {
     DdsRpcInline => {
       let related_identity = @core.SampleIdentity::unknown_sequence(
@@ -236,10 +387,21 @@ async fn MiddlewareServiceClient::request(
   }
   match self.request_writer.send_heartbeat() {
     Ok(_) =>
-      @core.SampleIdentity::new(
-        self.response_reader_guid,
-        identity.sequence_number(),
-      )
+      match
+        @core.SampleIdentity::new(
+          self.response_reader_guid,
+          identity.sequence_number(),
+        ) {
+        Ok(value) =>
+          match self.ensure_usable() {
+            Err(message) => Err(message)
+            Ok(_) => {
+              self.record_issued_request(value)
+              Ok(value)
+            }
+          }
+        Err(message) => Err(message)
+      }
     Err(message) => Err(message)
   }
 }
@@ -260,17 +422,22 @@ fn MiddlewareServiceClient::find_matching_response(
   while index < self.responses.length() {
     let sample = self.responses[index]
     match self.wire_format {
-      DdsRpcInline => {
-        let related = match sample.data.related_sample_identity() {
-          Ok(value) => value
-          Err(message) => return Err(message)
+      DdsRpcInline =>
+        match sample.data.related_sample_identity() {
+          Ok(related) =>
+            match related {
+              Some(identity) if identity == request_identity =>
+                return Ok(Some(index))
+              _ => ()
+            }
+          Err(_) => {
+            // A malformed related identity can never match any request token.
+            // Drop the unusable sample and keep scanning so a valid response
+            // queued behind it still resolves the wait.
+            ignore(self.responses.remove(index))
+            continue
+          }
         }
-        match related {
-          Some(identity) if identity == request_identity =>
-            return Ok(Some(index))
-          _ => ()
-        }
-      }
       CycloneDdsPayload =>
         match
           @ros_types.ros_service_payload_from_cdr(
@@ -387,14 +554,94 @@ fn MiddlewareServiceClient::abort_dispatch(
   self : MiddlewareServiceClient,
 ) -> Unit {
   self.dispatch.unregister_routes(self.route_ids)
+  self.dispatch.untrack_signal(self.signal)
+  self.issued_requests.clear()
+  self.consumed_requests.clear()
   self.signal.close()
+}
+
+///|
+/// Replay datagrams that were buffered before this client's routes existed.
+async fn MiddlewareServiceClient::flush_pending_incoming(
+  self : MiddlewareServiceClient,
+) -> Result[Unit, @errors.RosError] {
+  let pending = self.dispatch.take_pending_unmatched()
+  let errors : Array[@errors.RosError] = []
+  for entry in pending {
+    let (message, source) = entry
+    match self.dispatch.dispatch_incoming(message, source) {
+      Ok(_) => ()
+      Err(error) => errors.push(error)
+    }
+  }
+  if errors.length() > 0 {
+    return Err(
+      ros_aggregate_errors("flushing buffered ROS service responses", errors),
+    )
+  }
+  Ok(())
+}
+
+///|
+/// Synchronously replay datagrams buffered before this client's routes existed
+/// that carry response DATA for this client, leaving other datagrams buffered.
+fn MiddlewareServiceClient::flush_pending_incoming_sync(
+  self : MiddlewareServiceClient,
+) -> Result[Unit, @errors.RosError] {
+  let pending = self.dispatch.take_pending_unmatched()
+  let errors : Array[@errors.RosError] = []
+  let retained : Array[(@core.Message, @socket.Addr)] = []
+  for entry in pending {
+    let (message, source) = entry
+    if !ros_message_has_data_for_reader(message, self.response_reader_id) {
+      retained.push((message, source))
+      continue
+    }
+    let incoming_samples = self.response_reader.incoming_sample_upper_bound(
+      message,
+    )
+    if incoming_samples > 0 &&
+      self.responses.length() + incoming_samples >
+      ROS_SERVICE_RESPONSE_QUEUE_CAPACITY {
+      errors.push(
+        @errors.RosError::capacity_exceeded(
+          "the ROS service client response queue is full",
+        ),
+      )
+      // Keep the datagram buffered so the asynchronous path can retry it once
+      // queue capacity is available instead of silently dropping it.
+      retained.push((message, source))
+      continue
+    }
+    let samples = self.response_reader.handle_data_message_sync(message, source)
+    let mut changed = false
+    for (data, source) in samples {
+      self.responses.push({ data, source, })
+      changed = true
+    }
+    if changed {
+      self.signal.notify()
+    }
+    if ros_message_needs_async_processing(message, self.response_reader_id) {
+      retained.push((message, source))
+    }
+  }
+  for entry in retained {
+    self.dispatch.buffer_pending_unmatched(entry.0, entry.1)
+  }
+  if errors.length() > 0 {
+    return Err(
+      ros_aggregate_errors("flushing buffered ROS service responses", errors),
+    )
+  }
+  Ok(())
 }
 
 ///|
 async fn MiddlewareServiceClient::wait_for_dispatch(
   self : MiddlewareServiceClient,
 ) -> Result[Unit, @errors.RosError] {
-  self.dispatch.pump_user_message_once()
+  self.dispatch.pump_user_message_once(self.signal)
 }
 
 ///|
@@ -403,14 +650,16 @@ async fn MiddlewareServiceClient::receive_response_queued(
   request_identity : @core.SampleIdentity,
 ) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
   while true {
-    if self.signal.closed {
-      return Err(
-        @errors.RosError::invalid_state("the ROS service client is closed"),
-      )
+    match self.validate_request_token(request_identity) {
+      Err(message) => return Err(message)
+      Ok(_) => ()
     }
     let version = self.signal.version
     match self.take_queued_response(request_identity) {
-      Ok(Some(response)) => return Ok(response)
+      Ok(Some(response)) => {
+        self.consume_request_token(request_identity)
+        return Ok(response)
+      }
       Ok(None) => ()
       Err(message) => return Err(message)
     }
@@ -421,7 +670,11 @@ async fn MiddlewareServiceClient::receive_response_queued(
         Err(message) => return Err(message)
       }
     } else {
-      self.signal.wait_after(version)
+      ignore(
+        @async.with_timeout_opt(ROS_DISPATCH_PUMP_WAIT_SLICE_MS, async fn() {
+          self.signal.wait_after(version)
+        }),
+      )
     }
   } nobreak {
     Err(@errors.RosError::invalid_state("the service response reader stopped"))
@@ -433,51 +686,55 @@ async fn MiddlewareServiceClient::receive_response(
   self : MiddlewareServiceClient,
   request_identity : @core.SampleIdentity,
 ) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
+  match self.validate_request_token(request_identity) {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
   if self.dispatch.is_dispatched() {
     return self.receive_response_queued(request_identity)
   }
-  match self.take_queued_response(request_identity) {
-    Ok(Some(response)) => return Ok(response)
-    Err(message) => return Err(message)
-    Ok(None) => ()
-  }
-  match self.wire_format {
-    DdsRpcInline => {
-      let received = self.response_reader.receive_related_data(
-        request_identity,
-        writer=self.request_writer,
-      )
-      let (data, source) = match received {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      Ok((data.serialized_payload(), source))
+  while true {
+    match self.validate_request_token(request_identity) {
+      Err(message) => return Err(message)
+      Ok(_) => ()
     }
-    CycloneDdsPayload =>
-      while true {
-        let received = self.response_reader.receive_data(
-          writer=self.request_writer,
-        )
-        let (data, _, source) = match received {
-          Ok(value) => value
-          Err(message) => return Err(message)
-        }
-        let (header, payload) = match
-          @ros_types.ros_service_payload_from_cdr(data.serialized_payload()) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        if header.client_id() == self.payload_client_id &&
-          header.sequence_number() == request_identity.sequence_number() {
-          return Ok((payload, source))
-        }
-      } nobreak {
-        Err(
-          @errors.RosError::invalid_state(
-            "reliable Cyclone DDS service response reader stopped",
-          ),
-        )
+    match self.take_queued_response(request_identity) {
+      Ok(Some(response)) => {
+        self.consume_request_token(request_identity)
+        return Ok(response)
       }
+      Ok(None) => ()
+      Err(message) => return Err(message)
+    }
+    let received = ros_await_or_close(self.signal, async fn() {
+      self.response_reader.receive_data(writer=self.request_writer)
+    })
+    match received {
+      None =>
+        return Err(
+          @errors.RosError::invalid_state("the ROS service client is closed"),
+        )
+      Some(Ok((data, _, source))) => {
+        if self.responses.length() >= ROS_SERVICE_RESPONSE_QUEUE_CAPACITY {
+          return Err(
+            @errors.RosError::capacity_exceeded(
+              "the ROS service client response queue is full",
+            ),
+          )
+        }
+        // Enqueue every accepted sample, including ones whose related identity
+        // cannot be parsed, so direct-socket and dispatched clients apply the
+        // same response-matching policy.
+        self.responses.push({ data, source, })
+      }
+      Some(Err(message)) => return Err(message)
+    }
+  } nobreak {
+    Err(
+      @errors.RosError::invalid_state(
+        "reliable Cyclone DDS service response reader stopped",
+      ),
+    )
   }
 }
 
@@ -485,23 +742,46 @@ async fn MiddlewareServiceClient::receive_response(
 async fn MiddlewareServiceClient::receive_request_control(
   self : MiddlewareServiceClient,
 ) -> Result[Unit, @errors.RosError] {
+  match self.ensure_usable() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
   if !self.dispatch.is_dispatched() {
-    if self.control_pending > 0 {
-      self.control_pending -= 1
-      return Ok(())
+    while true {
+      match self.ensure_usable() {
+        Err(message) => return Err(message)
+        Ok(_) => ()
+      }
+      if self.control_pending > 0 {
+        self.control_pending -= 1
+        return Ok(())
+      }
+      let received = ros_await_or_close(self.signal, async fn() {
+        self.request_writer.receive_control()
+      })
+      match received {
+        None =>
+          return Err(
+            @errors.RosError::invalid_state("the ROS service client is closed"),
+          )
+        Some(Ok(_)) => return Ok(())
+        Some(Err(message)) => return Err(message)
+      }
+    } nobreak {
+      return Err(
+        @errors.RosError::invalid_state("the service control reader stopped"),
+      )
     }
-    return self.request_writer.receive_control()
   }
   while true {
+    match self.ensure_usable() {
+      Err(message) => return Err(message)
+      Ok(_) => ()
+    }
     let version = self.signal.version
     if self.control_pending > 0 {
       self.control_pending -= 1
       return Ok(())
-    }
-    if self.signal.closed {
-      return Err(
-        @errors.RosError::invalid_state("the ROS service client is closed"),
-      )
     }
     if self.dispatch.pump() is Some(participant) &&
       !participant.has_external_user_pump() {
@@ -510,7 +790,11 @@ async fn MiddlewareServiceClient::receive_request_control(
         Err(message) => return Err(message)
       }
     } else {
-      self.signal.wait_after(version)
+      ignore(
+        @async.with_timeout_opt(ROS_DISPATCH_PUMP_WAIT_SLICE_MS, async fn() {
+          self.signal.wait_after(version)
+        }),
+      )
     }
   } nobreak {
     Err(@errors.RosError::invalid_state("the service control reader stopped"))
@@ -536,12 +820,13 @@ async fn RosMiddleware::register_topic(
   qos : MiddlewareQos,
   type_hash : String,
 ) -> Result[Unit, @errors.RosError] {
+  let type_hash = if type_hash == "" { None } else { Some(type_hash) }
   self.participant.register_topic_endpoint(
     topic,
     kind,
     id,
     qos.backend,
-    type_hash~,
+    type_hash?,
   )
 }
 
@@ -551,6 +836,12 @@ async fn RosMiddleware::register_topic(
 /// The DDS backend supports only XCDR1 data representation; a QoS profile
 /// advertising any other data representation is rejected before an endpoint is
 /// registered.
+///
+/// The publisher QoS history is applied to every reliable target writer:
+/// KEEP_LAST(depth) retains at most `depth` samples and evicts the oldest on
+/// overflow, while KEEP_ALL uses the bounded writer history limits
+/// (`RELIABLE_WRITER_DEFAULT_MAX_HISTORY_SAMPLES`/`_BYTES`) and returns
+/// `CapacityExceeded` from `publish` instead of silently dropping a sample.
 fn RosMiddleware::prepare_publisher(
   self : RosMiddleware,
   topic : @ros_types.RosTopic,
@@ -565,9 +856,13 @@ fn RosMiddleware::prepare_publisher(
       ),
     )
   }
-  let ros_qos = match rmw_qos_from_sedp(qos.backend) {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  let ros_qos = match qos.configured_rmw_qos() {
+    Some(value) => value
+    None =>
+      match @dds_core.rmw_qos_from_sedp(qos.backend) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
   }
   let writer = match
     ReliableRosPublisher::new_with_dispatch(
@@ -585,6 +880,38 @@ fn RosMiddleware::prepare_publisher(
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
+  }
+  match qos.history() {
+    @rtps_discovery.HISTORY_KEEP_LAST => {
+      if qos.depth() <= 0 {
+        return Err(
+          @errors.RosError::invalid_argument(
+            "ROS topic history depth must be positive",
+          ),
+        )
+      }
+      match
+        writer.set_keep_last_history_limits(
+          qos.depth(),
+          @core.RELIABLE_WRITER_DEFAULT_MAX_HISTORY_BYTES,
+        ) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+    }
+    @rtps_discovery.HISTORY_KEEP_ALL =>
+      match
+        writer.set_keep_all_history_limits(
+          @core.RELIABLE_WRITER_DEFAULT_MAX_HISTORY_SAMPLES,
+          @core.RELIABLE_WRITER_DEFAULT_MAX_HISTORY_BYTES,
+        ) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+    _ =>
+      return Err(
+        @errors.RosError::invalid_argument("ROS topic history QoS is invalid"),
+      )
   }
   Ok(
     MiddlewarePublisher::new(
@@ -724,9 +1051,12 @@ pub fn MiddlewarePublisher::matches(
     _ => ()
   }
   match endpoint.qos() {
-    Ok(requested) =>
-      MiddlewareQos::from_backend(requested).compatible_with(self.info.qos) &&
+    Ok(requested) => {
+      let requested_qos = MiddlewareQos::from_backend(requested)
+      requested_qos.has_supported_durability() &&
+      requested_qos.compatible_with(self.info.qos) &&
       @dds_core.ros_endpoint_has_udp_v4_locator(endpoint)
+    }
     Err(_) => false
   }
 }
@@ -749,6 +1079,13 @@ pub fn RosMiddleware::create_reader(
     return Err(
       @errors.RosError::protocol(
         "the discovered publication does not match the topic",
+      ),
+    )
+  }
+  if !offered.has_supported_durability() {
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered publication has unsupported durability",
       ),
     )
   }
@@ -783,7 +1120,10 @@ pub fn middleware_matches_reader(
     return false
   }
   match publication.qos() {
-    Ok(offered) => qos.compatible_with(MiddlewareQos::from_backend(offered))
+    Ok(offered) => {
+      let offered_qos = MiddlewareQos::from_backend(offered)
+      offered_qos.has_supported_durability() && qos.compatible_with(offered_qos)
+    }
     Err(_) => false
   }
 }
@@ -810,6 +1150,18 @@ pub fn RosMiddleware::subscriptions_for_topic(
 /// Return the DDS participant backing this middleware.
 pub fn RosMiddleware::participant(self : RosMiddleware) -> RosParticipant {
   self.participant
+}
+
+///|
+/// Return the middleware endpoint dispatcher.
+pub fn RosMiddleware::dispatcher(self : RosMiddleware) -> RosEndpointDispatcher {
+  self.dispatcher
+}
+
+///|
+/// Return the number of registered endpoint routes.
+pub fn RosMiddleware::route_count(self : RosMiddleware) -> Int32 {
+  self.dispatcher.route_count()
 }
 
 ///|
@@ -849,15 +1201,42 @@ pub fn RosMiddleware::participant_guid(self : RosMiddleware) -> @core.Guid {
 
 ///|
 /// DDS transport API used by the ROS layer: `close`.
+///
+/// Closes the middleware dispatcher and participant. The dispatcher stops
+/// dispatching, clears its routes, and wakes and closes every tracked endpoint
+/// signal so pending `take`, `receive_response`, and service waits return
+/// `InvalidState`. Closing is idempotent.
+///
+/// Unlike `@rmw.Context::close` on the original `RosParticipant` handle, this
+/// node handle is the owner returned by `create_node` and may always close the
+/// participant, including after the original context handle was consumed.
+/// Calling `@rmw.Context::close` on a consumed participant handle is
+/// intentionally rejected with `InvalidState` so the node remains the single
+/// owner; use this node's `close` to release the shared participant.
 pub fn RosMiddleware::close(self : RosMiddleware) -> Unit {
+  if self.closed {
+    return
+  }
+  self.closed = true
+  self.dispatcher.close()
   self.participant.close()
 }
 
 ///|
 /// DDS transport API used by the ROS layer: `dispose_and_close`.
+///
+/// Sends SEDP/SPDP disposal samples for the participant and then closes it.
+/// Like `RosMiddleware::close`, this is allowed on a node whose original
+/// participant context handle was consumed by `create_node`; it is the
+/// disposal-capable counterpart of `@rmw.Context::close`, which rejects a
+/// consumed participant handle with `InvalidState` instead of disposing it.
 pub async fn RosMiddleware::dispose_and_close(
   self : RosMiddleware,
 ) -> Result[Unit, @errors.RosError] {
+  if !self.closed {
+    self.closed = true
+  }
+  self.dispatcher.close()
   self.participant.dispose_and_close()
 }
 
@@ -907,8 +1286,8 @@ pub async fn RosMiddleware::announce_spdp_forever(
 pub fn MiddlewareQos::from_rmw(
   qos : @rmw.Qos,
 ) -> Result[MiddlewareQos, @errors.RosError] {
-  match sedp_qos_from_rmw(qos) {
-    Ok(value) => Ok({ backend: value, })
+  match @dds_core.sedp_qos_from_rmw(qos) {
+    Ok(value) => Ok({ backend: value, configured: Some(qos), })
     Err(message) => Err(message)
   }
 }
@@ -918,7 +1297,39 @@ pub fn MiddlewareQos::from_rmw(
 pub fn MiddlewareQos::from_backend(
   qos : @rtps_discovery.SedpQos,
 ) -> MiddlewareQos {
-  { backend: qos, }
+  { backend: qos, configured: None, }
+}
+
+///|
+/// Return the locally configured RMW profile carried by this QoS value, or
+/// `None` when it was derived from a discovered SEDP endpoint.
+fn MiddlewareQos::configured_rmw_qos(self : MiddlewareQos) -> @rmw.Qos? {
+  self.configured
+}
+
+///|
+/// Return the configured RMW profile when present, otherwise project the
+/// backend QoS (falling back to the default profile on an unsupported value).
+fn MiddlewareQos::rmw_qos(self : MiddlewareQos) -> @rmw.Qos {
+  match self.configured {
+    Some(value) => value
+    None =>
+      match @dds_core.rmw_qos_from_sedp(self.backend) {
+        Ok(value) => value
+        Err(_) => @rmw.Qos::default()
+      }
+  }
+}
+
+///|
+/// Whether this endpoint durability can be represented by the RMW model.
+///
+/// The RMW graph only exposes VOLATILE and TRANSIENT_LOCAL durability; remote
+/// TRANSIENT and PERSISTENT endpoints are hidden from the graph and must not
+/// match local endpoints either.
+fn MiddlewareQos::has_supported_durability(self : MiddlewareQos) -> Bool {
+  self.backend.durability() == @rtps_discovery.DURABILITY_VOLATILE ||
+  self.backend.durability() == @rtps_discovery.DURABILITY_TRANSIENT_LOCAL
 }
 
 ///|
@@ -968,9 +1379,15 @@ pub struct MiddlewarePublisher {
 
 ///|
 /// DDS transport type used by the ROS layer: `MiddlewareReader`.
-pub(all) struct MiddlewareReader {
-  endpoint_guid : @core.Guid
+pub struct MiddlewareReader {
+  priv endpoint_guid : @core.Guid
   priv reader : MiddlewareReaderKind
+}
+
+///|
+/// Return the discovered publication endpoint GUID read by this reader.
+pub fn MiddlewareReader::endpoint_guid(self : MiddlewareReader) -> @core.Guid {
+  self.endpoint_guid
 }
 
 ///|
@@ -1148,9 +1565,17 @@ pub async fn MiddlewarePublisher::publish(
   if self.closed {
     return Err(@errors.RosError::invalid_state("the ROS publisher is closed"))
   }
+  match self.middleware.ensure_open() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
   match self.reconcile_subscriptions() {
     Ok(_) => ()
     Err(message) => return Err(message)
+  }
+  match self.middleware.ensure_open() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
   }
   self.writer.publish(payload)
 }
@@ -1160,6 +1585,13 @@ pub async fn MiddlewarePublisher::publish(
 pub async fn MiddlewarePublisher::send_heartbeat(
   self : MiddlewarePublisher,
 ) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the ROS publisher is closed"))
+  }
+  match self.middleware.ensure_open() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
   self.writer.send_heartbeat()
 }
 
@@ -1194,6 +1626,13 @@ pub fn MiddlewarePublisher::add_subscription(
   let requested = match subscription.qos() {
     Ok(value) => MiddlewareQos::from_backend(value)
     Err(message) => return Err(message)
+  }
+  if !requested.has_supported_durability() {
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered subscription has unsupported durability",
+      ),
+    )
   }
   if !requested.compatible_with(self.info.qos) {
     return Err(
@@ -1264,7 +1703,6 @@ priv struct RosServicePendingPayloadHeader {
 
 ///|
 priv struct MiddlewareServiceServer {
-  service : @ros_types.RosService
   request_reader : @wire.ReliableDataReaderSession
   response_writer : @wire.ReliableDataWriter
   wire_format : RosServiceWireFormat
@@ -1278,6 +1716,9 @@ priv struct MiddlewareServiceServer {
   pending_requests : Array[
     (@core.DataSubmessage, @core.SampleIdentity, @socket.Addr),
   ]
+  issued_requests : Array[@core.SampleIdentity]
+  responded_requests : Array[@core.SampleIdentity]
+  participant : RosParticipant?
   mut control_pending : Int32
   signal : RosDispatchSignal
 }
@@ -1351,7 +1792,6 @@ fn MiddlewareServiceServer::new_with_dispatch(
     Err(message) => return Err(message)
   }
   let server = MiddlewareServiceServer::{
-    service,
     request_reader,
     response_writer,
     wire_format,
@@ -1363,6 +1803,9 @@ fn MiddlewareServiceServer::new_with_dispatch(
     route_ids: [],
     pending_payload_headers: [],
     pending_requests: [],
+    issued_requests: [],
+    responded_requests: [],
+    participant: dispatch.pump(),
     control_pending: 0,
     signal: RosDispatchSignal::new(),
   }
@@ -1377,6 +1820,7 @@ fn MiddlewareServiceServer::register_routes(
   match self.dispatch {
     DirectSocket => ()
     Dispatched(dispatcher, _) => {
+      dispatcher.track_signal(self.signal)
       let wake = fn() { self.signal.notify() }
       let reader_route = dispatcher.register(
         Reader,
@@ -1399,10 +1843,62 @@ fn MiddlewareServiceServer::register_routes(
 }
 
 ///|
-fn MiddlewareServiceServer::service(
+fn MiddlewareServiceServer::ensure_usable(
   self : MiddlewareServiceServer,
-) -> @ros_types.RosService {
-  self.service
+) -> Result[Unit, @errors.RosError] {
+  if self.signal.closed {
+    return Err(
+      @errors.RosError::invalid_state("the ROS service server is closed"),
+    )
+  }
+  match self.participant {
+    Some(participant) => participant.ensure_usable()
+    None => Ok(())
+  }
+}
+
+///|
+fn MiddlewareServiceServer::find_issued_request(
+  self : MiddlewareServiceServer,
+  request_identity : @core.SampleIdentity,
+) -> Int32? {
+  self.issued_requests.search_by(fn(entry) { entry == request_identity })
+}
+
+///|
+fn MiddlewareServiceServer::was_request_responded(
+  self : MiddlewareServiceServer,
+  request_identity : @core.SampleIdentity,
+) -> Bool {
+  self.responded_requests.any(fn(entry) { entry == request_identity })
+}
+
+///|
+fn MiddlewareServiceServer::issue_request(
+  self : MiddlewareServiceServer,
+  request_identity : @core.SampleIdentity,
+) -> Unit {
+  if self.find_issued_request(request_identity) is None {
+    while self.issued_requests.length() >= ROS_SERVICE_ISSUED_REQUEST_CAPACITY {
+      ignore(self.issued_requests.remove(0))
+    }
+    self.issued_requests.push(request_identity)
+  }
+}
+
+///|
+fn MiddlewareServiceServer::complete_request(
+  self : MiddlewareServiceServer,
+  request_identity : @core.SampleIdentity,
+) -> Unit {
+  match self.find_issued_request(request_identity) {
+    Some(index) => ignore(self.issued_requests.remove(index))
+    None => ()
+  }
+  if self.responded_requests.length() >= ROS_SERVICE_ISSUED_REQUEST_CAPACITY {
+    ignore(self.responded_requests.remove(0))
+  }
+  self.responded_requests.push(request_identity)
 }
 
 ///|
@@ -1411,10 +1907,9 @@ async fn MiddlewareServiceServer::receive_request(
 ) -> Result[(Bytes, @core.SampleIdentity, @socket.Addr), @errors.RosError] {
   if self.dispatch.is_dispatched() {
     while true {
-      if self.signal.closed {
-        return Err(
-          @errors.RosError::invalid_state("the ROS service server is closed"),
-        )
+      match self.ensure_usable() {
+        Err(message) => return Err(message)
+        Ok(_) => ()
       }
       let version = self.signal.version
       match self.take_request() {
@@ -1424,12 +1919,16 @@ async fn MiddlewareServiceServer::receive_request(
       }
       if self.dispatch.pump() is Some(participant) &&
         !participant.has_external_user_pump() {
-        match self.dispatch.pump_user_message_once() {
+        match self.dispatch.pump_user_message_once(self.signal) {
           Ok(_) => continue
           Err(message) => return Err(message)
         }
       } else {
-        self.signal.wait_after(version)
+        ignore(
+          @async.with_timeout_opt(ROS_DISPATCH_PUMP_WAIT_SLICE_MS, async fn() {
+            self.signal.wait_after(version)
+          }),
+        )
       }
     } nobreak {
       return Err(
@@ -1437,17 +1936,42 @@ async fn MiddlewareServiceServer::receive_request(
       )
     }
   }
-  match self.take_request() {
-    Ok(Some(request)) => return Ok(request)
-    Ok(None) => ()
+  match self.ensure_usable() {
     Err(message) => return Err(message)
+    Ok(_) => ()
   }
-  let (data, identity, source) = match
-    self.request_reader.receive_data(writer=self.response_writer) {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  while true {
+    match self.ensure_usable() {
+      Err(message) => return Err(message)
+      Ok(_) => ()
+    }
+    match self.take_request() {
+      Ok(Some(request)) => return Ok(request)
+      Ok(None) => ()
+      Err(message) => return Err(message)
+    }
+    let received = ros_await_or_close(self.signal, async fn() {
+      self.request_reader.receive_data(writer=self.response_writer)
+    })
+    match received {
+      None =>
+        return Err(
+          @errors.RosError::invalid_state("the ROS service server is closed"),
+        )
+      Some(Err(message)) => return Err(message)
+      Some(Ok((data, identity, source))) => {
+        let (payload, response_identity, source) = match
+          self.decode_request(data, identity, source) {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
+        self.issue_request(response_identity)
+        return Ok((payload, response_identity, source))
+      }
+    }
+  } nobreak {
+    Err(@errors.RosError::invalid_state("the service request reader stopped"))
   }
-  self.decode_request(data, identity, source)
 }
 
 ///|
@@ -1478,7 +2002,13 @@ fn MiddlewareServiceServer::decode_request(
           }
           if self.pending_payload_headers.length() >=
             ROS_SERVICE_REQUEST_QUEUE_CAPACITY {
-            ignore(self.pending_payload_headers.remove(0))
+            let evicted = self.pending_payload_headers.remove(0)
+            // The evicted header can no longer be responded to; drop its
+            // outstanding request token as well so issued tokens stay bounded.
+            match self.find_issued_request(evicted.request_identity) {
+              Some(index) => ignore(self.issued_requests.remove(index))
+              None => ()
+            }
           }
           self.pending_payload_headers.push({
             request_identity: identity,
@@ -1530,6 +2060,10 @@ fn MiddlewareServiceServer::discard_pending_payload_header(
   request_identity : @core.SampleIdentity,
 ) -> Unit {
   self.remove_pending_payload_header(request_identity)
+  match self.find_issued_request(request_identity) {
+    Some(index) => ignore(self.issued_requests.remove(index))
+    None => ()
+  }
 }
 
 ///|
@@ -1538,18 +2072,44 @@ async fn MiddlewareServiceServer::respond(
   request_identity : @core.SampleIdentity,
   serialized_response : Bytes,
 ) -> Result[Unit, @errors.RosError] {
-  match self.pending_payload_header(request_identity) {
-    Some(header) => {
+  match self.ensure_usable() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  if self.find_issued_request(request_identity) is None {
+    if self.was_request_responded(request_identity) {
+      return Err(
+        @errors.RosError::invalid_state(
+          "the service request token has already been responded to",
+        ),
+      )
+    }
+    return Err(
+      @errors.RosError::invalid_argument("the service request token is unknown"),
+    )
+  }
+  match self.wire_format {
+    CycloneDdsPayload => {
+      let header = match self.pending_payload_header(request_identity) {
+        Some(header) => header
+        None =>
+          return Err(
+            @errors.RosError::invalid_state(
+              "the Cyclone DDS service request payload header is no longer available",
+            ),
+          )
+      }
       let payload = match header.to_cdr_payload(serialized_response) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      if self.response_writer.write(payload) is Err(message) {
-        return Err(message)
+      match self.response_writer.write(payload) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
       }
       self.remove_pending_payload_header(request_identity)
     }
-    None =>
+    DdsRpcInline =>
       match
         self.response_writer.write(
           serialized_response,
@@ -1559,6 +2119,13 @@ async fn MiddlewareServiceServer::respond(
         Err(message) => return Err(message)
       }
   }
+  // The write above can suspend; re-check before retiring the token so a
+  // concurrent close cannot complete a request on a closed middleware.
+  match self.ensure_usable() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  self.complete_request(request_identity)
   self.response_writer.send_heartbeat()
 }
 
@@ -1566,32 +2133,59 @@ async fn MiddlewareServiceServer::respond(
 async fn MiddlewareServiceServer::receive_response_control(
   self : MiddlewareServiceServer,
 ) -> Result[Unit, @errors.RosError] {
+  match self.ensure_usable() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
   if !self.dispatch.is_dispatched() {
-    if self.control_pending > 0 {
-      self.control_pending -= 1
-      return Ok(())
+    while true {
+      match self.ensure_usable() {
+        Err(message) => return Err(message)
+        Ok(_) => ()
+      }
+      if self.control_pending > 0 {
+        self.control_pending -= 1
+        return Ok(())
+      }
+      let received = ros_await_or_close(self.signal, async fn() {
+        self.response_writer.receive_control()
+      })
+      match received {
+        None =>
+          return Err(
+            @errors.RosError::invalid_state("the ROS service server is closed"),
+          )
+        Some(Ok(_)) => return Ok(())
+        Some(Err(message)) => return Err(message)
+      }
+    } nobreak {
+      return Err(
+        @errors.RosError::invalid_state("the service control reader stopped"),
+      )
     }
-    return self.response_writer.receive_control()
   }
   while true {
+    match self.ensure_usable() {
+      Err(message) => return Err(message)
+      Ok(_) => ()
+    }
     let version = self.signal.version
     if self.control_pending > 0 {
       self.control_pending -= 1
       return Ok(())
     }
-    if self.signal.closed {
-      return Err(
-        @errors.RosError::invalid_state("the ROS service server is closed"),
-      )
-    }
     if self.dispatch.pump() is Some(participant) &&
       !participant.has_external_user_pump() {
-      match self.dispatch.pump_user_message_once() {
+      match self.dispatch.pump_user_message_once(self.signal) {
         Ok(_) => continue
         Err(message) => return Err(message)
       }
     } else {
-      self.signal.wait_after(version)
+      ignore(
+        @async.with_timeout_opt(ROS_DISPATCH_PUMP_WAIT_SLICE_MS, async fn() {
+          self.signal.wait_after(version)
+        }),
+      )
     }
   } nobreak {
     Err(@errors.RosError::invalid_state("the service control reader stopped"))
@@ -1666,9 +2260,97 @@ fn MiddlewareServiceServer::abort_dispatch(
   self : MiddlewareServiceServer,
 ) -> Unit {
   self.dispatch.unregister_routes(self.route_ids)
+  self.dispatch.untrack_signal(self.signal)
   self.pending_payload_headers.clear()
   self.pending_requests.clear()
+  self.issued_requests.clear()
+  self.responded_requests.clear()
   self.signal.close()
+}
+
+///|
+/// Replay datagrams that were buffered before this server's routes existed.
+async fn MiddlewareServiceServer::flush_pending_incoming(
+  self : MiddlewareServiceServer,
+) -> Result[Unit, @errors.RosError] {
+  let pending = self.dispatch.take_pending_unmatched()
+  let errors : Array[@errors.RosError] = []
+  for entry in pending {
+    let (message, source) = entry
+    match self.dispatch.dispatch_incoming(message, source) {
+      Ok(_) => ()
+      Err(error) => errors.push(error)
+    }
+  }
+  if errors.length() > 0 {
+    return Err(
+      ros_aggregate_errors("flushing buffered ROS service requests", errors),
+    )
+  }
+  Ok(())
+}
+
+///|
+/// Synchronously replay datagrams buffered before this server's routes existed
+/// that carry request DATA for this server, leaving other datagrams buffered.
+fn MiddlewareServiceServer::flush_pending_incoming_sync(
+  self : MiddlewareServiceServer,
+) -> Result[Unit, @errors.RosError] {
+  let pending = self.dispatch.take_pending_unmatched()
+  let errors : Array[@errors.RosError] = []
+  let retained : Array[(@core.Message, @socket.Addr)] = []
+  for entry in pending {
+    let (message, source) = entry
+    if !ros_message_has_data_for_reader(message, self.request_reader_id) {
+      retained.push((message, source))
+      continue
+    }
+    let incoming_samples = self.request_reader.incoming_sample_upper_bound(
+      message,
+    )
+    if incoming_samples > 0 &&
+      self.pending_requests.length() + incoming_samples >
+      ROS_SERVICE_REQUEST_QUEUE_CAPACITY {
+      errors.push(
+        @errors.RosError::capacity_exceeded(
+          "the ROS service server request queue is full",
+        ),
+      )
+      // Keep the datagram buffered so the asynchronous path can retry it once
+      // queue capacity is available instead of silently dropping it.
+      retained.push((message, source))
+      continue
+    }
+    let samples = self.request_reader.handle_data_message_sync(message, source)
+    let mut changed = false
+    for (data, source) in samples {
+      let identity = match
+        data.sample_identity(message.header().guid_prefix()) {
+        Ok(identity) => identity
+        Err(error) => {
+          errors.push(error)
+          continue
+        }
+      }
+      self.pending_requests.push((data, identity, source))
+      changed = true
+    }
+    if changed {
+      self.signal.notify()
+    }
+    if ros_message_needs_async_processing(message, self.request_reader_id) {
+      retained.push((message, source))
+    }
+  }
+  for entry in retained {
+    self.dispatch.buffer_pending_unmatched(entry.0, entry.1)
+  }
+  if errors.length() > 0 {
+    return Err(
+      ros_aggregate_errors("flushing buffered ROS service requests", errors),
+    )
+  }
+  Ok(())
 }
 
 ///|
@@ -1682,12 +2364,19 @@ async fn MiddlewareServiceServer::send_heartbeats(
 fn MiddlewareServiceServer::take_request(
   self : MiddlewareServiceServer,
 ) -> Result[(Bytes, @core.SampleIdentity, @socket.Addr)?, @errors.RosError] {
+  match self.ensure_usable() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
   if self.pending_requests.length() == 0 {
     return Ok(None)
   }
   let (data, identity, source) = self.pending_requests.remove(0)
   match self.decode_request(data, identity, source) {
-    Ok(request) => Ok(Some(request))
+    Ok((payload, response_identity, source)) => {
+      self.issue_request(response_identity)
+      Ok(Some((payload, response_identity, source)))
+    }
     Err(message) => Err(message)
   }
 }
@@ -1791,7 +2480,7 @@ pub async fn RosMiddleware::create_service_client(
   response_type_hash : String?,
   wire_format : RosServiceWireFormat?,
   timeout_ms : Int32,
-) -> Result[RosServiceClient, @errors.RosError] {
+) -> Result[DdsServiceClient, @errors.RosError] {
   self.participant.create_service_client_with_dispatch(
     service,
     request_type_hash,
@@ -1811,7 +2500,7 @@ pub async fn RosMiddleware::create_service_server(
   response_type_hash : String?,
   wire_format : RosServiceWireFormat?,
   timeout_ms : Int32,
-) -> Result[RosServiceServer, @errors.RosError] {
+) -> Result[DdsServiceServer, @errors.RosError] {
   self.participant.create_service_server_with_dispatch(
     service,
     request_type_hash,

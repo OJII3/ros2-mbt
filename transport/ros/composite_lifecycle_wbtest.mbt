@@ -1,156 +1,160 @@
 ///|
-fn composite_add_locator(endpoint : @rtps_discovery.SedpEndpointData) -> Unit {
+fn composite_add_locator(endpoint : @rmw_dds.SedpEndpointData) -> Unit {
   endpoint.add_unicast_locator(
-    @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+    @rmw_dds.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
   )
 }
 
 ///|
 fn composite_client_config(
   service : @ros_types.RosService,
-  local_prefix : @core.GuidPrefix,
-  remote_prefix : @core.GuidPrefix,
-  socket : @wire.Udp,
+  local_prefix : @rmw_dds.GuidPrefix,
+  remote_prefix : @rmw_dds.GuidPrefix,
+  socket : @rmw_dds.Udp,
   tag : Byte,
 ) -> @rmw_dds.RosServiceClientConfig {
-  let request_writer_id = @core.EntityId::new(
+  let request_writer_id = @rmw_dds.EntityId::new(
     Bytes::from_array([0x61, tag, 0x01]),
     0xC2,
   ).unwrap()
-  let response_reader_id = @core.EntityId::new(
+  let response_reader_id = @rmw_dds.EntityId::new(
     Bytes::from_array([0x61, tag, 0x02]),
     0xC7,
   ).unwrap()
-  let remote_request_reader_id = @core.EntityId::new(
+  let remote_request_reader_id = @rmw_dds.EntityId::new(
     Bytes::from_array([0x62, tag, 0x01]),
     0xC7,
   ).unwrap()
-  let remote_response_writer_id = @core.EntityId::new(
+  let remote_response_writer_id = @rmw_dds.EntityId::new(
     Bytes::from_array([0x62, tag, 0x02]),
     0xC2,
   ).unwrap()
-  let request_subscription = @rmw_dds.ros_service_request_to_sedp(
+  let request_subscription = @dds_core.ros_service_request_to_sedp(
     service,
     Subscription,
-    @core.Guid::new(remote_prefix, remote_request_reader_id),
-    related_endpoint=@core.Guid::new(remote_prefix, remote_response_writer_id),
+    @rmw_dds.Guid::new(remote_prefix, remote_request_reader_id),
+    related_endpoint=@rmw_dds.Guid::new(
+      remote_prefix, remote_response_writer_id,
+    ),
   ).unwrap()
   composite_add_locator(request_subscription)
-  let response_publication = @rmw_dds.ros_service_response_to_sedp(
+  let response_publication = @dds_core.ros_service_response_to_sedp(
     service,
     Publication,
-    @core.Guid::new(remote_prefix, remote_response_writer_id),
-    related_endpoint=@core.Guid::new(remote_prefix, remote_request_reader_id),
+    @rmw_dds.Guid::new(remote_prefix, remote_response_writer_id),
+    related_endpoint=@rmw_dds.Guid::new(remote_prefix, remote_request_reader_id),
   ).unwrap()
   composite_add_locator(response_publication)
-  {
-    service,
-    request_socket: socket,
-    response_socket: socket,
-    guid_prefix: local_prefix,
-    vendor_id: dispatch_test_vendor(),
-    request_writer_id,
-    request_subscription,
-    response_reader_id,
-    response_publication,
-    first_request_sequence_number: 1L,
-  }
+  @rmw_dds.RosServiceClientConfig::new(
+    service~,
+    request_socket=socket,
+    response_socket=socket,
+    guid_prefix=local_prefix,
+    vendor_id=dispatch_test_vendor(),
+    request_writer_id~,
+    request_subscription~,
+    response_reader_id~,
+    response_publication~,
+    first_request_sequence_number=1L,
+  )
 }
 
 ///|
 fn composite_server_config(
   service : @ros_types.RosService,
-  local_prefix : @core.GuidPrefix,
-  remote_prefix : @core.GuidPrefix,
-  socket : @wire.Udp,
+  local_prefix : @rmw_dds.GuidPrefix,
+  remote_prefix : @rmw_dds.GuidPrefix,
+  socket : @rmw_dds.Udp,
   tag : Byte,
 ) -> @rmw_dds.RosServiceServerConfig {
-  let request_reader_id = @core.EntityId::new(
+  let request_reader_id = @rmw_dds.EntityId::new(
     Bytes::from_array([0x63, tag, 0x01]),
     0xC7,
   ).unwrap()
-  let response_writer_id = @core.EntityId::new(
+  let response_writer_id = @rmw_dds.EntityId::new(
     Bytes::from_array([0x63, tag, 0x02]),
     0xC2,
   ).unwrap()
-  let remote_request_writer_id = @core.EntityId::new(
+  let remote_request_writer_id = @rmw_dds.EntityId::new(
     Bytes::from_array([0x64, tag, 0x01]),
     0xC2,
   ).unwrap()
-  let remote_response_reader_id = @core.EntityId::new(
+  let remote_response_reader_id = @rmw_dds.EntityId::new(
     Bytes::from_array([0x64, tag, 0x02]),
     0xC7,
   ).unwrap()
-  let request_publication = @rmw_dds.ros_service_request_to_sedp(
+  let request_publication = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
-    @core.Guid::new(remote_prefix, remote_request_writer_id),
-    related_endpoint=@core.Guid::new(remote_prefix, remote_response_reader_id),
+    @rmw_dds.Guid::new(remote_prefix, remote_request_writer_id),
+    related_endpoint=@rmw_dds.Guid::new(
+      remote_prefix, remote_response_reader_id,
+    ),
   ).unwrap()
   composite_add_locator(request_publication)
-  let response_subscription = @rmw_dds.ros_service_response_to_sedp(
+  let response_subscription = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
-    @core.Guid::new(remote_prefix, remote_response_reader_id),
-    related_endpoint=@core.Guid::new(remote_prefix, remote_request_writer_id),
+    @rmw_dds.Guid::new(remote_prefix, remote_response_reader_id),
+    related_endpoint=@rmw_dds.Guid::new(remote_prefix, remote_request_writer_id),
   ).unwrap()
   composite_add_locator(response_subscription)
-  {
-    service,
-    request_socket: socket,
-    response_socket: socket,
-    guid_prefix: local_prefix,
-    vendor_id: dispatch_test_vendor(),
-    request_reader_id,
-    request_publication,
-    response_writer_id,
-    response_subscription,
-    first_response_sequence_number: 1L,
-  }
+  @rmw_dds.RosServiceServerConfig::new(
+    service~,
+    request_socket=socket,
+    response_socket=socket,
+    guid_prefix=local_prefix,
+    vendor_id=dispatch_test_vendor(),
+    request_reader_id~,
+    request_publication~,
+    response_writer_id~,
+    response_subscription~,
+    first_response_sequence_number=1L,
+  )
 }
 
 ///|
 fn composite_subscription_config(
   topic : @ros_types.RosTopic,
-  local_prefix : @core.GuidPrefix,
-  remote_prefix : @core.GuidPrefix,
-  socket : @wire.Udp,
+  local_prefix : @rmw_dds.GuidPrefix,
+  remote_prefix : @rmw_dds.GuidPrefix,
+  socket : @rmw_dds.Udp,
   tag : Byte,
 ) -> @rmw_dds.ReliableRosSubscriptionConfig {
-  let publication = @rmw_dds.ros_topic_to_sedp(
+  let publication = @dds_core.ros_topic_to_sedp(
     topic,
     Publication,
-    @core.Guid::new(
+    @rmw_dds.Guid::new(
       remote_prefix,
-      @core.EntityId::new(Bytes::from_array([0x65, tag, 0x01]), 0xC2).unwrap(),
+      @rmw_dds.EntityId::new(Bytes::from_array([0x65, tag, 0x01]), 0xC2).unwrap(),
     ),
-    qos=@rtps_discovery.SedpQos::reliable(),
+    qos=@rmw_dds.SedpQos::reliable(),
   ).unwrap()
   composite_add_locator(publication)
-  {
-    topic,
-    socket,
-    guid_prefix: local_prefix,
-    vendor_id: dispatch_test_vendor(),
-    reader_id: @core.EntityId::new(Bytes::from_array([0x66, tag, 0x01]), 0xC7).unwrap(),
-    publication,
-  }
+  @rmw_dds.ReliableRosSubscriptionConfig::new(
+    topic~,
+    socket~,
+    guid_prefix=local_prefix,
+    vendor_id=dispatch_test_vendor(),
+    reader_id=@rmw_dds.EntityId::new(Bytes::from_array([0x66, tag, 0x01]), 0xC7).unwrap(),
+    publication~,
+  )
 }
 
 ///|
 fn composite_topic_subscription(
   topic : @ros_types.RosTopic,
-  remote_prefix : @core.GuidPrefix,
+  remote_prefix : @rmw_dds.GuidPrefix,
   tag : Byte,
-) -> @rtps_discovery.SedpEndpointData {
-  let subscription = @rmw_dds.ros_topic_to_sedp(
+) -> @rmw_dds.SedpEndpointData {
+  let subscription = @dds_core.ros_topic_to_sedp(
     topic,
     Subscription,
-    @core.Guid::new(
+    @rmw_dds.Guid::new(
       remote_prefix,
-      @core.EntityId::new(Bytes::from_array([0x67, tag, 0x01]), 0xC7).unwrap(),
+      @rmw_dds.EntityId::new(Bytes::from_array([0x67, tag, 0x01]), 0xC7).unwrap(),
     ),
-    qos=@rtps_discovery.SedpQos::reliable(),
+    qos=@rmw_dds.SedpQos::reliable(),
   ).unwrap()
   composite_add_locator(subscription)
   subscription
@@ -159,12 +163,12 @@ fn composite_topic_subscription(
 ///|
 fn composite_action_client_parts(
   action : @ros_types.RosAction,
-  local_prefix : @core.GuidPrefix,
-  remote_prefix : @core.GuidPrefix,
-  socket : @wire.Udp,
+  local_prefix : @rmw_dds.GuidPrefix,
+  remote_prefix : @rmw_dds.GuidPrefix,
+  socket : @rmw_dds.Udp,
   dispatch : @rmw_dds.RosDispatchOwnership,
 ) -> RosActionClient {
-  let send_goal_client = @rmw_dds.RosServiceClient::new_with_dispatch(
+  let send_goal_client = @rmw_dds.DdsServiceClient::new_with_dispatch(
     composite_client_config(
       action.send_goal_service(),
       local_prefix,
@@ -175,7 +179,7 @@ fn composite_action_client_parts(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let get_result_client = @rmw_dds.RosServiceClient::new_with_dispatch(
+  let get_result_client = @rmw_dds.DdsServiceClient::new_with_dispatch(
     composite_client_config(
       action.get_result_service(),
       local_prefix,
@@ -186,7 +190,7 @@ fn composite_action_client_parts(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let cancel_goal_client = @rmw_dds.RosServiceClient::new_with_dispatch(
+  let cancel_goal_client = @rmw_dds.DdsServiceClient::new_with_dispatch(
     composite_client_config(
       action.cancel_goal_service(),
       local_prefix,
@@ -230,13 +234,13 @@ fn composite_action_client_parts(
 ///|
 fn composite_action_server_parts(
   action : @ros_types.RosAction,
-  local_prefix : @core.GuidPrefix,
-  remote_prefix : @core.GuidPrefix,
-  socket : @wire.Udp,
+  local_prefix : @rmw_dds.GuidPrefix,
+  remote_prefix : @rmw_dds.GuidPrefix,
+  socket : @rmw_dds.Udp,
   dispatcher : @rmw_dds.RosEndpointDispatcher,
 ) -> RosActionServer {
   let dispatch : @rmw_dds.RosDispatchOwnership = Dispatched(dispatcher, None)
-  let send_goal_server = @rmw_dds.RosServiceServer::new_with_dispatch(
+  let send_goal_server = @rmw_dds.DdsServiceServer::new_with_dispatch(
     composite_server_config(
       action.send_goal_service(),
       local_prefix,
@@ -247,7 +251,7 @@ fn composite_action_server_parts(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let get_result_server = @rmw_dds.RosServiceServer::new_with_dispatch(
+  let get_result_server = @rmw_dds.DdsServiceServer::new_with_dispatch(
     composite_server_config(
       action.get_result_service(),
       local_prefix,
@@ -258,7 +262,7 @@ fn composite_action_server_parts(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let cancel_goal_server = @rmw_dds.RosServiceServer::new_with_dispatch(
+  let cancel_goal_server = @rmw_dds.DdsServiceServer::new_with_dispatch(
     composite_server_config(
       action.cancel_goal_service(),
       local_prefix,
@@ -270,14 +274,14 @@ fn composite_action_server_parts(
     dispatch,
   ).unwrap()
   let feedback_publisher = @rmw_dds.ReliableRosPublisher::new_with_dispatch(
-    {
-      topic: action.feedback_topic(),
-      socket,
-      guid_prefix: local_prefix,
-      vendor_id: dispatch_test_vendor(),
-      writer_id: @core.EntityId::new(Bytes::from_array([0x68, 1, 0x01]), 0xC2).unwrap(),
-      first_sequence_number: 1L,
-    },
+    @rmw_dds.ReliableRosPublisherConfig::new(
+      topic=action.feedback_topic(),
+      socket~,
+      guid_prefix=local_prefix,
+      vendor_id=dispatch_test_vendor(),
+      writer_id=@rmw_dds.EntityId::new(Bytes::from_array([0x68, 1, 0x01]), 0xC2).unwrap(),
+      first_sequence_number=1L,
+    ),
     Some(
       composite_topic_subscription(action.feedback_topic(), remote_prefix, 1),
     ),
@@ -285,14 +289,14 @@ fn composite_action_server_parts(
     None,
   ).unwrap()
   let status_publisher = @rmw_dds.ReliableRosPublisher::new_with_dispatch(
-    {
-      topic: action.status_topic(),
-      socket,
-      guid_prefix: local_prefix,
-      vendor_id: dispatch_test_vendor(),
-      writer_id: @core.EntityId::new(Bytes::from_array([0x68, 2, 0x01]), 0xC2).unwrap(),
-      first_sequence_number: 1L,
-    },
+    @rmw_dds.ReliableRosPublisherConfig::new(
+      topic=action.status_topic(),
+      socket~,
+      guid_prefix=local_prefix,
+      vendor_id=dispatch_test_vendor(),
+      writer_id=@rmw_dds.EntityId::new(Bytes::from_array([0x68, 2, 0x01]), 0xC2).unwrap(),
+      first_sequence_number=1L,
+    ),
     Some(composite_topic_subscription(action.status_topic(), remote_prefix, 2)),
     dispatcher,
     None,
@@ -309,14 +313,14 @@ fn composite_action_server_parts(
 
 ///|
 fn composite_parameter_client(
-  local_prefix : @core.GuidPrefix,
-  remote_prefix : @core.GuidPrefix,
-  socket : @wire.Udp,
+  local_prefix : @rmw_dds.GuidPrefix,
+  remote_prefix : @rmw_dds.GuidPrefix,
+  socket : @rmw_dds.Udp,
   dispatcher : @rmw_dds.RosEndpointDispatcher,
 ) -> RosParameterClient {
   let services = ros_parameter_services("/node").unwrap()
   let dispatch : @rmw_dds.RosDispatchOwnership = Dispatched(dispatcher, None)
-  let get_client = @rmw_dds.RosServiceClient::new_with_dispatch(
+  let get_client = @rmw_dds.DdsServiceClient::new_with_dispatch(
     composite_client_config(
       services.get.service,
       local_prefix,
@@ -327,7 +331,7 @@ fn composite_parameter_client(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let get_parameter_types_client = @rmw_dds.RosServiceClient::new_with_dispatch(
+  let get_parameter_types_client = @rmw_dds.DdsServiceClient::new_with_dispatch(
     composite_client_config(
       services.get_parameter_types.service,
       local_prefix,
@@ -338,7 +342,7 @@ fn composite_parameter_client(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let set_client = @rmw_dds.RosServiceClient::new_with_dispatch(
+  let set_client = @rmw_dds.DdsServiceClient::new_with_dispatch(
     composite_client_config(
       services.set.service,
       local_prefix,
@@ -349,7 +353,7 @@ fn composite_parameter_client(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let set_atomically_client = @rmw_dds.RosServiceClient::new_with_dispatch(
+  let set_atomically_client = @rmw_dds.DdsServiceClient::new_with_dispatch(
     composite_client_config(
       services.set_atomically.service,
       local_prefix,
@@ -360,7 +364,7 @@ fn composite_parameter_client(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let list_client = @rmw_dds.RosServiceClient::new_with_dispatch(
+  let list_client = @rmw_dds.DdsServiceClient::new_with_dispatch(
     composite_client_config(
       services.list.service,
       local_prefix,
@@ -371,7 +375,7 @@ fn composite_parameter_client(
     DdsRpcInline,
     dispatch,
   ).unwrap()
-  let describe_client = @rmw_dds.RosServiceClient::new_with_dispatch(
+  let describe_client = @rmw_dds.DdsServiceClient::new_with_dispatch(
     composite_client_config(
       services.describe.service,
       local_prefix,
@@ -396,9 +400,9 @@ fn composite_parameter_client(
 async test "direct action client keeps queued receive mode after manual dispatch" {
   let local_prefix = dispatch_test_prefix(0, 1)
   let remote_prefix = dispatch_test_prefix(11, 10)
-  let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let socket = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer socket.close()
-  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let source_socket = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer source_socket.close()
   let action = @ros_types.RosAction::from_name(
     "/composite_action", "test_pkg", "Test",
@@ -410,14 +414,14 @@ async test "direct action client keeps queued receive mode after manual dispatch
     socket,
     1,
   )
-  let reader_id = feedback_config.reader_id
-  let writer_id = feedback_config.publication.endpoint_guid().entity_id()
+  let reader_id = feedback_config.reader_id()
+  let writer_id = feedback_config.publication().endpoint_guid().entity_id()
   let feedback_subscription = @rmw_dds.ReliableRosSubscription::new_for_publication(
     feedback_config,
   ).unwrap()
   let client = RosActionClient::new({
     action,
-    send_goal_client: @rmw_dds.RosServiceClient::new(
+    send_goal_client: @rmw_dds.DdsServiceClient::new(
       composite_client_config(
         action.send_goal_service(),
         local_prefix,
@@ -426,7 +430,7 @@ async test "direct action client keeps queued receive mode after manual dispatch
         1,
       ),
     ).unwrap(),
-    get_result_client: @rmw_dds.RosServiceClient::new(
+    get_result_client: @rmw_dds.DdsServiceClient::new(
       composite_client_config(
         action.get_result_service(),
         local_prefix,
@@ -435,7 +439,7 @@ async test "direct action client keeps queued receive mode after manual dispatch
         2,
       ),
     ).unwrap(),
-    cancel_goal_client: @rmw_dds.RosServiceClient::new(
+    cancel_goal_client: @rmw_dds.DdsServiceClient::new(
       composite_client_config(
         action.cancel_goal_service(),
         local_prefix,
@@ -460,14 +464,12 @@ async test "direct action client keeps queued receive mode after manual dispatch
   ])
   let payload1 = b"\x00\x01\x00\x00" + goal_id + b"first"
   let payload2 = b"\x00\x01\x00\x00" + goal_id + b"second"
-  let message1 = @core.DataSubmessage::new(reader_id, writer_id, 1L, payload1).to_message(
-    remote_prefix,
-    dispatch_test_vendor(),
-  )
-  let message2 = @core.DataSubmessage::new(reader_id, writer_id, 2L, payload2).to_message(
-    remote_prefix,
-    dispatch_test_vendor(),
-  )
+  let message1 = @rmw_dds.DataSubmessage::new(
+    reader_id, writer_id, 1L, payload1,
+  ).to_message(remote_prefix, dispatch_test_vendor())
+  let message2 = @rmw_dds.DataSubmessage::new(
+    reader_id, writer_id, 2L, payload2,
+  ).to_message(remote_prefix, dispatch_test_vendor())
   let source = source_socket.local_addr()
   client.handle_message(message1, source).unwrap()
   assert_false(client.is_dispatched())
@@ -500,7 +502,7 @@ async test "direct action client keeps queued receive mode after manual dispatch
 async test "raw-config composite close removes constituent routes and wakes receives" {
   let local_prefix = dispatch_test_prefix(0, 1)
   let remote_prefix = dispatch_test_prefix(11, 10)
-  let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let socket = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer socket.close()
   let action = @ros_types.RosAction::from_name(
     "/composite_action", "test_pkg", "Test",
@@ -593,9 +595,9 @@ async test "managed-ownership action feedback receive close wakes blocked receiv
 
 ///|
 priv struct CompositeDiscoverySender {
-  socket : @wire.Udp
+  socket : @rmw_dds.Udp
   destination : @socket.Addr
-  prefix : @core.GuidPrefix
+  prefix : @rmw_dds.GuidPrefix
   mut publication_sequence : Int64
   mut subscription_sequence : Int64
 }
@@ -603,7 +605,7 @@ priv struct CompositeDiscoverySender {
 ///|
 async fn CompositeDiscoverySender::send_endpoint(
   self : CompositeDiscoverySender,
-  endpoint : @rtps_discovery.SedpEndpointData,
+  endpoint : @rmw_dds.SedpEndpointData,
 ) -> Unit {
   let kind = endpoint.kind()
   let sequence = match kind {
@@ -625,7 +627,7 @@ async fn CompositeDiscoverySender::send_endpoint(
       vendor_id~,
     )
     .unwrap()
-  @wire.send_rtps_message(
+  @rmw_dds.send_rtps_message(
     self.socket,
     data.to_message(self.prefix, vendor_id),
     self.destination,
@@ -648,22 +650,22 @@ async fn composite_send_service_server_endpoints(
   service : @ros_types.RosService,
   tag : Byte,
 ) -> Unit {
-  let request_guid = @core.Guid::new(
+  let request_guid = @rmw_dds.Guid::new(
     sender.prefix,
-    @core.EntityId::new(Bytes::from_array([0x71, tag, 0x01]), 0xC7).unwrap(),
+    @rmw_dds.EntityId::new(Bytes::from_array([0x71, tag, 0x01]), 0xC7).unwrap(),
   )
-  let response_guid = @core.Guid::new(
+  let response_guid = @rmw_dds.Guid::new(
     sender.prefix,
-    @core.EntityId::new(Bytes::from_array([0x71, tag, 0x02]), 0xC2).unwrap(),
+    @rmw_dds.EntityId::new(Bytes::from_array([0x71, tag, 0x02]), 0xC2).unwrap(),
   )
-  let request = @rmw_dds.ros_service_request_to_sedp(
+  let request = @dds_core.ros_service_request_to_sedp(
     service,
     Subscription,
     request_guid,
     related_endpoint=response_guid,
   ).unwrap()
   composite_add_locator(request)
-  let response = @rmw_dds.ros_service_response_to_sedp(
+  let response = @dds_core.ros_service_response_to_sedp(
     service,
     Publication,
     response_guid,
@@ -680,22 +682,22 @@ async fn composite_send_service_client_endpoints(
   service : @ros_types.RosService,
   tag : Byte,
 ) -> Unit {
-  let request_guid = @core.Guid::new(
+  let request_guid = @rmw_dds.Guid::new(
     sender.prefix,
-    @core.EntityId::new(Bytes::from_array([0x72, tag, 0x01]), 0xC2).unwrap(),
+    @rmw_dds.EntityId::new(Bytes::from_array([0x72, tag, 0x01]), 0xC2).unwrap(),
   )
-  let response_guid = @core.Guid::new(
+  let response_guid = @rmw_dds.Guid::new(
     sender.prefix,
-    @core.EntityId::new(Bytes::from_array([0x72, tag, 0x02]), 0xC7).unwrap(),
+    @rmw_dds.EntityId::new(Bytes::from_array([0x72, tag, 0x02]), 0xC7).unwrap(),
   )
-  let request = @rmw_dds.ros_service_request_to_sedp(
+  let request = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
     request_guid,
     related_endpoint=response_guid,
   ).unwrap()
   composite_add_locator(request)
-  let response = @rmw_dds.ros_service_response_to_sedp(
+  let response = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
     response_guid,
@@ -710,10 +712,10 @@ async fn composite_send_service_client_endpoints(
 async fn composite_send_topic_endpoint(
   sender : CompositeDiscoverySender,
   topic : @ros_types.RosTopic,
-  kind : @rtps_discovery.SedpEndpointKind,
+  kind : @rmw_dds.SedpEndpointKind,
   tag : Byte,
 ) -> Unit {
-  let entity_id = @core.EntityId::new(
+  let entity_id = @rmw_dds.EntityId::new(
     Bytes::from_array([0x73, tag, if kind == Publication { 0x01 } else { 0x02 }]),
     if kind == Publication {
       0xC2
@@ -721,11 +723,11 @@ async fn composite_send_topic_endpoint(
       0xC7
     },
   ).unwrap()
-  let endpoint = @rmw_dds.ros_topic_to_sedp(
+  let endpoint = @dds_core.ros_topic_to_sedp(
     topic,
     kind,
-    @core.Guid::new(sender.prefix, entity_id),
-    qos=@rtps_discovery.SedpQos::reliable(),
+    @rmw_dds.Guid::new(sender.prefix, entity_id),
+    qos=@rmw_dds.SedpQos::reliable(),
   ).unwrap()
   composite_add_locator(endpoint)
   sender.send_endpoint(endpoint)
@@ -737,7 +739,7 @@ async fn composite_discovery_fixture() -> (
   CompositeDiscoverySender,
 ) {
   let context = dispatch_test_participant()
-  let sender_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let sender_socket = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let sender = CompositeDiscoverySender::{
     socket: sender_socket,
     destination: context.discovery_socket.local_addr(),
@@ -774,23 +776,23 @@ async test "managed composite constructors remove partial constituent routes" {
     3,
   )
   composite_send_topic_endpoint(sender, action.feedback_topic(), Publication, 1)
-  let invalid_status = @rtps_discovery.SedpEndpointData::new(
+  let invalid_status = @rmw_dds.SedpEndpointData::new(
     Publication,
-    @core.Guid::new(
+    @rmw_dds.Guid::new(
       sender.prefix,
-      @core.EntityId::new(Bytes::from_array([0x74, 0x02, 0x01]), 0xC2).unwrap(),
+      @rmw_dds.EntityId::new(Bytes::from_array([0x74, 0x02, 0x01]), 0xC2).unwrap(),
     ),
     action.status_topic().dds_name(),
     action.status_topic().dds_type_name(),
   ).unwrap()
   invalid_status.add_parameter(
-    @rtps_discovery.qos_reliability(@rtps_discovery.RELIABILITY_RELIABLE, 0, 0),
+    @rmw_dds.qos_reliability(@rmw_dds.RELIABILITY_RELIABLE, 0, 0),
   )
   invalid_status.add_parameter(
-    @rtps_discovery.qos_durability(@rtps_discovery.DURABILITY_TRANSIENT_LOCAL),
+    @rmw_dds.qos_durability(@rmw_dds.DURABILITY_TRANSIENT_LOCAL),
   )
   invalid_status.add_parameter(
-    @rtps_discovery.qos_history(@rtps_discovery.HISTORY_KEEP_LAST, 1),
+    @rmw_dds.qos_history(@rmw_dds.HISTORY_KEEP_LAST, 1),
   )
   sender.send_endpoint(invalid_status)
   match
@@ -803,7 +805,7 @@ async test "managed composite constructors remove partial constituent routes" {
     Ok(_) => fail("action client construction succeeded with no status locator")
     Err(_) => ()
   }
-  assert_eq(context.participant.dispatcher.route_count(), 0)
+  assert_eq(context.participant.route_count(), 0)
   assert_eq(context.participant.local_endpoints().length(), 0)
 }
 
@@ -834,15 +836,15 @@ async test "managed parameter constructor removes partial constituent routes" {
     }
     // Send a best-effort response publication so endpoint discovery succeeds
     // but the second service client constructor rejects its QoS.
-    let request_guid = @core.Guid::new(
+    let request_guid = @rmw_dds.Guid::new(
       sender.prefix,
-      @core.EntityId::new(Bytes::from_array([0x71, tag, 0x01]), 0xC7).unwrap(),
+      @rmw_dds.EntityId::new(Bytes::from_array([0x71, tag, 0x01]), 0xC7).unwrap(),
     )
-    let response_guid = @core.Guid::new(
+    let response_guid = @rmw_dds.Guid::new(
       sender.prefix,
-      @core.EntityId::new(Bytes::from_array([0x71, tag, 0x02]), 0xC2).unwrap(),
+      @rmw_dds.EntityId::new(Bytes::from_array([0x71, tag, 0x02]), 0xC2).unwrap(),
     )
-    let request = @rmw_dds.ros_service_request_to_sedp(
+    let request = @dds_core.ros_service_request_to_sedp(
       service,
       Subscription,
       request_guid,
@@ -850,25 +852,19 @@ async test "managed parameter constructor removes partial constituent routes" {
     ).unwrap()
     composite_add_locator(request)
     sender.send_endpoint(request)
-    let response = @rtps_discovery.SedpEndpointData::new(
+    let response = @rmw_dds.SedpEndpointData::new(
       Publication,
       response_guid,
       service.dds_response_name(),
       service.dds_response_type_name(),
     ).unwrap()
     response.add_parameter(
-      @rtps_discovery.qos_reliability(
-        @rtps_discovery.RELIABILITY_BEST_EFFORT,
-        0,
-        0,
-      ),
+      @rmw_dds.qos_reliability(@rmw_dds.RELIABILITY_BEST_EFFORT, 0, 0),
     )
     response.add_parameter(
-      @rtps_discovery.qos_durability(@rtps_discovery.DURABILITY_VOLATILE),
+      @rmw_dds.qos_durability(@rmw_dds.DURABILITY_VOLATILE),
     )
-    response.add_parameter(
-      @rtps_discovery.qos_history(@rtps_discovery.HISTORY_KEEP_LAST, 1),
-    )
+    response.add_parameter(@rmw_dds.qos_history(@rmw_dds.HISTORY_KEEP_LAST, 1))
     composite_add_locator(response)
     sender.send_endpoint(response)
   }
@@ -878,7 +874,7 @@ async test "managed parameter constructor removes partial constituent routes" {
       fail("parameter client construction accepted a best-effort service")
     Err(error) => assert_eq(error.kind(), Protocol)
   }
-  assert_eq(context.participant.dispatcher.route_count(), 0)
+  assert_eq(context.participant.route_count(), 0)
   assert_eq(context.participant.local_endpoints().length(), 0)
 }
 
@@ -910,23 +906,23 @@ async test "managed action server constructor removes partial constituent routes
     Subscription,
     1,
   )
-  let invalid_status = @rtps_discovery.SedpEndpointData::new(
+  let invalid_status = @rmw_dds.SedpEndpointData::new(
     Subscription,
-    @core.Guid::new(
+    @rmw_dds.Guid::new(
       sender.prefix,
-      @core.EntityId::new(Bytes::from_array([0x75, 0x02, 0x01]), 0xC7).unwrap(),
+      @rmw_dds.EntityId::new(Bytes::from_array([0x75, 0x02, 0x01]), 0xC7).unwrap(),
     ),
     action.status_topic().dds_name(),
     action.status_topic().dds_type_name(),
   ).unwrap()
   invalid_status.add_parameter(
-    @rtps_discovery.qos_reliability(@rtps_discovery.RELIABILITY_RELIABLE, 0, 0),
+    @rmw_dds.qos_reliability(@rmw_dds.RELIABILITY_RELIABLE, 0, 0),
   )
   invalid_status.add_parameter(
-    @rtps_discovery.qos_durability(@rtps_discovery.DURABILITY_TRANSIENT_LOCAL),
+    @rmw_dds.qos_durability(@rmw_dds.DURABILITY_TRANSIENT_LOCAL),
   )
   invalid_status.add_parameter(
-    @rtps_discovery.qos_history(@rtps_discovery.HISTORY_KEEP_LAST, 1),
+    @rmw_dds.qos_history(@rmw_dds.HISTORY_KEEP_LAST, 1),
   )
   sender.send_endpoint(invalid_status)
   match
@@ -939,7 +935,7 @@ async test "managed action server constructor removes partial constituent routes
     Ok(_) => fail("action server construction succeeded with no status locator")
     Err(_) => ()
   }
-  assert_eq(context.participant.dispatcher.route_count(), 0)
+  assert_eq(context.participant.route_count(), 0)
   assert_eq(context.participant.local_endpoints().length(), 0)
 }
 
@@ -947,9 +943,9 @@ async test "managed action server constructor removes partial constituent routes
 async test "action client feedback overflow retains the sample for retry" {
   let local_prefix = dispatch_test_prefix(0, 1)
   let remote_prefix = dispatch_test_prefix(11, 10)
-  let socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let socket = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer socket.close()
-  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let source_socket = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer source_socket.close()
   let action = @ros_types.RosAction::from_name(
     "/feedback_action", "test_pkg", "Test",
@@ -962,11 +958,11 @@ async test "action client feedback overflow retains the sample for retry" {
     socket,
     Dispatched(dispatcher, None),
   )
-  let feedback_reader_id = @core.EntityId::new(
+  let feedback_reader_id = @rmw_dds.EntityId::new(
     Bytes::from_array([0x66, 1, 0x01]),
     0xC7,
   ).unwrap()
-  let feedback_writer_id = @core.EntityId::new(
+  let feedback_writer_id = @rmw_dds.EntityId::new(
     Bytes::from_array([0x65, 1, 0x01]),
     0xC2,
   ).unwrap()
@@ -991,7 +987,7 @@ async test "action client feedback overflow retains the sample for retry" {
       @async.pause()
       for index in 0..<@rmw_dds.ROS_ACTION_FEEDBACK_QUEUE_CAPACITY {
         let payload = make_payload(filler_goal, b"filler")
-        let message = @core.DataSubmessage::new(
+        let message = @rmw_dds.DataSubmessage::new(
           feedback_reader_id, feedback_writer_id, sequence, payload,
         ).to_message(remote_prefix, dispatch_test_vendor())
         sequence += 1L
@@ -1001,7 +997,7 @@ async test "action client feedback overflow retains the sample for retry" {
         }
       }
       let overflow_payload = make_payload(overflow_goal, b"overflow")
-      let overflow_message = @core.DataSubmessage::new(
+      let overflow_message = @rmw_dds.DataSubmessage::new(
         feedback_reader_id, feedback_writer_id, sequence, overflow_payload,
       ).to_message(remote_prefix, dispatch_test_vendor())
       sequence += 1L
@@ -1019,7 +1015,7 @@ async test "action client feedback overflow retains the sample for retry" {
   // overflow sample must be processed before the target sample without loss.
   ignore(client.receive_feedback_payload(filler_goal).unwrap())
   let target_payload = make_payload(target_goal, b"target")
-  let target_message = @core.DataSubmessage::new(
+  let target_message = @rmw_dds.DataSubmessage::new(
     feedback_reader_id, feedback_writer_id, sequence, target_payload,
   ).to_message(remote_prefix, dispatch_test_vendor())
   dispatcher.dispatch(target_message, source).unwrap()

@@ -1,43 +1,47 @@
 ///|
 priv struct ManagedTestContext {
   participant : @rmw_dds.RosParticipant
-  user_socket : @wire.Udp
-  sender : @wire.Udp
-  remote_prefix : @core.GuidPrefix
-  remote_locator : @core.Locator
+  user_socket : @rmw_dds.Udp
+  sender : @rmw_dds.Udp
+  remote_prefix : @rmw_dds.GuidPrefix
+  remote_locator : @rmw_dds.Locator
   discovery_destination : @socket.Addr
   mut publication_sequence : Int64
   mut subscription_sequence : Int64
 }
 
 ///|
-fn managed_test_prefix(values : Array[Byte]) -> @core.GuidPrefix {
-  @core.GuidPrefix::from_array(values).unwrap()
+fn managed_test_prefix(values : Array[Byte]) -> @rmw_dds.GuidPrefix {
+  @rmw_dds.GuidPrefix::from_array(values).unwrap()
 }
 
 ///|
 async fn managed_test_context() -> ManagedTestContext {
   let local_prefix = managed_test_prefix([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
   let remote_prefix = managed_test_prefix([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
-  let participant_data = @discovery.new_ddsi_participant({
+  let participant_data = @rmw_dds.new_ddsi_participant({
     guid_prefix: local_prefix,
-    vendor_id: @core.VendorId::new(1, 15),
+    vendor_id: @rmw_dds.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
     lease_seconds: 60,
   }).unwrap()
-  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let discovery_socket = @rmw_dds.Udp::bind(
+    @rmw_dds.udp_ipv4_addr(0x7F000001U, 0),
+  ).unwrap()
   let discovery_destination = discovery_socket.local_addr()
-  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  let participant = @rmw_dds.RosParticipant::from_sockets({
-    discovery_socket,
-    user_socket,
-    participant: participant_data,
-    domain_id: 0,
-    first_sequence_number: 1L,
-  }).unwrap()
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let user_socket = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let participant = @rmw_dds.RosParticipant::from_sockets(
+    @rmw_dds.RosParticipantSocketConfig::new(
+      discovery_socket~,
+      user_socket~,
+      participant=participant_data,
+      domain_id=0,
+      first_sequence_number=1L,
+    ),
+  ).unwrap()
+  let sender = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let remote_locator = sender.local_unicast_locator().unwrap()
   {
     participant,
@@ -61,7 +65,7 @@ fn ManagedTestContext::close(self : ManagedTestContext) -> Unit {
 ///|
 async fn ManagedTestContext::send_endpoint(
   self : ManagedTestContext,
-  endpoint : @rtps_discovery.SedpEndpointData,
+  endpoint : @rmw_dds.SedpEndpointData,
 ) -> Unit {
   let kind = endpoint.kind()
   let sequence = match kind {
@@ -74,7 +78,7 @@ async fn ManagedTestContext::send_endpoint(
       self.subscription_sequence
     }
   }
-  let vendor_id = @core.VendorId::new(1, 15)
+  let vendor_id = @rmw_dds.VendorId::new(1, 15)
   let data = endpoint
     .to_data_submessage(
       kind.builtin_reader_id(),
@@ -93,8 +97,8 @@ async fn ManagedTestContext::send_endpoint(
 }
 
 ///|
-fn managed_test_remote_entity(key : Bytes, kind : Byte) -> @core.EntityId {
-  @core.EntityId::new(key, kind).unwrap()
+fn managed_test_remote_entity(key : Bytes, kind : Byte) -> @rmw_dds.EntityId {
+  @rmw_dds.EntityId::new(key, kind).unwrap()
 }
 
 ///|
@@ -103,22 +107,22 @@ async fn ManagedTestContext::send_service_server_endpoints(
   service : @ros_types.RosService,
   tag : Byte,
 ) -> Unit {
-  let request_guid = @core.Guid::new(
+  let request_guid = @rmw_dds.Guid::new(
     self.remote_prefix,
     managed_test_remote_entity(Bytes::from_array([0x70, tag, 0x01]), 0xC7),
   )
-  let response_guid = @core.Guid::new(
+  let response_guid = @rmw_dds.Guid::new(
     self.remote_prefix,
     managed_test_remote_entity(Bytes::from_array([0x70, tag, 0x02]), 0xC2),
   )
-  let request = @rmw_dds.ros_service_request_to_sedp(
+  let request = @dds_core.ros_service_request_to_sedp(
     service,
     Subscription,
     request_guid,
     related_endpoint=response_guid,
   ).unwrap()
   request.add_unicast_locator(self.remote_locator)
-  let response = @rmw_dds.ros_service_response_to_sedp(
+  let response = @dds_core.ros_service_response_to_sedp(
     service,
     Publication,
     response_guid,
@@ -135,22 +139,22 @@ async fn ManagedTestContext::send_service_client_endpoints(
   service : @ros_types.RosService,
   tag : Byte,
 ) -> Unit {
-  let request_guid = @core.Guid::new(
+  let request_guid = @rmw_dds.Guid::new(
     self.remote_prefix,
     managed_test_remote_entity(Bytes::from_array([0x71, tag, 0x01]), 0xC2),
   )
-  let response_guid = @core.Guid::new(
+  let response_guid = @rmw_dds.Guid::new(
     self.remote_prefix,
     managed_test_remote_entity(Bytes::from_array([0x71, tag, 0x02]), 0xC7),
   )
-  let request = @rmw_dds.ros_service_request_to_sedp(
+  let request = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
     request_guid,
     related_endpoint=response_guid,
   ).unwrap()
   request.add_unicast_locator(self.remote_locator)
-  let response = @rmw_dds.ros_service_response_to_sedp(
+  let response = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
     response_guid,
@@ -165,11 +169,11 @@ async fn ManagedTestContext::send_service_client_endpoints(
 async fn ManagedTestContext::send_topic_endpoint(
   self : ManagedTestContext,
   topic : @ros_types.RosTopic,
-  kind : @rtps_discovery.SedpEndpointKind,
+  kind : @rmw_dds.SedpEndpointKind,
   key : Bytes,
-  qos : @rtps_discovery.SedpQos,
+  qos : @rmw_dds.SedpQos,
 ) -> Unit {
-  let guid = @core.Guid::new(
+  let guid = @rmw_dds.Guid::new(
     self.remote_prefix,
     managed_test_remote_entity(
       key,
@@ -180,7 +184,7 @@ async fn ManagedTestContext::send_topic_endpoint(
       },
     ),
   )
-  let endpoint = @rmw_dds.ros_topic_to_sedp(topic, kind, guid, qos~).unwrap()
+  let endpoint = @dds_core.ros_topic_to_sedp(topic, kind, guid, qos~).unwrap()
   endpoint.add_unicast_locator(self.remote_locator)
   self.send_endpoint(endpoint)
 }
@@ -251,21 +255,28 @@ async test "managed service server registers endpoints and closes cleanly" {
 }
 
 ///|
-async test "managed service factories roll back on discovery timeout" {
+async test "managed service factories succeed without a peer and resolve lazily" {
   let context = managed_test_context()
   defer context.close()
   let service_type = test_add_two_ints_service_type()
-  match
-    context.participant.create_service_client_for(service_type, timeout_ms=20) {
-    Ok(_) => fail("service client discovery succeeded without a peer")
+  let client = context.participant
+    .create_service_client_for(service_type, timeout_ms=20)
+    .unwrap()
+  let server = context.participant
+    .create_service_server_for(service_type, timeout_ms=20)
+    .unwrap()
+  assert_eq(context.participant.local_endpoints().length(), 4)
+  // First use waits for the peer and times out when none is discovered.
+  match client.request(b"request") {
+    Ok(_) => fail("service client request succeeded without a peer")
     Err(message) => assert_eq(message.kind(), Timeout)
   }
-  assert_eq(context.participant.local_endpoints().length(), 0)
-  match
-    context.participant.create_service_server_for(service_type, timeout_ms=20) {
-    Ok(_) => fail("service server discovery succeeded without a peer")
+  match server.receive_request() {
+    Ok(_) => fail("service server receive succeeded without a peer")
     Err(message) => assert_eq(message.kind(), Timeout)
   }
+  client.close().unwrap()
+  server.close().unwrap()
   assert_eq(context.participant.local_endpoints().length(), 0)
 }
 
@@ -277,11 +288,11 @@ async test "service pair registration rolls back the first endpoint on collision
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   let prefix = context.participant.participant().participant_guid().prefix()
-  let existing_response_id = @core.EntityId::new(b"dup", 0x04).unwrap()
-  let fresh_request_id = @core.EntityId::new(b"new", 0x03).unwrap()
-  let existing_response_guid = @core.Guid::new(prefix, existing_response_id)
-  let fresh_request_guid = @core.Guid::new(prefix, fresh_request_id)
-  let existing = @rmw_dds.ros_service_response_to_sedp(
+  let existing_response_id = @rmw_dds.EntityId::new(b"dup", 0x04).unwrap()
+  let fresh_request_id = @rmw_dds.EntityId::new(b"new", 0x03).unwrap()
+  let existing_response_guid = @rmw_dds.Guid::new(prefix, existing_response_id)
+  let fresh_request_guid = @rmw_dds.Guid::new(prefix, fresh_request_id)
+  let existing = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
     existing_response_guid,
@@ -315,16 +326,16 @@ async test "managed action client registers resources and closes cleanly" {
     action.feedback_topic(),
     Publication,
     b"fb1",
-    @rtps_discovery.SedpQos::reliable(),
+    @rmw_dds.SedpQos::reliable(),
   )
   context.send_topic_endpoint(
     action.status_topic(),
     Publication,
     b"st1",
-    @rtps_discovery.SedpQos::new(
-      @rtps_discovery.RELIABILITY_RELIABLE,
-      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL,
-      @rtps_discovery.HISTORY_KEEP_LAST,
+    @rmw_dds.SedpQos::new(
+      @rmw_dds.RELIABILITY_RELIABLE,
+      @rmw_dds.DURABILITY_TRANSIENT_LOCAL,
+      @rmw_dds.HISTORY_KEEP_LAST,
       1,
     ),
   )
@@ -358,16 +369,16 @@ async test "managed action server registers resources and closes cleanly" {
     action.feedback_topic(),
     Subscription,
     b"fb2",
-    @rtps_discovery.SedpQos::reliable(),
+    @rmw_dds.SedpQos::reliable(),
   )
   context.send_topic_endpoint(
     action.status_topic(),
     Subscription,
     b"st2",
-    @rtps_discovery.SedpQos::new(
-      @rtps_discovery.RELIABILITY_RELIABLE,
-      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL,
-      @rtps_discovery.HISTORY_KEEP_LAST,
+    @rmw_dds.SedpQos::new(
+      @rmw_dds.RELIABILITY_RELIABLE,
+      @rmw_dds.DURABILITY_TRANSIENT_LOCAL,
+      @rmw_dds.HISTORY_KEEP_LAST,
       1,
     ),
   )
@@ -479,24 +490,24 @@ async test "service wire format detection uses the remote vendor id" {
   let context = managed_test_context()
   defer context.close()
   assert_eq(
-    @rmw_dds.RosServiceWireFormat::from_vendor_id(@core.VendorId::new(1, 16)),
+    @rmw_dds.RosServiceWireFormat::from_vendor_id(@rmw_dds.VendorId::new(1, 16)),
     CycloneDdsPayload,
   )
   assert_eq(
-    @rmw_dds.RosServiceWireFormat::from_vendor_id(@core.VendorId::new(1, 15)),
+    @rmw_dds.RosServiceWireFormat::from_vendor_id(@rmw_dds.VendorId::new(1, 15)),
     DdsRpcInline,
   )
-  let spdp_writer_id = @core.EntityId::new(
+  let spdp_writer_id = @rmw_dds.EntityId::new(
     b"\x00\x01\x00",
-    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @rmw_dds.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let spdp_reader_id = @core.EntityId::new(
+  let spdp_reader_id = @rmw_dds.EntityId::new(
     b"\x00\x01\x00",
-    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @rmw_dds.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let vendor_id = @core.VendorId::new(1, 16)
-  let remote = @rtps_discovery.SpdpParticipantData::new(
-    @core.Guid::new(context.remote_prefix, spdp_writer_id),
+  let vendor_id = @rmw_dds.VendorId::new(1, 16)
+  let remote = @rmw_dds.SpdpParticipantData::new(
+    @rmw_dds.Guid::new(context.remote_prefix, spdp_writer_id),
     vendor_id,
     0U,
     60,
@@ -514,11 +525,11 @@ async test "service wire format detection uses the remote vendor id" {
   ignore(
     test_receive(() => context.participant.receive_discovery_once()).unwrap(),
   )
-  let endpoint = @rtps_discovery.SedpEndpointData::new(
+  let endpoint = @rmw_dds.SedpEndpointData::new(
     Publication,
-    @core.Guid::new(
+    @rmw_dds.Guid::new(
       context.remote_prefix,
-      @core.EntityId::new(b"pub", 0xC2).unwrap(),
+      @rmw_dds.EntityId::new(b"pub", 0xC2).unwrap(),
     ),
     "rt/test",
     "test::msg::dds_::Test_",
@@ -527,11 +538,11 @@ async test "service wire format detection uses the remote vendor id" {
     context.participant.service_wire_format_for(endpoint),
     CycloneDdsPayload,
   )
-  let unknown = @rtps_discovery.SedpEndpointData::new(
+  let unknown = @rmw_dds.SedpEndpointData::new(
     Publication,
-    @core.Guid::new(
+    @rmw_dds.Guid::new(
       managed_test_prefix([1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
-      @core.EntityId::new(b"pub", 0xC2).unwrap(),
+      @rmw_dds.EntityId::new(b"pub", 0xC2).unwrap(),
     ),
     "rt/test",
     "test::msg::dds_::Test_",

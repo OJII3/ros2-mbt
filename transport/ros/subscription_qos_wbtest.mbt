@@ -1,27 +1,27 @@
 ///|
 priv struct SubscriptionQosContext {
   node : RosNode
-  discovery_socket : @wire.Udp
-  user_socket : @wire.Udp
+  discovery_socket : @rmw_dds.Udp
+  user_socket : @rmw_dds.Udp
   user_addr : @socket.Addr
 }
 
 ///|
-fn subscription_qos_remote_prefix() -> @core.GuidPrefix {
-  @core.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).unwrap()
+fn subscription_qos_remote_prefix() -> @rmw_dds.GuidPrefix {
+  @rmw_dds.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).unwrap()
 }
 
 ///|
-fn subscription_qos_vendor() -> @core.VendorId {
-  @core.VendorId::new(1, 15)
+fn subscription_qos_vendor() -> @rmw_dds.VendorId {
+  @rmw_dds.VendorId::new(1, 15)
 }
 
 ///|
 async fn subscription_qos_context(name : String) -> SubscriptionQosContext {
-  let prefix = @core.GuidPrefix::from_array([
+  let prefix = @rmw_dds.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant_data = @discovery.new_ddsi_participant({
+  let participant_data = @rmw_dds.new_ddsi_participant({
     guid_prefix: prefix,
     vendor_id: subscription_qos_vendor(),
     domain_id: 0,
@@ -29,16 +29,20 @@ async fn subscription_qos_context(name : String) -> SubscriptionQosContext {
     ip: 0x7F000001U,
     lease_seconds: 60,
   }).unwrap()
-  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let discovery_socket = @rmw_dds.Udp::bind(
+    @rmw_dds.udp_ipv4_addr(0x7F000001U, 0),
+  ).unwrap()
+  let user_socket = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let user_addr = user_socket.local_addr()
-  let participant = @rmw_dds.RosParticipant::from_sockets({
-    discovery_socket,
-    user_socket,
-    participant: participant_data,
-    domain_id: 0,
-    first_sequence_number: 1L,
-  }).unwrap()
+  let participant = @rmw_dds.RosParticipant::from_sockets(
+    @rmw_dds.RosParticipantSocketConfig::new(
+      discovery_socket~,
+      user_socket~,
+      participant=participant_data,
+      domain_id=0,
+      first_sequence_number=1L,
+    ),
+  ).unwrap()
   let node = RosNode::new(participant, "/subscription_qos", name).unwrap()
   { node, discovery_socket, user_socket, user_addr, }
 }
@@ -60,38 +64,38 @@ fn subscription_qos_topic() -> @ros_types.RosTopic {
 ///|
 fn subscription_qos_publication(
   topic : @ros_types.RosTopic,
-  qos : @rtps_discovery.SedpQos,
-) -> @rtps_discovery.SedpEndpointData {
-  let publication = @rmw_dds.ros_topic_to_sedp(
+  qos : @rmw_dds.SedpQos,
+) -> @rmw_dds.SedpEndpointData {
+  let publication = @dds_core.ros_topic_to_sedp(
     topic,
     Publication,
-    @core.Guid::new(
+    @rmw_dds.Guid::new(
       subscription_qos_remote_prefix(),
-      @core.EntityId::new(b"pub", 0x03).unwrap(),
+      @rmw_dds.EntityId::new(b"pub", 0x03).unwrap(),
     ),
     qos~,
   ).unwrap()
   publication.add_unicast_locator(
-    @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+    @rmw_dds.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
   )
   publication
 }
 
 ///|
 fn subscription_qos_message(
-  reader_id : @core.EntityId,
-  writer_id : @core.EntityId,
+  reader_id : @rmw_dds.EntityId,
+  writer_id : @rmw_dds.EntityId,
   payloads : Array[Bytes],
-) -> @core.Message {
-  let message = @core.Message::new(
-    @core.Header::new(
+) -> @rmw_dds.Message {
+  let message = @rmw_dds.Message::new(
+    @rmw_dds.Header::new(
       subscription_qos_remote_prefix(),
       subscription_qos_vendor(),
     ),
   )
   for index in 0..<payloads.length() {
     message.add(
-      @core.DataSubmessage::new(
+      @rmw_dds.DataSubmessage::new(
         reader_id,
         writer_id,
         (index + 1).to_int64(),
@@ -111,7 +115,7 @@ async test "node subscription KEEP_LAST depth drops oldest pending samples" {
   let handle = context.node
     .create_subscription(
       topic,
-      "test_hash",
+      TEST_TYPE_HASH,
       fn(payload) { Ok(payload) },
       fn(payload) {
         received.push(payload)
@@ -120,27 +124,29 @@ async test "node subscription KEEP_LAST depth drops oldest pending samples" {
       qos=@rmw.Qos::reliable(depth=2),
     )
     .unwrap()
-  let writer_id = @core.EntityId::new(b"pub", 0x03).unwrap()
+  let writer_id = @rmw_dds.EntityId::new(b"pub", 0x03).unwrap()
   context.node
   .add_publication(
     subscription_qos_publication(
       topic,
-      @rtps_discovery.SedpQos::new(
-        @rtps_discovery.RELIABILITY_RELIABLE,
-        @rtps_discovery.DURABILITY_VOLATILE,
-        @rtps_discovery.HISTORY_KEEP_LAST,
+      @rmw_dds.SedpQos::new(
+        @rmw_dds.RELIABILITY_RELIABLE,
+        @rmw_dds.DURABILITY_VOLATILE,
+        @rmw_dds.HISTORY_KEEP_LAST,
         2,
       ),
     ),
   )
   .unwrap()
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let sender = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let message = subscription_qos_message(handle.reader_id, writer_id, [
     b"1", b"2", b"3", b"4",
   ])
   context.node
-  .handle_message({ message, source: sender.local_addr(), })
+  .handle_message(
+    @rmw_dds.MiddlewareIncoming::new(message, sender.local_addr()),
+  )
   .unwrap()
   assert_eq(received.length(), 2)
   assert_eq(received[0], b"3")
@@ -158,7 +164,7 @@ async test "node subscription KEEP_ALL overflow does not fail executor spin" {
   let handle = context.node
     .create_subscription(
       topic,
-      "test_hash",
+      TEST_TYPE_HASH,
       fn(payload) { Ok(payload) },
       fn(payload) {
         received.push(payload)
@@ -170,15 +176,15 @@ async test "node subscription KEEP_ALL overflow does not fail executor spin" {
       qos=@rmw.Qos::new(Reliable, Volatile, KeepAll, 1),
     )
     .unwrap()
-  let writer_id = @core.EntityId::new(b"pub", 0x03).unwrap()
+  let writer_id = @rmw_dds.EntityId::new(b"pub", 0x03).unwrap()
   context.node
   .add_publication(
     subscription_qos_publication(
       topic,
-      @rtps_discovery.SedpQos::new(
-        @rtps_discovery.RELIABILITY_RELIABLE,
-        @rtps_discovery.DURABILITY_VOLATILE,
-        @rtps_discovery.HISTORY_KEEP_ALL,
+      @rmw_dds.SedpQos::new(
+        @rmw_dds.RELIABILITY_RELIABLE,
+        @rmw_dds.DURABILITY_VOLATILE,
+        @rmw_dds.HISTORY_KEEP_ALL,
         1,
       ),
     ),
@@ -189,10 +195,10 @@ async test "node subscription KEEP_ALL overflow does not fail executor spin" {
     payloads.push(Bytes::from_array([(65 + index).to_uint16().to_byte()]))
   }
   let message = subscription_qos_message(handle.reader_id, writer_id, payloads)
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let sender = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   executor.add_node(context.node).unwrap()
-  @wire.send_rtps_message(sender, message, context.user_addr).unwrap()
+  @rmw_dds.send_rtps_message(sender, message, context.user_addr).unwrap()
   let spin_result = @async.with_timeout(3000, () => executor.spin())
   assert_eq(spin_result, Ok(()))
   assert_eq(received.length(), capacity)
@@ -208,10 +214,11 @@ async test "node rejects unsupported and invalid RMW QoS before registering endp
   let context = subscription_qos_context("qos_rejection")
   defer context.close()
   let topic = subscription_qos_topic()
-  let initial_endpoints = context.node.middleware.participant
+  let initial_endpoints = context.node.middleware
+    .participant()
     .local_endpoints()
     .length()
-  let initial_key = context.node.middleware.participant.next_entity_key
+  let initial_key = context.node.middleware.participant().next_entity_key()
   let invalid_profiles : Array[(@rmw.Qos, @errors.ErrorKind)] = [
     (
       @rmw.Qos::reliable().with_data_representation([
@@ -219,12 +226,8 @@ async test "node rejects unsupported and invalid RMW QoS before registering endp
       ]),
       Unsupported,
     ),
-    (@rmw.Qos::reliable().with_data_representation([9]), Unsupported),
+    (@rmw.Qos::reliable().with_data_representation([9]), InvalidArgument),
     (@rmw.Qos::reliable(depth=0), InvalidArgument),
-    (
-      @rmw.Qos::reliable().with_lifespan(@rmw.Duration::from_seconds(1)),
-      Unsupported,
-    ),
     (@rmw.Qos::transient_local(), Unsupported),
   ]
   for entry in invalid_profiles {
@@ -232,7 +235,7 @@ async test "node rejects unsupported and invalid RMW QoS before registering endp
     match
       context.node.create_publisher(
         topic,
-        "test_hash",
+        TEST_TYPE_HASH,
         fn(_value : String) { Ok(b"data") },
         qos=profile,
       ) {
@@ -242,7 +245,7 @@ async test "node rejects unsupported and invalid RMW QoS before registering endp
     match
       context.node.create_subscription(
         topic,
-        "test_hash",
+        TEST_TYPE_HASH,
         fn(payload) { Ok(payload) },
         fn(_payload : Bytes) { Ok(()) },
         qos=profile,
@@ -253,9 +256,12 @@ async test "node rejects unsupported and invalid RMW QoS before registering endp
     assert_eq(context.node.publishers.length(), 0)
     assert_eq(context.node.subscriptions.length(), 0)
     assert_eq(
-      context.node.middleware.participant.local_endpoints().length(),
+      context.node.middleware.participant().local_endpoints().length(),
       initial_endpoints,
     )
-    assert_eq(context.node.middleware.participant.next_entity_key, initial_key)
+    assert_eq(
+      context.node.middleware.participant().next_entity_key(),
+      initial_key,
+    )
   }
 }

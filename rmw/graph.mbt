@@ -200,8 +200,11 @@ pub fn EndpointInfo::gid(self : EndpointInfo) -> Bytes {
 /// the service endpoint information exposed by newer ROS 2 rmw releases).
 ///
 /// A service client has a request writer and a response reader. A service
-/// server has a request reader and a response writer. The two GIDs are stored
-/// in ROS reader/writer order: `reader_gid()` first and `writer_gid()` second.
+/// server has a request reader and a response writer. Upstream ROS 2 models a
+/// service endpoint as one or two endpoints with one QoS profile per endpoint.
+/// This model stores the endpoint GIDs in ROS reader/writer order, so a
+/// two-endpoint service stores the reader GID first and the writer GID second,
+/// with matching QoS profiles at the same positions.
 #derive(Eq, Debug)
 pub struct ServiceEndpointInfo {
   priv node_name : String
@@ -210,38 +213,47 @@ pub struct ServiceEndpointInfo {
   priv name : String
   priv type_name : String
   priv type_hash : String
-  priv reader_gid : Bytes
-  priv writer_gid : Bytes
-  priv qos : Qos
+  priv endpoint_gids : Array[Bytes]
+  priv qos_profiles : Array[Qos]
+}
+
+///|
+fn copy_service_endpoint_gids(gids : Array[Bytes]) -> Array[Bytes] {
+  gids.copy()
+}
+
+///|
+fn copy_qos_profiles(profiles : Array[Qos]) -> Array[Qos] {
+  profiles.map(fn(qos) {
+    qos.with_data_representation(qos.data_representation())
+  })
 }
 
 ///|
 /// Create service endpoint metadata.
 ///
-/// `kind` must be `Client` or `Service`. The GID arguments are ordered as
-/// `reader_gid` followed by `writer_gid` to match the ROS 2 read/write
-/// endpoint convention used by this model.
+/// `kind` must be `Client` or `Service`. `endpoint_gids` contains one or two
+/// GIDs in ROS reader/writer order and `qos_profiles` contains one QoS profile
+/// per GID. Both arrays and their elements are copied defensively.
 pub fn ServiceEndpointInfo::new(
   node_name : String,
   node_namespace : String,
   kind : EndpointKind,
-  service_name : String,
+  name : String,
   type_name : String,
   type_hash : String,
-  reader_gid : Bytes,
-  writer_gid : Bytes,
-  qos : Qos,
+  endpoint_gids : Array[Bytes],
+  qos_profiles : Array[Qos],
 ) -> ServiceEndpointInfo {
   {
     node_name,
     node_namespace,
     kind,
-    name: service_name,
+    name,
     type_name,
     type_hash,
-    reader_gid,
-    writer_gid,
-    qos,
+    endpoint_gids: copy_service_endpoint_gids(endpoint_gids),
+    qos_profiles: copy_qos_profiles(qos_profiles),
   }
 }
 
@@ -298,27 +310,50 @@ pub fn ServiceEndpointInfo::type_hash(self : ServiceEndpointInfo) -> String {
 ///|
 /// Return the GID of the service's reader endpoint.
 pub fn ServiceEndpointInfo::reader_gid(self : ServiceEndpointInfo) -> Bytes {
-  self.reader_gid
+  if self.endpoint_gids.length() > 0 {
+    self.endpoint_gids[0]
+  } else {
+    Bytes::from_array([])
+  }
 }
 
 ///|
 /// Return the GID of the service's writer endpoint.
 pub fn ServiceEndpointInfo::writer_gid(self : ServiceEndpointInfo) -> Bytes {
-  self.writer_gid
+  if self.endpoint_gids.length() > 1 {
+    self.endpoint_gids[1]
+  } else {
+    Bytes::from_array([])
+  }
 }
 
 ///|
-/// Return the endpoint GIDs in `[reader_gid, writer_gid]` order.
+/// Return a copy of the endpoint GIDs in ROS reader/writer order.
 pub fn ServiceEndpointInfo::endpoint_gids(
   self : ServiceEndpointInfo,
 ) -> Array[Bytes] {
-  [self.reader_gid, self.writer_gid]
+  copy_service_endpoint_gids(self.endpoint_gids)
 }
 
 ///|
-/// Return the endpoint QoS profile.
+/// Return the first endpoint QoS profile, or the ROS default profile when no
+/// profile is stored.
 pub fn ServiceEndpointInfo::qos(self : ServiceEndpointInfo) -> Qos {
-  self.qos
+  if self.qos_profiles.length() > 0 {
+    self.qos_profiles[0].with_data_representation(
+      self.qos_profiles[0].data_representation(),
+    )
+  } else {
+    Qos::default()
+  }
+}
+
+///|
+/// Return a copy of the QoS profiles, one per endpoint GID.
+pub fn ServiceEndpointInfo::qos_profiles(
+  self : ServiceEndpointInfo,
+) -> Array[Qos] {
+  copy_qos_profiles(self.qos_profiles)
 }
 
 ///|
@@ -398,6 +433,28 @@ fn compare_topic_endpoints(left : EndpointInfo, right : EndpointInfo) -> Int32 {
 }
 
 ///|
+fn compare_gid_arrays(left : Array[Bytes], right : Array[Bytes]) -> Int32 {
+  let common = if left.length() < right.length() {
+    left.length()
+  } else {
+    right.length()
+  }
+  for index in 0..<common {
+    let by_gid = bytes_compare(left[index], right[index])
+    if by_gid != 0 {
+      return by_gid
+    }
+  }
+  if left.length() < right.length() {
+    -1
+  } else if left.length() > right.length() {
+    1
+  } else {
+    0
+  }
+}
+
+///|
 fn compare_service_endpoints(
   left : ServiceEndpointInfo,
   right : ServiceEndpointInfo,
@@ -414,12 +471,110 @@ fn compare_service_endpoints(
   if by_kind != 0 {
     return by_kind
   }
-  let by_reader = bytes_compare(left.reader_gid, right.reader_gid)
-  if by_reader != 0 {
-    by_reader
-  } else {
-    bytes_compare(left.writer_gid, right.writer_gid)
+  compare_gid_arrays(left.endpoint_gids, right.endpoint_gids)
+}
+
+///|
+fn validate_topic_endpoint(
+  endpoint : EndpointInfo,
+) -> Result[Unit, @errors.RosError] {
+  if endpoint.gid.length() != 16 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a ROS topic endpoint GID must be exactly 16 bytes",
+      ),
+    )
   }
+  match endpoint.kind {
+    Publisher | Subscription => Ok(())
+    _ =>
+      Err(
+        @errors.RosError::invalid_argument(
+          "a ROS topic endpoint kind must be Publisher or Subscription",
+        ),
+      )
+  }
+}
+
+///|
+fn validate_service_endpoint(
+  endpoint : ServiceEndpointInfo,
+) -> Result[Unit, @errors.RosError] {
+  match endpoint.kind {
+    Client | Service => ()
+    _ =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          "a ROS service endpoint kind must be Client or Service",
+        ),
+      )
+  }
+  let gid_count = endpoint.endpoint_gids.length()
+  if gid_count < 1 || gid_count > 2 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a ROS service endpoint must carry one or two GIDs",
+      ),
+    )
+  }
+  if endpoint.qos_profiles.length() != gid_count {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "a ROS service endpoint must carry one QoS profile per GID",
+      ),
+    )
+  }
+  for gid in endpoint.endpoint_gids {
+    if gid.length() != 16 {
+      return Err(
+        @errors.RosError::invalid_argument(
+          "a ROS service endpoint GID must be exactly 16 bytes",
+        ),
+      )
+    }
+  }
+  Ok(())
+}
+
+///|
+fn validate_graph_gid(gid : Bytes) -> Result[Unit, @errors.RosError] {
+  if gid.length() != 16 {
+    Err(
+      @errors.RosError::invalid_argument(
+        "a ROS graph endpoint GID must be exactly 16 bytes",
+      ),
+    )
+  } else {
+    Ok(())
+  }
+}
+
+///|
+fn service_endpoint_gids_overlap(
+  left : ServiceEndpointInfo,
+  right : ServiceEndpointInfo,
+) -> Bool {
+  for left_gid in left.endpoint_gids {
+    for right_gid in right.endpoint_gids {
+      if left_gid == right_gid {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
+fn service_endpoint_has_gid(
+  endpoint : ServiceEndpointInfo,
+  gid : Bytes,
+) -> Bool {
+  for candidate in endpoint.endpoint_gids {
+    if candidate == gid {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -444,24 +599,27 @@ pub fn Graph::new() -> Graph {
 
 ///|
 /// Return a new graph with the node inserted or replaced.
-pub fn Graph::add_node(self : Graph, node : NodeInfo) -> Graph {
+pub fn Graph::add_node(
+  self : Graph,
+  node : NodeInfo,
+) -> Result[Graph, @errors.RosError] {
   let nodes = self.nodes.copy()
   for index in 0..<nodes.length() {
     if node_info_equal(nodes[index], node) {
       nodes[index] = node
-      return {
+      return Ok({
         nodes,
         endpoints: self.endpoints,
         service_endpoints: self.service_endpoints,
-      }
+      })
     }
   }
   nodes.push(node)
-  {
+  Ok({
     nodes,
     endpoints: self.endpoints,
     service_endpoints: self.service_endpoints,
-  }
+  })
 }
 
 ///|
@@ -471,7 +629,7 @@ pub fn Graph::remove_node(
   self : Graph,
   name : String,
   node_namespace : String,
-) -> Graph {
+) -> Result[Graph, @errors.RosError] {
   let nodes = self.nodes.filter(fn(node) {
     node.name != name || node.node_namespace != node_namespace
   })
@@ -481,13 +639,13 @@ pub fn Graph::remove_node(
   let service_endpoints = self.service_endpoints.filter(fn(endpoint) {
     endpoint.node_name != name || endpoint.node_namespace != node_namespace
   })
-  { nodes, endpoints, service_endpoints, }
+  Ok({ nodes, endpoints, service_endpoints, })
 }
 
 ///|
 /// Return a new graph with the topic endpoint inserted or replaced.
 ///
-/// The endpoint GID must be non-empty and `kind` must be `Publisher` or
+/// The endpoint GID must be exactly 16 bytes and `kind` must be `Publisher` or
 /// `Subscription`; service endpoints must be added through
 /// `add_service_endpoint`. An endpoint with the same GID replaces the existing
 /// topic endpoint.
@@ -495,21 +653,9 @@ pub fn Graph::add_endpoint(
   self : Graph,
   endpoint : EndpointInfo,
 ) -> Result[Graph, @errors.RosError] {
-  if endpoint.gid.length() == 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "a ROS topic endpoint GID must not be empty",
-      ),
-    )
-  }
-  match endpoint.kind {
-    Publisher | Subscription => ()
-    _ =>
-      return Err(
-        @errors.RosError::invalid_argument(
-          "a ROS topic endpoint kind must be Publisher or Subscription",
-        ),
-      )
+  match validate_topic_endpoint(endpoint) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
   }
   let endpoints = self.endpoints.copy()
   for index in 0..<endpoints.length() {
@@ -533,34 +679,20 @@ pub fn Graph::add_endpoint(
 ///|
 /// Return a new graph with the service endpoint inserted or replaced.
 ///
-/// `kind` must be `Client` or `Service` and both reader and writer GIDs must be
-/// non-empty. Every existing service endpoint sharing either the reader or
-/// writer GID is replaced by the new endpoint.
+/// `kind` must be `Client` or `Service`, the endpoint must carry one or two
+/// GIDs, every GID must be exactly 16 bytes, and `qos_profiles` must contain
+/// one profile per GID. Every existing service endpoint sharing any GID with
+/// the new endpoint is replaced.
 pub fn Graph::add_service_endpoint(
   self : Graph,
   endpoint : ServiceEndpointInfo,
 ) -> Result[Graph, @errors.RosError] {
-  match endpoint.kind {
-    Client | Service => ()
-    _ =>
-      return Err(
-        @errors.RosError::invalid_argument(
-          "a ROS service endpoint kind must be Client or Service",
-        ),
-      )
-  }
-  if endpoint.reader_gid.length() == 0 || endpoint.writer_gid.length() == 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "a ROS service endpoint requires non-empty reader and writer GIDs",
-      ),
-    )
+  match validate_service_endpoint(endpoint) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
   }
   let service_endpoints = self.service_endpoints.filter(fn(existing) {
-    existing.reader_gid != endpoint.reader_gid &&
-    existing.reader_gid != endpoint.writer_gid &&
-    existing.writer_gid != endpoint.reader_gid &&
-    existing.writer_gid != endpoint.writer_gid
+    !service_endpoint_gids_overlap(existing, endpoint)
   })
   service_endpoints.push(endpoint)
   Ok({ nodes: self.nodes, endpoints: self.endpoints, service_endpoints, })
@@ -568,29 +700,158 @@ pub fn Graph::add_service_endpoint(
 
 ///|
 /// Return a new graph without topic and service endpoints carrying the given
-/// GID.
-pub fn Graph::remove_endpoint(self : Graph, gid : Bytes) -> Graph {
-  if gid.length() == 0 {
-    return self
+/// 16-byte GID.
+pub fn Graph::remove_endpoint(
+  self : Graph,
+  gid : Bytes,
+) -> Result[Graph, @errors.RosError] {
+  match validate_graph_gid(gid) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
   }
   let endpoints = self.endpoints.filter(fn(endpoint) { endpoint.gid != gid })
   let service_endpoints = self.service_endpoints.filter(fn(endpoint) {
-    endpoint.reader_gid != gid && endpoint.writer_gid != gid
+    !service_endpoint_has_gid(endpoint, gid)
   })
-  { nodes: self.nodes, endpoints, service_endpoints, }
+  Ok({ nodes: self.nodes, endpoints, service_endpoints, })
 }
 
 ///|
 /// Return a new graph without the service endpoint carrying the given reader
-/// or writer GID.
-pub fn Graph::remove_service_endpoint(self : Graph, gid : Bytes) -> Graph {
-  if gid.length() == 0 {
-    return self
+/// or writer GID. The GID must be exactly 16 bytes.
+pub fn Graph::remove_service_endpoint(
+  self : Graph,
+  gid : Bytes,
+) -> Result[Graph, @errors.RosError] {
+  match validate_graph_gid(gid) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
   }
   let service_endpoints = self.service_endpoints.filter(fn(endpoint) {
-    endpoint.reader_gid != gid && endpoint.writer_gid != gid
+    !service_endpoint_has_gid(endpoint, gid)
   })
-  { nodes: self.nodes, endpoints: self.endpoints, service_endpoints, }
+  Ok({ nodes: self.nodes, endpoints: self.endpoints, service_endpoints, })
+}
+
+///|
+/// A mutable builder for constructing a `Graph` incrementally.
+///
+/// Unlike the value-returning `Graph` methods, each builder insertion updates
+/// the builder in place, so constructing a graph from N entries avoids copying
+/// the whole collection for every insertion. Hash maps from node keys, topic
+/// endpoint GIDs, and service endpoint GIDs to array slots avoid linear scans
+/// per insertion. Validation matches `Graph`: a rejected insertion leaves the
+/// builder unchanged and returns the same `InvalidArgument` error.
+pub struct GraphBuilder {
+  priv nodes : Array[NodeInfo]
+  priv node_slots : @moonbitlang/core/hashmap.HashMap[String, Int32]
+  priv endpoints : Array[EndpointInfo]
+  priv endpoint_slots : @moonbitlang/core/hashmap.HashMap[Bytes, Int32]
+  // Service endpoint slots are tombstoned instead of compacted so that GID
+  // index entries never shift; `build` skips the `None` slots.
+  priv service_endpoints : Array[ServiceEndpointInfo?]
+  priv service_slots : @moonbitlang/core/hashmap.HashMap[Bytes, Int32]
+}
+
+///|
+/// Create an empty graph builder.
+pub fn GraphBuilder::new() -> GraphBuilder {
+  let empty_nodes : Array[(String, Int32)] = []
+  let empty_endpoints : Array[(Bytes, Int32)] = []
+  {
+    nodes: [],
+    node_slots: HashMap(empty_nodes),
+    endpoints: [],
+    endpoint_slots: HashMap(empty_endpoints),
+    service_endpoints: [],
+    service_slots: HashMap(empty_endpoints),
+  }
+}
+
+///|
+/// Insert or replace a node in the graph being built.
+pub fn GraphBuilder::add_node(self : GraphBuilder, node : NodeInfo) -> Unit {
+  let key = node.node_namespace + "\u{0000}" + node.name
+  match self.node_slots.get(key) {
+    Some(index) => self.nodes[index] = node
+    None => {
+      self.node_slots.set(key, self.nodes.length())
+      self.nodes.push(node)
+    }
+  }
+}
+
+///|
+/// Insert or replace a topic endpoint in the graph being built.
+pub fn GraphBuilder::add_endpoint(
+  self : GraphBuilder,
+  endpoint : EndpointInfo,
+) -> Result[Unit, @errors.RosError] {
+  match validate_topic_endpoint(endpoint) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  match self.endpoint_slots.get(endpoint.gid) {
+    Some(index) => self.endpoints[index] = endpoint
+    None => {
+      self.endpoint_slots.set(endpoint.gid, self.endpoints.length())
+      self.endpoints.push(endpoint)
+    }
+  }
+  Ok(())
+}
+
+///|
+/// Insert or replace a service endpoint in the graph being built.
+pub fn GraphBuilder::add_service_endpoint(
+  self : GraphBuilder,
+  endpoint : ServiceEndpointInfo,
+) -> Result[Unit, @errors.RosError] {
+  match validate_service_endpoint(endpoint) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  // Every existing endpoint sharing any GID with the new endpoint is replaced.
+  // Each slot can be matched through at most one of the new endpoint's GIDs,
+  // so remove all of the matched endpoint's GIDs before tombstoning it.
+  for gid in endpoint.endpoint_gids {
+    match self.service_slots.get(gid) {
+      Some(index) =>
+        match self.service_endpoints[index] {
+          Some(existing) => {
+            for existing_gid in existing.endpoint_gids {
+              self.service_slots.remove(existing_gid)
+            }
+            self.service_endpoints[index] = None
+          }
+          None => ()
+        }
+      None => ()
+    }
+  }
+  let slot = self.service_endpoints.length()
+  self.service_endpoints.push(Some(endpoint))
+  for gid in endpoint.endpoint_gids {
+    self.service_slots.set(gid, slot)
+  }
+  Ok(())
+}
+
+///|
+/// Build an immutable `Graph` snapshot from the builder's current contents.
+pub fn GraphBuilder::build(self : GraphBuilder) -> Graph {
+  let service_endpoints : Array[ServiceEndpointInfo] = []
+  for entry in self.service_endpoints {
+    match entry {
+      Some(endpoint) => service_endpoints.push(endpoint)
+      None => ()
+    }
+  }
+  {
+    nodes: self.nodes.copy(),
+    endpoints: self.endpoints.copy(),
+    service_endpoints,
+  }
 }
 
 ///|

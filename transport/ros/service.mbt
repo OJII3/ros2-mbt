@@ -9,7 +9,7 @@
 /// `receive_request_control` are low-level escape hatches for callers that
 /// already hold serialized CDR; prefer `call` with a `RosServiceType`.
 pub struct RosServiceClient {
-  priv inner : @rmw_dds.RosServiceClient
+  priv inner : @rmw_dds.DdsServiceClient
 }
 
 ///|
@@ -24,13 +24,13 @@ pub struct RosServiceClient {
 /// serialized CDR; prefer `receive_request_for`, `take_request_for`, and
 /// `respond_for` with a `RosServiceType`.
 pub struct RosServiceServer {
-  priv inner : @rmw_dds.RosServiceServer
+  priv inner : @rmw_dds.DdsServiceServer
 }
 
 ///|
 /// Wrap an internal service client handle.
 fn RosServiceClient::from_inner(
-  inner : @rmw_dds.RosServiceClient,
+  inner : @rmw_dds.DdsServiceClient,
 ) -> RosServiceClient {
   { inner, }
 }
@@ -38,7 +38,7 @@ fn RosServiceClient::from_inner(
 ///|
 /// Wrap an internal service server handle.
 fn RosServiceServer::from_inner(
-  inner : @rmw_dds.RosServiceServer,
+  inner : @rmw_dds.DdsServiceServer,
 ) -> RosServiceServer {
   { inner, }
 }
@@ -70,7 +70,7 @@ fn RosServiceServer::ensure_open(
 ///|
 /// Convert an internal request sample identity to an opaque request token.
 fn request_token_from_sample_identity(
-  identity : @core.SampleIdentity,
+  identity : @rmw_dds.SampleIdentity,
 ) -> @rmw.RequestToken {
   @rmw.RequestToken::new(identity.to_bytes())
 }
@@ -79,8 +79,8 @@ fn request_token_from_sample_identity(
 /// Convert an opaque request token back to an internal sample identity.
 fn sample_identity_from_request_token(
   token : @rmw.RequestToken,
-) -> Result[@core.SampleIdentity, @errors.RosError] {
-  match @core.SampleIdentity::from_bytes(token.to_bytes()) {
+) -> Result[@rmw_dds.SampleIdentity, @errors.RosError] {
+  match @rmw_dds.SampleIdentity::from_bytes(token.to_bytes()) {
     Ok(identity) => Ok(identity)
     Err(_) =>
       Err(@errors.RosError::invalid_argument("the request token is invalid"))
@@ -211,6 +211,11 @@ pub impl @rmw.Client for RosServiceClient with fn service_name(self) {
 ///|
 pub impl @rmw.Client for RosServiceClient with fn type_name(self) {
   RosServiceClient::type_name(self)
+}
+
+///|
+pub impl @rmw.Client for RosServiceClient with fn qos(self) {
+  self.inner.qos()
 }
 
 ///|
@@ -375,7 +380,7 @@ pub async fn RosServiceServer::receive_response_control(
 pub impl @rmw.Service for RosServiceServer with fn take_request(self) {
   match RosServiceServer::take_request(self) {
     Ok(Some((payload, token))) =>
-      Ok(Some(@rmw.ServiceRequest::new(payload, token.to_bytes())))
+      Ok(Some(@rmw.ServiceRequest::new(payload, token)))
     Ok(None) => Ok(None)
     Err(message) => Err(message)
   }
@@ -387,8 +392,7 @@ pub impl @rmw.Service for RosServiceServer with fn respond(
   request,
   payload,
 ) {
-  let token = @rmw.RequestToken::new(request.token())
-  RosServiceServer::respond(self, token, payload)
+  RosServiceServer::respond(self, request.token(), payload)
 }
 
 ///|
@@ -399,6 +403,11 @@ pub impl @rmw.Service for RosServiceServer with fn service_name(self) {
 ///|
 pub impl @rmw.Service for RosServiceServer with fn type_name(self) {
   RosServiceServer::type_name(self)
+}
+
+///|
+pub impl @rmw.Service for RosServiceServer with fn qos(self) {
+  self.inner.qos()
 }
 
 ///|

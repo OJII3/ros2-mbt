@@ -97,6 +97,8 @@ pub struct SedpQos {
   priv data_representation : Array[UInt16]
   priv deadline_seconds : Int32
   priv deadline_fraction : UInt32
+  priv lifespan_seconds : Int32
+  priv lifespan_fraction : UInt32
   priv liveliness : UInt32
   priv liveliness_lease_seconds : Int32
   priv liveliness_lease_fraction : UInt32
@@ -142,6 +144,8 @@ pub fn SedpQos::new(
     data_representation: [DATA_REPRESENTATION_XCDR1],
     deadline_seconds: SEDP_QOS_DURATION_INFINITE_SECONDS,
     deadline_fraction: SEDP_QOS_DURATION_INFINITE_FRACTION,
+    lifespan_seconds: SEDP_QOS_DURATION_INFINITE_SECONDS,
+    lifespan_fraction: SEDP_QOS_DURATION_INFINITE_FRACTION,
     liveliness: LIVELINESS_AUTOMATIC,
     liveliness_lease_seconds: SEDP_QOS_DURATION_INFINITE_SECONDS,
     liveliness_lease_fraction: SEDP_QOS_DURATION_INFINITE_FRACTION,
@@ -177,6 +181,26 @@ pub fn SedpQos::with_deadline(
     ..self.copy(),
     deadline_seconds: seconds,
     deadline_fraction: qos_nanoseconds_to_fraction(nanoseconds),
+  })
+}
+
+///|
+/// Set the offered/requested lifespan in seconds and nanoseconds.
+///
+/// The default lifespan is the DDS infinite sentinel, matching the DDS default.
+/// Finite durations and the infinite sentinel are preserved.
+pub fn SedpQos::with_lifespan(
+  self : SedpQos,
+  seconds : Int32,
+  nanoseconds : UInt32,
+) -> Result[SedpQos, @errors.RosError] {
+  if !sedp_duration_is_valid(seconds, nanoseconds) {
+    return Err(@errors.RosError::protocol("SEDP lifespan duration is invalid"))
+  }
+  Ok({
+    ..self.copy(),
+    lifespan_seconds: seconds,
+    lifespan_fraction: qos_nanoseconds_to_fraction(nanoseconds),
   })
 }
 
@@ -269,6 +293,20 @@ pub fn SedpQos::deadline_fraction(self : SedpQos) -> UInt32 {
 }
 
 ///|
+/// Return the lifespan seconds component.
+///
+/// The default is the DDS infinite sentinel.
+pub fn SedpQos::lifespan_seconds(self : SedpQos) -> Int32 {
+  self.lifespan_seconds
+}
+
+///|
+/// Return the raw RTPS 2^-32 seconds fraction of the lifespan.
+pub fn SedpQos::lifespan_fraction(self : SedpQos) -> UInt32 {
+  self.lifespan_fraction
+}
+
+///|
 /// Return the liveliness kind.
 pub fn SedpQos::liveliness(self : SedpQos) -> UInt32 {
   self.liveliness
@@ -290,6 +328,12 @@ pub fn SedpQos::liveliness_lease_fraction(self : SedpQos) -> UInt32 {
 /// Return the deadline QoS parameter.
 pub fn SedpQos::deadline_parameter(self : SedpQos) -> @core.Parameter {
   qos_deadline_fraction(self.deadline_seconds, self.deadline_fraction)
+}
+
+///|
+/// Return the lifespan QoS parameter.
+pub fn SedpQos::lifespan_parameter(self : SedpQos) -> @core.Parameter {
+  qos_lifespan_fraction(self.lifespan_seconds, self.lifespan_fraction)
 }
 
 ///|
@@ -632,6 +676,8 @@ pub fn SedpEndpointData::qos(
   let mut data_representation = defaults.data_representation
   let mut deadline_seconds = defaults.deadline_seconds
   let mut deadline_fraction = defaults.deadline_fraction
+  let mut lifespan_seconds = defaults.lifespan_seconds
+  let mut lifespan_fraction = defaults.lifespan_fraction
   let mut liveliness = defaults.liveliness
   let mut liveliness_lease_seconds = defaults.liveliness_lease_seconds
   let mut liveliness_lease_fraction = defaults.liveliness_lease_fraction
@@ -691,6 +737,15 @@ pub fn SedpEndpointData::qos(
         deadline_seconds = seconds
         deadline_fraction = fraction
       }
+      @core.PID_LIFESPAN => {
+        let (seconds, fraction) = match
+          sedp_qos_duration(parameter.value(), 0, "lifespan") {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
+        lifespan_seconds = seconds
+        lifespan_fraction = fraction
+      }
       @core.PID_LIVELINESS => {
         let value = parameter.value()
         if value.length() < 12 {
@@ -747,6 +802,8 @@ pub fn SedpEndpointData::qos(
     ..qos,
     deadline_seconds,
     deadline_fraction,
+    lifespan_seconds,
+    lifespan_fraction,
     liveliness,
     liveliness_lease_seconds,
     liveliness_lease_fraction,

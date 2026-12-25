@@ -46,7 +46,7 @@ const ROS_EXECUTOR_EVENT_CAPACITY : Int32 = 1
 ///|
 priv enum RosExecutorEvent {
   Discovery(Int32, @rmw_dds.MiddlewareDiscovery, RosExecutorPumpGate)
-  Datagram(Int32, @rmw_dds.MiddlewareIncoming, RosExecutorPumpGate)
+  Datagram(RosExecutorPumpGate)
   Timer(Int32, UInt64)
   Failure(@errors.RosError)
   Shutdown
@@ -80,7 +80,7 @@ fn RosNode::executor_interface(self : RosNode) -> RosNodeExecutorInterface {
 ///|
 fn RosNodeExecutorInterface::participant_guid(
   self : RosNodeExecutorInterface,
-) -> @core.Guid {
+) -> @rmw_dds.Guid {
   self.node.middleware.participant_guid()
 }
 
@@ -103,6 +103,7 @@ fn RosNodeExecutorInterface::is_closed(self : RosNodeExecutorInterface) -> Bool 
 ///|
 fn RosNodeExecutorInterface::detach(self : RosNodeExecutorInterface) -> Unit {
   self.node.executor_attached = false
+  self.node.share_dispatch_callback_state(RosDispatchCallbackState::new())
 }
 
 ///|
@@ -176,7 +177,6 @@ async fn RosNodeExecutorInterface::pump_discovery(
 ///|
 async fn RosNodeExecutorInterface::pump_datagrams(
   self : RosNodeExecutorInterface,
-  node_index : Int32,
   events : @aqueue.Queue[RosExecutorEvent],
 ) -> Unit {
   let gate = RosExecutorPumpGate::new()
@@ -184,7 +184,17 @@ async fn RosNodeExecutorInterface::pump_datagrams(
     gate.wait_for_read_turn()
     match self.receive_datagram() {
       Ok(incoming) =>
-        enqueue_executor_event(events, Datagram(node_index, incoming, gate))
+        // Dispatch the datagram to this node's route registry immediately so
+        // take queues are populated even while the executor is blocked inside
+        // another node's callback. Subscription callbacks still run on the
+        // executor loop when the queued event is processed.
+        match self.node.dispatch_incoming_message(incoming) {
+          Ok(_) => enqueue_executor_event(events, Datagram(gate))
+          Err(message) => {
+            enqueue_executor_event(events, Failure(message))
+            return
+          }
+        }
       Err(message) => {
         enqueue_executor_event(events, Failure(message))
         return
@@ -247,6 +257,10 @@ async fn RosNodeExecutorInterface::run_timer(
     Some(value) => value
     None => return Ok(())
   }
+  self.node.dispatch_callback_state.depth += 1
+  defer {
+    self.node.dispatch_callback_state.depth -= 1
+  }
   match (timer.callback)() {
     Ok(_) => {
       if timer.active && self.node.has_active_timer(timer_id) {
@@ -268,15 +282,14 @@ async fn RosNodeExecutorInterface::handle_discovery_event(
 ) -> Result[Unit, @errors.RosError] {
   self.node.lock.acquire()
   defer self.node.lock.release()
-  self.node.handle_discovery_event(event.event)
+  self.node.handle_discovery_event(event.event())
 }
 
 ///|
-async fn RosNodeExecutorInterface::handle_message(
+async fn RosNodeExecutorInterface::flush_pending_callbacks(
   self : RosNodeExecutorInterface,
-  incoming : @rmw_dds.MiddlewareIncoming,
 ) -> Result[Unit, @errors.RosError] {
-  self.node.handle_message(incoming)
+  self.node.flush_pending_subscription_callbacks()
 }
 
 ///|
@@ -300,6 +313,7 @@ async fn RosNodeExecutorInterface::flush_pending_incoming(
 pub struct Executor {
   priv nodes : Array[RosNodeExecutorInterface]
   priv shutdown_queue : @aqueue.Queue[Unit]
+  priv callback_state : RosDispatchCallbackState
   priv mut running : Bool
   priv mut shutdown_requested : Bool
 }
@@ -310,6 +324,7 @@ pub fn Executor::new() -> Executor {
   {
     nodes: [],
     shutdown_queue: Queue(kind=Unbounded),
+    callback_state: RosDispatchCallbackState::new(),
     running: false,
     shutdown_requested: false,
   }
@@ -355,6 +370,7 @@ pub fn Executor::add_node(
       ),
     )
   }
+  node_interface.node.share_dispatch_callback_state(self.callback_state)
   self.nodes.push(node_interface)
   Ok(())
 }
@@ -455,9 +471,7 @@ pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
         group.spawn_bg(no_wait=true) <| () => {
           node.pump_discovery(node_index, events)
         }
-        group.spawn_bg(no_wait=true) <| () => {
-          node.pump_datagrams(node_index, events)
-        }
+        group.spawn_bg(no_wait=true) <| () => { node.pump_datagrams(events) }
         group.spawn_bg(no_wait=true) <| () => {
           node.run_timer_pump(node_index, events)
         }
@@ -486,6 +500,24 @@ pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
 }
 
 ///|
+/// Run subscription callbacks that an on-demand `take` staged while a callback
+/// was blocking the executor loop.
+async fn Executor::flush_pending_callbacks(
+  self : Executor,
+) -> Result[Unit, @errors.RosError] {
+  for node in self.nodes {
+    if node.is_closed() {
+      continue
+    }
+    match node.flush_pending_callbacks() {
+      Ok(_) => ()
+      Err(message) => return Err(message)
+    }
+  }
+  Ok(())
+}
+
+///|
 async fn Executor::spin_loop(
   self : Executor,
   events : @aqueue.Queue[RosExecutorEvent],
@@ -499,19 +531,27 @@ async fn Executor::spin_loop(
         match self.nodes[node_index].handle_discovery_event(discovery) {
           Ok(_) =>
             match self.nodes[node_index].flush_pending_incoming() {
-              Ok(_) => gate.mark_event_processed()
+              Ok(_) =>
+                match self.flush_pending_callbacks() {
+                  Ok(_) => gate.mark_event_processed()
+                  Err(message) => return Err(message)
+                }
               Err(message) => return Err(message)
             }
           Err(message) => return Err(message)
         }
-      Datagram(node_index, incoming, gate) =>
-        match self.nodes[node_index].handle_message(incoming) {
+      Datagram(gate) =>
+        match self.flush_pending_callbacks() {
           Ok(_) => gate.mark_event_processed()
           Err(message) => return Err(message)
         }
       Timer(node_index, timer_id) =>
         match self.nodes[node_index].run_timer(timer_id) {
-          Ok(_) => ()
+          Ok(_) =>
+            match self.flush_pending_callbacks() {
+              Ok(_) => ()
+              Err(message) => return Err(message)
+            }
           Err(message) => return Err(message)
         }
     }

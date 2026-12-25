@@ -102,8 +102,8 @@ fn managed_add_service_type(
 priv struct ManagedNodeFixture {
   client_node : RosNode
   server_node : RosNode
-  client_user_socket : @wire.Udp
-  server_user_socket : @wire.Udp
+  client_user_socket : @rmw_dds.Udp
+  server_user_socket : @rmw_dds.Udp
 }
 
 ///|
@@ -116,38 +116,42 @@ fn ManagedNodeFixture::close(self : ManagedNodeFixture) -> Unit {
 
 ///|
 async fn managed_node_fixture() -> ManagedNodeFixture {
-  let client_prefix = @core.GuidPrefix::from_array([
+  let client_prefix = @rmw_dds.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let server_prefix = @core.GuidPrefix::from_array([
+  let server_prefix = @rmw_dds.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let vendor_id = @core.VendorId::new(1, 15)
-  let participant_id = @core.EntityId::new(b"prt", 0xC1).unwrap()
-  let spdp_reader = @core.EntityId::new(
+  let vendor_id = @rmw_dds.VendorId::new(1, 15)
+  let participant_id = @rmw_dds.EntityId::new(b"prt", 0xC1).unwrap()
+  let spdp_reader = @rmw_dds.EntityId::new(
     b"\x00\x01\x00",
-    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @rmw_dds.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let spdp_writer = @core.EntityId::new(
+  let spdp_writer = @rmw_dds.EntityId::new(
     b"\x00\x01\x00",
-    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @rmw_dds.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let client_discovery_socket = @wire.Udp::bind(
-    @wire.udp_ipv4_addr(0x7F000001U, 0),
+  let client_discovery_socket = @rmw_dds.Udp::bind(
+    @rmw_dds.udp_ipv4_addr(0x7F000001U, 0),
   ).unwrap()
-  let server_discovery_socket = @wire.Udp::bind(
-    @wire.udp_ipv4_addr(0x7F000001U, 0),
+  let server_discovery_socket = @rmw_dds.Udp::bind(
+    @rmw_dds.udp_ipv4_addr(0x7F000001U, 0),
   ).unwrap()
-  let client_user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  let server_user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let client_user_socket = @rmw_dds.Udp::bind(
+    @rmw_dds.udp_ipv4_addr(0x7F000001U, 0),
+  ).unwrap()
+  let server_user_socket = @rmw_dds.Udp::bind(
+    @rmw_dds.udp_ipv4_addr(0x7F000001U, 0),
+  ).unwrap()
   let client_discovery_locator = client_discovery_socket
     .local_unicast_locator()
     .unwrap()
   let server_discovery_locator = server_discovery_socket
     .local_unicast_locator()
     .unwrap()
-  let client_data = @rtps_discovery.SpdpParticipantData::new(
-    @core.Guid::new(client_prefix, participant_id),
+  let client_data = @rmw_dds.SpdpParticipantData::new(
+    @rmw_dds.Guid::new(client_prefix, participant_id),
     vendor_id,
     0,
     60,
@@ -155,8 +159,8 @@ async fn managed_node_fixture() -> ManagedNodeFixture {
     0,
   )
   client_data.add_metatraffic_unicast(client_discovery_locator)
-  let server_data = @rtps_discovery.SpdpParticipantData::new(
-    @core.Guid::new(server_prefix, participant_id),
+  let server_data = @rmw_dds.SpdpParticipantData::new(
+    @rmw_dds.Guid::new(server_prefix, participant_id),
     vendor_id,
     0,
     60,
@@ -164,7 +168,7 @@ async fn managed_node_fixture() -> ManagedNodeFixture {
     0,
   )
   server_data.add_metatraffic_unicast(server_discovery_locator)
-  let client_session = @discovery.DiscoverySession::new({
+  let client_session = @rmw_dds.DiscoverySession::new({
     socket: client_discovery_socket,
     participant: client_data,
     reader_id: spdp_reader,
@@ -172,7 +176,7 @@ async fn managed_node_fixture() -> ManagedNodeFixture {
     destination: server_discovery_socket.local_addr(),
     first_sequence_number: 1L,
   }).unwrap()
-  let server_session = @discovery.DiscoverySession::new({
+  let server_session = @rmw_dds.DiscoverySession::new({
     socket: server_discovery_socket,
     participant: server_data,
     reader_id: spdp_reader,
@@ -244,7 +248,9 @@ async test "discovery wait wakes from events processed by a spinning executor" {
       wait_executor_running(executor)
       let started = @async.now()
       match
-        fixture.client_node.middleware.participant.wait_for_discovery(
+        fixture.client_node.middleware
+        .participant()
+        .wait_for_discovery(
           fn(graph) { graph.participant_count() > 0 },
           timeout_ms=60,
         ) {
@@ -255,9 +261,11 @@ async test "discovery wait wakes from events processed by a spinning executor" {
         }
       }
       assert_true(@async.now() - started < 1000L)
-      fixture.server_node.middleware.participant.announce_spdp_once().unwrap()
+      fixture.server_node.middleware.participant().announce_spdp_once().unwrap()
       let graph = match
-        fixture.client_node.middleware.participant.wait_for_discovery(
+        fixture.client_node.middleware
+        .participant()
+        .wait_for_discovery(
           fn(graph) { graph.participant_count() > 0 },
           timeout_ms=2000,
         ) {
@@ -391,11 +399,11 @@ async test "node service endpoints share executor dispatch for concurrent calls"
       server2.close().unwrap()
       client2.close().unwrap()
       assert_eq(
-        fixture.client_node.middleware.participant.local_endpoints().length(),
+        fixture.client_node.middleware.participant().local_endpoints().length(),
         0,
       )
       assert_eq(
-        fixture.server_node.middleware.participant.local_endpoints().length(),
+        fixture.server_node.middleware.participant().local_endpoints().length(),
         0,
       )
     }
@@ -659,12 +667,9 @@ async test "node action client and server use executor dispatch for all endpoint
       }
       let client = client_result.unwrap()
       let server = server_result.unwrap()
-      assert_eq(fixture.client_node.middleware.dispatcher.route_count(), 8)
-      assert_eq(fixture.server_node.middleware.dispatcher.route_count(), 8)
-      assert_eq(
-        fixture.client_node.middleware.participant.dispatcher.route_count(),
-        0,
-      )
+      assert_eq(fixture.client_node.middleware.route_count(), 8)
+      assert_eq(fixture.server_node.middleware.route_count(), 8)
+      assert_eq(fixture.client_node.middleware.participant().route_count(), 0)
       let state = TestActionServerState::{
         has_goal: false,
         goal_id: b"",
@@ -705,8 +710,8 @@ async test "node action client and server use executor dispatch for all endpoint
       timer.cancel().unwrap()
       client.close().unwrap()
       server.close().unwrap()
-      assert_eq(fixture.client_node.middleware.dispatcher.route_count(), 0)
-      assert_eq(fixture.server_node.middleware.dispatcher.route_count(), 0)
+      assert_eq(fixture.client_node.middleware.route_count(), 0)
+      assert_eq(fixture.server_node.middleware.route_count(), 0)
       executor.shutdown()
       while !spin.done {
         @async.pause()
@@ -1058,24 +1063,24 @@ async test "node close racing managed endpoint creation rolls back new endpoint"
 async test "closing node during managed discovery rejects factory without endpoint ghosts" {
   let fixture = managed_node_fixture()
   defer fixture.close()
-  let service_type = managed_add_service_type("/race_service")
-  let mut result : Result[RosServiceClient, @errors.RosError] = Err(
+  let mut result : Result[RosParameterClient, @errors.RosError] = Err(
     @errors.RosError::invalid_state("factory did not run"),
   )
   let mut finished = false
   @async.with_timeout(3000, async fn() {
     @async.with_task_group() <| group => {
       group.spawn_bg(no_wait=true) <| () => {
-        result = fixture.client_node.create_service_client_for(
-          service_type,
+        result = fixture.client_node.create_parameter_client(
+          "/race_parameter",
           timeout_ms=2000,
         )
         finished = true
       }
-      while fixture.client_node.middleware.participant
+      while fixture.client_node.middleware
+            .participant()
             .local_endpoints()
             .length() <
-            4 {
+            14 {
         @async.pause()
       }
       fixture.client_node.close()
@@ -1088,9 +1093,9 @@ async test "closing node during managed discovery rejects factory without endpoi
     Ok(_) => fail("managed factory succeeded after node close")
     Err(message) => assert_eq(message.kind(), InvalidState)
   }
-  assert_eq(fixture.client_node.service_clients.length(), 0)
+  assert_eq(fixture.client_node.parameter_clients.length(), 0)
   assert_eq(
-    fixture.client_node.middleware.participant.local_endpoints().length(),
+    fixture.client_node.middleware.participant().local_endpoints().length(),
     0,
   )
 }

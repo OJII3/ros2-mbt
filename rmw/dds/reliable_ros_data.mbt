@@ -110,13 +110,26 @@ fn reliable_ros_target_new(
 
 ///|
 /// `socket` is borrowed; the caller retains ownership and closes it.
-pub(all) struct ReliableRosPublisherConfig {
-  topic : @ros_types.RosTopic
-  socket : @wire.Udp
-  guid_prefix : @core.GuidPrefix
-  vendor_id : @core.VendorId
-  writer_id : @core.EntityId
-  first_sequence_number : Int64
+pub struct ReliableRosPublisherConfig {
+  priv topic : @ros_types.RosTopic
+  priv socket : @wire.Udp
+  priv guid_prefix : @core.GuidPrefix
+  priv vendor_id : @core.VendorId
+  priv writer_id : @core.EntityId
+  priv first_sequence_number : Int64
+}
+
+///|
+/// Create a reliable ROS publisher configuration.
+pub fn ReliableRosPublisherConfig::new(
+  topic~ : @ros_types.RosTopic,
+  socket~ : @wire.Udp,
+  guid_prefix~ : @core.GuidPrefix,
+  vendor_id~ : @core.VendorId,
+  writer_id~ : @core.EntityId,
+  first_sequence_number~ : Int64,
+) -> ReliableRosPublisherConfig {
+  { topic, socket, guid_prefix, vendor_id, writer_id, first_sequence_number, }
 }
 
 ///|
@@ -131,6 +144,9 @@ pub struct ReliableRosPublisher {
   priv mut next_sequence_number : Int64
   priv mut dispatcher : RosEndpointDispatcher?
   priv route_lock : @async.Mutex?
+  priv mut history_policy : @core.ReliableWriterHistoryPolicy
+  priv mut history_max_samples : Int32
+  priv mut history_max_bytes : Int32
 }
 
 ///|
@@ -156,6 +172,9 @@ fn ReliableRosPublisher::build(
     next_sequence_number: config.first_sequence_number,
     dispatcher,
     route_lock,
+    history_policy: KeepAll,
+    history_max_samples: @core.RELIABLE_WRITER_DEFAULT_MAX_HISTORY_SAMPLES,
+    history_max_bytes: @core.RELIABLE_WRITER_DEFAULT_MAX_HISTORY_BYTES,
   })
 }
 
@@ -291,6 +310,14 @@ pub fn ReliableRosPublisher::add_subscription(
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  match target.reliable_writer {
+    Some(writer) =>
+      match self.apply_history_limits_to_writer(writer) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+    None => ()
+  }
   self.writers.push(target)
   let index = self.writers.length() - 1
   match self.dispatcher {
@@ -400,13 +427,40 @@ pub fn ReliableRosPublisher::history_length(
 }
 
 ///|
-/// Bind every attached reliable target to a bounded KEEP_ALL history.
-#warnings("-unused_value")
+/// Apply the publisher's configured history policy and limits to one writer.
+fn ReliableRosPublisher::apply_history_limits_to_writer(
+  self : ReliableRosPublisher,
+  writer : @wire.ReliableDataWriter,
+) -> Result[Unit, @errors.RosError] {
+  match self.history_policy {
+    KeepAll =>
+      writer.set_keep_all_history_limits(
+        self.history_max_samples,
+        self.history_max_bytes,
+      )
+    KeepLast =>
+      writer.set_keep_last_history_limits(
+        self.history_max_samples,
+        self.history_max_bytes,
+      )
+  }
+}
+
+///|
+/// Configure and bind every attached reliable target to a bounded KEEP_ALL
+/// history. The limits also apply to targets attached later.
+///
+/// KEEP_ALL has no finite depth in DDS. This backend retains at most the
+/// configured sample and byte limits and rejects overflow writes with
+/// `CapacityExceeded` instead of silently dropping samples.
 fn ReliableRosPublisher::set_keep_all_history_limits(
   self : ReliableRosPublisher,
   max_samples : Int32,
   max_bytes : Int32,
 ) -> Result[Unit, @errors.RosError] {
+  self.history_policy = KeepAll
+  self.history_max_samples = max_samples
+  self.history_max_bytes = max_bytes
   for target in self.writers {
     match target.reliable_writer {
       Some(writer) =>
@@ -421,13 +475,16 @@ fn ReliableRosPublisher::set_keep_all_history_limits(
 }
 
 ///|
-/// Bind every attached reliable target to a bounded KEEP_LAST history.
-#warnings("-unused_value")
+/// Configure and bind every attached reliable target to a bounded KEEP_LAST
+/// history. The limits also apply to targets attached later.
 fn ReliableRosPublisher::set_keep_last_history_limits(
   self : ReliableRosPublisher,
   max_samples : Int32,
   max_bytes : Int32,
 ) -> Result[Unit, @errors.RosError] {
+  self.history_policy = KeepLast
+  self.history_max_samples = max_samples
+  self.history_max_bytes = max_bytes
   for target in self.writers {
     match target.reliable_writer {
       Some(writer) =>
@@ -771,13 +828,42 @@ pub async fn ReliableRosPublisher::handle_message(
 /// subscription created from this raw config reads the socket directly and
 /// must be the only direct reader of that socket. Prefer the managed
 /// `RosNode`/`RosParticipant` subscription factories for library applications.
-pub(all) struct ReliableRosSubscriptionConfig {
-  topic : @ros_types.RosTopic
-  socket : @wire.Udp
-  guid_prefix : @core.GuidPrefix
-  vendor_id : @core.VendorId
-  reader_id : @core.EntityId
-  publication : @rtps_discovery.SedpEndpointData
+pub struct ReliableRosSubscriptionConfig {
+  priv topic : @ros_types.RosTopic
+  priv socket : @wire.Udp
+  priv guid_prefix : @core.GuidPrefix
+  priv vendor_id : @core.VendorId
+  priv reader_id : @core.EntityId
+  priv publication : @rtps_discovery.SedpEndpointData
+}
+
+///|
+/// Create a reliable ROS subscription configuration.
+pub fn ReliableRosSubscriptionConfig::new(
+  topic~ : @ros_types.RosTopic,
+  socket~ : @wire.Udp,
+  guid_prefix~ : @core.GuidPrefix,
+  vendor_id~ : @core.VendorId,
+  reader_id~ : @core.EntityId,
+  publication~ : @rtps_discovery.SedpEndpointData,
+) -> ReliableRosSubscriptionConfig {
+  { topic, socket, guid_prefix, vendor_id, reader_id, publication, }
+}
+
+///|
+/// Return the local reader entity identifier.
+pub fn ReliableRosSubscriptionConfig::reader_id(
+  self : ReliableRosSubscriptionConfig,
+) -> @core.EntityId {
+  self.reader_id
+}
+
+///|
+/// Return the discovered publication endpoint.
+pub fn ReliableRosSubscriptionConfig::publication(
+  self : ReliableRosSubscriptionConfig,
+) -> @rtps_discovery.SedpEndpointData {
+  self.publication
 }
 
 ///|
@@ -790,11 +876,14 @@ pub struct ReliableRosSubscription {
   priv reader : @wire.ReliableDataReaderSession
   priv reader_id : @core.EntityId
   priv publication_guid : @core.Guid
+  priv qos : @rmw.Qos
+  priv type_hash : String
   priv dispatch : RosDispatchOwnership
   priv route_ids : Array[UInt64]
   priv queued : Array[(Bytes, @socket.Addr)]
   priv mut queued_mode : Bool
   priv signal : RosDispatchSignal
+  priv mut closed : Bool
 }
 
 ///|
@@ -832,6 +921,22 @@ pub fn ReliableRosSubscription::new_with_dispatch(
       ),
     )
   }
+  if qos.durability() != @rtps_discovery.DURABILITY_VOLATILE &&
+    qos.durability() != @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
+    return Err(
+      @errors.RosError::protocol(
+        "the discovered publication has unsupported durability",
+      ),
+    )
+  }
+  let ros_qos = match @dds_core.rmw_qos_from_sedp(qos) {
+    Ok(value) => value
+    Err(_) => @rmw.Qos::default()
+  }
+  let type_hash = match publication.type_hash() {
+    Ok(Some(value)) => value
+    _ => ""
+  }
   let reader_config = match
     @discovery.wire_reader_session_config_for_publication(
       config.socket,
@@ -852,11 +957,14 @@ pub fn ReliableRosSubscription::new_with_dispatch(
     reader,
     reader_id: config.reader_id,
     publication_guid: publication.endpoint_guid(),
+    qos: ros_qos,
+    type_hash,
     dispatch,
     route_ids: [],
     queued: [],
     queued_mode: false,
     signal: RosDispatchSignal::new(),
+    closed: false,
   }
   subscription.register_routes()
   Ok(subscription)
@@ -869,6 +977,7 @@ fn ReliableRosSubscription::register_routes(
   match self.dispatch {
     DirectSocket => ()
     Dispatched(dispatcher, _) => {
+      dispatcher.track_signal(self.signal)
       let route_id = dispatcher.register(
         Reader,
         self.reader_id,
@@ -904,17 +1013,52 @@ pub fn ReliableRosSubscription::topic(
 pub async fn ReliableRosSubscription::receive(
   self : ReliableRosSubscription,
 ) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
+  if self.closed {
+    return Err(
+      @errors.RosError::invalid_state("the reliable ROS subscription is closed"),
+    )
+  }
   if self.dispatch.is_dispatched() || self.queued_mode {
     return self.receive_queued()
   }
   if self.queued.length() > 0 {
     return Ok(self.queued.remove(0))
   }
-  let (data, _, source) = match self.reader.receive_data() {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  while true {
+    if self.closed {
+      return Err(
+        @errors.RosError::invalid_state(
+          "the reliable ROS subscription is closed",
+        ),
+      )
+    }
+    let received = ros_await_or_close(self.signal, async fn() {
+      self.reader.receive_data()
+    })
+    match received {
+      None =>
+        return Err(
+          @errors.RosError::invalid_state(
+            "the reliable ROS subscription is closed",
+          ),
+        )
+      Some(Ok((data, _, source))) => {
+        if self.closed {
+          return Err(
+            @errors.RosError::invalid_state(
+              "the reliable ROS subscription is closed",
+            ),
+          )
+        }
+        return Ok((data.serialized_payload(), source))
+      }
+      Some(Err(message)) => return Err(message)
+    }
+  } nobreak {
+    Err(
+      @errors.RosError::invalid_state("the reliable ROS subscription stopped"),
+    )
   }
-  Ok((data.serialized_payload(), source))
 }
 
 ///|
@@ -922,12 +1066,20 @@ async fn ReliableRosSubscription::receive_queued(
   self : ReliableRosSubscription,
 ) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
   while true {
-    if self.signal.closed {
+    if self.closed || self.signal.closed {
       return Err(
         @errors.RosError::invalid_state(
           "the reliable ROS subscription dispatch is closed",
         ),
       )
+    }
+    match self.dispatch.pump() {
+      Some(participant) =>
+        match participant.ensure_usable() {
+          Err(message) => return Err(message)
+          Ok(_) => ()
+        }
+      None => ()
     }
     let version = self.signal.version
     if self.queued.length() > 0 {
@@ -935,12 +1087,16 @@ async fn ReliableRosSubscription::receive_queued(
     }
     if self.dispatch.pump() is Some(participant) &&
       !participant.has_external_user_pump() {
-      match self.dispatch.pump_user_message_once() {
+      match self.dispatch.pump_user_message_once(self.signal) {
         Ok(_) => continue
         Err(message) => return Err(message)
       }
     } else {
-      self.signal.wait_after(version)
+      ignore(
+        @async.with_timeout_opt(ROS_DISPATCH_PUMP_WAIT_SLICE_MS, async fn() {
+          self.signal.wait_after(version)
+        }),
+      )
     }
   } nobreak {
     Err(
@@ -954,8 +1110,24 @@ async fn ReliableRosSubscription::receive_queued(
 pub fn ReliableRosSubscription::abort_dispatch(
   self : ReliableRosSubscription,
 ) -> Unit {
+  self.closed = true
   self.dispatch.unregister_routes(self.route_ids)
+  self.dispatch.untrack_signal(self.signal)
   self.signal.close()
+}
+
+///|
+/// Close the subscription: stop dispatch, unregister local routes, discard
+/// queued payloads, and wake pending receives with `InvalidState`.
+pub fn ReliableRosSubscription::close(
+  self : ReliableRosSubscription,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Ok(())
+  }
+  self.abort_dispatch()
+  self.queued.clear()
+  Ok(())
 }
 
 ///|
@@ -966,6 +1138,11 @@ pub async fn ReliableRosSubscription::dispatch_queued_message(
   message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Err(
+      @errors.RosError::invalid_state("the reliable ROS subscription is closed"),
+    )
+  }
   self.queued_mode = true
   let incoming = self.reader.incoming_sample_upper_bound(message)
   if incoming > 0 &&
@@ -1041,6 +1218,11 @@ pub async fn ReliableRosSubscription::handle_message(
   message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Array[Bytes], @errors.RosError] {
+  if self.closed {
+    return Err(
+      @errors.RosError::invalid_state("the reliable ROS subscription is closed"),
+    )
+  }
   let samples = match self.reader.handle_message(message, source) {
     Ok(value) => value
     Err(message) => return Err(message)

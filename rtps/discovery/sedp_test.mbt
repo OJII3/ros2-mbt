@@ -805,3 +805,77 @@ test "SEDP array getters return snapshots" {
   representations.clear()
   assert_eq(qos.data_representation().length(), 1)
 }
+
+///|
+test "SEDP parses PID_LIFESPAN and rejects malformed lifespan" {
+  let endpoint_guid = sedp_test_guid(0xC2).unwrap()
+  let endpoint = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  let default_qos = endpoint.qos().unwrap()
+  // A missing PID_LIFESPAN reports the DDS infinite default.
+  assert_eq(default_qos.lifespan_seconds(), 0x7FFFFFFF)
+  assert_eq(default_qos.lifespan_fraction(), 0xFFFFFFFFU)
+
+  let infinite_endpoint = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  infinite_endpoint.add_parameter(
+    @discovery.qos_lifespan(0x7FFFFFFF, 0xFFFFFFFFU),
+  )
+  let infinite_qos = infinite_endpoint.qos().unwrap()
+  assert_eq(infinite_qos.lifespan_seconds(), 0x7FFFFFFF)
+  assert_eq(infinite_qos.lifespan_fraction(), 0xFFFFFFFFU)
+  assert_eq(
+    infinite_qos.lifespan_parameter().value(),
+    b"\xFF\xFF\xFF\x7F\xFF\xFF\xFF\xFF",
+  )
+
+  endpoint.add_parameter(@discovery.qos_lifespan(3, 500_000_000U))
+  let qos = endpoint.qos().unwrap()
+  assert_eq(qos.lifespan_seconds(), 3)
+  assert_eq(qos.lifespan_fraction(), 0x80000000U)
+  assert_eq(
+    qos.lifespan_parameter().value(),
+    b"\x03\x00\x00\x00\x00\x00\x00\x80",
+  )
+
+  let decoded = @discovery.SedpEndpointData::from_parameter_list(
+    Publication,
+    endpoint.to_parameter_list().unwrap(),
+  ).unwrap()
+  let decoded_qos = decoded.qos().unwrap()
+  assert_eq(decoded_qos.lifespan_seconds(), 3)
+  assert_eq(decoded_qos.lifespan_fraction(), 0x80000000U)
+
+  let truncated = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  truncated.add_parameter(
+    @core.Parameter::new(@core.PID_LIFESPAN, b"\x00\x00\x00\x00"),
+  )
+  assert_true(truncated.qos() is Err(_))
+
+  let negative = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  negative.add_parameter(
+    @core.Parameter::new(
+      @core.PID_LIFESPAN,
+      b"\xFF\xFF\xFF\xFF\x00\x00\x00\x00",
+    ),
+  )
+  assert_true(negative.qos() is Err(_))
+}

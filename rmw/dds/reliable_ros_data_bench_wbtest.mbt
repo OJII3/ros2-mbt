@@ -12,7 +12,7 @@ fn reliable_ros_bench_publish_batch(payload : Bytes, count : Int32) -> Int32 {
     let prefix = reliable_ros_bench_prefix()
     let writer_id = @core.EntityId::new(b"pub", 0xC2).unwrap()
     let reader_id = @core.EntityId::new(b"sub", 0xC7).unwrap()
-    let subscription = ros_topic_to_sedp(
+    let subscription = @dds_core.ros_topic_to_sedp(
       topic,
       Subscription,
       @core.Guid::new(prefix, reader_id),

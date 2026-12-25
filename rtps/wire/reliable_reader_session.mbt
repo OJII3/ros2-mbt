@@ -389,6 +389,78 @@ pub async fn ReliableDataReaderSession::handle_message(
 }
 
 ///|
+/// Synchronously accept DATA/DATA_FRAG/GAP submessages from one RTPS message
+/// without sending any control responses.
+///
+/// Used by synchronous dispatch paths that cannot await socket sends. Control
+/// and heartbeat submessages are ignored here and must be handled by the async
+/// handler.
+pub fn ReliableDataReaderSession::handle_data_message_sync(
+  self : ReliableDataReaderSession,
+  message : @core.Message,
+  source : @socket.Addr,
+) -> Array[(@core.DataSubmessage, @socket.Addr)] {
+  let destinations = match transport_destination_contexts(message) {
+    Ok(value) => value
+    Err(_) => return self.drain_pending_samples()
+  }
+  let submessages = message.submessages_view()
+  let header_prefix = message.header().guid_prefix()
+  for index in 0..<submessages.length() {
+    let submessage = submessages[index]
+    if destinations.length() > 0 &&
+      !transport_destination_matches(
+        destinations[index],
+        Some(self.guid_prefix),
+      ) {
+      continue
+    }
+    match submessage.id() {
+      Data => {
+        if header_prefix != self.writer_prefix {
+          continue
+        }
+        let data = match @core.DataSubmessage::from_submessage(submessage) {
+          Ok(value) => value
+          Err(_) => continue
+        }
+        match self.state.accept_data(data) {
+          Ok(Accepted) => self.pending_samples.push((data, source))
+          Ok(Duplicate) => ()
+          Err(_) => ()
+        }
+      }
+      DataFrag => {
+        if header_prefix != self.writer_prefix {
+          continue
+        }
+        let fragment = match
+          @core.DataFragSubmessage::from_submessage(submessage) {
+          Ok(value) => value
+          Err(_) => continue
+        }
+        match self.state.accept_data_frag(fragment) {
+          Ok(Some(data)) => self.pending_samples.push((data, source))
+          Ok(None) => ()
+          Err(_) => ()
+        }
+      }
+      Gap => {
+        if header_prefix != self.writer_prefix {
+          continue
+        }
+        match @core.GapSubmessage::from_submessage(submessage) {
+          Ok(gap) => ignore(self.state.accept_gap(gap))
+          Err(_) => ()
+        }
+      }
+      _ => ()
+    }
+  }
+  self.drain_pending_samples()
+}
+
+///|
 /// Returns the DATA submessage, its RTPS sample identity, and the source
 /// address. When `writer` is supplied, ACKNACK/NACK_FRAG messages for that
 /// writer received on the same socket are handled while waiting.

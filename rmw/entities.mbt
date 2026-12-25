@@ -8,12 +8,15 @@
 #derive(Eq, Debug)
 pub struct ServiceRequest {
   priv payload : Bytes
-  priv token : Bytes
+  priv token : RequestToken
 }
 
 ///|
 /// Create a serialized service request.
-pub fn ServiceRequest::new(payload : Bytes, token : Bytes) -> ServiceRequest {
+pub fn ServiceRequest::new(
+  payload : Bytes,
+  token : RequestToken,
+) -> ServiceRequest {
   { payload, token, }
 }
 
@@ -25,7 +28,7 @@ pub fn ServiceRequest::payload(self : ServiceRequest) -> Bytes {
 
 ///|
 /// Return the opaque request correlation token.
-pub fn ServiceRequest::token(self : ServiceRequest) -> Bytes {
+pub fn ServiceRequest::token(self : ServiceRequest) -> RequestToken {
   self.token
 }
 
@@ -49,21 +52,25 @@ pub(open) trait Context {
   /// Return the graph snapshot including local and remote entities.
   fn graph(Self) -> Graph
   /// Close the context and release its endpoints.
-  fn close(Self) -> Unit
+  async fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 ///|
 /// RMW-neutral node contract.
-pub(open) trait Node {
-  /// Configure the node namespace and name.
-  async fn set_node_identity(Self, String, String) -> Result[
+///
+/// Every node can create endpoints through `NodeFactory`, so a `&Node`
+/// returned by `ContextFactory::create_node` can be used directly to create
+/// publishers, subscriptions, clients, and services.
+pub(open) trait Node: NodeFactory {
+  /// Configure the node name and namespace.
+  async fn set_node_identity(Self, node_name : String, node_namespace : String) -> Result[
     Unit,
     @errors.RosError,
   ]
   /// Return the graph snapshot including local and remote entities.
   fn graph(Self) -> Graph
   /// Close the node and stop endpoint dispatch.
-  fn close(Self) -> Unit
+  async fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 ///|
@@ -82,9 +89,9 @@ pub(open) trait Publisher {
   /// Stop dispatch, release local routes, and unregister any local endpoint
   /// owned by the publisher.
   ///
-  /// Closing is idempotent. Implementations that own a registered local SEDP
-  /// endpoint (the DDS factory publisher) release it; failed releases remain
-  /// owned and are retried by a later `close`.
+  /// Closing is idempotent. Implementations that own a registered local
+  /// endpoint release it; failed releases remain owned and are retried by a
+  /// later `close`.
   async fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
@@ -93,22 +100,27 @@ pub(open) trait Publisher {
 pub(open) trait Subscription {
   /// Wait for and return one serialized CDR payload.
   ///
-  /// `None` means no sample is available without blocking further (an
-  /// implementation may instead return `Err` on timeout).
+  /// The call blocks until a sample is available or the subscription closes or
+  /// errors. Implementations that can report no sample without blocking may
+  /// return `Ok(None)`; implementations that block until a sample arrives
+  /// return `Err` when the subscription closes and never `Ok(None)` in normal
+  /// operation.
   async fn take(Self) -> Result[Bytes?, @errors.RosError]
   /// Return the ROS topic name.
   fn topic_name(Self) -> String
   /// Return the full ROS type path.
   fn type_name(Self) -> String
+  /// Return the RIHS01 type hash, or an empty string when unknown.
+  fn type_hash(Self) -> String
+  /// Return the subscription's QoS profile.
+  fn qos(Self) -> Qos
   /// Stop dispatch and release local routes.
   ///
-  /// Implementations that own a registered local SEDP endpoint (the DDS
-  /// factory `RmwSubscription`) also unregister it and retry failed releases on
-  /// a later `close`. Low-level subscriptions created from a borrowed socket
-  /// and a discovered publication (`RosSubscription` and
-  /// `ReliableRosSubscription`) do not own a registered endpoint, so closing
-  /// them only stops dispatch and releases their local routes. Closing is
-  /// idempotent.
+  /// Implementations that own a registered local endpoint also unregister it
+  /// and retry failed releases on a later `close`. Low-level subscriptions
+  /// created from a borrowed socket and a discovered publication do not own a
+  /// registered endpoint, so closing them only stops dispatch and releases
+  /// their local routes. Closing is idempotent.
   async fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
@@ -128,6 +140,8 @@ pub(open) trait Client {
   fn service_name(Self) -> String
   /// Return the full ROS service type path.
   fn type_name(Self) -> String
+  /// Return the client's QoS profile.
+  fn qos(Self) -> Qos
   /// Close the client and unregister its endpoints.
   async fn close(Self) -> Result[Unit, @errors.RosError]
 }
@@ -146,6 +160,8 @@ pub(open) trait Service {
   fn service_name(Self) -> String
   /// Return the full ROS service type path.
   fn type_name(Self) -> String
+  /// Return the server's QoS profile.
+  fn qos(Self) -> Qos
   /// Close the server and unregister its endpoints.
   async fn close(Self) -> Result[Unit, @errors.RosError]
 }

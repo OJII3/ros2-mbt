@@ -22,6 +22,8 @@ test "ROS topic projection maps names and QoS into SEDP metadata" {
   assert_eq(qos.depth(), 10)
   assert_eq(qos.deadline_seconds(), 0x7FFFFFFF)
   assert_eq(qos.deadline_fraction(), 0xFFFFFFFFU)
+  assert_eq(qos.lifespan_seconds(), 0x7FFFFFFF)
+  assert_eq(qos.lifespan_fraction(), 0xFFFFFFFFU)
   assert_eq(qos.liveliness(), @rtps_discovery.LIVELINESS_AUTOMATIC)
   assert_true(
     ros_topic_to_sedp(
@@ -77,6 +79,37 @@ test "ROS topic projection advertises explicit type hashes and data representati
     @rtps_discovery.LIVELINESS_MANUAL_BY_TOPIC,
   )
   assert_eq(endpoint.type_hash(), Ok(Some(type_hash)))
+}
+
+///|
+test "ROS topic and service projections omit an empty type hash" {
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
+  let service = @ros_types.RosService::from_name(
+    "/add_two_ints", "example_interfaces", "AddTwoInts",
+  ).unwrap()
+  let topic_endpoint = ros_topic_to_sedp(
+    topic,
+    Publication,
+    sedp_test_guid(0xC2),
+    type_hash="",
+  ).unwrap()
+  assert_eq(topic_endpoint.type_hash(), Ok(None))
+  let request = ros_service_request_to_sedp(
+    service,
+    Subscription,
+    sedp_test_guid(0xC7),
+    type_hash="",
+  ).unwrap()
+  assert_eq(request.type_hash(), Ok(None))
+  let response = ros_service_response_to_sedp(
+    service,
+    Publication,
+    sedp_test_guid(0xC2),
+    type_hash="",
+  ).unwrap()
+  assert_eq(response.type_hash(), Ok(None))
 }
 
 ///|
@@ -169,4 +202,82 @@ test "ROS service projection links request and response endpoints" {
     )
     is Err(_),
   )
+}
+
+///|
+test "ROS service projection rejects empty and non-XCDR1 data representations" {
+  let service = @ros_types.RosService::from_name(
+    "/add_two_ints", "example_interfaces", "AddTwoInts",
+  ).unwrap()
+  let guid = sedp_test_guid(0xC7)
+  let base = @rtps_discovery.SedpQos::reliable()
+  let empty = base.with_data_representation([])
+  assert_true(
+    match ros_service_request_to_sedp(service, Subscription, guid, qos=empty) {
+      Err(message) => message.kind() == InvalidArgument
+      Ok(_) => false
+    },
+  )
+  let xcdr2 = base.with_data_representation([
+    @rtps_discovery.DATA_REPRESENTATION_XCDR2,
+  ])
+  assert_true(
+    match ros_service_response_to_sedp(service, Publication, guid, qos=xcdr2) {
+      Err(message) => message.kind() == Unsupported
+      Ok(_) => false
+    },
+  )
+  let unknown = base.with_data_representation([99])
+  assert_true(
+    ros_service_request_to_sedp(service, Subscription, guid, qos=unknown)
+    is Err(_),
+  )
+  let mixed = base.with_data_representation([
+    @rtps_discovery.DATA_REPRESENTATION_XCDR1,
+    @rtps_discovery.DATA_REPRESENTATION_XCDR2,
+  ])
+  assert_true(
+    ros_service_request_to_sedp(service, Subscription, guid, qos=mixed)
+    is Err(_),
+  )
+}
+
+///|
+test "ROS topic and service projections emit the lifespan parameter" {
+  let topic = @ros_types.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
+  let service = @ros_types.RosService::from_name(
+    "/add_two_ints", "example_interfaces", "AddTwoInts",
+  ).unwrap()
+  let qos = @rtps_discovery.SedpQos::reliable()
+    .with_lifespan(7, 500_000_000U)
+    .unwrap()
+  let topic_endpoint = ros_topic_to_sedp(
+    topic,
+    Publication,
+    sedp_test_guid(0xC2),
+    qos~,
+  ).unwrap()
+  let topic_qos = topic_endpoint.qos().unwrap()
+  assert_eq(topic_qos.lifespan_seconds(), 7)
+  assert_eq(topic_qos.lifespan_fraction(), 0x80000000U)
+  let request = ros_service_request_to_sedp(
+    service,
+    Subscription,
+    sedp_test_guid(0xC7),
+    qos~,
+  ).unwrap()
+  let request_qos = request.qos().unwrap()
+  assert_eq(request_qos.lifespan_seconds(), 7)
+  assert_eq(request_qos.lifespan_fraction(), 0x80000000U)
+  let response = ros_service_response_to_sedp(
+    service,
+    Publication,
+    sedp_test_guid(0xC2),
+    qos~,
+  ).unwrap()
+  let response_qos = response.qos().unwrap()
+  assert_eq(response_qos.lifespan_seconds(), 7)
+  assert_eq(response_qos.lifespan_fraction(), 0x80000000U)
 }

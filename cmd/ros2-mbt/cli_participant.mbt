@@ -293,14 +293,16 @@ async fn[T] with_topic_subscription(
   let is_reliable = publisher_qos.reliability() == @rtps.RELIABILITY_RELIABLE
   let subscription = if is_reliable {
     let reliable = match
-      @rmw_dds.ReliableRosSubscription::new_for_publication({
-        topic,
-        socket: user_socket,
-        guid_prefix: cli.prefix,
-        vendor_id: cli.vendor_id,
-        reader_id,
-        publication,
-      }) {
+      @rmw_dds.ReliableRosSubscription::new_for_publication(
+        @rmw_dds.ReliableRosSubscriptionConfig::new(
+          topic~,
+          socket=user_socket,
+          guid_prefix=cli.prefix,
+          vendor_id=cli.vendor_id,
+          reader_id~,
+          publication~,
+        ),
+      ) {
       Ok(value) => value
       Err(message) => return Err(message)
     }

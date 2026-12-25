@@ -56,14 +56,19 @@ async test "service wrappers validate request tokens and closed state" {
       // Trait methods delegate to the wrapper methods.
       assert_eq(@rmw.Client::service_name(client), client.service_name())
       assert_eq(@rmw.Client::type_name(client), client.type_name())
+      assert_true(@rmw.Client::qos(client).validate() is Ok(_))
       assert_eq(@rmw.Service::service_name(server), server.service_name())
       assert_eq(@rmw.Service::type_name(server), server.type_name())
+      assert_true(@rmw.Service::qos(server).validate() is Ok(_))
       assert_true(@rmw.Service::take_request(server) is Ok(None))
       match @rmw.Client::receive_response(client, bad_token) {
         Ok(_) => fail("client trait accepted a malformed request token")
         Err(message) => assert_eq(message.kind(), InvalidArgument)
       }
-      let request = @rmw.ServiceRequest::new(b"request", b"bad")
+      let request = @rmw.ServiceRequest::new(
+        b"request",
+        @rmw.RequestToken::new(b"bad"),
+      )
       match @rmw.Service::respond(server, request, b"response") {
         Ok(_) => fail("server trait accepted a malformed request token")
         Err(message) => assert_eq(message.kind(), InvalidArgument)

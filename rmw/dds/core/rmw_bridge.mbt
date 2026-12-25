@@ -68,11 +68,20 @@ fn rmw_liveliness_to_dds(kind : @rmw.Liveliness) -> UInt32 {
 ///
 /// Infinite DDS durations map to `rmw::Duration::infinite()`, DDS 2^-32
 /// second fractions are converted to nanoseconds, and unspecified zero
-/// durations map to `rmw::Duration::unspecified()`. Durability values stronger
-/// than transient-local are represented as `rmw::Durability::TransientLocal`
-/// because the ROS 2 rmw profile exposes only volatile and transient-local.
-/// The DDS backend supports only XCDR1 data representation, so SEDP QoS values
-/// containing another data representation are rejected.
+/// durations map to `rmw::Duration::unspecified()`. Deadline, liveliness lease,
+/// and lifespan durations are all mapped this way. Durability values stronger
+/// than transient-local (`DURABILITY_TRANSIENT` and `DURABILITY_PERSISTENT`)
+/// are rejected as unsupported because the ROS 2 rmw profile exposes only
+/// volatile and transient-local.
+///
+/// A missing PID_LIFESPAN parameter is read as the DDS infinite default, so an
+/// endpoint that omits it maps to `rmw::Duration::infinite()`.
+///
+/// The DDS backend supports only XCDR1 data representation. A non-empty SEDP
+/// data-representation set that contains XCDR1 (for example
+/// `[XCDR1, XCDR2]`) is accepted and normalized to `[XCDR1]`; a non-empty set
+/// without XCDR1 is rejected as unsupported, and an empty set is rejected as
+/// invalid.
 pub fn rmw_qos_from_sedp(
   qos : @rtps_discovery.SedpQos,
 ) -> Result[@rmw.Qos, @errors.RosError] {
@@ -86,9 +95,14 @@ pub fn rmw_qos_from_sedp(
   }
   let durability : @rmw.Durability = match qos.durability() {
     @rtps_discovery.DURABILITY_VOLATILE => Volatile
-    @rtps_discovery.DURABILITY_TRANSIENT_LOCAL
-    | @rtps_discovery.DURABILITY_TRANSIENT
-    | @rtps_discovery.DURABILITY_PERSISTENT => TransientLocal
+    @rtps_discovery.DURABILITY_TRANSIENT_LOCAL => TransientLocal
+    @rtps_discovery.DURABILITY_TRANSIENT
+    | @rtps_discovery.DURABILITY_PERSISTENT =>
+      return Err(
+        @errors.RosError::unsupported(
+          "the DDS backend supports only volatile and transient-local durability",
+        ),
+      )
     _ =>
       return Err(
         @errors.RosError::protocol("the DDS durability policy is invalid"),
@@ -107,6 +121,11 @@ pub fn rmw_qos_from_sedp(
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  let lifespan = match
+    dds_duration_to_rmw(qos.lifespan_seconds(), qos.lifespan_fraction()) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   let liveliness = match dds_liveliness_to_rmw(qos.liveliness()) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -119,23 +138,36 @@ pub fn rmw_qos_from_sedp(
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  let representations = qos.data_representation()
+  if representations.length() == 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the DDS data representation set must not be empty",
+      ),
+    )
+  }
+  let mut has_xcdr1 = false
+  for representation in representations {
+    if representation == @rtps_discovery.DATA_REPRESENTATION_XCDR1 {
+      has_xcdr1 = true
+    }
+  }
+  if !has_xcdr1 {
+    return Err(
+      @errors.RosError::unsupported(
+        "the DDS backend supports only XCDR1 data representation",
+      ),
+    )
+  }
   let result = @rmw.Qos::new(reliability, durability, history, qos.depth())
     .with_deadline(deadline)
+    .with_lifespan(lifespan)
     .with_liveliness(liveliness)
     .with_liveliness_lease_duration(lease)
-    .with_data_representation(qos.data_representation())
+    .with_data_representation([@rtps_discovery.DATA_REPRESENTATION_XCDR1])
   match result.validate() {
     Ok(_) => ()
     Err(message) => return Err(message)
-  }
-  for representation in result.data_representation() {
-    if representation != @rtps_discovery.DATA_REPRESENTATION_XCDR1 {
-      return Err(
-        @errors.RosError::unsupported(
-          "the DDS backend supports only XCDR1 data representation",
-        ),
-      )
-    }
   }
   Ok(result)
 }
@@ -144,12 +176,14 @@ pub fn rmw_qos_from_sedp(
 /// Convert a ROS 2 RMW QoS model into an SEDP QoS value.
 ///
 /// The conversion validates the profile, requires XCDR1 data representation
-/// (the only representation supported by the current DDS backend), maps
-/// infinite/unspecified deadline and liveliness lease durations to the DDS
-/// infinite sentinel, and converts nanosecond durations to DDS 2^-32 second
-/// fractions. Lifespan and `avoid_ros_namespace_conventions` cannot be
-/// represented by the current SEDP projection; finite lifespan or a `true`
-/// namespace bypass is rejected.
+/// (the only representation supported by the current DDS backend; any entry
+/// other than XCDR1 is rejected as unsupported), maps infinite/unspecified
+/// deadline, lifespan, and liveliness lease durations to the DDS infinite
+/// sentinel (the DDS default), and converts nanosecond durations to DDS 2^-32
+/// second fractions. A finite lifespan maps to seconds and a 2^-32 second
+/// fraction.
+/// `avoid_ros_namespace_conventions` cannot be represented by the current SEDP
+/// projection; a `true` namespace bypass is rejected.
 pub fn sedp_qos_from_rmw(
   qos : @rmw.Qos,
 ) -> Result[@rtps_discovery.SedpQos, @errors.RosError] {
@@ -165,13 +199,6 @@ pub fn sedp_qos_from_rmw(
         ),
       )
     }
-  }
-  if !qos.lifespan().is_unspecified() && !qos.lifespan().is_infinite() {
-    return Err(
-      @errors.RosError::unsupported(
-        "a finite ROS lifespan cannot be represented in SEDP QoS",
-      ),
-    )
   }
   if qos.avoid_ros_namespace_conventions() {
     return Err(
@@ -210,6 +237,22 @@ pub fn sedp_qos_from_rmw(
     }
     result = match
       result.with_deadline(seconds, qos.deadline().nsec().to_uint()) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+  }
+  let lifespan = qos.lifespan()
+  if lifespan.is_unspecified() || lifespan.is_infinite() {
+    result = match result.with_lifespan(0x7FFFFFFF, 0xFFFFFFFFU) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+  } else {
+    let seconds = match rmw_duration_to_dds_seconds(lifespan.sec()) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    result = match result.with_lifespan(seconds, lifespan.nsec().to_uint()) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -586,20 +629,29 @@ fn rmw_find_service_response(
 ///   still reported, with empty `node_name` and `node_namespace` strings.
 /// - Topic endpoints whose topic name, type, or QoS cannot be converted to the
 ///   RMW model are skipped, as are service request/response pairs whose
-///   identity or QoS is malformed or cannot be paired.
-/// - A missing or malformed type hash is reported as an empty string, and
-///   service endpoint type hashes are always empty because the DDS service
-///   endpoint data does not carry the service type hash.
+///   identity is malformed, that cannot be paired, or whose request or response
+///   endpoint QoS cannot be converted to the RMW model.
+/// - Service pairing converts and validates both endpoint QoS profiles. The
+///   `ServiceEndpointInfo` stores the reader GID first and the writer GID
+///   second, with the QoS profiles in the same order: for a client the reader
+///   is the response endpoint and the writer is the request endpoint; for a
+///   service server the reader is the request endpoint and the writer is the
+///   response endpoint.
+/// - A missing or malformed type hash is reported as an empty string. Service
+///   endpoint type hashes are always empty: the paired request and response
+///   endpoints advertise endpoint-specific type hashes, and newer ROS 2's
+///   service-level `sertypehash=` USER_DATA entry is not yet parsed or
+///   advertised.
 /// - Entries rejected by `rmw::Graph` insertion are skipped rather than
 ///   failing the snapshot.
 pub fn rmw_graph_from_endpoints(
   participants : Array[@ros_types.ParticipantEntitiesInfo],
   endpoints : Array[@rtps_discovery.SedpEndpointData],
 ) -> @rmw.Graph {
-  let mut result = @rmw.Graph::new()
+  let builder = @rmw.GraphBuilder::new()
   for info in participants {
     for node in info.node_entities_info_seq() {
-      result = result.add_node(
+      builder.add_node(
         @rmw.NodeInfo::new(node.node_name(), node.node_namespace()),
       )
     }
@@ -613,8 +665,8 @@ pub fn rmw_graph_from_endpoints(
         rmw_endpoint_is_writer(endpoint),
       ) {
       Some(info) =>
-        match result.add_endpoint(info) {
-          Ok(updated) => result = updated
+        match builder.add_endpoint(info) {
+          Ok(_) => ()
           Err(_) => ()
         }
       None => ()
@@ -638,11 +690,19 @@ pub fn rmw_graph_from_endpoints(
       Ok(value) => value
       Err(_) => continue
     }
-    let sedp_qos = match request.qos() {
+    let request_sedp_qos = match request.qos() {
       Ok(value) => value
       Err(_) => continue
     }
-    let qos = match rmw_qos_from_sedp(sedp_qos) {
+    let request_qos = match rmw_qos_from_sedp(request_sedp_qos) {
+      Ok(value) => value
+      Err(_) => continue
+    }
+    let response_sedp_qos = match response.qos() {
+      Ok(value) => value
+      Err(_) => continue
+    }
+    let response_qos = match rmw_qos_from_sedp(response_sedp_qos) {
       Ok(value) => value
       Err(_) => continue
     }
@@ -652,6 +712,15 @@ pub fn rmw_graph_from_endpoints(
     // ROS 2 service endpoint GIDs are reported reader first, writer second.
     let reader_gid = if request_writer { response_gid } else { request_gid }
     let writer_gid = if request_writer { request_gid } else { response_gid }
+    // QoS profiles follow the same reader-first, writer-second order as the
+    // GIDs. A client's reader is its response endpoint and its writer is its
+    // request endpoint; a service server's reader is its request endpoint and
+    // its writer is its response endpoint.
+    let (reader_qos, writer_qos) = if request_writer {
+      (response_qos, request_qos)
+    } else {
+      (request_qos, response_qos)
+    }
     let kind : @rmw.EndpointKind = if request_writer { Client } else { Service }
     let (node_name, node_namespace) = rmw_graph_node_info(
       participants,
@@ -659,7 +728,7 @@ pub fn rmw_graph_from_endpoints(
       request_writer,
     )
     match
-      result.add_service_endpoint(
+      builder.add_service_endpoint(
         @rmw.ServiceEndpointInfo::new(
           node_name,
           node_namespace,
@@ -667,15 +736,14 @@ pub fn rmw_graph_from_endpoints(
           name,
           type_name,
           "",
-          reader_gid.to_bytes(),
-          writer_gid.to_bytes(),
-          qos,
+          [reader_gid.to_bytes(), writer_gid.to_bytes()],
+          [reader_qos, writer_qos],
         ),
       ) {
-      Ok(updated) => result = updated
+      Ok(_) => ()
       Err(_) => ()
     }
     used.push(response_gid.to_bytes())
   }
-  result
+  builder.build()
 }

@@ -156,19 +156,34 @@ pub fn qos_deadline(seconds : Int32, nanoseconds : UInt32) -> @core.Parameter {
 }
 
 ///|
-fn qos_deadline_fraction(seconds : Int32, fraction : UInt32) -> @core.Parameter {
+fn qos_duration_fraction_parameter(
+  id : UInt16,
+  seconds : Int32,
+  fraction : UInt32,
+) -> @core.Parameter {
   let bytes : Array[Byte] = []
   let seconds_bytes = qos_i32_le(seconds)
   let fraction_bytes = qos_u32_le(fraction)
   bytes.push_iter(seconds_bytes[:4].iter())
   bytes.push_iter(fraction_bytes[:4].iter())
-  @core.Parameter::new(@core.PID_DEADLINE, Bytes::from_array(bytes))
+  @core.Parameter::new(id, Bytes::from_array(bytes))
+}
+
+///|
+fn qos_deadline_fraction(seconds : Int32, fraction : UInt32) -> @core.Parameter {
+  qos_duration_fraction_parameter(@core.PID_DEADLINE, seconds, fraction)
 }
 
 ///|
 /// Construct a PID_LIFESPAN parameter.
 pub fn qos_lifespan(seconds : Int32, nanoseconds : UInt32) -> @core.Parameter {
-  @core.Parameter::new(@core.PID_LIFESPAN, qos_duration(seconds, nanoseconds))
+  qos_lifespan_fraction(seconds, qos_nanoseconds_to_fraction(nanoseconds))
+}
+
+///|
+/// Construct a PID_LIFESPAN parameter from a raw RTPS 2^-32 second fraction.
+fn qos_lifespan_fraction(seconds : Int32, fraction : UInt32) -> @core.Parameter {
+  qos_duration_fraction_parameter(@core.PID_LIFESPAN, seconds, fraction)
 }
 
 ///|

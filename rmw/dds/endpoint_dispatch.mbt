@@ -41,12 +41,76 @@ pub async fn RosDispatchSignal::wait_after(
 }
 
 ///|
+/// Wait until the signal is closed, ignoring ordinary notifications.
+async fn RosDispatchSignal::wait_until_closed(self : RosDispatchSignal) -> Unit {
+  while !self.closed {
+    let version = self.version
+    self.wait_after(version)
+  }
+}
+
+///|
+/// Race one cancellable operation against a signal closing.
+///
+/// Returns `Some(result)` when the operation finishes first and `None` when the
+/// signal closes first (the operation is then cancelled). A plain timeout must
+/// not be used around socket receives: cancelling a receive at the timeout
+/// boundary can discard a datagram that was already consumed.
+async fn[Y] ros_await_or_close(
+  signal : RosDispatchSignal,
+  operation : async () -> Y,
+) -> Y? {
+  let mut result : Y? = None
+  @async.with_task_group() <| group => {
+    let watcher = group.spawn(no_wait=true, async fn() {
+      signal.wait_until_closed()
+      group.return_immediately()
+    })
+    result = Some(operation())
+    watcher.cancel()
+  }
+  result
+}
+
+///|
+/// Like `ros_await_or_close`, but also returns `None` when a second signal
+/// closes (used to wake a shared participant pump when the participant closes
+/// independently of the endpoint that is driving it).
+async fn[Y] ros_await_or_close_pair(
+  first : RosDispatchSignal,
+  second : RosDispatchSignal,
+  operation : async () -> Y,
+) -> Y? {
+  let mut mut_result : Y? = None
+  @async.with_task_group() <| group => {
+    let first_watcher = group.spawn(no_wait=true, async fn() {
+      first.wait_until_closed()
+      group.return_immediately()
+    })
+    let second_watcher = group.spawn(no_wait=true, async fn() {
+      second.wait_until_closed()
+      group.return_immediately()
+    })
+    mut_result = Some(operation())
+    first_watcher.cancel()
+    second_watcher.cancel()
+  }
+  mut_result
+}
+
+///|
 /// Maximum number of buffered service responses per service client.
 pub const ROS_SERVICE_RESPONSE_QUEUE_CAPACITY : Int32 = 64
 
 ///|
 /// Maximum number of buffered service requests per service server.
 pub const ROS_SERVICE_REQUEST_QUEUE_CAPACITY : Int32 = 64
+
+///|
+/// Maximum number of outstanding service request tokens retained per service
+/// client or server. Unresponded or unanswered tokens are evicted oldest-first
+/// once this bound is reached so `issued_requests` stays bounded.
+const ROS_SERVICE_ISSUED_REQUEST_CAPACITY : Int32 = 256
 
 ///|
 /// Maximum number of buffered service control notifications per endpoint.
@@ -58,8 +122,9 @@ const ROS_SUBSCRIPTION_QUEUE_CAPACITY : Int32 = 64
 
 ///|
 /// Bounded capacity used for node subscriptions configured with KEEP_ALL
-/// history. KEEP_ALL has no finite depth, so the node retains at most this many
-/// pending samples per subscription and drops newly arriving samples once full.
+/// history. KEEP_ALL has no finite depth, so the backend retains at most this
+/// many pending samples per subscription. The RMW subscription rejects
+/// overflow with `CapacityExceeded` instead of silently dropping samples.
 pub const ROS_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY : Int32 = 64
 
 ///|
@@ -539,6 +604,72 @@ fn ros_dispatch_target_from_submessage(
 }
 
 ///|
+/// Return whether a message carries a DATA or DATA_FRAG submessage addressed
+/// to the given local reader entity.
+fn ros_message_has_data_for_reader(
+  message : @core.Message,
+  local_id : @core.EntityId,
+) -> Bool {
+  let prefix = message.header().guid_prefix().as_bytes()
+  let prefix0 = ros_read_u32_be(prefix, 0)
+  let prefix1 = ros_read_u32_be(prefix, 4)
+  let prefix2 = ros_read_u32_be(prefix, 8)
+  let packed = ros_pack_entity_id(local_id)
+  for submessage in message.submessages_view() {
+    let id = submessage.id()
+    if id != Data && id != DataFrag {
+      continue
+    }
+    match
+      ros_dispatch_target_from_submessage(submessage, prefix0, prefix1, prefix2) {
+      Some(target) =>
+        if target.direction == ROS_ROUTE_READER_TAG && target.local_id == packed {
+          return true
+        }
+      None => continue
+    }
+  }
+  false
+}
+
+///|
+/// Return whether a message carries any submessage that synchronous DATA-only
+/// reader processing does not handle for the target reader.
+///
+/// Synchronous flush handles only DATA, DATA_FRAG, and GAP addressed to the
+/// target reader. Control submessages (HEARTBEAT, ACKNACK, ...) and DATA for
+/// other readers must remain available to the asynchronous dispatch path.
+fn ros_message_needs_async_processing(
+  message : @core.Message,
+  local_reader_id : @core.EntityId,
+) -> Bool {
+  let prefix = message.header().guid_prefix().as_bytes()
+  let prefix0 = ros_read_u32_be(prefix, 0)
+  let prefix1 = ros_read_u32_be(prefix, 4)
+  let prefix2 = ros_read_u32_be(prefix, 8)
+  let packed = ros_pack_entity_id(local_reader_id)
+  for submessage in message.submessages_view() {
+    let id = submessage.id()
+    if id == Data || id == DataFrag || id == Gap {
+      match
+        ros_dispatch_target_from_submessage(
+          submessage, prefix0, prefix1, prefix2,
+        ) {
+        Some(target) =>
+          if target.direction == ROS_ROUTE_READER_TAG &&
+            target.local_id == packed {
+            continue
+          }
+        None => ()
+      }
+      return true
+    }
+    return true
+  }
+  false
+}
+
+///|
 priv struct RosDispatchRoute {
   id : UInt64
   key : RosDispatchKey
@@ -547,6 +678,25 @@ priv struct RosDispatchRoute {
     @errors.RosError,
   ]
   wake : () -> Unit
+}
+
+///|
+/// A lazily registered endpoint that resolves its remote peer when the first
+/// datagram for its local entity arrives.
+///
+/// Resolvers match by local entity ID and direction only, so a managed service
+/// can accept traffic before its remote peer (and therefore its concrete
+/// route key) is known. They are not routes and are not counted by
+/// `route_count`.
+priv struct RosDispatchResolver {
+  id : UInt64
+  group : UInt64
+  direction : Byte
+  local_id : UInt32
+  handler : async (@core.Message, @socket.Addr) -> Result[
+    Unit,
+    @errors.RosError,
+  ]
 }
 
 ///|
@@ -568,21 +718,40 @@ const ROS_DISPATCH_PENDING_MATCH_CAPACITY : Int32 = 64
 /// datagrams after discovery events create new routes.
 pub struct RosEndpointDispatcher {
   priv mut routes : Array[RosDispatchRoute]
+  priv mut resolvers : Array[RosDispatchResolver]
   priv mut next_id : UInt64
   priv buffer_unmatched : Bool
   priv mut pending_unmatched : Array[(@core.Message, @socket.Addr)]
+  priv mut closed : Bool
+  priv mut signals : Array[RosDispatchSignal]
 }
 
 ///|
 /// DDS transport API used by the ROS layer: `new`.
 pub fn RosEndpointDispatcher::new() -> RosEndpointDispatcher {
-  { routes: [], next_id: 1UL, buffer_unmatched: false, pending_unmatched: [], }
+  {
+    routes: [],
+    resolvers: [],
+    next_id: 1UL,
+    buffer_unmatched: false,
+    pending_unmatched: [],
+    closed: false,
+    signals: [],
+  }
 }
 
 ///|
 /// DDS transport API used by the ROS layer: `new_buffering_unmatched`.
 pub fn RosEndpointDispatcher::new_buffering_unmatched() -> RosEndpointDispatcher {
-  { routes: [], next_id: 1UL, buffer_unmatched: true, pending_unmatched: [], }
+  {
+    routes: [],
+    resolvers: [],
+    next_id: 1UL,
+    buffer_unmatched: true,
+    pending_unmatched: [],
+    closed: false,
+    signals: [],
+  }
 }
 
 ///|
@@ -619,10 +788,100 @@ fn RosEndpointDispatcher::unregister(
 }
 
 ///|
+/// Register a lazy-endpoint resolver that matches by local entity ID and
+/// direction. Returns the resolver ID for later removal.
+fn RosEndpointDispatcher::register_resolver(
+  self : RosEndpointDispatcher,
+  direction : RosRouteDirection,
+  local_id : @core.EntityId,
+  handler : async (@core.Message, @socket.Addr) -> Result[
+    Unit,
+    @errors.RosError,
+  ],
+  group? : UInt64,
+) -> UInt64 {
+  let id = self.next_id
+  self.next_id += 1UL
+  let group_id = match group {
+    Some(value) => value
+    None => id
+  }
+  self.resolvers.push({
+    id,
+    group: group_id,
+    direction: direction.tag(),
+    local_id: ros_pack_entity_id(local_id),
+    handler,
+  })
+  id
+}
+
+///|
+/// Remove one lazy-endpoint resolver.
+fn RosEndpointDispatcher::unregister_resolver(
+  self : RosEndpointDispatcher,
+  id : UInt64,
+) -> Unit {
+  self.resolvers = self.resolvers.filter(fn(resolver) { resolver.id != id })
+}
+
+///|
 /// DDS transport API used by the ROS layer: `clear`.
 pub fn RosEndpointDispatcher::clear(self : RosEndpointDispatcher) -> Unit {
   self.routes.clear()
+  self.resolvers.clear()
   self.pending_unmatched = []
+}
+
+///|
+/// Track a signal owned by an endpoint registered with this dispatcher.
+///
+/// Closing the dispatcher closes every tracked signal so pending endpoint
+/// waits wake with an error instead of blocking on a route that no longer
+/// exists.
+fn RosEndpointDispatcher::track_signal(
+  self : RosEndpointDispatcher,
+  signal : RosDispatchSignal,
+) -> Unit {
+  self.signals.push(signal)
+}
+
+///|
+/// Stop tracking an endpoint signal when its endpoint closes or aborts, so a
+/// long-lived dispatcher does not retain signals from closed endpoints.
+fn RosEndpointDispatcher::untrack_signal(
+  self : RosEndpointDispatcher,
+  signal : RosDispatchSignal,
+) -> Unit {
+  self.signals = self.signals.filter(fn(entry) {
+    !physical_equal(entry, signal)
+  })
+}
+
+///|
+/// Stop dispatching, wake every registered endpoint, close all tracked
+/// endpoint signals, and clear routes and buffered unmatched datagrams.
+///
+/// Closing is idempotent.
+pub fn RosEndpointDispatcher::close(self : RosEndpointDispatcher) -> Unit {
+  if self.closed {
+    return
+  }
+  self.closed = true
+  self.wake_all()
+  for signal in self.signals {
+    signal.close()
+  }
+  self.signals.clear()
+  self.routes.clear()
+  self.resolvers.clear()
+  self.pending_unmatched = []
+}
+
+///|
+/// Return whether this dispatcher was closed.
+pub fn RosEndpointDispatcher::is_closed(self : RosEndpointDispatcher) -> Bool {
+  self.closed
 }
 
 ///|
@@ -723,6 +982,71 @@ fn ros_dispatch_route_matches(
 }
 
 ///|
+/// Match a message against lazy-endpoint resolvers by target local entity ID
+/// and direction, deduplicating resolvers that match multiple targets.
+fn ros_dispatch_resolver_matches(
+  resolvers : Array[RosDispatchResolver],
+  message : @core.Message,
+) -> Array[RosDispatchResolver] {
+  let matched : Array[RosDispatchResolver] = []
+  let prefix = message.header().guid_prefix().as_bytes()
+  let prefix0 = ros_read_u32_be(prefix, 0)
+  let prefix1 = ros_read_u32_be(prefix, 4)
+  let prefix2 = ros_read_u32_be(prefix, 8)
+  let mut seen_mask : UInt64 = 0UL
+  let mut seen_large : Array[Bool]? = None
+  for submessage in message.submessages_view() {
+    let target = match
+      ros_dispatch_target_from_submessage(submessage, prefix0, prefix1, prefix2) {
+      Some(value) => value
+      None => continue
+    }
+    for index in 0..<resolvers.length() {
+      let already_seen = if index < 64 {
+        (seen_mask & (1UL << index)) != 0UL
+      } else {
+        match seen_large {
+          Some(flags) => flags[index]
+          None => false
+        }
+      }
+      if already_seen {
+        continue
+      }
+      let resolver = resolvers[index]
+      if target.direction != resolver.direction ||
+        target.local_id != resolver.local_id {
+        continue
+      }
+      if index < 64 {
+        seen_mask = seen_mask | (1UL << index)
+      } else {
+        let flags = match seen_large {
+          Some(value) => value
+          None => {
+            let value = Array::make(resolvers.length(), false)
+            seen_large = Some(value)
+            value
+          }
+        }
+        flags[index] = true
+      }
+      let mut duplicate_group = false
+      for existing in matched {
+        if existing.group == resolver.group {
+          duplicate_group = true
+          break
+        }
+      }
+      if !duplicate_group {
+        matched.push(resolver)
+      }
+    }
+  }
+  matched
+}
+
+///|
 priv struct RosDispatchOutcome {
   matched : Bool
   had_targets : Bool
@@ -745,12 +1069,26 @@ async fn RosEndpointDispatcher::dispatch_to_routes(
 ) -> Result[RosDispatchOutcome, @errors.RosError] {
   let routes = self.routes.copy()
   let matches = ros_dispatch_route_matches(routes, message)
-  if matches.routes.length() == 0 {
+  let resolver_matches = ros_dispatch_resolver_matches(
+    self.resolvers.copy(),
+    message,
+  )
+  if matches.routes.length() == 0 && resolver_matches.length() == 0 {
     return Ok({ matched: false, had_targets: matches.had_targets, })
   }
   let mut first_error : @errors.RosError? = None
   for route in matches.routes {
     match (route.handler)(message, source) {
+      Ok(_) => ()
+      Err(error) =>
+        match first_error {
+          None => first_error = Some(error)
+          Some(_) => ()
+        }
+    }
+  }
+  for resolver in resolver_matches {
+    match (resolver.handler)(message, source) {
       Ok(_) => ()
       Err(error) =>
         match first_error {
@@ -772,7 +1110,14 @@ pub async fn RosEndpointDispatcher::dispatch(
   message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
-  if self.routes.length() == 0 && !self.buffer_unmatched {
+  if self.closed {
+    return Err(
+      @errors.RosError::invalid_state("the ROS endpoint dispatcher is closed"),
+    )
+  }
+  if self.routes.length() == 0 &&
+    self.resolvers.length() == 0 &&
+    !self.buffer_unmatched {
     return Ok(())
   }
   match self.dispatch_to_routes(message, source) {
@@ -833,6 +1178,7 @@ const ROS_DISPATCH_PUMP_WAIT_SLICE_MS : Int32 = 10
 /// return, so a timeout never drops an accepted message.
 async fn RosDispatchOwnership::pump_user_message_once(
   self : RosDispatchOwnership,
+  signal : RosDispatchSignal,
 ) -> Result[Unit, @errors.RosError] {
   match self {
     DirectSocket => Ok(())
@@ -840,15 +1186,103 @@ async fn RosDispatchOwnership::pump_user_message_once(
       if participant.has_external_user_pump() {
         Ok(())
       } else {
+        let operation = async fn() {
+          participant.pump_user_message_once_to(dispatcher)
+        }
         match
-          @async.with_timeout_opt(ROS_DISPATCH_PUMP_WAIT_SLICE_MS, async fn() {
-            participant.pump_user_message_once_to(dispatcher)
-          }) {
+          ros_await_or_close_pair(signal, participant.close_signal, operation) {
           Some(result) => result
-          None => Ok(())
+          None =>
+            Err(
+              @errors.RosError::invalid_state(
+                "the endpoint was closed while pumping the user socket",
+              ),
+            )
         }
       }
     Dispatched(_, None) => Ok(())
+  }
+}
+
+///|
+/// DDS transport API used by the ROS layer: `take_pending_unmatched`.
+fn RosDispatchOwnership::take_pending_unmatched(
+  self : RosDispatchOwnership,
+) -> Array[(@core.Message, @socket.Addr)] {
+  match self {
+    DirectSocket => []
+    Dispatched(dispatcher, _) => dispatcher.take_pending_unmatched()
+  }
+}
+
+///|
+/// Re-buffer one datagram that could not be resolved yet so a later discovery
+/// reconciliation can route it.
+fn RosDispatchOwnership::buffer_pending_unmatched(
+  self : RosDispatchOwnership,
+  message : @core.Message,
+  source : @socket.Addr,
+) -> Unit {
+  match self {
+    DirectSocket => ()
+    Dispatched(dispatcher, _) =>
+      dispatcher.buffer_pending_unmatched(message, source)
+  }
+}
+
+///|
+/// Route one datagram through this ownership's dispatcher.
+async fn RosDispatchOwnership::dispatch_incoming(
+  self : RosDispatchOwnership,
+  message : @core.Message,
+  source : @socket.Addr,
+) -> Result[Unit, @errors.RosError] {
+  match self {
+    DirectSocket => Ok(())
+    Dispatched(dispatcher, _) => dispatcher.dispatch(message, source)
+  }
+}
+
+///|
+/// DDS transport API used by the ROS layer: `register_resolver`.
+fn RosDispatchOwnership::register_resolver(
+  self : RosDispatchOwnership,
+  direction : RosRouteDirection,
+  local_id : @core.EntityId,
+  handler : async (@core.Message, @socket.Addr) -> Result[
+    Unit,
+    @errors.RosError,
+  ],
+  group? : UInt64,
+) -> UInt64? {
+  match self {
+    DirectSocket => None
+    Dispatched(dispatcher, _) =>
+      Some(dispatcher.register_resolver(direction, local_id, handler, group?))
+  }
+}
+
+///|
+/// DDS transport API used by the ROS layer: `unregister_resolver`.
+fn RosDispatchOwnership::unregister_resolver(
+  self : RosDispatchOwnership,
+  resolver_id : UInt64?,
+) -> Unit {
+  match (self, resolver_id) {
+    (Dispatched(dispatcher, _), Some(id)) => dispatcher.unregister_resolver(id)
+    _ => ()
+  }
+}
+
+///|
+/// DDS transport API used by the ROS layer: `untrack_signal`.
+fn RosDispatchOwnership::untrack_signal(
+  self : RosDispatchOwnership,
+  signal : RosDispatchSignal,
+) -> Unit {
+  match self {
+    DirectSocket => ()
+    Dispatched(dispatcher, _) => dispatcher.untrack_signal(signal)
   }
 }
 

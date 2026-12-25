@@ -152,6 +152,43 @@ async fn RosParticipantLocked::set_ros_node_identity(
 }
 
 ///|
+/// Atomically claim the participant's single node identity for
+/// `@rmw.ContextFactory::create_node`.
+///
+/// The open check, existing-node check, and context-consumed transition are
+/// performed under the state lock so concurrent `create_node` calls cannot
+/// both succeed.
+async fn RosParticipant::claim_ros_node_identity(
+  self : RosParticipant,
+  node_namespace : String,
+  node_name : String,
+) -> Result[Unit, @errors.RosError] {
+  self.with_state_lock(async fn(state) {
+    let participant = state.participant
+    if participant.ensure_open_under_lock() is Err(message) {
+      return Err(message)
+    }
+    if participant.context_consumed ||
+      participant.ros_graph.ros_node_namespace is Some(_) ||
+      participant.ros_graph.ros_node_name is Some(_) {
+      return Err(
+        @errors.RosError::invalid_state(
+          "a node already exists for this ROS participant",
+        ),
+      )
+    }
+    participant.context_consumed = true
+    match state.set_ros_node_identity(node_namespace, node_name) {
+      Ok(_) => Ok(())
+      Err(message) => {
+        participant.context_consumed = false
+        Err(message)
+      }
+    }
+  })
+}
+
+///|
 async fn RosParticipantLocked::reconcile_ros_discovery_endpoints(
   self : RosParticipantLocked,
 ) -> Result[Unit, @errors.RosError] {
