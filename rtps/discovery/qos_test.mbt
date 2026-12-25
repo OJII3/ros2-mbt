@@ -185,6 +185,45 @@ test "SedpQos compatible_with applies the liveliness lease three-state rule" {
 }
 
 ///|
+test "SedpQos preserves local unspecified state and handles remote sentinel ambiguity" {
+  let base = @discovery.SedpQos::reliable()
+  let local_unspecified = base.with_deadline_unspecified()
+  assert_true(local_unspecified.deadline_unspecified())
+  assert_eq(local_unspecified.deadline_seconds(), 0x7FFFFFFF)
+  assert_eq(local_unspecified.deadline_fraction(), 0xFFFFFFFFU)
+  let remote_infinite = base
+  assert_false(remote_infinite.deadline_unspecified())
+
+  // The exact matcher distinguishes local unspecified from explicit infinite.
+  assert_false(local_unspecified.compatible_with(remote_infinite))
+  // A remote ROS peer sends the infinite sentinel for unspecified, so the
+  // boundary matcher accepts that ambiguity for a local offered endpoint.
+  assert_true(local_unspecified.compatible_with_remote(remote_infinite, true))
+  // A remote infinite offered duration still satisfies a local unspecified
+  // request, and finite offered durations follow the ordinary ordering.
+  assert_true(remote_infinite.compatible_with_remote(local_unspecified, false))
+  let local_finite = base.with_deadline(1, 0U).unwrap()
+  assert_true(local_finite.compatible_with_remote(remote_infinite, true))
+  assert_false(remote_infinite.compatible_with_remote(local_finite, false))
+  // Setting a concrete deadline clears the unspecified state.
+  assert_false(
+    local_unspecified.with_deadline(2, 0U).unwrap().deadline_unspecified(),
+  )
+
+  let local_lease_unspecified = base
+    .with_liveliness_unspecified_lease(@discovery.LIVELINESS_AUTOMATIC)
+    .unwrap()
+  let remote_lease_infinite = base
+    .with_liveliness(@discovery.LIVELINESS_AUTOMATIC, 0x7FFFFFFF, 0xFFFFFFFFU)
+    .unwrap()
+  assert_true(local_lease_unspecified.liveliness_lease_unspecified())
+  assert_false(local_lease_unspecified.compatible_with(remote_lease_infinite))
+  assert_true(
+    local_lease_unspecified.compatible_with_remote(remote_lease_infinite, true),
+  )
+}
+
+///|
 test "SedpQos lifespan defaults to DDS infinite and encodes finite and infinite values" {
   let qos = @discovery.SedpQos::reliable()
   assert_eq(qos.lifespan_seconds(), 0x7FFFFFFF)

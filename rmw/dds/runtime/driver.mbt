@@ -32,7 +32,7 @@ async fn RuntimeShared::receive_loop(
         if self.closed || @async.is_being_cancelled() {
           return
         }
-        self.last_endpoint_error = Some(
+        self.record_participant_error(
           @errors.RosError::io(
             "could not receive a DDS runtime datagram: " + Error::to_string(err),
           ),
@@ -118,7 +118,10 @@ async fn RuntimeShared::flush_outbox(
       }
     }
     match first_error {
-      Some(error) => Err(error)
+      Some(error) => {
+        self.record_participant_error(error)
+        Err(error)
+      }
       None => Ok(())
     }
   })
@@ -136,7 +139,7 @@ async fn RuntimeShared::process_datagram(
   match
     self.core.on_datagram(datagram.socket, datagram.source, datagram.bytes, now) {
     Ok(_) => ()
-    Err(error) => self.last_endpoint_error = Some(error)
+    Err(error) => self.record_participant_error(error)
   }
   self.drain_core_locked()
   self.core_gate.release()
@@ -172,7 +175,7 @@ async fn RuntimeShared::coordinator_loop(self : RuntimeShared) -> Unit {
     if due {
       match self.core.on_deadline(now) {
         Ok(_) => ()
-        Err(error) => self.last_endpoint_error = Some(error)
+        Err(error) => self.record_participant_error(error)
       }
     }
     self.drain_core_locked()

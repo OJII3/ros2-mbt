@@ -1,1 +1,5 @@
+import {
+  "OJII3/ros2-mbt/duration/spec" @duration_spec,
+}
+
 proof_enabled = true

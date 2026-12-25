@@ -156,7 +156,7 @@ fn CorePublisher::matches_subscription(
   match subscription.qos() {
     Ok(requested) =>
       core_qos_has_supported_durability(requested) &&
-      self.sedp_qos.compatible_with(requested)
+      self.sedp_qos.compatible_with_remote(requested, true)
     Err(_) => false
   }
 }
@@ -176,7 +176,7 @@ fn CoreSubscription::matches_publication(
   match publication.qos() {
     Ok(offered) =>
       core_qos_has_supported_durability(offered) &&
-      offered.compatible_with(self.sedp_qos)
+      offered.compatible_with_remote(self.sedp_qos, false)
     Err(_) => false
   }
 }

@@ -1,4 +1,72 @@
 ///|
+/// Policy for a subscription or timer callback that returns an error.
+#derive(Eq, Debug)
+pub(all) enum CallbackErrorPolicy {
+  /// Record the error and keep the executor loop running.
+  Continue
+  /// Record the error and stop spinning, returning the error from `spin`.
+  Stop
+}
+
+///|
+/// Identify which kind of callback failed.
+#derive(Eq, Debug)
+pub(all) enum CallbackErrorSource {
+  /// A subscription callback for the given ROS topic name.
+  Subscription(String)
+  /// A timer callback with the given period in milliseconds.
+  Timer(Int32)
+}
+
+///|
+/// One subscription or timer callback failure observed by the executor.
+#derive(Eq, Debug)
+pub struct CallbackError {
+  priv source : CallbackErrorSource
+  priv node_namespace : String
+  priv node_name : String
+  priv error : @errors.RosError
+}
+
+///|
+fn CallbackError::new(
+  source : CallbackErrorSource,
+  node_namespace : String,
+  node_name : String,
+  error : @errors.RosError,
+) -> CallbackError {
+  { source, node_namespace, node_name, error, }
+}
+
+///|
+/// Return the callback that failed.
+pub fn CallbackError::source(self : CallbackError) -> CallbackErrorSource {
+  self.source
+}
+
+///|
+/// Return the ROS namespace of the node that owns the callback.
+pub fn CallbackError::node_namespace(self : CallbackError) -> String {
+  self.node_namespace
+}
+
+///|
+/// Return the ROS name of the node that owns the callback.
+pub fn CallbackError::node_name(self : CallbackError) -> String {
+  self.node_name
+}
+
+///|
+/// Return the structured callback error.
+pub fn CallbackError::error(self : CallbackError) -> @errors.RosError {
+  self.error
+}
+
+///|
+/// Bounded capacity of the executor callback error queue.
+const EXECUTOR_CALLBACK_ERROR_CAPACITY : Int32 = 64
+
+///|
 /// Drive ROS node drivers, subscription callbacks, and user timers.
 ///
 /// `spin` starts each node's runtime participant driver in a task group and
@@ -12,6 +80,8 @@ pub struct Executor {
   priv mut ready : Bool
   priv mut shutdown_requested : Bool
   priv shutdown_signal : RosWakeSignal
+  priv mut callback_error_policy : CallbackErrorPolicy
+  priv mut callback_errors : Array[CallbackError]
 }
 
 ///|
@@ -23,7 +93,45 @@ pub fn Executor::new() -> Executor {
     ready: false,
     shutdown_requested: false,
     shutdown_signal: RosWakeSignal::new(),
+    callback_error_policy: Continue,
+    callback_errors: [],
   }
+}
+
+///|
+/// Set how the executor handles a callback error. The default is `Continue`.
+pub fn Executor::set_callback_error_policy(
+  self : Executor,
+  policy : CallbackErrorPolicy,
+) -> Unit {
+  self.callback_error_policy = policy
+}
+
+///|
+/// Return the current callback error policy.
+pub fn Executor::callback_error_policy(self : Executor) -> CallbackErrorPolicy {
+  self.callback_error_policy
+}
+
+///|
+/// Take all buffered callback errors, oldest first, and clear the queue.
+pub fn Executor::take_callback_errors(self : Executor) -> Array[CallbackError] {
+  let errors = self.callback_errors
+  self.callback_errors = []
+  errors
+}
+
+///|
+/// Record a callback error in the bounded queue, dropping the oldest entry on
+/// overflow.
+fn Executor::record_callback_error(
+  self : Executor,
+  error : CallbackError,
+) -> Unit {
+  if self.callback_errors.length() >= EXECUTOR_CALLBACK_ERROR_CAPACITY {
+    ignore(self.callback_errors.remove(0))
+  }
+  self.callback_errors.push(error)
 }
 
 ///|
@@ -209,7 +317,19 @@ async fn Executor::process_ready(
           Some(payload) => {
             match (state.callback)(payload) {
               Ok(_) => ()
-              Err(message) => return Err(message)
+              Err(message) => {
+                self.record_callback_error(
+                  CallbackError::new(
+                    Subscription(state.handle.topic_name()),
+                    node.participant.node_namespace(),
+                    node.participant.node_name(),
+                    message,
+                  ),
+                )
+                if self.callback_error_policy == Stop {
+                  return Err(message)
+                }
+              }
             }
             if self.shutdown_requested || node.closed {
               return Ok(())
@@ -243,7 +363,19 @@ async fn Executor::process_timers(
       if timer.next_deadline_ms <= @async.now() {
         match (timer.callback)() {
           Ok(_) => ()
-          Err(message) => return Err(message)
+          Err(message) => {
+            self.record_callback_error(
+              CallbackError::new(
+                Timer(timer.period_ms),
+                node.participant.node_namespace(),
+                node.participant.node_name(),
+                message,
+              ),
+            )
+            if self.callback_error_policy == Stop {
+              return Err(message)
+            }
+          }
         }
         if timer.active && !node.closed {
           timer.next_deadline_ms = @async.now() + timer.period_ms.to_int64()

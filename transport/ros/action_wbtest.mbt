@@ -224,6 +224,74 @@ async test "action client operations time out without a server" {
 }
 
 ///|
+async test "action send_goal times out waiting for a response" {
+  @async.with_timeout(10000, async fn() {
+    let server_node = test_node(35U, "/action_response_timeout", "server")
+    let client_node = test_node(35U, "/action_response_timeout", "client")
+    let action_type = test_action_type()
+    let hashes = test_action_hashes()
+    let goal_id = Bytes::from_array([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+    ])
+    let executor = Executor::new()
+    executor.add_node(server_node).unwrap()
+    executor.add_node(client_node).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    let mut send_goal_result : Result[RosActionGoalHandle, @errors.RosError] = Err(
+      @errors.RosError::invalid_state("the action goal did not run"),
+    )
+    let mut send_goal_done = false
+    let mut request_taken = false
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      let server = server_node
+        .create_action_server_for(action_type, hashes)
+        .unwrap()
+      let client = client_node
+        .create_action_client_for(action_type, hashes, timeout_ms=500)
+        .unwrap()
+      let timer = server_node
+        .create_timer(5, fn() {
+          match server.take_send_goal_request(action_type) {
+            Ok(Some(_)) => request_taken = true
+            Ok(None) => ()
+            Err(message) => return Err(message)
+          }
+          Ok(())
+        })
+        .unwrap()
+      group.spawn_bg() <| () => {
+        send_goal_result = client.send_goal(action_type, goal_id, { order: 6, })
+        send_goal_done = true
+      }
+      assert_true(test_wait_until(fn() { request_taken }))
+      while !send_goal_done {
+        @async.sleep(5)
+      }
+      match send_goal_result {
+        Ok(_) => fail("the action send_goal succeeded without a response")
+        Err(error) => assert_eq(error.kind(), Timeout)
+      }
+      timer.cancel().unwrap()
+      client.close().unwrap()
+      server.close().unwrap()
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    ignore(server_node.close())
+    ignore(client_node.close())
+  })
+}
+
+///|
 async test "action client creation does not require a running driver" {
   @async.with_timeout(10000, async fn() {
     let node = test_node(33U, "/action_client_no_driver", "client")

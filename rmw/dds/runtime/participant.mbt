@@ -316,6 +316,10 @@ pub async fn DdsParticipant::new_ddsi(
     next_internal_entity_key: RUNTIME_INTERNAL_ENTITY_KEY_BASE,
     last_send_error: None,
     last_endpoint_error: None,
+    endpoint_errors: [],
+    events: [],
+    dropped_endpoint_errors: 0UL,
+    dropped_events: 0UL,
   }
   let participant_guid = core.participant_guid()
   let participant = DdsParticipant::{
@@ -516,6 +520,47 @@ pub fn DdsParticipant::last_endpoint_error(
   self : DdsParticipant,
 ) -> @errors.RosError? {
   self.shared.last_endpoint_error
+}
+
+///|
+/// Take all buffered endpoint and participant errors, oldest first, and clear
+/// the queue. Errors are retained in a bounded queue instead of overwriting a
+/// single last-error slot; an `entity_id` of 0 identifies a participant-level
+/// failure.
+pub fn DdsParticipant::take_endpoint_errors(
+  self : DdsParticipant,
+) -> Array[EndpointErrorInfo] {
+  let errors = self.shared.endpoint_errors
+  self.shared.endpoint_errors = []
+  errors
+}
+
+///|
+/// Take all buffered semantic runtime events, oldest first, and clear the
+/// queue. Events include sample/request/response availability, graph changes,
+/// endpoint errors, and participant close notifications.
+pub fn DdsParticipant::take_events(
+  self : DdsParticipant,
+) -> Array[@dds_core.Event] {
+  let events = self.shared.events
+  self.shared.events = []
+  events
+}
+
+///|
+/// Return how many endpoint errors were dropped because the error queue was
+/// full.
+pub fn DdsParticipant::dropped_endpoint_error_count(
+  self : DdsParticipant,
+) -> UInt64 {
+  self.shared.dropped_endpoint_errors
+}
+
+///|
+/// Return how many semantic events were dropped because the event queue was
+/// full.
+pub fn DdsParticipant::dropped_event_count(self : DdsParticipant) -> UInt64 {
+  self.shared.dropped_events
 }
 
 ///|

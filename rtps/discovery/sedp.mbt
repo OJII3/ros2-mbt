@@ -97,11 +97,13 @@ pub struct SedpQos {
   priv data_representation : Array[UInt16]
   priv deadline_seconds : Int32
   priv deadline_fraction : UInt32
+  priv deadline_unspecified : Bool
   priv lifespan_seconds : Int32
   priv lifespan_fraction : UInt32
   priv liveliness : UInt32
   priv liveliness_lease_seconds : Int32
   priv liveliness_lease_fraction : UInt32
+  priv liveliness_lease_unspecified : Bool
 }
 
 ///|
@@ -144,11 +146,13 @@ pub fn SedpQos::new(
     data_representation: [DATA_REPRESENTATION_XCDR1],
     deadline_seconds: SEDP_QOS_DURATION_INFINITE_SECONDS,
     deadline_fraction: SEDP_QOS_DURATION_INFINITE_FRACTION,
+    deadline_unspecified: false,
     lifespan_seconds: SEDP_QOS_DURATION_INFINITE_SECONDS,
     lifespan_fraction: SEDP_QOS_DURATION_INFINITE_FRACTION,
     liveliness: LIVELINESS_AUTOMATIC,
     liveliness_lease_seconds: SEDP_QOS_DURATION_INFINITE_SECONDS,
     liveliness_lease_fraction: SEDP_QOS_DURATION_INFINITE_FRACTION,
+    liveliness_lease_unspecified: false,
   }
 }
 
@@ -181,7 +185,23 @@ pub fn SedpQos::with_deadline(
     ..self.copy(),
     deadline_seconds: seconds,
     deadline_fraction: qos_nanoseconds_to_fraction(nanoseconds),
+    deadline_unspecified: false,
   })
+}
+
+///|
+/// Mark the offered/requested deadline as unspecified.
+///
+/// The DDS wire value remains the infinite sentinel for interoperability,
+/// while the unspecified state is kept for compatibility decisions before the
+/// value is serialized.
+pub fn SedpQos::with_deadline_unspecified(self : SedpQos) -> SedpQos {
+  {
+    ..self.copy(),
+    deadline_seconds: SEDP_QOS_DURATION_INFINITE_SECONDS,
+    deadline_fraction: SEDP_QOS_DURATION_INFINITE_FRACTION,
+    deadline_unspecified: true,
+  }
 }
 
 ///|
@@ -225,6 +245,7 @@ pub fn SedpQos::with_liveliness(
     liveliness: kind,
     liveliness_lease_seconds: lease_seconds,
     liveliness_lease_fraction: qos_nanoseconds_to_fraction(lease_nanoseconds),
+    liveliness_lease_unspecified: false,
   })
 }
 
@@ -242,6 +263,26 @@ pub fn SedpQos::with_liveliness_infinite_lease(
     liveliness: kind,
     liveliness_lease_seconds: SEDP_QOS_DURATION_INFINITE_SECONDS,
     liveliness_lease_fraction: SEDP_QOS_DURATION_INFINITE_FRACTION,
+    liveliness_lease_unspecified: false,
+  })
+}
+
+///|
+/// Mark the liveliness lease duration as unspecified while keeping the wire
+/// value at the DDS infinite sentinel.
+pub fn SedpQos::with_liveliness_unspecified_lease(
+  self : SedpQos,
+  kind : UInt32,
+) -> Result[SedpQos, @errors.RosError] {
+  if kind > LIVELINESS_MANUAL_BY_TOPIC {
+    return Err(@errors.RosError::protocol("SEDP liveliness kind is invalid"))
+  }
+  Ok({
+    ..self.copy(),
+    liveliness: kind,
+    liveliness_lease_seconds: SEDP_QOS_DURATION_INFINITE_SECONDS,
+    liveliness_lease_fraction: SEDP_QOS_DURATION_INFINITE_FRACTION,
+    liveliness_lease_unspecified: true,
   })
 }
 
@@ -322,6 +363,23 @@ pub fn SedpQos::liveliness_lease_seconds(self : SedpQos) -> Int32 {
 /// Return the raw RTPS 2^-32 seconds fraction of the liveliness lease.
 pub fn SedpQos::liveliness_lease_fraction(self : SedpQos) -> UInt32 {
   self.liveliness_lease_fraction
+}
+
+///|
+/// Return whether the deadline is in the unspecified state.
+///
+/// The explicit flag preserves a local ROS unspecified duration through the
+/// SEDP projection; a raw DDS `(0, 0)` duration is also treated as unspecified.
+pub fn SedpQos::deadline_unspecified(self : SedpQos) -> Bool {
+  self.deadline_unspecified ||
+  (self.deadline_seconds == 0 && self.deadline_fraction == 0U)
+}
+
+///|
+/// Return whether the liveliness lease duration is in the unspecified state.
+pub fn SedpQos::liveliness_lease_unspecified(self : SedpQos) -> Bool {
+  self.liveliness_lease_unspecified ||
+  (self.liveliness_lease_seconds == 0 && self.liveliness_lease_fraction == 0U)
 }
 
 ///|
@@ -831,49 +889,45 @@ fn sedp_data_representation_intersects(
 }
 
 ///|
-fn sedp_duration_le(
-  left_seconds : Int32,
-  left_fraction : UInt32,
-  right_seconds : Int32,
-  right_fraction : UInt32,
-) -> Bool {
-  left_seconds < right_seconds ||
-  (left_seconds == right_seconds && left_fraction <= right_fraction)
+/// Classify a SEDP deadline or liveliness lease duration into the shared
+/// three-state model. A local unspecified flag and a raw DDS `(0, 0)` both map
+/// to unspecified; the DDS infinite sentinel maps to infinite.
+fn sedp_duration_state(
+  unspecified : Bool,
+  seconds : Int32,
+  fraction : UInt32,
+) -> @duration_spec.DurationState {
+  if unspecified || (seconds == 0 && fraction == 0U) {
+    Unspecified
+  } else if seconds == SEDP_QOS_DURATION_INFINITE_SECONDS &&
+    fraction == SEDP_QOS_DURATION_INFINITE_FRACTION {
+    Infinite
+  } else {
+    Finite
+  }
 }
 
 ///|
-/// Return whether an offered deadline or liveliness lease duration satisfies a
-/// requested one, following the three-state rule of `rmw_dds_common`.
-///
-/// This matcher and the ROS bridge treat the DDS duration `(0, 0)` as
-/// unspecified, consistent with the existing `rmw_bridge` conversion that reads
-/// a DDS `(0, 0)` duration back as `rmw::Duration::unspecified()`. The infinite
-/// sentinel `(0x7FFFFFFF, 0xFFFFFFFF)` is the DDS infinite duration. An offered
-/// unspecified duration only satisfies an unspecified request, a requested
-/// unspecified duration accepts any offered duration, and otherwise the offered
-/// duration must not be longer than the requested duration. The infinite
-/// sentinel is the lexicographic maximum, so the ordinary ordering already
-/// places it after every finite duration.
-///
-/// A non-ROS DDS peer that sends an explicit zero deadline `(0, 0)` used to
-/// satisfy any request under the previous plain ordering (`0 <= requested`);
-/// it is now treated as an offered unspecified duration and no longer satisfies
-/// requests other than unspecified ones.
+/// Return whether an offered SEDP duration satisfies a requested one using the
+/// shared three-state rule.
 fn sedp_duration_satisfies_offered(
+  offered_unspecified : Bool,
   offered_seconds : Int32,
   offered_fraction : UInt32,
+  requested_unspecified : Bool,
   requested_seconds : Int32,
   requested_fraction : UInt32,
 ) -> Bool {
-  if offered_seconds == 0 && offered_fraction == 0U {
-    requested_seconds == 0 && requested_fraction == 0U
-  } else if requested_seconds == 0 && requested_fraction == 0U {
-    true
-  } else {
-    sedp_duration_le(
-      offered_seconds, offered_fraction, requested_seconds, requested_fraction,
-    )
-  }
+  @duration_spec.duration_satisfies_offered(
+    sedp_duration_state(offered_unspecified, offered_seconds, offered_fraction),
+    offered_seconds.to_uint64(),
+    offered_fraction.to_uint64(),
+    sedp_duration_state(
+      requested_unspecified, requested_seconds, requested_fraction,
+    ),
+    requested_seconds.to_uint64(),
+    requested_fraction.to_uint64(),
+  )
 }
 
 ///|
@@ -883,27 +937,28 @@ fn sedp_duration_satisfies_offered(
 /// liveliness requires the offered kind to be at least the requested kind, and
 /// the data representations must intersect. Lifespan is not compared.
 ///
-/// Deadline and liveliness lease durations follow the three-state rule
-/// described for `sedp_duration_satisfies_offered`: this matcher treats DDS
-/// `(0, 0)` as unspecified and the DDS infinite sentinel
-/// `(0x7FFFFFFF, 0xFFFFFFFF)` as infinite. An offered unspecified duration
-/// only satisfies an unspecified request, a requested unspecified duration
-/// accepts any offered duration, and otherwise the offered duration must not
-/// exceed the requested duration, with the infinite sentinel ordered after
-/// every finite duration.
+/// Deadline and liveliness lease durations use the shared three-state rule
+/// implemented in `duration/spec`. A local ROS unspecified duration keeps its
+/// state through the SEDP projection, while the wire value remains the DDS
+/// infinite sentinel. A raw DDS `(0, 0)` duration is also treated as
+/// unspecified, and the infinite sentinel is treated as infinite.
 pub fn SedpQos::compatible_with(self : SedpQos, requested : SedpQos) -> Bool {
   self.reliability >= requested.reliability &&
   self.durability >= requested.durability &&
   sedp_duration_satisfies_offered(
+    self.deadline_unspecified,
     self.deadline_seconds,
     self.deadline_fraction,
+    requested.deadline_unspecified,
     requested.deadline_seconds,
     requested.deadline_fraction,
   ) &&
   self.liveliness >= requested.liveliness &&
   sedp_duration_satisfies_offered(
+    self.liveliness_lease_unspecified,
     self.liveliness_lease_seconds,
     self.liveliness_lease_fraction,
+    requested.liveliness_lease_unspecified,
     requested.liveliness_lease_seconds,
     requested.liveliness_lease_fraction,
   ) &&
@@ -911,6 +966,80 @@ pub fn SedpQos::compatible_with(self : SedpQos, requested : SedpQos) -> Bool {
     self.data_representation,
     requested.data_representation,
   )
+}
+
+///|
+/// Check offered/requested QoS compatibility for a local endpoint paired with
+/// a remote endpoint.
+///
+/// A remote ROS peer's unspecified duration is carried on the wire as the DDS
+/// infinite sentinel, so a remote infinite requested duration may actually be
+/// unspecified. When the offered endpoint is local and its deadline or
+/// liveliness lease is unspecified, this boundary matcher therefore accepts a
+/// remote infinite requested duration instead of rejecting the common ROS
+/// default-QoS pairing. Every other combination uses the same three-state rule
+/// as `compatible_with`.
+pub fn SedpQos::compatible_with_remote(
+  self : SedpQos,
+  requested : SedpQos,
+  offered_is_local : Bool,
+) -> Bool {
+  self.reliability >= requested.reliability &&
+  self.durability >= requested.durability &&
+  sedp_duration_satisfies_offered_remote(
+    self.deadline_unspecified,
+    self.deadline_seconds,
+    self.deadline_fraction,
+    requested.deadline_unspecified,
+    requested.deadline_seconds,
+    requested.deadline_fraction,
+    offered_is_local,
+  ) &&
+  self.liveliness >= requested.liveliness &&
+  sedp_duration_satisfies_offered_remote(
+    self.liveliness_lease_unspecified,
+    self.liveliness_lease_seconds,
+    self.liveliness_lease_fraction,
+    requested.liveliness_lease_unspecified,
+    requested.liveliness_lease_seconds,
+    requested.liveliness_lease_fraction,
+    offered_is_local,
+  ) &&
+  sedp_data_representation_intersects(
+    self.data_representation,
+    requested.data_representation,
+  )
+}
+
+///|
+/// Apply the shared three-state rule, relaxing only the ambiguous case where a
+/// local offered duration is unspecified and the remote requested wire value
+/// is the DDS infinite sentinel.
+fn sedp_duration_satisfies_offered_remote(
+  offered_unspecified : Bool,
+  offered_seconds : Int32,
+  offered_fraction : UInt32,
+  requested_unspecified : Bool,
+  requested_seconds : Int32,
+  requested_fraction : UInt32,
+  offered_is_local : Bool,
+) -> Bool {
+  let offered_state = sedp_duration_state(
+    offered_unspecified, offered_seconds, offered_fraction,
+  )
+  let requested_state = sedp_duration_state(
+    requested_unspecified, requested_seconds, requested_fraction,
+  )
+  if offered_is_local &&
+    offered_state == Unspecified &&
+    requested_state == Infinite {
+    true
+  } else {
+    sedp_duration_satisfies_offered(
+      offered_unspecified, offered_seconds, offered_fraction, requested_unspecified,
+      requested_seconds, requested_fraction,
+    )
+  }
 }
 
 ///|

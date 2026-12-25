@@ -46,6 +46,31 @@ priv struct InboundDatagram {
 }
 
 ///|
+/// One endpoint-scoped or participant-scoped runtime error.
+///
+/// `entity_id` is the core publisher, subscription, client, or server id. An
+/// id of 0 denotes a participant-level failure such as a receive, send, or
+/// protocol error.
+#derive(Eq, Debug)
+pub struct EndpointErrorInfo {
+  priv entity_id : UInt64
+  priv error : @errors.RosError
+}
+
+///|
+/// Return the core entity id that produced the error, or 0 for a
+/// participant-level failure.
+pub fn EndpointErrorInfo::entity_id(self : EndpointErrorInfo) -> UInt64 {
+  self.entity_id
+}
+
+///|
+/// Return the structured error.
+pub fn EndpointErrorInfo::error(self : EndpointErrorInfo) -> @errors.RosError {
+  self.error
+}
+
+///|
 /// Sockets owned by one runtime participant.
 priv struct RuntimeSockets {
   spdp : @rtps_wire.Udp
@@ -74,6 +99,16 @@ const RUNTIME_INTERNAL_ENTITY_KEY_BASE : UInt32 = 0xFF0000U
 const RUNTIME_INTERNAL_ENTITY_KEY_MAX : UInt32 = 0xFFFFFFU
 
 ///|
+/// Bounded capacity of the endpoint error queue. The oldest error is dropped
+/// when the queue is full.
+const RUNTIME_ENDPOINT_ERROR_CAPACITY : Int32 = 64
+
+///|
+/// Bounded capacity of the semantic event queue. The oldest event is dropped
+/// when the queue is full.
+const RUNTIME_EVENT_CAPACITY : Int32 = 1024
+
+///|
 /// Shared state between the participant handle, its endpoint handles, and the
 /// driver task.
 ///
@@ -100,6 +135,59 @@ priv struct RuntimeShared {
   mut next_internal_entity_key : UInt32
   mut last_send_error : @errors.RosError?
   mut last_endpoint_error : @errors.RosError?
+  mut endpoint_errors : Array[EndpointErrorInfo]
+  mut events : Array[@dds_core.Event]
+  mut dropped_endpoint_errors : UInt64
+  mut dropped_events : UInt64
+}
+
+///|
+/// Record one endpoint or participant error without overwriting earlier
+/// errors. `last_endpoint_error` still tracks the most recent failure for
+/// debugging and backwards compatibility.
+fn RuntimeShared::record_endpoint_error(
+  self : RuntimeShared,
+  entity_id : UInt64,
+  error : @errors.RosError,
+) -> Unit {
+  self.last_endpoint_error = Some(error)
+  if self.endpoint_errors.length() >= RUNTIME_ENDPOINT_ERROR_CAPACITY {
+    ignore(self.endpoint_errors.remove(0))
+    self.dropped_endpoint_errors += 1UL
+  }
+  self.endpoint_errors.push({ entity_id, error, })
+}
+
+///|
+/// Append one semantic event to the bounded event queue, and mirror endpoint
+/// errors into the error queue. The caller is responsible for notifying
+/// waiters when an event is produced by a path that does not already drain the
+/// core.
+fn RuntimeShared::push_event(
+  self : RuntimeShared,
+  event : @dds_core.Event,
+) -> Unit {
+  if self.events.length() >= RUNTIME_EVENT_CAPACITY {
+    ignore(self.events.remove(0))
+    self.dropped_events += 1UL
+  }
+  self.events.push(event)
+  match event {
+    EndpointError(entity_id, error) =>
+      self.record_endpoint_error(entity_id, error)
+    _ => ()
+  }
+}
+
+///|
+/// Record a participant-level runtime failure and wake waiters so observers can
+/// drain the event queue.
+fn RuntimeShared::record_participant_error(
+  self : RuntimeShared,
+  error : @errors.RosError,
+) -> Unit {
+  self.push_event(EndpointError(0UL, error))
+  self.notify()
 }
 
 ///|
@@ -118,10 +206,7 @@ fn RuntimeShared::drain_core_locked(self : RuntimeShared) -> Unit {
   if events.length() > 0 {
     changed = true
     for event in events {
-      match event {
-        EndpointError(_, error) => self.last_endpoint_error = Some(error)
-        _ => ()
-      }
+      self.push_event(event)
     }
   }
   if changed {
@@ -143,10 +228,7 @@ fn RuntimeShared::drain_core_always(self : RuntimeShared) -> Unit {
   let events = self.core.take_events()
   if events.length() > 0 {
     for event in events {
-      match event {
-        EndpointError(_, error) => self.last_endpoint_error = Some(error)
-        _ => ()
-      }
+      self.push_event(event)
     }
     self.change.notify()
   }

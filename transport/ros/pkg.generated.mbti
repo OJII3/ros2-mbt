@@ -4,10 +4,12 @@ package "OJII3/ros2-mbt/transport/ros"
 import {
   "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/rmw",
+  "OJII3/ros2-mbt/rmw/dds/runtime",
   "OJII3/ros2-mbt/ros/endpoints",
   "OJII3/ros2-mbt/ros/messages/action_msgs",
   "OJII3/ros2-mbt/ros/messages/rcl_interfaces",
   "moonbitlang/core/async",
+  "moonbitlang/core/debug",
 }
 
 // Values
@@ -15,14 +17,38 @@ import {
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub struct CallbackError {
+  // private fields
+}
+pub fn CallbackError::error(Self) -> @errors.RosError
+pub fn CallbackError::node_name(Self) -> String
+pub fn CallbackError::node_namespace(Self) -> String
+pub fn CallbackError::source(Self) -> CallbackErrorSource
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CallbackErrorPolicy {
+  Continue
+  Stop
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CallbackErrorSource {
+  Subscription(String)
+  Timer(Int32)
+}
+
 pub struct Executor {
   // private fields
 }
 pub fn Executor::add_node(Self, RosNode) -> Result[Unit, @errors.RosError]
+pub fn Executor::callback_error_policy(Self) -> CallbackErrorPolicy
 pub fn Executor::is_running(Self) -> Bool
 pub fn Executor::new() -> Self
+pub fn Executor::set_callback_error_policy(Self, CallbackErrorPolicy) -> Unit
 pub fn Executor::shutdown(Self) -> Unit
 pub async fn Executor::spin(Self) -> Result[Unit, @errors.RosError]
+pub fn Executor::take_callback_errors(Self) -> Array[CallbackError]
 
 pub struct RosActionClient {
   // private fields
@@ -110,6 +136,7 @@ pub fn RosNode::create_timer(Self, Int32, async () -> Result[Unit, @errors.RosEr
 pub fn RosNode::graph(Self) -> @rmw.Graph
 pub async fn RosNode::new_ddsi(String, String, domain_id? : UInt32, participant_id? : UInt32, ip? : UInt32, multicast_interface? : UInt32) -> Result[Self, @errors.RosError]
 pub fn RosNode::spawn_driver(Self, @async.TaskGroup) -> Unit
+pub fn RosNode::take_endpoint_errors(Self) -> Array[@runtime.EndpointErrorInfo]
 
 pub struct RosNodePublisher[T] {
   // private fields
@@ -152,7 +179,7 @@ pub async fn[Req, Res] RosServiceClient::call(Self, @endpoints.RosServiceType[Re
 pub fn RosServiceClient::close(Self) -> Result[Unit, @errors.RosError]
 pub fn RosServiceClient::is_open(Self) -> Bool
 pub fn RosServiceClient::matched_server_count(Self) -> Int32
-pub async fn RosServiceClient::receive_response(Self, @rmw.RequestToken) -> Result[Bytes, @errors.RosError]
+pub async fn RosServiceClient::receive_response(Self, @rmw.RequestToken, timeout_ms? : Int32) -> Result[Bytes, @errors.RosError]
 pub fn RosServiceClient::request(Self, Bytes) -> Result[@rmw.RequestToken, @errors.RosError]
 pub fn RosServiceClient::service(Self) -> @endpoints.RosService
 pub fn RosServiceClient::service_name(Self) -> String

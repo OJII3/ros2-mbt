@@ -156,6 +156,47 @@ async test "service call times out without a matched server" {
 }
 
 ///|
+async test "service call times out waiting for a response" {
+  @async.with_timeout(10000, async fn() {
+    let server_node = test_node(27U, "/service_response_timeout", "server")
+    let client_node = test_node(27U, "/service_response_timeout", "client")
+    let service_type = test_add_two_ints_service_type()
+    let executor = Executor::new()
+    executor.add_node(server_node).unwrap()
+    executor.add_node(client_node).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      let server = server_node.create_service_server_for(service_type).unwrap()
+      let client = client_node
+        .create_service_client_for(service_type, timeout_ms=100)
+        .unwrap()
+      assert_true(test_wait_until(fn() { client.matched_server_count() > 0 }))
+      let started = @async.now()
+      match client.call(service_type, { a: 1L, b: 2L, }) {
+        Ok(_) => fail("the service call succeeded without a response")
+        Err(error) => assert_eq(error.kind(), Timeout)
+      }
+      assert_true(@async.now() - started >= 80L)
+      client.close().unwrap()
+      server.close().unwrap()
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    ignore(server_node.close())
+    ignore(client_node.close())
+  })
+}
+
+///|
 async test "service call wakes when the client closes" {
   @async.with_timeout(10000, async fn() {
     let node = test_node(23U, "/service_close", "client")

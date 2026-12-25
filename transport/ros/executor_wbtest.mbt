@@ -284,7 +284,7 @@ async test "node close wakes a blocked subscription take and ends the executor" 
 }
 
 ///|
-async test "executor propagates subscription callback errors" {
+async test "executor records subscription callback errors and keeps spinning" {
   @async.with_timeout(10000, async fn() {
     let talker = test_node(14U, "/executor_error", "talker")
     let listener = test_node(14U, "/executor_error", "listener")
@@ -328,6 +328,80 @@ async test "executor propagates subscription callback errors" {
         }),
       )
       publisher.publish(b"error").unwrap()
+      let deadline = @async.now() + 5000L
+      let mut errors : Array[CallbackError] = []
+      while @async.now() < deadline && errors.length() == 0 {
+        errors = executor.take_callback_errors()
+        if errors.length() == 0 {
+          @async.sleep(1)
+        }
+      }
+      assert_eq(errors.length(), 1)
+      assert_eq(errors[0].source(), Subscription("/error_chatter"))
+      assert_eq(errors[0].node_namespace(), "/executor_error")
+      assert_eq(errors[0].node_name(), "listener")
+      assert_eq(errors[0].error().kind(), Io)
+      assert_eq(errors[0].error().message(), "subscription callback failure")
+      assert_true(executor.is_running())
+      assert_true(!spin_done)
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    ignore(talker.close())
+    ignore(listener.close())
+  })
+}
+
+///|
+async test "executor stops on callback errors when configured to stop" {
+  @async.with_timeout(10000, async fn() {
+    let talker = test_node(19U, "/executor_error_stop", "talker")
+    let listener = test_node(19U, "/executor_error_stop", "listener")
+    let topic = @ros_types.RosTopic::from_name(
+      "/error_stop_chatter", "std_msgs", "msg", "String",
+    ).unwrap()
+    let publisher = talker
+      .create_publisher(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let subscription = listener
+      .create_subscription(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        fn(_payload : Bytes) {
+          Err(@errors.RosError::io("subscription callback failure"))
+        },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let executor = Executor::new()
+    executor.set_callback_error_policy(Stop)
+    assert_eq(executor.callback_error_policy(), Stop)
+    executor.add_node(talker).unwrap()
+    executor.add_node(listener).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      assert_true(
+        test_wait_until(fn() {
+          publisher.subscriber_count() > 0 &&
+          test_subscription_matched(subscription)
+        }),
+      )
+      publisher.publish(b"error").unwrap()
       while !spin_done {
         @async.sleep(1)
       }
@@ -337,10 +411,59 @@ async test "executor propagates subscription callback errors" {
         assert_eq(error.kind(), Io)
         assert_eq(error.message(), "subscription callback failure")
       }
-      Ok(_) => fail("the subscription callback error must propagate")
+      Ok(_) => fail("the subscription callback error must stop the executor")
     }
+    let errors = executor.take_callback_errors()
+    assert_eq(errors.length(), 1)
+    assert_eq(errors[0].source(), Subscription("/error_stop_chatter"))
     ignore(talker.close())
     ignore(listener.close())
+  })
+}
+
+///|
+async test "executor records timer callback errors and keeps the timer active" {
+  @async.with_timeout(10000, async fn() {
+    let node = test_node(26U, "/executor_timer_error", "node")
+    let executor = Executor::new()
+    executor.add_node(node).unwrap()
+    let mut runs = 0
+    let timer = node
+      .create_timer(10, fn() {
+        runs += 1
+        Err(@errors.RosError::io("timer callback failure"))
+      })
+      .unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      let deadline = @async.now() + 5000L
+      let mut errors : Array[CallbackError] = []
+      while @async.now() < deadline && errors.length() == 0 {
+        errors = executor.take_callback_errors()
+        if errors.length() == 0 {
+          @async.sleep(1)
+        }
+      }
+      assert_true(errors.length() > 0)
+      assert_eq(errors[0].source(), Timer(10))
+      assert_eq(errors[0].error().kind(), Io)
+      assert_true(timer.is_active())
+      assert_true(executor.is_running())
+      let runs_before = runs
+      assert_true(test_wait_until(fn() { runs > runs_before }))
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    ignore(node.close())
   })
 }
 

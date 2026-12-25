@@ -1,0 +1,23 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "OJII3/ros2-mbt/duration/spec"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn duration_satisfies_offered(DurationState, UInt64, UInt64, DurationState, UInt64, UInt64) -> Bool
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum DurationState {
+  Unspecified
+  Finite
+  Infinite
+}
+
+// Type aliases
+
+// Traits

@@ -889,3 +889,149 @@ async test "runtime driver cancellation flushes queued outbox effects" {
 async test "runtime driver cancellation during a send batch keeps effects" {
   runtime_test_cancel_driver_flushes(235, 237, 116U, 117U, 64, true)
 }
+
+///|
+async test "runtime preserves endpoint error ids and semantic events" {
+  let participant = runtime_test_participant(
+    runtime_test_prefix(241),
+    "/runtime",
+    "errors",
+  ).unwrap()
+  let first = @errors.RosError::capacity_exceeded("first endpoint error")
+  let second = @errors.RosError::io("second endpoint error")
+  ignore(participant.take_events())
+  ignore(participant.take_endpoint_errors())
+  participant.shared.push_event(EndpointError(7UL, first))
+  participant.shared.push_event(EndpointError(9UL, second))
+  let errors = participant.take_endpoint_errors()
+  assert_eq(errors.length(), 2)
+  assert_eq(errors[0].entity_id(), 7UL)
+  assert_eq(errors[0].error(), first)
+  assert_eq(errors[1].entity_id(), 9UL)
+  assert_eq(errors[1].error(), second)
+  assert_eq(participant.last_endpoint_error(), Some(second))
+  assert_eq(participant.take_endpoint_errors().length(), 0)
+  let events = participant.take_events()
+  assert_eq(events.length(), 2)
+  let mut matched = 0
+  for event in events {
+    match event {
+      EndpointError(id, _) if id == 7UL || id == 9UL => matched += 1
+      _ => ()
+    }
+  }
+  assert_eq(matched, 2)
+  assert_eq(participant.take_events().length(), 0)
+  participant.close().unwrap()
+}
+
+///|
+async test "runtime surfaces sample events and subscription overflow endpoint errors" {
+  @async.with_timeout(15000, async fn() {
+    let publisher_participant = runtime_test_participant(
+      runtime_test_prefix(243),
+      "/runtime",
+      "talker",
+    ).unwrap()
+    let subscriber_participant = runtime_test_participant(
+      runtime_test_prefix(245),
+      "/runtime",
+      "listener",
+    ).unwrap()
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => { publisher_participant.run() }
+      group.spawn_bg(no_wait=true) <| () => { subscriber_participant.run() }
+      let keep_all = @rmw.Qos::new(Reliable, Volatile, KeepAll, 0)
+      let publisher = publisher_participant
+        .create_publisher(
+          @rmw.PublisherOptions::new(
+            "/runtime_overflow", "std_msgs/msg/String", "", keep_all,
+          ),
+        )
+        .unwrap()
+      let subscription = subscriber_participant
+        .create_subscription(
+          @rmw.SubscriptionOptions::new(
+            "/runtime_overflow", "std_msgs/msg/String", "", keep_all,
+          ),
+        )
+        .unwrap()
+      assert_true(runtime_wait_for_pubsub_match(publisher, subscription, 5000))
+      ignore(publisher_participant.take_events())
+      ignore(subscriber_participant.take_events())
+      for _ in 0..<70 {
+        publisher.publish(b"overflow").unwrap()
+      }
+      let deadline = @async.now() + 5000L
+      let mut overflow_error = false
+      while @async.now() < deadline && !overflow_error {
+        for error in subscriber_participant.take_endpoint_errors() {
+          if error.entity_id() == subscription.id &&
+            error.error().kind() == CapacityExceeded {
+            overflow_error = true
+          }
+        }
+        if !overflow_error {
+          @async.sleep(10)
+        }
+      }
+      assert_true(overflow_error)
+      let mut sample_event = false
+      for event in subscriber_participant.take_events() {
+        match event {
+          SampleAvailable(id) =>
+            if id == subscription.id {
+              sample_event = true
+            }
+          _ => ()
+        }
+      }
+      assert_true(sample_event)
+      subscription.close().unwrap()
+      publisher.close().unwrap()
+      subscriber_participant.close().unwrap()
+      publisher_participant.close().unwrap()
+    }
+  })
+}
+
+///|
+async test "runtime client response wait honors a timeout" {
+  @async.with_timeout(10000, async fn() {
+    let participant = runtime_test_participant(
+      runtime_test_prefix(247),
+      "/runtime",
+      "client_timeout",
+    ).unwrap()
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => { participant.run() }
+      let client = participant
+        .create_client(
+          @rmw.ServiceOptions::new(
+            "/runtime_no_server",
+            "std_srvs/srv/Empty",
+            "",
+            "",
+            @rmw.Qos::services_default(),
+          ),
+        )
+        .unwrap()
+      let token = client.request(b"request").unwrap()
+      let started = @async.now()
+      match client.receive_response(token, timeout_ms=50) {
+        Err(error) => {
+          assert_eq(error.kind(), Timeout)
+          assert_true(error.message().contains("50 ms"))
+        }
+        Ok(_) => fail("the response wait must time out")
+      }
+      assert_true(@async.now() - started >= 40L)
+      match client.receive_response(token, timeout_ms=0) {
+        Err(error) => assert_eq(error.kind(), InvalidArgument)
+        Ok(_) => fail("a non-positive response timeout must be rejected")
+      }
+      client.close().unwrap()
+      participant.close().unwrap()
+    }
+  })
+}

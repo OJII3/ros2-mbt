@@ -1,0 +1,37 @@
+///|
+/// Three-state offered/requested duration compatibility from
+/// `rmw_dds_common`, expressed over a canonical seconds/fraction
+/// representation. `offered_unspecified` and `offered_infinite` are mutually
+/// exclusive; the same holds for the requested side.
+predicate duration_satisfies_offered_model(
+  offered_unspecified : Bool,
+  offered_infinite : Bool,
+  offered_seconds : UInt64,
+  offered_fraction : UInt64,
+  requested_unspecified : Bool,
+  requested_infinite : Bool,
+  requested_seconds : UInt64,
+  requested_fraction : UInt64,
+) {
+  if offered_unspecified {
+    requested_unspecified
+  } else {
+    if requested_unspecified {
+      true
+    } else {
+      if offered_infinite {
+        requested_infinite
+      } else {
+        if requested_infinite {
+          true
+        } else {
+          offered_seconds < requested_seconds ||
+          (
+            offered_seconds == requested_seconds &&
+            offered_fraction <= requested_fraction
+          )
+        }
+      }
+    }
+  }
+}

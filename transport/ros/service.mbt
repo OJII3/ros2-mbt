@@ -4,7 +4,8 @@
 /// `call` encodes a typed request, waits for a matched server, sends the
 /// request, and waits for the matching response. The raw payload methods
 /// expose the runtime's synchronous `request` and asynchronous
-/// `receive_response` operations.
+/// `receive_response` operations. `timeout_ms` bounds the whole `call`
+/// operation, including both the discovery match wait and the response wait.
 pub struct RosServiceClient {
   priv participant : @runtime.DdsParticipant
   priv service : @ros_types.RosService
@@ -181,8 +182,15 @@ pub async fn[Req, Res] RosServiceClient::call(
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  let deadline = @async.now() + self.timeout_ms.to_int64()
   match
-    ros_wait_for_client_ready(self.participant, self.handle, self.timeout_ms) {
+    ros_wait_for_client_ready_until(
+      self.participant,
+      self.handle,
+      deadline,
+      self.timeout_ms,
+      "the ROS service call",
+    ) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
@@ -190,7 +198,14 @@ pub async fn[Req, Res] RosServiceClient::call(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let response = match self.handle.receive_response(token) {
+  let response = match
+    ros_receive_response_until(
+      self.handle,
+      token,
+      deadline,
+      self.timeout_ms,
+      "the ROS service call",
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -222,14 +237,17 @@ pub fn RosServiceClient::request(
 /// Wait for and return the serialized response for a request token.
 ///
 /// This is the raw payload API; prefer `call` with a `RosServiceType`.
+/// `timeout_ms` optionally bounds the wait; when omitted, the wait ends only
+/// when a response arrives or the client/participant closes.
 pub async fn RosServiceClient::receive_response(
   self : RosServiceClient,
   request_token : @rmw.RequestToken,
+  timeout_ms? : Int32,
 ) -> Result[Bytes, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  self.handle.receive_response(request_token)
+  self.handle.receive_response(request_token, timeout_ms?)
 }
 
 ///|
