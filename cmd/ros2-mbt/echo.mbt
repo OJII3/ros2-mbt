@@ -44,7 +44,7 @@ async fn run_topic_echo(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  with_cli_session(false, spin_time_ms, false, async fn(cli) {
+  with_cli_session(spin_time_ms, async fn(cli) {
     let publication = match find_topic_publication(cli.participant, ros_name) {
       Ok(value) => value
       Err(message) => return Err(message)

@@ -12,9 +12,7 @@ pub struct PublisherHandle {
 }
 
 ///|
-/// Publish one serialized payload. The core advances immediately and its
-/// effects are sent by the driver in FIFO order.
-pub fn PublisherHandle::publish(
+fn publisher_publish_impl(
   self : PublisherHandle,
   payload : Bytes,
 ) -> Result[Unit, @errors.RosError] {
@@ -41,8 +39,17 @@ pub fn PublisherHandle::publish(
 }
 
 ///|
-/// Close the publisher and dispose its SEDP endpoint. Idempotent.
-pub fn PublisherHandle::close(
+/// Publish one serialized payload. The core advances immediately and its
+/// effects are sent by the driver in FIFO order.
+pub fn PublisherHandle::publish(
+  self : PublisherHandle,
+  payload : Bytes,
+) -> Result[Unit, @errors.RosError] {
+  publisher_publish_impl(self, payload)
+}
+
+///|
+fn publisher_close_impl(
   self : PublisherHandle,
 ) -> Result[Unit, @errors.RosError] {
   if self.closed {
@@ -56,6 +63,14 @@ pub fn PublisherHandle::close(
   self.participant.shared.drain_core_locked()
   self.participant.shared.notify()
   result
+}
+
+///|
+/// Close the publisher and dispose its SEDP endpoint. Idempotent.
+pub fn PublisherHandle::close(
+  self : PublisherHandle,
+) -> Result[Unit, @errors.RosError] {
+  publisher_close_impl(self)
 }
 
 ///|
@@ -182,9 +197,7 @@ pub async fn SubscriptionHandle::take(
 }
 
 ///|
-/// Close the subscription, discard queued samples, and dispose its SEDP
-/// endpoint. Idempotent; wakes blocked `take` waiters.
-pub fn SubscriptionHandle::close(
+fn subscription_close_impl(
   self : SubscriptionHandle,
 ) -> Result[Unit, @errors.RosError] {
   if self.closed {
@@ -198,6 +211,15 @@ pub fn SubscriptionHandle::close(
   self.participant.shared.drain_core_locked()
   self.participant.shared.notify()
   result
+}
+
+///|
+/// Close the subscription, discard queued samples, and dispose its SEDP
+/// endpoint. Idempotent; wakes blocked `take` waiters.
+pub fn SubscriptionHandle::close(
+  self : SubscriptionHandle,
+) -> Result[Unit, @errors.RosError] {
+  subscription_close_impl(self)
 }
 
 ///|
@@ -260,8 +282,7 @@ pub struct ClientHandle {
 }
 
 ///|
-/// Send one serialized request and return its opaque correlation token.
-pub fn ClientHandle::request(
+fn client_request_impl(
   self : ClientHandle,
   payload : Bytes,
 ) -> Result[@rmw.RequestToken, @errors.RosError] {
@@ -288,9 +309,16 @@ pub fn ClientHandle::request(
 }
 
 ///|
-/// Take a matching response without blocking. Returns `Ok(None)` when the
-/// token is still outstanding.
-pub fn ClientHandle::try_receive_response(
+/// Send one serialized request and return its opaque correlation token.
+pub fn ClientHandle::request(
+  self : ClientHandle,
+  payload : Bytes,
+) -> Result[@rmw.RequestToken, @errors.RosError] {
+  client_request_impl(self, payload)
+}
+
+///|
+fn client_try_receive_response_impl(
   self : ClientHandle,
   token : @rmw.RequestToken,
 ) -> Result[Bytes?, @errors.RosError] {
@@ -307,6 +335,16 @@ pub fn ClientHandle::try_receive_response(
   let result = self.participant.shared.core.take_response_now(self.id, token)
   self.participant.shared.drain_core_locked()
   result
+}
+
+///|
+/// Take a matching response without blocking. Returns `Ok(None)` when the
+/// token is still outstanding.
+pub fn ClientHandle::try_receive_response(
+  self : ClientHandle,
+  token : @rmw.RequestToken,
+) -> Result[Bytes?, @errors.RosError] {
+  client_try_receive_response_impl(self, token)
 }
 
 ///|
@@ -367,9 +405,7 @@ pub async fn ClientHandle::call(
 }
 
 ///|
-/// Close the service client and dispose its request/response endpoints.
-/// Idempotent; wakes blocked response waiters.
-pub fn ClientHandle::close(
+fn client_close_impl(
   self : ClientHandle,
 ) -> Result[Unit, @errors.RosError] {
   if self.closed {
@@ -383,6 +419,15 @@ pub fn ClientHandle::close(
   self.participant.shared.drain_core_locked()
   self.participant.shared.notify()
   result
+}
+
+///|
+/// Close the service client and dispose its request/response endpoints.
+/// Idempotent; wakes blocked response waiters.
+pub fn ClientHandle::close(
+  self : ClientHandle,
+) -> Result[Unit, @errors.RosError] {
+  client_close_impl(self)
 }
 
 ///|
@@ -515,9 +560,7 @@ pub async fn ServiceHandle::take_request(
 }
 
 ///|
-/// Send a response for a previously taken request. Core updates are
-/// synchronous; the driver sends the resulting datagrams.
-pub fn ServiceHandle::respond(
+fn service_respond_impl(
   self : ServiceHandle,
   request : @rmw.ServiceRequest,
   payload : Bytes,
@@ -546,9 +589,18 @@ pub fn ServiceHandle::respond(
 }
 
 ///|
-/// Close the service server and dispose its request/response endpoints.
-/// Idempotent; wakes blocked request waiters.
-pub fn ServiceHandle::close(
+/// Send a response for a previously taken request. Core updates are
+/// synchronous; the driver sends the resulting datagrams.
+pub fn ServiceHandle::respond(
+  self : ServiceHandle,
+  request : @rmw.ServiceRequest,
+  payload : Bytes,
+) -> Result[Unit, @errors.RosError] {
+  service_respond_impl(self, request, payload)
+}
+
+///|
+fn service_close_impl(
   self : ServiceHandle,
 ) -> Result[Unit, @errors.RosError] {
   if self.closed {
@@ -562,6 +614,15 @@ pub fn ServiceHandle::close(
   self.participant.shared.drain_core_locked()
   self.participant.shared.notify()
   result
+}
+
+///|
+/// Close the service server and dispose its request/response endpoints.
+/// Idempotent; wakes blocked request waiters.
+pub fn ServiceHandle::close(
+  self : ServiceHandle,
+) -> Result[Unit, @errors.RosError] {
+  service_close_impl(self)
 }
 
 ///|
@@ -614,4 +675,131 @@ pub fn ServiceHandle::pending_request_count(
 /// Return whether this handle is still usable.
 pub fn ServiceHandle::is_active(self : ServiceHandle) -> Bool {
   !self.closed && !self.participant.is_closed()
+}
+
+///|
+pub impl @rmw.Publisher for PublisherHandle with fn publish(self, payload) {
+  publisher_publish_impl(self, payload)
+}
+
+///|
+pub impl @rmw.Publisher for PublisherHandle with fn topic_name(self) {
+  self.topic_name
+}
+
+///|
+pub impl @rmw.Publisher for PublisherHandle with fn type_name(self) {
+  self.type_name
+}
+
+///|
+pub impl @rmw.Publisher for PublisherHandle with fn type_hash(self) {
+  self.type_hash
+}
+
+///|
+pub impl @rmw.Publisher for PublisherHandle with fn qos(self) {
+  self.qos
+}
+
+///|
+pub impl @rmw.Publisher for PublisherHandle with fn close(self) {
+  publisher_close_impl(self)
+}
+
+///|
+pub impl @rmw.Subscription for SubscriptionHandle with fn take_now(self) {
+  self.try_take()
+}
+
+///|
+pub impl @rmw.Subscription for SubscriptionHandle with fn topic_name(self) {
+  self.topic_name
+}
+
+///|
+pub impl @rmw.Subscription for SubscriptionHandle with fn type_name(self) {
+  self.type_name
+}
+
+///|
+pub impl @rmw.Subscription for SubscriptionHandle with fn type_hash(self) {
+  self.type_hash
+}
+
+///|
+pub impl @rmw.Subscription for SubscriptionHandle with fn qos(self) {
+  self.qos
+}
+
+///|
+pub impl @rmw.Subscription for SubscriptionHandle with fn close(self) {
+  subscription_close_impl(self)
+}
+
+///|
+pub impl @rmw.Client for ClientHandle with fn request(self, payload) {
+  client_request_impl(self, payload)
+}
+
+///|
+pub impl @rmw.Client for ClientHandle with fn try_receive_response(
+  self,
+  token,
+) {
+  client_try_receive_response_impl(self, token)
+}
+
+///|
+pub impl @rmw.Client for ClientHandle with fn service_name(self) {
+  self.service_name
+}
+
+///|
+pub impl @rmw.Client for ClientHandle with fn type_name(self) {
+  self.type_name
+}
+
+///|
+pub impl @rmw.Client for ClientHandle with fn qos(self) {
+  self.qos
+}
+
+///|
+pub impl @rmw.Client for ClientHandle with fn close(self) {
+  client_close_impl(self)
+}
+
+///|
+pub impl @rmw.Service for ServiceHandle with fn take_request_now(self) {
+  self.try_take_request()
+}
+
+///|
+pub impl @rmw.Service for ServiceHandle with fn respond(
+  self,
+  request,
+  payload,
+) {
+  service_respond_impl(self, request, payload)
+}
+
+///|
+pub impl @rmw.Service for ServiceHandle with fn service_name(self) {
+  self.service_name
+}
+
+///|
+pub impl @rmw.Service for ServiceHandle with fn type_name(self) {
+  self.type_name
+}
+
+///|
+pub impl @rmw.Service for ServiceHandle with fn qos(self) {
+  self.qos
+}
+
+///|
+pub impl @rmw.Service for ServiceHandle with fn close(self) {
+  service_close_impl(self)
 }

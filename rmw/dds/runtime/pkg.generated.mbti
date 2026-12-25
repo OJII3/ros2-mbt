@@ -28,6 +28,7 @@ pub fn ClientHandle::response_type_hash(Self) -> String
 pub fn ClientHandle::service_name(Self) -> String
 pub fn ClientHandle::try_receive_response(Self, @rmw.RequestToken) -> Result[Bytes?, @errors.RosError]
 pub fn ClientHandle::type_name(Self) -> String
+pub impl @rmw.Client for ClientHandle
 
 pub struct DdsParticipant {
   // private fields
@@ -71,6 +72,7 @@ pub fn PublisherHandle::subscriber_count(Self) -> Result[Int32, @errors.RosError
 pub fn PublisherHandle::topic_name(Self) -> String
 pub fn PublisherHandle::type_hash(Self) -> String
 pub fn PublisherHandle::type_name(Self) -> String
+pub impl @rmw.Publisher for PublisherHandle
 
 pub struct ServiceHandle {
   // private fields
@@ -87,6 +89,7 @@ pub fn ServiceHandle::service_name(Self) -> String
 pub async fn ServiceHandle::take_request(Self) -> Result[@rmw.ServiceRequest?, @errors.RosError]
 pub fn ServiceHandle::try_take_request(Self) -> Result[@rmw.ServiceRequest?, @errors.RosError]
 pub fn ServiceHandle::type_name(Self) -> String
+pub impl @rmw.Service for ServiceHandle
 
 pub struct SubscriptionHandle {
   // private fields
@@ -101,6 +104,7 @@ pub fn SubscriptionHandle::topic_name(Self) -> String
 pub fn SubscriptionHandle::try_take(Self) -> Result[Bytes?, @errors.RosError]
 pub fn SubscriptionHandle::type_hash(Self) -> String
 pub fn SubscriptionHandle::type_name(Self) -> String
+pub impl @rmw.Subscription for SubscriptionHandle
 
 // Type aliases
 

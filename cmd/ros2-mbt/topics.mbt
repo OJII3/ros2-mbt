@@ -51,7 +51,7 @@ fn add_topic_endpoint(
 
 ///|
 fn topic_summaries(
-  graph : @rmw_dds.RosDiscoveryGraph,
+  graph : @dds_core.RosDiscoveryGraph,
   include_hidden_topics : Bool,
 ) -> Array[TopicSummary] {
   let topics : Array[TopicSummary] = []
@@ -136,10 +136,13 @@ async fn run_topic_list(
   count_topics : Bool,
   include_hidden_topics : Bool,
 ) -> Result[Unit, @errors.RosError] {
-  with_cli_session(false, spin_time_ms, false, async fn(cli) {
+  with_cli_session(spin_time_ms, async fn(cli) {
     @async.pause()
     print_topic_summaries(
-      topic_summaries(cli.participant.graph(), include_hidden_topics),
+      topic_summaries(
+        cli.participant.ros_discovery_graph(),
+        include_hidden_topics,
+      ),
       show_types,
       verbose,
       count_topics,

@@ -1,131 +1,78 @@
 ///|
-const CLI_DISCOVERY_INTERVAL_MS : Int32 = 1000
-
-///|
 const CLI_DISCOVERY_POLL_MS : Int32 = 100
 
 ///|
-const CLI_GRAPH_SAMPLE_POLL_MS : Int32 = 5
+const CLI_NODE_NAMESPACE : String = "/"
 
 ///|
-const CLI_SUBSCRIPTION_ENTITY_KIND : Byte = 0x04
+const CLI_NODE_NAME : String = "ros2-mbt"
 
 ///|
 struct CliParticipant {
-  participant : @rmw_dds.RosParticipant
-  prefix : @rtps.GuidPrefix
-  vendor_id : @rtps.VendorId
-  mut closed : Bool
+  participant : @runtime.DdsParticipant
 }
 
 ///|
-fn CliParticipant::close(self : CliParticipant) -> Unit {
-  if !self.closed {
-    self.closed = true
-    self.participant.close()
-  }
+async fn CliParticipant::close(
+  self : CliParticipant,
+) -> Result[Unit, @errors.RosError] {
+  self.participant.close()
 }
 
 ///|
-async fn new_cli_participant(
-  register_graph : Bool,
-) -> Result[CliParticipant, @errors.RosError] {
+async fn new_cli_participant() -> Result[CliParticipant, @errors.RosError] {
   let config = match @config.load() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let prefix_bytes = match @env.rand(12) {
-    Some(value) => value.to_array()
-    None =>
-      return Err(
-        @errors.RosError::io(
-          "secure randomness is unavailable for a DDS GUID prefix",
-        ),
-      )
-  }
-  let prefix = match @rtps.GuidPrefix::from_array(prefix_bytes) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let vendor_id = @rtps.VendorId::new(1, 15)
   let multicast_interface = match config.multicast_interface {
     Some(ip) => ip
     None => config.ip
   }
   let participant = match
-    @rmw_dds.RosParticipant::new_ddsi_auto(
-      guid_prefix=prefix,
-      vendor_id~,
+    @runtime.DdsParticipant::new_ddsi(
+      CLI_NODE_NAMESPACE,
+      CLI_NODE_NAME,
       domain_id=config.domain_id,
       ip=config.ip,
+      multicast_interface~,
       lease_seconds=60,
       first_sequence_number=1L,
-      multicast_interface~,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let cli = CliParticipant::{ participant, prefix, vendor_id, closed: false, }
-  if register_graph {
-    match participant.register_default_ros_discovery_info() {
-      Ok(_) => ()
-      Err(message) => {
-        cli.close()
-        return Err(message)
-      }
-    }
-  }
-  Ok(cli)
+  Ok({ participant, })
 }
 
 ///|
 async fn[T] with_cli_participant(
-  register_graph : Bool,
   operation : async (CliParticipant) -> Result[T, @errors.RosError],
 ) -> Result[T, @errors.RosError] {
-  let cli = match new_cli_participant(register_graph) {
+  let cli = match new_cli_participant() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  defer cli.close()
   let mut result : Result[T, @errors.RosError] = Err(
     @errors.RosError::invalid_state("CLI session operation did not run"),
   )
   @async.with_task_group() <| group => {
-    group.spawn_bg(no_wait=true) <| () => {
-      match cli.participant.announce_spdp_forever(CLI_DISCOVERY_INTERVAL_MS) {
-        Ok(_) => ()
-        Err(message) =>
-          println(
-            "error: discovery announcement failed: " + message.to_string(),
-          )
-      }
-    }
+    cli.participant.spawn_driver(group)
     result = operation(cli)
+    match cli.close() {
+      Ok(_) => ()
+      Err(message) =>
+        match result {
+          Ok(_) => result = Err(message)
+          Err(_) => ()
+        }
+    }
   }
   result
 }
 
 ///|
-async fn receive_graph_samples(
-  participant : @rmw_dds.RosParticipant,
-) -> Result[Unit, @errors.RosError] {
-  if participant.ros_discovery_subscription_count() == 0 {
-    return Ok(())
-  }
-  match
-    participant.receive_ros_discovery_info(timeout_ms=CLI_GRAPH_SAMPLE_POLL_MS) {
-    Ok(_) => Ok(())
-    Err(message) => Err(message)
-  }
-}
-
-///|
-async fn spin_discovery(
-  participant : @rmw_dds.RosParticipant,
-  duration_ms : Int32,
-  collect_graph : Bool,
-) -> Result[Unit, @errors.RosError] {
+async fn spin_discovery(duration_ms : Int32) -> Result[Unit, @errors.RosError] {
   if duration_ms <= 0 {
     return Err(
       @errors.RosError::invalid_argument(
@@ -133,40 +80,17 @@ async fn spin_discovery(
       ),
     )
   }
-  let deadline = @async.now() + duration_ms.to_int64()
-  while true {
-    let remaining_ms = (deadline - @async.now()).to_int()
-    if remaining_ms <= 0 {
-      return Ok(())
-    }
-    let timeout_ms = remaining_ms.min(CLI_DISCOVERY_POLL_MS)
-    match
-      @async.with_timeout_opt(timeout_ms, async fn() {
-        participant.receive_discovery_once()
-      }) {
-      None => ()
-      Some(Ok(_)) => ()
-      Some(Err(message)) => return Err(message)
-    }
-    if collect_graph {
-      if receive_graph_samples(participant) is Err(message) {
-        return Err(message)
-      }
-    }
-  } nobreak {
-    Err(@errors.RosError::invalid_state("discovery loop stopped"))
-  }
+  @async.sleep(duration_ms.to_int())
+  Ok(())
 }
 
 ///|
 async fn[T] with_cli_session(
-  register_graph : Bool,
   spin_time_ms : Int32,
-  collect_graph : Bool,
   operation : async (CliParticipant) -> Result[T, @errors.RosError],
 ) -> Result[T, @errors.RosError] {
-  with_cli_participant(register_graph, async fn(cli) {
-    match spin_discovery(cli.participant, spin_time_ms, collect_graph) {
+  with_cli_participant(async fn(cli) {
+    match spin_discovery(spin_time_ms) {
       Ok(_) => ()
       Err(message) => return Err(message)
     }
@@ -191,7 +115,7 @@ fn normalize_ros_topic_name(name : String) -> Result[String, @errors.RosError] {
 
 ///|
 fn find_topic_publication(
-  participant : @rmw_dds.RosParticipant,
+  participant : @runtime.DdsParticipant,
   ros_name : String,
 ) -> Result[@rtps.SedpEndpointData, @errors.RosError] {
   let dds_name = match @ros.ros_topic_to_dds(ros_name) {
@@ -199,7 +123,7 @@ fn find_topic_publication(
     Err(message) => return Err(message)
   }
   let mut first_publication : @rtps.SedpEndpointData? = None
-  for publication in participant.graph().publications() {
+  for publication in participant.ros_discovery_graph().publications() {
     if publication.topic_name() != dds_name {
       continue
     }
@@ -226,18 +150,23 @@ fn find_topic_publication(
 }
 
 ///|
-enum CliTopicSubscription {
-  Reliable(@rmw_dds.ReliableRosSubscription)
-  BestEffort(@rmw_dds.RosSubscription)
+struct CliTopicSubscription {
+  handle : @runtime.SubscriptionHandle
 }
 
 ///|
 async fn CliTopicSubscription::receive(
   self : CliTopicSubscription,
 ) -> Result[Bytes, @errors.RosError] {
-  match self {
-    Reliable(subscription) => subscription.receive().map(fn(pair) { pair.0 })
-    BestEffort(subscription) => subscription.receive().map(fn(pair) { pair.0 })
+  match self.handle.take() {
+    Ok(Some(payload)) => Ok(payload)
+    Ok(None) =>
+      Err(
+        @errors.RosError::invalid_state(
+          "the subscription did not produce a sample",
+        ),
+      )
+    Err(message) => Err(message)
   }
 }
 
@@ -261,65 +190,34 @@ async fn[T] with_topic_subscription(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let requested_qos = @rtps.SedpQos::new(
-    publisher_qos.reliability(),
-    publisher_qos.durability(),
-    publisher_qos.history(),
-    publisher_qos.depth(),
-  )
-  let reader_id = match
-    cli.participant.allocate_endpoint_id(CLI_SUBSCRIPTION_ENTITY_KIND) {
-    Ok(value) => value
+  let type_hash = match publication.type_hash() {
+    Ok(Some(value)) => value
+    Ok(None) => ""
     Err(message) => return Err(message)
   }
-  match
-    cli.participant.register_topic_endpoint(
-      topic,
-      Subscription,
-      reader_id,
-      requested_qos,
-    ) {
-    Ok(_) => ()
-    Err(message) => return Err(message)
-  }
-  let (discovery, user_socket) = match cli.participant.into_parts() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  defer {
-    user_socket.close()
-    discovery.close()
-  }
-  let is_reliable = publisher_qos.reliability() == @rtps.RELIABILITY_RELIABLE
-  let subscription = if is_reliable {
-    let reliable = match
-      @rmw_dds.ReliableRosSubscription::new_for_publication(
-        @rmw_dds.ReliableRosSubscriptionConfig::new(
-          topic~,
-          socket=user_socket,
-          guid_prefix=cli.prefix,
-          vendor_id=cli.vendor_id,
-          reader_id~,
-          publication~,
-        ),
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    Reliable(reliable)
+  let qos = if publisher_qos.reliability() == @rtps.RELIABILITY_RELIABLE {
+    @rmw.Qos::reliable(depth=10)
   } else {
-    let best_effort = match
-      @rmw_dds.RosSubscription::new_for_publication(
-        topic,
-        user_socket,
-        reader_id,
-        publication,
-        participant_prefix=cli.prefix,
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    BestEffort(best_effort)
+    @rmw.Qos::best_effort(depth=10)
   }
-  operation(subscription)
+  let options = @rmw.SubscriptionOptions::new(
+    topic.ros_name(),
+    topic.type_identity().to_type_path(),
+    type_hash,
+    qos,
+  )
+  let handle = match cli.participant.create_subscription(options) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let subscription = CliTopicSubscription::{ handle, }
+  let result = operation(subscription)
+  match handle.close() {
+    Ok(_) => result
+    Err(message) =>
+      match result {
+        Ok(_) => Err(message)
+        Err(existing) => Err(existing)
+      }
+  }
 }

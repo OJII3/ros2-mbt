@@ -3,14 +3,15 @@
 ///
 /// The facade re-exports the high-level node, executor, service, action, and
 /// parameter wrappers from `transport/ros` together with the RMW-neutral
-/// contracts and data types from `rmw`: `Qos`, `Graph`, endpoint options,
-/// service requests, and the `Node`, `NodeFactory`, `Publisher`,
-/// `Subscription`, `Client`, `Service`, `Context`, `ContextFactory`, and
-/// `TypeSupport` traits. The high-level wrappers are backed by the async
-/// `rmw/dds/runtime` participant handles.
+/// data types and synchronous endpoint contracts from `rmw`: `Qos`, `Graph`,
+/// endpoint options, service requests, and the `Publisher`, `Subscription`,
+/// `Client`, `Service`, and `TypeSupport` traits. The high-level wrappers are
+/// backed by the async `rmw/dds/runtime` participant handles; waiting belongs
+/// to that runtime, while `rmw` contracts remain synchronous and
+/// non-blocking.
 ///
-/// Canonical subpackages (`transport/ros`, `rmw`, `rmw/dds`, `rtps/core`,
-/// `rtps/discovery`, `rtps/discovery_session`, and `rtps/wire`) remain
+/// Canonical subpackages (`transport/ros`, `rmw`, `rmw/dds/core`,
+/// `rmw/dds/runtime`, `rtps/core`, `rtps/discovery`, and `rtps/wire`) remain
 /// importable directly when lower-level types are needed.
 
 ///|
@@ -41,8 +42,6 @@ pub using @rmw {
   DURATION_UNSPECIFIED_NANOSECONDS,
   DURATION_UNSPECIFIED_SECONDS,
   trait Client,
-  trait Context,
-  trait ContextFactory,
   type Duration,
   type Durability,
   type EndpointInfo,
@@ -51,8 +50,6 @@ pub using @rmw {
   type GraphBuilder,
   type History,
   type Liveliness,
-  trait Node,
-  trait NodeFactory,
   type NodeInfo,
   trait Publisher,
   type PublisherOptions,
