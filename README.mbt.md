@@ -273,11 +273,23 @@ are the only endpoints that use transient-local durability.
 
 QoS compatibility follows the ROS 2 offered/requested rules. Deadline and
 liveliness lease durations use `rmw_dds_common`'s three-state rule: an offered
-unspecified duration `(0, 0)` only satisfies an unspecified request, a
-requested unspecified duration accepts any valid offered duration, and an
-explicit infinite duration is ordered after every finite duration. These rules,
+unspecified duration only satisfies an unspecified request, a requested
+unspecified duration accepts any valid offered duration, and an explicit
+infinite duration is ordered after every finite duration. The RMW-side rules,
 QoS validation, data-representation intersection, and graph endpoint shape
-checks are modeled in `rmw/spec` and proved by `moon prove`.
+checks are modeled in `rmw/spec` and proved by `moon prove`. The runtime SEDP
+matching path applies the same three-state rule to the DDS duration
+representation, treating `(0, 0)` as unspecified and the DDS infinite sentinel
+`(0x7FFFFFFF, 0xFFFFFFFF)` as infinite.
+
+Both a local ROS unspecified duration and a local ROS explicit infinite
+duration are projected to the DDS infinite sentinel by the QoS conversion, so
+the runtime matcher cannot distinguish them. As a result, when the offered side
+is an unspecified duration and the requested side is an explicit infinite
+duration, `rmw::Qos::compatible_with` returns false while the runtime
+`SedpQos::compatible_with` can return true; this holds whether the local side
+is the offered or the requested one. This residual is a consequence of the DDS
+wire representation having no unspecified duration.
 
 ### Typed APIs
 
