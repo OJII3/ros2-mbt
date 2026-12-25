@@ -44,7 +44,7 @@ async test "reliable ROS service client and server correlate a response" {
   let server_request_guid = @core.Guid::new(server_prefix, server_request_id)
   let server_response_guid = @core.Guid::new(server_prefix, server_response_id)
   let client_request_publication = match
-    ros_service_request_to_sedp(
+    @dds_core.ros_service_request_to_sedp(
       service,
       Publication,
       client_request_guid,
@@ -57,7 +57,7 @@ async test "reliable ROS service client and server correlate a response" {
     service_test_endpoint_locator(client_socket),
   )
   let server_request_subscription = match
-    ros_service_request_to_sedp(
+    @dds_core.ros_service_request_to_sedp(
       service,
       Subscription,
       server_request_guid,
@@ -70,7 +70,7 @@ async test "reliable ROS service client and server correlate a response" {
     service_test_endpoint_locator(server_socket),
   )
   let server_response_publication = match
-    ros_service_response_to_sedp(
+    @dds_core.ros_service_response_to_sedp(
       service,
       Publication,
       server_response_guid,
@@ -83,7 +83,7 @@ async test "reliable ROS service client and server correlate a response" {
     service_test_endpoint_locator(server_socket),
   )
   let client_response_subscription = match
-    ros_service_response_to_sedp(
+    @dds_core.ros_service_response_to_sedp(
       service,
       Subscription,
       client_response_guid,
@@ -97,7 +97,7 @@ async test "reliable ROS service client and server correlate a response" {
   )
 
   let client = match
-    RosServiceClient::new({
+    DdsServiceClient::new({
       service,
       request_socket: client_socket,
       response_socket: client_socket,
@@ -113,7 +113,7 @@ async test "reliable ROS service client and server correlate a response" {
     Err(message) => fail(message.to_string())
   }
   let server = match
-    RosServiceServer::new({
+    DdsServiceServer::new({
       service,
       request_socket: server_socket,
       response_socket: server_socket,
@@ -162,9 +162,21 @@ async test "reliable ROS service client and server correlate a response" {
     Err(message) => fail(message.to_string())
   }
   test_receive(() => client.receive_request_control()).unwrap()
+  let unknown_identity = @core.SampleIdentity::new(
+    @core.Guid::new(client_prefix, client_response_id),
+    99L,
+  ).unwrap()
+  match server.respond(unknown_identity, b"unknown response") {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("server accepted an unknown request token")
+  }
   match server.respond(request_identity, b"response") {
     Ok(_) => ()
     Err(message) => fail(message.to_string())
+  }
+  match server.respond(request_identity, b"duplicate response") {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("server accepted a duplicate response for a request token")
   }
   let (response, response_source) = match
     test_receive(() => client.receive_response(request_identity)) {
@@ -197,6 +209,95 @@ async test "reliable ROS service client and server correlate a response" {
 }
 
 ///|
+async test "direct service client queues out-of-order responses and validates tokens" {
+  let client_prefix = service_test_prefix([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+  let server_prefix = service_test_prefix([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
+  let vendor_id = @core.VendorId::new(1, 15)
+  let service = @ros_types.RosService::from_name(
+    "/direct_parallel", "test_pkg", "Test",
+  ).unwrap()
+  let client_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer client_socket.close()
+  let sink_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sink_socket.close()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let client_request_id = service_test_entity(b"crq", 0xC2)
+  let client_response_id = service_test_entity(b"crs", 0xC7)
+  let server_request_id = service_test_entity(b"srq", 0xC7)
+  let server_response_id = service_test_entity(b"srs", 0xC2)
+  let request_subscription = @dds_core.ros_service_request_to_sedp(
+    service,
+    Subscription,
+    @core.Guid::new(server_prefix, server_request_id),
+    related_endpoint=@core.Guid::new(server_prefix, server_response_id),
+  ).unwrap()
+  request_subscription.add_unicast_locator(
+    service_test_endpoint_locator(sink_socket),
+  )
+  let response_publication = @dds_core.ros_service_response_to_sedp(
+    service,
+    Publication,
+    @core.Guid::new(server_prefix, server_response_id),
+    related_endpoint=@core.Guid::new(server_prefix, server_request_id),
+  ).unwrap()
+  response_publication.add_unicast_locator(
+    service_test_endpoint_locator(sink_socket),
+  )
+  let client = DdsServiceClient::new(
+    RosServiceClientConfig::new(
+      service~,
+      request_socket=client_socket,
+      response_socket=client_socket,
+      guid_prefix=client_prefix,
+      vendor_id~,
+      request_writer_id=client_request_id,
+      request_subscription~,
+      response_reader_id=client_response_id,
+      response_publication~,
+      first_request_sequence_number=1L,
+    ),
+  ).unwrap()
+  let token1 = client.request(b"one").unwrap()
+  let token2 = client.request(b"two").unwrap()
+  let send_response = async fn(
+    identity : @core.SampleIdentity,
+    payload : Bytes,
+    sequence : Int64,
+  ) {
+    let message = @core.DataSubmessage::new(
+        client_response_id, server_response_id, sequence, payload,
+      )
+      .with_related_sample_identity(identity)
+      .to_message(server_prefix, vendor_id)
+    @wire.send_rtps_message(sender, message, client_socket.local_addr())
+  }
+  send_response(token2, b"resp2", 1L).unwrap()
+  send_response(token1, b"resp1", 2L).unwrap()
+  let (response1, _) = @async.with_timeout(1000, async fn() {
+    client.receive_response(token1)
+  }).unwrap()
+  assert_eq(response1, b"resp1")
+  let (response2, _) = @async.with_timeout(1000, async fn() {
+    client.receive_response(token2)
+  }).unwrap()
+  assert_eq(response2, b"resp2")
+  match client.receive_response(token1) {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("client accepted an already consumed request token")
+  }
+  let unknown = @core.SampleIdentity::new(
+    @core.Guid::new(client_prefix, client_response_id),
+    99L,
+  ).unwrap()
+  match client.receive_response(unknown) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("client accepted an unknown request token")
+  }
+  client.close().unwrap()
+}
+
+///|
 async test "ROS action SendGoal endpoint uses service request reply transport" {
   let client_prefix = service_test_prefix([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
   let server_prefix = service_test_prefix([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
@@ -220,7 +321,7 @@ async test "ROS action SendGoal endpoint uses service request reply transport" {
   let client_response_guid = @core.Guid::new(client_prefix, client_response_id)
   let server_request_guid = @core.Guid::new(server_prefix, server_request_id)
   let server_response_guid = @core.Guid::new(server_prefix, server_response_id)
-  let client_request = ros_service_request_to_sedp(
+  let client_request = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
     client_request_guid,
@@ -229,7 +330,7 @@ async test "ROS action SendGoal endpoint uses service request reply transport" {
   client_request.add_unicast_locator(
     service_test_endpoint_locator(client_socket),
   )
-  let server_request = ros_service_request_to_sedp(
+  let server_request = @dds_core.ros_service_request_to_sedp(
     service,
     Subscription,
     server_request_guid,
@@ -238,7 +339,7 @@ async test "ROS action SendGoal endpoint uses service request reply transport" {
   server_request.add_unicast_locator(
     service_test_endpoint_locator(server_socket),
   )
-  let server_response = ros_service_response_to_sedp(
+  let server_response = @dds_core.ros_service_response_to_sedp(
     service,
     Publication,
     server_response_guid,
@@ -247,7 +348,7 @@ async test "ROS action SendGoal endpoint uses service request reply transport" {
   server_response.add_unicast_locator(
     service_test_endpoint_locator(server_socket),
   )
-  let client_response = ros_service_response_to_sedp(
+  let client_response = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
     client_response_guid,
@@ -256,7 +357,7 @@ async test "ROS action SendGoal endpoint uses service request reply transport" {
   client_response.add_unicast_locator(
     service_test_endpoint_locator(client_socket),
   )
-  let client = RosServiceClient::new({
+  let client = DdsServiceClient::new({
     service,
     request_socket: client_socket,
     response_socket: client_socket,
@@ -268,7 +369,7 @@ async test "ROS action SendGoal endpoint uses service request reply transport" {
     response_publication: server_response,
     first_request_sequence_number: 1L,
   }).unwrap()
-  let server = RosServiceServer::new({
+  let server = DdsServiceServer::new({
     service,
     request_socket: server_socket,
     response_socket: server_socket,
@@ -317,13 +418,13 @@ async test "ROS service rejects mismatched related endpoint metadata" {
   let request_guid = @core.Guid::new(prefix, request_id)
   let response_guid = @core.Guid::new(prefix, response_id)
   let wrong_response_guid = @core.Guid::new(prefix, wrong_response_id)
-  let request = ros_service_request_to_sedp(
+  let request = @dds_core.ros_service_request_to_sedp(
     service,
     Subscription,
     request_guid,
     related_endpoint=wrong_response_guid,
   ).unwrap()
-  let response = ros_service_response_to_sedp(
+  let response = @dds_core.ros_service_response_to_sedp(
     service,
     Publication,
     response_guid,
@@ -334,7 +435,7 @@ async test "ROS service rejects mismatched related endpoint metadata" {
   let response_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer response_socket.close()
   assert_true(
-    RosServiceClient::new({
+    DdsServiceClient::new({
       service,
       request_socket,
       response_socket,
@@ -393,7 +494,7 @@ async test "service client and server use separate request and response sockets"
   let client_response_guid = @core.Guid::new(client_prefix, client_response_id)
   let server_request_guid = @core.Guid::new(server_prefix, server_request_id)
   let server_response_guid = @core.Guid::new(server_prefix, server_response_id)
-  let client_request_publication = ros_service_request_to_sedp(
+  let client_request_publication = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
     client_request_guid,
@@ -402,7 +503,7 @@ async test "service client and server use separate request and response sockets"
   client_request_publication.add_unicast_locator(
     service_test_endpoint_locator(client_request_socket),
   )
-  let server_request_subscription = ros_service_request_to_sedp(
+  let server_request_subscription = @dds_core.ros_service_request_to_sedp(
     service,
     Subscription,
     server_request_guid,
@@ -411,7 +512,7 @@ async test "service client and server use separate request and response sockets"
   server_request_subscription.add_unicast_locator(
     service_test_endpoint_locator(server_request_socket),
   )
-  let server_response_publication = ros_service_response_to_sedp(
+  let server_response_publication = @dds_core.ros_service_response_to_sedp(
     service,
     Publication,
     server_response_guid,
@@ -420,7 +521,7 @@ async test "service client and server use separate request and response sockets"
   server_response_publication.add_unicast_locator(
     service_test_endpoint_locator(server_response_socket),
   )
-  let client_response_subscription = ros_service_response_to_sedp(
+  let client_response_subscription = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
     client_response_guid,
@@ -429,7 +530,7 @@ async test "service client and server use separate request and response sockets"
   client_response_subscription.add_unicast_locator(
     service_test_endpoint_locator(client_response_socket),
   )
-  let client = RosServiceClient::new({
+  let client = DdsServiceClient::new({
     service,
     request_socket: client_request_socket,
     response_socket: client_response_socket,
@@ -441,7 +542,7 @@ async test "service client and server use separate request and response sockets"
     response_publication: server_response_publication,
     first_request_sequence_number: 1L,
   }).unwrap()
-  let server = RosServiceServer::new({
+  let server = DdsServiceServer::new({
     service,
     request_socket: server_request_socket,
     response_socket: server_response_socket,
@@ -508,7 +609,7 @@ async test "typed ROS service round trips through client and server helpers" {
   let client_response_guid = @core.Guid::new(client_prefix, client_response_id)
   let server_request_guid = @core.Guid::new(server_prefix, server_request_id)
   let server_response_guid = @core.Guid::new(server_prefix, server_response_id)
-  let client_request_publication = ros_service_request_to_sedp(
+  let client_request_publication = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
     client_request_guid,
@@ -517,7 +618,7 @@ async test "typed ROS service round trips through client and server helpers" {
   client_request_publication.add_unicast_locator(
     service_test_endpoint_locator(client_socket),
   )
-  let server_request_subscription = ros_service_request_to_sedp(
+  let server_request_subscription = @dds_core.ros_service_request_to_sedp(
     service,
     Subscription,
     server_request_guid,
@@ -526,7 +627,7 @@ async test "typed ROS service round trips through client and server helpers" {
   server_request_subscription.add_unicast_locator(
     service_test_endpoint_locator(server_socket),
   )
-  let server_response_publication = ros_service_response_to_sedp(
+  let server_response_publication = @dds_core.ros_service_response_to_sedp(
     service,
     Publication,
     server_response_guid,
@@ -535,7 +636,7 @@ async test "typed ROS service round trips through client and server helpers" {
   server_response_publication.add_unicast_locator(
     service_test_endpoint_locator(server_socket),
   )
-  let client_response_subscription = ros_service_response_to_sedp(
+  let client_response_subscription = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
     client_response_guid,
@@ -544,7 +645,7 @@ async test "typed ROS service round trips through client and server helpers" {
   client_response_subscription.add_unicast_locator(
     service_test_endpoint_locator(client_socket),
   )
-  let client = RosServiceClient::new({
+  let client = DdsServiceClient::new({
     service,
     request_socket: client_socket,
     response_socket: client_socket,
@@ -556,7 +657,7 @@ async test "typed ROS service round trips through client and server helpers" {
     response_publication: server_response_publication,
     first_request_sequence_number: 1L,
   }).unwrap()
-  let server = RosServiceServer::new({
+  let server = DdsServiceServer::new({
     service,
     request_socket: server_socket,
     response_socket: server_socket,

@@ -7,9 +7,9 @@
 /// single direct reader.
 priv struct RosActionClientConfig {
   action : @ros_types.RosAction
-  send_goal_client : @rmw_dds.RosServiceClient
-  get_result_client : @rmw_dds.RosServiceClient
-  cancel_goal_client : @rmw_dds.RosServiceClient
+  send_goal_client : @rmw_dds.DdsServiceClient
+  get_result_client : @rmw_dds.DdsServiceClient
+  cancel_goal_client : @rmw_dds.DdsServiceClient
   feedback_subscription : @rmw_dds.ReliableRosSubscription
   status_subscription : @rmw_dds.ReliableRosSubscription
 }
@@ -27,9 +27,9 @@ priv struct RosActionClientConfig {
 /// callers that already hold serialized CDR.
 pub struct RosActionClient {
   priv action : @ros_types.RosAction
-  priv send_goal_client : @rmw_dds.RosServiceClient
-  priv get_result_client : @rmw_dds.RosServiceClient
-  priv cancel_goal_client : @rmw_dds.RosServiceClient
+  priv send_goal_client : @rmw_dds.DdsServiceClient
+  priv get_result_client : @rmw_dds.DdsServiceClient
+  priv cancel_goal_client : @rmw_dds.DdsServiceClient
   priv feedback_subscription : @rmw_dds.ReliableRosSubscription
   priv status_subscription : @rmw_dds.ReliableRosSubscription
   priv mut ownership : @rmw_dds.RosOwnedResources?
@@ -249,7 +249,7 @@ fn RosActionClient::is_dispatched(self : RosActionClient) -> Bool {
 #warnings("-unused_value")
 async fn RosActionClient::handle_message(
   self : RosActionClient,
-  message : @core.Message,
+  message : @rmw_dds.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -837,7 +837,7 @@ pub async fn RosActionClient::receive_goal_status(
 
 ///|
 async fn ros_action_client_request(
-  client : @rmw_dds.RosServiceClient,
+  client : @rmw_dds.DdsServiceClient,
   serialized_request : Bytes,
 ) -> Result[Bytes, @errors.RosError] {
   let identity = match client.request(serialized_request) {

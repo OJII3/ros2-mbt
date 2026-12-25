@@ -73,7 +73,7 @@ async fn RosParticipant::wait_for_service_endpoints(
   (@rtps_discovery.SedpEndpointData, @rtps_discovery.SedpEndpointData),
   @errors.RosError,
 ] {
-  if self.ensure_open() is Err(message) {
+  if self.ensure_usable() is Err(message) {
     return Err(message)
   }
   let timeout_message = "timed out waiting for ROS service endpoints after " +

@@ -7,9 +7,9 @@
 /// single direct reader.
 priv struct RosActionServerConfig {
   action : @ros_types.RosAction
-  send_goal_server : @rmw_dds.RosServiceServer
-  get_result_server : @rmw_dds.RosServiceServer
-  cancel_goal_server : @rmw_dds.RosServiceServer
+  send_goal_server : @rmw_dds.DdsServiceServer
+  get_result_server : @rmw_dds.DdsServiceServer
+  cancel_goal_server : @rmw_dds.DdsServiceServer
   feedback_publisher : @rmw_dds.ReliableRosPublisher
   status_publisher : @rmw_dds.ReliableRosPublisher
 }
@@ -26,9 +26,9 @@ priv struct RosActionServerConfig {
 /// that already hold serialized CDR.
 pub struct RosActionServer {
   priv action : @ros_types.RosAction
-  priv send_goal_server : @rmw_dds.RosServiceServer
-  priv get_result_server : @rmw_dds.RosServiceServer
-  priv cancel_goal_server : @rmw_dds.RosServiceServer
+  priv send_goal_server : @rmw_dds.DdsServiceServer
+  priv get_result_server : @rmw_dds.DdsServiceServer
+  priv cancel_goal_server : @rmw_dds.DdsServiceServer
   priv feedback_publisher : @rmw_dds.ReliableRosPublisher
   priv status_publisher : @rmw_dds.ReliableRosPublisher
   priv mut ownership : @rmw_dds.RosOwnedResources?
@@ -257,7 +257,7 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::ensure_action_type(
 #warnings("-unused_value")
 async fn RosActionServer::handle_message(
   self : RosActionServer,
-  message : @core.Message,
+  message : @rmw_dds.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -341,7 +341,10 @@ pub fn RosActionServer::take_send_goal_request_payload(
 /// identity.
 fn RosActionServer::take_send_goal_request_payload_identity(
   self : RosActionServer,
-) -> Result[(RosActionSendGoalPayload, @core.SampleIdentity)?, @errors.RosError] {
+) -> Result[
+  (RosActionSendGoalPayload, @rmw_dds.SampleIdentity)?,
+  @errors.RosError,
+] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -524,7 +527,7 @@ pub fn RosActionServer::take_get_result_request_payload(
 /// identity.
 fn RosActionServer::take_get_result_request_payload_identity(
   self : RosActionServer,
-) -> Result[(Bytes, @core.SampleIdentity)?, @errors.RosError] {
+) -> Result[(Bytes, @rmw_dds.SampleIdentity)?, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -780,14 +783,14 @@ test "action feedback payload prefixes the goal id" {
 /// publications, response subscriptions, and the feedback/status
 /// subscriptions.
 priv struct RosActionServerEndpoints {
-  send_goal_request_publication : @rtps_discovery.SedpEndpointData
-  send_goal_response_subscription : @rtps_discovery.SedpEndpointData
-  get_result_request_publication : @rtps_discovery.SedpEndpointData
-  get_result_response_subscription : @rtps_discovery.SedpEndpointData
-  cancel_goal_request_publication : @rtps_discovery.SedpEndpointData
-  cancel_goal_response_subscription : @rtps_discovery.SedpEndpointData
-  feedback_subscription : @rtps_discovery.SedpEndpointData
-  status_subscription : @rtps_discovery.SedpEndpointData
+  send_goal_request_publication : @rmw_dds.SedpEndpointData
+  send_goal_response_subscription : @rmw_dds.SedpEndpointData
+  get_result_request_publication : @rmw_dds.SedpEndpointData
+  get_result_response_subscription : @rmw_dds.SedpEndpointData
+  cancel_goal_request_publication : @rmw_dds.SedpEndpointData
+  cancel_goal_response_subscription : @rmw_dds.SedpEndpointData
+  feedback_subscription : @rmw_dds.SedpEndpointData
+  status_subscription : @rmw_dds.SedpEndpointData
 }
 
 ///|
@@ -849,7 +852,7 @@ async fn RosActionServerEndpoints::discover(
 /// Return the SendGoal request publication.
 fn RosActionServerEndpoints::send_goal_request_publication(
   self : RosActionServerEndpoints,
-) -> @rtps_discovery.SedpEndpointData {
+) -> @rmw_dds.SedpEndpointData {
   self.send_goal_request_publication
 }
 
@@ -857,7 +860,7 @@ fn RosActionServerEndpoints::send_goal_request_publication(
 /// Return the SendGoal response subscription.
 fn RosActionServerEndpoints::send_goal_response_subscription(
   self : RosActionServerEndpoints,
-) -> @rtps_discovery.SedpEndpointData {
+) -> @rmw_dds.SedpEndpointData {
   self.send_goal_response_subscription
 }
 
@@ -865,7 +868,7 @@ fn RosActionServerEndpoints::send_goal_response_subscription(
 /// Return the GetResult request publication.
 fn RosActionServerEndpoints::get_result_request_publication(
   self : RosActionServerEndpoints,
-) -> @rtps_discovery.SedpEndpointData {
+) -> @rmw_dds.SedpEndpointData {
   self.get_result_request_publication
 }
 
@@ -873,7 +876,7 @@ fn RosActionServerEndpoints::get_result_request_publication(
 /// Return the GetResult response subscription.
 fn RosActionServerEndpoints::get_result_response_subscription(
   self : RosActionServerEndpoints,
-) -> @rtps_discovery.SedpEndpointData {
+) -> @rmw_dds.SedpEndpointData {
   self.get_result_response_subscription
 }
 
@@ -881,7 +884,7 @@ fn RosActionServerEndpoints::get_result_response_subscription(
 /// Return the CancelGoal request publication.
 fn RosActionServerEndpoints::cancel_goal_request_publication(
   self : RosActionServerEndpoints,
-) -> @rtps_discovery.SedpEndpointData {
+) -> @rmw_dds.SedpEndpointData {
   self.cancel_goal_request_publication
 }
 
@@ -889,7 +892,7 @@ fn RosActionServerEndpoints::cancel_goal_request_publication(
 /// Return the CancelGoal response subscription.
 fn RosActionServerEndpoints::cancel_goal_response_subscription(
   self : RosActionServerEndpoints,
-) -> @rtps_discovery.SedpEndpointData {
+) -> @rmw_dds.SedpEndpointData {
   self.cancel_goal_response_subscription
 }
 
@@ -897,7 +900,7 @@ fn RosActionServerEndpoints::cancel_goal_response_subscription(
 /// Return the feedback subscription.
 fn RosActionServerEndpoints::feedback_subscription(
   self : RosActionServerEndpoints,
-) -> @rtps_discovery.SedpEndpointData {
+) -> @rmw_dds.SedpEndpointData {
   self.feedback_subscription
 }
 
@@ -905,7 +908,7 @@ fn RosActionServerEndpoints::feedback_subscription(
 /// Return the status subscription.
 fn RosActionServerEndpoints::status_subscription(
   self : RosActionServerEndpoints,
-) -> @rtps_discovery.SedpEndpointData {
+) -> @rmw_dds.SedpEndpointData {
   self.status_subscription
 }
 

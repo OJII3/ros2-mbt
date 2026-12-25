@@ -1,11 +1,16 @@
 ///|
 fn test_gid(byte : Byte) -> Bytes {
-  Bytes::from_array([byte])
+  Bytes::from_array([byte, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 }
 
 ///|
 fn test_empty_gid() -> Bytes {
   Bytes::from_array([])
+}
+
+///|
+fn test_short_gid() -> Bytes {
+  Bytes::from_array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
 }
 
 ///|
@@ -46,18 +51,17 @@ fn test_service_endpoint(
     name,
     type_name,
     "RIHS01_hash",
-    test_gid(reader_gid),
-    test_gid(writer_gid),
-    Qos::reliable(),
+    [test_gid(reader_gid), test_gid(writer_gid)],
+    [Qos::reliable(), Qos::reliable()],
   )
 }
 
 ///|
 test "Graph queries mirror rmw graph operations" {
   let mut graph = Graph::new()
-  graph = graph.add_node(NodeInfo::new("talker", "/demo"))
-  graph = graph.add_node(NodeInfo::new("listener", "/demo"))
-  graph = graph.add_node(NodeInfo::new("talker", "/demo"))
+  graph = graph.add_node(NodeInfo::new("talker", "/demo")).unwrap()
+  graph = graph.add_node(NodeInfo::new("listener", "/demo")).unwrap()
+  graph = graph.add_node(NodeInfo::new("talker", "/demo")).unwrap()
   graph = graph
     .add_endpoint(
       test_endpoint(
@@ -167,8 +171,8 @@ test "Graph queries mirror rmw graph operations" {
 ///|
 test "Graph updates replace and remove endpoints by GID" {
   let mut graph = Graph::new()
-  graph = graph.add_node(NodeInfo::new("talker", "/demo"))
-  graph = graph.add_node(NodeInfo::new("listener", "/demo"))
+  graph = graph.add_node(NodeInfo::new("talker", "/demo")).unwrap()
+  graph = graph.add_node(NodeInfo::new("listener", "/demo")).unwrap()
   graph = graph
     .add_endpoint(
       test_endpoint(
@@ -238,9 +242,9 @@ test "Graph updates replace and remove endpoints by GID" {
     .unwrap()
   assert_eq(graph.count_clients("/add_two_ints"), 0)
   assert_eq(graph.count_clients("/other_service"), 1)
-  graph = graph.remove_endpoint(test_gid(1))
+  graph = graph.remove_endpoint(test_gid(1)).unwrap()
   assert_eq(graph.count_publishers("/chatter2"), 0)
-  graph = graph.remove_endpoint(test_gid(8))
+  graph = graph.remove_endpoint(test_gid(8)).unwrap()
   assert_eq(graph.count_clients("/other_service"), 0)
   graph = graph
     .add_service_endpoint(
@@ -255,7 +259,7 @@ test "Graph updates replace and remove endpoints by GID" {
       ),
     )
     .unwrap()
-  graph = graph.remove_node("listener", "/demo")
+  graph = graph.remove_node("listener", "/demo").unwrap()
   assert_eq(graph.node_names().length(), 1)
   assert_eq(graph.count_subscribers("/chatter"), 0)
   assert_eq(graph.count_services("/remove_by_node"), 0)
@@ -264,7 +268,7 @@ test "Graph updates replace and remove endpoints by GID" {
 ///|
 test "Graph service replacement matches either side and ignores empty removals" {
   let mut graph = Graph::new()
-  graph = graph.add_node(NodeInfo::new("talker", "/demo"))
+  graph = graph.add_node(NodeInfo::new("talker", "/demo")).unwrap()
   graph = graph
     .add_endpoint(
       test_endpoint(
@@ -342,12 +346,15 @@ test "Graph service replacement matches either side and ignores empty removals" 
   assert_eq(graph.count_clients("/service_d"), 1)
   assert_eq(graph.service_endpoints()[0].reader_gid(), test_gid(4))
   assert_eq(graph.service_endpoints()[0].writer_gid(), test_gid(1))
-  // Removing with an empty GID is a no-op for every collection.
+  // Removing with an empty or malformed GID is rejected and leaves the graph
+  // unchanged.
   let endpoints_before = graph.endpoints()
   let services_before = graph.service_endpoints()
   let nodes_before = graph.node_names()
-  graph = graph.remove_endpoint(test_empty_gid())
-  graph = graph.remove_service_endpoint(test_empty_gid())
+  assert_true(graph.remove_endpoint(test_empty_gid()) is Err(_))
+  assert_true(graph.remove_service_endpoint(test_empty_gid()) is Err(_))
+  assert_true(graph.remove_endpoint(test_short_gid()) is Err(_))
+  assert_true(graph.remove_service_endpoint(test_short_gid()) is Err(_))
   assert_eq(graph.endpoints(), endpoints_before)
   assert_eq(graph.service_endpoints(), services_before)
   assert_eq(graph.node_names(), nodes_before)
@@ -358,7 +365,7 @@ test "Graph service replacement matches either side and ignores empty removals" 
 ///|
 test "Graph queries sort deterministically with GID tie-breaks" {
   let mut graph = Graph::new()
-  graph = graph.add_node(NodeInfo::new("talker", "/demo"))
+  graph = graph.add_node(NodeInfo::new("talker", "/demo")).unwrap()
   graph = graph
     .add_endpoint(
       test_endpoint(
@@ -452,7 +459,7 @@ test "Graph queries sort deterministically with GID tie-breaks" {
 ///|
 test "Graph snapshots are immutable and getters return independent copies" {
   let base = Graph::new()
-  let with_node = base.add_node(NodeInfo::new("talker", "/demo"))
+  let with_node = base.add_node(NodeInfo::new("talker", "/demo")).unwrap()
   let with_endpoint = with_node
     .add_endpoint(
       test_endpoint(
@@ -488,17 +495,19 @@ test "Graph snapshots are immutable and getters return independent copies" {
   assert_eq(with_endpoint.service_endpoints().length(), 0)
   assert_eq(with_service.service_endpoints().length(), 1)
 
-  let removed_endpoint = with_service.remove_endpoint(test_gid(1))
+  let removed_endpoint = with_service.remove_endpoint(test_gid(1)).unwrap()
   assert_eq(with_service.endpoints().length(), 1)
   assert_eq(removed_endpoint.endpoints().length(), 0)
   assert_eq(removed_endpoint.service_endpoints().length(), 1)
 
-  let removed_service = with_service.remove_service_endpoint(test_gid(4))
+  let removed_service = with_service
+    .remove_service_endpoint(test_gid(4))
+    .unwrap()
   assert_eq(with_service.service_endpoints().length(), 1)
   assert_eq(removed_service.service_endpoints().length(), 0)
   assert_eq(removed_service.endpoints().length(), 1)
 
-  let removed_node = with_service.remove_node("talker", "/demo")
+  let removed_node = with_service.remove_node("talker", "/demo").unwrap()
   assert_eq(with_service.node_names().length(), 1)
   assert_eq(removed_node.node_names().length(), 0)
   assert_eq(removed_node.endpoints().length(), 0)
@@ -538,6 +547,17 @@ test "Graph rejects invalid endpoint insertions" {
     test_empty_gid(),
   )
   assert_true(base.add_endpoint(empty_topic_gid) is Err(_))
+  let short_topic_gid = EndpointInfo::new(
+    "talker",
+    "/demo",
+    Publisher,
+    "/chatter",
+    "std_msgs/msg/String",
+    "",
+    Qos::reliable(),
+    test_short_gid(),
+  )
+  assert_true(base.add_endpoint(short_topic_gid) is Err(_))
   assert_true(
     base.add_endpoint(
       test_endpoint(
@@ -592,42 +612,72 @@ test "Graph rejects invalid endpoint insertions" {
     )
     is Err(_),
   )
-  let empty_reader = ServiceEndpointInfo::new(
+  let no_gids = ServiceEndpointInfo::new(
     "talker",
     "/demo",
     Client,
     "/svc",
     "example_interfaces/srv/Svc",
     "",
-    test_empty_gid(),
-    test_gid(5),
-    Qos::reliable(),
+    [],
+    [],
   )
-  assert_true(base.add_service_endpoint(empty_reader) is Err(_))
-  let empty_writer = ServiceEndpointInfo::new(
+  assert_true(base.add_service_endpoint(no_gids) is Err(_))
+  let too_many_gids = ServiceEndpointInfo::new(
     "talker",
     "/demo",
     Client,
     "/svc",
     "example_interfaces/srv/Svc",
     "",
-    test_gid(4),
-    test_empty_gid(),
-    Qos::reliable(),
+    [test_gid(4), test_gid(5), test_gid(6)],
+    [Qos::reliable(), Qos::reliable(), Qos::reliable()],
   )
-  assert_true(base.add_service_endpoint(empty_writer) is Err(_))
-  let both_empty = ServiceEndpointInfo::new(
+  assert_true(base.add_service_endpoint(too_many_gids) is Err(_))
+  let empty_gid = ServiceEndpointInfo::new(
     "talker",
     "/demo",
     Client,
     "/svc",
     "example_interfaces/srv/Svc",
     "",
-    test_empty_gid(),
-    test_empty_gid(),
-    Qos::reliable(),
+    [test_empty_gid()],
+    [Qos::reliable()],
   )
-  assert_true(base.add_service_endpoint(both_empty) is Err(_))
+  assert_true(base.add_service_endpoint(empty_gid) is Err(_))
+  let short_gid = ServiceEndpointInfo::new(
+    "talker",
+    "/demo",
+    Client,
+    "/svc",
+    "example_interfaces/srv/Svc",
+    "",
+    [test_gid(4), test_short_gid()],
+    [Qos::reliable(), Qos::reliable()],
+  )
+  assert_true(base.add_service_endpoint(short_gid) is Err(_))
+  let missing_qos = ServiceEndpointInfo::new(
+    "talker",
+    "/demo",
+    Client,
+    "/svc",
+    "example_interfaces/srv/Svc",
+    "",
+    [test_gid(4), test_gid(5)],
+    [Qos::reliable()],
+  )
+  assert_true(base.add_service_endpoint(missing_qos) is Err(_))
+  let extra_qos = ServiceEndpointInfo::new(
+    "talker",
+    "/demo",
+    Client,
+    "/svc",
+    "example_interfaces/srv/Svc",
+    "",
+    [test_gid(4)],
+    [Qos::reliable(), Qos::reliable()],
+  )
+  assert_true(base.add_service_endpoint(extra_qos) is Err(_))
   assert_eq(base.endpoints().length(), 0)
   assert_eq(base.service_endpoints().length(), 0)
 }
@@ -724,23 +774,21 @@ test "Graph remove_service_endpoint removes by reader or writer GID" {
       ),
     )
     .unwrap()
-  let removed_writer = graph.remove_service_endpoint(test_gid(2))
+  let removed_writer = graph.remove_service_endpoint(test_gid(2)).unwrap()
   assert_eq(graph.service_endpoints().length(), 2)
   assert_eq(removed_writer.service_endpoints().length(), 1)
   assert_eq(removed_writer.service_endpoints()[0].endpoint_gids(), [
     test_gid(3),
     test_gid(4),
   ])
-  let removed_reader = graph.remove_service_endpoint(test_gid(3))
+  let removed_reader = graph.remove_service_endpoint(test_gid(3)).unwrap()
   assert_eq(removed_reader.service_endpoints().length(), 1)
   assert_eq(removed_reader.service_endpoints()[0].endpoint_gids(), [
     test_gid(1),
     test_gid(2),
   ])
-  assert_eq(
-    graph.remove_service_endpoint(test_empty_gid()).service_endpoints().length(),
-    2,
-  )
+  assert_true(graph.remove_service_endpoint(test_empty_gid()) is Err(_))
+  assert_eq(graph.service_endpoints().length(), 2)
 }
 
 ///|
@@ -749,4 +797,299 @@ test "NodeInfo full_name handles root and trailing-slash namespaces" {
   assert_eq(NodeInfo::new("talker", "/demo/").full_name(), "/demo/talker")
   assert_eq(NodeInfo::new("talker", "/demo").full_name(), "/demo/talker")
   assert_eq(NodeInfo::new("talker", "").full_name(), "/talker")
+}
+
+///|
+test "ServiceEndpointInfo supports one-endpoint services and defensive copies" {
+  let gids = [test_gid(1)]
+  let profiles = [Qos::reliable()]
+  let info = ServiceEndpointInfo::new(
+    "talker",
+    "/demo",
+    Service,
+    "/one_endpoint",
+    "example_interfaces/srv/One",
+    "RIHS01_hash",
+    gids,
+    profiles,
+  )
+  gids.push(test_gid(2))
+  profiles[0] = Qos::best_effort()
+  assert_eq(info.endpoint_gids(), [test_gid(1)])
+  assert_eq(info.endpoint_gids().length(), 1)
+  assert_eq(info.qos_profiles().length(), 1)
+  assert_eq(info.qos_profiles()[0], Qos::reliable())
+  assert_eq(info.reader_gid(), test_gid(1))
+  assert_eq(info.writer_gid(), test_empty_gid())
+  assert_eq(info.qos(), Qos::reliable())
+
+  let returned_gids = info.endpoint_gids()
+  returned_gids.clear()
+  let returned_profiles = info.qos_profiles()
+  returned_profiles.clear()
+  assert_eq(info.endpoint_gids().length(), 1)
+  assert_eq(info.qos_profiles().length(), 1)
+  assert_eq(info.reader_gid(), test_gid(1))
+
+  let graph = Graph::new().add_service_endpoint(info).unwrap()
+  assert_eq(graph.count_services("/one_endpoint"), 1)
+  assert_eq(graph.count_clients("/one_endpoint"), 0)
+  let stored = graph.services_info_by_service("/one_endpoint")
+  assert_eq(stored.length(), 1)
+  assert_eq(stored[0].endpoint_gids(), [test_gid(1)])
+  assert_eq(stored[0].qos_profiles().length(), 1)
+}
+
+///|
+test "ServiceEndpointInfo default accessors when metadata is empty" {
+  let info = ServiceEndpointInfo::new(
+    "talker",
+    "/demo",
+    Client,
+    "/svc",
+    "example_interfaces/srv/Svc",
+    "",
+    [],
+    [],
+  )
+  assert_eq(info.reader_gid(), test_empty_gid())
+  assert_eq(info.writer_gid(), test_empty_gid())
+  assert_eq(info.endpoint_gids().length(), 0)
+  assert_eq(info.qos_profiles().length(), 0)
+  assert_eq(info.qos(), Qos::default())
+}
+
+///|
+test "Graph mutators return Result and validate GIDs" {
+  let base = Graph::new()
+  let with_node = base.add_node(NodeInfo::new("talker", "/demo")).unwrap()
+  assert_eq(with_node.node_names().length(), 1)
+  let without_node = with_node.remove_node("talker", "/demo").unwrap()
+  assert_eq(without_node.node_names().length(), 0)
+  // Removing an absent node is still Ok.
+  assert_eq(
+    with_node.remove_node("missing", "/demo").unwrap().node_names().length(),
+    1,
+  )
+  assert_true(base.remove_endpoint(test_empty_gid()) is Err(_))
+  assert_true(base.remove_endpoint(test_short_gid()) is Err(_))
+  assert_true(base.remove_service_endpoint(test_empty_gid()) is Err(_))
+  assert_true(base.remove_service_endpoint(test_short_gid()) is Err(_))
+  match base.remove_endpoint(test_empty_gid()) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("an empty removal GID must be invalid")
+  }
+}
+
+///|
+test "GraphBuilder matches Graph insertion, replacement, and removal" {
+  let builder = GraphBuilder::new()
+  builder.add_node(NodeInfo::new("talker", "/demo"))
+  builder.add_node(NodeInfo::new("listener", "/demo"))
+  builder.add_node(NodeInfo::new("talker", "/demo"))
+  builder
+  .add_endpoint(
+    test_endpoint(
+      "talker",
+      "/demo",
+      Publisher,
+      "/chatter",
+      "std_msgs/msg/String",
+      1,
+    ),
+  )
+  .unwrap()
+  builder
+  .add_endpoint(
+    test_endpoint(
+      "listener",
+      "/demo",
+      Subscription,
+      "/chatter",
+      "std_msgs/msg/String",
+      2,
+    ),
+  )
+  .unwrap()
+  builder
+  .add_endpoint(
+    test_endpoint(
+      "talker",
+      "/demo",
+      Publisher,
+      "/chatter2",
+      "std_msgs/msg/String",
+      1,
+    ),
+  )
+  .unwrap()
+  builder
+  .add_service_endpoint(
+    test_service_endpoint(
+      "talker",
+      "/demo",
+      Client,
+      "/svc",
+      "example_interfaces/srv/Svc",
+      4,
+      5,
+    ),
+  )
+  .unwrap()
+  builder
+  .add_service_endpoint(
+    test_service_endpoint(
+      "talker",
+      "/demo",
+      Client,
+      "/svc",
+      "example_interfaces/srv/Svc",
+      5,
+      8,
+    ),
+  )
+  .unwrap()
+  builder
+  .add_service_endpoint(
+    test_service_endpoint(
+      "listener",
+      "/demo",
+      Service,
+      "/svc",
+      "example_interfaces/srv/Svc",
+      6,
+      7,
+    ),
+  )
+  .unwrap()
+  let built = builder.build()
+
+  let mut graph = Graph::new()
+  graph = graph.add_node(NodeInfo::new("talker", "/demo")).unwrap()
+  graph = graph.add_node(NodeInfo::new("listener", "/demo")).unwrap()
+  graph = graph.add_node(NodeInfo::new("talker", "/demo")).unwrap()
+  graph = graph
+    .add_endpoint(
+      test_endpoint(
+        "talker",
+        "/demo",
+        Publisher,
+        "/chatter",
+        "std_msgs/msg/String",
+        1,
+      ),
+    )
+    .unwrap()
+  graph = graph
+    .add_endpoint(
+      test_endpoint(
+        "listener",
+        "/demo",
+        Subscription,
+        "/chatter",
+        "std_msgs/msg/String",
+        2,
+      ),
+    )
+    .unwrap()
+  graph = graph
+    .add_endpoint(
+      test_endpoint(
+        "talker",
+        "/demo",
+        Publisher,
+        "/chatter2",
+        "std_msgs/msg/String",
+        1,
+      ),
+    )
+    .unwrap()
+  graph = graph
+    .add_service_endpoint(
+      test_service_endpoint(
+        "talker",
+        "/demo",
+        Client,
+        "/svc",
+        "example_interfaces/srv/Svc",
+        4,
+        5,
+      ),
+    )
+    .unwrap()
+  graph = graph
+    .add_service_endpoint(
+      test_service_endpoint(
+        "talker",
+        "/demo",
+        Client,
+        "/svc",
+        "example_interfaces/srv/Svc",
+        5,
+        8,
+      ),
+    )
+    .unwrap()
+  graph = graph
+    .add_service_endpoint(
+      test_service_endpoint(
+        "listener",
+        "/demo",
+        Service,
+        "/svc",
+        "example_interfaces/srv/Svc",
+        6,
+        7,
+      ),
+    )
+    .unwrap()
+
+  assert_eq(built.node_names(), graph.node_names())
+  assert_eq(built.endpoints(), graph.endpoints())
+  assert_eq(built.service_endpoints(), graph.service_endpoints())
+  assert_eq(built.count_publishers("/chatter"), 0)
+  assert_eq(built.count_publishers("/chatter2"), 1)
+  assert_eq(built.count_clients("/svc"), 1)
+  assert_eq(built.count_services("/svc"), 1)
+  assert_eq(built.clients_info_by_service("/svc")[0].endpoint_gids(), [
+    test_gid(5),
+    test_gid(8),
+  ])
+
+  // The builder rejects the same invalid insertions as Graph and stays usable.
+  assert_true(
+    builder.add_endpoint(
+      test_endpoint(
+        "talker",
+        "/demo",
+        Client,
+        "/invalid",
+        "std_msgs/msg/String",
+        9,
+      ),
+    )
+    is Err(_),
+  )
+  assert_true(
+    builder.add_service_endpoint(
+      test_service_endpoint(
+        "talker",
+        "/demo",
+        Publisher,
+        "/invalid",
+        "example_interfaces/srv/Invalid",
+        9,
+        10,
+      ),
+    )
+    is Err(_),
+  )
+  assert_eq(builder.build().endpoints().length(), 2)
+  assert_eq(builder.build().service_endpoints().length(), 2)
+
+  // build() returns an independent snapshot.
+  let snapshot = builder.build()
+  builder.add_node(NodeInfo::new("later", "/demo"))
+  assert_eq(snapshot.node_names().length(), 2)
+  assert_eq(builder.build().node_names().length(), 3)
 }

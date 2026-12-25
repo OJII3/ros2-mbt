@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "OJII3/ros2-mbt/transport/wire"
+package "OJII3/ros2-mbt/rtps/wire"
 
 import {
   "OJII3/ros2-mbt/errors",
@@ -102,6 +102,7 @@ pub fn DataWriterState::with_reader_prefix(Self, @core.GuidPrefix) -> Self
 pub struct ReliableDataReaderSession {
   // private fields
 }
+pub fn ReliableDataReaderSession::handle_data_message_sync(Self, @core.Message, @socket.Addr) -> Array[(@core.DataSubmessage, @socket.Addr)]
 pub async fn ReliableDataReaderSession::handle_message(Self, @core.Message, @socket.Addr) -> Result[Array[(@core.DataSubmessage, @socket.Addr)], @errors.RosError]
 pub fn ReliableDataReaderSession::incoming_sample_upper_bound(Self, @core.Message) -> Int32
 pub fn ReliableDataReaderSession::new(RtpsReaderSessionConfig) -> Result[Self, @errors.RosError]

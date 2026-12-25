@@ -16,14 +16,14 @@ test "rmw graph builds from ROS discovery graph and participant info" {
     @core.EntityId::new(b"sub", 0x04).unwrap(),
   )
   let pub_hash = "RIHS01_1111111111111111111111111111111111111111111111111111111111111111"
-  let publication = ros_topic_to_sedp(
+  let publication = @dds_core.ros_topic_to_sedp(
     topic,
     Publication,
     pub_guid,
     qos=@rtps_discovery.SedpQos::best_effort(depth=5),
     type_hash=pub_hash,
   ).unwrap()
-  let subscription = ros_topic_to_sedp(
+  let subscription = @dds_core.ros_topic_to_sedp(
     topic,
     Subscription,
     sub_guid,
@@ -89,25 +89,25 @@ test "rmw graph maps service request endpoints to clients and services" {
     prefix,
     @core.EntityId::new(b"svp", 0x03).unwrap(),
   )
-  let request_publication = ros_service_request_to_sedp(
+  let request_publication = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
     client_request_guid,
     related_endpoint=client_reply_guid,
   ).unwrap()
-  let request_subscription = ros_service_request_to_sedp(
+  let request_subscription = @dds_core.ros_service_request_to_sedp(
     service,
     Subscription,
     server_request_guid,
     related_endpoint=server_reply_guid,
   ).unwrap()
-  let reply_publication = ros_service_response_to_sedp(
+  let reply_publication = @dds_core.ros_service_response_to_sedp(
     service,
     Publication,
     server_reply_guid,
     related_endpoint=server_request_guid,
   ).unwrap()
-  let reply_subscription = ros_service_response_to_sedp(
+  let reply_subscription = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
     client_reply_guid,
@@ -184,13 +184,13 @@ test "rmw graph pairs service endpoints by related GUID and fallback identity" {
   )
   // Neither endpoint carries PID_RELATED_ENTITY_GUID; pairing must fall back
   // to matching service name, type, and endpoint kind.
-  let request_publication = ros_service_request_to_sedp(
+  let request_publication = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
     request_guid,
     type_hash="RIHS01_2222222222222222222222222222222222222222222222222222222222222222",
   ).unwrap()
-  let reply_subscription = ros_service_response_to_sedp(
+  let reply_subscription = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
     reply_guid,
@@ -242,13 +242,13 @@ test "rmw graph omits service pair when related GUID is unresolved" {
   )
   // The request names a response GUID that is not present. Even though a
   // matching response exists, the pair must not fall back to identity matching.
-  let request_publication = ros_service_request_to_sedp(
+  let request_publication = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
     request_guid,
     related_endpoint=missing_guid,
   ).unwrap()
-  let reply_subscription = ros_service_response_to_sedp(
+  let reply_subscription = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
     reply_guid,
@@ -278,7 +278,7 @@ test "rmw graph omits service pair when related GUID is malformed" {
     prefix,
     @core.EntityId::new(b"mrp", 0x04).unwrap(),
   )
-  let request_publication = ros_service_request_to_sedp(
+  let request_publication = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
     request_guid,
@@ -289,7 +289,7 @@ test "rmw graph omits service pair when related GUID is malformed" {
       Bytes::from_array([1, 2, 3]),
     ),
   )
-  let reply_subscription = ros_service_response_to_sedp(
+  let reply_subscription = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
     reply_guid,
@@ -323,12 +323,12 @@ test "rmw graph omits service pair when response relation mismatches absent requ
     prefix,
     @core.EntityId::new(b"oth", 0x03).unwrap(),
   )
-  let request_publication = ros_service_request_to_sedp(
+  let request_publication = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
     request_guid,
   ).unwrap()
-  let reply_subscription = ros_service_response_to_sedp(
+  let reply_subscription = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
     reply_guid,
@@ -359,12 +359,12 @@ test "rmw graph omits service pair when response relation is malformed" {
     prefix,
     @core.EntityId::new(b"bmp", 0x04).unwrap(),
   )
-  let request_publication = ros_service_request_to_sedp(
+  let request_publication = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
     request_guid,
   ).unwrap()
-  let reply_subscription = ros_service_response_to_sedp(
+  let reply_subscription = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
     reply_guid,
@@ -404,13 +404,13 @@ test "rmw graph omits service pair when response relation points to another requ
     prefix,
     @core.EntityId::new(b"coq", 0x03).unwrap(),
   )
-  let request_publication = ros_service_request_to_sedp(
+  let request_publication = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
     request_guid,
     related_endpoint=reply_guid,
   ).unwrap()
-  let reply_subscription = ros_service_response_to_sedp(
+  let reply_subscription = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
     reply_guid,

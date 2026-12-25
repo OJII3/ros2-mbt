@@ -5,13 +5,14 @@ pub struct RosNode {
   priv subscriptions : Array[RosNodeSubscriptionState]
   priv publishers : Array[RosNodePublisherEntry]
   priv timers : Array[RosNodeTimerState]
-  priv service_clients : Array[@rmw_dds.RosServiceClient]
-  priv service_servers : Array[@rmw_dds.RosServiceServer]
+  priv service_clients : Array[@rmw_dds.DdsServiceClient]
+  priv service_servers : Array[@rmw_dds.DdsServiceServer]
   priv action_clients : Array[RosActionClient]
   priv action_servers : Array[RosActionServer]
   priv parameter_clients : Array[RosParameterClient]
   priv pending_subscription_payloads : Array[RosNodeSubscriptionPayload]
   priv mut executor_attached : Bool
+  priv mut dispatch_callback_state : RosDispatchCallbackState
   priv mut closed : Bool
   priv mut next_timer_id : UInt64
   priv timer_changes : @aqueue.Queue[Unit]
@@ -27,13 +28,118 @@ priv enum RosSubscriptionQueueOverflowPolicy {
 ///|
 priv struct RosNodeSubscriptionState {
   topic : @ros_types.RosTopic
-  reader_id : @core.EntityId
+  reader_id : @rmw_dds.EntityId
   qos : @rmw_dds.MiddlewareQos
   queue_capacity : Int32
   overflow_policy : RosSubscriptionQueueOverflowPolicy
   callback : async (Bytes) -> Result[Unit, @errors.RosError]
   mut readers : Array[RosNodeSubscriptionReader]
+  take_queue : RosSubscriptionTakeQueue
   mut active : Bool
+}
+
+///|
+/// Bounded payload queue shared between a subscription's route callback and
+/// `RosSubscriptionHandle::take`.
+priv struct RosSubscriptionTakeQueue {
+  queued : Array[Bytes]
+  capacity : Int32
+  overflow_policy : RosSubscriptionQueueOverflowPolicy
+  signal : @rmw_dds.RosDispatchSignal
+  mut closed : Bool
+}
+
+///|
+priv enum RosSubscriptionPumpEvent {
+  PumpReceived(@rmw_dds.MiddlewareIncoming)
+  PumpClosed
+  PumpBusy
+  PumpFailed(@errors.RosError)
+}
+
+///|
+/// Bounded wait used while another receiver drives the user socket on behalf
+/// of an on-demand `take`.
+const ROS_TAKE_PUMP_WAIT_SLICE_MS : Int32 = 10
+
+///|
+fn RosSubscriptionTakeQueue::new(
+  capacity : Int32,
+  overflow_policy : RosSubscriptionQueueOverflowPolicy,
+) -> RosSubscriptionTakeQueue {
+  {
+    queued: [],
+    capacity,
+    overflow_policy,
+    signal: @rmw_dds.RosDispatchSignal::new(),
+    closed: false,
+  }
+}
+
+///|
+fn RosSubscriptionTakeQueue::push(
+  self : RosSubscriptionTakeQueue,
+  payload : Bytes,
+) -> Unit {
+  if self.closed || self.capacity <= 0 {
+    return
+  }
+  match self.overflow_policy {
+    DropOldest =>
+      while self.queued.length() >= self.capacity {
+        ignore(self.queued.remove(0))
+      }
+    DropNewest => if self.queued.length() >= self.capacity { return }
+  }
+  self.queued.push(payload)
+  self.signal.notify()
+}
+
+///|
+fn RosSubscriptionTakeQueue::close(self : RosSubscriptionTakeQueue) -> Unit {
+  if self.closed {
+    return
+  }
+  self.closed = true
+  self.queued.clear()
+  self.signal.close()
+}
+
+///|
+/// Wait for one queued payload. Closing the subscription closes the signal, so
+/// the wait wakes immediately instead of blocking forever.
+///
+/// `pump` is called whenever the queue is empty. It returns `Ok(true)` when it
+/// owns wakeups (an on-demand participant pump that already waited for a
+/// datagram), so the loop rechecks the queue instead of sleeping on the signal;
+/// `Ok(false)` means an external pump owns dispatch and the loop waits for a
+/// signal notification.
+async fn RosSubscriptionTakeQueue::take(
+  self : RosSubscriptionTakeQueue,
+  is_active : () -> Bool,
+  pump : async () -> Result[Bool, @errors.RosError],
+) -> Result[Bytes, @errors.RosError] {
+  while true {
+    let version = self.signal.version
+    if self.closed || !is_active() {
+      return Err(
+        @errors.RosError::invalid_state("the ROS subscription is closed"),
+      )
+    }
+    if self.queued.length() > 0 {
+      return Ok(self.queued.remove(0))
+    }
+    match pump() {
+      Err(message) => return Err(message)
+      Ok(true) => continue
+      Ok(false) => ()
+    }
+    ignore(
+      @async.with_timeout_opt(10, async fn() { self.signal.wait_after(version) }),
+    )
+  } nobreak {
+    Err(@errors.RosError::invalid_state("the ROS subscription stopped"))
+  }
 }
 
 ///|
@@ -44,13 +150,13 @@ priv struct RosNodeSubscriptionReader {
 
 ///|
 priv struct RosNodeSubscriptionPayload {
-  reader_id : @core.EntityId
+  reader_id : @rmw_dds.EntityId
   payload : Bytes
 }
 
 ///|
 priv struct RosNodePublisherEntry {
-  writer_id : @core.EntityId
+  writer_id : @rmw_dds.EntityId
   publisher : @rmw_dds.MiddlewarePublisher
   mut active : Bool
 }
@@ -70,9 +176,13 @@ priv struct RosNodeTimerState {
 /// Use `cancel` to stop publishing and unregister the participant endpoint.
 pub struct RosNodePublisher[T] {
   priv node : RosNode
-  priv writer_id : @core.EntityId
+  priv writer_id : @rmw_dds.EntityId
   priv publisher : @rmw_dds.MiddlewarePublisher
   priv encoder : (T) -> Result[Bytes, @errors.RosError]
+  priv topic_name : String
+  priv type_name : String
+  priv type_hash : String
+  priv qos : @rmw.Qos
 }
 
 ///|
@@ -81,7 +191,12 @@ pub struct RosNodePublisher[T] {
 /// Use `cancel` to stop callbacks and unregister the participant endpoint.
 pub struct RosSubscriptionHandle {
   priv node : RosNode
-  priv reader_id : @core.EntityId
+  priv reader_id : @rmw_dds.EntityId
+  priv topic_name : String
+  priv type_name : String
+  priv type_hash : String
+  priv qos : @rmw.Qos
+  priv take_queue : RosSubscriptionTakeQueue
 }
 
 ///|
@@ -132,6 +247,7 @@ async fn RosNode::new(
     parameter_clients: [],
     pending_subscription_payloads: [],
     executor_attached: false,
+    dispatch_callback_state: RosDispatchCallbackState::new(),
     closed: false,
     next_timer_id: 1UL,
     timer_changes: Queue(kind=DiscardLatest(1)),
@@ -143,7 +259,7 @@ async fn RosNode::new(
 fn RosNode::next_entity_id(
   self : RosNode,
   kind : Byte,
-) -> Result[@core.EntityId, @errors.RosError] {
+) -> Result[@rmw_dds.EntityId, @errors.RosError] {
   self.middleware.allocate_endpoint_id(kind)
 }
 
@@ -161,16 +277,9 @@ pub async fn[T] RosNode::create_publisher(
   if self.closed {
     return Err(@errors.RosError::invalid_state("the ROS node is closed"))
   }
-  let middleware_qos = match @rmw_dds.MiddlewareQos::from_rmw(qos) {
+  let middleware_qos = match @rmw_dds.validate_user_topic_qos(qos) {
     Ok(value) => value
     Err(message) => return Err(message)
-  }
-  if middleware_qos.is_transient_local() {
-    return Err(
-      @errors.RosError::unsupported(
-        "only volatile durability is supported for user topics",
-      ),
-    )
   }
   let writer_id = match self.next_entity_id(0x03) {
     Ok(value) => value
@@ -206,7 +315,16 @@ pub async fn[T] RosNode::create_publisher(
   let publisher = registration.publisher
   self.publishers.push({ writer_id, publisher, active: true, })
   self.lock.release()
-  Ok({ node: self, writer_id, publisher, encoder, })
+  Ok({
+    node: self,
+    writer_id,
+    publisher,
+    encoder,
+    topic_name: topic.ros_name(),
+    type_name: topic.type_identity().to_type_path(),
+    type_hash,
+    qos,
+  })
 }
 
 ///|
@@ -236,22 +354,42 @@ fn[T] RosNodePublisher::ensure_active(
 /// participant endpoint.
 ///
 /// Cancellation is idempotent and safe after the node or executor has shut
-/// down.
+/// down. A failed endpoint release remains owned and is retried by a later
+/// `cancel` (or `@rmw.Publisher::close`) while the local endpoint is still
+/// registered.
 pub async fn[T] RosNodePublisher::cancel(
   self : RosNodePublisher[T],
 ) -> Result[Unit, @errors.RosError] {
   self.node.lock.acquire()
-  let removed = self.node.deactivate_publisher(self.writer_id)
+  ignore(self.node.deactivate_publisher(self.writer_id))
   self.node.lock.release()
-  if !removed || self.node.closed {
+  if self.node.closed {
     return Ok(())
   }
-  match self.node.middleware.unregister_endpoint(self.writer_id) {
+  release_endpoint_if_registered(self.node.middleware, self.writer_id)
+}
+
+///|
+/// Unregister a local endpoint when it is still registered.
+///
+/// A failed release leaves the endpoint registered so a later close can retry;
+/// an endpoint that another concurrent close already released is treated as
+/// successfully closed.
+async fn release_endpoint_if_registered(
+  middleware : @rmw_dds.RosMiddleware,
+  endpoint_id : @rmw_dds.EntityId,
+) -> Result[Unit, @errors.RosError] {
+  if !middleware.has_local_endpoint(endpoint_id) {
+    return Ok(())
+  }
+  match middleware.unregister_endpoint(endpoint_id) {
     Ok(_) => Ok(())
-    Err(message) => {
-      self.node.middleware.rollback_endpoint(self.writer_id)
-      Err(message)
-    }
+    Err(message) =>
+      if !middleware.has_local_endpoint(endpoint_id) {
+        Ok(())
+      } else {
+        Err(message)
+      }
   }
 }
 
@@ -348,7 +486,7 @@ async fn[P : @rmw.Publisher] publish_bytes(
 ///|
 fn RosNode::pending_subscription_count(
   self : RosNode,
-  reader_id : @core.EntityId,
+  reader_id : @rmw_dds.EntityId,
 ) -> Int32 {
   let mut count = 0
   for item in self.pending_subscription_payloads {
@@ -362,7 +500,7 @@ fn RosNode::pending_subscription_count(
 ///|
 fn RosNode::enqueue_pending_subscription_payload(
   self : RosNode,
-  reader_id : @core.EntityId,
+  reader_id : @rmw_dds.EntityId,
   payload : Bytes,
   capacity : Int32,
   overflow_policy : RosSubscriptionQueueOverflowPolicy,
@@ -396,12 +534,12 @@ fn RosNode::enqueue_pending_subscription_payload(
 ///|
 fn RosNode::register_subscription_reader_route(
   self : RosNode,
-  reader_id : @core.EntityId,
+  reader_id : @rmw_dds.EntityId,
   reader : @rmw_dds.MiddlewareReader,
   queue_capacity : Int32,
   overflow_policy : RosSubscriptionQueueOverflowPolicy,
 ) -> UInt64 {
-  let endpoint_guid = reader.endpoint_guid
+  let endpoint_guid = reader.endpoint_guid()
   self.middleware.register_route(
     Reader,
     reader_id,
@@ -412,11 +550,13 @@ fn RosNode::register_subscription_reader_route(
       if self.closed {
         return Ok(())
       }
-      if self.find_active_subscription(reader_id) is None {
-        return Ok(())
+      let subscription = match self.find_active_subscription(reader_id) {
+        Some(value) => value
+        None => return Ok(())
       }
       let incoming = reader.incoming_sample_upper_bound(message)
-      let payloads = match reader.take_incoming({ message, source, }) {
+      let payloads = match
+        reader.take_incoming(@rmw_dds.MiddlewareIncoming::new(message, source)) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
@@ -425,6 +565,7 @@ fn RosNode::register_subscription_reader_route(
           self.enqueue_pending_subscription_payload(
             reader_id, payload, queue_capacity, overflow_policy,
           )
+          subscription.take_queue.push(payload)
         }
       }
       Ok(())
@@ -435,11 +576,10 @@ fn RosNode::register_subscription_reader_route(
 
 ///|
 fn subscription_queue_policy(
-  self : @rmw_dds.MiddlewareQos,
+  qos : @rmw.Qos,
 ) -> Result[(Int32, RosSubscriptionQueueOverflowPolicy), @errors.RosError] {
-  let history = self.history()
-  if history == @rtps_discovery.HISTORY_KEEP_LAST {
-    let depth = self.depth()
+  if qos.history() == KeepLast {
+    let depth = qos.depth()
     if depth <= 0 {
       return Err(
         @errors.RosError::invalid_argument(
@@ -448,7 +588,7 @@ fn subscription_queue_policy(
       )
     }
     Ok((depth, DropOldest))
-  } else if history == @rtps_discovery.HISTORY_KEEP_ALL {
+  } else if qos.history() == KeepAll {
     Ok((@rmw_dds.ROS_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY, DropNewest))
   } else {
     Err(@errors.RosError::invalid_argument("ROS topic history QoS is invalid"))
@@ -470,19 +610,11 @@ pub async fn[T] RosNode::create_subscription(
   if self.closed {
     return Err(@errors.RosError::invalid_state("the ROS node is closed"))
   }
-  let middleware_qos = match @rmw_dds.MiddlewareQos::from_rmw(qos) {
+  let middleware_qos = match @rmw_dds.validate_user_topic_qos(qos) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if middleware_qos.is_transient_local() {
-    return Err(
-      @errors.RosError::unsupported(
-        "only volatile durability is supported for user topics",
-      ),
-    )
-  }
-  let (queue_capacity, overflow_policy) = match
-    subscription_queue_policy(middleware_qos) {
+  let (queue_capacity, overflow_policy) = match subscription_queue_policy(qos) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -548,6 +680,9 @@ pub async fn[T] RosNode::create_subscription(
     }
     return Err(@errors.RosError::invalid_state("the ROS node is closed"))
   }
+  let take_queue = RosSubscriptionTakeQueue::new(
+    queue_capacity, overflow_policy,
+  )
   self.subscriptions.push({
     topic,
     reader_id,
@@ -556,10 +691,19 @@ pub async fn[T] RosNode::create_subscription(
     overflow_policy,
     callback: message_callback,
     readers,
+    take_queue,
     active: true,
   })
   self.lock.release()
-  Ok({ node: self, reader_id, })
+  Ok({
+    node: self,
+    reader_id,
+    topic_name: topic.ros_name(),
+    type_name: topic.type_identity().to_type_path(),
+    type_hash,
+    qos,
+    take_queue,
+  })
 }
 
 ///|
@@ -574,29 +718,126 @@ pub fn RosSubscriptionHandle::is_active(self : RosSubscriptionHandle) -> Bool {
 /// participant endpoint.
 ///
 /// Cancellation is idempotent and safe after the node or executor has shut
-/// down.
+/// down. A failed endpoint release remains owned and is retried by a later
+/// `cancel` (or `@rmw.Subscription::close`) while the local endpoint is still
+/// registered.
 pub async fn RosSubscriptionHandle::cancel(
   self : RosSubscriptionHandle,
 ) -> Result[Unit, @errors.RosError] {
   self.node.lock.acquire()
-  let removed = self.node.deactivate_subscription(self.reader_id)
+  ignore(self.node.deactivate_subscription(self.reader_id))
   self.node.lock.release()
-  if !removed || self.node.closed {
+  if self.node.closed {
     return Ok(())
   }
-  match self.node.middleware.unregister_endpoint(self.reader_id) {
-    Ok(_) => Ok(())
-    Err(message) => {
-      self.node.middleware.rollback_endpoint(self.reader_id)
-      Err(message)
+  release_endpoint_if_registered(self.node.middleware, self.reader_id)
+}
+
+///|
+/// Drop callback payloads staged for this subscription because its payloads are
+/// being delivered through the take queue instead.
+async fn RosSubscriptionHandle::discard_pending_callbacks(
+  self : RosSubscriptionHandle,
+) -> Unit {
+  self.node.lock.acquire()
+  let mut index = 0
+  while index < self.node.pending_subscription_payloads.length() {
+    if self.node.pending_subscription_payloads[index].reader_id ==
+      self.reader_id {
+      ignore(self.node.pending_subscription_payloads.remove(index))
+    } else {
+      index += 1
     }
+  }
+  self.node.lock.release()
+}
+
+///|
+/// Drive the participant user socket once for an on-demand `take` when no
+/// Executor owns this node's dispatch.
+///
+/// Returns `Ok(true)` after a pump attempt (including a bounded wait that
+/// timed out), so the take loop polls the queue again instead of waiting on the
+/// signal. Returns `Ok(false)` when an Executor is attached and owns dispatch.
+/// When an executor callback is running on this node the executor loop is
+/// blocked, so `take` pumps on demand instead of waiting for that loop.
+async fn RosSubscriptionHandle::pump_for_take(
+  self : RosSubscriptionHandle,
+) -> Result[Bool, @errors.RosError] {
+  if self.node.executor_attached && self.node.dispatch_callback_state.depth == 0 {
+    return Ok(false)
+  }
+  if self.node.closed {
+    return Err(@errors.RosError::invalid_state("the ROS node is closed"))
+  }
+  let participant = self.node.middleware.participant()
+  let queue = self.take_queue
+  while true {
+    if queue.closed {
+      return Ok(false)
+    }
+    if queue.queued.length() > 0 {
+      // Another receiver delivered a payload into our take queue. Drop the
+      // callback copy staged for this subscription so it is not delivered
+      // twice; other subscriptions keep their staged callbacks.
+      self.discard_pending_callbacks()
+      return Ok(true)
+    }
+    let waits : Array[async () -> RosSubscriptionPumpEvent] = []
+    waits.push(async fn() {
+      match participant.try_receive_user_message() {
+        Ok(Some((message, source))) =>
+          PumpReceived(@rmw_dds.MiddlewareIncoming::new(message, source))
+        Ok(None) => PumpBusy
+        Err(message) => PumpFailed(message)
+      }
+    })
+    waits.push(async fn() {
+      while !queue.closed {
+        let version = queue.signal.version
+        queue.signal.wait_after(version)
+      }
+      PumpClosed
+    })
+    match @async.any(waits) {
+      PumpReceived(incoming) => {
+        let result = @async.protect_from_cancel(async fn() {
+          self.node.middleware.dispatch_incoming(incoming)
+        })
+        // On-demand take delivers the pumped datagram through the take queues.
+        // Drop only the callback payloads staged for the subscription being
+        // taken so the executor does not deliver them a second time; callbacks
+        // staged for other subscriptions in the same bundled datagram remain
+        // queued for the executor to run.
+        self.discard_pending_callbacks()
+        match result {
+          Ok(_) => return Ok(true)
+          Err(message) => return Err(message)
+        }
+      }
+      PumpBusy => {
+        // Another receiver (for example the executor pump of another node)
+        // owns the user socket. Wait briefly for it to deliver into this take
+        // queue or become idle, then retry without cancelling its receive.
+        let version = queue.signal.version
+        ignore(
+          @async.with_timeout_opt(ROS_TAKE_PUMP_WAIT_SLICE_MS, async fn() {
+            queue.signal.wait_after(version)
+          }),
+        )
+      }
+      PumpClosed => return Ok(false)
+      PumpFailed(message) => return Err(message)
+    }
+  } nobreak {
+    Ok(false)
   }
 }
 
 ///|
 fn RosNode::add_publication(
   self : RosNode,
-  publication : @rtps_discovery.SedpEndpointData,
+  publication : @rmw_dds.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
   for index in 0..<self.subscriptions.length() {
     let subscription = self.subscriptions[index]
@@ -612,7 +853,7 @@ fn RosNode::add_publication(
     }
     let endpoint_guid = publication.endpoint_guid()
     if subscription.readers.any(fn(entry) {
-        entry.reader.endpoint_guid == endpoint_guid
+        entry.reader.endpoint_guid() == endpoint_guid
       }) {
       continue
     }
@@ -741,6 +982,15 @@ pub async fn RosNode::send_publisher_heartbeats(
 /// `InvalidState`. The synchronous marking section contains no await points,
 /// so it cannot interleave with the synchronous commit section of managed
 /// factories; async factories recheck `closed` under the node lock.
+///
+/// This inherent `close` always closes the shared participant and is
+/// idempotent. It differs from `@rmw.Context::close` on the original
+/// `RosParticipant` context handle, which rejects a context consumed by
+/// `@rmw.ContextFactory::create_node` with `InvalidState` without closing the
+/// node's participant. The low-level inherent `RosParticipant::close` and
+/// `RosParticipant::dispose_and_close` operate directly on the participant
+/// lifecycle instead: `close` is an idempotent no-op after `into_parts`, while
+/// `dispose_and_close` returns `InvalidState` after `into_parts`.
 pub fn RosNode::close(self : RosNode) -> Unit {
   self.mark_closed_locked()
   self.middleware.close()
@@ -748,6 +998,12 @@ pub fn RosNode::close(self : RosNode) -> Unit {
 
 ///|
 /// Dispose the node's endpoints and close its participant.
+///
+/// Unlike the inherent `RosNode::close`, this sends SEDP endpoint dispose
+/// samples before closing and reports disposal failures. It marks the node
+/// closed first, so handles stay safe to close afterwards. See
+/// `RosNode::close` for how node close semantics differ from
+/// `@rmw.Context::close` on a consumed participant context handle.
 pub async fn RosNode::dispose_and_close(
   self : RosNode,
 ) -> Result[Unit, @errors.RosError] {
@@ -764,6 +1020,7 @@ fn RosNode::mark_closed_locked(self : RosNode) -> Unit {
   self.cancel_all_timers()
   for subscription in self.subscriptions {
     subscription.active = false
+    subscription.take_queue.close()
     for entry in subscription.readers {
       self.middleware.unregister_route(entry.route_id)
     }
@@ -801,7 +1058,7 @@ fn RosNode::mark_closed_locked(self : RosNode) -> Unit {
 ///|
 fn RosNode::find_active_subscription(
   self : RosNode,
-  reader_id : @core.EntityId,
+  reader_id : @rmw_dds.EntityId,
 ) -> RosNodeSubscriptionState? {
   match
     self.subscriptions.search_by(fn(subscription) {
@@ -815,7 +1072,7 @@ fn RosNode::find_active_subscription(
 ///|
 fn RosNode::deactivate_subscription(
   self : RosNode,
-  reader_id : @core.EntityId,
+  reader_id : @rmw_dds.EntityId,
 ) -> Bool {
   match
     self.subscriptions.search_by(fn(subscription) {
@@ -824,6 +1081,7 @@ fn RosNode::deactivate_subscription(
     Some(index) => {
       let subscription = self.subscriptions[index]
       subscription.active = false
+      subscription.take_queue.close()
       for entry in subscription.readers {
         self.middleware.unregister_route(entry.route_id)
       }
@@ -837,7 +1095,7 @@ fn RosNode::deactivate_subscription(
 ///|
 fn RosNode::find_active_publisher(
   self : RosNode,
-  writer_id : @core.EntityId,
+  writer_id : @rmw_dds.EntityId,
 ) -> RosNodePublisherEntry? {
   match
     self.publishers.search_by(fn(entry) {
@@ -851,7 +1109,7 @@ fn RosNode::find_active_publisher(
 ///|
 fn RosNode::deactivate_publisher(
   self : RosNode,
-  writer_id : @core.EntityId,
+  writer_id : @rmw_dds.EntityId,
 ) -> Bool {
   match
     self.publishers.search_by(fn(entry) {
@@ -929,7 +1187,7 @@ fn RosNode::cancel_all_timers(self : RosNode) -> Unit {
 ///|
 fn RosNode::handle_discovery_event(
   self : RosNode,
-  event : @rtps_discovery.DiscoveryEvent,
+  event : @rmw_dds.DiscoveryEvent,
 ) -> Result[Unit, @errors.RosError] {
   if self.closed {
     return Ok(())
@@ -952,7 +1210,7 @@ fn RosNode::handle_discovery_event(
           for index in 0..<self.subscriptions.length() {
             let retained : Array[RosNodeSubscriptionReader] = []
             for entry in self.subscriptions[index].readers {
-              if entry.reader.endpoint_guid != endpoint_guid {
+              if entry.reader.endpoint_guid() != endpoint_guid {
                 retained.push(entry)
               } else {
                 self.middleware.unregister_route(entry.route_id)
@@ -972,7 +1230,7 @@ fn RosNode::handle_discovery_event(
       for index in 0..<self.subscriptions.length() {
         let retained : Array[RosNodeSubscriptionReader] = []
         for entry in self.subscriptions[index].readers {
-          if entry.reader.endpoint_guid.prefix() != prefix {
+          if entry.reader.endpoint_guid().prefix() != prefix {
             retained.push(entry)
           } else {
             self.middleware.unregister_route(entry.route_id)
@@ -990,9 +1248,69 @@ fn RosNode::handle_discovery_event(
 }
 
 ///|
-/// Dispatch one received datagram through the node's route registry, then run
-/// queued subscription callbacks sequentially on the executor loop.
-async fn RosNode::handle_message(
+/// Shared state recording whether a callback of the node's executor is
+/// currently running. All nodes attached to one executor share the same state
+/// so `take` on one node pumps on demand while a callback on another node
+/// blocks the executor loop.
+priv struct RosDispatchCallbackState {
+  mut depth : Int32
+}
+
+///|
+fn RosDispatchCallbackState::new() -> RosDispatchCallbackState {
+  { depth: 0, }
+}
+
+///|
+/// Replace this node's callback-depth state with the executor-owned shared
+/// state. Called when the node is attached to an executor.
+fn RosNode::share_dispatch_callback_state(
+  self : RosNode,
+  state : RosDispatchCallbackState,
+) -> Unit {
+  self.dispatch_callback_state = state
+}
+
+///|
+/// Run subscription callbacks for payloads staged by route handlers since the
+/// last flush.
+async fn RosNode::flush_pending_subscription_callbacks(
+  self : RosNode,
+) -> Result[Unit, @errors.RosError] {
+  while true {
+    self.lock.acquire()
+    if self.closed || self.pending_subscription_payloads.length() == 0 {
+      self.lock.release()
+      return Ok(())
+    }
+    // Pop one payload at a time under the lock so a callback that takes from
+    // another subscription can still discard that subscription's not-yet-run
+    // callback payload.
+    let item = self.pending_subscription_payloads.remove(0)
+    self.lock.release()
+    if self.closed {
+      return Ok(())
+    }
+    let callback = match self.find_active_subscription(item.reader_id) {
+      Some(subscription) => subscription.callback
+      None => continue
+    }
+    self.dispatch_callback_state.depth += 1
+    let result = callback(item.payload)
+    self.dispatch_callback_state.depth -= 1
+    match result {
+      Ok(_) => ()
+      Err(message) => return Err(message)
+    }
+  } nobreak {
+    Ok(())
+  }
+}
+
+///|
+/// Dispatch one received datagram through the node's route registry, staging
+/// subscription callbacks for a later flush.
+async fn RosNode::dispatch_incoming_message(
   self : RosNode,
   incoming : @rmw_dds.MiddlewareIncoming,
 ) -> Result[Unit, @errors.RosError] {
@@ -1004,39 +1322,252 @@ async fn RosNode::handle_message(
     self.lock.release()
     return Ok(())
   }
-  if self.pending_subscription_payloads.length() > 0 {
-    self.pending_subscription_payloads.clear()
-  }
   self.lock.release()
   match self.middleware.dispatch_incoming(incoming) {
-    Ok(_) => ()
+    Ok(_) => Ok(())
     Err(message) => {
       self.lock.acquire()
       self.pending_subscription_payloads.clear()
       self.lock.release()
-      return Err(message)
+      Err(message)
     }
   }
-  self.lock.acquire()
-  if self.pending_subscription_payloads.length() == 0 {
-    self.lock.release()
-    return Ok(())
+}
+
+///|
+/// Dispatch one received datagram through the node's route registry, then run
+/// queued subscription callbacks sequentially on the executor loop.
+async fn RosNode::handle_message(
+  self : RosNode,
+  incoming : @rmw_dds.MiddlewareIncoming,
+) -> Result[Unit, @errors.RosError] {
+  match self.dispatch_incoming_message(incoming) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
   }
-  let pending = self.pending_subscription_payloads.copy()
-  self.pending_subscription_payloads.clear()
-  self.lock.release()
-  for item in pending {
-    if self.closed {
-      return Ok(())
-    }
-    let callback = match self.find_active_subscription(item.reader_id) {
-      Some(subscription) => subscription.callback
-      None => continue
-    }
-    match callback(item.payload) {
-      Ok(_) => ()
-      Err(message) => return Err(message)
-    }
+  self.flush_pending_subscription_callbacks()
+}
+
+///|
+/// RMW publisher contract implemented for the node publisher wrapper.
+///
+/// The contract publishes a raw serialized CDR payload. The typed `publish`
+/// method on this wrapper encodes `T` before delegating to the same path.
+pub impl[T] @rmw.Publisher for RosNodePublisher[T] with fn publish(
+  self,
+  payload,
+) {
+  if self.ensure_active() is Err(message) {
+    return Err(message)
   }
+  self.node.lock.acquire()
+  defer self.node.lock.release()
+  if self.ensure_active() is Err(message) {
+    return Err(message)
+  }
+  match publish_bytes(self.publisher, payload) {
+    Ok(_) => self.publisher.send_heartbeat()
+    Err(message) => Err(message)
+  }
+}
+
+///|
+pub impl[T] @rmw.Publisher for RosNodePublisher[T] with fn topic_name(self) {
+  self.topic_name
+}
+
+///|
+pub impl[T] @rmw.Publisher for RosNodePublisher[T] with fn type_name(self) {
+  self.type_name
+}
+
+///|
+pub impl[T] @rmw.Publisher for RosNodePublisher[T] with fn type_hash(self) {
+  self.type_hash
+}
+
+///|
+pub impl[T] @rmw.Publisher for RosNodePublisher[T] with fn qos(self) {
+  self.qos
+}
+
+///|
+pub impl[T] @rmw.Publisher for RosNodePublisher[T] with fn close(self) {
+  RosNodePublisher::cancel(self)
+}
+
+///|
+/// RMW subscription contract implemented for the node subscription wrapper.
+///
+/// The contract returns raw serialized CDR payloads from the subscription's
+/// take queue and wakes with `InvalidState` when the subscription is cancelled
+/// or the node closes. When no Executor is attached, `take` drives the
+/// participant user socket on demand so a generic `@rmw.NodeFactory` consumer
+/// can receive samples without running an Executor task. When an Executor is
+/// attached it owns dispatch, so `take` waits for queued samples; if `take` is
+/// called from inside an executor callback (where the executor loop is blocked)
+/// it pumps the participant on demand instead of waiting for that loop.
+pub impl @rmw.Subscription for RosSubscriptionHandle with fn take(self) {
+  let handle = self
+  match
+    self.take_queue.take(fn() { handle.is_active() }, async fn() {
+      handle.pump_for_take()
+    }) {
+    Ok(payload) => {
+      // The payload is delivered through take, so suppress the duplicate
+      // callback copy staged for this subscription.
+      handle.discard_pending_callbacks()
+      Ok(Some(payload))
+    }
+    Err(message) => Err(message)
+  }
+}
+
+///|
+pub impl @rmw.Subscription for RosSubscriptionHandle with fn topic_name(self) {
+  self.topic_name
+}
+
+///|
+pub impl @rmw.Subscription for RosSubscriptionHandle with fn type_name(self) {
+  self.type_name
+}
+
+///|
+pub impl @rmw.Subscription for RosSubscriptionHandle with fn type_hash(self) {
+  self.type_hash
+}
+
+///|
+pub impl @rmw.Subscription for RosSubscriptionHandle with fn qos(self) {
+  self.qos
+}
+
+///|
+pub impl @rmw.Subscription for RosSubscriptionHandle with fn close(self) {
+  RosSubscriptionHandle::cancel(self)
+}
+
+///|
+/// RMW node factory contract implemented for the high-level ROS node.
+///
+/// Publisher and subscription endpoints operate on raw serialized CDR
+/// payloads. Service endpoints are the high-level `RosServiceClient` and
+/// `RosServiceServer` wrappers, which implement the RMW client and service
+/// contracts.
+pub impl @rmw.NodeFactory for RosNode with fn create_publisher(self, options) {
+  let (topic, type_hash, _) = match
+    @rmw_dds.resolve_topic_endpoint_options(
+      options.topic_name(),
+      options.type_name(),
+      options.type_hash(),
+      options.qos(),
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let publisher = match
+    self.create_publisher(
+      topic,
+      type_hash,
+      fn(payload : Bytes) { Ok(payload) },
+      qos=options.qos(),
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let result : &@rmw.Publisher = publisher
+  Ok(result)
+}
+
+///|
+pub impl @rmw.NodeFactory for RosNode with fn create_subscription(self, options) {
+  let (topic, type_hash, _) = match
+    @rmw_dds.resolve_topic_endpoint_options(
+      options.topic_name(),
+      options.type_name(),
+      options.type_hash(),
+      options.qos(),
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let subscription = match
+    self.create_subscription(
+      topic,
+      type_hash,
+      fn(payload : Bytes) { Ok(payload) },
+      fn(_payload : Bytes) { Ok(()) },
+      qos=options.qos(),
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let result : &@rmw.Subscription = subscription
+  Ok(result)
+}
+
+///|
+pub impl @rmw.NodeFactory for RosNode with fn create_client(self, options) {
+  let (service, request_type_hash, response_type_hash) = match
+    @rmw_dds.resolve_service_endpoint_options(
+      options.service_name(),
+      options.type_name(),
+      options.request_type_hash(),
+      options.response_type_hash(),
+      options.qos(),
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let client = match
+    self.create_service_client(service, request_type_hash?, response_type_hash?) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let result : &@rmw.Client = client
+  Ok(result)
+}
+
+///|
+pub impl @rmw.NodeFactory for RosNode with fn create_service(self, options) {
+  let (service, request_type_hash, response_type_hash) = match
+    @rmw_dds.resolve_service_endpoint_options(
+      options.service_name(),
+      options.type_name(),
+      options.request_type_hash(),
+      options.response_type_hash(),
+      options.qos(),
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let server = match
+    self.create_service_server(service, request_type_hash?, response_type_hash?) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let result : &@rmw.Service = server
+  Ok(result)
+}
+
+///|
+/// RMW node contract implemented for the high-level ROS node.
+pub impl @rmw.Node for RosNode with fn set_node_identity(
+  self,
+  node_name,
+  node_namespace,
+) {
+  self.middleware.set_node_identity(node_namespace, node_name)
+}
+
+///|
+pub impl @rmw.Node for RosNode with fn graph(self) {
+  RosNode::graph(self)
+}
+
+///|
+pub impl @rmw.Node for RosNode with fn close(self) {
+  RosNode::close(self)
   Ok(())
 }

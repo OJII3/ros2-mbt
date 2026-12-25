@@ -48,7 +48,10 @@ test "QoS validation rejects invalid depth and durations" {
   let empty_representation = Qos::default().with_data_representation([])
   assert_true(empty_representation.validate() is Err(_))
   let unknown_representation = Qos::default().with_data_representation([9])
-  assert_true(unknown_representation.validate() is Err(_))
+  match unknown_representation.validate() {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("an unknown data representation must be invalid")
+  }
   let xcdr2 = Qos::default().with_data_representation([
     DATA_REPRESENTATION_XCDR2,
   ])
@@ -79,8 +82,8 @@ test "QoS compatibility mirrors offered vs requested rules" {
   assert_true(offered_deadline.compatible_with(requested_deadline))
   assert_true(offered_deadline.compatible_with(looser_offered))
   assert_false(looser_offered.compatible_with(requested_deadline))
-  // This model's compatibility calculation treats unspecified as infinite;
-  // this is a model convention, not a ROS 2 standard semantic.
+  // This model's compatibility calculation treats unspecified as infinite,
+  // matching rmw_dds_common's QoS compatibility behavior.
   assert_false(reliable.compatible_with(requested_deadline))
   assert_true(offered_deadline.compatible_with(reliable))
 
@@ -88,9 +91,11 @@ test "QoS compatibility mirrors offered vs requested rules" {
   let by_node = Qos::reliable().with_liveliness(ManualByNode)
   let by_topic = Qos::reliable().with_liveliness(ManualByTopic)
   assert_true(by_topic.compatible_with(by_node))
+  assert_true(by_node.compatible_with(by_topic))
   assert_true(by_node.compatible_with(automatic))
-  assert_false(automatic.compatible_with(by_node))
-  assert_false(by_node.compatible_with(by_topic))
+  assert_true(automatic.compatible_with(by_node))
+  assert_false(automatic.compatible_with(by_topic))
+  assert_true(by_topic.compatible_with(automatic))
 
   let short_lease = Qos::reliable().with_liveliness_lease_duration(
     Duration::from_seconds(1),
@@ -102,6 +107,51 @@ test "QoS compatibility mirrors offered vs requested rules" {
   assert_false(long_lease.compatible_with(short_lease))
   assert_true(short_lease.compatible_with(reliable))
   assert_false(reliable.compatible_with(long_lease))
+}
+
+///|
+test "QoS builders change one field without resetting others" {
+  let base = Qos::default()
+    .with_deadline(Duration::from_seconds(1))
+    .with_lifespan(Duration::from_seconds(2))
+    .with_liveliness(ManualByNode)
+    .with_liveliness_lease_duration(Duration::from_seconds(3))
+    .with_data_representation([DATA_REPRESENTATION_XCDR2])
+    .with_avoid_ros_namespace_conventions(true)
+
+  let best_effort = base.with_reliability(BestEffort)
+  assert_eq(best_effort.reliability(), BestEffort)
+  assert_eq(best_effort.durability(), base.durability())
+  assert_eq(best_effort.history(), base.history())
+  assert_eq(best_effort.depth(), base.depth())
+  assert_eq(best_effort.deadline(), base.deadline())
+  assert_eq(best_effort.lifespan(), base.lifespan())
+  assert_eq(best_effort.liveliness(), base.liveliness())
+  assert_eq(
+    best_effort.liveliness_lease_duration(),
+    base.liveliness_lease_duration(),
+  )
+  assert_eq(best_effort.data_representation(), base.data_representation())
+  assert_eq(
+    best_effort.avoid_ros_namespace_conventions(),
+    base.avoid_ros_namespace_conventions(),
+  )
+
+  let transient = base.with_durability(TransientLocal)
+  assert_eq(transient.durability(), TransientLocal)
+  assert_eq(transient.reliability(), base.reliability())
+  assert_eq(transient.liveliness(), base.liveliness())
+
+  let keep_all = base.with_history(KeepAll)
+  assert_eq(keep_all.history(), KeepAll)
+  assert_eq(keep_all.reliability(), base.reliability())
+  assert_eq(keep_all.durability(), base.durability())
+
+  let depth = base.with_depth(3)
+  assert_eq(depth.depth(), 3)
+  assert_eq(depth.history(), base.history())
+  assert_eq(depth.reliability(), base.reliability())
+  assert_eq(depth.data_representation(), base.data_representation())
 }
 
 ///|

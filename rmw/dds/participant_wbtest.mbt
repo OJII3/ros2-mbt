@@ -744,8 +744,8 @@ async test "ROS participant registers service endpoints with optional type hashe
   ).unwrap()
   let request_writer_id = @core.EntityId::new(b"crq", 0xC2).unwrap()
   let response_reader_id = @core.EntityId::new(b"crs", 0xC7).unwrap()
-  let request_hash = "RIHS01_request_hash"
-  let response_hash = "RIHS01_response_hash"
+  let request_hash = "RIHS01_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  let response_hash = "RIHS01_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
   match
     node.register_service_client(
       service,
@@ -771,7 +771,7 @@ async test "ROS participant registers service endpoints with optional type hashe
   assert_eq(info.node_entities_info_seq()[0].reader_gid_seq().length(), 1)
   let server_request_reader_id = @core.EntityId::new(b"srq", 0xC7).unwrap()
   let server_response_writer_id = @core.EntityId::new(b"srs", 0xC2).unwrap()
-  let server_request_hash = "RIHS01_server_request_only_hash"
+  let server_request_hash = "RIHS01_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
   match
     node.register_service_server(
       service,
@@ -913,7 +913,7 @@ async test "ROS participants discover service endpoints before request reply" {
   }
   client_discovery.close()
   server_discovery.close()
-  let client_facade = RosServiceClient::new({
+  let client_facade = DdsServiceClient::new({
     service,
     request_socket: client_socket,
     response_socket: client_socket,
@@ -925,7 +925,7 @@ async test "ROS participants discover service endpoints before request reply" {
     response_publication: server_response_publication,
     first_request_sequence_number: 1L,
   }).unwrap()
-  let server_facade = RosServiceServer::new({
+  let server_facade = DdsServiceServer::new({
     service,
     request_socket: server_socket,
     response_socket: server_socket,

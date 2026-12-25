@@ -177,6 +177,62 @@ async fn LocalEndpointRegistry::dispose_all(
 }
 
 ///|
+/// Normalize and validate an optional SEDP type hash: an empty string means
+/// "no type hash" and omits the `typehash=` USER_DATA parameter; any
+/// non-empty hash must be a valid RIHS01 hash.
+fn normalize_type_hash(
+  type_hash : String?,
+) -> Result[String?, @errors.RosError] {
+  match type_hash {
+    Some(hash) if hash != "" =>
+      if @ros_types.ros_type_hash_is_valid(hash) {
+        Ok(Some(hash))
+      } else {
+        Err(
+          @errors.RosError::invalid_argument(
+            "the ROS type hash is not a valid RIHS01 hash: " + hash,
+          ),
+        )
+      }
+    _ => Ok(None)
+  }
+}
+
+///|
+/// Central local-endpoint validation shared by every participant registration
+/// path: the DDS backend does not enforce finite lifespan, and non-empty SEDP
+/// type hashes must be valid RIHS01 hashes.
+fn validate_local_endpoint(
+  endpoint : @rtps_discovery.SedpEndpointData,
+) -> Result[Unit, @errors.RosError] {
+  let qos = match endpoint.qos() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if qos.lifespan_seconds() != 0x7FFFFFFF ||
+    qos.lifespan_fraction() != 0xFFFFFFFFU {
+    return Err(
+      @errors.RosError::unsupported(
+        "finite lifespan is unsupported for local endpoints: the DDS backend does not enforce lifespan",
+      ),
+    )
+  }
+  match endpoint.type_hash() {
+    Ok(Some(hash)) =>
+      if !@ros_types.ros_type_hash_is_valid(hash) {
+        return Err(
+          @errors.RosError::invalid_argument(
+            "the ROS type hash is not a valid RIHS01 hash: " + hash,
+          ),
+        )
+      }
+    Ok(None) => ()
+    Err(message) => return Err(message)
+  }
+  Ok(())
+}
+
+///|
 /// DDS transport API used by the ROS layer: `has_local_endpoint_registered`.
 pub fn RosParticipant::has_local_endpoint_registered(
   self : RosParticipant,
@@ -217,6 +273,10 @@ async fn RosParticipantLocked::register_endpoint(
   let participant = self.participant
   if participant.ensure_open_under_lock() is Err(message) {
     return Err(message)
+  }
+  match validate_local_endpoint(endpoint) {
+    Err(message) => return Err(message)
+    Ok(_) => ()
   }
   participant.endpoints.register(
     participant.discovery,
@@ -307,12 +367,44 @@ pub async fn RosParticipant::register_topic_endpoint(
   qos : @rtps_discovery.SedpQos,
   type_hash? : String,
 ) -> Result[Unit, @errors.RosError] {
+  let type_hash = match normalize_type_hash(type_hash) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   self.register_topic_endpoint_at(
     topic,
     kind,
     endpoint_id,
     qos,
     self.user_locator,
+    type_hash?,
+  )
+}
+
+///|
+/// Register a ROS topic endpoint using an RMW-neutral QoS profile.
+///
+/// The profile is validated and converted by the DDS backend before the
+/// endpoint is registered. Unlike user topic endpoints created through the
+/// RMW node factory, internal endpoints such as action feedback and status may
+/// use transient-local durability.
+pub async fn RosParticipant::register_topic_endpoint_with_qos(
+  self : RosParticipant,
+  topic : @ros_types.RosTopic,
+  kind : @rtps_discovery.SedpEndpointKind,
+  endpoint_id : @core.EntityId,
+  qos : @rmw.Qos,
+  type_hash? : String,
+) -> Result[Unit, @errors.RosError] {
+  let middleware_qos = match MiddlewareQos::from_rmw(qos) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.register_topic_endpoint(
+    topic,
+    kind,
+    endpoint_id,
+    middleware_qos.backend,
     type_hash?,
   )
 }
@@ -326,12 +418,20 @@ async fn RosParticipantLocked::register_service_server(
   request_type_hash : String?,
   response_type_hash : String?,
 ) -> Result[Unit, @errors.RosError] {
+  let request_type_hash = match normalize_type_hash(request_type_hash) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response_type_hash = match normalize_type_hash(response_type_hash) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   let participant = self.participant
   let prefix = participant.participant.participant_guid().prefix()
   let request_guid = @core.Guid::new(prefix, request_reader_id)
   let response_guid = @core.Guid::new(prefix, response_writer_id)
   let request = match
-    ros_service_request_to_sedp(
+    @dds_core.ros_service_request_to_sedp(
       service,
       Subscription,
       request_guid,
@@ -343,7 +443,7 @@ async fn RosParticipantLocked::register_service_server(
   }
   request.add_unicast_locator(participant.user_locator)
   let response = match
-    ros_service_response_to_sedp(
+    @dds_core.ros_service_response_to_sedp(
       service,
       Publication,
       response_guid,
@@ -403,12 +503,20 @@ async fn RosParticipantLocked::register_service_client(
   request_type_hash : String?,
   response_type_hash : String?,
 ) -> Result[Unit, @errors.RosError] {
+  let request_type_hash = match normalize_type_hash(request_type_hash) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response_type_hash = match normalize_type_hash(response_type_hash) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   let participant = self.participant
   let prefix = participant.participant.participant_guid().prefix()
   let request_guid = @core.Guid::new(prefix, request_writer_id)
   let response_guid = @core.Guid::new(prefix, response_reader_id)
   let request = match
-    ros_service_request_to_sedp(
+    @dds_core.ros_service_request_to_sedp(
       service,
       Publication,
       request_guid,
@@ -420,7 +528,7 @@ async fn RosParticipantLocked::register_service_client(
   }
   request.add_unicast_locator(participant.user_locator)
   let response = match
-    ros_service_response_to_sedp(
+    @dds_core.ros_service_response_to_sedp(
       service,
       Subscription,
       response_guid,

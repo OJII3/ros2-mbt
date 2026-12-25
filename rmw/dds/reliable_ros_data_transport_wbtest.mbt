@@ -37,13 +37,21 @@ async test "reliable ROS publisher and subscription exchange a CDR payload" {
     Err(message) => fail(message.to_string())
   }
   let publication = match
-    ros_topic_to_sedp(topic, Publication, @core.Guid::new(prefix, writer_id)) {
+    @dds_core.ros_topic_to_sedp(
+      topic,
+      Publication,
+      @core.Guid::new(prefix, writer_id),
+    ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   publication.add_unicast_locator(sender_locator)
   let subscription = match
-    ros_topic_to_sedp(topic, Subscription, @core.Guid::new(prefix, reader_id)) {
+    @dds_core.ros_topic_to_sedp(
+      topic,
+      Subscription,
+      @core.Guid::new(prefix, reader_id),
+    ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -53,7 +61,7 @@ async test "reliable ROS publisher and subscription exchange a CDR payload" {
     Err(message) => fail(message.to_string())
   }
   let second_subscription = match
-    ros_topic_to_sedp(
+    @dds_core.ros_topic_to_sedp(
       topic,
       Subscription,
       @core.Guid::new(prefix, second_reader_id),
@@ -200,7 +208,7 @@ fn reliable_ros_test_subscription(
   reader_id : @core.EntityId,
   locator : @core.Locator,
 ) -> @rtps_discovery.SedpEndpointData {
-  let subscription = ros_topic_to_sedp(
+  let subscription = @dds_core.ros_topic_to_sedp(
     topic,
     Subscription,
     @core.Guid::new(prefix, reader_id),

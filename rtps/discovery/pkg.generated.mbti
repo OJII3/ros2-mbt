@@ -229,6 +229,9 @@ pub fn SedpQos::depth(Self) -> Int32
 pub fn SedpQos::durability(Self) -> UInt32
 pub fn SedpQos::equal(Self, Self) -> Bool
 pub fn SedpQos::history(Self) -> UInt32
+pub fn SedpQos::lifespan_fraction(Self) -> UInt32
+pub fn SedpQos::lifespan_parameter(Self) -> @core.Parameter
+pub fn SedpQos::lifespan_seconds(Self) -> Int32
 pub fn SedpQos::liveliness(Self) -> UInt32
 pub fn SedpQos::liveliness_lease_fraction(Self) -> UInt32
 pub fn SedpQos::liveliness_lease_seconds(Self) -> Int32
@@ -240,6 +243,7 @@ pub fn SedpQos::reliable(depth? : Int32) -> Self
 pub fn SedpQos::to_repr(Self) -> @debug.Repr
 pub fn SedpQos::with_data_representation(Self, Array[UInt16]) -> Self
 pub fn SedpQos::with_deadline(Self, Int32, UInt32) -> Result[Self, @errors.RosError]
+pub fn SedpQos::with_lifespan(Self, Int32, UInt32) -> Result[Self, @errors.RosError]
 pub fn SedpQos::with_liveliness(Self, UInt32, Int32, UInt32) -> Result[Self, @errors.RosError]
 pub fn SedpQos::with_liveliness_infinite_lease(Self, UInt32) -> Result[Self, @errors.RosError]
 

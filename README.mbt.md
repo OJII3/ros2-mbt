@@ -30,30 +30,63 @@ import {
 ### Packages
 
 - `cdr` — CDR readers and writers
+- `cdr/padding` — zero-fill padding checks for CDR buffers
+- `config` — runtime settings shared by the native examples and CLI
 - `errors` — structured errors (`ErrorKind`, `RosError`, context/cause chains)
 - `mcap` — streaming MCAP record reader
 - `ros` — ROS names, endpoints, message types, and built-in message structs
+- `ros/messages/*` — generated built-in message structs (`std_msgs`,
+  `builtin_interfaces`, `geometry_msgs`, `sensor_msgs`, `nav_msgs`,
+  `action_msgs`, `rcl_interfaces`, and `rmw_dds_common`)
 - `ros/introspection` — pure schema model and resolver
 - `ros/schema` — native `.msg` schema loader with `AMENT_PREFIX_PATH` lookup,
   built-in fallbacks, RIHS01 type-hash validation, and caching
 - `ros/dynamic` — dynamic message decoding and YAML formatting
 - `rosbag` — ROS 2 MCAP catalog and playback scheduling
 - `rosidl` — `.msg`, `.srv`, and `.action` parsing and codec generation
-- `rmw` — RMW-neutral QoS, graph, and entity contracts
-- `rmw/dds` — DDS/RTPS backend and ROS discovery graph bridge
-- `rtps` — RTPS wire and discovery types
+- `rmw` — backend-neutral RMW abstraction: QoS, graph, entity contracts, and
+  endpoint options
+- `rmw/dds` — DDS implementation of the RMW abstraction and the low-level DDS
+  backend boundary: participant, service, and ROS discovery graph bridge,
+  which intentionally exposes RTPS/DDSI wire, SEDP, discovery-session, and UDP
+  types for transport adapters
+- `rmw/dds/core` — pure DDS/ROS conversion helpers (QoS projection, SEDP
+  endpoint conversion, and RMW graph conversion)
+- `rtps` — facade re-exporting `rtps/core` and `rtps/discovery`
+- `rtps/core` — RTPS wire types, submessages, and serialization helpers
+- `rtps/discovery` — SPDP/SEDP discovery engine, endpoint metadata, and QoS
+  parameters
+- `rtps/spec` — validated RTPS specification helpers
+- `rtps/wire` — RTPS wire format, UDP transport, and reliable reader/writer
+  sessions
+- `rtps/discovery_session` — DDSI discovery session and participant setup
 - `transport` — high-level ROS node, executor, and endpoint APIs over raw
   UDP/RTPS transport and discovery
+- `transport/ros` — implementation of the high-level node, executor, and
+  endpoint wrappers re-exported by `transport`
 
-The top-level `ros` and `rtps` packages re-export the public APIs of their
-canonical subpackages. `transport` exposes a curated high-level facade; import
-`transport/ros`, `transport/discovery`, and `transport/wire` directly for
-low-level APIs. Schema loading and dynamic decoding are not re-exported by
-`ros`; import `ros/schema` and `ros/dynamic` directly (generated messages depend
-on `ros/message_type` and `ros/names`).
+The top-level `ros` package re-exports the public data-model, endpoint,
+discovery, and built-in message APIs from `ros/names`, `ros/endpoints`,
+`ros/message_type`, `ros/discovery`, and `ros/messages/*`; schema loading,
+dynamic decoding, and introspection are not re-exported by `ros`, so import
+`ros/schema`, `ros/dynamic`, and `ros/introspection` directly. The top-level
+`rtps` package re-exports `rtps/core` and `rtps/discovery` only; import
+`rtps/wire`, `rtps/discovery_session`, and `rtps/spec` directly.
+`transport` exposes a curated high-level facade that re-exports the transport
+wrappers together with the RMW-neutral types and contracts from `rmw`; import
+`transport/ros`, `rmw`, `rmw/dds`, `rtps/core`, `rtps/discovery`,
+`rtps/discovery_session`, and `rtps/wire` directly for low-level APIs.
 
-The `rmw` and `rmw/dds` models are MoonBit-native abstractions used by this
-library's DDS backend. They are not a loadable ROS 2 `rmw` C ABI implementation.
+The `rmw` package is the backend-neutral abstraction; `rmw/dds` is its DDS
+implementation and owns the DDS/RTPS-specific types. `rmw/dds` is the
+low-level DDS backend boundary and intentionally re-exports RTPS/DDSI wire
+types such as `EntityId`, `Guid`, `Message`, `SedpEndpointData`, `Udp`, and
+the discovery-session types so transport adapters can build DDS-specific
+endpoints without importing every `rtps/*` package directly; the high-level
+`transport` facade does not re-export them. The `rtps` packages provide the
+low-level RTPS/DDSI wire and discovery machinery. These models are
+MoonBit-native abstractions used by this library's DDS backend. They are not a
+loadable ROS 2 `rmw` C ABI implementation.
 
 ## Quick start
 
@@ -198,24 +231,51 @@ async main {
 subscription and timer callbacks sequentially. A node can belong to only one
 executor at a time. Publishers, subscriptions, and timers expose `is_active()`
 and idempotent `cancel()`, and closing a node deactivates its endpoints and
-stops dispatch.
+stops dispatch. Without an attached executor, `@rmw.Subscription::take` on a
+node subscription drives the participant user socket on demand so generic RMW
+consumers can receive samples without a separate executor task. When an
+executor is attached it owns dispatch, so `take` waits for queued samples; if
+`take` is called from inside an executor callback (where the executor loop is
+blocked) it pumps the participant on demand instead of waiting for that loop.
+
+`RosNode::close` and `RosNode::dispose_and_close` close the shared participant;
+the latter also sends SEDP endpoint dispose samples and reports failures. The
+low-level inherent `RosParticipant::close` is idempotent and a no-op after
+`into_parts`, while `RosParticipant::dispose_and_close` returns `InvalidState`
+after `into_parts`. In contrast, `@rmw.Context::close` on a `RosParticipant`
+context consumed by `@rmw.ContextFactory::create_node` returns `InvalidState`
+without closing the node's participant.
 
 ### QoS
 
 `@rmw.Qos` profiles are validated when an endpoint is created. The DDS backend
-supports only the XCDR1 data representation: profiles that include XCDR2 or an
-unknown representation are rejected. User topics support only volatile
-durability, so transient-local publisher and subscription profiles are
-rejected. Service endpoints accept only an exact
+supports only the XCDR1 data representation: local profiles that include XCDR2
+or an unknown representation are rejected. When a discovered endpoint's offered
+data-representation set includes XCDR1 (for example `[XCDR1, XCDR2]`), it is
+accepted and normalized to XCDR1; a set without XCDR1 is unsupported. Only
+volatile and transient-local durability are modeled. A remote endpoint
+advertising `TRANSIENT` or `PERSISTENT` durability is rejected by QoS
+conversion and excluded from QoS matching, and `@rmw` graph conversion omits
+such endpoints. User topics support only volatile durability, so
+transient-local publisher and subscription profiles are rejected. Service
+endpoints accept only an exact
 `@rmw.Qos::services_default()` profile: reliable reliability, volatile
 durability, KEEP_LAST history with depth 10, unspecified deadline, lifespan,
 and liveliness lease duration, automatic liveliness, XCDR1 data
 representation, and `avoid_ros_namespace_conventions = false`. Any other
 service QoS profile is rejected as unsupported, including a different depth
 or history, explicit duration values, manual liveliness, XCDR2, or
-`avoid_ros_namespace_conventions = true`. A finite lifespan and
-`avoid_ros_namespace_conventions = true` also cannot be represented by the
-current SEDP QoS projection and are rejected for user topics as well.
+`avoid_ros_namespace_conventions = true`. Lifespan is projected into and parsed
+from SEDP QoS, but a finite local lifespan remains rejected for topics and
+services because the DDS backend does not enforce it; a remote finite lifespan
+is parsed and reported in the graph QoS. Publisher KEEP_LAST history depth is
+applied to each reliable writer's history (oldest samples are evicted on
+overflow); KEEP_ALL uses the bounded writer history limits and `publish` returns
+`CapacityExceeded` on overflow instead of silently dropping a sample.
+Subscriptions configured with KEEP_ALL use a bounded queue of 64 pending
+samples: the pull-based `@rmw.Subscription` implementation returns
+`CapacityExceeded` on overflow, while node subscriptions drop newer samples so
+executor dispatch continues.
 
 ### Typed APIs
 
@@ -231,17 +291,30 @@ current SEDP QoS projection and are rejected for user topics as well.
   `get_parameter(s)`, `set_parameter(s)`, `set_parameters_atomically`,
   `get_parameter_type(s)`, `list_parameters`, and `describe_parameter(s)`.
 
-The `transport` facade exposes the high-level `RosNode` typed methods; use them
-for normal applications. DDS-specific low-level types such as
-`@rmw_dds.RosParticipant`, `@rmw_dds.RosDiscoveryGraph`, and
-`@rmw_dds.RosServiceWireFormat` live in `rmw/dds`; import `rmw/dds` directly
-when you need those low-level APIs. Participant-level action and parameter
-factories are internal and not public; create action and parameter clients
-through `RosNode`. The `RosServiceClient` and `RosServiceServer` types exported
-by the `transport` facade are high-level transport wrappers, distinct from the
-same-named DDS types in `rmw/dds`. Service and action wire formats are detected
-automatically from discovered peers; use the `rmw/dds` participant API when a
-DDS-specific wire format override is required. `RosNode::graph()` and
+The `transport` facade re-exports the high-level `RosNode` typed methods and
+the RMW-neutral types and contracts from `rmw` (`Qos`, `Graph`,
+`PublisherOptions`, `SubscriptionOptions`, `ServiceOptions`, `RequestToken`,
+`ServiceRequest`, graph metadata and builders, QoS enums, duration constants,
+and the `Node`, `NodeFactory`, `Publisher`, `Subscription`, `Client`,
+`Service`, `Context`, `ContextFactory`, and `TypeSupport` traits). `RosNode`
+implements `@rmw.Node` (and therefore `@rmw.NodeFactory`), while
+`RosNodePublisher` and `RosSubscriptionHandle` implement `@rmw.Publisher` and
+`@rmw.Subscription`; the service wrappers implement `@rmw.Client` and
+`@rmw.Service`. Use the facade for normal applications.
+
+DDS-specific low-level types such as `@rmw_dds.RosParticipant`,
+`@rmw_dds.RosDiscoveryGraph`, and `@rmw_dds.RosServiceWireFormat` live in
+`rmw/dds`; import `rmw/dds` directly when you need those low-level APIs. As
+the low-level DDS backend boundary, `rmw/dds` also re-exports the RTPS/DDSI
+wire and discovery-session types used by transport adapters.
+Participant-level action and parameter factories are internal and not public;
+create action and parameter clients through `RosNode`. The DDS service types
+are named `DdsServiceClient` and `DdsServiceServer`; the `RosServiceClient` and
+`RosServiceServer` types exported by the `transport` facade are high-level
+transport wrappers that contain those DDS handles. Service wire formats are
+detected automatically from discovered peers, and the DDS participant API
+exposes a wire-format override for services only; actions do not have a
+DDS-level wire-format override. `RosNode::graph()` and
 `@rmw_dds.RosParticipant::to_rmw_graph()` return a snapshot that includes local
 endpoints.
 
@@ -268,6 +341,13 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 - ROS graph interoperability is partial; full graph parity is not implemented.
   Service graph entries are paired from discovered request/response endpoints
   and currently carry an empty type hash.
+- TRANSIENT and PERSISTENT durability are unsupported; only volatile and
+  transient-local durability are modeled, remote endpoints advertising them are
+  rejected in QoS conversion/matching and omitted from the graph, and user
+  topics support only volatile durability.
+- A finite local lifespan is unsupported because the DDS backend does not
+  enforce lifespan; local topic and service profiles with a finite lifespan are
+  rejected, while remote finite lifespan is parsed and reported in SEDP QoS.
 - DDS discovery requires UDP multicast/unicast on the network. The CLI uses
   `ROS2_MBT_IP` as its multicast interface by default (loopback for local use).
   Set `ROS2_MBT_MULTICAST_IP` to an interface's IPv4 address when needed.

@@ -163,20 +163,22 @@ pub fn ServiceOptions::qos(self : ServiceOptions) -> Qos {
 ///|
 /// RMW-neutral factory for creating nodes from a context.
 ///
-/// A context creates at most one node. The DDS implementation binds the
-/// context's single ROS node identity to the node and rejects a second
-/// `create_node` call with `InvalidState` instead of replacing the existing
-/// node identity. Node creation consumes the context: the returned node owns
-/// the context's resources, closing the node closes the underlying context
-/// (for DDS, the `RosParticipant`), and creating a node from a closed context
-/// fails with `InvalidState`.
+/// A context creates at most one node. Implementations bind the context's
+/// single ROS node identity to the node and reject a second `create_node` call
+/// with `InvalidState` instead of replacing the existing node identity. Node
+/// creation consumes the context: the returned node owns the context's
+/// resources, closing the node closes the underlying context, and creating a
+/// node from a closed context fails with `InvalidState`.
 pub(open) trait ContextFactory {
-  /// Create a node with the given namespace and name.
+  /// Create a node with the given name and namespace.
   ///
   /// The context is consumed by this call. The returned node owns the
   /// context's resources, and closing the node may close the underlying
   /// context.
-  async fn create_node(Self, String, String) -> Result[&Node, @errors.RosError]
+  async fn create_node(Self, node_name : String, node_namespace : String) -> Result[
+    &Node,
+    @errors.RosError,
+  ]
 }
 
 ///|

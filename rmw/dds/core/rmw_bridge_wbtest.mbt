@@ -4,6 +4,7 @@ test "rmw QoS converts from and to SEDP QoS" {
   let qos = rmw_qos_from_sedp(sedp).unwrap()
   assert_eq(qos.depth(), 7)
   assert_true(qos.deadline().is_infinite())
+  assert_true(qos.lifespan().is_infinite())
   assert_true(qos.liveliness_lease_duration().is_infinite())
   let back = sedp_qos_from_rmw(qos).unwrap()
   assert_eq(back.reliability(), @rtps_discovery.RELIABILITY_RELIABLE)
@@ -12,6 +13,8 @@ test "rmw QoS converts from and to SEDP QoS" {
   assert_eq(back.depth(), 7)
   assert_eq(back.deadline_seconds(), 0x7FFFFFFF)
   assert_eq(back.deadline_fraction(), 0xFFFFFFFFU)
+  assert_eq(back.lifespan_seconds(), 0x7FFFFFFF)
+  assert_eq(back.lifespan_fraction(), 0xFFFFFFFFU)
   assert_eq(back.liveliness(), @rtps_discovery.LIVELINESS_AUTOMATIC)
   assert_eq(back.liveliness_lease_seconds(), 0x7FFFFFFF)
   assert_eq(back.liveliness_lease_fraction(), 0xFFFFFFFFU)
@@ -65,10 +68,6 @@ test "rmw QoS conversion rejects unsupported DDS profiles" {
     @rmw.Duration::new(2147483648UL, 0UL),
   )
   assert_true(sedp_qos_from_rmw(too_long) is Err(_))
-  let finite_lifespan = @rmw.Qos::reliable().with_lifespan(
-    @rmw.Duration::from_seconds(1),
-  )
-  assert_true(sedp_qos_from_rmw(finite_lifespan) is Err(_))
   let namespaced = @rmw.Qos::reliable().with_avoid_ros_namespace_conventions(
     true,
   )
@@ -100,10 +99,35 @@ test "rmw QoS conversion handles boundaries and malformed SEDP values" {
     @rtps_discovery.HISTORY_KEEP_LAST,
     10,
   )
-  let persistent_qos = rmw_qos_from_sedp(persistent).unwrap()
-  assert_eq(
-    persistent_qos.durability(),
-    @rmw.Qos::transient_local().durability(),
+  assert_true(
+    match rmw_qos_from_sedp(persistent) {
+      Err(message) => message.kind() == Unsupported
+      Ok(_) => false
+    },
+  )
+  let transient = @rtps_discovery.SedpQos::new(
+    @rtps_discovery.RELIABILITY_RELIABLE,
+    @rtps_discovery.DURABILITY_TRANSIENT,
+    @rtps_discovery.HISTORY_KEEP_LAST,
+    10,
+  )
+  assert_true(
+    match rmw_qos_from_sedp(transient) {
+      Err(message) => message.kind() == Unsupported
+      Ok(_) => false
+    },
+  )
+  let invalid_durability = @rtps_discovery.SedpQos::new(
+    @rtps_discovery.RELIABILITY_RELIABLE,
+    99U,
+    @rtps_discovery.HISTORY_KEEP_LAST,
+    10,
+  )
+  assert_true(
+    match rmw_qos_from_sedp(invalid_durability) {
+      Err(message) => message.kind() == Protocol
+      Ok(_) => false
+    },
   )
   assert_true(
     rmw_qos_from_sedp(@rtps_discovery.SedpQos::new(99U, 0U, 0U, 1)) is Err(_),
@@ -146,6 +170,102 @@ test "rmw QoS conversion handles KEEP_ALL and XCDR2 consistently" {
   let back = rmw_qos_from_sedp(converted).unwrap()
   assert_true(back.deadline().is_infinite())
   assert_true(back.liveliness_lease_duration().is_infinite())
+}
+
+///|
+test "rmw QoS normalizes mixed SEDP data representations and rejects unsupported sets" {
+  let base = @rtps_discovery.SedpQos::new(
+    @rtps_discovery.RELIABILITY_RELIABLE,
+    @rtps_discovery.DURABILITY_VOLATILE,
+    @rtps_discovery.HISTORY_KEEP_LAST,
+    10,
+  )
+  let mixed = base.with_data_representation([
+    @rtps_discovery.DATA_REPRESENTATION_XCDR1,
+    @rtps_discovery.DATA_REPRESENTATION_XCDR2,
+  ])
+  let normalized = rmw_qos_from_sedp(mixed).unwrap()
+  assert_eq(normalized.data_representation(), [@rmw.DATA_REPRESENTATION_XCDR1])
+  let xcdr2 = base.with_data_representation([
+    @rtps_discovery.DATA_REPRESENTATION_XCDR2,
+  ])
+  assert_true(
+    match rmw_qos_from_sedp(xcdr2) {
+      Err(message) => message.kind() == Unsupported
+      Ok(_) => false
+    },
+  )
+  let unknown = base.with_data_representation([99])
+  assert_true(
+    match rmw_qos_from_sedp(unknown) {
+      Err(message) => message.kind() == Unsupported
+      Ok(_) => false
+    },
+  )
+  let empty = base.with_data_representation([])
+  assert_true(
+    match rmw_qos_from_sedp(empty) {
+      Err(message) => message.kind() == InvalidArgument
+      Ok(_) => false
+    },
+  )
+  // The local ROS model only supports XCDR1, so projecting a mixed or XCDR2
+  // profile back to SEDP is still rejected.
+  let local_mixed = @rmw.Qos::reliable().with_data_representation([
+    @rmw.DATA_REPRESENTATION_XCDR1,
+    @rmw.DATA_REPRESENTATION_XCDR2,
+  ])
+  assert_true(sedp_qos_from_rmw(local_mixed) is Err(_))
+}
+
+///|
+test "rmw QoS preserves lifespan across SEDP conversion" {
+  let finite = @rmw.Qos::reliable().with_lifespan(
+    @rmw.Duration::new(4UL, 250_000_000UL),
+  )
+  let sedp = sedp_qos_from_rmw(finite).unwrap()
+  assert_eq(sedp.lifespan_seconds(), 4)
+  assert_eq(sedp.lifespan_fraction(), 0x40000000U)
+  let back = rmw_qos_from_sedp(sedp).unwrap()
+  assert_eq(back.lifespan(), @rmw.Duration::new(4UL, 250_000_000UL))
+
+  let unspecified = @rmw.Qos::reliable()
+  let sedp_unspecified = sedp_qos_from_rmw(unspecified).unwrap()
+  // An unspecified lifespan normalizes to the DDS infinite default.
+  assert_eq(sedp_unspecified.lifespan_seconds(), 0x7FFFFFFF)
+  assert_eq(sedp_unspecified.lifespan_fraction(), 0xFFFFFFFFU)
+  let back_unspecified = rmw_qos_from_sedp(sedp_unspecified).unwrap()
+  assert_true(back_unspecified.lifespan().is_infinite())
+
+  let infinite = @rmw.Qos::reliable().with_lifespan(@rmw.Duration::infinite())
+  let sedp_infinite = sedp_qos_from_rmw(infinite).unwrap()
+  assert_eq(sedp_infinite.lifespan_seconds(), 0x7FFFFFFF)
+  assert_eq(sedp_infinite.lifespan_fraction(), 0xFFFFFFFFU)
+  let back_infinite = rmw_qos_from_sedp(sedp_infinite).unwrap()
+  assert_true(back_infinite.lifespan().is_infinite())
+
+  let too_long = @rmw.Qos::reliable().with_lifespan(
+    @rmw.Duration::new(2147483648UL, 0UL),
+  )
+  assert_true(sedp_qos_from_rmw(too_long) is Err(_))
+
+  // A SEDP endpoint that omits PID_LIFESPAN reads as the DDS infinite default.
+  let omitted_endpoint = @rtps_discovery.SedpEndpointData::new(
+    Publication,
+    bridge_test_guid(
+      @rtps_core.GuidPrefix::from_array([
+        117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128,
+      ]).unwrap(),
+      0x03,
+    ),
+    "rt/lifespan",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  let omitted_sedp = omitted_endpoint.qos().unwrap()
+  assert_eq(omitted_sedp.lifespan_seconds(), 0x7FFFFFFF)
+  assert_eq(omitted_sedp.lifespan_fraction(), 0xFFFFFFFFU)
+  let omitted_qos = rmw_qos_from_sedp(omitted_sedp).unwrap()
+  assert_true(omitted_qos.lifespan().is_infinite())
 }
 
 ///|
@@ -319,4 +439,234 @@ test "ros endpoint locator helper recognizes UDP v4 locators" {
     @rtps_core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7400U).unwrap(),
   )
   assert_true(ros_endpoint_has_udp_v4_locator(endpoint))
+
+  let v6 = @rtps_core.Locator::new(
+    @rtps_core.LOCATOR_KIND_UDP_V6,
+    7400U,
+    b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01",
+  ).unwrap()
+  let v6_only = ros_topic_to_sedp(
+    topic,
+    Publication,
+    bridge_test_guid(prefix, 0x04),
+  ).unwrap()
+  v6_only.add_unicast_locator(v6)
+  assert_false(ros_endpoint_has_udp_v4_locator(v6_only))
+
+  // A non-UDPv4 unicast locator must not hide a UDPv4 multicast locator.
+  let multicast_v4 = ros_topic_to_sedp(
+    topic,
+    Publication,
+    bridge_test_guid(prefix, 0x05),
+  ).unwrap()
+  multicast_v4.add_unicast_locator(v6)
+  multicast_v4.add_multicast_locator(
+    @rtps_core.Locator::udp_v4(b"\xE0\x00\x00\xFB", 7400U).unwrap(),
+  )
+  assert_true(ros_endpoint_has_udp_v4_locator(multicast_v4))
+}
+
+///|
+test "rmw graph skips service pairs with invalid response QoS" {
+  let prefix = @rtps_core.GuidPrefix::from_array([
+    69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
+  ]).unwrap()
+  let service = @ros_types.RosService::from_name(
+    "/qos_service", "example_interfaces", "Qos",
+  ).unwrap()
+  let request_guid = bridge_test_guid(prefix, 0x03)
+  let reply_guid = bridge_test_guid(prefix, 0x04)
+  let request = ros_service_request_to_sedp(service, Publication, request_guid).unwrap()
+
+  let xcdr2_response = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    reply_guid,
+  ).unwrap()
+  xcdr2_response.add_parameter(
+    @rtps_discovery.qos_data_representation([
+      @rtps_discovery.DATA_REPRESENTATION_XCDR2,
+    ]),
+  )
+  let xcdr2_graph = rmw_graph_from_endpoints([], [request, xcdr2_response])
+  assert_eq(xcdr2_graph.count_clients("/qos_service"), 0)
+  assert_eq(xcdr2_graph.count_services("/qos_service"), 0)
+
+  let persistent_response = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    reply_guid,
+  ).unwrap()
+  persistent_response.add_parameter(
+    @rtps_discovery.qos_durability(@rtps_discovery.DURABILITY_PERSISTENT),
+  )
+  let persistent_graph = rmw_graph_from_endpoints([], [
+    request, persistent_response,
+  ])
+  assert_eq(persistent_graph.count_clients("/qos_service"), 0)
+  assert_eq(persistent_graph.count_services("/qos_service"), 0)
+}
+
+///|
+test "rmw graph skips service pairs with invalid request QoS" {
+  let prefix = @rtps_core.GuidPrefix::from_array([
+    129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140,
+  ]).unwrap()
+  let service = @ros_types.RosService::from_name(
+    "/request_qos_service", "example_interfaces", "RequestQos",
+  ).unwrap()
+  let request_guid = bridge_test_guid(prefix, 0x03)
+  let reply_guid = bridge_test_guid(prefix, 0x04)
+  let response = ros_service_response_to_sedp(service, Subscription, reply_guid).unwrap()
+
+  let xcdr2_request = ros_service_request_to_sedp(
+    service,
+    Publication,
+    request_guid,
+  ).unwrap()
+  xcdr2_request.add_parameter(
+    @rtps_discovery.qos_data_representation([
+      @rtps_discovery.DATA_REPRESENTATION_XCDR2,
+    ]),
+  )
+  let xcdr2_graph = rmw_graph_from_endpoints([], [xcdr2_request, response])
+  assert_eq(xcdr2_graph.count_clients("/request_qos_service"), 0)
+  assert_eq(xcdr2_graph.count_services("/request_qos_service"), 0)
+
+  let persistent_request = ros_service_request_to_sedp(
+    service,
+    Publication,
+    request_guid,
+  ).unwrap()
+  persistent_request.add_parameter(
+    @rtps_discovery.qos_durability(@rtps_discovery.DURABILITY_PERSISTENT),
+  )
+  let persistent_graph = rmw_graph_from_endpoints([], [
+    persistent_request, response,
+  ])
+  assert_eq(persistent_graph.count_clients("/request_qos_service"), 0)
+  assert_eq(persistent_graph.count_services("/request_qos_service"), 0)
+}
+
+///|
+test "rmw graph accepts a mixed XCDR1/XCDR2 service response and normalizes it" {
+  let prefix = @rtps_core.GuidPrefix::from_array([
+    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92,
+  ]).unwrap()
+  let service = @ros_types.RosService::from_name(
+    "/mixed_service", "example_interfaces", "Mixed",
+  ).unwrap()
+  let request_guid = bridge_test_guid(prefix, 0x03)
+  let reply_guid = bridge_test_guid(prefix, 0x04)
+  let request = ros_service_request_to_sedp(service, Publication, request_guid).unwrap()
+  let response = ros_service_response_to_sedp(service, Subscription, reply_guid).unwrap()
+  response.add_parameter(
+    @rtps_discovery.qos_data_representation([
+      @rtps_discovery.DATA_REPRESENTATION_XCDR1,
+      @rtps_discovery.DATA_REPRESENTATION_XCDR2,
+    ]),
+  )
+  let graph = rmw_graph_from_endpoints([], [request, response])
+  let clients = graph.clients_info_by_service("/mixed_service")
+  assert_eq(clients.length(), 1)
+  let profiles = clients[0].qos_profiles()
+  assert_eq(profiles.length(), 2)
+  assert_eq(profiles[0].data_representation(), [@rmw.DATA_REPRESENTATION_XCDR1])
+}
+
+///|
+test "rmw graph aligns service QoS profiles with reader and writer GIDs" {
+  let prefix = @rtps_core.GuidPrefix::from_array([
+    93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104,
+  ]).unwrap()
+  let service = @ros_types.RosService::from_name(
+    "/ordering_service", "example_interfaces", "Ordering",
+  ).unwrap()
+
+  // Client: request is the writer, response is the reader.
+  let client_request_guid = bridge_test_guid(prefix, 0x03)
+  let client_reply_guid = bridge_test_guid(prefix, 0x04)
+  let client_request = ros_service_request_to_sedp(
+    service,
+    Publication,
+    client_request_guid,
+    qos=@rtps_discovery.SedpQos::reliable(depth=5),
+  ).unwrap()
+  let client_response = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    client_reply_guid,
+    qos=@rtps_discovery.SedpQos::reliable(depth=7),
+  ).unwrap()
+  let client_graph = rmw_graph_from_endpoints([], [
+    client_request, client_response,
+  ])
+  let clients = client_graph.clients_info_by_service("/ordering_service")
+  assert_eq(clients.length(), 1)
+  assert_eq(clients[0].reader_gid(), client_reply_guid.to_bytes())
+  assert_eq(clients[0].writer_gid(), client_request_guid.to_bytes())
+  let client_profiles = clients[0].qos_profiles()
+  assert_eq(client_profiles.length(), 2)
+  assert_eq(client_profiles[0].depth(), 7)
+  assert_eq(client_profiles[1].depth(), 5)
+
+  // Service server: request is the reader, response is the writer.
+  let server_request_guid = bridge_test_guid(prefix, 0x05)
+  let server_response_guid = bridge_test_guid(prefix, 0x06)
+  let server_request = ros_service_request_to_sedp(
+    service,
+    Subscription,
+    server_request_guid,
+    qos=@rtps_discovery.SedpQos::reliable(depth=5),
+  ).unwrap()
+  let server_response = ros_service_response_to_sedp(
+    service,
+    Publication,
+    server_response_guid,
+    qos=@rtps_discovery.SedpQos::reliable(depth=7),
+  ).unwrap()
+  let server_graph = rmw_graph_from_endpoints([], [
+    server_request, server_response,
+  ])
+  let services = server_graph.services_info_by_service("/ordering_service")
+  assert_eq(services.length(), 1)
+  assert_eq(services[0].reader_gid(), server_request_guid.to_bytes())
+  assert_eq(services[0].writer_gid(), server_response_guid.to_bytes())
+  let server_profiles = services[0].qos_profiles()
+  assert_eq(server_profiles.length(), 2)
+  assert_eq(server_profiles[0].depth(), 5)
+  assert_eq(server_profiles[1].depth(), 7)
+}
+
+///|
+test "rmw graph reports an empty service type hash" {
+  let prefix = @rtps_core.GuidPrefix::from_array([
+    105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
+  ]).unwrap()
+  let service = @ros_types.RosService::from_name(
+    "/hash_service", "example_interfaces", "Hash",
+  ).unwrap()
+  let request_guid = bridge_test_guid(prefix, 0x03)
+  let reply_guid = bridge_test_guid(prefix, 0x04)
+  let request_hash = "RIHS01_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  let response_hash = "RIHS01_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  let request = ros_service_request_to_sedp(
+    service,
+    Publication,
+    request_guid,
+    type_hash=request_hash,
+  ).unwrap()
+  let response = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    reply_guid,
+    type_hash=response_hash,
+  ).unwrap()
+  let graph = rmw_graph_from_endpoints([], [request, response])
+  let clients = graph.clients_info_by_service("/hash_service")
+  assert_eq(clients.length(), 1)
+  // Request and response endpoints advertise endpoint-specific type hashes.
+  // Newer ROS 2's service-level `sertypehash=` USER_DATA entry is not yet
+  // parsed or advertised, so the graph reports an empty service type hash.
+  assert_eq(clients[0].type_hash(), "")
 }

@@ -111,6 +111,8 @@ pub async fn RosNode::dispose_and_close(Self) -> Result[Unit, @errors.RosError]
 pub fn RosNode::graph(Self) -> @rmw.Graph
 pub async fn RosNode::new_ddsi(String, String, domain_id? : UInt32, participant_id? : UInt32, ip? : UInt32, multicast_interface? : UInt32) -> Result[Self, @errors.RosError]
 pub async fn RosNode::send_publisher_heartbeats(Self) -> Result[Unit, @errors.RosError]
+pub impl @rmw.Node for RosNode
+pub impl @rmw.NodeFactory for RosNode
 
 pub struct RosNodePublisher[T] {
   // private fields
@@ -122,6 +124,7 @@ pub async fn[T] RosNodePublisher::publish(Self[T], T) -> Result[Unit, @errors.Ro
 pub async fn[T] RosNodePublisher::publish_without_heartbeat(Self[T], T) -> Result[Unit, @errors.RosError]
 pub fn[T] RosNodePublisher::subscriber_count(Self[T]) -> Int32
 pub fn[T] RosNodePublisher::writer_id(Self[T]) -> Bytes
+pub impl[T] @rmw.Publisher for RosNodePublisher[T]
 
 pub struct RosParameterClient {
   // private fields
@@ -183,6 +186,7 @@ pub struct RosSubscriptionHandle {
 }
 pub async fn RosSubscriptionHandle::cancel(Self) -> Result[Unit, @errors.RosError]
 pub fn RosSubscriptionHandle::is_active(Self) -> Bool
+pub impl @rmw.Subscription for RosSubscriptionHandle
 
 pub struct RosTimerHandle {
   // private fields

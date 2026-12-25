@@ -6,6 +6,10 @@
 pub struct RosSubscription {
   priv topic : @ros_types.RosTopic
   priv reader : @wire.DataReader
+  priv qos : @rmw.Qos
+  priv type_hash : String
+  priv signal : RosDispatchSignal
+  priv mut closed : Bool
 }
 
 ///|
@@ -37,7 +41,38 @@ pub fn RosSubscription::new_for_publication(
     Err(message) => return Err(message)
   }
   let reader = @wire.DataReader::new(config)
-  Ok({ topic, reader, })
+  match publication.qos() {
+    Ok(value) =>
+      if value.durability() != @rtps_discovery.DURABILITY_VOLATILE &&
+        value.durability() != @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
+        return Err(
+          @errors.RosError::protocol(
+            "the discovered publication has unsupported durability",
+          ),
+        )
+      }
+    Err(message) => return Err(message)
+  }
+  let qos = match publication.qos() {
+    Ok(value) =>
+      match @dds_core.rmw_qos_from_sedp(value) {
+        Ok(value) => value
+        Err(_) => @rmw.Qos::default()
+      }
+    Err(_) => @rmw.Qos::default()
+  }
+  let type_hash = match publication.type_hash() {
+    Ok(Some(value)) => value
+    _ => ""
+  }
+  Ok({
+    topic,
+    reader,
+    qos,
+    type_hash,
+    signal: RosDispatchSignal::new(),
+    closed: false,
+  })
 }
 
 ///|
@@ -51,11 +86,41 @@ pub fn RosSubscription::topic(self : RosSubscription) -> @ros_types.RosTopic {
 pub async fn RosSubscription::receive(
   self : RosSubscription,
 ) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
-  let (data, source) = match self.reader.receive() {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  while true {
+    if self.closed {
+      return Err(
+        @errors.RosError::invalid_state("the ROS subscription is closed"),
+      )
+    }
+    let received = ros_await_or_close(self.signal, async fn() {
+      self.reader.receive()
+    })
+    match received {
+      None =>
+        return Err(
+          @errors.RosError::invalid_state("the ROS subscription is closed"),
+        )
+      Some(Ok((data, source))) => {
+        if self.closed {
+          return Err(
+            @errors.RosError::invalid_state("the ROS subscription is closed"),
+          )
+        }
+        return Ok((data.serialized_payload(), source))
+      }
+      Some(Err(message)) => return Err(message)
+    }
+  } nobreak {
+    Err(@errors.RosError::invalid_state("the ROS subscription stopped"))
   }
-  Ok((data.serialized_payload(), source))
+}
+
+///|
+/// Close the subscription so subsequent receives return `InvalidState` and
+/// pending receives wake promptly.
+pub fn RosSubscription::close(self : RosSubscription) -> Unit {
+  self.closed = true
+  self.signal.close()
 }
 
 ///|
@@ -72,6 +137,11 @@ fn RosSubscription::handle_message(
   message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Bytes?, @errors.RosError] {
+  if self.closed {
+    return Err(
+      @errors.RosError::invalid_state("the ROS subscription is closed"),
+    )
+  }
   match self.reader.handle_message(message, source) {
     Ok(Some((data, _))) => Ok(Some(data.serialized_payload()))
     Ok(None) => Ok(None)

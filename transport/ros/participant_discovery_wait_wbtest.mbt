@@ -2,38 +2,42 @@
 async fn wait_test_participant() -> Result[
   (
     @rmw_dds.RosParticipant,
-    @wire.Udp,
-    @wire.Udp,
+    @rmw_dds.Udp,
+    @rmw_dds.Udp,
     @socket.Addr,
-    @core.GuidPrefix,
+    @rmw_dds.GuidPrefix,
   ),
   @errors.RosError,
 ] {
-  let local_prefix = @core.GuidPrefix::from_array([
+  let local_prefix = @rmw_dds.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let remote_prefix = @core.GuidPrefix::from_array([
+  let remote_prefix = @rmw_dds.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let participant_data = @discovery.new_ddsi_participant({
+  let participant_data = @rmw_dds.new_ddsi_participant({
     guid_prefix: local_prefix,
-    vendor_id: @core.VendorId::new(1, 15),
+    vendor_id: @rmw_dds.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
     lease_seconds: 60,
   }).unwrap()
-  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let discovery_socket = @rmw_dds.Udp::bind(
+    @rmw_dds.udp_ipv4_addr(0x7F000001U, 0),
+  ).unwrap()
+  let user_socket = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let sender = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let participant = match
-    @rmw_dds.RosParticipant::from_sockets({
-      discovery_socket,
-      user_socket,
-      participant: participant_data,
-      domain_id: 0,
-      first_sequence_number: 1L,
-    }) {
+    @rmw_dds.RosParticipant::from_sockets(
+      @rmw_dds.RosParticipantSocketConfig::new(
+        discovery_socket~,
+        user_socket~,
+        participant=participant_data,
+        domain_id=0,
+        first_sequence_number=1L,
+      ),
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -68,9 +72,12 @@ async test "discovery wait times out promptly and remains usable" {
     }
   }
   assert_true(@async.now() - started < 1000L)
-  let publication = @rtps_discovery.SedpEndpointData::new(
+  let publication = @rmw_dds.SedpEndpointData::new(
     Publication,
-    @core.Guid::new(remote_prefix, @core.EntityId::new(b"pub", 0xC2).unwrap()),
+    @rmw_dds.Guid::new(
+      remote_prefix,
+      @rmw_dds.EntityId::new(b"pub", 0xC2).unwrap(),
+    ),
     "rt/after_timeout",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
@@ -78,14 +85,14 @@ async test "discovery wait times out promptly and remains usable" {
     sender,
     publication
     .to_data_submessage(
-      @rtps_discovery.SedpEndpointKind::Publication.builtin_reader_id(),
-      @rtps_discovery.SedpEndpointKind::Publication.builtin_writer_id(),
+      @rmw_dds.SedpEndpointKind::Publication.builtin_reader_id(),
+      @rmw_dds.SedpEndpointKind::Publication.builtin_writer_id(),
       1L,
-      vendor_id=@core.VendorId::new(1, 15),
+      vendor_id=@rmw_dds.VendorId::new(1, 15),
     )
     .unwrap(),
     remote_prefix,
-    @core.VendorId::new(1, 15),
+    @rmw_dds.VendorId::new(1, 15),
     destination,
   ).unwrap()
   let graph = match
@@ -110,16 +117,22 @@ async test "concurrent discovery waiters share graph updates without stealing ev
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let vendor_id = @core.VendorId::new(1, 15)
-  let publication = @rtps_discovery.SedpEndpointData::new(
+  let vendor_id = @rmw_dds.VendorId::new(1, 15)
+  let publication = @rmw_dds.SedpEndpointData::new(
     Publication,
-    @core.Guid::new(remote_prefix, @core.EntityId::new(b"pub", 0xC2).unwrap()),
+    @rmw_dds.Guid::new(
+      remote_prefix,
+      @rmw_dds.EntityId::new(b"pub", 0xC2).unwrap(),
+    ),
     "rt/topic_a",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
-  let subscription = @rtps_discovery.SedpEndpointData::new(
+  let subscription = @rmw_dds.SedpEndpointData::new(
     Subscription,
-    @core.Guid::new(remote_prefix, @core.EntityId::new(b"sub", 0xC7).unwrap()),
+    @rmw_dds.Guid::new(
+      remote_prefix,
+      @rmw_dds.EntityId::new(b"sub", 0xC7).unwrap(),
+    ),
     "rt/topic_b",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
@@ -179,8 +192,8 @@ async test "concurrent discovery waiters share graph updates without stealing ev
         sender,
         publication
         .to_data_submessage(
-          @rtps_discovery.SedpEndpointKind::Publication.builtin_reader_id(),
-          @rtps_discovery.SedpEndpointKind::Publication.builtin_writer_id(),
+          @rmw_dds.SedpEndpointKind::Publication.builtin_reader_id(),
+          @rmw_dds.SedpEndpointKind::Publication.builtin_writer_id(),
           1L,
           vendor_id~,
         )
@@ -193,8 +206,8 @@ async test "concurrent discovery waiters share graph updates without stealing ev
         sender,
         subscription
         .to_data_submessage(
-          @rtps_discovery.SedpEndpointKind::Subscription.builtin_reader_id(),
-          @rtps_discovery.SedpEndpointKind::Subscription.builtin_writer_id(),
+          @rmw_dds.SedpEndpointKind::Subscription.builtin_reader_id(),
+          @rmw_dds.SedpEndpointKind::Subscription.builtin_writer_id(),
           1L,
           vendor_id~,
         )

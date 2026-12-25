@@ -125,7 +125,7 @@ fn service_payload_client_id(guid : @core.Guid) -> UInt64 {
 }
 
 ///|
-/// Internal direct-socket configuration for a `RosServiceClient`.
+/// Internal direct-socket configuration for a `DdsServiceClient`.
 ///
 /// The request socket sends requests and the response socket receives replies.
 /// Both sockets are borrowed; the caller retains ownership and must close them.
@@ -133,17 +133,57 @@ fn service_payload_client_id(guid : @core.Guid) -> UInt64 {
 /// and responses share one user socket. Direct-socket clients created from this
 /// config read their sockets themselves, so at most one direct reader may block
 /// on a given socket; managed clients share the participant user socket.
-pub(all) struct RosServiceClientConfig {
+pub struct RosServiceClientConfig {
+  priv service : @ros_types.RosService
+  priv request_socket : @wire.Udp
+  priv response_socket : @wire.Udp
+  priv guid_prefix : @core.GuidPrefix
+  priv vendor_id : @core.VendorId
+  priv request_writer_id : @core.EntityId
+  priv request_subscription : @rtps_discovery.SedpEndpointData
+  priv response_reader_id : @core.EntityId
+  priv response_publication : @rtps_discovery.SedpEndpointData
+  priv first_request_sequence_number : Int64
+}
+
+///|
+/// Create a direct-socket service client configuration.
+pub fn RosServiceClientConfig::new(
+  service~ : @ros_types.RosService,
+  request_socket~ : @wire.Udp,
+  response_socket~ : @wire.Udp,
+  guid_prefix~ : @core.GuidPrefix,
+  vendor_id~ : @core.VendorId,
+  request_writer_id~ : @core.EntityId,
+  request_subscription~ : @rtps_discovery.SedpEndpointData,
+  response_reader_id~ : @core.EntityId,
+  response_publication~ : @rtps_discovery.SedpEndpointData,
+  first_request_sequence_number~ : Int64,
+) -> RosServiceClientConfig {
+  {
+    service,
+    request_socket,
+    response_socket,
+    guid_prefix,
+    vendor_id,
+    request_writer_id,
+    request_subscription,
+    response_reader_id,
+    response_publication,
+    first_request_sequence_number,
+  }
+}
+
+///|
+/// Deferred remote peer state for a managed service client.
+priv struct RosServiceClientPending {
+  participant : RosParticipant
   service : @ros_types.RosService
-  request_socket : @wire.Udp
-  response_socket : @wire.Udp
-  guid_prefix : @core.GuidPrefix
-  vendor_id : @core.VendorId
   request_writer_id : @core.EntityId
-  request_subscription : @rtps_discovery.SedpEndpointData
   response_reader_id : @core.EntityId
-  response_publication : @rtps_discovery.SedpEndpointData
-  first_request_sequence_number : Int64
+  wire_format : RosServiceWireFormat?
+  timeout_ms : Int32
+  dispatch : RosDispatchOwnership
 }
 
 ///|
@@ -151,32 +191,85 @@ pub(all) struct RosServiceClientConfig {
 ///
 /// Create clients with `RosParticipant::create_service_client` or
 /// `RosNode::create_service_client` (or their `*_for` typed variants). They
-/// discover the remote server, register their local SEDP endpoints, and own
-/// those registrations; call `close` to unregister them. Node-created clients
-/// are attached to executor dispatch, so `receive_response` waits on queued
-/// datagrams instead of reading the socket. The payload methods `request`,
-/// `receive_response`, and `receive_request_control` are low-level escape
-/// hatches for callers that already hold serialized CDR; prefer `call` with a
-/// `RosServiceType`.
-pub struct RosServiceClient {
-  priv middleware : MiddlewareServiceClient
+/// register their local SEDP endpoints and resolve the remote server on first
+/// use, and own those registrations; call `close` to unregister them.
+/// Node-created clients are attached to executor dispatch, so
+/// `receive_response` waits on queued datagrams instead of reading the socket.
+/// The payload methods `request`, `receive_response`, and
+/// `receive_request_control` are low-level escape hatches for callers that
+/// already hold serialized CDR; prefer `call` with a `RosServiceType`.
+pub struct DdsServiceClient {
+  priv mut middleware : MiddlewareServiceClient?
+  priv mut pending : RosServiceClientPending?
   priv mut ownership : RosOwnedResources?
   priv mut closed : Bool
+  priv qos : @rmw.Qos
+  priv lock : @async.Mutex
+  priv resolver_ids : Array[UInt64]
+  priv service : @ros_types.RosService
+  priv participant : RosParticipant?
 }
 
 ///|
 /// DDS transport API used by the ROS layer: `new_with_dispatch`.
-pub fn RosServiceClient::new_with_dispatch(
+pub fn DdsServiceClient::new_with_dispatch(
   config : RosServiceClientConfig,
   wire_format : RosServiceWireFormat,
   dispatch : RosDispatchOwnership,
-) -> Result[RosServiceClient, @errors.RosError] {
+) -> Result[DdsServiceClient, @errors.RosError] {
+  // The locally configured service profile is always the default service
+  // profile; do not derive the getter from the discovered remote endpoint.
+  let qos = @rmw.Qos::services_default()
   let middleware = match
     MiddlewareServiceClient::new_with_dispatch(config, wire_format, dispatch) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok({ middleware, ownership: None, closed: false, })
+  Ok({
+    middleware: Some(middleware),
+    pending: None,
+    ownership: None,
+    closed: false,
+    qos,
+    lock: Mutex(),
+    resolver_ids: [],
+    service: config.service,
+    participant: dispatch.pump(),
+  })
+}
+
+///|
+/// Create a managed client whose remote peer is resolved on first use.
+fn DdsServiceClient::new_pending(
+  participant : RosParticipant,
+  service : @ros_types.RosService,
+  request_writer_id : @core.EntityId,
+  response_reader_id : @core.EntityId,
+  wire_format : RosServiceWireFormat?,
+  timeout_ms : Int32,
+  dispatch : RosDispatchOwnership,
+) -> DdsServiceClient {
+  let client = DdsServiceClient::{
+    middleware: None,
+    pending: Some({
+      participant,
+      service,
+      request_writer_id,
+      response_reader_id,
+      wire_format,
+      timeout_ms,
+      dispatch,
+    }),
+    ownership: None,
+    closed: false,
+    qos: @rmw.Qos::services_default(),
+    lock: Mutex(),
+    resolver_ids: [],
+    service,
+    participant: Some(participant),
+  }
+  client.register_pending_resolvers()
+  client
 }
 
 ///|
@@ -184,28 +277,290 @@ pub fn RosServiceClient::new_with_dispatch(
 /// `wire_format` defaults to `DdsRpcInline`; use `CycloneDdsPayload` when the
 /// remote service implementation uses Cyclone DDS payload headers.
 #warnings("-unused_value-unused_optional_argument")
-pub fn RosServiceClient::new(
+pub fn DdsServiceClient::new(
   config : RosServiceClientConfig,
   wire_format~ : RosServiceWireFormat = DdsRpcInline,
-) -> Result[RosServiceClient, @errors.RosError] {
-  RosServiceClient::new_with_dispatch(config, wire_format, DirectSocket)
+) -> Result[DdsServiceClient, @errors.RosError] {
+  DdsServiceClient::new_with_dispatch(config, wire_format, DirectSocket)
 }
 
 ///|
 /// DDS transport API used by the ROS layer: `is_dispatched`.
-pub fn RosServiceClient::is_dispatched(self : RosServiceClient) -> Bool {
-  self.middleware.dispatch.is_dispatched()
+pub fn DdsServiceClient::is_dispatched(self : DdsServiceClient) -> Bool {
+  match self.middleware {
+    Some(middleware) => middleware.dispatch.is_dispatched()
+    None =>
+      match self.pending {
+        Some(pending) => pending.dispatch.is_dispatched()
+        None => false
+      }
+  }
 }
 
 ///|
-fn RosServiceClient::ensure_open(
-  self : RosServiceClient,
+/// Return the locally configured service QoS profile.
+///
+/// Services only support the default service profile, so this always reports
+/// the configured profile rather than re-projecting the discovered remote
+/// endpoint QoS.
+pub fn DdsServiceClient::qos(self : DdsServiceClient) -> @rmw.Qos {
+  self.qos
+}
+
+///|
+fn DdsServiceClient::ensure_open(
+  self : DdsServiceClient,
 ) -> Result[Unit, @errors.RosError] {
   if self.closed {
-    Err(@errors.RosError::invalid_state("the ROS service client is closed"))
-  } else {
-    Ok(())
+    return Err(
+      @errors.RosError::invalid_state("the ROS service client is closed"),
+    )
   }
+  match self.participant {
+    Some(participant) => participant.ensure_usable()
+    None => Ok(())
+  }
+}
+
+///|
+/// Return the dispatch ownership for this handle, whether it is still pending
+/// or already resolved.
+fn DdsServiceClient::dispatch_ownership(
+  self : DdsServiceClient,
+) -> RosDispatchOwnership? {
+  match self.pending {
+    Some(pending) => Some(pending.dispatch)
+    None =>
+      match self.middleware {
+        Some(middleware) => Some(middleware.dispatch)
+        None => None
+      }
+  }
+}
+
+///|
+fn DdsServiceClient::clear_resolvers(self : DdsServiceClient) -> Unit {
+  match self.dispatch_ownership() {
+    Some(dispatch) =>
+      for id in self.resolver_ids {
+        dispatch.unregister_resolver(Some(id))
+      }
+    None => ()
+  }
+  self.resolver_ids.clear()
+}
+
+///|
+/// Register lazy resolvers so a datagram arriving before the first
+/// receive/take resolves the middleware and is still delivered.
+fn DdsServiceClient::register_pending_resolvers(
+  self : DdsServiceClient,
+) -> Unit {
+  let pending = match self.pending {
+    Some(value) => value
+    None => return
+  }
+  match pending.dispatch {
+    DirectSocket => ()
+    Dispatched(_, _) => {
+      let handler = async fn(message, source) {
+        // Only perform a synchronous graph check here. Awaiting discovery
+        // inside the dispatcher would stall the executor loop (discovery
+        // pumps are gated while the executor processes a datagram), so an
+        // unresolved datagram is re-buffered for a later reconciliation.
+        match self.try_ensure_ready() {
+          Err(message) => Err(message)
+          Ok(true) =>
+            match self.middleware {
+              Some(middleware) =>
+                match middleware.handle_message(message, source) {
+                  Err(error) => Err(error)
+                  Ok(_) => middleware.flush_pending_incoming()
+                }
+              None => Ok(())
+            }
+          Ok(false) => {
+            pending.dispatch.buffer_pending_unmatched(message, source)
+            Ok(())
+          }
+        }
+      }
+      // Both directions share one handler group so a single datagram matching
+      // the request writer and response reader invokes the resolver once.
+      let mut group : UInt64? = None
+      match
+        pending.dispatch.register_resolver(
+          Writer,
+          pending.request_writer_id,
+          handler,
+        ) {
+        Some(id) => {
+          self.resolver_ids.push(id)
+          group = Some(id)
+        }
+        None => ()
+      }
+      match
+        pending.dispatch.register_resolver(
+          Reader,
+          pending.response_reader_id,
+          handler,
+          group?,
+        ) {
+        Some(id) => self.resolver_ids.push(id)
+        None => ()
+      }
+    }
+  }
+}
+
+///|
+/// Resolve the remote peer synchronously when the current discovery graph
+/// already contains it. Returns `true` when the middleware client is ready.
+fn DdsServiceClient::try_ensure_ready(
+  self : DdsServiceClient,
+) -> Result[Bool, @errors.RosError] {
+  match self.ensure_open() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  if self.middleware is Some(_) {
+    return Ok(true)
+  }
+  if !self.lock.try_acquire() {
+    return Ok(false)
+  }
+  defer self.lock.release()
+  match self.ensure_open() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  if self.middleware is Some(_) {
+    return Ok(true)
+  }
+  let pending = match self.pending {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::invalid_state(
+          "the ROS service client is not initialized",
+        ),
+      )
+  }
+  let graph = pending.participant.graph()
+  let request_subscription = match
+    find_service_request_endpoint(graph, pending.service, Subscription) {
+    Some(value) => value
+    None => return Ok(false)
+  }
+  let response_publication = match
+    find_service_response_endpoint(graph, pending.service, Publication) {
+    Some(value) => value
+    None => return Ok(false)
+  }
+  let wire_format = match pending.wire_format {
+    Some(value) => value
+    None => pending.participant.service_wire_format_for(response_publication)
+  }
+  let middleware = match
+    MiddlewareServiceClient::new_with_dispatch(
+      pending.participant.service_client_config(
+        pending.service,
+        pending.request_writer_id,
+        request_subscription,
+        pending.response_reader_id,
+        response_publication,
+      ),
+      wire_format,
+      pending.dispatch,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.middleware = Some(middleware)
+  self.pending = None
+  self.clear_resolvers()
+  match middleware.flush_pending_incoming_sync() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  Ok(true)
+}
+
+///|
+/// Resolve the remote peer on first use and build the middleware client.
+async fn DdsServiceClient::ensure_ready(
+  self : DdsServiceClient,
+) -> Result[Unit, @errors.RosError] {
+  match self.ensure_open() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  if self.middleware is Some(_) {
+    return Ok(())
+  }
+  self.lock.acquire()
+  defer self.lock.release()
+  match self.ensure_open() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  if self.middleware is Some(_) {
+    return Ok(())
+  }
+  let pending = match self.pending {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::invalid_state(
+          "the ROS service client is not initialized",
+        ),
+      )
+  }
+  let (request_subscription, response_publication) = match
+    pending.participant.wait_for_service_endpoints(
+      pending.service,
+      Subscription,
+      Publication,
+      timeout_ms=pending.timeout_ms,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let wire_format = match pending.wire_format {
+    Some(value) => value
+    None => pending.participant.service_wire_format_for(response_publication)
+  }
+  let middleware = match
+    MiddlewareServiceClient::new_with_dispatch(
+      pending.participant.service_client_config(
+        pending.service,
+        pending.request_writer_id,
+        request_subscription,
+        pending.response_reader_id,
+        response_publication,
+      ),
+      wire_format,
+      pending.dispatch,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  match self.ensure_open() {
+    Err(message) => {
+      middleware.abort_dispatch()
+      return Err(message)
+    }
+    Ok(_) => ()
+  }
+  self.middleware = Some(middleware)
+  self.pending = None
+  self.clear_resolvers()
+  match middleware.flush_pending_incoming() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  Ok(())
 }
 
 ///|
@@ -214,12 +569,17 @@ fn RosServiceClient::ensure_open(
 /// Closing marks the handle closed immediately (new operations are rejected)
 /// while failed unregister attempts remain owned and are retried by a later
 /// `close`.
-pub async fn RosServiceClient::close(
-  self : RosServiceClient,
+pub async fn DdsServiceClient::close(
+  self : DdsServiceClient,
 ) -> Result[Unit, @errors.RosError] {
   if !self.closed {
     self.closed = true
-    self.middleware.abort_dispatch()
+    self.clear_resolvers()
+    match self.middleware {
+      Some(middleware) => middleware.abort_dispatch()
+      None => ()
+    }
+    self.pending = None
   }
   match self.ownership {
     Some(ownership) =>
@@ -236,18 +596,23 @@ pub async fn RosServiceClient::close(
 
 ///|
 /// DDS transport API used by the ROS layer: `shutdown_with_node`.
-pub fn RosServiceClient::shutdown_with_node(self : RosServiceClient) -> Unit {
+pub fn DdsServiceClient::shutdown_with_node(self : DdsServiceClient) -> Unit {
   if self.closed {
     return
   }
   self.closed = true
-  self.middleware.abort_dispatch()
+  self.clear_resolvers()
+  match self.middleware {
+    Some(middleware) => middleware.abort_dispatch()
+    None => ()
+  }
+  self.pending = None
   self.ownership = None
 }
 
 ///|
 /// DDS transport API used by the ROS layer: `is_open`.
-pub fn RosServiceClient::is_open(self : RosServiceClient) -> Bool {
+pub fn DdsServiceClient::is_open(self : DdsServiceClient) -> Bool {
   !self.closed
 }
 
@@ -255,8 +620,8 @@ pub fn RosServiceClient::is_open(self : RosServiceClient) -> Bool {
 /// Process one datagram in direct-socket mode without reading the socket.
 /// Dispatcher-owned clients reject this internal entry point; their owner
 /// routes datagrams internally.
-pub async fn RosServiceClient::handle_message(
-  self : RosServiceClient,
+pub async fn DdsServiceClient::handle_message(
+  self : DdsServiceClient,
   message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
@@ -270,21 +635,29 @@ pub async fn RosServiceClient::handle_message(
       ),
     )
   }
-  self.middleware.handle_message(message, source)
+  match self.middleware {
+    Some(middleware) => middleware.handle_message(message, source)
+    None =>
+      Err(
+        @errors.RosError::invalid_state(
+          "the ROS service client is not initialized",
+        ),
+      )
+  }
 }
 
 ///|
 /// Return the client service descriptor.
-pub fn RosServiceClient::service(
-  self : RosServiceClient,
+pub fn DdsServiceClient::service(
+  self : DdsServiceClient,
 ) -> @ros_types.RosService {
-  self.middleware.service()
+  self.service
 }
 
 ///|
 /// The service type must describe the same service as this client.
-pub async fn[Req, Res] RosServiceClient::call(
-  self : RosServiceClient,
+pub async fn[Req, Res] DdsServiceClient::call(
+  self : DdsServiceClient,
   service_type : @ros_types.RosServiceType[Req, Res],
   request : Req,
 ) -> Result[Res, @errors.RosError] {
@@ -318,14 +691,24 @@ pub async fn[Req, Res] RosServiceClient::call(
 ///
 /// This is the low-level raw payload API; prefer `call` with a
 /// `RosServiceType` when a typed service descriptor is available.
-pub async fn RosServiceClient::request(
-  self : RosServiceClient,
+pub async fn DdsServiceClient::request(
+  self : DdsServiceClient,
   serialized_request : Bytes,
 ) -> Result[@core.SampleIdentity, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
+  match self.ensure_ready() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
   }
-  self.middleware.request(serialized_request)
+  let middleware = match self.middleware {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::invalid_state(
+          "the ROS service client is not initialized",
+        ),
+      )
+  }
+  middleware.request(serialized_request)
 }
 
 ///|
@@ -333,12 +716,22 @@ pub async fn RosServiceClient::request(
 /// reader that starts after the initial request still asks for retransmission.
 /// With a shared socket, do not run `receive_request_control` concurrently
 /// with this method.
-pub async fn RosServiceClient::receive_response(
-  self : RosServiceClient,
+pub async fn DdsServiceClient::receive_response(
+  self : DdsServiceClient,
   request_identity : @core.SampleIdentity,
 ) -> Result[(Bytes, @socket.Addr), @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
+  match self.ensure_ready() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  let middleware = match self.middleware {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::invalid_state(
+          "the ROS service client is not initialized",
+        ),
+      )
   }
   let mut result : Result[(Bytes, @socket.Addr), @errors.RosError] = Err(
     @errors.RosError::invalid_state("the service response reader stopped"),
@@ -346,13 +739,13 @@ pub async fn RosServiceClient::receive_response(
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       while true {
-        if self.middleware.send_request_heartbeat() is Err(_) {
+        if middleware.send_request_heartbeat() is Err(_) {
           return
         }
         @async.sleep(SERVICE_REQUEST_HEARTBEAT_MS)
       }
     }
-    result = self.middleware.receive_response(request_identity)
+    result = middleware.receive_response(request_identity)
   }
   result
 }
@@ -360,17 +753,26 @@ pub async fn RosServiceClient::receive_response(
 ///|
 /// Call this when request and response processing are intentionally sequenced.
 /// With shared sockets, do not run it concurrently with `receive_response`.
-pub async fn RosServiceClient::receive_request_control(
-  self : RosServiceClient,
+pub async fn DdsServiceClient::receive_request_control(
+  self : DdsServiceClient,
 ) -> Result[Unit, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
+  match self.ensure_ready() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
   }
-  self.middleware.receive_request_control()
+  match self.middleware {
+    Some(middleware) => middleware.receive_request_control()
+    None =>
+      Err(
+        @errors.RosError::invalid_state(
+          "the ROS service client is not initialized",
+        ),
+      )
+  }
 }
 
 ///|
-/// Internal direct-socket configuration for a `RosServiceServer`.
+/// Internal direct-socket configuration for a `DdsServiceServer`.
 ///
 /// The request socket receives requests and the response socket sends replies.
 /// Both sockets are borrowed; the caller retains ownership and must close them.
@@ -378,17 +780,73 @@ pub async fn RosServiceClient::receive_request_control(
 /// and responses share one user socket. Direct-socket servers created from this
 /// config read their sockets themselves, so at most one direct reader may block
 /// on a given socket; managed servers share the participant user socket.
-pub(all) struct RosServiceServerConfig {
+pub struct RosServiceServerConfig {
+  priv service : @ros_types.RosService
+  priv request_socket : @wire.Udp
+  priv response_socket : @wire.Udp
+  priv guid_prefix : @core.GuidPrefix
+  priv vendor_id : @core.VendorId
+  priv request_reader_id : @core.EntityId
+  priv request_publication : @rtps_discovery.SedpEndpointData
+  priv response_writer_id : @core.EntityId
+  priv response_subscription : @rtps_discovery.SedpEndpointData
+  priv first_response_sequence_number : Int64
+}
+
+///|
+/// Create a direct-socket service server configuration.
+pub fn RosServiceServerConfig::new(
+  service~ : @ros_types.RosService,
+  request_socket~ : @wire.Udp,
+  response_socket~ : @wire.Udp,
+  guid_prefix~ : @core.GuidPrefix,
+  vendor_id~ : @core.VendorId,
+  request_reader_id~ : @core.EntityId,
+  request_publication~ : @rtps_discovery.SedpEndpointData,
+  response_writer_id~ : @core.EntityId,
+  response_subscription~ : @rtps_discovery.SedpEndpointData,
+  first_response_sequence_number~ : Int64,
+) -> RosServiceServerConfig {
+  {
+    service,
+    request_socket,
+    response_socket,
+    guid_prefix,
+    vendor_id,
+    request_reader_id,
+    request_publication,
+    response_writer_id,
+    response_subscription,
+    first_response_sequence_number,
+  }
+}
+
+///|
+/// Return the local request reader entity identifier.
+pub fn RosServiceServerConfig::request_reader_id(
+  self : RosServiceServerConfig,
+) -> @core.EntityId {
+  self.request_reader_id
+}
+
+///|
+/// Return the local request writer entity identifier.
+pub fn RosServiceClientConfig::request_writer_id(
+  self : RosServiceClientConfig,
+) -> @core.EntityId {
+  self.request_writer_id
+}
+
+///|
+/// Deferred remote peer state for a managed service server.
+priv struct RosServiceServerPending {
+  participant : RosParticipant
   service : @ros_types.RosService
-  request_socket : @wire.Udp
-  response_socket : @wire.Udp
-  guid_prefix : @core.GuidPrefix
-  vendor_id : @core.VendorId
   request_reader_id : @core.EntityId
-  request_publication : @rtps_discovery.SedpEndpointData
   response_writer_id : @core.EntityId
-  response_subscription : @rtps_discovery.SedpEndpointData
-  first_response_sequence_number : Int64
+  wire_format : RosServiceWireFormat?
+  timeout_ms : Int32
+  dispatch : RosDispatchOwnership
 }
 
 ///|
@@ -396,33 +854,86 @@ pub(all) struct RosServiceServerConfig {
 ///
 /// Create servers with `RosParticipant::create_service_server` or
 /// `RosNode::create_service_server` (or their `*_for` typed variants). They
-/// discover the remote client, register their local SEDP endpoints, and own
-/// those registrations; call `close` to unregister them. Node-created servers
-/// receive requests through executor dispatch and can wait in
-/// `receive_request` or consume retained requests with `take_request`. The
-/// payload methods `receive_request`, `take_request`, and `respond` are
+/// register their local SEDP endpoints and resolve the remote client on first
+/// use, and own those registrations; call `close` to unregister them.
+/// Node-created servers receive requests through executor dispatch and can
+/// wait in `receive_request` or consume retained requests with `take_request`.
+/// The payload methods `receive_request`, `take_request`, and `respond` are
 /// low-level escape hatches for callers that already hold serialized CDR;
 /// prefer `receive_request_for`, `take_request_for`, and `respond_for` with a
 /// `RosServiceType`.
-pub struct RosServiceServer {
-  priv middleware : MiddlewareServiceServer
+pub struct DdsServiceServer {
+  priv mut middleware : MiddlewareServiceServer?
+  priv mut pending : RosServiceServerPending?
   priv mut ownership : RosOwnedResources?
   priv mut closed : Bool
+  priv qos : @rmw.Qos
+  priv lock : @async.Mutex
+  priv resolver_ids : Array[UInt64]
+  priv service : @ros_types.RosService
+  priv participant : RosParticipant?
 }
 
 ///|
 /// DDS transport API used by the ROS layer: `new_with_dispatch`.
-pub fn RosServiceServer::new_with_dispatch(
+pub fn DdsServiceServer::new_with_dispatch(
   config : RosServiceServerConfig,
   wire_format : RosServiceWireFormat,
   dispatch : RosDispatchOwnership,
-) -> Result[RosServiceServer, @errors.RosError] {
+) -> Result[DdsServiceServer, @errors.RosError] {
+  // The locally configured service profile is always the default service
+  // profile; do not derive the getter from the discovered remote endpoint.
+  let qos = @rmw.Qos::services_default()
   let middleware = match
     MiddlewareServiceServer::new_with_dispatch(config, wire_format, dispatch) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok({ middleware, ownership: None, closed: false, })
+  Ok({
+    middleware: Some(middleware),
+    pending: None,
+    ownership: None,
+    closed: false,
+    qos,
+    lock: Mutex(),
+    resolver_ids: [],
+    service: config.service,
+    participant: dispatch.pump(),
+  })
+}
+
+///|
+/// Create a managed server whose remote peer is resolved on first use.
+fn DdsServiceServer::new_pending(
+  participant : RosParticipant,
+  service : @ros_types.RosService,
+  request_reader_id : @core.EntityId,
+  response_writer_id : @core.EntityId,
+  wire_format : RosServiceWireFormat?,
+  timeout_ms : Int32,
+  dispatch : RosDispatchOwnership,
+) -> DdsServiceServer {
+  let server = DdsServiceServer::{
+    middleware: None,
+    pending: Some({
+      participant,
+      service,
+      request_reader_id,
+      response_writer_id,
+      wire_format,
+      timeout_ms,
+      dispatch,
+    }),
+    ownership: None,
+    closed: false,
+    qos: @rmw.Qos::services_default(),
+    lock: Mutex(),
+    resolver_ids: [],
+    service,
+    participant: Some(participant),
+  }
+  server.register_pending_resolvers()
+  server
 }
 
 ///|
@@ -430,28 +941,292 @@ pub fn RosServiceServer::new_with_dispatch(
 /// `wire_format` defaults to `DdsRpcInline`; use `CycloneDdsPayload` when the
 /// remote service implementation uses Cyclone DDS payload headers.
 #warnings("-unused_value-unused_optional_argument")
-pub fn RosServiceServer::new(
+pub fn DdsServiceServer::new(
   config : RosServiceServerConfig,
   wire_format~ : RosServiceWireFormat = DdsRpcInline,
-) -> Result[RosServiceServer, @errors.RosError] {
-  RosServiceServer::new_with_dispatch(config, wire_format, DirectSocket)
+) -> Result[DdsServiceServer, @errors.RosError] {
+  DdsServiceServer::new_with_dispatch(config, wire_format, DirectSocket)
 }
 
 ///|
 /// DDS transport API used by the ROS layer: `is_dispatched`.
-pub fn RosServiceServer::is_dispatched(self : RosServiceServer) -> Bool {
-  self.middleware.dispatch.is_dispatched()
+pub fn DdsServiceServer::is_dispatched(self : DdsServiceServer) -> Bool {
+  match self.middleware {
+    Some(middleware) => middleware.dispatch.is_dispatched()
+    None =>
+      match self.pending {
+        Some(pending) => pending.dispatch.is_dispatched()
+        None => false
+      }
+  }
 }
 
 ///|
-fn RosServiceServer::ensure_open(
-  self : RosServiceServer,
+/// Return the locally configured service QoS profile.
+///
+/// Services only support the default service profile, so this always reports
+/// the configured profile rather than re-projecting the discovered remote
+/// endpoint QoS.
+pub fn DdsServiceServer::qos(self : DdsServiceServer) -> @rmw.Qos {
+  self.qos
+}
+
+///|
+fn DdsServiceServer::ensure_open(
+  self : DdsServiceServer,
 ) -> Result[Unit, @errors.RosError] {
   if self.closed {
-    Err(@errors.RosError::invalid_state("the ROS service server is closed"))
-  } else {
-    Ok(())
+    return Err(
+      @errors.RosError::invalid_state("the ROS service server is closed"),
+    )
   }
+  match self.participant {
+    Some(participant) => participant.ensure_usable()
+    None => Ok(())
+  }
+}
+
+///|
+/// Return the dispatch ownership for this handle, whether it is still pending
+/// or already resolved.
+fn DdsServiceServer::dispatch_ownership(
+  self : DdsServiceServer,
+) -> RosDispatchOwnership? {
+  match self.pending {
+    Some(pending) => Some(pending.dispatch)
+    None =>
+      match self.middleware {
+        Some(middleware) => Some(middleware.dispatch)
+        None => None
+      }
+  }
+}
+
+///|
+fn DdsServiceServer::clear_resolvers(self : DdsServiceServer) -> Unit {
+  match self.dispatch_ownership() {
+    Some(dispatch) =>
+      for id in self.resolver_ids {
+        dispatch.unregister_resolver(Some(id))
+      }
+    None => ()
+  }
+  self.resolver_ids.clear()
+}
+
+///|
+/// Register lazy resolvers so a datagram arriving before the first
+/// receive/take resolves the middleware and is still delivered.
+fn DdsServiceServer::register_pending_resolvers(
+  self : DdsServiceServer,
+) -> Unit {
+  let pending = match self.pending {
+    Some(value) => value
+    None => return
+  }
+  match pending.dispatch {
+    DirectSocket => ()
+    Dispatched(_, _) => {
+      let handler = async fn(message, source) {
+        // Only perform a synchronous graph check here. Awaiting discovery
+        // inside the dispatcher would stall the executor loop (discovery
+        // pumps are gated while the executor processes a datagram), so an
+        // unresolved datagram is re-buffered for a later reconciliation.
+        match self.try_ensure_ready() {
+          Err(message) => Err(message)
+          Ok(true) =>
+            match self.middleware {
+              Some(middleware) =>
+                match middleware.handle_message(message, source) {
+                  Err(error) => Err(error)
+                  Ok(_) => middleware.flush_pending_incoming()
+                }
+              None => Ok(())
+            }
+          Ok(false) => {
+            pending.dispatch.buffer_pending_unmatched(message, source)
+            Ok(())
+          }
+        }
+      }
+      // Both directions share one handler group so a single datagram matching
+      // the request reader and response writer invokes the resolver once.
+      let mut group : UInt64? = None
+      match
+        pending.dispatch.register_resolver(
+          Reader,
+          pending.request_reader_id,
+          handler,
+        ) {
+        Some(id) => {
+          self.resolver_ids.push(id)
+          group = Some(id)
+        }
+        None => ()
+      }
+      match
+        pending.dispatch.register_resolver(
+          Writer,
+          pending.response_writer_id,
+          handler,
+          group?,
+        ) {
+        Some(id) => self.resolver_ids.push(id)
+        None => ()
+      }
+    }
+  }
+}
+
+///|
+/// Resolve the remote peer on first use and build the middleware server.
+async fn DdsServiceServer::ensure_ready(
+  self : DdsServiceServer,
+) -> Result[Unit, @errors.RosError] {
+  match self.ensure_open() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  if self.middleware is Some(_) {
+    return Ok(())
+  }
+  self.lock.acquire()
+  defer self.lock.release()
+  match self.ensure_open() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  if self.middleware is Some(_) {
+    return Ok(())
+  }
+  let pending = match self.pending {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::invalid_state(
+          "the ROS service server is not initialized",
+        ),
+      )
+  }
+  let (request_publication, response_subscription) = match
+    pending.participant.wait_for_service_endpoints(
+      pending.service,
+      Publication,
+      Subscription,
+      timeout_ms=pending.timeout_ms,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let wire_format = match pending.wire_format {
+    Some(value) => value
+    None => pending.participant.service_wire_format_for(request_publication)
+  }
+  let middleware = match
+    MiddlewareServiceServer::new_with_dispatch(
+      pending.participant.service_server_config(
+        pending.service,
+        pending.request_reader_id,
+        request_publication,
+        pending.response_writer_id,
+        response_subscription,
+      ),
+      wire_format,
+      pending.dispatch,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  match self.ensure_open() {
+    Err(message) => {
+      middleware.abort_dispatch()
+      return Err(message)
+    }
+    Ok(_) => ()
+  }
+  self.middleware = Some(middleware)
+  self.pending = None
+  self.clear_resolvers()
+  match middleware.flush_pending_incoming() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  Ok(())
+}
+
+///|
+/// Resolve the remote peer synchronously when the current discovery graph
+/// already contains it. Returns `true` when the middleware server is ready.
+fn DdsServiceServer::try_ensure_ready(
+  self : DdsServiceServer,
+) -> Result[Bool, @errors.RosError] {
+  match self.ensure_open() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  if self.middleware is Some(_) {
+    return Ok(true)
+  }
+  // Do not create a second middleware while an async resolution is in
+  // progress; the async path re-checks and installs the single instance.
+  if !self.lock.try_acquire() {
+    return Ok(false)
+  }
+  defer self.lock.release()
+  match self.ensure_open() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  if self.middleware is Some(_) {
+    return Ok(true)
+  }
+  let pending = match self.pending {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::invalid_state(
+          "the ROS service server is not initialized",
+        ),
+      )
+  }
+  let graph = pending.participant.graph()
+  let request_publication = match
+    find_service_request_endpoint(graph, pending.service, Publication) {
+    Some(value) => value
+    None => return Ok(false)
+  }
+  let response_subscription = match
+    find_service_response_endpoint(graph, pending.service, Subscription) {
+    Some(value) => value
+    None => return Ok(false)
+  }
+  let wire_format = match pending.wire_format {
+    Some(value) => value
+    None => pending.participant.service_wire_format_for(request_publication)
+  }
+  let middleware = match
+    MiddlewareServiceServer::new_with_dispatch(
+      pending.participant.service_server_config(
+        pending.service,
+        pending.request_reader_id,
+        request_publication,
+        pending.response_writer_id,
+        response_subscription,
+      ),
+      wire_format,
+      pending.dispatch,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.middleware = Some(middleware)
+  self.pending = None
+  self.clear_resolvers()
+  match middleware.flush_pending_incoming_sync() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  Ok(true)
 }
 
 ///|
@@ -459,12 +1234,17 @@ fn RosServiceServer::ensure_open(
 ///
 /// Closing marks the handle closed immediately while failed unregister attempts
 /// remain owned and are retried by a later `close`.
-pub async fn RosServiceServer::close(
-  self : RosServiceServer,
+pub async fn DdsServiceServer::close(
+  self : DdsServiceServer,
 ) -> Result[Unit, @errors.RosError] {
   if !self.closed {
     self.closed = true
-    self.middleware.abort_dispatch()
+    self.clear_resolvers()
+    match self.middleware {
+      Some(middleware) => middleware.abort_dispatch()
+      None => ()
+    }
+    self.pending = None
   }
   match self.ownership {
     Some(ownership) =>
@@ -481,44 +1261,52 @@ pub async fn RosServiceServer::close(
 
 ///|
 /// DDS transport API used by the ROS layer: `shutdown_with_node`.
-pub fn RosServiceServer::shutdown_with_node(self : RosServiceServer) -> Unit {
+pub fn DdsServiceServer::shutdown_with_node(self : DdsServiceServer) -> Unit {
   if self.closed {
     return
   }
   self.closed = true
-  self.middleware.abort_dispatch()
+  self.clear_resolvers()
+  match self.middleware {
+    Some(middleware) => middleware.abort_dispatch()
+    None => ()
+  }
+  self.pending = None
   self.ownership = None
 }
 
 ///|
 /// DDS transport API used by the ROS layer: `is_open`.
-pub fn RosServiceServer::is_open(self : RosServiceServer) -> Bool {
+pub fn DdsServiceServer::is_open(self : DdsServiceServer) -> Bool {
   !self.closed
 }
 
 ///|
 /// Send periodic HEARTBEATs for retained service responses.
-pub async fn RosServiceServer::send_heartbeats(
-  self : RosServiceServer,
+pub async fn DdsServiceServer::send_heartbeats(
+  self : DdsServiceServer,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  self.middleware.send_heartbeats()
+  match self.middleware {
+    Some(middleware) => middleware.send_heartbeats()
+    None => Ok(())
+  }
 }
 
 ///|
 /// Return the server service descriptor.
-pub fn RosServiceServer::service(
-  self : RosServiceServer,
+pub fn DdsServiceServer::service(
+  self : DdsServiceServer,
 ) -> @ros_types.RosService {
-  self.middleware.service()
+  self.service
 }
 
 ///|
 /// The service type must describe the same service as this server.
-pub async fn[Req, Res] RosServiceServer::receive_request_for(
-  self : RosServiceServer,
+pub async fn[Req, Res] DdsServiceServer::receive_request_for(
+  self : DdsServiceServer,
   service_type : @ros_types.RosServiceType[Req, Res],
 ) -> Result[(Req, @core.SampleIdentity, @socket.Addr), @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -538,7 +1326,10 @@ pub async fn[Req, Res] RosServiceServer::receive_request_for(
   let request = match service_type.decode_request(payload) {
     Ok(value) => value
     Err(message) => {
-      self.middleware.discard_pending_payload_header(identity)
+      match self.middleware {
+        Some(middleware) => middleware.discard_pending_payload_header(identity)
+        None => ()
+      }
       return Err(message)
     }
   }
@@ -550,13 +1341,22 @@ pub async fn[Req, Res] RosServiceServer::receive_request_for(
 ///
 /// This is the low-level raw payload API; prefer `receive_request_for` or
 /// `take_request_for` with a `RosServiceType`.
-pub async fn RosServiceServer::receive_request(
-  self : RosServiceServer,
+pub async fn DdsServiceServer::receive_request(
+  self : DdsServiceServer,
 ) -> Result[(Bytes, @core.SampleIdentity, @socket.Addr), @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
+  match self.ensure_ready() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
   }
-  self.middleware.receive_request()
+  match self.middleware {
+    Some(middleware) => middleware.receive_request()
+    None =>
+      Err(
+        @errors.RosError::invalid_state(
+          "the ROS service server is not initialized",
+        ),
+      )
+  }
 }
 
 ///|
@@ -564,21 +1364,31 @@ pub async fn RosServiceServer::receive_request(
 ///
 /// This is the low-level raw payload API; prefer `respond_for` with a
 /// `RosServiceType`.
-pub async fn RosServiceServer::respond(
-  self : RosServiceServer,
+pub async fn DdsServiceServer::respond(
+  self : DdsServiceServer,
   request_identity : @core.SampleIdentity,
   serialized_response : Bytes,
 ) -> Result[Unit, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
+  match self.ensure_ready() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
   }
-  self.middleware.respond(request_identity, serialized_response)
+  match self.middleware {
+    Some(middleware) =>
+      middleware.respond(request_identity, serialized_response)
+    None =>
+      Err(
+        @errors.RosError::invalid_state(
+          "the ROS service server is not initialized",
+        ),
+      )
+  }
 }
 
 ///|
 /// The service type must describe the same service as this server.
-pub async fn[Req, Res] RosServiceServer::respond_for(
-  self : RosServiceServer,
+pub async fn[Req, Res] DdsServiceServer::respond_for(
+  self : DdsServiceServer,
   service_type : @ros_types.RosServiceType[Req, Res],
   request_identity : @core.SampleIdentity,
   response : Res,
@@ -603,47 +1413,68 @@ pub async fn[Req, Res] RosServiceServer::respond_for(
 ///|
 /// Receive response-writer control traffic when request and response use
 /// separate sockets.
-pub async fn RosServiceServer::receive_response_control(
-  self : RosServiceServer,
+pub async fn DdsServiceServer::receive_response_control(
+  self : DdsServiceServer,
 ) -> Result[Unit, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
+  match self.ensure_ready() {
+    Err(message) => return Err(message)
+    Ok(_) => ()
   }
-  self.middleware.receive_response_control()
+  match self.middleware {
+    Some(middleware) => middleware.receive_response_control()
+    None =>
+      Err(
+        @errors.RosError::invalid_state(
+          "the ROS service server is not initialized",
+        ),
+      )
+  }
 }
 
 ///|
-/// Discard a retained request payload header without consuming the request.
-pub fn RosServiceServer::discard_pending_payload_header(
-  self : RosServiceServer,
+/// Discard the retained payload header and pending response token for a
+/// request without sending a response. A later `respond` for the same token
+/// is rejected.
+pub fn DdsServiceServer::discard_pending_payload_header(
+  self : DdsServiceServer,
   request_identity : @core.SampleIdentity,
 ) -> Unit {
-  self.middleware.discard_pending_payload_header(request_identity)
+  match self.middleware {
+    Some(middleware) =>
+      middleware.discard_pending_payload_header(request_identity)
+    None => ()
+  }
 }
 
 ///|
 /// Return the number of retained service request payload headers.
-pub fn RosServiceServer::pending_payload_header_count(
-  self : RosServiceServer,
+pub fn DdsServiceServer::pending_payload_header_count(
+  self : DdsServiceServer,
 ) -> Int32 {
-  self.middleware.pending_payload_header_count()
+  match self.middleware {
+    Some(middleware) => middleware.pending_payload_header_count()
+    None => 0
+  }
 }
 
 ///|
 /// Return whether a retained service request payload header exists.
-pub fn RosServiceServer::has_pending_payload_header(
-  self : RosServiceServer,
+pub fn DdsServiceServer::has_pending_payload_header(
+  self : DdsServiceServer,
   request_identity : @core.SampleIdentity,
 ) -> Bool {
-  self.middleware.has_pending_payload_header(request_identity)
+  match self.middleware {
+    Some(middleware) => middleware.has_pending_payload_header(request_identity)
+    None => false
+  }
 }
 
 ///|
 /// Process one datagram in direct-socket mode without reading the socket.
 /// Dispatcher-owned servers reject this internal entry point; their owner
 /// routes datagrams internally.
-pub async fn RosServiceServer::handle_message(
-  self : RosServiceServer,
+pub async fn DdsServiceServer::handle_message(
+  self : DdsServiceServer,
   message : @core.Message,
   source : @socket.Addr,
 ) -> Result[Unit, @errors.RosError] {
@@ -657,26 +1488,44 @@ pub async fn RosServiceServer::handle_message(
       ),
     )
   }
-  self.middleware.handle_message(message, source)
+  match self.middleware {
+    Some(middleware) => middleware.handle_message(message, source)
+    None =>
+      Err(
+        @errors.RosError::invalid_state(
+          "the ROS service server is not initialized",
+        ),
+      )
+  }
 }
 
 ///|
 /// Consume one request retained by the shared-socket dispatcher, if available.
 ///
 /// This is the low-level raw payload API; prefer `take_request_for`.
-pub fn RosServiceServer::take_request(
-  self : RosServiceServer,
+pub fn DdsServiceServer::take_request(
+  self : DdsServiceServer,
 ) -> Result[(Bytes, @core.SampleIdentity, @socket.Addr)?, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
+  match self.try_ensure_ready() {
+    Err(message) => return Err(message)
+    Ok(false) => return Ok(None)
+    Ok(true) => ()
   }
-  self.middleware.take_request()
+  match self.middleware {
+    Some(middleware) => middleware.take_request()
+    None =>
+      Err(
+        @errors.RosError::invalid_state(
+          "the ROS service server is not initialized",
+        ),
+      )
+  }
 }
 
 ///|
 /// The service type must describe the same service as this server.
-pub fn[Req, Res] RosServiceServer::take_request_for(
-  self : RosServiceServer,
+pub fn[Req, Res] DdsServiceServer::take_request_for(
+  self : DdsServiceServer,
   service_type : @ros_types.RosServiceType[Req, Res],
 ) -> Result[(Req, @core.SampleIdentity, @socket.Addr)?, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -698,7 +1547,10 @@ pub fn[Req, Res] RosServiceServer::take_request_for(
   let decoded = match service_type.decode_request(payload) {
     Ok(value) => value
     Err(message) => {
-      self.middleware.discard_pending_payload_header(identity)
+      match self.middleware {
+        Some(middleware) => middleware.discard_pending_payload_header(identity)
+        None => ()
+      }
       return Err(message)
     }
   }
@@ -841,8 +1693,8 @@ async fn RosParticipant::create_service_client_with_dispatch(
   wire_format : RosServiceWireFormat?,
   timeout_ms : Int32,
   dispatch : RosDispatchOwnership,
-) -> Result[RosServiceClient, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
+) -> Result[DdsServiceClient, @errors.RosError] {
+  if self.ensure_usable() is Err(message) {
     return Err(message)
   }
   if timeout_ms <= 0 {
@@ -864,32 +1716,10 @@ async fn RosParticipant::create_service_client_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    let discovered = match
-      self.wait_for_service_endpoints(
-        service,
-        Subscription,
-        Publication,
-        timeout_ms~,
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    let (request_subscription, response_publication) = discovered
-    let wire_format = match wire_format {
-      Some(value) => value
-      None => self.service_wire_format_for(response_publication)
-    }
-    let client = match
-      RosServiceClient::new_with_dispatch(
-        self.service_client_config(
-          service, request_writer_id, request_subscription, response_reader_id, response_publication,
-        ),
-        wire_format,
-        dispatch,
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
+    let client = DdsServiceClient::new_pending(
+      self, service, request_writer_id, response_reader_id, wire_format, timeout_ms,
+      dispatch,
+    )
     client.ownership = Some(ownership)
     Ok(client)
   })
@@ -900,10 +1730,14 @@ async fn RosParticipant::create_service_client_with_dispatch(
 /// local entity IDs, registers its SEDP endpoints transactionally, and infers
 /// the remote wire format when `wire_format` is omitted.
 ///
-/// The returned client is bound to the participant dispatcher and owns its two
-/// local endpoints. Call `close` to unregister them and stop further use.
-/// Failed unregister attempts remain owned for retry. Sockets are borrowed
-/// from the participant.
+/// Creation registers the local SEDP endpoints and succeeds without waiting
+/// for a discovered peer. The remote server endpoints are resolved on first
+/// use (`call`, `request`, `receive_response`, or control receive) using
+/// `timeout_ms`; the resolved peer's wire format is inferred when
+/// `wire_format` is omitted. The returned client is bound to the participant
+/// dispatcher and owns its two local endpoints. Call `close` to unregister
+/// them and stop further use. Failed unregister attempts remain owned for
+/// retry. Sockets are borrowed from the participant.
 pub async fn RosParticipant::create_service_client(
   self : RosParticipant,
   service : @ros_types.RosService,
@@ -911,7 +1745,14 @@ pub async fn RosParticipant::create_service_client(
   response_type_hash? : String,
   wire_format? : RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[RosServiceClient, @errors.RosError] {
+) -> Result[DdsServiceClient, @errors.RosError] {
+  if self.is_context_consumed() {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the ROS participant context was consumed by create_node",
+      ),
+    )
+  }
   self.create_service_client_with_dispatch(
     service,
     request_type_hash,
@@ -930,7 +1771,7 @@ pub async fn[Req, Res] RosParticipant::create_service_client_for(
   service_type : @ros_types.RosServiceType[Req, Res],
   wire_format? : RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[RosServiceClient, @errors.RosError] {
+) -> Result[DdsServiceClient, @errors.RosError] {
   self.create_service_client(
     service_type.service(),
     request_type_hash=service_type.request_type().type_hash(),
@@ -950,8 +1791,8 @@ async fn RosParticipant::create_service_server_with_dispatch(
   wire_format : RosServiceWireFormat?,
   timeout_ms : Int32,
   dispatch : RosDispatchOwnership,
-) -> Result[RosServiceServer, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
+) -> Result[DdsServiceServer, @errors.RosError] {
+  if self.ensure_usable() is Err(message) {
     return Err(message)
   }
   if timeout_ms <= 0 {
@@ -973,32 +1814,10 @@ async fn RosParticipant::create_service_server_with_dispatch(
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    let discovered = match
-      self.wait_for_service_endpoints(
-        service,
-        Publication,
-        Subscription,
-        timeout_ms~,
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    let (request_publication, response_subscription) = discovered
-    let wire_format = match wire_format {
-      Some(value) => value
-      None => self.service_wire_format_for(request_publication)
-    }
-    let server = match
-      RosServiceServer::new_with_dispatch(
-        self.service_server_config(
-          service, request_reader_id, request_publication, response_writer_id, response_subscription,
-        ),
-        wire_format,
-        dispatch,
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
+    let server = DdsServiceServer::new_pending(
+      self, service, request_reader_id, response_writer_id, wire_format, timeout_ms,
+      dispatch,
+    )
     server.ownership = Some(ownership)
     Ok(server)
   })
@@ -1009,10 +1828,14 @@ async fn RosParticipant::create_service_server_with_dispatch(
 /// its SEDP endpoints transactionally, discovers the remote client endpoints,
 /// and infers the remote wire format when `wire_format` is omitted.
 ///
-/// The returned server is bound to the participant dispatcher and owns its two
-/// local endpoints. Call `close` to unregister them and stop further use; failed
-/// unregister attempts remain owned for retry. Sockets are borrowed from the
-/// participant.
+/// Creation registers the local SEDP endpoints and succeeds without waiting
+/// for a discovered peer. The remote client endpoints are resolved on first
+/// use (`receive_request`, `respond`, or control receive) using `timeout_ms`;
+/// `take_request` resolves synchronously when the peer is already in the
+/// discovery graph and otherwise returns `Ok(None)`. The returned server is
+/// bound to the participant dispatcher and owns its two local endpoints. Call
+/// `close` to unregister them and stop further use; failed unregister attempts
+/// remain owned for retry. Sockets are borrowed from the participant.
 pub async fn RosParticipant::create_service_server(
   self : RosParticipant,
   service : @ros_types.RosService,
@@ -1020,7 +1843,14 @@ pub async fn RosParticipant::create_service_server(
   response_type_hash? : String,
   wire_format? : RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[RosServiceServer, @errors.RosError] {
+) -> Result[DdsServiceServer, @errors.RosError] {
+  if self.is_context_consumed() {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the ROS participant context was consumed by create_node",
+      ),
+    )
+  }
   self.create_service_server_with_dispatch(
     service,
     request_type_hash,
@@ -1039,7 +1869,7 @@ pub async fn[Req, Res] RosParticipant::create_service_server_for(
   service_type : @ros_types.RosServiceType[Req, Res],
   wire_format? : RosServiceWireFormat,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[RosServiceServer, @errors.RosError] {
+) -> Result[DdsServiceServer, @errors.RosError] {
   self.create_service_server(
     service_type.service(),
     request_type_hash=service_type.request_type().type_hash(),

@@ -69,7 +69,7 @@ pub struct Graph {
   // private fields
 }
 pub fn Graph::add_endpoint(Self, EndpointInfo) -> Result[Self, @errors.RosError]
-pub fn Graph::add_node(Self, NodeInfo) -> Self
+pub fn Graph::add_node(Self, NodeInfo) -> Result[Self, @errors.RosError]
 pub fn Graph::add_service_endpoint(Self, ServiceEndpointInfo) -> Result[Self, @errors.RosError]
 pub fn Graph::clients_info_by_service(Self, String) -> Array[ServiceEndpointInfo]
 pub fn Graph::count_clients(Self, String) -> Int32
@@ -80,14 +80,23 @@ pub fn Graph::endpoints(Self) -> Array[EndpointInfo]
 pub fn Graph::new() -> Self
 pub fn Graph::node_names(Self) -> Array[NodeInfo]
 pub fn Graph::publishers_info_by_topic(Self, String) -> Array[EndpointInfo]
-pub fn Graph::remove_endpoint(Self, Bytes) -> Self
-pub fn Graph::remove_node(Self, String, String) -> Self
-pub fn Graph::remove_service_endpoint(Self, Bytes) -> Self
+pub fn Graph::remove_endpoint(Self, Bytes) -> Result[Self, @errors.RosError]
+pub fn Graph::remove_node(Self, String, String) -> Result[Self, @errors.RosError]
+pub fn Graph::remove_service_endpoint(Self, Bytes) -> Result[Self, @errors.RosError]
 pub fn Graph::service_endpoints(Self) -> Array[ServiceEndpointInfo]
 pub fn Graph::service_names_and_types(Self) -> Array[ServiceInfo]
 pub fn Graph::services_info_by_service(Self, String) -> Array[ServiceEndpointInfo]
 pub fn Graph::subscriptions_info_by_topic(Self, String) -> Array[EndpointInfo]
 pub fn Graph::topic_names_and_types(Self) -> Array[TopicInfo]
+
+pub struct GraphBuilder {
+  // private fields
+}
+pub fn GraphBuilder::add_endpoint(Self, EndpointInfo) -> Result[Unit, @errors.RosError]
+pub fn GraphBuilder::add_node(Self, NodeInfo) -> Unit
+pub fn GraphBuilder::add_service_endpoint(Self, ServiceEndpointInfo) -> Result[Unit, @errors.RosError]
+pub fn GraphBuilder::build(Self) -> Graph
+pub fn GraphBuilder::new() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum History {
@@ -148,9 +157,13 @@ pub fn Qos::validate(Self) -> Result[Unit, @errors.RosError]
 pub fn Qos::with_avoid_ros_namespace_conventions(Self, Bool) -> Self
 pub fn Qos::with_data_representation(Self, Array[UInt16]) -> Self
 pub fn Qos::with_deadline(Self, Duration) -> Self
+pub fn Qos::with_depth(Self, Int32) -> Self
+pub fn Qos::with_durability(Self, Durability) -> Self
+pub fn Qos::with_history(Self, History) -> Self
 pub fn Qos::with_lifespan(Self, Duration) -> Self
 pub fn Qos::with_liveliness(Self, Liveliness) -> Self
 pub fn Qos::with_liveliness_lease_duration(Self, Duration) -> Self
+pub fn Qos::with_reliability(Self, Reliability) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Reliability {
@@ -172,11 +185,12 @@ pub struct ServiceEndpointInfo {
 pub fn ServiceEndpointInfo::endpoint_gids(Self) -> Array[Bytes]
 pub fn ServiceEndpointInfo::kind(Self) -> EndpointKind
 pub fn ServiceEndpointInfo::name(Self) -> String
-pub fn ServiceEndpointInfo::new(String, String, EndpointKind, String, String, String, Bytes, Bytes, Qos) -> Self
+pub fn ServiceEndpointInfo::new(String, String, EndpointKind, String, String, String, Array[Bytes], Array[Qos]) -> Self
 pub fn ServiceEndpointInfo::node(Self) -> NodeInfo
 pub fn ServiceEndpointInfo::node_name(Self) -> String
 pub fn ServiceEndpointInfo::node_namespace(Self) -> String
 pub fn ServiceEndpointInfo::qos(Self) -> Qos
+pub fn ServiceEndpointInfo::qos_profiles(Self) -> Array[Qos]
 pub fn ServiceEndpointInfo::reader_gid(Self) -> Bytes
 pub fn ServiceEndpointInfo::service_name(Self) -> String
 pub fn ServiceEndpointInfo::type_hash(Self) -> String
@@ -206,9 +220,9 @@ pub fn ServiceOptions::type_name(Self) -> String
 pub struct ServiceRequest {
   // private fields
 }
-pub fn ServiceRequest::new(Bytes, Bytes) -> Self
+pub fn ServiceRequest::new(Bytes, RequestToken) -> Self
 pub fn ServiceRequest::payload(Self) -> Bytes
-pub fn ServiceRequest::token(Self) -> Bytes
+pub fn ServiceRequest::token(Self) -> RequestToken
 
 #derive(Eq, @debug.Debug)
 pub struct SubscriptionOptions {
@@ -237,22 +251,23 @@ pub(open) trait Client {
   async fn receive_response(Self, RequestToken) -> Result[Bytes, @errors.RosError]
   fn service_name(Self) -> String
   fn type_name(Self) -> String
+  fn qos(Self) -> Qos
   async fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 pub(open) trait Context {
   fn graph(Self) -> Graph
-  fn close(Self) -> Unit
+  async fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 pub(open) trait ContextFactory {
   async fn create_node(Self, String, String) -> Result[&Node, @errors.RosError]
 }
 
-pub(open) trait Node {
+pub(open) trait Node : NodeFactory {
   async fn set_node_identity(Self, String, String) -> Result[Unit, @errors.RosError]
   fn graph(Self) -> Graph
-  fn close(Self) -> Unit
+  async fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 pub(open) trait NodeFactory {
@@ -276,6 +291,7 @@ pub(open) trait Service {
   async fn respond(Self, ServiceRequest, Bytes) -> Result[Unit, @errors.RosError]
   fn service_name(Self) -> String
   fn type_name(Self) -> String
+  fn qos(Self) -> Qos
   async fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
@@ -283,6 +299,8 @@ pub(open) trait Subscription {
   async fn take(Self) -> Result[Bytes?, @errors.RosError]
   fn topic_name(Self) -> String
   fn type_name(Self) -> String
+  fn type_hash(Self) -> String
+  fn qos(Self) -> Qos
   async fn close(Self) -> Result[Unit, @errors.RosError]
 }
 

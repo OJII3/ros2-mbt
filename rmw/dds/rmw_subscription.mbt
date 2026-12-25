@@ -22,7 +22,9 @@ pub struct RmwSubscription {
   priv middleware : RosMiddleware
   priv topic : @ros_types.RosTopic
   priv reader_id : @core.EntityId
+  priv type_hash : String
   priv qos : MiddlewareQos
+  priv ros_qos : @rmw.Qos
   priv readers : Array[RmwSubscriptionReader]
   priv queued : Array[Bytes]
   priv queue_capacity : Int32
@@ -59,17 +61,20 @@ fn RmwSubscription::new(
   middleware : RosMiddleware,
   topic : @ros_types.RosTopic,
   reader_id : @core.EntityId,
+  type_hash : String,
   qos : MiddlewareQos,
 ) -> Result[RmwSubscription, @errors.RosError] {
   let (queue_capacity, drop_oldest) = match rmw_subscription_queue_policy(qos) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok({
+  let subscription = RmwSubscription::{
     middleware,
     topic,
     reader_id,
+    type_hash,
     qos,
+    ros_qos: qos.rmw_qos(),
     readers: [],
     queued: [],
     queue_capacity,
@@ -77,19 +82,29 @@ fn RmwSubscription::new(
     signal: RosDispatchSignal::new(),
     closed: false,
     flush_pending: false,
-  })
+  }
+  middleware.track_signal(subscription.signal)
+  Ok(subscription)
 }
 
 ///|
-fn RmwSubscription::enqueue(self : RmwSubscription, payload : Bytes) -> Unit {
+fn RmwSubscription::enqueue(
+  self : RmwSubscription,
+  payload : Bytes,
+) -> Result[Unit, @errors.RosError] {
   if self.drop_oldest {
     while self.queued.length() >= self.queue_capacity {
       ignore(self.queued.remove(0))
     }
   } else if self.queued.length() >= self.queue_capacity {
-    return
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS subscription KEEP_ALL queue is full",
+      ),
+    )
   }
   self.queued.push(payload)
+  Ok(())
 }
 
 ///|
@@ -108,7 +123,10 @@ async fn RmwSubscription::handle_reader_message(
   }
   if payloads.length() > 0 {
     for payload in payloads {
-      self.enqueue(payload)
+      match self.enqueue(payload) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
     }
     self.signal.notify()
   }
@@ -233,10 +251,17 @@ async fn RmwSubscription::take_payload(
 ) -> Result[Bytes?, @errors.RosError] {
   let mut reconciled_version : UInt64? = None
   while true {
+    // Read the notification version before inspecting the queue so a payload
+    // enqueued between the queue check and the wait cannot be missed.
+    let version = self.signal.version
     if self.closed {
       return Err(
         @errors.RosError::invalid_state("the RMW subscription is closed"),
       )
+    }
+    match self.middleware.ensure_open() {
+      Err(message) => return Err(message)
+      Ok(_) => ()
     }
     let discovery_version = self.middleware.discovery_version()
     let needs_reconcile = match reconciled_version {
@@ -264,12 +289,12 @@ async fn RmwSubscription::take_payload(
     }
     let participant = self.middleware.participant()
     if !participant.has_external_user_pump() {
-      match self.middleware.dispatch_ownership().pump_user_message_once() {
+      match
+        self.middleware.dispatch_ownership().pump_user_message_once(self.signal) {
         Ok(_) => ()
         Err(message) => return Err(message)
       }
     } else {
-      let version = self.signal.version
       ignore(
         @async.with_timeout_opt(RMW_SUBSCRIPTION_WAIT_SLICE_MS, async fn() {
           self.signal.wait_after(version)
@@ -293,6 +318,7 @@ fn RmwSubscription::abort_local(self : RmwSubscription) -> Unit {
   self.readers.clear()
   self.queued.clear()
   self.flush_pending = false
+  self.middleware.untrack_signal(self.signal)
   self.signal.close()
 }
 

@@ -63,7 +63,7 @@ fn reliable_ros_wbtest_subscription(
   locator : @core.Locator,
   qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),
 ) -> @rtps_discovery.SedpEndpointData {
-  let subscription = ros_topic_to_sedp(
+  let subscription = @dds_core.ros_topic_to_sedp(
     topic,
     Subscription,
     @core.Guid::new(prefix, reader_id),
@@ -387,4 +387,48 @@ async test "reliable ROS publisher preparation failure leaves shared sequences c
     Some(writer) => assert_eq(writer.next_sequence_number(), 2L)
     None => fail("expected the second target to be reliable")
   }
+}
+
+///|
+async test "reliable ROS publisher KEEP_ALL history rejects overflow writes" {
+  let topic = @ros_types.RosTopic::from_name(
+    "/keep_all_overflow", "std_msgs", "msg", "String",
+  ).unwrap()
+  let prefix = @core.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let writer_id = @core.EntityId::new(b"pub", 0xC2).unwrap()
+  let reader_id = @core.EntityId::new(b"sub", 0xC7).unwrap()
+  let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer receiver.close()
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let subscription = reliable_ros_wbtest_subscription(
+    topic,
+    prefix,
+    reader_id,
+    @core.Locator::udp_v4(
+      b"\x7F\x00\x00\x01",
+      receiver.local_addr().port.to_uint(),
+    ).unwrap(),
+  )
+  let publisher = ReliableRosPublisher::new(
+    {
+      topic,
+      socket: sender,
+      guid_prefix: prefix,
+      vendor_id: @core.VendorId::new(1, 15),
+      writer_id,
+      first_sequence_number: 1L,
+    },
+    subscription~,
+  ).unwrap()
+  publisher.set_keep_all_history_limits(2, 1024 * 1024).unwrap()
+  publisher.publish(b"one").unwrap()
+  publisher.publish(b"two").unwrap()
+  match publisher.publish(b"three") {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("KEEP_ALL publisher silently dropped an overflowing sample")
+  }
+  assert_eq(publisher.history_length(), 2)
 }

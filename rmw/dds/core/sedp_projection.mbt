@@ -1,4 +1,90 @@
 ///|
+/// Validate the QoS policies shared by ROS topic and service endpoints.
+///
+/// The reliability and durability policies are endpoint-role specific and are
+/// checked by the callers. History/depth, data representation, deadline,
+/// liveliness, and lifespan are validated here so topic and service projections
+/// enforce the same rules:
+///
+/// - KEEP_LAST requires a positive depth; KEEP_ALL accepts a non-negative depth.
+/// - The data representation set must be non-empty and contain only XCDR1.
+/// - Deadline, liveliness lease, and lifespan durations must not be negative,
+///   and the liveliness kind must be a known DDS liveliness value.
+fn validate_ros_sedp_qos(
+  qos : @rtps_discovery.SedpQos,
+  label : String,
+) -> Result[Unit, @errors.RosError] {
+  if qos.history() != @rtps_discovery.HISTORY_KEEP_LAST &&
+    qos.history() != @rtps_discovery.HISTORY_KEEP_ALL {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS " + label + " history QoS is invalid",
+      ),
+    )
+  }
+  if qos.history() == @rtps_discovery.HISTORY_KEEP_LAST && qos.depth() <= 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS " + label + " KEEP_LAST history depth must be positive",
+      ),
+    )
+  }
+  if qos.depth() < 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS " + label + " history depth must not be negative",
+      ),
+    )
+  }
+  let data_representations = qos.data_representation()
+  if data_representations.length() == 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS " + label + " data representation must not be empty",
+      ),
+    )
+  }
+  for representation in data_representations {
+    if representation != @rtps_discovery.DATA_REPRESENTATION_XCDR1 {
+      return Err(
+        @errors.RosError::unsupported(
+          "ROS " + label + " CDR serialization currently supports only XCDR1",
+        ),
+      )
+    }
+  }
+  if qos.deadline_seconds() < 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS " + label + " deadline QoS duration is invalid",
+      ),
+    )
+  }
+  if qos.liveliness() > @rtps_discovery.LIVELINESS_MANUAL_BY_TOPIC {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS " + label + " liveliness QoS kind is invalid",
+      ),
+    )
+  }
+  if qos.liveliness_lease_seconds() < 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS " + label + " liveliness lease duration is invalid",
+      ),
+    )
+  }
+  if qos.lifespan_seconds() < 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS " + label + " lifespan QoS duration is invalid",
+      ),
+    )
+  }
+  Ok(())
+}
+
+///|
 /// Project a ROS topic descriptor into its RTPS SEDP endpoint metadata.
 #warnings("-unused_default_value")
 pub fn ros_topic_to_sedp(
@@ -19,42 +105,9 @@ pub fn ros_topic_to_sedp(
       @errors.RosError::invalid_argument("ROS topic durability QoS is invalid"),
     )
   }
-  if qos.history() != @rtps_discovery.HISTORY_KEEP_LAST &&
-    qos.history() != @rtps_discovery.HISTORY_KEEP_ALL {
-    return Err(
-      @errors.RosError::invalid_argument("ROS topic history QoS is invalid"),
-    )
-  }
-  if qos.history() == @rtps_discovery.HISTORY_KEEP_LAST && qos.depth() <= 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "ROS topic KEEP_LAST history depth must be positive",
-      ),
-    )
-  }
-  if qos.depth() < 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "ROS topic history depth must not be negative",
-      ),
-    )
-  }
-  let data_representations = qos.data_representation()
-  if data_representations.length() == 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "ROS topic data representation must not be empty",
-      ),
-    )
-  }
-  for representation in data_representations {
-    if representation != @rtps_discovery.DATA_REPRESENTATION_XCDR1 {
-      return Err(
-        @errors.RosError::unsupported(
-          "ROS topic CDR serialization currently supports only XCDR1",
-        ),
-      )
-    }
+  match validate_ros_sedp_qos(qos, "topic") {
+    Ok(_) => ()
+    Err(message) => return Err(message)
   }
   @rtps_discovery.SedpEndpointData::new(
     kind,
@@ -74,10 +127,11 @@ pub fn ros_topic_to_sedp(
     )
     endpoint.add_parameter(qos.deadline_parameter())
     endpoint.add_parameter(qos.liveliness_parameter())
+    endpoint.add_parameter(qos.lifespan_parameter())
     match type_hash {
-      Some(hash) =>
+      Some(hash) if hash != "" =>
         endpoint.add_parameter(@rtps_discovery.qos_user_data_type_hash(hash))
-      None => ()
+      _ => ()
     }
     endpoint
   })
@@ -151,6 +205,10 @@ fn ros_service_endpoint_to_sedp(
       ),
     )
   }
+  match validate_ros_sedp_qos(qos, "service") {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
   if qos.history() != @rtps_discovery.HISTORY_KEEP_LAST || qos.depth() <= 0 {
     return Err(
       @errors.RosError::invalid_argument(
@@ -173,6 +231,7 @@ fn ros_service_endpoint_to_sedp(
     )
     endpoint.add_parameter(qos.deadline_parameter())
     endpoint.add_parameter(qos.liveliness_parameter())
+    endpoint.add_parameter(qos.lifespan_parameter())
     match related_endpoint_guid {
       Some(guid) =>
         endpoint.add_parameter(
@@ -184,9 +243,9 @@ fn ros_service_endpoint_to_sedp(
       None => ()
     }
     match type_hash {
-      Some(hash) =>
+      Some(hash) if hash != "" =>
         endpoint.add_parameter(@rtps_discovery.qos_user_data_type_hash(hash))
-      None => ()
+      _ => ()
     }
     endpoint
   })

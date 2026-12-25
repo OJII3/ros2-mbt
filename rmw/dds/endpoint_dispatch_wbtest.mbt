@@ -32,14 +32,14 @@ fn dispatch_test_client_config(
   let local_response_reader_id = @core.EntityId::new(b"crs", 0xC7).unwrap()
   let remote_request_reader_id = @core.EntityId::new(b"srq", 0xC7).unwrap()
   let remote_response_writer_id = @core.EntityId::new(b"srs", 0xC2).unwrap()
-  let request_subscription = ros_service_request_to_sedp(
+  let request_subscription = @dds_core.ros_service_request_to_sedp(
     service,
     Subscription,
     @core.Guid::new(remote_prefix, remote_request_reader_id),
     related_endpoint=@core.Guid::new(remote_prefix, remote_response_writer_id),
   ).unwrap()
   dispatch_test_add_locator(request_subscription, socket)
-  let response_publication = ros_service_response_to_sedp(
+  let response_publication = @dds_core.ros_service_response_to_sedp(
     service,
     Publication,
     @core.Guid::new(remote_prefix, remote_response_writer_id),
@@ -71,14 +71,14 @@ fn dispatch_test_server_config(
   let local_response_writer_id = @core.EntityId::new(b"srs", 0xC2).unwrap()
   let remote_request_writer_id = @core.EntityId::new(b"crq", 0xC2).unwrap()
   let remote_response_reader_id = @core.EntityId::new(b"crs", 0xC7).unwrap()
-  let request_publication = ros_service_request_to_sedp(
+  let request_publication = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
     @core.Guid::new(remote_prefix, remote_request_writer_id),
     related_endpoint=@core.Guid::new(remote_prefix, remote_response_reader_id),
   ).unwrap()
   dispatch_test_add_locator(request_publication, socket)
-  let response_subscription = ros_service_response_to_sedp(
+  let response_subscription = @dds_core.ros_service_response_to_sedp(
     service,
     Subscription,
     @core.Guid::new(remote_prefix, remote_response_reader_id),
@@ -108,7 +108,7 @@ fn dispatch_test_subscription(
   let topic = @ros_types.RosTopic::from_name(
     "/dispatch_topic", "std_msgs", "msg", "String",
   ).unwrap()
-  let publication = ros_topic_to_sedp(
+  let publication = @dds_core.ros_topic_to_sedp(
     topic,
     Publication,
     @core.Guid::new(remote_prefix, @core.EntityId::new(b"pub", 0xC2).unwrap()),
@@ -196,7 +196,7 @@ async test "direct endpoints keep direct-socket mode while dispatched endpoints 
   let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer source_socket.close()
   let config = dispatch_test_server_config(prefix, remote_prefix, socket)
-  let direct = RosServiceServer::new(config).unwrap()
+  let direct = DdsServiceServer::new(config).unwrap()
   assert_false(direct.is_dispatched())
   let request_writer = @core.EntityId::new(b"crq", 0xC2).unwrap()
   let message = @core.DataSubmessage::new(
@@ -212,7 +212,7 @@ async test "direct endpoints keep direct-socket mode while dispatched endpoints 
   assert_false(direct.is_dispatched())
   let (payload, _, _) = direct.take_request().unwrap().unwrap()
   assert_eq(payload, b"first")
-  let dispatched = RosServiceServer::new_with_dispatch(
+  let dispatched = DdsServiceServer::new_with_dispatch(
     config,
     DdsRpcInline,
     Dispatched(RosEndpointDispatcher::new(), None),
@@ -236,7 +236,7 @@ async test "service server pending request queue is bounded and reports Capacity
   let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer source_socket.close()
   let config = dispatch_test_server_config(prefix, remote_prefix, socket)
-  let server = RosServiceServer::new(config).unwrap()
+  let server = DdsServiceServer::new(config).unwrap()
   let request_writer = @core.EntityId::new(b"crq", 0xC2).unwrap()
   let source = source_socket.local_addr()
   for index in 0..<ROS_SERVICE_REQUEST_QUEUE_CAPACITY {
@@ -259,14 +259,14 @@ async test "service server pending request queue is bounded and reports Capacity
     Ok(_) => fail("service server request queue overflowed silently")
   }
   assert_eq(
-    server.middleware.request_reader.sample_count(),
+    server.middleware.unwrap().request_reader.sample_count(),
     ROS_SERVICE_REQUEST_QUEUE_CAPACITY,
   )
   let (payload, _, _) = server.take_request().unwrap().unwrap()
   assert_eq(payload, b"req")
   server.handle_message(overflow, source).unwrap()
   assert_eq(
-    server.middleware.request_reader.sample_count(),
+    server.middleware.unwrap().request_reader.sample_count(),
     ROS_SERVICE_REQUEST_QUEUE_CAPACITY + 1,
   )
   let mut last_payload = b""
@@ -286,7 +286,7 @@ async test "service client response queue is bounded and reports CapacityExceede
   let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer source_socket.close()
   let config = dispatch_test_client_config(prefix, remote_prefix, socket)
-  let client = RosServiceClient::new(config).unwrap()
+  let client = DdsServiceClient::new(config).unwrap()
   let response_writer = @core.EntityId::new(b"srs", 0xC2).unwrap()
   let source = source_socket.local_addr()
   for index in 0..<ROS_SERVICE_RESPONSE_QUEUE_CAPACITY {
@@ -309,17 +309,17 @@ async test "service client response queue is bounded and reports CapacityExceede
     Ok(_) => fail("service client response queue overflowed silently")
   }
   assert_eq(
-    client.middleware.response_reader.sample_count(),
+    client.middleware.unwrap().response_reader.sample_count(),
     ROS_SERVICE_RESPONSE_QUEUE_CAPACITY,
   )
-  ignore(client.middleware.responses.remove(0))
+  ignore(client.middleware.unwrap().responses.remove(0))
   client.handle_message(overflow, source).unwrap()
   assert_eq(
-    client.middleware.response_reader.sample_count(),
+    client.middleware.unwrap().response_reader.sample_count(),
     ROS_SERVICE_RESPONSE_QUEUE_CAPACITY + 1,
   )
   assert_eq(
-    client.middleware.responses[ROS_SERVICE_RESPONSE_QUEUE_CAPACITY - 1].data.serialized_payload(),
+    client.middleware.unwrap().responses[ROS_SERVICE_RESPONSE_QUEUE_CAPACITY - 1].data.serialized_payload(),
     b"overflow",
   )
 }
@@ -413,12 +413,12 @@ async test "owned resources retain failed endpoints and retry release on close" 
   let prefix = participant.participant().participant_guid().prefix()
   let first_id = @core.EntityId::new(b"own", 0x03).unwrap()
   let second_id = @core.EntityId::new(b"ont", 0x03).unwrap()
-  let first = ros_topic_to_sedp(
+  let first = @dds_core.ros_topic_to_sedp(
     @ros_types.RosTopic::from_name("/owned_one", "std_msgs", "msg", "String").unwrap(),
     Publication,
     @core.Guid::new(prefix, first_id),
   ).unwrap()
-  let second = ros_topic_to_sedp(
+  let second = @dds_core.ros_topic_to_sedp(
     @ros_types.RosTopic::from_name("/owned_two", "std_msgs", "msg", "String").unwrap(),
     Publication,
     @core.Guid::new(prefix, second_id),
@@ -451,7 +451,7 @@ async test "managed client close marks closed, retains failed ownership, and ret
   let participant = context.participant
   let prefix = participant.participant().participant_guid().prefix()
   let endpoint_id = @core.EntityId::new(b"own", 0x03).unwrap()
-  let endpoint = ros_topic_to_sedp(
+  let endpoint = @dds_core.ros_topic_to_sedp(
     @ros_types.RosTopic::from_name("/owned_client", "std_msgs", "msg", "String").unwrap(),
     Publication,
     @core.Guid::new(prefix, endpoint_id),
@@ -462,7 +462,7 @@ async test "managed client close marks closed, retains failed ownership, and ret
     dispatch_test_prefix(11, 10),
     context.user_socket,
   )
-  let client = RosServiceClient::new(config).unwrap()
+  let client = DdsServiceClient::new(config).unwrap()
   let ownership = RosOwnedResources::new(participant)
   ownership.track_endpoint(endpoint_id)
   client.ownership = Some(ownership)
@@ -574,7 +574,7 @@ async test "service pair registration keeps an existing request endpoint on seco
   let response_reader_id = @core.EntityId::new(b"res", 0xC7).unwrap()
   let request_guid = @core.Guid::new(prefix, request_writer_id)
   let response_guid = @core.Guid::new(prefix, response_reader_id)
-  let existing_request = ros_service_request_to_sedp(
+  let existing_request = @dds_core.ros_service_request_to_sedp(
     service,
     Publication,
     request_guid,
@@ -1206,4 +1206,766 @@ async test "on-demand pump dispatch completes even when the bounded wait times o
     Some(Err(message)) => fail(message.to_string())
   }
   assert_true(delivered)
+}
+
+///|
+async test "dispatched service client validates unknown and consumed response tokens" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let dispatcher = RosEndpointDispatcher::new()
+  let client = DdsServiceClient::new_with_dispatch(
+    dispatch_test_client_config(
+      dispatch_test_prefix(0, 1),
+      dispatch_test_prefix(2, 3),
+      context.user_socket,
+    ),
+    DdsRpcInline,
+    Dispatched(dispatcher, Some(context.participant)),
+  ).unwrap()
+  let token = client.request(b"request").unwrap()
+  let unknown = @core.SampleIdentity::new(
+    @core.Guid::new(
+      dispatch_test_prefix(0, 1),
+      @core.EntityId::new(b"crs", 0xC7).unwrap(),
+    ),
+    99L,
+  ).unwrap()
+  match client.receive_response(unknown) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("dispatched client accepted an unknown request token")
+  }
+  let response = @core.DataSubmessage::new(
+      @core.EntityId::new(b"crs", 0xC7).unwrap(),
+      @core.EntityId::new(b"srs", 0xC2).unwrap(),
+      1L,
+      b"response",
+    )
+    .with_related_sample_identity(token)
+    .to_message(dispatch_test_prefix(2, 3), dispatch_test_vendor())
+  dispatcher.dispatch(response, context.user_socket.local_addr()).unwrap()
+  let (payload, _) = @async.with_timeout(1000, async fn() {
+    client.receive_response(token)
+  }).unwrap()
+  assert_eq(payload, b"response")
+  match client.receive_response(token) {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("dispatched client accepted a consumed request token")
+  }
+  client.close().unwrap()
+  assert_eq(dispatcher.route_count(), 0)
+}
+
+///|
+fn dispatch_test_malformed_related_data(
+  reader_id : @core.EntityId,
+  writer_id : @core.EntityId,
+  sequence : Int64,
+  payload : Bytes,
+) -> @core.DataSubmessage {
+  let parameters = @core.ParameterList::new()
+  parameters.add(
+    @core.Parameter::new(@core.PID_RELATED_SAMPLE_IDENTITY, b"\x00"),
+  )
+  @core.DataSubmessage::new(reader_id, writer_id, sequence, payload).with_inline_qos(
+    parameters.to_bytes(),
+  )
+}
+
+///|
+async test "direct service client receive_response skips malformed related identities" {
+  let local_prefix = dispatch_test_prefix(0, 1)
+  let remote_prefix = dispatch_test_prefix(2, 3)
+  let client_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer client_socket.close()
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let config = dispatch_test_client_config(
+    local_prefix, remote_prefix, client_socket,
+  )
+  let client = DdsServiceClient::new(config).unwrap()
+  let token = @core.SampleIdentity::new(
+    @core.Guid::new(local_prefix, config.response_reader_id),
+    1L,
+  ).unwrap()
+  client.middleware.unwrap().record_issued_request(token)
+  let response_writer = @core.EntityId::new(b"srs", 0xC2).unwrap()
+  let malformed = dispatch_test_malformed_related_data(
+    config.response_reader_id,
+    response_writer,
+    1L,
+    b"malformed",
+  ).to_message(remote_prefix, dispatch_test_vendor())
+  @wire.send_rtps_message(source_socket, malformed, client_socket.local_addr()).unwrap()
+  let valid = @core.DataSubmessage::new(
+      config.response_reader_id,
+      response_writer,
+      2L,
+      b"valid",
+    )
+    .with_related_sample_identity(token)
+    .to_message(remote_prefix, dispatch_test_vendor())
+  let mut result : Result[(Bytes, @socket.Addr), @errors.RosError] = Err(
+    @errors.RosError::invalid_state("service response receive did not run"),
+  )
+  @async.with_timeout(2000, async fn() {
+    @async.with_task_group() <| group => {
+      group.spawn_bg() <| () => { result = client.receive_response(token) }
+      @async.pause()
+      @async.sleep(25)
+      @wire.send_rtps_message(source_socket, valid, client_socket.local_addr()).unwrap()
+    }
+  })
+  let (payload, _) = result.unwrap()
+  assert_eq(payload, b"valid")
+  assert_eq(client.middleware.unwrap().responses.length(), 0)
+  client.close().unwrap()
+}
+
+///|
+async test "direct service client receive_response enforces response queue capacity" {
+  let local_prefix = dispatch_test_prefix(0, 1)
+  let remote_prefix = dispatch_test_prefix(2, 3)
+  let client_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer client_socket.close()
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let config = dispatch_test_client_config(
+    local_prefix, remote_prefix, client_socket,
+  )
+  let client = DdsServiceClient::new(config).unwrap()
+  let token = @core.SampleIdentity::new(
+    @core.Guid::new(local_prefix, config.response_reader_id),
+    1L,
+  ).unwrap()
+  client.middleware.unwrap().record_issued_request(token)
+  let response_writer = @core.EntityId::new(b"srs", 0xC2).unwrap()
+  let source = source_socket.local_addr()
+  for index in 0..<ROS_SERVICE_RESPONSE_QUEUE_CAPACITY {
+    let message = @core.DataSubmessage::new(
+      config.response_reader_id,
+      response_writer,
+      (index + 1).to_int64(),
+      b"queued",
+    ).to_message(remote_prefix, dispatch_test_vendor())
+    client.handle_message(message, source).unwrap()
+  }
+  let overflow = @core.DataSubmessage::new(
+    config.response_reader_id,
+    response_writer,
+    (ROS_SERVICE_RESPONSE_QUEUE_CAPACITY + 1).to_int64(),
+    b"overflow",
+  ).to_message(remote_prefix, dispatch_test_vendor())
+  @wire.send_rtps_message(source_socket, overflow, client_socket.local_addr()).unwrap()
+  match
+    @async.with_timeout(2000, async fn() { client.receive_response(token) }) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("direct service response queue overflowed silently")
+  }
+  client.close().unwrap()
+}
+
+///|
+async test "service endpoints bound issued request tokens" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let local_prefix = dispatch_test_prefix(0, 1)
+  let remote_prefix = dispatch_test_prefix(2, 3)
+  let client = DdsServiceClient::new(
+    dispatch_test_client_config(
+      local_prefix,
+      remote_prefix,
+      context.user_socket,
+    ),
+  ).unwrap()
+  let client_middleware = client.middleware.unwrap()
+  let response_reader_guid = @core.Guid::new(
+    local_prefix,
+    client_middleware.response_reader_id,
+  )
+  let mut first_client_token : @core.SampleIdentity? = None
+  let total = ROS_SERVICE_ISSUED_REQUEST_CAPACITY + 5
+  for index in 0..<total {
+    let token = @core.SampleIdentity::new(
+      response_reader_guid,
+      (index + 1).to_int64(),
+    ).unwrap()
+    if index == 0 {
+      first_client_token = Some(token)
+    }
+    client_middleware.record_issued_request(token)
+  }
+  assert_eq(
+    client_middleware.issued_requests.length(),
+    ROS_SERVICE_ISSUED_REQUEST_CAPACITY,
+  )
+  assert_true(
+    client_middleware.find_issued_request(first_client_token.unwrap()) is None,
+  )
+  client.close().unwrap()
+
+  let server = DdsServiceServer::new(
+    dispatch_test_server_config(
+      local_prefix,
+      remote_prefix,
+      context.user_socket,
+    ),
+  ).unwrap()
+  let server_middleware = server.middleware.unwrap()
+  let request_publication_guid = @core.Guid::new(
+    local_prefix,
+    server_middleware.request_reader_id,
+  )
+  let mut first_server_token : @core.SampleIdentity? = None
+  for index in 0..<total {
+    let token = @core.SampleIdentity::new(
+      request_publication_guid,
+      (index + 1).to_int64(),
+    ).unwrap()
+    if index == 0 {
+      first_server_token = Some(token)
+    }
+    server_middleware.issue_request(token)
+  }
+  assert_eq(
+    server_middleware.issued_requests.length(),
+    ROS_SERVICE_ISSUED_REQUEST_CAPACITY,
+  )
+  assert_true(
+    server_middleware.find_issued_request(first_server_token.unwrap()) is None,
+  )
+  server.close().unwrap()
+}
+
+///|
+async test "service token history keeps consumed and responded tokens up to the issued cap" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let local_prefix = dispatch_test_prefix(0, 1)
+  let remote_prefix = dispatch_test_prefix(2, 3)
+  let client = DdsServiceClient::new(
+    dispatch_test_client_config(
+      local_prefix,
+      remote_prefix,
+      context.user_socket,
+    ),
+  ).unwrap()
+  let client_middleware = client.middleware.unwrap()
+  let response_reader_guid = @core.Guid::new(
+    local_prefix,
+    client_middleware.response_reader_id,
+  )
+  let total = ROS_SERVICE_ISSUED_REQUEST_CAPACITY + 5
+  let client_tokens : Array[@core.SampleIdentity] = []
+  for index in 0..<total {
+    let token = @core.SampleIdentity::new(
+      response_reader_guid,
+      (index + 1).to_int64(),
+    ).unwrap()
+    client_tokens.push(token)
+    client_middleware.record_issued_request(token)
+    client_middleware.consume_request_token(token)
+  }
+  assert_eq(
+    client_middleware.consumed_requests.length(),
+    ROS_SERVICE_ISSUED_REQUEST_CAPACITY,
+  )
+  match client_middleware.validate_request_token(client_tokens[total - 1]) {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("recently consumed client token was accepted")
+  }
+  match client_middleware.validate_request_token(client_tokens[0]) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("evicted client token was accepted")
+  }
+  client.close().unwrap()
+
+  let server = DdsServiceServer::new(
+    dispatch_test_server_config(
+      local_prefix,
+      remote_prefix,
+      context.user_socket,
+    ),
+  ).unwrap()
+  let server_middleware = server.middleware.unwrap()
+  let request_publication_guid = @core.Guid::new(
+    local_prefix,
+    server_middleware.request_reader_id,
+  )
+  let server_tokens : Array[@core.SampleIdentity] = []
+  for index in 0..<total {
+    let token = @core.SampleIdentity::new(
+      request_publication_guid,
+      (index + 1).to_int64(),
+    ).unwrap()
+    server_tokens.push(token)
+    server_middleware.issue_request(token)
+    server_middleware.complete_request(token)
+  }
+  assert_eq(
+    server_middleware.responded_requests.length(),
+    ROS_SERVICE_ISSUED_REQUEST_CAPACITY,
+  )
+  match server_middleware.respond(server_tokens[total - 1], b"duplicate") {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("recently responded server token was accepted")
+  }
+  match server_middleware.respond(server_tokens[0], b"evicted") {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("evicted server token was accepted")
+  }
+  server.close().unwrap()
+}
+
+///|
+async test "closed service endpoints reject tokens without registering them" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let local_prefix = dispatch_test_prefix(0, 1)
+  let remote_prefix = dispatch_test_prefix(2, 3)
+  let client = DdsServiceClient::new(
+    dispatch_test_client_config(
+      local_prefix,
+      remote_prefix,
+      context.user_socket,
+    ),
+  ).unwrap()
+  client.close().unwrap()
+  match client.request(b"request") {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("closed service client accepted a request")
+  }
+  assert_eq(client.middleware.unwrap().issued_requests.length(), 0)
+
+  let server = DdsServiceServer::new(
+    dispatch_test_server_config(
+      local_prefix,
+      remote_prefix,
+      context.user_socket,
+    ),
+  ).unwrap()
+  let server_middleware = server.middleware.unwrap()
+  let token = @core.SampleIdentity::new(
+    @core.Guid::new(local_prefix, @core.EntityId::new(b"crq", 0xC2).unwrap()),
+    1L,
+  ).unwrap()
+  server_middleware.issue_request(token)
+  server.close().unwrap()
+  match server.respond(token, b"response") {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("closed service server accepted a response")
+  }
+  assert_eq(server_middleware.responded_requests.length(), 0)
+}
+
+///|
+async test "closing dispatched service endpoints untracks dispatcher signals" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let local_prefix = dispatch_test_prefix(0, 1)
+  let remote_prefix = dispatch_test_prefix(2, 3)
+  let dispatcher = RosEndpointDispatcher::new_buffering_unmatched()
+  let client = DdsServiceClient::new_with_dispatch(
+    dispatch_test_client_config(
+      local_prefix,
+      remote_prefix,
+      context.user_socket,
+    ),
+    DdsRpcInline,
+    Dispatched(dispatcher, Some(context.participant)),
+  ).unwrap()
+  assert_eq(dispatcher.signals.length(), 1)
+  client.close().unwrap()
+  assert_eq(dispatcher.signals.length(), 0)
+  let server = DdsServiceServer::new_with_dispatch(
+    dispatch_test_server_config(
+      local_prefix,
+      remote_prefix,
+      context.user_socket,
+    ),
+    DdsRpcInline,
+    Dispatched(dispatcher, Some(context.participant)),
+  ).unwrap()
+  assert_eq(dispatcher.signals.length(), 1)
+  server.close().unwrap()
+  assert_eq(dispatcher.signals.length(), 0)
+}
+
+///|
+async test "participant receive completes dispatch after cancellation" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let participant = context.participant
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let vendor_id = dispatch_test_vendor()
+  let reader_a = @core.EntityId::new(b"rda", 0x04).unwrap()
+  let reader_b = @core.EntityId::new(b"rdb", 0x04).unwrap()
+  let writer_id = @core.EntityId::new(b"wrw", 0x03).unwrap()
+  let remote_guid = @core.Guid::new(remote_prefix, writer_id)
+  let release = @async.Cond()
+  let mut started = false
+  let mut released = false
+  let mut second_called = false
+  let _route_a = participant.dispatcher.register(
+    Reader,
+    reader_a,
+    remote_guid,
+    async fn(_message, _source) {
+      started = true
+      while !released {
+        release.wait()
+      }
+      Ok(())
+    },
+    fn() {  },
+  )
+  let _route_b = participant.dispatcher.register(
+    Reader,
+    reader_b,
+    remote_guid,
+    async fn(_message, _source) {
+      @async.pause()
+      second_called = true
+      Ok(())
+    },
+    fn() {  },
+  )
+  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer sender.close()
+  let message = @core.Message::new(@core.Header::new(remote_prefix, vendor_id))
+  message.add(
+    @core.DataSubmessage::new(reader_a, writer_id, 1L, b"first").to_submessage(),
+  )
+  message.add(
+    @core.DataSubmessage::new(reader_b, writer_id, 2L, b"second").to_submessage(),
+  )
+  @wire.send_rtps_message(sender, message, context.user_socket.local_addr()).unwrap()
+  let cancel_signal = RosDispatchSignal::new()
+  let mut receive_result : Result[
+    (@core.Message, @socket.Addr),
+    @errors.RosError,
+  ]? = None
+  @async.with_timeout(3000, async fn() {
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        let waits : Array[async () -> Bool] = [
+          async fn() {
+            receive_result = Some(participant.receive_user_message())
+            true
+          },
+          async fn() {
+            cancel_signal.wait_until_closed()
+            false
+          },
+        ]
+        ignore(@async.any(waits))
+      }
+      while !started {
+        @async.sleep(1)
+      }
+      cancel_signal.close()
+      @async.sleep(20)
+      assert_false(second_called)
+      released = true
+      release.broadcast()
+      while receive_result is None {
+        @async.sleep(1)
+      }
+    }
+  })
+  assert_true(second_called)
+}
+
+///|
+async test "sync service flush re-buffers mixed DATA and HEARTBEAT for async handling" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let local_prefix = dispatch_test_prefix(0, 1)
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let dispatcher = RosEndpointDispatcher::new_buffering_unmatched()
+  let server = DdsServiceServer::new_with_dispatch(
+    dispatch_test_server_config(
+      local_prefix,
+      remote_prefix,
+      context.user_socket,
+    ),
+    DdsRpcInline,
+    Dispatched(dispatcher, Some(context.participant)),
+  ).unwrap()
+  let middleware = server.middleware.unwrap()
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let source = source_socket.local_addr()
+  let remote_writer_id = @core.EntityId::new(b"crq", 0xC2).unwrap()
+  let message = @core.Message::new(
+    @core.Header::new(remote_prefix, dispatch_test_vendor()),
+  )
+  message.add(
+    @core.DataSubmessage::new(
+      middleware.request_reader_id,
+      remote_writer_id,
+      1L,
+      b"mixed",
+    ).to_submessage(),
+  )
+  message.add(
+    @core.HeartbeatSubmessage::new(
+      middleware.request_reader_id,
+      remote_writer_id,
+      1L,
+      1L,
+      1U,
+    )
+    .unwrap()
+    .to_submessage(),
+  )
+  dispatcher.buffer_pending_unmatched(message, source)
+  middleware.flush_pending_incoming_sync().unwrap()
+  assert_eq(middleware.pending_requests.length(), 1)
+  assert_eq(dispatcher.pending_unmatched.length(), 1)
+  middleware.flush_pending_incoming().unwrap()
+  assert_eq(dispatcher.pending_unmatched.length(), 0)
+  assert_eq(middleware.pending_requests.length(), 1)
+  let (payload, _, _) = server.take_request().unwrap().unwrap()
+  assert_eq(payload, b"mixed")
+  server.close().unwrap()
+}
+
+///|
+async test "sync service flush preserves DATA for other readers in a mixed datagram" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let local_prefix = dispatch_test_prefix(0, 1)
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let dispatcher = RosEndpointDispatcher::new_buffering_unmatched()
+  let server = DdsServiceServer::new_with_dispatch(
+    dispatch_test_server_config(
+      local_prefix,
+      remote_prefix,
+      context.user_socket,
+    ),
+    DdsRpcInline,
+    Dispatched(dispatcher, Some(context.participant)),
+  ).unwrap()
+  let middleware = server.middleware.unwrap()
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let source = source_socket.local_addr()
+  let remote_writer_id = @core.EntityId::new(b"crq", 0xC2).unwrap()
+  let other_reader_id = @core.EntityId::new(b"oth", 0xC7).unwrap()
+  let mut other_calls = 0
+  let _other_route = dispatcher.register(
+    Reader,
+    other_reader_id,
+    @core.Guid::new(remote_prefix, remote_writer_id),
+    async fn(_message, _source) {
+      @async.pause()
+      other_calls += 1
+      Ok(())
+    },
+    fn() {  },
+  )
+  let message = @core.Message::new(
+    @core.Header::new(remote_prefix, dispatch_test_vendor()),
+  )
+  message.add(
+    @core.DataSubmessage::new(
+      middleware.request_reader_id,
+      remote_writer_id,
+      1L,
+      b"target",
+    ).to_submessage(),
+  )
+  message.add(
+    @core.DataSubmessage::new(other_reader_id, remote_writer_id, 1L, b"other").to_submessage(),
+  )
+  dispatcher.buffer_pending_unmatched(message, source)
+  middleware.flush_pending_incoming_sync().unwrap()
+  assert_eq(middleware.pending_requests.length(), 1)
+  assert_eq(other_calls, 0)
+  assert_eq(dispatcher.pending_unmatched.length(), 1)
+  middleware.flush_pending_incoming().unwrap()
+  assert_eq(dispatcher.pending_unmatched.length(), 0)
+  assert_eq(other_calls, 1)
+  assert_eq(middleware.pending_requests.length(), 1)
+  let (payload, _, _) = server.take_request().unwrap().unwrap()
+  assert_eq(payload, b"target")
+  server.close().unwrap()
+}
+
+///|
+async test "sync service flush re-buffers request datagram on capacity overflow" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let local_prefix = dispatch_test_prefix(0, 1)
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let dispatcher = RosEndpointDispatcher::new_buffering_unmatched()
+  let server = DdsServiceServer::new_with_dispatch(
+    dispatch_test_server_config(
+      local_prefix,
+      remote_prefix,
+      context.user_socket,
+    ),
+    DdsRpcInline,
+    Dispatched(dispatcher, Some(context.participant)),
+  ).unwrap()
+  let middleware = server.middleware.unwrap()
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let source = source_socket.local_addr()
+  let remote_writer_id = @core.EntityId::new(b"crq", 0xC2).unwrap()
+  for index in 0..<ROS_SERVICE_REQUEST_QUEUE_CAPACITY {
+    let message = @core.DataSubmessage::new(
+      middleware.request_reader_id,
+      remote_writer_id,
+      (index + 1).to_int64(),
+      b"fill",
+    ).to_message(remote_prefix, dispatch_test_vendor())
+    middleware.handle_message(message, source).unwrap()
+  }
+  assert_eq(
+    middleware.pending_requests.length(),
+    ROS_SERVICE_REQUEST_QUEUE_CAPACITY,
+  )
+  let overflow = @core.DataSubmessage::new(
+    middleware.request_reader_id,
+    remote_writer_id,
+    (ROS_SERVICE_REQUEST_QUEUE_CAPACITY + 1).to_int64(),
+    b"overflow",
+  ).to_message(remote_prefix, dispatch_test_vendor())
+  dispatcher.buffer_pending_unmatched(overflow, source)
+  match middleware.flush_pending_incoming_sync() {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("sync flush accepted a request past queue capacity")
+  }
+  assert_eq(dispatcher.pending_unmatched.length(), 1)
+  assert_eq(
+    middleware.pending_requests.length(),
+    ROS_SERVICE_REQUEST_QUEUE_CAPACITY,
+  )
+  let (payload, _, _) = server.take_request().unwrap().unwrap()
+  assert_eq(payload, b"fill")
+  middleware.flush_pending_incoming().unwrap()
+  assert_eq(dispatcher.pending_unmatched.length(), 0)
+  assert_eq(
+    middleware.pending_requests.length(),
+    ROS_SERVICE_REQUEST_QUEUE_CAPACITY,
+  )
+  let mut last = b""
+  for _ in 0..<ROS_SERVICE_REQUEST_QUEUE_CAPACITY {
+    let (payload, _, _) = server.take_request().unwrap().unwrap()
+    last = payload
+  }
+  assert_eq(last, b"overflow")
+  server.close().unwrap()
+}
+
+///|
+async test "sync service client flush re-buffers mixed response DATA and ACKNACK" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let local_prefix = dispatch_test_prefix(0, 1)
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let dispatcher = RosEndpointDispatcher::new_buffering_unmatched()
+  let client = DdsServiceClient::new_with_dispatch(
+    dispatch_test_client_config(
+      local_prefix,
+      remote_prefix,
+      context.user_socket,
+    ),
+    DdsRpcInline,
+    Dispatched(dispatcher, Some(context.participant)),
+  ).unwrap()
+  let middleware = client.middleware.unwrap()
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let source = source_socket.local_addr()
+  let remote_response_writer_id = @core.EntityId::new(b"srs", 0xC2).unwrap()
+  let remote_request_reader_id = @core.EntityId::new(b"srq", 0xC7).unwrap()
+  let message = @core.Message::new(
+    @core.Header::new(remote_prefix, dispatch_test_vendor()),
+  )
+  message.add(
+    @core.DataSubmessage::new(
+      middleware.response_reader_id,
+      remote_response_writer_id,
+      1L,
+      b"response",
+    ).to_submessage(),
+  )
+  message.add(
+    @core.AckNackSubmessage::new(
+      remote_request_reader_id,
+      middleware.request_writer_id,
+      1L,
+      1U,
+      [0x80000000U],
+      1U,
+    )
+    .unwrap()
+    .to_submessage(),
+  )
+  dispatcher.buffer_pending_unmatched(message, source)
+  middleware.flush_pending_incoming_sync().unwrap()
+  assert_eq(middleware.responses.length(), 1)
+  assert_eq(dispatcher.pending_unmatched.length(), 1)
+  middleware.flush_pending_incoming().unwrap()
+  assert_eq(dispatcher.pending_unmatched.length(), 0)
+  assert_eq(middleware.responses.length(), 1)
+  assert_eq(middleware.control_pending, 1)
+  client.close().unwrap()
+}
+
+///|
+async test "sync service client flush re-buffers response datagram on capacity overflow" {
+  let context = dispatch_test_participant()
+  defer context.close()
+  let local_prefix = dispatch_test_prefix(0, 1)
+  let remote_prefix = dispatch_test_prefix(11, 10)
+  let dispatcher = RosEndpointDispatcher::new_buffering_unmatched()
+  let client = DdsServiceClient::new_with_dispatch(
+    dispatch_test_client_config(
+      local_prefix,
+      remote_prefix,
+      context.user_socket,
+    ),
+    DdsRpcInline,
+    Dispatched(dispatcher, Some(context.participant)),
+  ).unwrap()
+  let middleware = client.middleware.unwrap()
+  let source_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  defer source_socket.close()
+  let source = source_socket.local_addr()
+  let remote_response_writer_id = @core.EntityId::new(b"srs", 0xC2).unwrap()
+  for index in 0..<ROS_SERVICE_RESPONSE_QUEUE_CAPACITY {
+    let message = @core.DataSubmessage::new(
+      middleware.response_reader_id,
+      remote_response_writer_id,
+      (index + 1).to_int64(),
+      b"fill",
+    ).to_message(remote_prefix, dispatch_test_vendor())
+    middleware.handle_message(message, source).unwrap()
+  }
+  assert_eq(middleware.responses.length(), ROS_SERVICE_RESPONSE_QUEUE_CAPACITY)
+  let overflow = @core.DataSubmessage::new(
+    middleware.response_reader_id,
+    remote_response_writer_id,
+    (ROS_SERVICE_RESPONSE_QUEUE_CAPACITY + 1).to_int64(),
+    b"overflow",
+  ).to_message(remote_prefix, dispatch_test_vendor())
+  dispatcher.buffer_pending_unmatched(overflow, source)
+  match middleware.flush_pending_incoming_sync() {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("sync flush accepted a response past queue capacity")
+  }
+  assert_eq(dispatcher.pending_unmatched.length(), 1)
+  assert_eq(middleware.responses.length(), ROS_SERVICE_RESPONSE_QUEUE_CAPACITY)
+  ignore(middleware.responses.remove(0))
+  middleware.flush_pending_incoming().unwrap()
+  assert_eq(dispatcher.pending_unmatched.length(), 0)
+  assert_eq(middleware.responses.length(), ROS_SERVICE_RESPONSE_QUEUE_CAPACITY)
+  assert_eq(
+    middleware.responses[ROS_SERVICE_RESPONSE_QUEUE_CAPACITY - 1].data.serialized_payload(),
+    b"overflow",
+  )
+  client.close().unwrap()
 }

@@ -2,36 +2,40 @@
 priv struct LifecycleNode {
   node : RosNode
   participant : @rmw_dds.RosParticipant
-  discovery_socket : @wire.Udp
-  user_socket : @wire.Udp
+  discovery_socket : @rmw_dds.Udp
+  user_socket : @rmw_dds.Udp
   discovery_addr : @socket.Addr
   user_addr : @socket.Addr
 }
 
 ///|
 async fn lifecycle_node(name : String) -> LifecycleNode {
-  let prefix = @core.GuidPrefix::from_array([
+  let prefix = @rmw_dds.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant_data = @discovery.new_ddsi_participant({
+  let participant_data = @rmw_dds.new_ddsi_participant({
     guid_prefix: prefix,
-    vendor_id: @core.VendorId::new(1, 15),
+    vendor_id: @rmw_dds.VendorId::new(1, 15),
     domain_id: 0,
     participant_id: 0,
     ip: 0x7F000001U,
     lease_seconds: 60,
   }).unwrap()
-  let discovery_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
-  let user_socket = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let discovery_socket = @rmw_dds.Udp::bind(
+    @rmw_dds.udp_ipv4_addr(0x7F000001U, 0),
+  ).unwrap()
+  let user_socket = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   let discovery_addr = discovery_socket.local_addr()
   let user_addr = user_socket.local_addr()
-  let participant = @rmw_dds.RosParticipant::from_sockets({
-    discovery_socket,
-    user_socket,
-    participant: participant_data,
-    domain_id: 0,
-    first_sequence_number: 1L,
-  }).unwrap()
+  let participant = @rmw_dds.RosParticipant::from_sockets(
+    @rmw_dds.RosParticipantSocketConfig::new(
+      discovery_socket~,
+      user_socket~,
+      participant=participant_data,
+      domain_id=0,
+      first_sequence_number=1L,
+    ),
+  ).unwrap()
   let node = RosNode::new(participant, "/lifecycle", name).unwrap()
   {
     node,
@@ -44,8 +48,8 @@ async fn lifecycle_node(name : String) -> LifecycleNode {
 }
 
 ///|
-fn lifecycle_remote_prefix() -> @core.GuidPrefix {
-  @core.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).unwrap()
+fn lifecycle_remote_prefix() -> @rmw_dds.GuidPrefix {
+  @rmw_dds.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).unwrap()
 }
 
 ///|
@@ -56,8 +60,8 @@ fn lifecycle_topic() -> @ros_types.RosTopic {
 ///|
 async fn lifecycle_ingest_sedp_endpoint(
   helper : LifecycleNode,
-  sender : @wire.Udp,
-  endpoint : @rtps_discovery.SedpEndpointData,
+  sender : @rmw_dds.Udp,
+  endpoint : @rmw_dds.SedpEndpointData,
 ) -> Unit {
   let kind = endpoint.kind()
   let data = endpoint
@@ -65,34 +69,34 @@ async fn lifecycle_ingest_sedp_endpoint(
       kind.builtin_reader_id(),
       kind.builtin_writer_id(),
       1L,
-      vendor_id=@core.VendorId::new(1, 15),
+      vendor_id=@rmw_dds.VendorId::new(1, 15),
     )
     .unwrap()
-  @wire.send_rtps_message(
+  @rmw_dds.send_rtps_message(
     sender,
-    data.to_message(lifecycle_remote_prefix(), @core.VendorId::new(1, 15)),
+    data.to_message(lifecycle_remote_prefix(), @rmw_dds.VendorId::new(1, 15)),
     helper.discovery_addr,
   ).unwrap()
   ignore(helper.participant.receive_discovery_once().unwrap())
 }
 
 ///|
-fn lifecycle_bad_locator() -> @core.Locator {
-  @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 0U).unwrap()
+fn lifecycle_bad_locator() -> @rmw_dds.Locator {
+  @rmw_dds.Locator::udp_v4(b"\x7F\x00\x00\x01", 0U).unwrap()
 }
 
 ///|
 fn lifecycle_remote_publication(
   topic : @ros_types.RosTopic,
-  qos : @rtps_discovery.SedpQos,
-  locator : @core.Locator,
-) -> @rtps_discovery.SedpEndpointData {
-  let publication = @rmw_dds.ros_topic_to_sedp(
+  qos : @rmw_dds.SedpQos,
+  locator : @rmw_dds.Locator,
+) -> @rmw_dds.SedpEndpointData {
+  let publication = @dds_core.ros_topic_to_sedp(
     topic,
     Publication,
-    @core.Guid::new(
+    @rmw_dds.Guid::new(
       lifecycle_remote_prefix(),
-      @core.EntityId::new(b"pub", 0x03).unwrap(),
+      @rmw_dds.EntityId::new(b"pub", 0x03).unwrap(),
     ),
     qos~,
   ).unwrap()
@@ -103,15 +107,15 @@ fn lifecycle_remote_publication(
 ///|
 fn lifecycle_remote_subscription(
   topic : @ros_types.RosTopic,
-  qos : @rtps_discovery.SedpQos,
-  locator : @core.Locator,
-) -> @rtps_discovery.SedpEndpointData {
-  let subscription = @rmw_dds.ros_topic_to_sedp(
+  qos : @rmw_dds.SedpQos,
+  locator : @rmw_dds.Locator,
+) -> @rmw_dds.SedpEndpointData {
+  let subscription = @dds_core.ros_topic_to_sedp(
     topic,
     Subscription,
-    @core.Guid::new(
+    @rmw_dds.Guid::new(
       lifecycle_remote_prefix(),
-      @core.EntityId::new(b"sub", 0x04).unwrap(),
+      @rmw_dds.EntityId::new(b"sub", 0x04).unwrap(),
     ),
     qos~,
   ).unwrap()
@@ -121,17 +125,17 @@ fn lifecycle_remote_subscription(
 
 ///|
 async fn lifecycle_send_payload(
-  sender : @wire.Udp,
+  sender : @rmw_dds.Udp,
   user_addr : @socket.Addr,
-  reader_id : @core.EntityId,
-  writer_id : @core.EntityId,
+  reader_id : @rmw_dds.EntityId,
+  writer_id : @rmw_dds.EntityId,
   sequence : Int64,
   payload : Bytes,
 ) -> Unit {
-  let message = @core.DataSubmessage::new(
+  let message = @rmw_dds.DataSubmessage::new(
     reader_id, writer_id, sequence, payload,
-  ).to_message(lifecycle_remote_prefix(), @core.VendorId::new(1, 15))
-  @wire.send_rtps_message(sender, message, user_addr).unwrap()
+  ).to_message(lifecycle_remote_prefix(), @rmw_dds.VendorId::new(1, 15))
+  @rmw_dds.send_rtps_message(sender, message, user_addr).unwrap()
 }
 
 ///|
@@ -147,7 +151,7 @@ async test "subscription handle cancel stops callbacks and unregisters endpoint"
   let subscription = helper.node
     .create_subscription(
       topic,
-      "test_hash",
+      TEST_TYPE_HASH,
       fn(payload) { Ok(payload) },
       fn(_payload : Bytes) {
         received += 1
@@ -157,20 +161,20 @@ async test "subscription handle cancel stops callbacks and unregisters endpoint"
     )
     .unwrap()
   let reader_id = subscription.reader_id
-  let writer_id = @core.EntityId::new(b"pub", 0x03).unwrap()
+  let writer_id = @rmw_dds.EntityId::new(b"pub", 0x03).unwrap()
   helper.node
   .add_publication(
     lifecycle_remote_publication(
       topic,
-      @rtps_discovery.SedpQos::best_effort(),
-      @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+      @rmw_dds.SedpQos::best_effort(),
+      @rmw_dds.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
     ),
   )
   .unwrap()
   assert_eq(helper.participant.local_endpoints().length(), 3)
   let executor = Executor::new()
   executor.add_node(helper.node).unwrap()
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let sender = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let mut spin_done = false
   let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
@@ -217,6 +221,44 @@ async test "subscription handle cancel stops callbacks and unregisters endpoint"
 }
 
 ///|
+async test "subscription close failure remains owned and retries release" {
+  let helper = lifecycle_node("subscription_close_retry")
+  defer {
+    helper.node.close()
+    helper.user_socket.close()
+    helper.discovery_socket.close()
+  }
+  let topic = lifecycle_topic()
+  let subscription = helper.node
+    .create_subscription(
+      topic,
+      TEST_TYPE_HASH,
+      fn(payload) { Ok(payload) },
+      fn(_payload : Bytes) { Ok(()) },
+      qos=@rmw.Qos::best_effort(),
+    )
+    .unwrap()
+  assert_eq(helper.participant.local_endpoints().length(), 3)
+  helper.participant.set_fail_endpoint_unregisters(1)
+  match @rmw.Subscription::close(subscription) {
+    Ok(_) => fail("subscription close succeeded despite injected failure")
+    Err(error) => assert_eq(error.kind(), Io)
+  }
+  assert_false(subscription.is_active())
+  assert_eq(helper.node.subscriptions.length(), 0)
+  assert_eq(helper.participant.local_endpoints().length(), 3)
+  assert_eq(helper.participant.fail_endpoint_unregisters(), 0)
+  match @rmw.Subscription::take(subscription) {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("a closed subscription must reject take")
+  }
+  @rmw.Subscription::close(subscription).unwrap()
+  assert_eq(helper.participant.local_endpoints().length(), 2)
+  @rmw.Subscription::close(subscription).unwrap()
+  assert_eq(helper.participant.local_endpoints().length(), 2)
+}
+
+///|
 async test "publisher handle cancel unregisters endpoint and rejects publishing" {
   let helper = lifecycle_node("publisher_cancel")
   defer {
@@ -229,7 +271,7 @@ async test "publisher handle cancel unregisters endpoint and rejects publishing"
   let publisher = helper.node
     .create_publisher(
       topic,
-      "test_hash",
+      TEST_TYPE_HASH,
       fn(value : Bytes) {
         encode_calls += 1
         Ok(value)
@@ -247,7 +289,7 @@ async test "publisher handle cancel unregisters endpoint and rejects publishing"
     writer_info_before.node_entities_info_seq()[0].writer_gid_seq().length(),
     1,
   )
-  let cached_before = match helper.participant.ros_graph.latest_graph_info {
+  let cached_before = match helper.participant.latest_graph_info() {
     Some(value) => value
     None => fail("ROS graph information was not refreshed")
   }
@@ -260,8 +302,8 @@ async test "publisher handle cancel unregisters endpoint and rejects publishing"
     Subscription(
       lifecycle_remote_subscription(
         topic,
-        @rtps_discovery.SedpQos::reliable(),
-        @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+        @rmw_dds.SedpQos::reliable(),
+        @rmw_dds.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
       ),
     ),
   )
@@ -283,7 +325,7 @@ async test "publisher handle cancel unregisters endpoint and rejects publishing"
     writer_info_after.node_entities_info_seq()[0].writer_gid_seq().length(),
     0,
   )
-  let cached_after = match helper.participant.ros_graph.latest_graph_info {
+  let cached_after = match helper.participant.latest_graph_info() {
     Some(value) => value
     None => fail("ROS graph information was not refreshed after cancel")
   }
@@ -311,6 +353,43 @@ async test "publisher handle cancel unregisters endpoint and rejects publishing"
 }
 
 ///|
+async test "publisher close failure remains owned and retries release" {
+  let helper = lifecycle_node("publisher_close_retry")
+  defer {
+    helper.node.close()
+    helper.user_socket.close()
+    helper.discovery_socket.close()
+  }
+  let topic = lifecycle_topic()
+  let publisher = helper.node
+    .create_publisher(
+      topic,
+      TEST_TYPE_HASH,
+      fn(value : Bytes) { Ok(value) },
+      qos=@rmw.Qos::reliable(),
+    )
+    .unwrap()
+  assert_eq(helper.participant.local_endpoints().length(), 3)
+  helper.participant.set_fail_endpoint_unregisters(1)
+  match @rmw.Publisher::close(publisher) {
+    Ok(_) => fail("publisher close succeeded despite injected failure")
+    Err(error) => assert_eq(error.kind(), Io)
+  }
+  assert_false(publisher.is_active())
+  assert_eq(helper.node.publishers.length(), 0)
+  assert_eq(helper.participant.local_endpoints().length(), 3)
+  assert_eq(helper.participant.fail_endpoint_unregisters(), 0)
+  match publisher.publish(b"after_failed_close") {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("a closed publisher must reject publish")
+  }
+  @rmw.Publisher::close(publisher).unwrap()
+  assert_eq(helper.participant.local_endpoints().length(), 2)
+  @rmw.Publisher::close(publisher).unwrap()
+  assert_eq(helper.participant.local_endpoints().length(), 2)
+}
+
+///|
 async test "publisher cancel remains safe after executor shutdown" {
   let helper = lifecycle_node("publisher_cancel_after_spin")
   defer {
@@ -322,7 +401,7 @@ async test "publisher cancel remains safe after executor shutdown" {
   let publisher = helper.node
     .create_publisher(
       topic,
-      "test_hash",
+      TEST_TYPE_HASH,
       fn(value : Bytes) { Ok(value) },
       qos=@rmw.Qos::reliable(),
     )
@@ -368,7 +447,7 @@ async test "node close deactivates and clears publishers" {
   let publisher = helper.node
     .create_publisher(
       topic,
-      "test_hash",
+      TEST_TYPE_HASH,
       fn(value : Bytes) {
         encode_calls += 1
         Ok(value)
@@ -379,7 +458,7 @@ async test "node close deactivates and clears publishers" {
   let second = helper.node
     .create_publisher(
       topic,
-      "test_hash",
+      TEST_TYPE_HASH,
       fn(value : Bytes) { Ok(value) },
       qos=@rmw.Qos::best_effort(),
     )
@@ -389,8 +468,8 @@ async test "node close deactivates and clears publishers" {
     Subscription(
       lifecycle_remote_subscription(
         topic,
-        @rtps_discovery.SedpQos::reliable(),
-        @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+        @rmw_dds.SedpQos::reliable(),
+        @rmw_dds.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
       ),
     ),
   )
@@ -426,7 +505,7 @@ async test "node close deactivates and clears publishers" {
   publisher.cancel().unwrap()
   publisher.cancel().unwrap()
   assert_true(
-    helper.node.create_publisher(topic, "test_hash", fn(value : Bytes) {
+    helper.node.create_publisher(topic, TEST_TYPE_HASH, fn(value : Bytes) {
       Ok(value)
     })
     is Err(_),
@@ -446,7 +525,7 @@ async test "subscription cancel from inside a callback stops remaining payloads"
   let mut handle_holder : RosSubscriptionHandle? = None
   let mut received = 0
   let subscription = helper.node
-    .create_subscription(topic, "test_hash", fn(payload) { Ok(payload) }, async fn(
+    .create_subscription(topic, TEST_TYPE_HASH, fn(payload) { Ok(payload) }, async fn(
       _payload : Bytes,
     ) {
       received += 1
@@ -462,28 +541,31 @@ async test "subscription cancel from inside a callback stops remaining payloads"
     .unwrap()
   handle_holder = Some(subscription)
   let reader_id = subscription.reader_id
-  let writer_id = @core.EntityId::new(b"pub", 0x03).unwrap()
+  let writer_id = @rmw_dds.EntityId::new(b"pub", 0x03).unwrap()
   helper.node
   .add_publication(
     lifecycle_remote_publication(
       topic,
-      @rtps_discovery.SedpQos::reliable(),
-      @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+      @rmw_dds.SedpQos::reliable(),
+      @rmw_dds.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
     ),
   )
   .unwrap()
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let sender = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let message = @core.Message::new(
-    @core.Header::new(lifecycle_remote_prefix(), @core.VendorId::new(1, 15)),
+  let message = @rmw_dds.Message::new(
+    @rmw_dds.Header::new(
+      lifecycle_remote_prefix(),
+      @rmw_dds.VendorId::new(1, 15),
+    ),
   )
   message.add(
-    @core.DataSubmessage::new(reader_id, writer_id, 1L, b"first").to_submessage(),
+    @rmw_dds.DataSubmessage::new(reader_id, writer_id, 1L, b"first").to_submessage(),
   )
   message.add(
-    @core.DataSubmessage::new(reader_id, writer_id, 2L, b"second").to_submessage(),
+    @rmw_dds.DataSubmessage::new(reader_id, writer_id, 2L, b"second").to_submessage(),
   )
-  @wire.send_rtps_message(sender, message, helper.user_addr).unwrap()
+  @rmw_dds.send_rtps_message(sender, message, helper.user_addr).unwrap()
   executor.add_node(helper.node).unwrap()
   let result = @async.with_timeout(2000, () => executor.spin())
   assert_eq(result, Ok(()))
@@ -501,7 +583,7 @@ async test "subscription and timer handles stay safe after node close" {
   }
   let topic = lifecycle_topic()
   let subscription = helper.node
-    .create_subscription(topic, "test_hash", fn(payload) { Ok(payload) }, fn(
+    .create_subscription(topic, TEST_TYPE_HASH, fn(payload) { Ok(payload) }, fn(
       _,
     ) {
       Ok(())
@@ -518,7 +600,7 @@ async test "subscription and timer handles stay safe after node close" {
   assert_true(
     helper.node.create_subscription(
       topic,
-      "test_hash",
+      TEST_TYPE_HASH,
       fn(payload) { Ok(payload) },
       fn(_) { Ok(()) },
     )
@@ -540,7 +622,7 @@ async test "decoder and subscription callback errors propagate from spin" {
   let subscription = helper.node
     .create_subscription(
       topic,
-      "test_hash",
+      TEST_TYPE_HASH,
       fn(_payload) {
         Err(@errors.RosError::invalid_data("decoder rejected payload"))
       },
@@ -552,17 +634,17 @@ async test "decoder and subscription callback errors propagate from spin" {
     )
     .unwrap()
   let reader_id = subscription.reader_id
-  let writer_id = @core.EntityId::new(b"pub", 0x03).unwrap()
+  let writer_id = @rmw_dds.EntityId::new(b"pub", 0x03).unwrap()
   helper.node
   .add_publication(
     lifecycle_remote_publication(
       topic,
-      @rtps_discovery.SedpQos::best_effort(),
-      @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+      @rmw_dds.SedpQos::best_effort(),
+      @rmw_dds.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
     ),
   )
   .unwrap()
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let sender = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let executor = Executor::new()
   executor.add_node(helper.node).unwrap()
@@ -598,7 +680,7 @@ async test "subscription callback error propagates from spin" {
   let subscription = helper.node
     .create_subscription(
       topic,
-      "test_hash",
+      TEST_TYPE_HASH,
       fn(payload) { Ok(payload) },
       fn(_payload : Bytes) {
         Err(@errors.RosError::invalid_state("subscription callback failed"))
@@ -607,17 +689,17 @@ async test "subscription callback error propagates from spin" {
     )
     .unwrap()
   let reader_id = subscription.reader_id
-  let writer_id = @core.EntityId::new(b"pub", 0x03).unwrap()
+  let writer_id = @rmw_dds.EntityId::new(b"pub", 0x03).unwrap()
   helper.node
   .add_publication(
     lifecycle_remote_publication(
       topic,
-      @rtps_discovery.SedpQos::best_effort(),
-      @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+      @rmw_dds.SedpQos::best_effort(),
+      @rmw_dds.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
     ),
   )
   .unwrap()
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let sender = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let executor = Executor::new()
   executor.add_node(helper.node).unwrap()
@@ -756,17 +838,17 @@ async test "failed subscription creation rolls back endpoint and node state" {
     helper.user_socket.close()
     helper.discovery_socket.close()
   }
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let sender = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let topic = lifecycle_topic()
-  let publication = @rmw_dds.ros_topic_to_sedp(
+  let publication = @dds_core.ros_topic_to_sedp(
     topic,
     Publication,
-    @core.Guid::new(
+    @rmw_dds.Guid::new(
       lifecycle_remote_prefix(),
-      @core.EntityId::new(b"bad", 0x03).unwrap(),
+      @rmw_dds.EntityId::new(b"bad", 0x03).unwrap(),
     ),
-    qos=@rtps_discovery.SedpQos::reliable(),
+    qos=@rmw_dds.SedpQos::reliable(),
   ).unwrap()
   publication.add_unicast_locator(lifecycle_bad_locator())
   lifecycle_ingest_sedp_endpoint(helper, sender, publication)
@@ -774,7 +856,7 @@ async test "failed subscription creation rolls back endpoint and node state" {
   assert_eq(helper.participant.local_endpoints().length(), 2)
   let result = helper.node.create_subscription(
     topic,
-    "test_hash",
+    TEST_TYPE_HASH,
     fn(payload) { Ok(payload) },
     fn(_) { Ok(()) },
   )
@@ -791,23 +873,23 @@ async test "failed publisher creation rolls back endpoint and node state" {
     helper.user_socket.close()
     helper.discovery_socket.close()
   }
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let sender = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   let topic = lifecycle_topic()
-  let subscription = @rmw_dds.ros_topic_to_sedp(
+  let subscription = @dds_core.ros_topic_to_sedp(
     topic,
     Subscription,
-    @core.Guid::new(
+    @rmw_dds.Guid::new(
       lifecycle_remote_prefix(),
-      @core.EntityId::new(b"bad", 0x04).unwrap(),
+      @rmw_dds.EntityId::new(b"bad", 0x04).unwrap(),
     ),
-    qos=@rtps_discovery.SedpQos::reliable(),
+    qos=@rmw_dds.SedpQos::reliable(),
   ).unwrap()
   subscription.add_unicast_locator(lifecycle_bad_locator())
   lifecycle_ingest_sedp_endpoint(helper, sender, subscription)
   assert_eq(helper.participant.graph().subscription_count(), 1)
   assert_eq(helper.participant.local_endpoints().length(), 2)
-  let result = helper.node.create_publisher(topic, "test_hash", fn(
+  let result = helper.node.create_publisher(topic, TEST_TYPE_HASH, fn(
     _value : String,
   ) {
     Ok(b"data")
@@ -826,19 +908,19 @@ async test "failed publisher registration rolls back new endpoint" {
     helper.discovery_socket.close()
   }
   let topic = lifecycle_topic()
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let sender = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
-  let spdp_writer_id = @core.EntityId::new(
+  let spdp_writer_id = @rmw_dds.EntityId::new(
     b"\x00\x01\x00",
-    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
+    @rmw_dds.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let spdp_reader_id = @core.EntityId::new(
+  let spdp_reader_id = @rmw_dds.EntityId::new(
     b"\x00\x01\x00",
-    @rtps_discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
+    @rmw_dds.ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER,
   ).unwrap()
-  let vendor_id = @core.VendorId::new(1, 15)
-  let remote = @rtps_discovery.SpdpParticipantData::new(
-    @core.Guid::new(lifecycle_remote_prefix(), spdp_writer_id),
+  let vendor_id = @rmw_dds.VendorId::new(1, 15)
+  let remote = @rmw_dds.SpdpParticipantData::new(
+    @rmw_dds.Guid::new(lifecycle_remote_prefix(), spdp_writer_id),
     vendor_id,
     0U,
     60,
@@ -846,7 +928,7 @@ async test "failed publisher registration rolls back new endpoint" {
     3U,
   )
   remote.add_metatraffic_unicast(sender.local_unicast_locator().unwrap())
-  @wire.send_rtps_message(
+  @rmw_dds.send_rtps_message(
     sender,
     remote
     .to_data_submessage(spdp_reader_id, spdp_writer_id, 1L)
@@ -857,7 +939,7 @@ async test "failed publisher registration rolls back new endpoint" {
   assert_eq(helper.participant.graph().participant_count(), 1)
   assert_eq(helper.participant.local_endpoints().length(), 2)
   helper.discovery_socket.close()
-  let result = helper.node.create_publisher(topic, "test_hash", fn(
+  let result = helper.node.create_publisher(topic, TEST_TYPE_HASH, fn(
     _value : String,
   ) {
     Ok(b"data")
@@ -875,14 +957,14 @@ async test "malformed discovery datagram is discarded before a valid SEDP endpoi
     helper.user_socket.close()
     helper.discovery_socket.close()
   }
-  let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let sender = @rmw_dds.Udp::bind(@rmw_dds.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer sender.close()
   sender.send_to(b"malformed RTPS", helper.discovery_addr).unwrap()
   let topic = lifecycle_topic()
   let publication = lifecycle_remote_publication(
     topic,
-    @rtps_discovery.SedpQos::reliable(),
-    @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+    @rmw_dds.SedpQos::reliable(),
+    @rmw_dds.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
   )
   let kind = publication.kind()
   let data = publication
@@ -890,12 +972,12 @@ async test "malformed discovery datagram is discarded before a valid SEDP endpoi
       kind.builtin_reader_id(),
       kind.builtin_writer_id(),
       1L,
-      vendor_id=@core.VendorId::new(1, 15),
+      vendor_id=@rmw_dds.VendorId::new(1, 15),
     )
     .unwrap()
-  @wire.send_rtps_message(
+  @rmw_dds.send_rtps_message(
     sender,
-    data.to_message(lifecycle_remote_prefix(), @core.VendorId::new(1, 15)),
+    data.to_message(lifecycle_remote_prefix(), @rmw_dds.VendorId::new(1, 15)),
     helper.discovery_addr,
   ).unwrap()
   let (_, event) = @async.with_timeout(1000, () => {
@@ -917,28 +999,28 @@ async test "transient-local publisher rejection consumes no endpoint id" {
     helper.discovery_socket.close()
   }
   let topic = lifecycle_topic()
-  let initial_key = helper.participant.next_entity_key
+  let initial_key = helper.participant.next_entity_key()
   let initial_endpoints = helper.participant.local_endpoints().length()
   match
     helper.node.create_publisher(
       topic,
-      "test_hash",
+      TEST_TYPE_HASH,
       fn(_value : String) { Ok(b"data") },
       qos=@rmw.Qos::transient_local(),
     ) {
     Err(error) => assert_eq(error.kind(), Unsupported)
     Ok(_) => fail("expected transient-local publisher QoS to be rejected")
   }
-  assert_eq(helper.participant.next_entity_key, initial_key)
+  assert_eq(helper.participant.next_entity_key(), initial_key)
   assert_eq(helper.participant.local_endpoints().length(), initial_endpoints)
   assert_eq(helper.node.publishers.length(), 0)
   // The next successful publisher still receives the first free endpoint ID.
   let publisher = helper.node
-    .create_publisher(topic, "test_hash", fn(_value : String) { Ok(b"data") })
+    .create_publisher(topic, TEST_TYPE_HASH, fn(_value : String) { Ok(b"data") })
     .unwrap()
-  assert_eq(helper.participant.next_entity_key, initial_key + 1U)
+  assert_eq(helper.participant.next_entity_key(), initial_key + 1U)
   assert_eq(
-    @core.EntityId::from_bytes(publisher.writer_id()).unwrap().key()[2].to_int(),
+    @rmw_dds.EntityId::from_bytes(publisher.writer_id()).unwrap().key()[2].to_int(),
     initial_key.reinterpret_as_int(),
   )
 }
@@ -953,12 +1035,12 @@ async test "duplicate endpoint creation failure leaves no ghost publisher" {
   }
   let topic = lifecycle_topic()
   let _publisher = helper.node
-    .create_publisher(topic, "test_hash", fn(_value : String) { Ok(b"data") })
+    .create_publisher(topic, TEST_TYPE_HASH, fn(_value : String) { Ok(b"data") })
     .unwrap()
   assert_eq(helper.node.publishers.length(), 1)
   assert_eq(helper.participant.local_endpoints().length(), 3)
-  helper.participant.next_entity_key = 1U
-  let result = helper.node.create_publisher(topic, "test_hash", fn(
+  helper.participant.set_next_entity_key(1U)
+  let result = helper.node.create_publisher(topic, TEST_TYPE_HASH, fn(
     _value : String,
   ) {
     Ok(b"data")
@@ -980,7 +1062,7 @@ async test "publisher send failures return structured Io errors" {
   let publisher = helper.node
     .create_publisher(
       topic,
-      "test_hash",
+      TEST_TYPE_HASH,
       fn(value : Bytes) { Ok(value) },
       qos=@rmw.Qos::reliable(),
     )
@@ -990,8 +1072,8 @@ async test "publisher send failures return structured Io errors" {
     Subscription(
       lifecycle_remote_subscription(
         topic,
-        @rtps_discovery.SedpQos::reliable(),
-        @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
+        @rmw_dds.SedpQos::reliable(),
+        @rmw_dds.Locator::udp_v4(b"\x7F\x00\x00\x01", 12345U).unwrap(),
       ),
     ),
   )
@@ -1018,42 +1100,45 @@ async test "concurrent publishers serialize writer state and deliver every sampl
   let publisher = helper.node
     .create_publisher(
       topic,
-      "test_hash",
+      TEST_TYPE_HASH,
       fn(value : Bytes) { Ok(value) },
       qos=@rmw.Qos::reliable(),
     )
     .unwrap()
-  let remote_receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
+  let remote_receiver = @rmw_dds.Udp::bind(
+    @rmw_dds.udp_ipv4_addr(0x7F000001U, 0),
+  ).unwrap()
   defer remote_receiver.close()
   helper.node
   .handle_discovery_event(
     Subscription(
       lifecycle_remote_subscription(
         topic,
-        @rtps_discovery.SedpQos::reliable(),
+        @rmw_dds.SedpQos::reliable(),
         remote_receiver.local_unicast_locator().unwrap(),
       ),
     ),
   )
   .unwrap()
-  let local_publication = @rmw_dds.ros_topic_to_sedp(
+  let local_publication = @dds_core.ros_topic_to_sedp(
     topic,
     Publication,
-    @core.Guid::new(
+    @rmw_dds.Guid::new(
       helper.participant.participant().participant_guid().prefix(),
-      @core.EntityId::from_bytes(publisher.writer_id()).unwrap(),
+      @rmw_dds.EntityId::from_bytes(publisher.writer_id()).unwrap(),
     ),
-    qos=@rtps_discovery.SedpQos::reliable(),
+    qos=@rmw_dds.SedpQos::reliable(),
   ).unwrap()
   local_publication.add_unicast_locator(helper.participant.user_locator())
-  let remote_subscription = @rmw_dds.ReliableRosSubscription::new_for_publication({
-      topic,
-      socket: remote_receiver,
-      guid_prefix: lifecycle_remote_prefix(),
-      vendor_id: @core.VendorId::new(1, 15),
-      reader_id: @core.EntityId::new(b"sub", 0x04).unwrap(),
-      publication: local_publication,
-    },
+  let remote_subscription = @rmw_dds.ReliableRosSubscription::new_for_publication(
+    @rmw_dds.ReliableRosSubscriptionConfig::new(
+      topic~,
+      socket=remote_receiver,
+      guid_prefix=lifecycle_remote_prefix(),
+      vendor_id=@rmw_dds.VendorId::new(1, 15),
+      reader_id=@rmw_dds.EntityId::new(b"sub", 0x04).unwrap(),
+      publication=local_publication,
+    ),
   ).unwrap()
   let task_count = 4
   let messages_per_task = 10

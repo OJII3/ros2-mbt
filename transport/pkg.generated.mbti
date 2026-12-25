@@ -2,17 +2,55 @@
 package "OJII3/ros2-mbt/transport"
 
 import {
+  "OJII3/ros2-mbt/rmw",
   "OJII3/ros2-mbt/transport/ros",
 }
 
 // Values
+pub const DATA_REPRESENTATION_XCDR1 : UInt16 = 0
+
+pub const DATA_REPRESENTATION_XCDR2 : UInt16 = 2
+
+pub const DURATION_INFINITE_NANOSECONDS : UInt64 = 854775807
+
+pub const DURATION_INFINITE_SECONDS : UInt64 = 9223372036
+
+pub const DURATION_UNSPECIFIED_NANOSECONDS : UInt64 = 0
+
+pub const DURATION_UNSPECIFIED_SECONDS : UInt64 = 0
 
 // Errors
 
 // Types and methods
 
 // Type aliases
+pub using @rmw {type Durability}
+
+pub using @rmw {type Duration}
+
+pub using @rmw {type EndpointInfo}
+
+pub using @rmw {type EndpointKind}
+
 pub using @ros {type Executor}
+
+pub using @rmw {type Graph}
+
+pub using @rmw {type GraphBuilder}
+
+pub using @rmw {type History}
+
+pub using @rmw {type Liveliness}
+
+pub using @rmw {type NodeInfo}
+
+pub using @rmw {type PublisherOptions}
+
+pub using @rmw {type Qos}
+
+pub using @rmw {type Reliability}
+
+pub using @rmw {type RequestToken}
 
 pub using @ros {type RosActionClient}
 
@@ -39,5 +77,35 @@ pub using @ros {type RosServiceServer}
 pub using @ros {type RosSubscriptionHandle}
 
 pub using @ros {type RosTimerHandle}
+
+pub using @rmw {type ServiceEndpointInfo}
+
+pub using @rmw {type ServiceInfo}
+
+pub using @rmw {type ServiceOptions}
+
+pub using @rmw {type ServiceRequest}
+
+pub using @rmw {type SubscriptionOptions}
+
+pub using @rmw {type TopicInfo}
+
+pub using @rmw {trait Client}
+
+pub using @rmw {trait Context}
+
+pub using @rmw {trait ContextFactory}
+
+pub using @rmw {trait Node}
+
+pub using @rmw {trait NodeFactory}
+
+pub using @rmw {trait Publisher}
+
+pub using @rmw {trait Service}
+
+pub using @rmw {trait Subscription}
+
+pub using @rmw {trait TypeSupport}
 
 // Traits

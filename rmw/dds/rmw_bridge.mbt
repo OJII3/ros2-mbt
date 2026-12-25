@@ -8,11 +8,16 @@
 /// identities and map endpoint GIDs to their owning node. DDS topic and type
 /// names are converted back to ROS names. Service request/response endpoint
 /// pairs are collapsed into one `ServiceEndpointInfo` per client or service
-/// server, with reader GID first and writer GID second, QoS from the request
-/// endpoint, and an empty service type hash. The conversion is tolerant of
-/// partial discovery state and lossy; see `@dds_core.rmw_graph_from_endpoints`
-/// for the exact treatment of missing node information and malformed
-/// endpoints.
+/// server, with reader GID first and writer GID second and matching QoS
+/// profiles in the same order. Both the request and response endpoint QoS are
+/// converted and validated; a pair whose request or response QoS cannot be
+/// converted is skipped. The service type hash is always empty because the
+/// paired request and response endpoints only advertise endpoint-specific type
+/// hashes; newer ROS 2's service-level `sertypehash=` USER_DATA entry is not yet
+/// parsed or advertised. The
+/// conversion is tolerant of partial discovery state and lossy; see
+/// `@dds_core.rmw_graph_from_endpoints` for the exact treatment of missing node
+/// information and malformed endpoints.
 pub fn rmw_graph_from_ros_discovery_graph(
   graph : RosDiscoveryGraph,
   participants : Array[@ros_types.ParticipantEntitiesInfo],
@@ -41,9 +46,12 @@ pub fn RosDiscoveryGraph::to_rmw_graph(self : RosDiscoveryGraph) -> @rmw.Graph {
 /// added so local endpoints map to the local node. Local graph-discovery
 /// (`ros_discovery_info`) endpoints are excluded. Service request/response
 /// pairs are reported as one client or service endpoint with reader GID first
-/// and writer GID second. The conversion is tolerant of partial discovery
-/// state and lossy; see `@dds_core.rmw_graph_from_endpoints` for the exact
-/// treatment of missing node information and malformed endpoints.
+/// and writer GID second and matching reader/writer QoS profiles, with an empty
+/// service type hash because service-level `sertypehash=` is not yet parsed or
+/// advertised. The
+/// conversion is tolerant of partial discovery state and lossy; see
+/// `@dds_core.rmw_graph_from_endpoints` for the exact treatment of missing node
+/// information and malformed endpoints.
 pub fn RosParticipant::to_rmw_graph(self : RosParticipant) -> @rmw.Graph {
   let discovery = self.graph()
   let participants = discovery.ros_participants()

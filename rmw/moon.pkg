@@ -1,3 +1,4 @@
 import {
+  "moonbitlang/core/hashmap",
   "OJII3/ros2-mbt/errors",
 }

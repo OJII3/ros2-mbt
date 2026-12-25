@@ -61,37 +61,57 @@ priv enum RosParticipantLifecycle {
 /// owns SEDP replay tracking and discovery-event processing. This participant
 /// owns socket lifecycle and the serialization locks, and delegates operations
 /// to those collaborators.
-pub(all) struct RosParticipant {
+pub struct RosParticipant {
   priv participant : @rtps_discovery.SpdpParticipantData
   priv discovery : @discovery.DiscoveryService
   priv user_socket : RosParticipantUserSocket
   priv user_locator : @core.Locator
   priv endpoints : LocalEndpointRegistry
-  dispatcher : RosEndpointDispatcher
+  priv dispatcher : RosEndpointDispatcher
   priv receive_lock : @async.Mutex
   priv user_receive_lock : @async.Mutex
   priv state_lock : @async.Mutex
   priv mut spdp_socket : @wire.Udp?
-  ros_graph : RosGraph
+  priv ros_graph : RosGraph
   priv discovery_state : ParticipantDiscoveryState
-  mut next_entity_key : UInt32
+  priv mut next_entity_key : UInt32
   priv mut discovery_version : UInt64
   priv discovery_changed : @async.Cond
+  priv close_signal : RosDispatchSignal
   priv mut external_discovery_pumps : Int32
   priv mut external_user_pumps : Int32
   priv mut lifecycle : RosParticipantLifecycle
   priv mut fail_endpoint_unregisters : Int32
+  priv mut context_consumed : Bool
 }
 
 ///|
 /// Socket and discovery settings for a borrowed-socket `RosParticipant`.
 #warnings("-struct_never_constructed")
-pub(all) struct RosParticipantSocketConfig {
-  discovery_socket : @wire.Udp
-  user_socket : @wire.Udp
-  participant : @rtps_discovery.SpdpParticipantData
-  domain_id : UInt32
-  first_sequence_number : Int64
+pub struct RosParticipantSocketConfig {
+  priv discovery_socket : @wire.Udp
+  priv user_socket : @wire.Udp
+  priv participant : @rtps_discovery.SpdpParticipantData
+  priv domain_id : UInt32
+  priv first_sequence_number : Int64
+}
+
+///|
+/// Create a borrowed-socket participant configuration.
+pub fn RosParticipantSocketConfig::new(
+  discovery_socket~ : @wire.Udp,
+  user_socket~ : @wire.Udp,
+  participant~ : @rtps_discovery.SpdpParticipantData,
+  domain_id~ : UInt32,
+  first_sequence_number~ : Int64,
+) -> RosParticipantSocketConfig {
+  {
+    discovery_socket,
+    user_socket,
+    participant,
+    domain_id,
+    first_sequence_number,
+  }
 }
 
 ///|
@@ -154,7 +174,11 @@ fn RosParticipant::from_discovery_session_with_socket(
     user_socket,
     user_locator,
     endpoints: LocalEndpointRegistry::new(),
-    dispatcher: RosEndpointDispatcher::new(),
+    // Participant-managed endpoints register routes lazily (for example a
+    // service resolves its remote peer on first use). Retain a bounded window
+    // of datagrams that match no route yet so endpoint reconciliation can
+    // replay them instead of dropping samples that raced ahead of discovery.
+    dispatcher: RosEndpointDispatcher::new_buffering_unmatched(),
     receive_lock: Mutex(),
     user_receive_lock: Mutex(),
     state_lock: Mutex(),
@@ -164,10 +188,12 @@ fn RosParticipant::from_discovery_session_with_socket(
     next_entity_key: 1U,
     discovery_version: 0UL,
     discovery_changed: Cond(),
+    close_signal: RosDispatchSignal::new(),
     external_discovery_pumps: 0,
     external_user_pumps: 0,
     lifecycle: Open,
     fail_endpoint_unregisters: 0,
+    context_consumed: false,
   })
 }
 
@@ -195,11 +221,78 @@ fn RosParticipant::ensure_open_under_lock(
 }
 
 ///|
-/// DDS transport API used by the ROS layer: `ensure_open`.
-pub fn RosParticipant::ensure_open(
+/// Lifecycle check used by participant operations shared with the node's
+/// middleware handle. Unlike `ensure_open`, this does not reject a participant
+/// whose context handle was consumed by `create_node`, because the node shares
+/// the same participant.
+fn RosParticipant::ensure_usable(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
   self.ensure_open_under_lock()
+}
+
+///|
+/// Check the participant lifecycle while holding the state lock at an
+/// operation commit point.
+async fn RosParticipant::ensure_usable_locked(
+  self : RosParticipant,
+) -> Result[Unit, @errors.RosError] {
+  self.state_lock.acquire()
+  defer self.state_lock.release()
+  self.ensure_open_under_lock()
+}
+
+///|
+/// DDS transport API used by the ROS layer: `ensure_open`.
+///
+/// This checks both the socket lifecycle and the context handle state. After
+/// `@rmw.ContextFactory::create_node` consumes the context, the original
+/// context handle is rejected with `InvalidState`; the returned node keeps
+/// operating on the shared participant through its middleware handle.
+pub fn RosParticipant::ensure_open(
+  self : RosParticipant,
+) -> Result[Unit, @errors.RosError] {
+  match self.ensure_open_under_lock() {
+    Err(message) => Err(message)
+    Ok(_) =>
+      if self.context_consumed {
+        Err(
+          @errors.RosError::invalid_state(
+            "the ROS participant context was consumed by create_node",
+          ),
+        )
+      } else {
+        Ok(())
+      }
+  }
+}
+
+///|
+/// Return whether this participant context handle was consumed by
+/// `create_node`.
+fn RosParticipant::is_context_consumed(self : RosParticipant) -> Bool {
+  self.context_consumed
+}
+
+///|
+/// Test hook: make the next `count` endpoint unregistrations fail with an
+/// injected `Io` error before touching the local endpoint registry.
+///
+/// This is not part of the RMW contract; it exists so tests outside this
+/// package can exercise retry behavior for failed endpoint releases.
+pub fn RosParticipant::set_fail_endpoint_unregisters(
+  self : RosParticipant,
+  count : Int32,
+) -> Unit {
+  self.fail_endpoint_unregisters = count
+}
+
+///|
+/// Test hook: return how many injected endpoint unregister failures remain.
+pub fn RosParticipant::fail_endpoint_unregisters(
+  self : RosParticipant,
+) -> Int32 {
+  self.fail_endpoint_unregisters
 }
 
 ///|
@@ -283,14 +376,36 @@ fn OwnedSockets::disarm(self : OwnedSockets) -> Unit {
 /// participants on the same host and domain. Binding conflicts are returned
 /// as errors; use `new_ddsi_auto` to select an unused participant ID
 /// automatically.
-pub(all) struct RosParticipantDdsiConfig {
-  guid_prefix : @core.GuidPrefix
-  vendor_id : @core.VendorId
-  domain_id : UInt32
-  participant_id : UInt32
-  ip : UInt32
-  lease_seconds : Int32
-  first_sequence_number : Int64
+pub struct RosParticipantDdsiConfig {
+  priv guid_prefix : @core.GuidPrefix
+  priv vendor_id : @core.VendorId
+  priv domain_id : UInt32
+  priv participant_id : UInt32
+  priv ip : UInt32
+  priv lease_seconds : Int32
+  priv first_sequence_number : Int64
+}
+
+///|
+/// Create a DDSI participant configuration.
+pub fn RosParticipantDdsiConfig::new(
+  guid_prefix~ : @core.GuidPrefix,
+  vendor_id~ : @core.VendorId,
+  domain_id~ : UInt32,
+  participant_id~ : UInt32,
+  ip~ : UInt32,
+  lease_seconds~ : Int32,
+  first_sequence_number~ : Int64,
+) -> RosParticipantDdsiConfig {
+  {
+    guid_prefix,
+    vendor_id,
+    domain_id,
+    participant_id,
+    ip,
+    lease_seconds,
+    first_sequence_number,
+  }
 }
 
 ///|
@@ -589,7 +704,7 @@ pub fn RosParticipant::allocate_endpoint_id(
   self : RosParticipant,
   kind : Byte,
 ) -> Result[@core.EntityId, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
+  if self.ensure_usable() is Err(message) {
     return Err(message)
   }
   if self.next_entity_key > 0xFFFFFFU {
@@ -651,6 +766,94 @@ pub fn RosParticipant::graph(self : RosParticipant) -> RosDiscoveryGraph {
     self.discovery.graph(),
     self.ros_graph.ros_discovery_snapshot(),
   )
+}
+
+///|
+/// Return the participant's endpoint dispatcher.
+pub fn RosParticipant::dispatcher(
+  self : RosParticipant,
+) -> RosEndpointDispatcher {
+  self.dispatcher
+}
+
+///|
+/// Return the number of routes registered on the participant dispatcher.
+pub fn RosParticipant::route_count(self : RosParticipant) -> Int32 {
+  self.dispatcher.route_count()
+}
+
+///|
+/// Return the participant's ROS graph-discovery state.
+///
+/// The returned value shares its mutable collections with the participant;
+/// scalar fields are copied. Use the participant-level accessors when a
+/// scalar field must be updated.
+pub fn RosParticipant::ros_graph(self : RosParticipant) -> RosGraph {
+  self.ros_graph
+}
+
+///|
+/// Return the next local endpoint entity key.
+pub fn RosParticipant::next_entity_key(self : RosParticipant) -> UInt32 {
+  self.next_entity_key
+}
+
+///|
+/// Set the next local endpoint entity key.
+///
+/// Low-level helper used by tests that need deterministic endpoint
+/// identifiers.
+pub fn RosParticipant::set_next_entity_key(
+  self : RosParticipant,
+  key : UInt32,
+) -> Unit {
+  self.next_entity_key = key
+}
+
+///|
+/// Set the local ROS graph-discovery endpoint identifiers.
+pub fn RosParticipant::set_graph_endpoint_ids(
+  self : RosParticipant,
+  publication_id : @core.EntityId,
+  subscription_id : @core.EntityId,
+) -> Unit {
+  self.ros_graph.set_graph_endpoint_ids(publication_id, subscription_id)
+}
+
+///|
+/// Return the configured local ROS node namespace.
+pub fn RosParticipant::ros_node_namespace(self : RosParticipant) -> String? {
+  self.ros_graph.ros_node_namespace
+}
+
+///|
+/// Return the configured local ROS node name.
+pub fn RosParticipant::ros_node_name(self : RosParticipant) -> String? {
+  self.ros_graph.ros_node_name
+}
+
+///|
+/// Return the cached local ROS graph-discovery sample.
+pub fn RosParticipant::latest_graph_info(
+  self : RosParticipant,
+) -> @ros_types.ParticipantEntitiesInfo? {
+  self.ros_graph.latest_graph_info
+}
+
+///|
+/// Return the local ROS graph publication entity identifier.
+pub fn RosParticipant::graph_publication_id(
+  self : RosParticipant,
+) -> @core.EntityId? {
+  self.ros_graph.graph_publication_id
+}
+
+///|
+/// Return the local ROS graph subscription entity identifier.
+pub fn RosParticipant::graph_subscription_id(
+  self : RosParticipant,
+) -> @core.EntityId? {
+  self.ros_graph.graph_subscription_id
 }
 
 ///|
@@ -885,14 +1088,25 @@ async fn RosParticipant::receive_user_message_locked(
   self : RosParticipant,
 ) -> Result[(@core.Message, @socket.Addr), @errors.RosError] {
   while true {
-    let (datagram, source) = match
-      @wire.receive_rtps_datagram(self.user_socket.socket()) {
-      Ok(value) => value
-      Err(message) =>
-        match self.ensure_open() {
+    // Race the socket receive against participant close so closing a
+    // participant whose user socket is borrowed (and therefore not closed)
+    // still wakes a blocked executor pump promptly.
+    let received = ros_await_or_close(self.close_signal, async fn() {
+      @wire.receive_rtps_datagram(self.user_socket.socket())
+    })
+    let (datagram, source) = match received {
+      Some(Ok(value)) => value
+      Some(Err(message)) =>
+        match self.ensure_usable() {
           Ok(_) => return Err(message)
           Err(closed) => return Err(closed)
         }
+      None =>
+        return Err(
+          @errors.RosError::invalid_state(
+            "the ROS participant was closed while receiving a user message",
+          ),
+        )
     }
     let message = match datagram {
       Decoded(message) => message
@@ -918,7 +1132,12 @@ async fn RosParticipant::receive_and_dispatch_user_message_locked(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  match self.dispatcher.dispatch(message, source) {
+  // Once the datagram has been consumed from the socket, finish dispatching it
+  // even if a racing close or on-demand pump cancellation wins.
+  match
+    @async.protect_from_cancel(async fn() {
+      self.dispatcher.dispatch(message, source)
+    }) {
     Ok(_) => Ok((message, source))
     Err(message) => Err(message)
   }
@@ -934,12 +1153,38 @@ async fn RosParticipant::receive_and_dispatch_user_message_locked(
 pub async fn RosParticipant::receive_user_message(
   self : RosParticipant,
 ) -> Result[(@core.Message, @socket.Addr), @errors.RosError] {
-  if self.ensure_open() is Err(message) {
+  if self.ensure_usable() is Err(message) {
     return Err(message)
   }
   self.user_receive_lock.acquire()
   defer self.user_receive_lock.release()
   self.receive_and_dispatch_user_message_locked()
+}
+
+///|
+/// DDS transport API used by the ROS layer: `try_receive_user_message`.
+///
+/// Receive and dispatch one user-socket datagram only when no other task is
+/// currently receiving from the socket. Returns `Ok(None)` when another
+/// receiver holds the receive lock, so an on-demand `take` can wait for that
+/// receiver to deliver instead of blocking behind an active executor pump.
+pub async fn RosParticipant::try_receive_user_message(
+  self : RosParticipant,
+) -> Result[(@core.Message, @socket.Addr)?, @errors.RosError] {
+  if self.ensure_usable() is Err(message) {
+    return Err(message)
+  }
+  if !self.user_receive_lock.try_acquire() {
+    return Ok(None)
+  }
+  defer self.user_receive_lock.release()
+  if self.ensure_usable() is Err(message) {
+    return Err(message)
+  }
+  match self.receive_and_dispatch_user_message_locked() {
+    Ok(value) => Ok(Some(value))
+    Err(message) => Err(message)
+  }
 }
 
 ///|
@@ -955,7 +1200,7 @@ async fn RosParticipant::pump_user_message_once_to(
   self : RosParticipant,
   dispatcher : RosEndpointDispatcher,
 ) -> Result[Unit, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
+  if self.ensure_usable() is Err(message) {
     return Err(message)
   }
   self.user_receive_lock.acquire()
@@ -995,7 +1240,7 @@ async fn RosParticipant::send_ros_discovery_heartbeats(
 pub async fn RosParticipant::announce_spdp_once(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
+  if self.ensure_usable() is Err(message) {
     return Err(message)
   }
   match self.spdp_socket {
@@ -1034,6 +1279,13 @@ pub async fn RosParticipant::announce_spdp_forever(
 ///
 /// Closing is idempotent: a second call after a completed close returns
 /// `Ok(())`. A transferred participant is rejected with `InvalidState`.
+///
+/// This low-level release path deliberately does not reject a participant
+/// whose context handle was consumed by `create_node`: the node (and its
+/// middleware) may dispose the shared participant even though
+/// `@rmw.Context::close` on the consumed context handle returns
+/// `InvalidState`. Prefer closing the node, which calls the participant's
+/// disposal path when required.
 pub async fn RosParticipant::dispose_and_close(
   self : RosParticipant,
 ) -> Result[Unit, @errors.RosError] {
@@ -1057,8 +1309,8 @@ pub async fn RosParticipant::dispose_and_close(
       }
     }
     participant.lifecycle = Closed
-    participant.dispatcher.wake_all()
-    participant.dispatcher.clear()
+    participant.close_signal.close()
+    participant.dispatcher.close()
     participant.close_resources_under_lock()
     result
   })
@@ -1072,7 +1324,7 @@ pub async fn RosParticipant::dispose_and_close(
 pub async fn RosParticipant::receive_discovery_once(
   self : RosParticipant,
 ) -> Result[(@socket.Addr, @rtps_discovery.DiscoveryEvent), @errors.RosError] {
-  if self.ensure_open() is Err(message) {
+  if self.ensure_usable() is Err(message) {
     return Err(message)
   }
   self.receive_lock.acquire()
@@ -1087,7 +1339,7 @@ async fn RosParticipant::receive_discovery_once_unlocked(
   let (source, event) = match self.discovery.receive_once() {
     Ok(value) => value
     Err(message) =>
-      match self.ensure_open() {
+      match self.ensure_usable() {
         Ok(_) => return Err(message)
         Err(closed) => return Err(closed)
       }
@@ -1119,7 +1371,7 @@ pub async fn RosParticipant::wait_for_discovery(
   predicate : (RosDiscoveryGraph) -> Bool,
   timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosDiscoveryGraph, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
+  if self.ensure_usable() is Err(message) {
     return Err(message)
   }
   let timeout_message = "discovery wait timed out after " +
@@ -1166,7 +1418,7 @@ pub async fn RosParticipant::wait_for_discovery_until(
   timeout_ms : Int32,
   timeout_message : String,
 ) -> Result[RosDiscoveryGraph, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
+  if self.ensure_usable() is Err(message) {
     return Err(message)
   }
   if timeout_ms <= 0 {
@@ -1182,6 +1434,9 @@ pub async fn RosParticipant::wait_for_discovery_until(
   }
   let result = @async.with_timeout_opt(timeout_ms, async fn() {
     while true {
+      if self.ensure_usable() is Err(message) {
+        return Err(message)
+      }
       let version = self.discovery_version
       let updated = self.graph()
       if predicate(updated) {
@@ -1243,6 +1498,13 @@ fn RosParticipant::close_resources_under_lock(self : RosParticipant) -> Unit {
 pub fn RosParticipant::into_parts(
   self : RosParticipant,
 ) -> Result[(@discovery.DiscoveryService, @wire.Udp), @errors.RosError] {
+  if self.context_consumed {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the ROS participant context was consumed by create_node",
+      ),
+    )
+  }
   match self.lifecycle {
     Open => ()
     Closed =>
@@ -1259,8 +1521,8 @@ pub fn RosParticipant::into_parts(
       )
   }
   self.lifecycle = Transferred
-  self.dispatcher.wake_all()
-  self.dispatcher.clear()
+  self.close_signal.close()
+  self.dispatcher.close()
   match self.spdp_socket {
     Some(socket) => socket.close()
     None => ()
@@ -1276,14 +1538,22 @@ pub fn RosParticipant::into_parts(
 /// points, so it is atomic relative to cooperative tasks; async operations
 /// recheck the lifecycle under the state lock before mutating graph or
 /// endpoint state.
+///
+/// This inherent method always releases the underlying participant, including
+/// when the `RosParticipant` context handle was consumed by `create_node`; the
+/// returned node uses it to close the shared participant. In contrast,
+/// `@rmw.Context::close` rejects a consumed context handle with
+/// `InvalidState`, and `RosParticipant::ensure_open` also rejects the consumed
+/// handle so it cannot be used to create endpoints after ownership moved to
+/// the node.
 pub fn RosParticipant::close(self : RosParticipant) -> Unit {
   match self.lifecycle {
     Closed | Transferred => return
     Open => ()
   }
   self.lifecycle = Closed
+  self.close_signal.close()
   self.notify_discovery_change()
-  self.dispatcher.wake_all()
-  self.dispatcher.clear()
+  self.dispatcher.close()
   self.close_resources_under_lock()
 }

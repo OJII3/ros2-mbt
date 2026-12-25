@@ -50,7 +50,7 @@ pub async fn RosNode::create_service_client(
   service : @ros_types.RosService,
   request_type_hash? : String,
   response_type_hash? : String,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosServiceClient, @errors.RosError] {
   let client = match
     self.create_managed_endpoint(
@@ -77,7 +77,7 @@ pub async fn RosNode::create_service_client(
 pub async fn[Req, Res] RosNode::create_service_client_for(
   self : RosNode,
   service_type : @ros_types.RosServiceType[Req, Res],
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosServiceClient, @errors.RosError] {
   self.create_service_client(
     service_type.service(),
@@ -98,7 +98,7 @@ pub async fn RosNode::create_service_server(
   service : @ros_types.RosService,
   request_type_hash? : String,
   response_type_hash? : String,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosServiceServer, @errors.RosError] {
   let server = match
     self.create_managed_endpoint(
@@ -125,7 +125,7 @@ pub async fn RosNode::create_service_server(
 pub async fn[Req, Res] RosNode::create_service_server_for(
   self : RosNode,
   service_type : @ros_types.RosServiceType[Req, Res],
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosServiceServer, @errors.RosError] {
   self.create_service_server(
     service_type.service(),
@@ -141,7 +141,7 @@ pub async fn RosNode::create_action_client(
   self : RosNode,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionClient, @errors.RosError] {
   self.create_managed_endpoint(
     async fn() {
@@ -165,7 +165,7 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_client_for(
   self : RosNode,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   type_hashes : @ros_types.RosActionTypeHashes,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionClient, @errors.RosError] {
   self.create_action_client(action_type.action(), type_hashes, timeout_ms~)
 }
@@ -176,7 +176,7 @@ pub async fn RosNode::create_action_server(
   self : RosNode,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionServer, @errors.RosError] {
   self.create_managed_endpoint(
     async fn() {
@@ -200,7 +200,7 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_server_for(
   self : RosNode,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   type_hashes : @ros_types.RosActionTypeHashes,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionServer, @errors.RosError] {
   self.create_action_server(action_type.action(), type_hashes, timeout_ms~)
 }
@@ -211,7 +211,7 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_server_for(
 pub async fn RosNode::create_parameter_client(
   self : RosNode,
   target : String,
-  timeout_ms~ : Int32 = @discovery.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosParameterClient, @errors.RosError] {
   self.create_managed_endpoint(
     async fn() {

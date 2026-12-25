@@ -175,9 +175,21 @@ async fn RosGraph::set_node_identity(
   if probe.to_cdr_bytes() is Err(message) {
     return Err(message)
   }
+  let previous_namespace = self.ros_node_namespace
+  let previous_name = self.ros_node_name
   self.ros_node_namespace = Some(node_namespace)
   self.ros_node_name = Some(node_name)
-  self.refresh(participant_guid, endpoints)
+  match self.refresh(participant_guid, endpoints) {
+    Ok(_) => Ok(())
+    Err(message) => {
+      // Restore the previous identity so a failed refresh does not leave the
+      // participant with an identity that cannot be replaced.
+      self.ros_node_namespace = previous_namespace
+      self.ros_node_name = previous_name
+      ignore(self.refresh(participant_guid, endpoints))
+      Err(message)
+    }
+  }
 }
 
 ///|
@@ -343,6 +355,19 @@ pub async fn RosGraph::match_subscription(
     @ros_types.validate_ros_discovery_info_endpoint(subscription, Subscription) {
     Ok(_) => ()
     Err(_) => return Ok(())
+  }
+  let qos = match subscription.qos() {
+    Ok(value) => value
+    Err(_) => return Ok(())
+  }
+  // The local graph publication offers TRANSIENT_LOCAL durability. A remote
+  // graph subscription requesting TRANSIENT or PERSISTENT durability is not
+  // compatible with that offer, and those durabilities are not representable
+  // in the RMW graph model. Reject them the same way `match_publication`
+  // rejects unsupported remote publication durability.
+  if qos.durability() != @rtps_discovery.DURABILITY_VOLATILE &&
+    qos.durability() != @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
+    return Ok(())
   }
   if !@dds_core.ros_endpoint_has_udp_v4_locator(subscription) {
     return Ok(())

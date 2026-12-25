@@ -1,12 +1,32 @@
 ///|
 /// `socket` is borrowed; the caller retains ownership and closes it.
-pub(all) struct ReliableRosDiscoveryPublisherConfig {
-  socket : @wire.Udp
-  guid_prefix : @core.GuidPrefix
-  vendor_id : @core.VendorId
-  writer_id : @core.EntityId
-  subscription : @rtps_discovery.SedpEndpointData
-  first_sequence_number : Int64
+pub struct ReliableRosDiscoveryPublisherConfig {
+  priv socket : @wire.Udp
+  priv guid_prefix : @core.GuidPrefix
+  priv vendor_id : @core.VendorId
+  priv writer_id : @core.EntityId
+  priv subscription : @rtps_discovery.SedpEndpointData
+  priv first_sequence_number : Int64
+}
+
+///|
+/// Create a reliable ROS graph-discovery publisher configuration.
+pub fn ReliableRosDiscoveryPublisherConfig::new(
+  socket~ : @wire.Udp,
+  guid_prefix~ : @core.GuidPrefix,
+  vendor_id~ : @core.VendorId,
+  writer_id~ : @core.EntityId,
+  subscription~ : @rtps_discovery.SedpEndpointData,
+  first_sequence_number~ : Int64,
+) -> ReliableRosDiscoveryPublisherConfig {
+  {
+    socket,
+    guid_prefix,
+    vendor_id,
+    writer_id,
+    subscription,
+    first_sequence_number,
+  }
 }
 
 ///|
@@ -141,12 +161,24 @@ async fn ReliableRosDiscoveryPublisher::handle_message(
 
 ///|
 /// `socket` is borrowed; the caller retains ownership and closes it.
-pub(all) struct ReliableRosDiscoverySubscriptionConfig {
-  socket : @wire.Udp
-  guid_prefix : @core.GuidPrefix
-  vendor_id : @core.VendorId
-  reader_id : @core.EntityId
-  publication : @rtps_discovery.SedpEndpointData
+pub struct ReliableRosDiscoverySubscriptionConfig {
+  priv socket : @wire.Udp
+  priv guid_prefix : @core.GuidPrefix
+  priv vendor_id : @core.VendorId
+  priv reader_id : @core.EntityId
+  priv publication : @rtps_discovery.SedpEndpointData
+}
+
+///|
+/// Create a reliable ROS graph-discovery subscription configuration.
+pub fn ReliableRosDiscoverySubscriptionConfig::new(
+  socket~ : @wire.Udp,
+  guid_prefix~ : @core.GuidPrefix,
+  vendor_id~ : @core.VendorId,
+  reader_id~ : @core.EntityId,
+  publication~ : @rtps_discovery.SedpEndpointData,
+) -> ReliableRosDiscoverySubscriptionConfig {
+  { socket, guid_prefix, vendor_id, reader_id, publication, }
 }
 
 ///|

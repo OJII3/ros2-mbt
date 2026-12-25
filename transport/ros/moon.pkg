@@ -1,5 +1,5 @@
 import {
-  "OJII3/ros2-mbt/transport/wire",
+  "OJII3/ros2-mbt/rmw/dds/core" @dds_core,
 } for "wbtest"
 
 import {
@@ -12,9 +12,6 @@ import {
   "OJII3/ros2-mbt/ros" @ros_types,
   "OJII3/ros2-mbt/rmw",
   "OJII3/ros2-mbt/rmw/dds" @rmw_dds,
-  "OJII3/ros2-mbt/rtps/core",
-  "OJII3/ros2-mbt/rtps/discovery" @rtps_discovery,
-  "OJII3/ros2-mbt/transport/discovery",
   "OJII3/ros2-mbt/errors",
 }
 
