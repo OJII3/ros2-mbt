@@ -191,7 +191,7 @@ pub fn DdsCore::create_publisher(
   options : @rmw.PublisherOptions,
   now_ms : Int64,
 ) -> Result[UInt64, @errors.RosError] {
-  ignore(now_ms)
+  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -233,6 +233,7 @@ pub fn DdsCore::create_publisher(
     type_hash,
     endpoint_guid,
     endpoint,
+    now_ms,
   )
 }
 
@@ -247,7 +248,7 @@ pub fn DdsCore::create_subscription(
   options : @rmw.SubscriptionOptions,
   now_ms : Int64,
 ) -> Result[UInt64, @errors.RosError] {
-  ignore(now_ms)
+  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -288,6 +289,160 @@ pub fn DdsCore::create_subscription(
     sedp_qos,
     endpoint_guid,
     endpoint,
+    now_ms,
+  )
+}
+
+///|
+/// Validate the QoS of an internal endpoint.
+///
+/// Internal endpoints are the only endpoints allowed to use transient-local
+/// durability; user topics stay volatile-only.
+fn core_validate_internal_qos(
+  qos : @rtps_discovery.SedpQos,
+) -> Result[Unit, @errors.RosError] {
+  if qos.reliability() != @rtps_discovery.RELIABILITY_BEST_EFFORT &&
+    qos.reliability() != @rtps_discovery.RELIABILITY_RELIABLE {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "internal endpoint reliability QoS is invalid",
+      ),
+    )
+  }
+  if qos.durability() != @rtps_discovery.DURABILITY_VOLATILE &&
+    qos.durability() != @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
+    return Err(
+      @errors.RosError::unsupported(
+        "only volatile and transient-local durability are supported for internal endpoints",
+      ),
+    )
+  }
+  validate_ros_sedp_qos(qos, "internal")
+}
+
+///|
+/// Validate an optional internal endpoint type hash.
+fn core_validate_internal_type_hash(
+  type_hash : String?,
+) -> Result[String?, @errors.RosError] {
+  match type_hash {
+    Some(hash) if hash != "" =>
+      if @ros_types.ros_type_hash_is_valid(hash) {
+        Ok(Some(hash))
+      } else {
+        Err(
+          @errors.RosError::invalid_argument(
+            "the ROS type hash is not a valid RIHS01 hash: " + hash,
+          ),
+        )
+      }
+    _ => Ok(None)
+  }
+}
+
+///|
+/// Register an internal publisher with an explicit DDS topic/type identity,
+/// QoS, and entity id.
+///
+/// Unlike `create_publisher`, this bypasses the user-topic volatile
+/// restriction and accepts transient-local durability. It is intended for
+/// internal endpoints such as `ros_discovery_info`.
+pub fn DdsCore::create_internal_publisher(
+  self : DdsCore,
+  dds_topic_name : String,
+  dds_type_name : String,
+  qos : @rtps_discovery.SedpQos,
+  endpoint_id : @rtps_core.EntityId,
+  now_ms : Int64,
+  type_hash? : String,
+) -> Result[UInt64, @errors.RosError] {
+  self.last_now_ms = now_ms
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
+  }
+  match core_validate_internal_qos(qos) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let validated_hash = match core_validate_internal_type_hash(type_hash) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let endpoint_guid = @rtps_core.Guid::new(
+    self.participant_guid().prefix(),
+    endpoint_id,
+  )
+  let endpoint = match
+    sedp_topic_endpoint(
+      Publication,
+      endpoint_guid,
+      dds_topic_name,
+      dds_type_name,
+      qos,
+      validated_hash,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let endpoint = endpoint.with_participant_guid(self.participant_guid())
+  for locator in self.user_locators {
+    endpoint.add_unicast_locator(locator)
+  }
+  self.register_publisher(
+    dds_topic_name, dds_type_name, qos, validated_hash, endpoint_guid, endpoint,
+    now_ms,
+  )
+}
+
+///|
+/// Register an internal subscription with an explicit DDS topic/type identity,
+/// QoS, and entity id.
+///
+/// Unlike `create_subscription`, this bypasses the user-topic volatile
+/// restriction and accepts transient-local durability.
+pub fn DdsCore::create_internal_subscription(
+  self : DdsCore,
+  dds_topic_name : String,
+  dds_type_name : String,
+  qos : @rtps_discovery.SedpQos,
+  endpoint_id : @rtps_core.EntityId,
+  now_ms : Int64,
+  type_hash? : String,
+) -> Result[UInt64, @errors.RosError] {
+  self.last_now_ms = now_ms
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
+  }
+  match core_validate_internal_qos(qos) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let validated_hash = match core_validate_internal_type_hash(type_hash) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let endpoint_guid = @rtps_core.Guid::new(
+    self.participant_guid().prefix(),
+    endpoint_id,
+  )
+  let endpoint = match
+    sedp_topic_endpoint(
+      Subscription,
+      endpoint_guid,
+      dds_topic_name,
+      dds_type_name,
+      qos,
+      validated_hash,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let endpoint = endpoint.with_participant_guid(self.participant_guid())
+  for locator in self.user_locators {
+    endpoint.add_unicast_locator(locator)
+  }
+  self.register_subscription(
+    dds_topic_name, dds_type_name, qos, endpoint_guid, endpoint, now_ms,
   )
 }
 
@@ -303,6 +458,7 @@ fn DdsCore::register_publisher(
   type_hash : String?,
   endpoint_guid : @rtps_core.Guid,
   endpoint : @rtps_discovery.SedpEndpointData,
+  now_ms : Int64,
 ) -> Result[UInt64, @errors.RosError] {
   let (history_policy, max_history_samples, max_history_bytes) = match
     sedp_qos.history() {
@@ -335,6 +491,8 @@ fn DdsCore::register_publisher(
     max_history_samples,
     max_history_bytes,
     next_sequence_number: 1L,
+    last_payload: None,
+    replay_pending: false,
     targets: [],
     closed: false,
   }
@@ -357,6 +515,15 @@ fn DdsCore::register_publisher(
       return Err(message)
     }
   }
+  match self.refresh_ros_graph(now_ms) {
+    Ok(_) => ()
+    Err(message) => {
+      self.publishers[publisher_index].closed = true
+      self.remove_local_endpoint(endpoint_guid)
+      ignore(self.announce_local_endpoint(endpoint, true))
+      return Err(message)
+    }
+  }
   self.emit_graph_changed()
   Ok(id)
 }
@@ -371,6 +538,7 @@ fn DdsCore::register_subscription(
   sedp_qos : @rtps_discovery.SedpQos,
   endpoint_guid : @rtps_core.Guid,
   endpoint : @rtps_discovery.SedpEndpointData,
+  now_ms : Int64,
 ) -> Result[UInt64, @errors.RosError] {
   let (queue_capacity, drop_oldest) = match sedp_qos.history() {
     @rtps_discovery.HISTORY_KEEP_LAST => (sedp_qos.depth(), true)
@@ -406,6 +574,15 @@ fn DdsCore::register_subscription(
     Err(message) => {
       self.subscriptions[subscription_index].closed = true
       self.remove_local_endpoint(endpoint_guid)
+      return Err(message)
+    }
+  }
+  match self.refresh_ros_graph(now_ms) {
+    Ok(_) => ()
+    Err(message) => {
+      self.subscriptions[subscription_index].closed = true
+      self.remove_local_endpoint(endpoint_guid)
+      ignore(self.announce_local_endpoint(endpoint, true))
       return Err(message)
     }
   }
@@ -464,6 +641,14 @@ pub fn DdsCore::close_publisher(
         Err(message) => return Err(message)
       }
       ignore(self.local_endpoints.remove(endpoint_index))
+      if self.graph_publication_core_id == Some(id) {
+        self.graph_publication_core_id = None
+        self.latest_graph_info = None
+      }
+      match self.refresh_ros_graph(self.last_now_ms) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
       self.emit_graph_changed()
     }
     None => ()
@@ -500,6 +685,13 @@ pub fn DdsCore::close_subscription(
         Err(message) => return Err(message)
       }
       ignore(self.local_endpoints.remove(endpoint_index))
+      if self.graph_subscription_core_id == Some(id) {
+        self.graph_subscription_core_id = None
+      }
+      match self.refresh_ros_graph(self.last_now_ms) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
       self.emit_graph_changed()
     }
     None => ()
@@ -510,6 +702,7 @@ pub fn DdsCore::close_subscription(
 ///|
 fn DdsCore::reconcile_publishers(
   self : DdsCore,
+  now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
   for index in 0..<self.publishers.length() {
     if !self.publishers[index].closed {
@@ -519,7 +712,7 @@ fn DdsCore::reconcile_publishers(
       }
     }
   }
-  Ok(())
+  self.replay_pending_publishers(now_ms)
 }
 
 ///|
@@ -583,6 +776,10 @@ fn DdsCore::reconcile_publisher_at(
     let target = match self.create_writer_target(publisher, subscription) {
       Ok(value) => value
       Err(message) => return Err(message)
+    }
+    if publisher.sedp_qos.durability() ==
+      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
+      publisher.replay_pending = true
     }
     retained.push(target)
   }
@@ -787,6 +984,7 @@ fn DdsCore::publish_at(
   now_ms : Int64,
   related_sample_identity? : @rtps_core.SampleIdentity,
 ) -> Result[Int64, @errors.RosError] {
+  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -803,6 +1001,8 @@ fn DdsCore::publish_at(
   if publisher.closed {
     return Err(@errors.RosError::invalid_state("the publisher is closed"))
   }
+  publisher.last_payload = Some(payload)
+  publisher.replay_pending = false
   let sequence_number = publisher.next_sequence_number
   if publisher.targets.length() == 0 {
     if sequence_number == 0x7FFFFFFFFFFFFFFFL {
@@ -861,6 +1061,7 @@ fn DdsCore::publish_at(
   } else {
     publisher.next_sequence_number = sequence_number + 1L
   }
+  publisher.replay_pending = false
   for entry in prepared {
     match entry.prepared {
       PreparedReliable(value) =>
@@ -1041,6 +1242,17 @@ fn DdsCore::deliver_subscription_sample(
   target : CoreReaderTarget,
   data : @rtps_core.DataSubmessage,
 ) -> Result[Bool, @errors.RosError] {
+  match self.graph_subscription_core_id {
+    Some(graph_subscription_id) =>
+      if graph_subscription_id == subscription.id {
+        match self.handle_graph_subscription_sample(data.serialized_payload()) {
+          Ok(_) => ()
+          Err(message) => return Err(message)
+        }
+        return Ok(false)
+      }
+    None => ()
+  }
   match
     self.find_service_client_index_by_response_subscription(subscription.id) {
     Some(index) => {

@@ -57,6 +57,8 @@ pub fn DdsCore::close_publisher(Self, UInt64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::close_service(Self, UInt64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::close_subscription(Self, UInt64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::create_client(Self, @rmw.ServiceOptions, Int64) -> Result[UInt64, @errors.RosError]
+pub fn DdsCore::create_internal_publisher(Self, String, String, @discovery.SedpQos, @OJII3/ros2-mbt/rtps/core.EntityId, Int64, type_hash? : String) -> Result[UInt64, @errors.RosError]
+pub fn DdsCore::create_internal_subscription(Self, String, String, @discovery.SedpQos, @OJII3/ros2-mbt/rtps/core.EntityId, Int64, type_hash? : String) -> Result[UInt64, @errors.RosError]
 pub fn DdsCore::create_publisher(Self, @rmw.PublisherOptions, Int64) -> Result[UInt64, @errors.RosError]
 pub fn DdsCore::create_service(Self, @rmw.ServiceOptions, Int64) -> Result[UInt64, @errors.RosError]
 pub fn DdsCore::create_subscription(Self, @rmw.SubscriptionOptions, Int64) -> Result[UInt64, @errors.RosError]
@@ -65,7 +67,9 @@ pub fn DdsCore::dispose_and_close(Self, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::graph(Self) -> @rmw.Graph
 pub fn DdsCore::is_closed(Self) -> Bool
 pub fn DdsCore::is_started(Self) -> Bool
+pub fn DdsCore::latest_ros_discovery_info(Self) -> @rmw_dds_common.ParticipantEntitiesInfo?
 pub fn DdsCore::local_discovery_locator(Self) -> @OJII3/ros2-mbt/rtps/core.Locator?
+pub fn DdsCore::local_endpoints(Self) -> Array[@discovery.SedpEndpointData]
 pub fn DdsCore::local_user_locator(Self) -> @OJII3/ros2-mbt/rtps/core.Locator?
 pub fn DdsCore::new(DdsCoreConfig) -> Result[Self, @errors.RosError]
 pub fn DdsCore::next_deadline_ms(Self) -> Int64?
@@ -79,8 +83,12 @@ pub fn DdsCore::publisher_matched_subscription_count(Self, UInt64) -> Result[Int
 pub fn DdsCore::publisher_next_sequence_number(Self, UInt64) -> Result[Int64, @errors.RosError]
 pub fn DdsCore::request(Self, UInt64, Bytes, Int64) -> Result[@rmw.RequestToken, @errors.RosError]
 pub fn DdsCore::respond(Self, UInt64, @rmw.ServiceRequest, Bytes, Int64) -> Result[Unit, @errors.RosError]
+pub fn DdsCore::ros_discovery_graph(Self) -> RosDiscoveryGraph
+pub fn DdsCore::ros_node_name(Self) -> String?
+pub fn DdsCore::ros_node_namespace(Self) -> String?
 pub fn DdsCore::service_matched_client_count(Self, UInt64) -> Result[Int32, @errors.RosError]
 pub fn DdsCore::service_pending_request_count(Self, UInt64) -> Result[Int32, @errors.RosError]
+pub fn DdsCore::set_node_identity(Self, String, String, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::start(Self, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::subscription_count(Self) -> Int32
 pub fn DdsCore::subscription_matched_publication_count(Self, UInt64) -> Result[Int32, @errors.RosError]
@@ -123,6 +131,27 @@ pub(all) enum Event {
   Closed
   EndpointError(UInt64, @errors.RosError)
 }
+
+pub struct RosDiscoveryGraph {
+  // private fields
+}
+pub fn RosDiscoveryGraph::find_compatible_publications(Self, @discovery.SedpEndpointData) -> Result[Array[@discovery.SedpEndpointData], @errors.RosError]
+pub fn RosDiscoveryGraph::find_publications(Self, String, String) -> Array[@discovery.SedpEndpointData]
+pub fn RosDiscoveryGraph::find_subscriptions(Self, String, String) -> Array[@discovery.SedpEndpointData]
+pub fn RosDiscoveryGraph::ingest(Self, @discovery.DiscoveryEvent) -> Unit
+pub fn RosDiscoveryGraph::ingest_ros_discovery_info(Self, @rmw_dds_common.ParticipantEntitiesInfo) -> Unit
+pub fn RosDiscoveryGraph::new() -> Self
+pub fn RosDiscoveryGraph::participant_count(Self) -> Int32
+pub fn RosDiscoveryGraph::participant_vendor_id(Self, @OJII3/ros2-mbt/rtps/core.Guid) -> @OJII3/ros2-mbt/rtps/core.VendorId?
+pub fn RosDiscoveryGraph::participants(Self) -> Array[@discovery.SpdpParticipantData]
+pub fn RosDiscoveryGraph::publication_count(Self) -> Int32
+pub fn RosDiscoveryGraph::publications(Self) -> Array[@discovery.SedpEndpointData]
+pub fn RosDiscoveryGraph::ros_participant_count(Self) -> Int32
+pub fn RosDiscoveryGraph::ros_participants(Self) -> Array[@rmw_dds_common.ParticipantEntitiesInfo]
+pub fn RosDiscoveryGraph::snapshot(Self) -> Self
+pub fn RosDiscoveryGraph::subscription_count(Self) -> Int32
+pub fn RosDiscoveryGraph::subscriptions(Self) -> Array[@discovery.SedpEndpointData]
+pub fn RosDiscoveryGraph::to_rmw_graph(Self) -> @rmw.Graph
 
 // Type aliases
 

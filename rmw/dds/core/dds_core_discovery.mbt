@@ -2,6 +2,7 @@
 fn DdsCore::handle_discovery_events(
   self : DdsCore,
   events : Array[@rtps_discovery.DiscoveryEvent],
+  now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
   let mut graph_changed = false
   let mut publishers_need_reconcile = false
@@ -55,7 +56,7 @@ fn DdsCore::handle_discovery_events(
     }
   }
   if publishers_need_reconcile {
-    match self.reconcile_publishers() {
+    match self.reconcile_publishers(now_ms) {
       Ok(_) => ()
       Err(message) => self.emit_endpoint_error(0UL, message)
     }

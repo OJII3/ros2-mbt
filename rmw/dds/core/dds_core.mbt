@@ -4,7 +4,7 @@
 pub struct DdsCore {
   priv config : DdsCoreConfig
   priv engine : @rtps_discovery.DiscoveryEngine
-  priv discovery_graph : @rtps_discovery.DiscoveryGraph
+  priv discovery_graph : RosDiscoveryGraph
   priv local_endpoints : Array[@rtps_discovery.SedpEndpointData]
   priv publishers : Array[CorePublisher]
   priv subscriptions : Array[CoreSubscription]
@@ -19,6 +19,12 @@ pub struct DdsCore {
   priv mut next_spdp_announce_ms : Int64?
   priv mut started : Bool
   priv mut closed : Bool
+  priv mut ros_node_namespace : String?
+  priv mut ros_node_name : String?
+  priv mut latest_graph_info : @ros_types.ParticipantEntitiesInfo?
+  priv mut graph_publication_core_id : UInt64?
+  priv mut graph_subscription_core_id : UInt64?
+  priv mut last_now_ms : Int64
   priv user_locators : Array[@rtps_core.Locator]
 }
 
@@ -71,7 +77,7 @@ pub fn DdsCore::new(
   Ok({
     config: stored_config,
     engine,
-    discovery_graph: @rtps_discovery.DiscoveryGraph::new(),
+    discovery_graph: RosDiscoveryGraph::new(),
     local_endpoints: [],
     publishers: [],
     subscriptions: [],
@@ -86,6 +92,12 @@ pub fn DdsCore::new(
     next_spdp_announce_ms: None,
     started: false,
     closed: false,
+    ros_node_namespace: None,
+    ros_node_name: None,
+    latest_graph_info: None,
+    graph_publication_core_id: None,
+    graph_subscription_core_id: None,
+    last_now_ms: 0L,
     user_locators,
   })
 }
@@ -149,6 +161,7 @@ pub fn DdsCore::start(
   self : DdsCore,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
+  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -212,6 +225,7 @@ pub fn DdsCore::on_datagram(
   bytes : Bytes,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
+  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -225,7 +239,7 @@ pub fn DdsCore::on_datagram(
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      self.apply_discovery_effects(effects)
+      self.apply_discovery_effects(effects, now_ms)
     }
     User => self.handle_user_message(message, source, now_ms)
   }
@@ -238,11 +252,12 @@ pub fn DdsCore::on_deadline(
   self : DdsCore,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
+  self.last_now_ms = now_ms
   if self.closed {
     return Ok(())
   }
   let effects = self.engine.advance(now_ms)
-  match self.apply_discovery_effects(effects) {
+  match self.apply_discovery_effects(effects, now_ms) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
@@ -308,7 +323,7 @@ pub fn DdsCore::close(
   self : DdsCore,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  ignore(now_ms)
+  self.last_now_ms = now_ms
   if self.closed {
     return Ok(())
   }
@@ -368,22 +383,81 @@ pub fn DdsCore::dispose_and_close(
 }
 
 ///|
-/// Return a snapshot of the ROS graph built from local and discovered SEDP
-/// endpoints. Node names are empty because this core does not advertise
-/// `ros_discovery_info`.
+/// Return a snapshot of the ROS graph built from discovered SEDP endpoints,
+/// received `ros_discovery_info` samples, and local endpoints.
+///
+/// When the local node identity is configured, a local
+/// `ParticipantEntitiesInfo` sample is synthesized so local endpoints map to
+/// the local node. Local graph-discovery endpoints are excluded.
 pub fn DdsCore::graph(self : DdsCore) -> @rmw.Graph {
-  let endpoints : Array[@rtps_discovery.SedpEndpointData] = []
+  let participants = self.discovery_graph.ros_participants()
+  match (self.ros_node_namespace, self.ros_node_name) {
+    (Some(_), Some(_)) =>
+      match self.local_participant_entities_info() {
+        Ok(info) => participants.push(info)
+        Err(_) => ()
+      }
+    _ => ()
+  }
+  let endpoints = self.discovery_graph.publications()
+  for endpoint in self.discovery_graph.subscriptions() {
+    endpoints.push(endpoint)
+  }
   for endpoint in self.local_endpoints {
-    endpoints.push(endpoint.copy())
+    if endpoint.topic_name() == @ros_types.ROS_DISCOVERY_INFO_TOPIC_NAME {
+      continue
+    }
+    let gid = endpoint.endpoint_guid()
+    let mut exists = false
+    for known in endpoints {
+      if known.endpoint_guid() == gid {
+        exists = true
+        break
+      }
+    }
+    if !exists {
+      endpoints.push(endpoint.copy())
+    }
   }
-  for publication in self.discovery_graph.publications() {
-    endpoints.push(publication)
-  }
-  for subscription in self.discovery_graph.subscriptions() {
-    endpoints.push(subscription)
-  }
-  let participants : Array[@ros_types.ParticipantEntitiesInfo] = []
   rmw_graph_from_endpoints(participants, endpoints)
+}
+
+///|
+/// Return a snapshot of the ROS discovery graph, including discovered SEDP
+/// endpoints and `ros_discovery_info` participant samples.
+pub fn DdsCore::ros_discovery_graph(self : DdsCore) -> RosDiscoveryGraph {
+  self.discovery_graph.snapshot()
+}
+
+///|
+/// Return the configured local ROS node name, if any.
+pub fn DdsCore::ros_node_name(self : DdsCore) -> String? {
+  self.ros_node_name
+}
+
+///|
+/// Return the configured local ROS node namespace, if any.
+pub fn DdsCore::ros_node_namespace(self : DdsCore) -> String? {
+  self.ros_node_namespace
+}
+
+///|
+/// Return the latest `ParticipantEntitiesInfo` retained for graph publication.
+pub fn DdsCore::latest_ros_discovery_info(
+  self : DdsCore,
+) -> @ros_types.ParticipantEntitiesInfo? {
+  match self.latest_graph_info {
+    Some(info) => Some(info.copy())
+    None => None
+  }
+}
+
+///|
+/// Return a snapshot of the locally registered SEDP endpoints.
+pub fn DdsCore::local_endpoints(
+  self : DdsCore,
+) -> Array[@rtps_discovery.SedpEndpointData] {
+  self.local_endpoints.map(fn(endpoint) { endpoint.copy() })
 }
 
 ///|
@@ -589,12 +663,13 @@ fn DdsCore::apply_discovery_outputs(
 fn DdsCore::apply_discovery_effects(
   self : DdsCore,
   effects : @rtps_discovery.DiscoveryEffects,
+  now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
   match self.apply_discovery_outputs(effects.outgoing) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
-  self.handle_discovery_events(effects.events)
+  self.handle_discovery_events(effects.events, now_ms)
 }
 
 ///|

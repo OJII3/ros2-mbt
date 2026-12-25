@@ -28,6 +28,8 @@ priv struct CorePublisher {
   max_history_samples : Int32
   max_history_bytes : Int32
   mut next_sequence_number : Int64
+  mut last_payload : Bytes?
+  mut replay_pending : Bool
   mut targets : Array[CoreWriterTarget]
   mut closed : Bool
 }

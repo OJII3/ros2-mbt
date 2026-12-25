@@ -94,6 +94,26 @@ pub fn ros_topic_to_sedp(
   qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),
   type_hash? : String,
 ) -> Result[@rtps_discovery.SedpEndpointData, @errors.RosError] {
+  sedp_topic_endpoint(
+    kind,
+    endpoint_guid,
+    topic.dds_name(),
+    topic.dds_type_name(),
+    qos,
+    type_hash,
+  )
+}
+
+///|
+/// Project explicit DDS topic and type names into RTPS SEDP endpoint metadata.
+fn sedp_topic_endpoint(
+  kind : @rtps_discovery.SedpEndpointKind,
+  endpoint_guid : @rtps_core.Guid,
+  topic_name : String,
+  type_name : String,
+  qos : @rtps_discovery.SedpQos,
+  type_hash : String?,
+) -> Result[@rtps_discovery.SedpEndpointData, @errors.RosError] {
   if qos.reliability() != @rtps_discovery.RELIABILITY_BEST_EFFORT &&
     qos.reliability() != @rtps_discovery.RELIABILITY_RELIABLE {
     return Err(
@@ -110,10 +130,7 @@ pub fn ros_topic_to_sedp(
     Err(message) => return Err(message)
   }
   @rtps_discovery.SedpEndpointData::new(
-    kind,
-    endpoint_guid,
-    topic.dds_name(),
-    topic.dds_type_name(),
+    kind, endpoint_guid, topic_name, type_name,
   ).map(fn(endpoint) {
     endpoint.add_parameter(
       @rtps_discovery.qos_reliability(qos.reliability(), 0, 0),

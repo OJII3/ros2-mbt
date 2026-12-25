@@ -350,7 +350,7 @@ pub fn DdsCore::create_client(
   options : @rmw.ServiceOptions,
   now_ms : Int64,
 ) -> Result[UInt64, @errors.RosError] {
-  ignore(now_ms)
+  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -408,6 +408,7 @@ pub fn DdsCore::create_client(
       request_hash,
       request_guid,
       request_endpoint,
+      now_ms,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -419,6 +420,7 @@ pub fn DdsCore::create_client(
       sedp_qos,
       response_guid,
       response_endpoint,
+      now_ms,
     ) {
     Ok(value) => value
     Err(message) => {
@@ -454,7 +456,7 @@ pub fn DdsCore::create_service(
   options : @rmw.ServiceOptions,
   now_ms : Int64,
 ) -> Result[UInt64, @errors.RosError] {
-  ignore(now_ms)
+  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -511,6 +513,7 @@ pub fn DdsCore::create_service(
       sedp_qos,
       request_guid,
       request_endpoint,
+      now_ms,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -523,6 +526,7 @@ pub fn DdsCore::create_service(
       response_hash,
       response_guid,
       response_endpoint,
+      now_ms,
     ) {
     Ok(value) => value
     Err(message) => {
@@ -559,6 +563,7 @@ pub fn DdsCore::request(
   payload : Bytes,
   now_ms : Int64,
 ) -> Result[@rmw.RequestToken, @errors.RosError] {
+  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -735,6 +740,7 @@ pub fn DdsCore::respond(
   payload : Bytes,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
+  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
