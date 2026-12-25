@@ -66,6 +66,8 @@ pub const RELIABILITY_BEST_EFFORT : UInt32 = 1
 
 pub const RELIABILITY_RELIABLE : UInt32 = 2
 
+pub fn new_ddsi_participant(DdsiParticipantConfig) -> Result[SpdpParticipantData, @errors.RosError]
+
 pub fn qos_data_representation(Array[UInt16]) -> @core.Parameter
 
 pub fn qos_deadline(Int32, UInt32) -> @core.Parameter
@@ -105,6 +107,15 @@ pub fn sender_control_counts(DiscoverySender, @core.GuidPrefix, SedpEndpointKind
 // Errors
 
 // Types and methods
+pub(all) struct DdsiParticipantConfig {
+  guid_prefix : @core.GuidPrefix
+  vendor_id : @core.VendorId
+  domain_id : UInt32
+  participant_id : UInt32
+  ip : UInt32
+  lease_seconds : Int32
+}
+
 pub(all) struct DiscoveryEffects {
   outgoing : Array[DiscoveryOutput]
   events : Array[DiscoveryEvent]
@@ -139,6 +150,23 @@ pub(all) enum DiscoveryEvent {
   EndpointRemoved(SedpEndpointKind, @core.Guid)
   ParticipantRemoved(@core.Guid)
 }
+
+pub struct DiscoveryGraph {
+  // private fields
+}
+pub fn DiscoveryGraph::find_compatible_publications(Self, SedpEndpointData) -> Result[Array[SedpEndpointData], @errors.RosError]
+pub fn DiscoveryGraph::find_publications(Self, String, String) -> Array[SedpEndpointData]
+pub fn DiscoveryGraph::find_subscriptions(Self, String, String) -> Array[SedpEndpointData]
+pub fn DiscoveryGraph::ingest(Self, DiscoveryEvent) -> Unit
+pub fn DiscoveryGraph::new() -> Self
+pub fn DiscoveryGraph::participant_count(Self) -> Int32
+pub fn DiscoveryGraph::participant_vendor_id(Self, @core.Guid) -> @core.VendorId?
+pub fn DiscoveryGraph::participants(Self) -> Array[SpdpParticipantData]
+pub fn DiscoveryGraph::publication_count(Self) -> Int32
+pub fn DiscoveryGraph::publications(Self) -> Array[SedpEndpointData]
+pub fn DiscoveryGraph::snapshot(Self) -> Self
+pub fn DiscoveryGraph::subscription_count(Self) -> Int32
+pub fn DiscoveryGraph::subscriptions(Self) -> Array[SedpEndpointData]
 
 pub(all) struct DiscoveryOutput {
   message : @core.Message

@@ -1,0 +1,113 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "OJII3/ros2-mbt/rmw/dds/runtime"
+
+import {
+  "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/rmw",
+  "moonbitlang/core/async",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct ClientHandle {
+  // private fields
+}
+pub async fn ClientHandle::call(Self, Bytes) -> Result[Bytes, @errors.RosError]
+pub fn ClientHandle::close(Self) -> Result[Unit, @errors.RosError]
+pub fn ClientHandle::is_active(Self) -> Bool
+pub fn ClientHandle::matched_server_count(Self) -> Result[Int32, @errors.RosError]
+pub fn ClientHandle::pending_response_count(Self) -> Result[Int32, @errors.RosError]
+pub fn ClientHandle::qos(Self) -> @rmw.Qos
+pub async fn ClientHandle::receive_response(Self, @rmw.RequestToken) -> Result[Bytes, @errors.RosError]
+pub fn ClientHandle::request(Self, Bytes) -> Result[@rmw.RequestToken, @errors.RosError]
+pub fn ClientHandle::request_type_hash(Self) -> String
+pub fn ClientHandle::response_type_hash(Self) -> String
+pub fn ClientHandle::service_name(Self) -> String
+pub fn ClientHandle::try_receive_response(Self, @rmw.RequestToken) -> Result[Bytes?, @errors.RosError]
+pub fn ClientHandle::type_name(Self) -> String
+pub impl @rmw.Client for ClientHandle
+
+pub struct DdsParticipant {
+  // private fields
+}
+pub fn DdsParticipant::change_version(Self) -> UInt64
+pub async fn DdsParticipant::close(Self) -> Result[Unit, @errors.RosError]
+pub fn DdsParticipant::create_client(Self, @rmw.ServiceOptions) -> Result[ClientHandle, @errors.RosError]
+pub fn DdsParticipant::create_internal_publisher(Self, String, String, @rmw.Qos, String) -> Result[PublisherHandle, @errors.RosError]
+pub fn DdsParticipant::create_internal_subscription(Self, String, String, @rmw.Qos, String) -> Result[SubscriptionHandle, @errors.RosError]
+pub fn DdsParticipant::create_publisher(Self, @rmw.PublisherOptions) -> Result[PublisherHandle, @errors.RosError]
+pub fn DdsParticipant::create_service(Self, @rmw.ServiceOptions) -> Result[ServiceHandle, @errors.RosError]
+pub fn DdsParticipant::create_subscription(Self, @rmw.SubscriptionOptions) -> Result[SubscriptionHandle, @errors.RosError]
+pub async fn DdsParticipant::dispose_and_close(Self) -> Result[Unit, @errors.RosError]
+pub fn DdsParticipant::graph(Self) -> @rmw.Graph
+pub fn DdsParticipant::is_closed(Self) -> Bool
+pub fn DdsParticipant::is_driver_running(Self) -> Bool
+pub fn DdsParticipant::is_driver_started(Self) -> Bool
+pub fn DdsParticipant::last_endpoint_error(Self) -> @errors.RosError?
+pub fn DdsParticipant::last_send_error(Self) -> @errors.RosError?
+pub fn DdsParticipant::local_user_locator(Self) -> @OJII3/ros2-mbt/rtps/core.Locator?
+pub async fn DdsParticipant::new_ddsi(String, String, domain_id? : UInt32, participant_id? : UInt32, ip? : UInt32, multicast_interface? : UInt32, guid_prefix? : @OJII3/ros2-mbt/rtps/core.GuidPrefix, lease_seconds? : Int32, first_sequence_number? : Int64, group? : @async.TaskGroup) -> Result[Self, @errors.RosError]
+pub fn DdsParticipant::node_name(Self) -> String
+pub fn DdsParticipant::node_namespace(Self) -> String
+pub fn DdsParticipant::participant_guid(Self) -> @OJII3/ros2-mbt/rtps/core.Guid
+pub fn DdsParticipant::ros_discovery_graph(Self) -> @OJII3/ros2-mbt/rmw/dds/core.RosDiscoveryGraph
+pub async fn DdsParticipant::run(Self) -> Unit
+pub fn DdsParticipant::spawn_driver(Self, @async.TaskGroup) -> Unit
+pub fn DdsParticipant::user_locator(Self) -> @OJII3/ros2-mbt/rtps/core.Locator
+pub fn DdsParticipant::vendor_id(Self) -> @OJII3/ros2-mbt/rtps/core.VendorId
+pub async fn DdsParticipant::wait_for_change(Self, UInt64) -> Unit
+pub async fn DdsParticipant::wait_for_graph(Self, (@rmw.Graph) -> Bool, timeout_ms? : Int32) -> Result[@rmw.Graph, @errors.RosError]
+pub async fn DdsParticipant::wait_for_ros_graph(Self, (@OJII3/ros2-mbt/rmw/dds/core.RosDiscoveryGraph) -> Bool, timeout_ms? : Int32) -> Result[@OJII3/ros2-mbt/rmw/dds/core.RosDiscoveryGraph, @errors.RosError]
+
+pub struct PublisherHandle {
+  // private fields
+}
+pub fn PublisherHandle::close(Self) -> Result[Unit, @errors.RosError]
+pub fn PublisherHandle::history_length(Self) -> Result[Int32, @errors.RosError]
+pub fn PublisherHandle::is_active(Self) -> Bool
+pub fn PublisherHandle::publish(Self, Bytes) -> Result[Unit, @errors.RosError]
+pub fn PublisherHandle::qos(Self) -> @rmw.Qos
+pub fn PublisherHandle::subscriber_count(Self) -> Result[Int32, @errors.RosError]
+pub fn PublisherHandle::topic_name(Self) -> String
+pub fn PublisherHandle::type_hash(Self) -> String
+pub fn PublisherHandle::type_name(Self) -> String
+pub impl @rmw.Publisher for PublisherHandle
+
+pub struct ServiceHandle {
+  // private fields
+}
+pub fn ServiceHandle::close(Self) -> Result[Unit, @errors.RosError]
+pub fn ServiceHandle::is_active(Self) -> Bool
+pub fn ServiceHandle::matched_client_count(Self) -> Result[Int32, @errors.RosError]
+pub fn ServiceHandle::pending_request_count(Self) -> Result[Int32, @errors.RosError]
+pub fn ServiceHandle::qos(Self) -> @rmw.Qos
+pub fn ServiceHandle::request_type_hash(Self) -> String
+pub fn ServiceHandle::respond(Self, @rmw.ServiceRequest, Bytes) -> Result[Unit, @errors.RosError]
+pub fn ServiceHandle::response_type_hash(Self) -> String
+pub fn ServiceHandle::service_name(Self) -> String
+pub async fn ServiceHandle::take_request(Self) -> Result[@rmw.ServiceRequest?, @errors.RosError]
+pub fn ServiceHandle::try_take_request(Self) -> Result[@rmw.ServiceRequest?, @errors.RosError]
+pub fn ServiceHandle::type_name(Self) -> String
+pub impl @rmw.Service for ServiceHandle
+
+pub struct SubscriptionHandle {
+  // private fields
+}
+pub fn SubscriptionHandle::close(Self) -> Result[Unit, @errors.RosError]
+pub fn SubscriptionHandle::is_active(Self) -> Bool
+pub fn SubscriptionHandle::matched_publication_count(Self) -> Result[Int32, @errors.RosError]
+pub fn SubscriptionHandle::qos(Self) -> @rmw.Qos
+pub fn SubscriptionHandle::queue_length(Self) -> Result[Int32, @errors.RosError]
+pub async fn SubscriptionHandle::take(Self) -> Result[Bytes?, @errors.RosError]
+pub fn SubscriptionHandle::topic_name(Self) -> String
+pub fn SubscriptionHandle::try_take(Self) -> Result[Bytes?, @errors.RosError]
+pub fn SubscriptionHandle::type_hash(Self) -> String
+pub fn SubscriptionHandle::type_name(Self) -> String
+pub impl @rmw.Subscription for SubscriptionHandle
+
+// Type aliases
+
+// Traits

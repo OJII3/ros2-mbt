@@ -55,13 +55,9 @@ test "transport facade re-exports RMW contracts and data types" {
   let _history = @transport.History::KeepLast
   let _liveliness = @transport.Liveliness::Automatic
   let _kind = @transport.EndpointKind::Publisher
-  let _node : &@transport.Node? = None
-  let _factory : &@transport.NodeFactory? = None
   let _publisher : &@transport.Publisher? = None
   let _subscription : &@transport.Subscription? = None
   let _client : &@transport.Client? = None
   let _service : &@transport.Service? = None
-  let _context : &@transport.Context? = None
-  let _context_factory : &@transport.ContextFactory? = None
   let _type_support : &@transport.TypeSupport? = None
 }

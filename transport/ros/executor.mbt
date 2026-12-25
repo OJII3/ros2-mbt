@@ -1,321 +1,17 @@
 ///|
-priv enum RosExecutorPumpGateState {
-  ReadyForNextRead
-  AwaitingEventProcessing
-}
-
-///|
-priv struct RosExecutorPumpGate {
-  mut state : RosExecutorPumpGateState
-  state_changed : @aqueue.Queue[RosExecutorPumpGateState]
-}
-
-///|
-fn RosExecutorPumpGate::new() -> RosExecutorPumpGate {
-  { state: ReadyForNextRead, state_changed: Queue(kind=DiscardLatest(1)), }
-}
-
-///|
-async fn RosExecutorPumpGate::wait_for_read_turn(
-  self : RosExecutorPumpGate,
-) -> Unit {
-  while self.state is AwaitingEventProcessing {
-    ignore(self.state_changed.get())
-  }
-  self.state = AwaitingEventProcessing
-}
-
-///|
-fn RosExecutorPumpGate::mark_event_processed(
-  self : RosExecutorPumpGate,
-) -> Unit {
-  match self.state {
-    AwaitingEventProcessing => {
-      self.state = ReadyForNextRead
-      ignore(self.state_changed.try_put(ReadyForNextRead)) catch {
-        _ => ()
-      }
-    }
-    ReadyForNextRead => ()
-  }
-}
-
-///|
-const ROS_EXECUTOR_EVENT_CAPACITY : Int32 = 1
-
-///|
-priv enum RosExecutorEvent {
-  Discovery(Int32, @rmw_dds.MiddlewareDiscovery, RosExecutorPumpGate)
-  Datagram(RosExecutorPumpGate)
-  Timer(Int32, UInt64)
-  Failure(@errors.RosError)
-  Shutdown
-}
-
-///|
-priv enum RosTimerPumpSignal {
-  Fired(UInt64)
-  Removed
-  TimersChanged
-}
-
-///|
-async fn enqueue_executor_event(
-  events : @aqueue.Queue[RosExecutorEvent],
-  event : RosExecutorEvent,
-) -> Unit {
-  events.put(event)
-}
-
-///|
-priv struct RosNodeExecutorInterface {
-  node : RosNode
-}
-
-///|
-fn RosNode::executor_interface(self : RosNode) -> RosNodeExecutorInterface {
-  { node: self, }
-}
-
-///|
-fn RosNodeExecutorInterface::participant_guid(
-  self : RosNodeExecutorInterface,
-) -> @rmw_dds.Guid {
-  self.node.middleware.participant_guid()
-}
-
-///|
-fn RosNodeExecutorInterface::try_attach(
-  self : RosNodeExecutorInterface,
-) -> Bool {
-  if self.node.executor_attached || self.node.closed {
-    return false
-  }
-  self.node.executor_attached = true
-  true
-}
-
-///|
-fn RosNodeExecutorInterface::is_closed(self : RosNodeExecutorInterface) -> Bool {
-  self.node.closed
-}
-
-///|
-fn RosNodeExecutorInterface::detach(self : RosNodeExecutorInterface) -> Unit {
-  self.node.executor_attached = false
-  self.node.share_dispatch_callback_state(RosDispatchCallbackState::new())
-}
-
-///|
-async fn RosNodeExecutorInterface::announce_spdp_forever(
-  self : RosNodeExecutorInterface,
-  period_ms : Int32,
-) -> Result[Unit, @errors.RosError] {
-  self.node.middleware.announce_spdp_forever(period_ms)
-}
-
-///|
-fn RosNodeExecutorInterface::begin_discovery_pump(
-  self : RosNodeExecutorInterface,
-) -> Unit {
-  self.node.middleware.begin_external_discovery_pump()
-  self.node.middleware.begin_external_user_pump()
-}
-
-///|
-fn RosNodeExecutorInterface::end_discovery_pump(
-  self : RosNodeExecutorInterface,
-) -> Unit {
-  self.node.middleware.end_external_user_pump()
-  self.node.middleware.end_external_discovery_pump()
-}
-
-///|
-async fn RosNodeExecutorInterface::send_heartbeats(
-  self : RosNodeExecutorInterface,
-) -> Result[Unit, @errors.RosError] {
-  match self.node.middleware.send_discovery_heartbeats() {
-    Ok(_) => self.node.send_publisher_heartbeats()
-    Err(message) => Err(message)
-  }
-}
-
-///|
-async fn RosNodeExecutorInterface::receive_discovery(
-  self : RosNodeExecutorInterface,
-) -> Result[@rmw_dds.MiddlewareDiscovery, @errors.RosError] {
-  self.node.middleware.receive_discovery_once()
-}
-
-///|
-async fn RosNodeExecutorInterface::receive_datagram(
-  self : RosNodeExecutorInterface,
-) -> Result[@rmw_dds.MiddlewareIncoming, @errors.RosError] {
-  self.node.middleware.wait_datagram()
-}
-
-///|
-async fn RosNodeExecutorInterface::pump_discovery(
-  self : RosNodeExecutorInterface,
-  node_index : Int32,
-  events : @aqueue.Queue[RosExecutorEvent],
-) -> Unit {
-  let gate = RosExecutorPumpGate::new()
-  while true {
-    gate.wait_for_read_turn()
-    match self.receive_discovery() {
-      Ok(event) =>
-        enqueue_executor_event(events, Discovery(node_index, event, gate))
-      Err(message) => {
-        enqueue_executor_event(events, Failure(message))
-        return
-      }
-    }
-  }
-}
-
-///|
-async fn RosNodeExecutorInterface::pump_datagrams(
-  self : RosNodeExecutorInterface,
-  events : @aqueue.Queue[RosExecutorEvent],
-) -> Unit {
-  let gate = RosExecutorPumpGate::new()
-  while true {
-    gate.wait_for_read_turn()
-    match self.receive_datagram() {
-      Ok(incoming) =>
-        // Dispatch the datagram to this node's route registry immediately so
-        // take queues are populated even while the executor is blocked inside
-        // another node's callback. Subscription callbacks still run on the
-        // executor loop when the queued event is processed.
-        match self.node.dispatch_incoming_message(incoming) {
-          Ok(_) => enqueue_executor_event(events, Datagram(gate))
-          Err(message) => {
-            enqueue_executor_event(events, Failure(message))
-            return
-          }
-        }
-      Err(message) => {
-        enqueue_executor_event(events, Failure(message))
-        return
-      }
-    }
-  }
-}
-
-///|
-async fn RosNodeExecutorInterface::run_timer_pump(
-  self : RosNodeExecutorInterface,
-  node_index : Int32,
-  events : @aqueue.Queue[RosExecutorEvent],
-) -> Unit {
-  while true {
-    let waits : Array[async () -> RosTimerPumpSignal] = []
-    for index in 0..<self.node.timers.length() {
-      let timer = self.node.timers[index]
-      if timer.active {
-        waits.push(async fn() {
-          let active = try {
-            timer.timer.wait()
-            timer.active
-          } catch {
-            _ => false
-          }
-          if active {
-            Fired(timer.id)
-          } else {
-            Removed
-          }
-        })
-      }
-    }
-    let changes = self.node.timer_changes
-    waits.push(async fn() {
-      changes.get()
-      TimersChanged
-    })
-    match @async.any(waits) {
-      Fired(timer_id) => {
-        let timer = match self.node.find_active_timer(timer_id) {
-          Some(value) => value
-          None => continue
-        }
-        enqueue_executor_event(events, Timer(node_index, timer_id))
-        timer.processed.get()
-      }
-      Removed | TimersChanged => ()
-    }
-  }
-}
-
-///|
-async fn RosNodeExecutorInterface::run_timer(
-  self : RosNodeExecutorInterface,
-  timer_id : UInt64,
-) -> Result[Unit, @errors.RosError] {
-  let timer = match self.node.find_active_timer(timer_id) {
-    Some(value) => value
-    None => return Ok(())
-  }
-  self.node.dispatch_callback_state.depth += 1
-  defer {
-    self.node.dispatch_callback_state.depth -= 1
-  }
-  match (timer.callback)() {
-    Ok(_) => {
-      if timer.active && self.node.has_active_timer(timer_id) {
-        timer.timer.refresh()
-        ignore(timer.processed.try_put(())) catch {
-          _ => ()
-        }
-      }
-      Ok(())
-    }
-    Err(message) => Err(message)
-  }
-}
-
-///|
-async fn RosNodeExecutorInterface::handle_discovery_event(
-  self : RosNodeExecutorInterface,
-  event : @rmw_dds.MiddlewareDiscovery,
-) -> Result[Unit, @errors.RosError] {
-  self.node.lock.acquire()
-  defer self.node.lock.release()
-  self.node.handle_discovery_event(event.event())
-}
-
-///|
-async fn RosNodeExecutorInterface::flush_pending_callbacks(
-  self : RosNodeExecutorInterface,
-) -> Result[Unit, @errors.RosError] {
-  self.node.flush_pending_subscription_callbacks()
-}
-
-///|
-/// Retry datagrams that arrived before a discovery event registered a matching
-/// node route. Still-unmatched datagrams re-enter the bounded pending queue.
-async fn RosNodeExecutorInterface::flush_pending_incoming(
-  self : RosNodeExecutorInterface,
-) -> Result[Unit, @errors.RosError] {
-  let pending = self.node.middleware.take_pending_incoming()
-  for incoming in pending {
-    match self.node.handle_message(incoming) {
-      Ok(_) => ()
-      Err(message) => return Err(message)
-    }
-  }
-  Ok(())
-}
-
-///|
-/// Drive ROS node discovery, best-effort topic traffic, timers, and callbacks.
+/// Drive ROS node drivers, subscription callbacks, and user timers.
+///
+/// `spin` starts each node's runtime participant driver in a task group and
+/// runs a single loop that waits for runtime change signals, timer changes,
+/// and the next user timer deadline. Subscription callbacks and timer
+/// callbacks run sequentially on that loop; runtime handle operations and
+/// service/action waits remain available from other tasks while it runs.
 pub struct Executor {
-  priv nodes : Array[RosNodeExecutorInterface]
-  priv shutdown_queue : @aqueue.Queue[Unit]
-  priv callback_state : RosDispatchCallbackState
+  priv nodes : Array[RosNode]
   priv mut running : Bool
+  priv mut ready : Bool
   priv mut shutdown_requested : Bool
+  priv shutdown_signal : RosWakeSignal
 }
 
 ///|
@@ -323,10 +19,10 @@ pub struct Executor {
 pub fn Executor::new() -> Executor {
   {
     nodes: [],
-    shutdown_queue: Queue(kind=Unbounded),
-    callback_state: RosDispatchCallbackState::new(),
     running: false,
+    ready: false,
     shutdown_requested: false,
+    shutdown_signal: RosWakeSignal::new(),
   }
 }
 
@@ -350,12 +46,19 @@ pub fn Executor::add_node(
       ),
     )
   }
-  let node_interface = node.executor_interface()
-  if node_interface.is_closed() {
+  if node.closed {
     return Err(@errors.RosError::invalid_state("the ROS node is closed"))
   }
+  if node.executor_attached {
+    return Err(
+      @errors.RosError::invalid_state(
+        "a ROS node can only belong to one executor",
+      ),
+    )
+  }
   if self.nodes.any(fn(existing) {
-      existing.participant_guid() == node_interface.participant_guid()
+      existing.participant.participant_guid() ==
+      node.participant.participant_guid()
     }) {
     return Err(
       @errors.RosError::invalid_state(
@@ -363,52 +66,43 @@ pub fn Executor::add_node(
       ),
     )
   }
-  if !node_interface.try_attach() {
-    return Err(
-      @errors.RosError::invalid_state(
-        "a ROS node can only belong to one executor",
-      ),
-    )
-  }
-  node_interface.node.share_dispatch_callback_state(self.callback_state)
-  self.nodes.push(node_interface)
+  node.executor_attached = true
+  self.nodes.push(node)
   Ok(())
 }
 
 ///|
-/// Return whether this executor is currently spinning.
+/// Return whether this executor is currently spinning with every open
+/// attached node's participant driver running.
 pub fn Executor::is_running(self : Executor) -> Bool {
-  self.running
+  self.running && self.ready
 }
 
 ///|
-/// Request a running executor to stop.
+/// Request a running executor to stop. Idempotent.
 pub fn Executor::shutdown(self : Executor) -> Unit {
   if self.shutdown_requested {
     return
   }
   self.shutdown_requested = true
+  self.shutdown_signal.notify()
   if !self.running {
     self.release_nodes()
-  }
-  ignore(self.shutdown_queue.try_put(())) catch {
-    _ => ()
   }
 }
 
 ///|
-/// Release all nodes owned by this executor: detach each so it can be added to
-/// another executor, and clear the membership list so a later spin cannot
-/// double-pump nodes that moved elsewhere.
+/// Detach all nodes so they can be attached to another executor.
 fn Executor::release_nodes(self : Executor) -> Unit {
   for node in self.nodes {
-    node.detach()
+    node.executor_attached = false
   }
   self.nodes.clear()
 }
 
 ///|
-/// Wait for input and execute callbacks until shutdown is requested.
+/// Run the node drivers and execute subscription and timer callbacks until
+/// shutdown is requested or all attached nodes are closed.
 pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
   if self.running {
     return Err(
@@ -426,66 +120,27 @@ pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
     )
   }
   self.running = true
-  for node in self.nodes {
-    node.begin_discovery_pump()
-  }
+  self.ready = false
   defer {
-    for node in self.nodes {
-      node.end_discovery_pump()
-    }
     self.running = false
+    self.ready = false
     self.release_nodes()
   }
-  let result = @async.handle_cancellation(async fn() {
-    let mut result : Result[Unit, @errors.RosError] = Ok(())
-    @async.with_task_group() <| group => {
-      let events : @aqueue.Queue[RosExecutorEvent] = Queue(
-        kind=Blocking(ROS_EXECUTOR_EVENT_CAPACITY),
-      )
-      group.spawn_bg(no_wait=true) <| () => {
-        self.shutdown_queue.get()
-        enqueue_executor_event(events, Shutdown)
-      }
-      for node_index in 0..<self.nodes.length() {
-        let node = self.nodes[node_index]
-        group.spawn_bg(no_wait=true) <| () => {
-          match node.announce_spdp_forever(1000) {
-            Ok(_) => ()
-            Err(message) => enqueue_executor_event(events, Failure(message))
-          }
-        }
-        group.spawn_bg(no_wait=true) <| () => {
-          let heartbeat_timer = @async.Timer(1000)
-          while !self.shutdown_requested {
-            heartbeat_timer.wait()
-            heartbeat_timer.refresh()
-            match node.send_heartbeats() {
-              Ok(_) => ()
-              Err(message) => {
-                enqueue_executor_event(events, Failure(message))
-                return
-              }
-            }
-          }
-        }
-        group.spawn_bg(no_wait=true) <| () => {
-          node.pump_discovery(node_index, events)
-        }
-        group.spawn_bg(no_wait=true) <| () => { node.pump_datagrams(events) }
-        group.spawn_bg(no_wait=true) <| () => {
-          node.run_timer_pump(node_index, events)
+  let mut loop_result : Result[Unit, @errors.RosError] = Ok(())
+  let cancellation = @async.handle_cancellation(async fn() {
+    let _ = @async.with_task_group() <| group => {
+      for node in self.nodes {
+        if !node.closed {
+          node.participant.spawn_driver(group)
         }
       }
-      result = self.spin_loop(events)
+      self.wait_for_drivers_ready()
+      if !self.shutdown_requested && !self.all_nodes_closed() {
+        self.ready = true
+      }
+      loop_result = self.spin_loop()
     }
-    result
   }) catch {
-    Failure(message) =>
-      return Err(
-        @errors.RosError::invalid_state(
-          "unexpected ROS executor failure: " + message,
-        ),
-      )
     error =>
       return Err(
         @errors.RosError::invalid_state(
@@ -493,68 +148,196 @@ pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
         ),
       )
   }
-  match result {
-    Some(value) => value
+  match cancellation {
+    Some(_) => loop_result
     None => Ok(())
   }
 }
 
 ///|
-/// Run subscription callbacks that an on-demand `take` staged while a callback
-/// was blocking the executor loop.
-async fn Executor::flush_pending_callbacks(
+/// Wait until every open attached node's participant driver is running.
+///
+/// A node that is closed, whose participant is closed, or an executor that was
+/// shut down during startup can never satisfy the wait; return instead of
+/// spinning forever so the executor loop can observe the shutdown or close.
+async fn Executor::wait_for_drivers_ready(self : Executor) -> Unit {
+  while true {
+    let mut all_ready = true
+    let mut any_open = false
+    for node in self.nodes {
+      if node.closed || node.participant.is_closed() {
+        continue
+      }
+      any_open = true
+      if !node.participant.is_driver_running() {
+        all_ready = false
+        break
+      }
+    }
+    if all_ready || !any_open || self.shutdown_requested {
+      return
+    }
+    @async.pause()
+  }
+}
+
+///|
+/// Execute all queued subscription callbacks and due timers.
+async fn Executor::process_ready(
   self : Executor,
 ) -> Result[Unit, @errors.RosError] {
-  for node in self.nodes {
-    if node.is_closed() {
+  for node_index in 0..<self.nodes.length() {
+    let node = self.nodes[node_index]
+    if node.closed {
       continue
     }
-    match node.flush_pending_callbacks() {
-      Ok(_) => ()
-      Err(message) => return Err(message)
+    let mut index = 0
+    while index < node.subscriptions.length() {
+      let state = node.subscriptions[index]
+      index += 1
+      while state.active && !state.direct_take && !node.closed {
+        let sample = match state.handle.try_take() {
+          Ok(value) => value
+          Err(message) =>
+            if !state.active || node.closed || !state.handle.is_active() {
+              break
+            } else {
+              return Err(message)
+            }
+        }
+        match sample {
+          Some(payload) => {
+            match (state.callback)(payload) {
+              Ok(_) => ()
+              Err(message) => return Err(message)
+            }
+            if self.shutdown_requested || node.closed {
+              return Ok(())
+            }
+          }
+          None => break
+        }
+      }
+    }
+  }
+  self.process_timers()
+}
+
+///|
+/// Run all user timers whose deadline has elapsed and reschedule them.
+async fn Executor::process_timers(
+  self : Executor,
+) -> Result[Unit, @errors.RosError] {
+  for node_index in 0..<self.nodes.length() {
+    let node = self.nodes[node_index]
+    if node.closed {
+      continue
+    }
+    let mut index = 0
+    while index < node.timers.length() {
+      let timer = node.timers[index]
+      index += 1
+      if !timer.active || node.closed {
+        continue
+      }
+      if timer.next_deadline_ms <= @async.now() {
+        match (timer.callback)() {
+          Ok(_) => ()
+          Err(message) => return Err(message)
+        }
+        if timer.active && !node.closed {
+          timer.next_deadline_ms = @async.now() + timer.period_ms.to_int64()
+        }
+        if self.shutdown_requested || node.closed {
+          return Ok(())
+        }
+      }
     }
   }
   Ok(())
 }
 
 ///|
-async fn Executor::spin_loop(
-  self : Executor,
-  events : @aqueue.Queue[RosExecutorEvent],
-) -> Result[Unit, @errors.RosError] {
-  while !self.shutdown_requested {
-    let event = events.get()
-    match event {
-      Shutdown => return Ok(())
-      Failure(message) => return Err(message)
-      Discovery(node_index, discovery, gate) =>
-        match self.nodes[node_index].handle_discovery_event(discovery) {
-          Ok(_) =>
-            match self.nodes[node_index].flush_pending_incoming() {
-              Ok(_) =>
-                match self.flush_pending_callbacks() {
-                  Ok(_) => gate.mark_event_processed()
-                  Err(message) => return Err(message)
-                }
-              Err(message) => return Err(message)
-            }
-          Err(message) => return Err(message)
-        }
-      Datagram(gate) =>
-        match self.flush_pending_callbacks() {
-          Ok(_) => gate.mark_event_processed()
-          Err(message) => return Err(message)
-        }
-      Timer(node_index, timer_id) =>
-        match self.nodes[node_index].run_timer(timer_id) {
-          Ok(_) =>
-            match self.flush_pending_callbacks() {
-              Ok(_) => ()
-              Err(message) => return Err(message)
-            }
-          Err(message) => return Err(message)
-        }
+/// Return the earliest deadline among all active user timers.
+fn Executor::next_timer_deadline(self : Executor) -> Int64? {
+  let mut next : Int64? = None
+  for node in self.nodes {
+    if node.closed {
+      continue
+    }
+    for timer in node.timers {
+      if !timer.active {
+        continue
+      }
+      match next {
+        None => next = Some(timer.next_deadline_ms)
+        Some(current) =>
+          if timer.next_deadline_ms < current {
+            next = Some(timer.next_deadline_ms)
+          }
+      }
     }
   }
-  Ok(())
+  next
+}
+
+///|
+/// Return whether every attached node has been closed.
+fn Executor::all_nodes_closed(self : Executor) -> Bool {
+  for node in self.nodes {
+    if !node.closed {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Wait for a runtime change, timer change, shutdown request, or the next
+/// timer deadline, then process ready work again.
+async fn Executor::spin_loop(self : Executor) -> Result[Unit, @errors.RosError] {
+  while true {
+    match self.process_ready() {
+      Ok(_) => ()
+      Err(message) => return Err(message)
+    }
+    if self.shutdown_requested || self.all_nodes_closed() {
+      return Ok(())
+    }
+    let waits : Array[async () -> Unit] = []
+    let shutdown_version = self.shutdown_signal.version
+    waits.push(async fn() { self.shutdown_signal.wait_after(shutdown_version) })
+    let mut node_index = 0
+    while node_index < self.nodes.length() {
+      let node = self.nodes[node_index]
+      node_index += 1
+      if node.closed {
+        continue
+      }
+      let timer_version = node.timer_changes.version
+      waits.push(async fn() { node.timer_changes.wait_after(timer_version) })
+      let participant = node.participant
+      let participant_version = participant.change_version()
+      waits.push(async fn() { participant.wait_for_change(participant_version) })
+    }
+    match self.next_timer_deadline() {
+      Some(deadline) => {
+        let remaining = deadline - @async.now()
+        if remaining > 0L {
+          let wait_ms = if remaining > 2147483647L {
+            2147483647
+          } else {
+            remaining.to_int()
+          }
+          waits.push(async fn() { @async.sleep(wait_ms) })
+        } else {
+          continue
+        }
+      }
+      None => ()
+    }
+    ignore(@async.any(waits))
+  } nobreak {
+    Ok(())
+  }
 }

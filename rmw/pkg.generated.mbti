@@ -246,62 +246,39 @@ pub fn TopicInfo::types(Self) -> Array[String]
 
 // Traits
 pub(open) trait Client {
-  async fn call(Self, Bytes) -> Result[Bytes, @errors.RosError]
-  async fn request(Self, Bytes) -> Result[RequestToken, @errors.RosError]
-  async fn receive_response(Self, RequestToken) -> Result[Bytes, @errors.RosError]
+  fn request(Self, Bytes) -> Result[RequestToken, @errors.RosError]
+  fn try_receive_response(Self, RequestToken) -> Result[Bytes?, @errors.RosError]
   fn service_name(Self) -> String
   fn type_name(Self) -> String
   fn qos(Self) -> Qos
-  async fn close(Self) -> Result[Unit, @errors.RosError]
-}
-
-pub(open) trait Context {
-  fn graph(Self) -> Graph
-  async fn close(Self) -> Result[Unit, @errors.RosError]
-}
-
-pub(open) trait ContextFactory {
-  async fn create_node(Self, String, String) -> Result[&Node, @errors.RosError]
-}
-
-pub(open) trait Node : NodeFactory {
-  async fn set_node_identity(Self, String, String) -> Result[Unit, @errors.RosError]
-  fn graph(Self) -> Graph
-  async fn close(Self) -> Result[Unit, @errors.RosError]
-}
-
-pub(open) trait NodeFactory {
-  async fn create_publisher(Self, PublisherOptions) -> Result[&Publisher, @errors.RosError]
-  async fn create_subscription(Self, SubscriptionOptions) -> Result[&Subscription, @errors.RosError]
-  async fn create_client(Self, ServiceOptions) -> Result[&Client, @errors.RosError]
-  async fn create_service(Self, ServiceOptions) -> Result[&Service, @errors.RosError]
+  fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 pub(open) trait Publisher {
-  async fn publish(Self, Bytes) -> Result[Unit, @errors.RosError]
+  fn publish(Self, Bytes) -> Result[Unit, @errors.RosError]
   fn topic_name(Self) -> String
   fn type_name(Self) -> String
   fn type_hash(Self) -> String
   fn qos(Self) -> Qos
-  async fn close(Self) -> Result[Unit, @errors.RosError]
+  fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 pub(open) trait Service {
-  fn take_request(Self) -> Result[ServiceRequest?, @errors.RosError]
-  async fn respond(Self, ServiceRequest, Bytes) -> Result[Unit, @errors.RosError]
+  fn take_request_now(Self) -> Result[ServiceRequest?, @errors.RosError]
+  fn respond(Self, ServiceRequest, Bytes) -> Result[Unit, @errors.RosError]
   fn service_name(Self) -> String
   fn type_name(Self) -> String
   fn qos(Self) -> Qos
-  async fn close(Self) -> Result[Unit, @errors.RosError]
+  fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 pub(open) trait Subscription {
-  async fn take(Self) -> Result[Bytes?, @errors.RosError]
+  fn take_now(Self) -> Result[Bytes?, @errors.RosError]
   fn topic_name(Self) -> String
   fn type_name(Self) -> String
   fn type_hash(Self) -> String
   fn qos(Self) -> Qos
-  async fn close(Self) -> Result[Unit, @errors.RosError]
+  fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 pub(open) trait TypeSupport {

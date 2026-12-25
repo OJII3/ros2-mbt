@@ -1,0 +1,931 @@
+///|
+/// RTPS vendor ID advertised by the runtime. The first two bytes of a
+/// generated GUID prefix carry the same values so ROS 2 graph observers
+/// recognize the vendor prefix of every MoonBit participant GID.
+const RUNTIME_VENDOR_MAJOR : Byte = 1
+
+///|
+const RUNTIME_VENDOR_MINOR : Byte = 15
+
+///|
+/// Return the largest participant ID whose SPDP and user-data unicast ports
+/// stay inside both the UDP port range and the DDSI port window for
+/// `domain_id`. Mirrors the DDSI participant-ID limits used by the async
+/// participant constructor.
+fn runtime_max_ddsi_participant_id(
+  domain_id : UInt32,
+) -> Result[UInt32, @errors.RosError] {
+  let max_offset = if @rtps_core.DDSI_SPDP_UNICAST_OFFSET >
+    @rtps_core.DDSI_USER_UNICAST_OFFSET {
+    @rtps_core.DDSI_SPDP_UNICAST_OFFSET
+  } else {
+    @rtps_core.DDSI_USER_UNICAST_OFFSET
+  }
+  let max_domain = (65535 - @rtps_core.DDSI_PORT_BASE - max_offset) /
+    @rtps_core.DDSI_DOMAIN_ID_GAIN
+  if domain_id > max_domain.reinterpret_as_uint() {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the DDSI-RTPS domain ID is out of range",
+      ),
+    )
+  }
+  let domain = domain_id.reinterpret_as_int()
+  let remaining = 65535 -
+    @rtps_core.DDSI_PORT_BASE -
+    domain * @rtps_core.DDSI_DOMAIN_ID_GAIN -
+    max_offset
+  if remaining < 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the DDSI-RTPS domain ID is out of range",
+      ),
+    )
+  }
+  let global_limit = remaining / @rtps_core.DDSI_PARTICIPANT_ID_GAIN
+  let domain_limit = (@rtps_core.DDSI_DOMAIN_ID_GAIN - 1 - max_offset) /
+    @rtps_core.DDSI_PARTICIPANT_ID_GAIN
+  Ok(global_limit.min(domain_limit).reinterpret_as_uint())
+}
+
+///|
+/// An async DDSI participant backed by the pure `rmw/dds/core` state machine.
+///
+/// The participant owns its DDSI sockets and a runtime state machine. Start
+/// the driver with `run()` (for example from a task group) or pass a task
+/// group to `new_ddsi` so the driver is spawned immediately. Every handle
+/// operation is synchronous and records outgoing datagrams in a FIFO outbox;
+/// the driver sends them in order.
+pub struct DdsParticipant {
+  priv shared : RuntimeShared
+  priv guid : @rtps_core.Guid
+  priv vendor : @rtps_core.VendorId
+  priv user_locator : @rtps_core.Locator
+  priv node_namespace : String
+  priv node_name : String
+}
+
+///|
+/// Create a DDSI participant on the configured IPv4 address and domain.
+///
+/// This binds the SPDP unicast, user-data unicast, SPDP multicast receive, and
+/// discovery send sockets, creates the pure core, announces the participant,
+/// registers the ROS node identity, and leaves the driver ready to start.
+/// Unless a `group` is supplied, call `run()` from a task group before
+/// performing operations that wait for incoming data; `run()` stays active
+/// until `close`/`dispose_and_close`.
+///
+/// `participant_id` selects the DDSI unicast ports explicitly. When omitted,
+/// candidate IDs are scanned in ascending order and the first free pair of
+/// SPDP/user ports is used. `guid_prefix` makes the participant GUID
+/// deterministic for tests; when omitted a random prefix is generated with
+/// the runtime vendor ID as its first two bytes.
+pub async fn DdsParticipant::new_ddsi(
+  node_namespace : String,
+  node_name : String,
+  domain_id~ : UInt32 = 0U,
+  participant_id? : UInt32,
+  ip~ : UInt32 = 0x7F000001U,
+  multicast_interface? : UInt32,
+  guid_prefix? : @rtps_core.GuidPrefix,
+  lease_seconds~ : Int32 = 60,
+  first_sequence_number~ : Int64 = 1L,
+  group? : @async.TaskGroup,
+) -> Result[DdsParticipant, @errors.RosError] {
+  let guid = match guid_prefix {
+    Some(value) => value
+    None => {
+      let bytes = match @env.rand(12) {
+        Some(value) => value.to_array()
+        None =>
+          return Err(
+            @errors.RosError::io(
+              "secure randomness is unavailable for a DDS GUID prefix",
+            ),
+          )
+      }
+      // ROS 2 validates the vendor prefix of participant GIDs, so pin the
+      // first two bytes to the advertised vendor ID while keeping the rest
+      // random for uniqueness.
+      bytes[0] = RUNTIME_VENDOR_MAJOR
+      bytes[1] = RUNTIME_VENDOR_MINOR
+      match @rtps_core.GuidPrefix::from_array(bytes) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+    }
+  }
+  let vendor = @rtps_core.VendorId::new(
+    RUNTIME_VENDOR_MAJOR,
+    RUNTIME_VENDOR_MINOR,
+  )
+  let max_participant_id = match runtime_max_ddsi_participant_id(domain_id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let mut chosen_id = 0U
+  let mut spdp_socket : @rtps_wire.Udp? = None
+  let mut user_socket : @rtps_wire.Udp? = None
+  match participant_id {
+    Some(id) => {
+      if id > max_participant_id {
+        return Err(
+          @errors.RosError::invalid_argument(
+            "the DDSI-RTPS participant ID " +
+            id.to_string() +
+            " exceeds the maximum " +
+            max_participant_id.to_string() +
+            " for domain " +
+            domain_id.to_string(),
+          ),
+        )
+      }
+      let spdp = match @rtps_wire.Udp::ddsi_spdp_unicast(domain_id, id, ip) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let user = match @rtps_wire.Udp::ddsi_user_unicast(domain_id, id, ip) {
+        Ok(value) => value
+        Err(message) => {
+          spdp.close()
+          return Err(message)
+        }
+      }
+      chosen_id = id
+      spdp_socket = Some(spdp)
+      user_socket = Some(user)
+    }
+    None => {
+      let mut id = 0U
+      let mut last_collision : @errors.RosError? = None
+      while id <= max_participant_id {
+        let spdp = match @rtps_wire.Udp::ddsi_spdp_unicast(domain_id, id, ip) {
+          Ok(value) => value
+          Err(message) =>
+            if @rtps_wire.udp_bind_error_is_address_in_use(message) {
+              last_collision = Some(message)
+              id += 1U
+              continue
+            } else {
+              return Err(message)
+            }
+        }
+        let user = match @rtps_wire.Udp::ddsi_user_unicast(domain_id, id, ip) {
+          Ok(value) => value
+          Err(message) => {
+            spdp.close()
+            if @rtps_wire.udp_bind_error_is_address_in_use(message) {
+              last_collision = Some(message)
+              id += 1U
+              continue
+            } else {
+              return Err(message)
+            }
+          }
+        }
+        chosen_id = id
+        spdp_socket = Some(spdp)
+        user_socket = Some(user)
+        break
+      }
+      if spdp_socket is None {
+        let message = "no DDSI-RTPS participant ID is available for domain " +
+          domain_id.to_string() +
+          ": all " +
+          (max_participant_id + 1U).to_string() +
+          " participant IDs are in use"
+        return Err(
+          match last_collision {
+            Some(cause) =>
+              @errors.RosError::wrap(cause, CapacityExceeded, message)
+            None => @errors.RosError::capacity_exceeded(message)
+          },
+        )
+      }
+    }
+  }
+  let spdp = match spdp_socket {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::invalid_state("the SPDP socket was not bound"),
+      )
+  }
+  let user = match user_socket {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::invalid_state("the user socket was not bound"),
+      )
+  }
+  let interface_addr = multicast_interface.map(fn(ip) { @socket.IpAddr::v4(ip) })
+  let multicast_socket = match
+    @rtps_wire.Udp::ddsi_spdp_multicast(domain_id, interface_addr?) {
+    Ok(value) => value
+    Err(message) => {
+      spdp.close()
+      user.close()
+      return Err(message)
+    }
+  }
+  let discovery_send_socket = match
+    @rtps_wire.Udp::bind(@rtps_wire.udp_ipv4_addr(0, 0)) {
+    Ok(value) => value
+    Err(message) => {
+      spdp.close()
+      user.close()
+      multicast_socket.close()
+      return Err(message)
+    }
+  }
+  match interface_addr {
+    Some(address) =>
+      match discovery_send_socket.set_multicast_interface(address) {
+        Ok(_) => ()
+        Err(message) => {
+          spdp.close()
+          user.close()
+          multicast_socket.close()
+          discovery_send_socket.close()
+          return Err(message)
+        }
+      }
+    None => ()
+  }
+  let user_locator = match user.local_unicast_locator() {
+    Ok(value) => value
+    Err(message) => {
+      spdp.close()
+      user.close()
+      multicast_socket.close()
+      discovery_send_socket.close()
+      return Err(message)
+    }
+  }
+  let config = match
+    @dds_core.DdsCoreConfig::new_ddsi(
+      guid,
+      vendor,
+      domain_id,
+      chosen_id,
+      ip,
+      lease_seconds,
+      user_locator~,
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      spdp.close()
+      user.close()
+      multicast_socket.close()
+      discovery_send_socket.close()
+      return Err(message)
+    }
+  }
+  let config = { ..config, first_sequence_number, }
+  let core = match @dds_core.DdsCore::new(config) {
+    Ok(value) => value
+    Err(message) => {
+      spdp.close()
+      user.close()
+      multicast_socket.close()
+      discovery_send_socket.close()
+      return Err(message)
+    }
+  }
+  let sockets = RuntimeSockets::{
+    spdp,
+    multicast: multicast_socket,
+    user,
+    discovery_send: discovery_send_socket,
+  }
+  let shared = RuntimeShared::{
+    core,
+    core_gate: Mutex(),
+    send_lock: Mutex(),
+    close_lock: Mutex(),
+    sockets,
+    inbox: Queue(kind=Blocking(RUNTIME_INBOX_CAPACITY)),
+    outbox: [],
+    change: ChangeSignal::new(),
+    driver_done: ChangeSignal::new(),
+    closed: false,
+    shutdown_complete: false,
+    sockets_closed: false,
+    driver_started: false,
+    driver_running: false,
+    next_internal_entity_key: RUNTIME_INTERNAL_ENTITY_KEY_BASE,
+    last_send_error: None,
+    last_endpoint_error: None,
+  }
+  let participant_guid = core.participant_guid()
+  let participant = DdsParticipant::{
+    shared,
+    guid: participant_guid,
+    vendor,
+    user_locator,
+    node_namespace,
+    node_name,
+  }
+  let now = @async.now()
+  match shared.core.start(now) {
+    Ok(_) => shared.drain_core_locked()
+    Err(message) => {
+      shared.close_sockets()
+      return Err(message)
+    }
+  }
+  match shared.core.set_node_identity(node_namespace, node_name, now) {
+    Ok(_) => shared.drain_core_locked()
+    Err(message) => {
+      shared.close_sockets()
+      return Err(message)
+    }
+  }
+  match group {
+    Some(task_group) => participant.spawn_driver(task_group)
+    None => ()
+  }
+  Ok(participant)
+}
+
+///|
+/// Spawn the driver loop into `group`. The driver keeps running until the
+/// participant is closed. Calling this more than once is a no-op. The driver
+/// marks itself as started only when its task actually begins running, so a
+/// task that never gets scheduled cannot make `is_driver_started` lie.
+pub fn DdsParticipant::spawn_driver(
+  self : DdsParticipant,
+  group : @async.TaskGroup,
+) -> Unit {
+  if self.shared.closed || self.shared.driver_started {
+    return
+  }
+  group.spawn_bg(no_wait=true) <| () => { self.run() }
+}
+
+///|
+/// Run the participant driver until `close` or `dispose_and_close` is called.
+///
+/// The driver owns dedicated receive tasks for the SPDP unicast, SPDP
+/// multicast, and user-data sockets, a bounded inbox, the FIFO effect sender,
+/// and deadline processing. It is intended to be spawned into a task group
+/// (see `spawn_driver`); calling `run()` directly also works. A second
+/// concurrent `run()` returns immediately.
+pub async fn DdsParticipant::run(self : DdsParticipant) -> Unit {
+  let shared = self.shared
+  if shared.closed || shared.driver_running {
+    return
+  }
+  shared.driver_started = true
+  shared.driver_running = true
+  defer {
+    shared.driver_running = false
+    shared.driver_started = false
+    shared.driver_done.notify()
+  }
+  @async.with_task_group() <| group => {
+    group.spawn_bg(no_wait=true) <| () => {
+      shared.receive_loop(shared.sockets.spdp, Discovery)
+    }
+    group.spawn_bg(no_wait=true) <| () => {
+      shared.receive_loop(shared.sockets.multicast, Discovery)
+    }
+    group.spawn_bg(no_wait=true) <| () => {
+      shared.receive_loop(shared.sockets.user, User)
+    }
+    match @async.handle_cancellation(async fn() { shared.coordinator_loop() }) {
+      Some(_) => ()
+      None =>
+        // The driver task was cancelled (for example when an executor shuts
+        // down). Effects already queued in the outbox have not been sent yet;
+        // flush them under cancellation protection so large messages are not
+        // truncated on shutdown.
+        @async.protect_from_cancel(async fn() {
+          match shared.flush_outbox() {
+            Ok(_) => ()
+            Err(_) => ()
+          }
+        })
+    }
+    group.return_immediately()
+  }
+}
+
+///|
+/// Return whether the participant has been closed.
+pub fn DdsParticipant::is_closed(self : DdsParticipant) -> Bool {
+  self.shared.closed
+}
+
+///|
+/// Return whether a driver task has actually started for this participant.
+pub fn DdsParticipant::is_driver_started(self : DdsParticipant) -> Bool {
+  self.shared.driver_started
+}
+
+///|
+/// Return whether the driver loop is currently running.
+pub fn DdsParticipant::is_driver_running(self : DdsParticipant) -> Bool {
+  self.shared.driver_running
+}
+
+///|
+/// Return a snapshot of the RMW graph built by the core.
+pub fn DdsParticipant::graph(self : DdsParticipant) -> @rmw.Graph {
+  self.shared.core.graph()
+}
+
+///|
+/// Return a snapshot of the ROS discovery graph built by the core.
+pub fn DdsParticipant::ros_discovery_graph(
+  self : DdsParticipant,
+) -> @dds_core.RosDiscoveryGraph {
+  self.shared.core.ros_discovery_graph()
+}
+
+///|
+/// Return the local participant GUID.
+pub fn DdsParticipant::participant_guid(
+  self : DdsParticipant,
+) -> @rtps_core.Guid {
+  self.guid
+}
+
+///|
+/// Return the local vendor id.
+pub fn DdsParticipant::vendor_id(self : DdsParticipant) -> @rtps_core.VendorId {
+  self.vendor
+}
+
+///|
+/// Return the advertised user-data locator.
+pub fn DdsParticipant::user_locator(
+  self : DdsParticipant,
+) -> @rtps_core.Locator {
+  self.user_locator
+}
+
+///|
+/// Return the advertised user-data locator as reported by the core.
+pub fn DdsParticipant::local_user_locator(
+  self : DdsParticipant,
+) -> @rtps_core.Locator? {
+  self.shared.core.local_user_locator()
+}
+
+///|
+/// Return the configured local ROS node namespace.
+pub fn DdsParticipant::node_namespace(self : DdsParticipant) -> String {
+  self.node_namespace
+}
+
+///|
+/// Return the configured local ROS node name.
+pub fn DdsParticipant::node_name(self : DdsParticipant) -> String {
+  self.node_name
+}
+
+///|
+/// Return the current change version. Waiters pass this version to
+/// `wait_for_change` after inspecting state.
+pub fn DdsParticipant::change_version(self : DdsParticipant) -> UInt64 {
+  self.shared.change.version
+}
+
+///|
+/// Wait until the runtime change version differs from `version` or the
+/// participant closes. This is the executor-facing wakeup primitive.
+pub async fn DdsParticipant::wait_for_change(
+  self : DdsParticipant,
+  version : UInt64,
+) -> Unit {
+  self.shared.change.wait_after(version)
+}
+
+///|
+/// Return the most recent outgoing datagram send failure, if any.
+pub fn DdsParticipant::last_send_error(
+  self : DdsParticipant,
+) -> @errors.RosError? {
+  self.shared.last_send_error
+}
+
+///|
+/// Return the most recent core endpoint error, if any.
+pub fn DdsParticipant::last_endpoint_error(
+  self : DdsParticipant,
+) -> @errors.RosError? {
+  self.shared.last_endpoint_error
+}
+
+///|
+/// Wait until `predicate` accepts the RMW graph snapshot. The snapshot is
+/// checked before waiting, and the wait is bounded by `timeout_ms`.
+pub async fn DdsParticipant::wait_for_graph(
+  self : DdsParticipant,
+  predicate : (@rmw.Graph) -> Bool,
+  timeout_ms~ : Int32 = 10000,
+) -> Result[@rmw.Graph, @errors.RosError] {
+  if timeout_ms <= 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the graph wait timeout must be positive",
+      ),
+    )
+  }
+  let timeout_message = "the graph wait timed out after " +
+    timeout_ms.to_string() +
+    " ms"
+  let deadline = @async.now() + timeout_ms.to_int64()
+  while true {
+    let version = self.change_version()
+    let snapshot = self.graph()
+    if predicate(snapshot) {
+      return Ok(snapshot)
+    }
+    if self.is_closed() {
+      return Err(
+        @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+      )
+    }
+    match self.shared.ensure_driver_for_wait() {
+      Ok(_) => ()
+      Err(message) => return Err(message)
+    }
+    let remaining = deadline - @async.now()
+    if remaining <= 0L {
+      let snapshot = self.graph()
+      if predicate(snapshot) {
+        return Ok(snapshot)
+      }
+      return Err(@errors.RosError::timeout(timeout_message))
+    }
+    let wait_ms = if remaining > RUNTIME_MAX_TIMEOUT_MS {
+      RUNTIME_MAX_TIMEOUT_MS.to_int()
+    } else {
+      remaining.to_int()
+    }
+    match
+      @async.with_timeout_opt(wait_ms, async fn() {
+        self.wait_for_change(version)
+      }) {
+      None => continue
+      Some(_) => ()
+    }
+  } nobreak {
+    Err(@errors.RosError::invalid_state("the graph wait stopped unexpectedly"))
+  }
+}
+
+///|
+/// Wait until `predicate` accepts the ROS discovery graph snapshot (used for
+/// action and parameter discovery).
+pub async fn DdsParticipant::wait_for_ros_graph(
+  self : DdsParticipant,
+  predicate : (@dds_core.RosDiscoveryGraph) -> Bool,
+  timeout_ms~ : Int32 = 10000,
+) -> Result[@dds_core.RosDiscoveryGraph, @errors.RosError] {
+  if timeout_ms <= 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the ROS discovery graph wait timeout must be positive",
+      ),
+    )
+  }
+  let timeout_message = "the ROS discovery graph wait timed out after " +
+    timeout_ms.to_string() +
+    " ms"
+  let deadline = @async.now() + timeout_ms.to_int64()
+  while true {
+    let version = self.change_version()
+    let snapshot = self.ros_discovery_graph()
+    if predicate(snapshot) {
+      return Ok(snapshot)
+    }
+    if self.is_closed() {
+      return Err(
+        @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+      )
+    }
+    match self.shared.ensure_driver_for_wait() {
+      Ok(_) => ()
+      Err(message) => return Err(message)
+    }
+    let remaining = deadline - @async.now()
+    if remaining <= 0L {
+      let snapshot = self.ros_discovery_graph()
+      if predicate(snapshot) {
+        return Ok(snapshot)
+      }
+      return Err(@errors.RosError::timeout(timeout_message))
+    }
+    let wait_ms = if remaining > RUNTIME_MAX_TIMEOUT_MS {
+      RUNTIME_MAX_TIMEOUT_MS.to_int()
+    } else {
+      remaining.to_int()
+    }
+    match
+      @async.with_timeout_opt(wait_ms, async fn() {
+        self.wait_for_change(version)
+      }) {
+      None => continue
+      Some(_) => ()
+    }
+  } nobreak {
+    Err(
+      @errors.RosError::invalid_state(
+        "the ROS discovery graph wait stopped unexpectedly",
+      ),
+    )
+  }
+}
+
+///|
+/// Create a local publisher. The returned handle performs synchronous core
+/// updates; outgoing datagrams are sent by the driver.
+pub fn DdsParticipant::create_publisher(
+  self : DdsParticipant,
+  options : @rmw.PublisherOptions,
+) -> Result[PublisherHandle, @errors.RosError] {
+  if self.is_closed() {
+    return Err(
+      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+    )
+  }
+  let id = match self.shared.core.create_publisher(options, @async.now()) {
+    Ok(value) => value
+    Err(message) => {
+      self.shared.drain_core_always()
+      return Err(message)
+    }
+  }
+  self.shared.drain_core_locked()
+  Ok({
+    participant: self,
+    id,
+    topic_name: options.topic_name(),
+    type_name: options.type_name(),
+    type_hash: options.type_hash(),
+    qos: options.qos(),
+    closed: false,
+  })
+}
+
+///|
+/// Create a local subscription. The returned handle performs synchronous core
+/// updates; incoming datagrams are processed by the driver.
+pub fn DdsParticipant::create_subscription(
+  self : DdsParticipant,
+  options : @rmw.SubscriptionOptions,
+) -> Result[SubscriptionHandle, @errors.RosError] {
+  if self.is_closed() {
+    return Err(
+      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+    )
+  }
+  let id = match self.shared.core.create_subscription(options, @async.now()) {
+    Ok(value) => value
+    Err(message) => {
+      self.shared.drain_core_always()
+      return Err(message)
+    }
+  }
+  self.shared.drain_core_locked()
+  Ok({
+    participant: self,
+    id,
+    topic_name: options.topic_name(),
+    type_name: options.type_name(),
+    type_hash: options.type_hash(),
+    qos: options.qos(),
+    closed: false,
+  })
+}
+
+///|
+/// Create a local service client.
+pub fn DdsParticipant::create_client(
+  self : DdsParticipant,
+  options : @rmw.ServiceOptions,
+) -> Result[ClientHandle, @errors.RosError] {
+  if self.is_closed() {
+    return Err(
+      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+    )
+  }
+  let id = match self.shared.core.create_client(options, @async.now()) {
+    Ok(value) => value
+    Err(message) => {
+      self.shared.drain_core_always()
+      return Err(message)
+    }
+  }
+  self.shared.drain_core_locked()
+  Ok({
+    participant: self,
+    id,
+    service_name: options.service_name(),
+    type_name: options.type_name(),
+    request_type_hash: options.request_type_hash(),
+    response_type_hash: options.response_type_hash(),
+    qos: options.qos(),
+    closed: false,
+  })
+}
+
+///|
+/// Create a local service server.
+pub fn DdsParticipant::create_service(
+  self : DdsParticipant,
+  options : @rmw.ServiceOptions,
+) -> Result[ServiceHandle, @errors.RosError] {
+  if self.is_closed() {
+    return Err(
+      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+    )
+  }
+  let id = match self.shared.core.create_service(options, @async.now()) {
+    Ok(value) => value
+    Err(message) => {
+      self.shared.drain_core_always()
+      return Err(message)
+    }
+  }
+  self.shared.drain_core_locked()
+  Ok({
+    participant: self,
+    id,
+    service_name: options.service_name(),
+    type_name: options.type_name(),
+    request_type_hash: options.request_type_hash(),
+    response_type_hash: options.response_type_hash(),
+    qos: options.qos(),
+    closed: false,
+  })
+}
+
+///|
+/// Allocate an entity identifier for an internal runtime endpoint.
+///
+/// Internal endpoints use the reserved high key range and skip keys already
+/// used by local endpoints, so they never collide with the sequential keys
+/// allocated for user publishers, subscriptions, and service endpoints.
+fn RuntimeShared::allocate_internal_entity_id(
+  self : RuntimeShared,
+  kind : Byte,
+) -> Result[@rtps_core.EntityId, @errors.RosError] {
+  while self.next_internal_entity_key <= RUNTIME_INTERNAL_ENTITY_KEY_MAX {
+    let value = self.next_internal_entity_key
+    self.next_internal_entity_key += 1U
+    let key = Bytes::from_array([
+      (value >> 16).to_byte(),
+      (value >> 8).to_byte(),
+      value.to_byte(),
+    ])
+    let entity_id = match @rtps_core.EntityId::new(key, kind) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    let mut used = false
+    for endpoint in self.core.local_endpoints() {
+      if endpoint.endpoint_guid().entity_id() == entity_id {
+        used = true
+        break
+      }
+    }
+    if !used {
+      return Ok(entity_id)
+    }
+  }
+  Err(
+    @errors.RosError::capacity_exceeded(
+      "the DDS runtime exhausted its internal endpoint identifiers",
+    ),
+  )
+}
+
+///|
+/// Create an internal publisher with explicit DDS topic and type names.
+///
+/// Unlike `create_publisher`, internal endpoints may use transient-local
+/// durability. They are intended for runtime-owned ROS endpoints such as
+/// action status topics. The returned handle carries the supplied DDS names
+/// as its metadata.
+pub fn DdsParticipant::create_internal_publisher(
+  self : DdsParticipant,
+  dds_topic_name : String,
+  dds_type_name : String,
+  qos : @rmw.Qos,
+  type_hash : String,
+) -> Result[PublisherHandle, @errors.RosError] {
+  if self.is_closed() {
+    return Err(
+      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+    )
+  }
+  let sedp_qos = match @dds_core.sedp_qos_from_rmw(qos) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let entity_id = match self.shared.allocate_internal_entity_id(0x03) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let id = match
+    self.shared.core.create_internal_publisher(
+      dds_topic_name,
+      dds_type_name,
+      sedp_qos,
+      entity_id,
+      @async.now(),
+      type_hash~,
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      self.shared.drain_core_always()
+      return Err(message)
+    }
+  }
+  self.shared.drain_core_locked()
+  Ok({
+    participant: self,
+    id,
+    topic_name: dds_topic_name,
+    type_name: dds_type_name,
+    type_hash,
+    qos,
+    closed: false,
+  })
+}
+
+///|
+/// Create an internal subscription with explicit DDS topic and type names.
+///
+/// Unlike `create_subscription`, internal endpoints may use transient-local
+/// durability. They are intended for runtime-owned ROS endpoints such as
+/// action status topics. The returned handle carries the supplied DDS names
+/// as its metadata.
+pub fn DdsParticipant::create_internal_subscription(
+  self : DdsParticipant,
+  dds_topic_name : String,
+  dds_type_name : String,
+  qos : @rmw.Qos,
+  type_hash : String,
+) -> Result[SubscriptionHandle, @errors.RosError] {
+  if self.is_closed() {
+    return Err(
+      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+    )
+  }
+  let sedp_qos = match @dds_core.sedp_qos_from_rmw(qos) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let entity_id = match self.shared.allocate_internal_entity_id(0x04) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let id = match
+    self.shared.core.create_internal_subscription(
+      dds_topic_name,
+      dds_type_name,
+      sedp_qos,
+      entity_id,
+      @async.now(),
+      type_hash~,
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      self.shared.drain_core_always()
+      return Err(message)
+    }
+  }
+  self.shared.drain_core_locked()
+  Ok({
+    participant: self,
+    id,
+    topic_name: dds_topic_name,
+    type_name: dds_type_name,
+    type_hash,
+    qos,
+    closed: false,
+  })
+}
+
+///|
+/// Close the participant, send the core's dispose effects, release sockets,
+/// and stop the driver. Closing is idempotent.
+pub async fn DdsParticipant::close(
+  self : DdsParticipant,
+) -> Result[Unit, @errors.RosError] {
+  self.shared.shutdown(false)
+}
+
+///|
+/// Dispose SEDP/SPDP endpoints and close the participant. Closing is
+/// idempotent and equivalent to `close` for the pure core.
+pub async fn DdsParticipant::dispose_and_close(
+  self : DdsParticipant,
+) -> Result[Unit, @errors.RosError] {
+  self.shared.shutdown(true)
+}

@@ -92,14 +92,6 @@ pub using @rmw {type TopicInfo}
 
 pub using @rmw {trait Client}
 
-pub using @rmw {trait Context}
-
-pub using @rmw {trait ContextFactory}
-
-pub using @rmw {trait Node}
-
-pub using @rmw {trait NodeFactory}
-
 pub using @rmw {trait Publisher}
 
 pub using @rmw {trait Service}

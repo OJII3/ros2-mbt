@@ -18,7 +18,7 @@ pub fn RequestToken::to_bytes(self : RequestToken) -> Bytes {
 }
 
 ///|
-/// Options for creating a publisher through a `NodeFactory`.
+/// Options for creating a DDS/ROS publisher.
 #derive(Eq, Debug)
 pub struct PublisherOptions {
   priv topic_name : String
@@ -63,7 +63,7 @@ pub fn PublisherOptions::qos(self : PublisherOptions) -> Qos {
 }
 
 ///|
-/// Options for creating a subscription through a `NodeFactory`.
+/// Options for creating a DDS/ROS subscription.
 #derive(Eq, Debug)
 pub struct SubscriptionOptions {
   priv topic_name : String
@@ -108,7 +108,7 @@ pub fn SubscriptionOptions::qos(self : SubscriptionOptions) -> Qos {
 }
 
 ///|
-/// Options for creating a service client or server through a `NodeFactory`.
+/// Options for creating a DDS/ROS service client or server.
 #derive(Eq, Debug)
 pub struct ServiceOptions {
   priv service_name : String
@@ -158,50 +158,4 @@ pub fn ServiceOptions::response_type_hash(self : ServiceOptions) -> String {
 /// Return the service QoS profile.
 pub fn ServiceOptions::qos(self : ServiceOptions) -> Qos {
   self.qos
-}
-
-///|
-/// RMW-neutral factory for creating nodes from a context.
-///
-/// A context creates at most one node. Implementations bind the context's
-/// single ROS node identity to the node and reject a second `create_node` call
-/// with `InvalidState` instead of replacing the existing node identity. Node
-/// creation consumes the context: the returned node owns the context's
-/// resources, closing the node closes the underlying context, and creating a
-/// node from a closed context fails with `InvalidState`.
-pub(open) trait ContextFactory {
-  /// Create a node with the given name and namespace.
-  ///
-  /// The context is consumed by this call. The returned node owns the
-  /// context's resources, and closing the node may close the underlying
-  /// context.
-  async fn create_node(Self, node_name : String, node_namespace : String) -> Result[
-    &Node,
-    @errors.RosError,
-  ]
-}
-
-///|
-/// RMW-neutral factory for creating endpoints from a node.
-pub(open) trait NodeFactory {
-  /// Create a publisher for the given topic options.
-  async fn create_publisher(Self, PublisherOptions) -> Result[
-    &Publisher,
-    @errors.RosError,
-  ]
-  /// Create a subscription for the given topic options.
-  async fn create_subscription(Self, SubscriptionOptions) -> Result[
-    &Subscription,
-    @errors.RosError,
-  ]
-  /// Create a service client for the given service options.
-  async fn create_client(Self, ServiceOptions) -> Result[
-    &Client,
-    @errors.RosError,
-  ]
-  /// Create a service server for the given service options.
-  async fn create_service(Self, ServiceOptions) -> Result[
-    &Service,
-    @errors.RosError,
-  ]
 }

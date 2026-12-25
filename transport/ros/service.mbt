@@ -1,89 +1,106 @@
 ///|
-/// A ROS service client using reliable request/reply DATA endpoints.
+/// A ROS service client backed by a runtime `ClientHandle`.
 ///
-/// Create clients with `RosNode::create_service_client` or
-/// `RosNode::create_service_client_for`; call `close` to unregister the
-/// endpoints they own. Node-created clients are attached to executor dispatch,
-/// so `receive_response` waits on queued datagrams instead of reading the
-/// socket. The payload methods `request`, `receive_response`, and
-/// `receive_request_control` are low-level escape hatches for callers that
-/// already hold serialized CDR; prefer `call` with a `RosServiceType`.
+/// `call` encodes a typed request, waits for a matched server, sends the
+/// request, and waits for the matching response. The raw payload methods
+/// expose the runtime's synchronous `request` and asynchronous
+/// `receive_response` operations.
 pub struct RosServiceClient {
-  priv inner : @rmw_dds.DdsServiceClient
+  priv participant : @runtime.DdsParticipant
+  priv service : @ros_types.RosService
+  priv handle : @runtime.ClientHandle
+  priv timeout_ms : Int32
+  priv mut closed : Bool
 }
 
 ///|
-/// A ROS service server using reliable request/reply DATA endpoints.
+/// A ROS service server backed by a runtime `ServiceHandle`.
 ///
-/// Create servers with `RosNode::create_service_server` or
-/// `RosNode::create_service_server_for`; call `close` to unregister the
-/// endpoints they own. Node-created servers receive requests through executor
-/// dispatch and can wait in `receive_request` or consume retained requests
-/// with `take_request`. The payload methods `receive_request`, `take_request`,
-/// and `respond` are low-level escape hatches for callers that already hold
-/// serialized CDR; prefer `receive_request_for`, `take_request_for`, and
-/// `respond_for` with a `RosServiceType`.
+/// Requests are taken from the runtime service queue and their tokens are
+/// tracked so `respond` can deliver the response for the matching request.
 pub struct RosServiceServer {
-  priv inner : @rmw_dds.DdsServiceServer
+  priv participant : @runtime.DdsParticipant
+  priv service : @ros_types.RosService
+  priv handle : @runtime.ServiceHandle
+  priv pending : RosPendingServiceRequests
+  priv mut closed : Bool
 }
 
 ///|
-/// Wrap an internal service client handle.
-fn RosServiceClient::from_inner(
-  inner : @rmw_dds.DdsServiceClient,
-) -> RosServiceClient {
-  { inner, }
+fn RosServiceClient::create(
+  participant : @runtime.DdsParticipant,
+  service : @ros_types.RosService,
+  request_type_hash : String?,
+  response_type_hash : String?,
+  timeout_ms : Int32,
+) -> Result[RosServiceClient, @errors.RosError] {
+  if timeout_ms <= 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the discovery wait timeout must be positive",
+      ),
+    )
+  }
+  let options = @rmw.ServiceOptions::new(
+    service.ros_name(),
+    service.service_identity().to_type_path(),
+    request_type_hash.unwrap_or(""),
+    response_type_hash.unwrap_or(""),
+    @rmw.Qos::services_default(),
+  )
+  let handle = match participant.create_client(options) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok({ participant, service, handle, timeout_ms, closed: false, })
 }
 
 ///|
-/// Wrap an internal service server handle.
-fn RosServiceServer::from_inner(
-  inner : @rmw_dds.DdsServiceServer,
-) -> RosServiceServer {
-  { inner, }
+fn RosServiceServer::create(
+  service : @ros_types.RosService,
+  request_type_hash : String?,
+  response_type_hash : String?,
+  participant : @runtime.DdsParticipant,
+) -> Result[RosServiceServer, @errors.RosError] {
+  let options = @rmw.ServiceOptions::new(
+    service.ros_name(),
+    service.service_identity().to_type_path(),
+    request_type_hash.unwrap_or(""),
+    response_type_hash.unwrap_or(""),
+    @rmw.Qos::services_default(),
+  )
+  let handle = match participant.create_service(options) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok({
+    participant,
+    service,
+    handle,
+    pending: RosPendingServiceRequests::new(),
+    closed: false,
+  })
 }
 
 ///|
-/// Reject use of a closed client with the inner handle's error.
 fn RosServiceClient::ensure_open(
   self : RosServiceClient,
 ) -> Result[Unit, @errors.RosError] {
-  if self.inner.is_open() {
-    Ok(())
-  } else {
+  if self.closed || !self.handle.is_active() {
     Err(@errors.RosError::invalid_state("the ROS service client is closed"))
+  } else {
+    Ok(())
   }
 }
 
 ///|
-/// Reject use of a closed server with the inner handle's error.
 fn RosServiceServer::ensure_open(
   self : RosServiceServer,
 ) -> Result[Unit, @errors.RosError] {
-  if self.inner.is_open() {
-    Ok(())
-  } else {
+  if self.closed || !self.handle.is_active() {
     Err(@errors.RosError::invalid_state("the ROS service server is closed"))
-  }
-}
-
-///|
-/// Convert an internal request sample identity to an opaque request token.
-fn request_token_from_sample_identity(
-  identity : @rmw_dds.SampleIdentity,
-) -> @rmw.RequestToken {
-  @rmw.RequestToken::new(identity.to_bytes())
-}
-
-///|
-/// Convert an opaque request token back to an internal sample identity.
-fn sample_identity_from_request_token(
-  token : @rmw.RequestToken,
-) -> Result[@rmw_dds.SampleIdentity, @errors.RosError] {
-  match @rmw_dds.SampleIdentity::from_bytes(token.to_bytes()) {
-    Ok(identity) => Ok(identity)
-    Err(_) =>
-      Err(@errors.RosError::invalid_argument("the request token is invalid"))
+  } else {
+    Ok(())
   }
 }
 
@@ -92,39 +109,55 @@ fn sample_identity_from_request_token(
 pub fn RosServiceClient::service(
   self : RosServiceClient,
 ) -> @ros_types.RosService {
-  self.inner.service()
+  self.service
 }
 
 ///|
 /// Return the ROS service name.
 pub fn RosServiceClient::service_name(self : RosServiceClient) -> String {
-  self.service().ros_name()
+  self.service.ros_name()
 }
 
 ///|
 /// Return the full ROS service type path.
 pub fn RosServiceClient::type_name(self : RosServiceClient) -> String {
-  self.service().service_identity().to_type_path()
+  self.service.service_identity().to_type_path()
 }
 
 ///|
 /// Return whether this client is still open.
 pub fn RosServiceClient::is_open(self : RosServiceClient) -> Bool {
-  self.inner.is_open()
+  !self.closed && self.handle.is_active()
 }
 
 ///|
-/// Return whether this client is owned by an executor dispatcher.
-pub fn RosServiceClient::is_dispatched(self : RosServiceClient) -> Bool {
-  self.inner.is_dispatched()
+/// Return the number of matched remote service servers.
+pub fn RosServiceClient::matched_server_count(self : RosServiceClient) -> Int32 {
+  match self.handle.matched_server_count() {
+    Ok(count) => count
+    Err(_) => 0
+  }
 }
 
 ///|
-/// Unregister endpoints owned by the client and stop further use.
-pub async fn RosServiceClient::close(
+/// Close the client and unregister its runtime endpoints. Idempotent.
+pub fn RosServiceClient::close(
   self : RosServiceClient,
 ) -> Result[Unit, @errors.RosError] {
-  self.inner.close()
+  if self.closed {
+    return Ok(())
+  }
+  self.closed = true
+  self.handle.close()
+}
+
+///|
+fn RosServiceClient::shutdown_with_node(self : RosServiceClient) -> Unit {
+  if self.closed {
+    return
+  }
+  self.closed = true
+  ignore(self.handle.close())
 }
 
 ///|
@@ -134,29 +167,61 @@ pub async fn[Req, Res] RosServiceClient::call(
   service_type : @ros_types.RosServiceType[Req, Res],
   request : Req,
 ) -> Result[Res, @errors.RosError] {
-  self.inner.call(service_type, request)
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  if self.service != service_type.service() {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the service type does not match the service client",
+      ),
+    )
+  }
+  let payload = match service_type.encode_request(request) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  match
+    ros_wait_for_client_ready(self.participant, self.handle, self.timeout_ms) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let token = match self.handle.request(payload) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response = match self.handle.receive_response(token) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  service_type.decode_response(response)
 }
 
 ///|
 /// Send one serialized request and return its opaque correlation token.
 ///
-/// This is the low-level raw payload API; prefer `call` with a
-/// `RosServiceType` when a typed service descriptor is available.
-pub async fn RosServiceClient::request(
+/// This is the raw payload API; prefer `call` with a `RosServiceType`.
+pub fn RosServiceClient::request(
   self : RosServiceClient,
   serialized_request : Bytes,
 ) -> Result[@rmw.RequestToken, @errors.RosError] {
-  match self.inner.request(serialized_request) {
-    Ok(identity) => Ok(request_token_from_sample_identity(identity))
-    Err(message) => Err(message)
+  if self.ensure_open() is Err(message) {
+    return Err(message)
   }
+  if !ros_client_matched(self.handle) {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the ROS service client has no matched server",
+      ),
+    )
+  }
+  self.handle.request(serialized_request)
 }
 
 ///|
 /// Wait for and return the serialized response for a request token.
 ///
-/// This is the low-level raw payload API; prefer `call` with a
-/// `RosServiceType` when a typed service descriptor is available.
+/// This is the raw payload API; prefer `call` with a `RosServiceType`.
 pub async fn RosServiceClient::receive_response(
   self : RosServiceClient,
   request_token : @rmw.RequestToken,
@@ -164,63 +229,7 @@ pub async fn RosServiceClient::receive_response(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let identity = match sample_identity_from_request_token(request_token) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  match self.inner.receive_response(identity) {
-    Ok((response, _source)) => Ok(response)
-    Err(message) => Err(message)
-  }
-}
-
-///|
-/// Call this when request and response processing are intentionally sequenced.
-/// With shared sockets, do not run it concurrently with `receive_response`.
-pub async fn RosServiceClient::receive_request_control(
-  self : RosServiceClient,
-) -> Result[Unit, @errors.RosError] {
-  self.inner.receive_request_control()
-}
-
-///|
-/// RMW client contract implemented for the high-level service client wrapper.
-pub impl @rmw.Client for RosServiceClient with fn call(self, payload) {
-  let token = match RosServiceClient::request(self, payload) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  RosServiceClient::receive_response(self, token)
-}
-
-///|
-pub impl @rmw.Client for RosServiceClient with fn request(self, payload) {
-  RosServiceClient::request(self, payload)
-}
-
-///|
-pub impl @rmw.Client for RosServiceClient with fn receive_response(self, token) {
-  RosServiceClient::receive_response(self, token)
-}
-
-///|
-pub impl @rmw.Client for RosServiceClient with fn service_name(self) {
-  RosServiceClient::service_name(self)
-}
-
-///|
-pub impl @rmw.Client for RosServiceClient with fn type_name(self) {
-  RosServiceClient::type_name(self)
-}
-
-///|
-pub impl @rmw.Client for RosServiceClient with fn qos(self) {
-  self.inner.qos()
-}
-
-///|
-pub impl @rmw.Client for RosServiceClient with fn close(self) {
-  RosServiceClient::close(self)
+  self.handle.receive_response(request_token)
 }
 
 ///|
@@ -228,104 +237,235 @@ pub impl @rmw.Client for RosServiceClient with fn close(self) {
 pub fn RosServiceServer::service(
   self : RosServiceServer,
 ) -> @ros_types.RosService {
-  self.inner.service()
+  self.service
 }
 
 ///|
 /// Return the ROS service name.
 pub fn RosServiceServer::service_name(self : RosServiceServer) -> String {
-  self.service().ros_name()
+  self.service.ros_name()
 }
 
 ///|
 /// Return the full ROS service type path.
 pub fn RosServiceServer::type_name(self : RosServiceServer) -> String {
-  self.service().service_identity().to_type_path()
+  self.service.service_identity().to_type_path()
 }
 
 ///|
 /// Return whether this server is still open.
 pub fn RosServiceServer::is_open(self : RosServiceServer) -> Bool {
-  self.inner.is_open()
+  !self.closed && self.handle.is_active()
 }
 
 ///|
-/// Return whether this server is owned by an executor dispatcher.
-pub fn RosServiceServer::is_dispatched(self : RosServiceServer) -> Bool {
-  self.inner.is_dispatched()
+/// Return the number of matched remote service clients.
+pub fn RosServiceServer::matched_client_count(self : RosServiceServer) -> Int32 {
+  match self.handle.matched_client_count() {
+    Ok(count) => count
+    Err(_) => 0
+  }
 }
 
 ///|
-/// Unregister endpoints owned by the server and stop further use.
-pub async fn RosServiceServer::close(
+/// Close the server and unregister its runtime endpoints. Idempotent.
+pub fn RosServiceServer::close(
   self : RosServiceServer,
 ) -> Result[Unit, @errors.RosError] {
-  self.inner.close()
+  if self.closed {
+    return Ok(())
+  }
+  self.closed = true
+  self.pending.clear()
+  self.handle.close()
 }
 
 ///|
-/// Consume one request retained by the shared-socket dispatcher, if available.
-///
-/// This is the low-level raw payload API; prefer `take_request_for`.
+fn RosServiceServer::shutdown_with_node(self : RosServiceServer) -> Unit {
+  if self.closed {
+    return
+  }
+  self.closed = true
+  self.pending.clear()
+  ignore(self.handle.close())
+}
+
+///|
+/// Take one serialized request and its opaque correlation token without
+/// blocking.
 pub fn RosServiceServer::take_request(
   self : RosServiceServer,
 ) -> Result[(Bytes, @rmw.RequestToken)?, @errors.RosError] {
-  match self.inner.take_request() {
-    Ok(Some((payload, identity, _source))) =>
-      Ok(Some((payload, request_token_from_sample_identity(identity))))
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  if !ros_service_server_matched(self.handle) {
+    return Ok(None)
+  }
+  if self.pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service server pending request queue is full",
+      ),
+    )
+  }
+  match self.handle.try_take_request() {
+    Ok(Some(request)) => {
+      let payload = request.payload()
+      let token = request.token()
+      match self.pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+      Ok(Some((payload, token)))
+    }
     Ok(None) => Ok(None)
     Err(message) => Err(message)
   }
 }
 
 ///|
-/// The service type must describe the same service as this server.
+/// Take and decode one request without blocking.
 pub fn[Req, Res] RosServiceServer::take_request_for(
   self : RosServiceServer,
   service_type : @ros_types.RosServiceType[Req, Res],
 ) -> Result[(Req, @rmw.RequestToken)?, @errors.RosError] {
-  match self.inner.take_request_for(service_type) {
-    Ok(Some((request, identity, _source))) =>
-      Ok(Some((request, request_token_from_sample_identity(identity))))
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  if self.service != service_type.service() {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the service type does not match the service server",
+      ),
+    )
+  }
+  if !ros_service_server_matched(self.handle) {
+    return Ok(None)
+  }
+  if self.pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service server pending request queue is full",
+      ),
+    )
+  }
+  match self.handle.try_take_request() {
+    Ok(Some(request)) => {
+      let decoded = match service_type.decode_request(request.payload()) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let token = request.token()
+      match self.pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+      Ok(Some((decoded, token)))
+    }
     Ok(None) => Ok(None)
     Err(message) => Err(message)
   }
 }
 
 ///|
-/// Receive a serialized request and its opaque correlation token.
-///
-/// This is the low-level raw payload API; prefer `receive_request_for` or
-/// `take_request_for` with a `RosServiceType`.
+/// Wait for a serialized request and its opaque correlation token.
 pub async fn RosServiceServer::receive_request(
   self : RosServiceServer,
 ) -> Result[(Bytes, @rmw.RequestToken), @errors.RosError] {
-  match self.inner.receive_request() {
-    Ok((payload, identity, _source)) =>
-      Ok((payload, request_token_from_sample_identity(identity)))
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  match ros_wait_for_service_server_ready(self.participant, self.handle) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  if self.pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service server pending request queue is full",
+      ),
+    )
+  }
+  match self.handle.take_request() {
+    Ok(Some(request)) => {
+      let payload = request.payload()
+      let token = request.token()
+      match self.pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+      Ok((payload, token))
+    }
+    Ok(None) =>
+      Err(
+        @errors.RosError::invalid_state(
+          "the ROS service server request wait stopped",
+        ),
+      )
     Err(message) => Err(message)
   }
 }
 
 ///|
-/// The service type must describe the same service as this server.
+/// Wait for and decode one typed request.
 pub async fn[Req, Res] RosServiceServer::receive_request_for(
   self : RosServiceServer,
   service_type : @ros_types.RosServiceType[Req, Res],
 ) -> Result[(Req, @rmw.RequestToken), @errors.RosError] {
-  match self.inner.receive_request_for(service_type) {
-    Ok((request, identity, _source)) =>
-      Ok((request, request_token_from_sample_identity(identity)))
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  if self.service != service_type.service() {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the service type does not match the service server",
+      ),
+    )
+  }
+  match ros_wait_for_service_server_ready(self.participant, self.handle) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  if self.pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service server pending request queue is full",
+      ),
+    )
+  }
+  match self.handle.take_request() {
+    Ok(Some(request)) => {
+      let decoded = match service_type.decode_request(request.payload()) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let token = request.token()
+      match self.pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+      Ok((decoded, token))
+    }
+    Ok(None) =>
+      Err(
+        @errors.RosError::invalid_state(
+          "the ROS service server request wait stopped",
+        ),
+      )
     Err(message) => Err(message)
   }
 }
 
 ///|
 /// Send a serialized response correlated with the received request token.
-///
-/// This is the low-level raw payload API; prefer `respond_for` with a
-/// `RosServiceType`.
-pub async fn RosServiceServer::respond(
+pub fn RosServiceServer::respond(
   self : RosServiceServer,
   request_token : @rmw.RequestToken,
   serialized_response : Bytes,
@@ -333,15 +473,18 @@ pub async fn RosServiceServer::respond(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let identity = match sample_identity_from_request_token(request_token) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  self.inner.respond(identity, serialized_response)
+  ros_respond_pending_service_request(
+    self.handle,
+    self.pending,
+    request_token,
+    serialized_response,
+  )
 }
 
 ///|
-/// The service type must describe the same service as this server.
+/// Encode and send a typed response correlated with the received request
+/// token.
+#warnings("-unused_async")
 pub async fn[Req, Res] RosServiceServer::respond_for(
   self : RosServiceServer,
   service_type : @ros_types.RosServiceType[Req, Res],
@@ -351,66 +494,21 @@ pub async fn[Req, Res] RosServiceServer::respond_for(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let identity = match sample_identity_from_request_token(request_token) {
+  if self.service != service_type.service() {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the service type does not match the service server",
+      ),
+    )
+  }
+  let payload = match service_type.encode_response(response) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.inner.respond_for(service_type, identity, response)
-}
-
-///|
-/// Send periodic HEARTBEATs for retained service responses.
-pub async fn RosServiceServer::send_heartbeats(
-  self : RosServiceServer,
-) -> Result[Unit, @errors.RosError] {
-  self.inner.send_heartbeats()
-}
-
-///|
-/// Receive response-writer control traffic when request and response use
-/// separate sockets.
-pub async fn RosServiceServer::receive_response_control(
-  self : RosServiceServer,
-) -> Result[Unit, @errors.RosError] {
-  self.inner.receive_response_control()
-}
-
-///|
-/// RMW service contract implemented for the high-level service server wrapper.
-pub impl @rmw.Service for RosServiceServer with fn take_request(self) {
-  match RosServiceServer::take_request(self) {
-    Ok(Some((payload, token))) =>
-      Ok(Some(@rmw.ServiceRequest::new(payload, token)))
-    Ok(None) => Ok(None)
-    Err(message) => Err(message)
-  }
-}
-
-///|
-pub impl @rmw.Service for RosServiceServer with fn respond(
-  self,
-  request,
-  payload,
-) {
-  RosServiceServer::respond(self, request.token(), payload)
-}
-
-///|
-pub impl @rmw.Service for RosServiceServer with fn service_name(self) {
-  RosServiceServer::service_name(self)
-}
-
-///|
-pub impl @rmw.Service for RosServiceServer with fn type_name(self) {
-  RosServiceServer::type_name(self)
-}
-
-///|
-pub impl @rmw.Service for RosServiceServer with fn qos(self) {
-  self.inner.qos()
-}
-
-///|
-pub impl @rmw.Service for RosServiceServer with fn close(self) {
-  RosServiceServer::close(self)
+  ros_respond_pending_service_request(
+    self.handle,
+    self.pending,
+    request_token,
+    payload,
+  )
 }

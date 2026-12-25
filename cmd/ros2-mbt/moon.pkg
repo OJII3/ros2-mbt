@@ -9,7 +9,9 @@ import {
   "OJII3/ros2-mbt/rtps",
   "OJII3/ros2-mbt/ros/dynamic",
   "OJII3/ros2-mbt/ros/schema",
-  "OJII3/ros2-mbt/rmw/dds" @rmw_dds,
+  "OJII3/ros2-mbt/rmw",
+  "OJII3/ros2-mbt/rmw/dds/runtime",
+  "OJII3/ros2-mbt/rmw/dds/core" @dds_core,
   "OJII3/ros2-mbt/transport",
   "OJII3/ros2-mbt/errors",
 }

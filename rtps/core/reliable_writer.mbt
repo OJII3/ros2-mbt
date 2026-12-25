@@ -496,7 +496,7 @@ pub fn ReliableDataWriterState::set_history_limits(
 }
 
 ///|
-fn reliable_writer_data_fits_datagram(
+fn reliable_writer_data_fits_datagram_within(
   data : DataSubmessage,
   fragment_size : Int32,
   overhead : Int32,
@@ -559,7 +559,7 @@ fn ReliableDataWriterState::prepare_data_internal(
     )
   }
   let bytes = reliable_writer_entry_bytes(data)
-  let fragmented = !reliable_writer_data_fits_datagram(
+  let fragmented = !reliable_writer_data_fits_datagram_within(
     data,
     self.fragment_size,
     self.datagram_fit_overhead,

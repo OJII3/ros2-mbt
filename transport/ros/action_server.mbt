@@ -1,45 +1,25 @@
 ///|
-/// Internal transport endpoints for a `RosActionServer`.
+/// ROS action server backed by runtime service and topic handles.
 ///
-/// This composes endpoints in whatever mode they were constructed with; its
-/// direct `handle_message` entry point is available only when none of the
-/// constituents is dispatcher-bound. Each shared socket still requires a
-/// single direct reader.
-priv struct RosActionServerConfig {
-  action : @ros_types.RosAction
-  send_goal_server : @rmw_dds.DdsServiceServer
-  get_result_server : @rmw_dds.DdsServiceServer
-  cancel_goal_server : @rmw_dds.DdsServiceServer
-  feedback_publisher : @rmw_dds.ReliableRosPublisher
-  status_publisher : @rmw_dds.ReliableRosPublisher
-}
-
-///|
-/// ROS action server dispatch and action state handling.
-///
-/// Create servers with `RosNode::create_action_server` (or
-/// `RosNode::create_action_server_for`);
-/// call `close` to unregister the endpoints they own. Servers are bound to a
-/// route dispatcher whose constituent service/topic routes are registered once;
-/// callers consume requests with the non-blocking `take_*` APIs from callbacks
-/// or timers. The `*_payload` methods are low-level escape hatches for callers
-/// that already hold serialized CDR.
+/// The server creates its handles immediately and does not wait for a remote
+/// action client to be discovered. Callers consume requests with the
+/// non-blocking `take_*` APIs from callbacks or timers and publish feedback
+/// and status through the runtime publishers.
 pub struct RosActionServer {
   priv action : @ros_types.RosAction
-  priv send_goal_server : @rmw_dds.DdsServiceServer
-  priv get_result_server : @rmw_dds.DdsServiceServer
-  priv cancel_goal_server : @rmw_dds.DdsServiceServer
-  priv feedback_publisher : @rmw_dds.ReliableRosPublisher
-  priv status_publisher : @rmw_dds.ReliableRosPublisher
-  priv mut ownership : @rmw_dds.RosOwnedResources?
+  priv send_goal_server : @runtime.ServiceHandle
+  priv get_result_server : @runtime.ServiceHandle
+  priv cancel_goal_server : @runtime.ServiceHandle
+  priv feedback_publisher : @runtime.PublisherHandle
+  priv status_publisher : @runtime.PublisherHandle
+  priv send_goal_pending : RosPendingServiceRequests
+  priv get_result_pending : RosPendingServiceRequests
+  priv cancel_goal_pending : RosPendingServiceRequests
   priv mut closed : Bool
 }
 
 ///|
 /// A raw SendGoal request received by a `RosActionServer`.
-///
-/// This is the low-level payload form used by `take_send_goal_request_payload`;
-/// prefer `RosActionSendGoalRequest` from `take_send_goal_request`.
 pub struct RosActionSendGoalPayload {
   priv goal_id : Bytes
   priv goal_payload : Bytes
@@ -85,46 +65,93 @@ pub fn[GoalMsg] RosActionSendGoalRequest::goal(
 }
 
 ///|
-/// Combine the five transport endpoints for one ROS 2 action server.
-fn RosActionServer::new(
-  config : RosActionServerConfig,
+fn RosActionServer::create(
+  participant : @runtime.DdsParticipant,
+  action : @ros_types.RosAction,
+  type_hashes : @ros_types.RosActionTypeHashes,
 ) -> Result[RosActionServer, @errors.RosError] {
-  let action = config.action
-  if config.send_goal_server.service() != action.send_goal_service() ||
-    config.get_result_server.service() != action.get_result_service() ||
-    config.cancel_goal_server.service() != action.cancel_goal_service() {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "the action service servers do not match the action descriptor",
+  let send_goal_server = match
+    participant.create_service(
+      ros_service_options(
+        action.send_goal_service(),
+        type_hashes.send_goal_request(),
+        type_hashes.send_goal_response(),
       ),
-    )
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
-  let feedback_topic = config.feedback_publisher.topic()
-  if feedback_topic.dds_name() != action.feedback_topic().dds_name() ||
-    feedback_topic.dds_type_name() != action.feedback_topic().dds_type_name() {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "the action feedback publisher does not match the action",
+  let get_result_server = match
+    participant.create_service(
+      ros_service_options(
+        action.get_result_service(),
+        type_hashes.get_result_request(),
+        type_hashes.get_result_response(),
       ),
-    )
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      ignore(send_goal_server.close())
+      return Err(message)
+    }
   }
-  let status_topic = config.status_publisher.topic()
-  if status_topic.dds_name() != action.status_topic().dds_name() ||
-    status_topic.dds_type_name() != action.status_topic().dds_type_name() {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "the action status publisher does not match the action",
+  let cancel_goal_server = match
+    participant.create_service(
+      ros_service_options(
+        action.cancel_goal_service(),
+        type_hashes.cancel_goal_request(),
+        type_hashes.cancel_goal_response(),
       ),
-    )
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      ignore(send_goal_server.close())
+      ignore(get_result_server.close())
+      return Err(message)
+    }
+  }
+  let feedback_publisher = match
+    participant.create_publisher(
+      ros_topic_publisher_options(
+        action.feedback_topic(),
+        type_hashes.feedback(),
+        ros_action_feedback_qos(),
+      ),
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      ignore(send_goal_server.close())
+      ignore(get_result_server.close())
+      ignore(cancel_goal_server.close())
+      return Err(message)
+    }
+  }
+  let status_publisher = match
+    participant.create_internal_publisher(
+      action.status_topic().dds_name(),
+      action.status_topic().dds_type_name(),
+      ros_action_status_qos(),
+      type_hashes.status(),
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      ignore(send_goal_server.close())
+      ignore(get_result_server.close())
+      ignore(cancel_goal_server.close())
+      ignore(feedback_publisher.close())
+      return Err(message)
+    }
   }
   Ok({
     action,
-    send_goal_server: config.send_goal_server,
-    get_result_server: config.get_result_server,
-    cancel_goal_server: config.cancel_goal_server,
-    feedback_publisher: config.feedback_publisher,
-    status_publisher: config.status_publisher,
-    ownership: None,
+    send_goal_server,
+    get_result_server,
+    cancel_goal_server,
+    feedback_publisher,
+    status_publisher,
+    send_goal_pending: RosPendingServiceRequests::new(),
+    get_result_pending: RosPendingServiceRequests::new(),
+    cancel_goal_pending: RosPendingServiceRequests::new(),
     closed: false,
   })
 }
@@ -133,7 +160,12 @@ fn RosActionServer::new(
 fn RosActionServer::ensure_open(
   self : RosActionServer,
 ) -> Result[Unit, @errors.RosError] {
-  if self.closed {
+  if self.closed ||
+    !self.send_goal_server.is_active() ||
+    !self.get_result_server.is_active() ||
+    !self.cancel_goal_server.is_active() ||
+    !self.feedback_publisher.is_active() ||
+    !self.status_publisher.is_active() {
     Err(@errors.RosError::invalid_state("the ROS action server is closed"))
   } else {
     Ok(())
@@ -141,40 +173,39 @@ fn RosActionServer::ensure_open(
 }
 
 ///|
-/// Unregister all local endpoints owned by the action server and stop further
-/// use.
-///
-/// The handle is marked closed immediately, while failed unregister attempts
-/// remain owned and are retried by a later `close`.
-pub async fn RosActionServer::close(
+/// Close all runtime handles owned by the action server. Idempotent.
+pub fn RosActionServer::close(
   self : RosActionServer,
 ) -> Result[Unit, @errors.RosError] {
-  if !self.closed {
-    self.closed = true
-    self.close_constituent_dispatch()
+  if self.closed {
+    return Ok(())
   }
-  match self.ownership {
-    Some(ownership) =>
-      match ownership.close() {
-        Ok(_) => {
-          self.ownership = None
-          Ok(())
+  self.closed = true
+  self.send_goal_pending.clear()
+  self.get_result_pending.clear()
+  self.cancel_goal_pending.clear()
+  let mut first_error : @errors.RosError? = None
+  let results = [
+    self.send_goal_server.close(),
+    self.get_result_server.close(),
+    self.cancel_goal_server.close(),
+    self.feedback_publisher.close(),
+    self.status_publisher.close(),
+  ]
+  for result in results {
+    match result {
+      Ok(_) => ()
+      Err(message) =>
+        match first_error {
+          None => first_error = Some(message)
+          Some(_) => ()
         }
-        Err(message) => Err(message)
-      }
+    }
+  }
+  match first_error {
+    Some(message) => Err(message)
     None => Ok(())
   }
-}
-
-///|
-async fn RosActionServer::close_constituent_dispatch(
-  self : RosActionServer,
-) -> Unit {
-  ignore(self.send_goal_server.close())
-  ignore(self.get_result_server.close())
-  ignore(self.cancel_goal_server.close())
-  self.feedback_publisher.stop_dispatch()
-  self.status_publisher.stop_dispatch()
 }
 
 ///|
@@ -183,50 +214,14 @@ fn RosActionServer::shutdown_with_node(self : RosActionServer) -> Unit {
     return
   }
   self.closed = true
-  self.send_goal_server.shutdown_with_node()
-  self.get_result_server.shutdown_with_node()
-  self.cancel_goal_server.shutdown_with_node()
-  self.feedback_publisher.stop_dispatch()
-  self.status_publisher.stop_dispatch()
-  self.ownership = None
-}
-
-///|
-fn RosActionServer::is_dispatched(self : RosActionServer) -> Bool {
-  self.send_goal_server.is_dispatched() ||
-  self.get_result_server.is_dispatched() ||
-  self.cancel_goal_server.is_dispatched() ||
-  self.feedback_publisher.is_dispatched() ||
-  self.status_publisher.is_dispatched()
-}
-
-///|
-fn RosActionServer::is_open(self : RosActionServer) -> Bool {
-  !self.closed
-}
-
-///|
-/// Send periodic HEARTBEATs for the action's service responses, feedback, and
-/// status writers.
-pub async fn RosActionServer::send_heartbeats(
-  self : RosActionServer,
-) -> Result[Unit, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
-  }
-  if self.send_goal_server.send_heartbeats() is Err(message) {
-    return Err(message)
-  }
-  if self.get_result_server.send_heartbeats() is Err(message) {
-    return Err(message)
-  }
-  if self.cancel_goal_server.send_heartbeats() is Err(message) {
-    return Err(message)
-  }
-  if self.feedback_publisher.send_heartbeat() is Err(message) {
-    return Err(message)
-  }
-  self.status_publisher.send_heartbeat()
+  self.send_goal_pending.clear()
+  self.get_result_pending.clear()
+  self.cancel_goal_pending.clear()
+  ignore(self.send_goal_server.close())
+  ignore(self.get_result_server.close())
+  ignore(self.cancel_goal_server.close())
+  ignore(self.feedback_publisher.close())
+  ignore(self.status_publisher.close())
 }
 
 ///|
@@ -251,42 +246,7 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::ensure_action_type(
 }
 
 ///|
-/// Process one datagram in direct-socket mode without reading the socket.
-/// Dispatcher-owned action servers reject this internal entry point; their
-/// owner routes datagrams internally.
-#warnings("-unused_value")
-async fn RosActionServer::handle_message(
-  self : RosActionServer,
-  message : @rmw_dds.Message,
-  source : @socket.Addr,
-) -> Result[Unit, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
-  }
-  if self.is_dispatched() {
-    return Err(
-      @errors.RosError::invalid_state(
-        "the ROS action server is owned by an executor dispatcher",
-      ),
-    )
-  }
-  if self.send_goal_server.handle_message(message, source) is Err(message) {
-    return Err(message)
-  }
-  if self.get_result_server.handle_message(message, source) is Err(message) {
-    return Err(message)
-  }
-  if self.cancel_goal_server.handle_message(message, source) is Err(message) {
-    return Err(message)
-  }
-  if self.feedback_publisher.handle_message(message) is Err(message) {
-    return Err(message)
-  }
-  self.status_publisher.handle_message(message)
-}
-
-///|
-/// Take and decode one retained SendGoal request, if available.
+/// Take and decode one SendGoal request, if available.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
   self : RosActionServer,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
@@ -294,79 +254,85 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
   (RosActionSendGoalRequest[GoalMsg], @rmw.RequestToken)?,
   @errors.RosError,
 ] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
-  let request = match self.take_send_goal_request_payload_identity() {
-    Ok(Some(value)) => value
-    Ok(None) => return Ok(None)
-    Err(message) => return Err(message)
+  if !ros_service_server_matched(self.send_goal_server) {
+    return Ok(None)
   }
-  let (payload, identity) = request
-  let goal = match action_type.decode_goal(payload.goal_payload()) {
-    Ok(value) => value
-    Err(message) => {
-      self.send_goal_server.discard_pending_payload_header(identity)
-      return Err(message)
-    }
-  }
-  Ok(
-    Some(
-      (
-        { goal_id: payload.goal_id(), goal, },
-        request_token_from_sample_identity(identity),
+  if self.send_goal_pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS action server pending SendGoal request queue is full",
       ),
-    ),
-  )
-}
-
-///|
-/// Take one raw retained SendGoal request, if available.
-///
-/// This is a low-level escape hatch; prefer `take_send_goal_request` with a
-/// `RosActionType`.
-pub fn RosActionServer::take_send_goal_request_payload(
-  self : RosActionServer,
-) -> Result[(RosActionSendGoalPayload, @rmw.RequestToken)?, @errors.RosError] {
-  match self.take_send_goal_request_payload_identity() {
-    Ok(Some((payload, identity))) =>
-      Ok(Some((payload, request_token_from_sample_identity(identity))))
+    )
+  }
+  match self.send_goal_server.try_take_request() {
+    Ok(Some(request)) => {
+      let (goal_id, goal_payload) = match
+        ros_action_parse_send_goal_request(request.payload()) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let goal = match action_type.decode_goal(goal_payload) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let token = request.token()
+      match self.send_goal_pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+      Ok(Some(({ goal_id, goal, }, token)))
+    }
     Ok(None) => Ok(None)
     Err(message) => Err(message)
   }
 }
 
 ///|
-/// Take one raw retained SendGoal request together with its internal sample
-/// identity.
-fn RosActionServer::take_send_goal_request_payload_identity(
+/// Take one raw SendGoal request, if available.
+pub fn RosActionServer::take_send_goal_request_payload(
   self : RosActionServer,
-) -> Result[
-  (RosActionSendGoalPayload, @rmw_dds.SampleIdentity)?,
-  @errors.RosError,
-] {
+) -> Result[(RosActionSendGoalPayload, @rmw.RequestToken)?, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let request = match self.send_goal_server.take_request() {
-    Ok(Some(value)) => value
-    Ok(None) => return Ok(None)
-    Err(message) => return Err(message)
+  if !ros_service_server_matched(self.send_goal_server) {
+    return Ok(None)
   }
-  let (payload, identity, _) = request
-  let (goal_id, goal_payload) = match
-    ros_action_parse_send_goal_request(payload) {
-    Ok(value) => value
-    Err(message) => {
-      self.send_goal_server.discard_pending_payload_header(identity)
-      return Err(message)
+  if self.send_goal_pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS action server pending SendGoal request queue is full",
+      ),
+    )
+  }
+  match self.send_goal_server.try_take_request() {
+    Ok(Some(request)) => {
+      let (goal_id, goal_payload) = match
+        ros_action_parse_send_goal_request(request.payload()) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let token = request.token()
+      match self.send_goal_pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+      Ok(Some(({ goal_id, goal_payload, }, token)))
     }
+    Ok(None) => Ok(None)
+    Err(message) => Err(message)
   }
-  Ok(Some(({ goal_id, goal_payload, }, identity)))
 }
 
 ///|
 /// Answer a SendGoal request with the standard accepted/stamp response.
+#warnings("-unused_async")
 pub async fn RosActionServer::respond_send_goal(
   self : RosActionServer,
   request_token : @rmw.RequestToken,
@@ -381,11 +347,12 @@ pub async fn RosActionServer::respond_send_goal(
   writer.write_bool(accepted)
   writer.write_i32(stamp_sec)
   writer.write_u32(stamp_nanosec)
-  let identity = match sample_identity_from_request_token(request_token) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  self.send_goal_server.respond(identity, writer.to_bytes())
+  ros_respond_pending_service_request(
+    self.send_goal_server,
+    self.send_goal_pending,
+    request_token,
+    writer.to_bytes(),
+  )
 }
 
 ///|
@@ -432,12 +399,16 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_typed_get_result_response(
 
 ///|
 /// Encode and publish one typed feedback sample for `goal_id`.
+#warnings("-unused_async")
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::publish_feedback(
   self : RosActionServer,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal_id : Bytes,
   feedback : FeedbackMsg,
 ) -> Result[Unit, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
@@ -451,9 +422,7 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::publish_feedback(
 
 ///|
 /// Publish one raw feedback sample for `goal_id` as generated CDR bytes.
-///
-/// This is a low-level escape hatch; prefer `publish_feedback` with a
-/// `RosActionType`.
+#warnings("-unused_async")
 pub async fn RosActionServer::publish_feedback_payload(
   self : RosActionServer,
   goal_id : Bytes,
@@ -472,6 +441,7 @@ pub async fn RosActionServer::publish_feedback_payload(
 
 ///|
 /// Publish a one-entry GoalStatusArray with `status` for `goal_id`.
+#warnings("-unused_async")
 pub async fn RosActionServer::publish_goal_status(
   self : RosActionServer,
   goal_id : Bytes,
@@ -495,11 +465,14 @@ pub async fn RosActionServer::publish_goal_status(
 }
 
 ///|
-/// Take one retained GetResult request and validate its action type.
+/// Take one GetResult request and validate its action type.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_get_result_request(
   self : RosActionServer,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
 ) -> Result[(Bytes, @rmw.RequestToken)?, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
@@ -507,48 +480,44 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_get_result_request
 }
 
 ///|
-/// Take one raw retained GetResult request, returning its goal identifier.
-///
-/// This is a low-level escape hatch; prefer `take_get_result_request` with a
-/// `RosActionType`.
+/// Take one raw GetResult request, returning its goal identifier.
 pub fn RosActionServer::take_get_result_request_payload(
   self : RosActionServer,
 ) -> Result[(Bytes, @rmw.RequestToken)?, @errors.RosError] {
-  match self.take_get_result_request_payload_identity() {
-    Ok(Some((goal_id, identity))) =>
-      Ok(Some((goal_id, request_token_from_sample_identity(identity))))
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  if !ros_service_server_matched(self.get_result_server) {
+    return Ok(None)
+  }
+  if self.get_result_pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS action server pending GetResult request queue is full",
+      ),
+    )
+  }
+  match self.get_result_server.try_take_request() {
+    Ok(Some(request)) => {
+      let goal_id = match ros_action_goal_id_from_request(request.payload()) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let token = request.token()
+      match self.get_result_pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+      Ok(Some((goal_id, token)))
+    }
     Ok(None) => Ok(None)
     Err(message) => Err(message)
   }
 }
 
 ///|
-/// Take one raw retained GetResult request together with its internal sample
-/// identity.
-fn RosActionServer::take_get_result_request_payload_identity(
-  self : RosActionServer,
-) -> Result[(Bytes, @rmw_dds.SampleIdentity)?, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
-  }
-  let request = match self.get_result_server.take_request() {
-    Ok(Some(value)) => value
-    Ok(None) => return Ok(None)
-    Err(message) => return Err(message)
-  }
-  let (payload, identity, _) = request
-  let goal_id = match ros_action_goal_id_from_request(payload) {
-    Ok(value) => value
-    Err(message) => {
-      self.get_result_server.discard_pending_payload_header(identity)
-      return Err(message)
-    }
-  }
-  Ok(Some((goal_id, identity)))
-}
-
-///|
 /// Answer a GetResult request with a status byte and a typed result value.
+#warnings("-unused_async")
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::respond_get_result(
   self : RosActionServer,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
@@ -567,19 +536,18 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::respond_get_resul
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let identity = match sample_identity_from_request_token(request_token) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  self.get_result_server.respond(identity, payload)
+  ros_respond_pending_service_request(
+    self.get_result_server,
+    self.get_result_pending,
+    request_token,
+    payload,
+  )
 }
 
 ///|
 /// Answer a GetResult request with a status byte and raw generated result
 /// bytes.
-///
-/// This is a low-level escape hatch; prefer `respond_get_result` with a
-/// `RosActionType`.
+#warnings("-unused_async")
 pub async fn RosActionServer::respond_get_result_payload(
   self : RosActionServer,
   request_token : @rmw.RequestToken,
@@ -594,17 +562,16 @@ pub async fn RosActionServer::respond_get_result_payload(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let identity = match sample_identity_from_request_token(request_token) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  self.get_result_server.respond(identity, payload)
+  ros_respond_pending_service_request(
+    self.get_result_server,
+    self.get_result_pending,
+    request_token,
+    payload,
+  )
 }
 
 ///|
-/// Take one retained standard CancelGoal request, if available.
-///
-/// CancelGoal already uses the typed `action_msgs` request/response messages.
+/// Take one standard CancelGoal request, if available.
 pub fn RosActionServer::take_cancel_goal_request(
   self : RosActionServer,
 ) -> Result[
@@ -614,25 +581,38 @@ pub fn RosActionServer::take_cancel_goal_request(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let request = match self.cancel_goal_server.take_request() {
-    Ok(Some(value)) => value
-    Ok(None) => return Ok(None)
-    Err(message) => return Err(message)
+  if !ros_service_server_matched(self.cancel_goal_server) {
+    return Ok(None)
   }
-  let (payload, identity, _) = request
-  let cancel_request = match
-    @ros_types.RosCancelGoalRequest::from_cdr_bytes(payload) {
-    Ok(value) => value
-    Err(message) => {
-      self.cancel_goal_server.discard_pending_payload_header(identity)
-      return Err(message)
+  if self.cancel_goal_pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS action server pending CancelGoal request queue is full",
+      ),
+    )
+  }
+  match self.cancel_goal_server.try_take_request() {
+    Ok(Some(request)) => {
+      let cancel_request = match
+        @ros_types.RosCancelGoalRequest::from_cdr_bytes(request.payload()) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let token = request.token()
+      match self.cancel_goal_pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+      Ok(Some((cancel_request, token)))
     }
+    Ok(None) => Ok(None)
+    Err(message) => Err(message)
   }
-  Ok(Some((cancel_request, request_token_from_sample_identity(identity))))
 }
 
 ///|
 /// Answer a CancelGoal request with the standard typed response message.
+#warnings("-unused_async")
 pub async fn RosActionServer::respond_cancel_goal(
   self : RosActionServer,
   request_token : @rmw.RequestToken,
@@ -645,11 +625,12 @@ pub async fn RosActionServer::respond_cancel_goal(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let identity = match sample_identity_from_request_token(request_token) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  self.cancel_goal_server.respond(identity, payload)
+  ros_respond_pending_service_request(
+    self.cancel_goal_server,
+    self.cancel_goal_pending,
+    request_token,
+    payload,
+  )
 }
 
 ///|
@@ -774,142 +755,6 @@ test "action feedback payload prefixes the goal id" {
     )
     is Err(_),
   )
-}
-
-///|
-/// The matching remote endpoints for one ROS 2 action server.
-///
-/// These are the client's endpoints seen from the server side: request
-/// publications, response subscriptions, and the feedback/status
-/// subscriptions.
-priv struct RosActionServerEndpoints {
-  send_goal_request_publication : @rmw_dds.SedpEndpointData
-  send_goal_response_subscription : @rmw_dds.SedpEndpointData
-  get_result_request_publication : @rmw_dds.SedpEndpointData
-  get_result_response_subscription : @rmw_dds.SedpEndpointData
-  cancel_goal_request_publication : @rmw_dds.SedpEndpointData
-  cancel_goal_response_subscription : @rmw_dds.SedpEndpointData
-  feedback_subscription : @rmw_dds.SedpEndpointData
-  status_subscription : @rmw_dds.SedpEndpointData
-}
-
-///|
-fn RosActionServerEndpoints::from_graph(
-  graph : @rmw_dds.RosDiscoveryGraph,
-  action : @ros_types.RosAction,
-) -> RosActionServerEndpoints? {
-  let endpoints = match
-    find_action_endpoints(
-      graph,
-      action,
-      Publication,
-      Subscription,
-      Subscription,
-    ) {
-    Some(value) => value
-    None => return None
-  }
-  Some({
-    send_goal_request_publication: endpoints.send_goal_request,
-    send_goal_response_subscription: endpoints.send_goal_response,
-    get_result_request_publication: endpoints.get_result_request,
-    get_result_response_subscription: endpoints.get_result_response,
-    cancel_goal_request_publication: endpoints.cancel_goal_request,
-    cancel_goal_response_subscription: endpoints.cancel_goal_response,
-    feedback_subscription: endpoints.feedback,
-    status_subscription: endpoints.status,
-  })
-}
-
-///|
-/// Discover the service and topic endpoints for a ROS 2 action server within a bounded timeout.
-async fn RosActionServerEndpoints::discover(
-  participant : @rmw_dds.RosParticipant,
-  action : @ros_types.RosAction,
-  timeout_ms~ : Int32,
-) -> Result[RosActionServerEndpoints, @errors.RosError] {
-  let timeout_message = "timed out waiting for ROS action server endpoints after " +
-    timeout_ms.to_string() +
-    " ms"
-  let graph = match
-    participant.wait_for_discovery_until(
-      fn(graph) {
-        RosActionServerEndpoints::from_graph(graph, action) is Some(_)
-      },
-      timeout_ms,
-      timeout_message,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  match RosActionServerEndpoints::from_graph(graph, action) {
-    Some(endpoints) => Ok(endpoints)
-    None => Err(@errors.RosError::timeout(timeout_message))
-  }
-}
-
-///|
-/// Return the SendGoal request publication.
-fn RosActionServerEndpoints::send_goal_request_publication(
-  self : RosActionServerEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.send_goal_request_publication
-}
-
-///|
-/// Return the SendGoal response subscription.
-fn RosActionServerEndpoints::send_goal_response_subscription(
-  self : RosActionServerEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.send_goal_response_subscription
-}
-
-///|
-/// Return the GetResult request publication.
-fn RosActionServerEndpoints::get_result_request_publication(
-  self : RosActionServerEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.get_result_request_publication
-}
-
-///|
-/// Return the GetResult response subscription.
-fn RosActionServerEndpoints::get_result_response_subscription(
-  self : RosActionServerEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.get_result_response_subscription
-}
-
-///|
-/// Return the CancelGoal request publication.
-fn RosActionServerEndpoints::cancel_goal_request_publication(
-  self : RosActionServerEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.cancel_goal_request_publication
-}
-
-///|
-/// Return the CancelGoal response subscription.
-fn RosActionServerEndpoints::cancel_goal_response_subscription(
-  self : RosActionServerEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.cancel_goal_response_subscription
-}
-
-///|
-/// Return the feedback subscription.
-fn RosActionServerEndpoints::feedback_subscription(
-  self : RosActionServerEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.feedback_subscription
-}
-
-///|
-/// Return the status subscription.
-fn RosActionServerEndpoints::status_subscription(
-  self : RosActionServerEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.status_subscription
 }
 
 ///|

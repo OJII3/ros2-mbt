@@ -173,9 +173,6 @@ const BAG_DRAIN_TIMEOUT_MS : Int64 = 10_000
 const BAG_DRAIN_POLL_MS : Int32 = 25
 
 ///|
-const BAG_DRAIN_HEARTBEAT_MS : Int64 = 100
-
-///|
 fn pending_bag_messages(publishers : Array[BagPlaybackPublisher]) -> Int32 {
   let mut pending = 0
   for target in publishers {
@@ -186,35 +183,16 @@ fn pending_bag_messages(publishers : Array[BagPlaybackPublisher]) -> Int32 {
 
 ///|
 async fn drain_bag_publishers(
-  node : @transport.RosNode,
   publishers : Array[BagPlaybackPublisher],
 ) -> Result[Unit, @errors.RosError] {
   let mut pending = pending_bag_messages(publishers)
   if pending == 0 {
     return Ok(())
   }
-  match node.send_publisher_heartbeats() {
-    Ok(_) => ()
-    Err(message) =>
-      return Err(
-        message.with_context("failed to send bag publisher heartbeats"),
-      )
-  }
   let deadline_ms = @async.now() + BAG_DRAIN_TIMEOUT_MS
-  let mut next_heartbeat_ms = @async.now() + BAG_DRAIN_HEARTBEAT_MS
   while pending > 0 && @async.now() < deadline_ms {
     @async.sleep(BAG_DRAIN_POLL_MS)
     pending = pending_bag_messages(publishers)
-    if pending > 0 && @async.now() >= next_heartbeat_ms {
-      match node.send_publisher_heartbeats() {
-        Ok(_) => ()
-        Err(message) =>
-          return Err(
-            message.with_context("failed to send bag publisher heartbeats"),
-          )
-      }
-      next_heartbeat_ms = @async.now() + BAG_DRAIN_HEARTBEAT_MS
-    }
   }
   Ok(())
 }
@@ -281,7 +259,7 @@ async fn play_bag_with_node(
           play_bag_pass(recording, selection, rate_milli, publishers)
         },
         async fn(_message_count) {
-          match drain_bag_publishers(node, publishers) {
+          match drain_bag_publishers(publishers) {
             Ok(_) => ()
             Err(message) =>
               if drain_error is None {
