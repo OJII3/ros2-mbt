@@ -1,0 +1,198 @@
+///|
+fn DdsCore::handle_discovery_events(
+  self : DdsCore,
+  events : Array[@rtps_discovery.DiscoveryEvent],
+) -> Result[Unit, @errors.RosError] {
+  let mut graph_changed = false
+  let mut publishers_need_reconcile = false
+  let mut subscriptions_need_reconcile = false
+  for event in events {
+    match event {
+      Participant(participant) =>
+        if participant.participant_guid() != self.participant_guid() {
+          self.discovery_graph.ingest(Participant(participant.copy()))
+          graph_changed = true
+          publishers_need_reconcile = true
+          subscriptions_need_reconcile = true
+          match self.replay_sedp_to_participant(participant) {
+            Ok(_) => ()
+            Err(message) => self.emit_endpoint_error(0UL, message)
+          }
+        }
+      Publication(publication) =>
+        if publication.endpoint_guid().prefix() !=
+          self.participant_guid().prefix() {
+          let normalized = self.normalize_discovered_endpoint(publication)
+          self.discovery_graph.ingest(Publication(normalized))
+          graph_changed = true
+          subscriptions_need_reconcile = true
+        }
+      Subscription(subscription) =>
+        if subscription.endpoint_guid().prefix() !=
+          self.participant_guid().prefix() {
+          let normalized = self.normalize_discovered_endpoint(subscription)
+          self.discovery_graph.ingest(Subscription(normalized))
+          graph_changed = true
+          publishers_need_reconcile = true
+        }
+      EndpointRemoved(kind, endpoint_guid) =>
+        if endpoint_guid.prefix() != self.participant_guid().prefix() {
+          self.discovery_graph.ingest(EndpointRemoved(kind, endpoint_guid))
+          graph_changed = true
+          match kind {
+            Publication => subscriptions_need_reconcile = true
+            Subscription => publishers_need_reconcile = true
+          }
+        }
+      ParticipantRemoved(participant_guid) =>
+        if participant_guid != self.participant_guid() {
+          self.discovery_graph.ingest(ParticipantRemoved(participant_guid))
+          self.forget_replayed_sedp(participant_guid)
+          graph_changed = true
+          publishers_need_reconcile = true
+          subscriptions_need_reconcile = true
+        }
+    }
+  }
+  if publishers_need_reconcile {
+    match self.reconcile_publishers() {
+      Ok(_) => ()
+      Err(message) => self.emit_endpoint_error(0UL, message)
+    }
+  }
+  if subscriptions_need_reconcile {
+    match self.reconcile_subscriptions() {
+      Ok(_) => ()
+      Err(message) => self.emit_endpoint_error(0UL, message)
+    }
+  }
+  if graph_changed {
+    self.emit_graph_changed()
+  }
+  Ok(())
+}
+
+///|
+fn DdsCore::forget_replayed_sedp(
+  self : DdsCore,
+  participant_guid : @rtps_core.Guid,
+) -> Unit {
+  let retained : Array[CoreReplayedSedp] = []
+  for entry in self.replayed_sedp {
+    if entry.participant_guid != participant_guid {
+      retained.push(entry)
+    }
+  }
+  self.replayed_sedp = retained
+}
+
+///|
+fn DdsCore::replay_sedp_to_participant(
+  self : DdsCore,
+  participant : @rtps_discovery.SpdpParticipantData,
+) -> Result[Unit, @errors.RosError] {
+  let guid = participant.participant_guid()
+  let metadata = participant.to_cdr_bytes()
+  let mut existing_index : Int32? = None
+  let mut already_replayed = false
+  for index in 0..<self.replayed_sedp.length() {
+    let entry = self.replayed_sedp[index]
+    if entry.participant_guid == guid {
+      existing_index = Some(index)
+      if entry.metadata == metadata {
+        already_replayed = true
+      }
+      break
+    }
+  }
+  if already_replayed {
+    return Ok(())
+  }
+  let outputs = match self.engine.replay_sedp(participant) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  match self.apply_discovery_outputs(outputs) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  match existing_index {
+    Some(index) =>
+      self.replayed_sedp[index] = { participant_guid: guid, metadata, }
+    None => self.replayed_sedp.push({ participant_guid: guid, metadata, })
+  }
+  Ok(())
+}
+
+///|
+fn core_locator_has_unspecified_address(locator : @rtps_core.Locator) -> Bool {
+  for byte in locator.address() {
+    if byte != 0 {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Fill in endpoint locators from the owning participant's defaults when the
+/// SEDP endpoint omitted them, and replace unspecified addresses with the
+/// participant's default unicast address.
+fn DdsCore::normalize_discovered_endpoint(
+  self : DdsCore,
+  endpoint : @rtps_discovery.SedpEndpointData,
+) -> @rtps_discovery.SedpEndpointData {
+  for participant in self.discovery_graph.participants() {
+    if participant.participant_guid().prefix() !=
+      endpoint.endpoint_guid().prefix() {
+      continue
+    }
+    let endpoint_locators = endpoint.unicast_locators()
+    if endpoint_locators.length() > 0 {
+      let normalized : Array[@rtps_core.Locator] = []
+      for locator in endpoint_locators {
+        if !core_locator_has_unspecified_address(locator) {
+          normalized.push(locator)
+          continue
+        }
+        let mut replacements = 0
+        for default_locator in participant.default_unicast_locators() {
+          if default_locator.kind() != locator.kind() ||
+            core_locator_has_unspecified_address(default_locator) {
+            continue
+          }
+          match
+            @rtps_core.Locator::new(
+              locator.kind(),
+              locator.port(),
+              default_locator.address(),
+            ) {
+            Ok(value) => {
+              normalized.push(value)
+              replacements += 1
+            }
+            Err(_) => ()
+          }
+        }
+        if replacements == 0 {
+          normalized.push(locator)
+        }
+      }
+      return endpoint.with_unicast_locators(normalized)
+    }
+    if endpoint.multicast_locators().length() > 0 {
+      return endpoint
+    }
+    let unicast = participant.default_unicast_locators()
+    if unicast.length() > 0 {
+      endpoint.add_unicast_locator(unicast[0])
+    } else {
+      let multicast = participant.default_multicast_locators()
+      if multicast.length() > 0 {
+        endpoint.add_multicast_locator(multicast[0])
+      }
+    }
+    break
+  }
+  endpoint
+}

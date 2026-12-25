@@ -1,0 +1,1064 @@
+///|
+/// Bounded capacity used for subscriptions configured with KEEP_ALL history.
+/// KEEP_ALL has no finite depth, so the core retains at most this many pending
+/// samples per subscription and reports overflow instead of dropping silently.
+pub const DDS_CORE_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY : Int32 = 64
+
+///|
+/// One prepared target write, kept uncommitted until every target prepared.
+priv enum CorePreparedTarget {
+  PreparedReliable(@rtps_core.ReliablePreparedWrite)
+  PreparedBestEffort(Array[@rtps_core.Message])
+}
+
+///|
+/// One target and its prepared write.
+priv struct CorePreparedEntry {
+  target : CoreWriterTarget
+  prepared : CorePreparedTarget
+}
+
+///|
+/// Validate and project a user topic endpoint's options into its ROS topic,
+/// SEDP QoS, and optional type hash.
+///
+/// Only volatile durability is supported for user topics and finite lifespan
+/// is rejected because the backend does not enforce it.
+fn core_resolve_topic_options(
+  topic_name : String,
+  type_name : String,
+  type_hash : String,
+  qos : @rmw.Qos,
+) -> Result[
+  (@ros_types.RosTopic, @rtps_discovery.SedpQos, String?),
+  @errors.RosError,
+] {
+  let lifespan = qos.lifespan()
+  if !lifespan.is_unspecified() && !lifespan.is_infinite() {
+    return Err(
+      @errors.RosError::unsupported(
+        "finite lifespan is unsupported for user topics: the DDS backend does not enforce lifespan",
+      ),
+    )
+  }
+  let sedp_qos = match sedp_qos_from_rmw(qos) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if sedp_qos.durability() != @rtps_discovery.DURABILITY_VOLATILE {
+    return Err(
+      @errors.RosError::unsupported(
+        "only volatile durability is supported for user topics",
+      ),
+    )
+  }
+  if sedp_qos.history() != @rtps_discovery.HISTORY_KEEP_LAST &&
+    sedp_qos.history() != @rtps_discovery.HISTORY_KEEP_ALL {
+    return Err(
+      @errors.RosError::invalid_argument("ROS topic history QoS is invalid"),
+    )
+  }
+  if sedp_qos.history() == @rtps_discovery.HISTORY_KEEP_LAST &&
+    sedp_qos.depth() <= 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "ROS topic history depth must be positive",
+      ),
+    )
+  }
+  let topic = match @ros_types.RosTopic::from_type_path(topic_name, type_name) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let validated_hash : String? = if type_hash == "" {
+    None
+  } else if @ros_types.ros_type_hash_is_valid(type_hash) {
+    Some(type_hash)
+  } else {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the ROS type hash is not a valid RIHS01 hash: " + type_hash,
+      ),
+    )
+  }
+  Ok((topic, sedp_qos, validated_hash))
+}
+
+///|
+fn core_build_local_endpoint(
+  topic : @ros_types.RosTopic,
+  kind : @rtps_discovery.SedpEndpointKind,
+  endpoint_guid : @rtps_core.Guid,
+  sedp_qos : @rtps_discovery.SedpQos,
+  type_hash : String?,
+  participant_guid : @rtps_core.Guid,
+  locators : Array[@rtps_core.Locator],
+) -> Result[@rtps_discovery.SedpEndpointData, @errors.RosError] {
+  let endpoint = match
+    ros_topic_to_sedp(topic, kind, endpoint_guid, qos=sedp_qos, type_hash?) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let endpoint = endpoint.with_participant_guid(participant_guid)
+  for locator in locators {
+    endpoint.add_unicast_locator(locator)
+  }
+  Ok(endpoint)
+}
+
+///|
+/// Select the UDP/IPv4 locators to send user data to, preferring unicast.
+fn core_udp_v4_destinations(
+  endpoint : @rtps_discovery.SedpEndpointData,
+) -> Array[@rtps_core.Locator] {
+  let destinations : Array[@rtps_core.Locator] = []
+  for locator in endpoint.unicast_locators() {
+    if locator.kind() == @rtps_core.LOCATOR_KIND_UDP_V4 {
+      destinations.push(locator)
+    }
+  }
+  if destinations.length() > 0 {
+    return destinations
+  }
+  for locator in endpoint.multicast_locators() {
+    if locator.kind() == @rtps_core.LOCATOR_KIND_UDP_V4 {
+      destinations.push(locator)
+    }
+  }
+  destinations
+}
+
+///|
+fn core_qos_has_supported_durability(qos : @rtps_discovery.SedpQos) -> Bool {
+  qos.durability() == @rtps_discovery.DURABILITY_VOLATILE ||
+  qos.durability() == @rtps_discovery.DURABILITY_TRANSIENT_LOCAL
+}
+
+///|
+fn CorePublisher::matches_subscription(
+  self : CorePublisher,
+  subscription : @rtps_discovery.SedpEndpointData,
+) -> Bool {
+  if subscription.topic_name() != self.topic.dds_name() ||
+    subscription.type_name() != self.topic.dds_type_name() {
+    return false
+  }
+  match subscription.type_hash() {
+    Ok(Some(hash)) =>
+      if self.type_hash != "" && hash != self.type_hash {
+        return false
+      }
+    _ => ()
+  }
+  if !ros_endpoint_has_udp_v4_locator(subscription) {
+    return false
+  }
+  match subscription.qos() {
+    Ok(requested) =>
+      core_qos_has_supported_durability(requested) &&
+      self.sedp_qos.compatible_with(requested)
+    Err(_) => false
+  }
+}
+
+///|
+fn CoreSubscription::matches_publication(
+  self : CoreSubscription,
+  publication : @rtps_discovery.SedpEndpointData,
+) -> Bool {
+  if publication.topic_name() != self.topic.dds_name() ||
+    publication.type_name() != self.topic.dds_type_name() {
+    return false
+  }
+  if !ros_endpoint_has_udp_v4_locator(publication) {
+    return false
+  }
+  match publication.qos() {
+    Ok(offered) =>
+      core_qos_has_supported_durability(offered) &&
+      offered.compatible_with(self.sedp_qos)
+    Err(_) => false
+  }
+}
+
+///|
+/// Register a local user-topic publisher and announce it through SEDP.
+///
+/// The returned id identifies the publisher for `publish` and
+/// `close_publisher`. Only volatile durability is supported for user topics.
+pub fn DdsCore::create_publisher(
+  self : DdsCore,
+  options : @rmw.PublisherOptions,
+  now_ms : Int64,
+) -> Result[UInt64, @errors.RosError] {
+  ignore(now_ms)
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
+  }
+  let (topic, sedp_qos, type_hash) = match
+    core_resolve_topic_options(
+      options.topic_name(),
+      options.type_name(),
+      options.type_hash(),
+      options.qos(),
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let endpoint_id = match self.allocate_endpoint_id(0x03) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let endpoint_guid = @rtps_core.Guid::new(
+    self.participant_guid().prefix(),
+    endpoint_id,
+  )
+  let endpoint = match
+    core_build_local_endpoint(
+      topic,
+      Publication,
+      endpoint_guid,
+      sedp_qos,
+      type_hash,
+      self.participant_guid(),
+      self.user_locators,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let (history_policy, max_history_samples, max_history_bytes) = match
+    sedp_qos.history() {
+    @rtps_discovery.HISTORY_KEEP_LAST =>
+      (
+        @rtps_core.ReliableWriterHistoryPolicy::KeepLast,
+        sedp_qos.depth(),
+        @rtps_core.RELIABLE_WRITER_DEFAULT_MAX_HISTORY_BYTES,
+      )
+    _ =>
+      (
+        KeepAll,
+        @rtps_core.RELIABLE_WRITER_DEFAULT_MAX_HISTORY_SAMPLES,
+        @rtps_core.RELIABLE_WRITER_DEFAULT_MAX_HISTORY_BYTES,
+      )
+  }
+  let id = self.next_id
+  self.next_id += 1UL
+  let publisher = CorePublisher::{
+    id,
+    endpoint_guid,
+    topic,
+    sedp_qos,
+    type_hash: match type_hash {
+      Some(hash) => hash
+      None => ""
+    },
+    history_policy,
+    max_history_samples,
+    max_history_bytes,
+    next_sequence_number: 1L,
+    targets: [],
+    closed: false,
+  }
+  self.local_endpoints.push(endpoint.copy())
+  self.publishers.push(publisher)
+  let publisher_index = self.publishers.length() - 1
+  match self.reconcile_publisher_at(publisher_index) {
+    Ok(_) => ()
+    Err(message) => {
+      self.publishers[publisher_index].closed = true
+      self.remove_local_endpoint(endpoint_guid)
+      return Err(message)
+    }
+  }
+  match self.announce_local_endpoint(endpoint, false) {
+    Ok(_) => ()
+    Err(message) => {
+      self.publishers[publisher_index].closed = true
+      self.remove_local_endpoint(endpoint_guid)
+      return Err(message)
+    }
+  }
+  self.emit_graph_changed()
+  Ok(id)
+}
+
+///|
+/// Register a local user-topic subscription and announce it through SEDP.
+///
+/// The returned id identifies the subscription for `take_now` and
+/// `close_subscription`. KEEP_LAST queues drop the oldest sample on overflow;
+/// KEEP_ALL queues are bounded and report overflow through an event.
+pub fn DdsCore::create_subscription(
+  self : DdsCore,
+  options : @rmw.SubscriptionOptions,
+  now_ms : Int64,
+) -> Result[UInt64, @errors.RosError] {
+  ignore(now_ms)
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
+  }
+  let (topic, sedp_qos, type_hash) = match
+    core_resolve_topic_options(
+      options.topic_name(),
+      options.type_name(),
+      options.type_hash(),
+      options.qos(),
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let (queue_capacity, drop_oldest) = match sedp_qos.history() {
+    @rtps_discovery.HISTORY_KEEP_LAST => (sedp_qos.depth(), true)
+    _ => (DDS_CORE_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY, false)
+  }
+  let endpoint_id = match self.allocate_endpoint_id(0x04) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let endpoint_guid = @rtps_core.Guid::new(
+    self.participant_guid().prefix(),
+    endpoint_id,
+  )
+  let endpoint = match
+    core_build_local_endpoint(
+      topic,
+      Subscription,
+      endpoint_guid,
+      sedp_qos,
+      type_hash,
+      self.participant_guid(),
+      self.user_locators,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let id = self.next_id
+  self.next_id += 1UL
+  let subscription = CoreSubscription::{
+    id,
+    endpoint_guid,
+    topic,
+    sedp_qos,
+    queue_capacity,
+    drop_oldest,
+    queue: [],
+    targets: [],
+    closed: false,
+  }
+  self.local_endpoints.push(endpoint.copy())
+  self.subscriptions.push(subscription)
+  let subscription_index = self.subscriptions.length() - 1
+  match self.reconcile_subscription_at(subscription_index) {
+    Ok(_) => ()
+    Err(message) => {
+      self.subscriptions[subscription_index].closed = true
+      self.remove_local_endpoint(endpoint_guid)
+      return Err(message)
+    }
+  }
+  match self.announce_local_endpoint(endpoint, false) {
+    Ok(_) => ()
+    Err(message) => {
+      self.subscriptions[subscription_index].closed = true
+      self.remove_local_endpoint(endpoint_guid)
+      return Err(message)
+    }
+  }
+  self.emit_graph_changed()
+  Ok(id)
+}
+
+///|
+fn DdsCore::remove_local_endpoint(
+  self : DdsCore,
+  endpoint_guid : @rtps_core.Guid,
+) -> Unit {
+  match self.find_local_endpoint_index(endpoint_guid) {
+    Some(index) => ignore(self.local_endpoints.remove(index))
+    None => ()
+  }
+}
+
+///|
+fn DdsCore::announce_local_endpoint(
+  self : DdsCore,
+  endpoint : @rtps_discovery.SedpEndpointData,
+  dispose : Bool,
+) -> Result[Unit, @errors.RosError] {
+  let remotes = self.engine.participants()
+  let outputs = match self.engine.announce_sedp(endpoint, remotes, dispose) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.apply_discovery_outputs(outputs)
+}
+
+///|
+/// Close a local publisher, dispose its SEDP endpoint, and detach its matched
+/// writers. Closing is idempotent.
+pub fn DdsCore::close_publisher(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[Unit, @errors.RosError] {
+  let index = match self.find_publisher_index(id) {
+    Some(value) => value
+    None =>
+      return Err(@errors.RosError::not_found("the publisher is not registered"))
+  }
+  let publisher = self.publishers[index]
+  if !publisher.closed {
+    publisher.closed = true
+    publisher.targets = []
+  }
+  let endpoint_guid = publisher.endpoint_guid
+  match self.find_local_endpoint_index(endpoint_guid) {
+    Some(endpoint_index) => {
+      let endpoint = self.local_endpoints[endpoint_index]
+      match self.announce_local_endpoint(endpoint, true) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+      ignore(self.local_endpoints.remove(endpoint_index))
+      self.emit_graph_changed()
+    }
+    None => ()
+  }
+  Ok(())
+}
+
+///|
+/// Close a local subscription, discard queued samples, dispose its SEDP
+/// endpoint, and detach its matched readers. Closing is idempotent.
+pub fn DdsCore::close_subscription(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[Unit, @errors.RosError] {
+  let index = match self.find_subscription_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the subscription is not registered"),
+      )
+  }
+  let subscription = self.subscriptions[index]
+  if !subscription.closed {
+    subscription.closed = true
+    subscription.targets = []
+    subscription.queue = []
+  }
+  let endpoint_guid = subscription.endpoint_guid
+  match self.find_local_endpoint_index(endpoint_guid) {
+    Some(endpoint_index) => {
+      let endpoint = self.local_endpoints[endpoint_index]
+      match self.announce_local_endpoint(endpoint, true) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+      ignore(self.local_endpoints.remove(endpoint_index))
+      self.emit_graph_changed()
+    }
+    None => ()
+  }
+  Ok(())
+}
+
+///|
+fn DdsCore::reconcile_publishers(
+  self : DdsCore,
+) -> Result[Unit, @errors.RosError] {
+  for index in 0..<self.publishers.length() {
+    if !self.publishers[index].closed {
+      match self.reconcile_publisher_at(index) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+    }
+  }
+  Ok(())
+}
+
+///|
+fn DdsCore::reconcile_subscriptions(
+  self : DdsCore,
+) -> Result[Unit, @errors.RosError] {
+  for index in 0..<self.subscriptions.length() {
+    if !self.subscriptions[index].closed {
+      match self.reconcile_subscription_at(index) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+    }
+  }
+  Ok(())
+}
+
+///|
+fn DdsCore::reconcile_publisher_at(
+  self : DdsCore,
+  index : Int32,
+) -> Result[Unit, @errors.RosError] {
+  let publisher = self.publishers[index]
+  if publisher.closed {
+    publisher.targets = []
+    return Ok(())
+  }
+  let discovered = self.discovery_graph.find_subscriptions(
+    publisher.topic.dds_name(),
+    publisher.topic.dds_type_name(),
+  )
+  let retained : Array[CoreWriterTarget] = []
+  for target in publisher.targets {
+    let mut still_matching = false
+    for subscription in discovered {
+      if subscription.endpoint_guid() == target.endpoint_guid &&
+        publisher.matches_subscription(subscription) {
+        still_matching = true
+        break
+      }
+    }
+    if still_matching {
+      retained.push(target)
+    }
+  }
+  for subscription in discovered {
+    if !publisher.matches_subscription(subscription) {
+      continue
+    }
+    let endpoint_guid = subscription.endpoint_guid()
+    let mut present = false
+    for target in retained {
+      if target.endpoint_guid == endpoint_guid {
+        present = true
+        break
+      }
+    }
+    if present {
+      continue
+    }
+    let target = match self.create_writer_target(publisher, subscription) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    retained.push(target)
+  }
+  publisher.targets = retained
+  Ok(())
+}
+
+///|
+fn DdsCore::reconcile_subscription_at(
+  self : DdsCore,
+  index : Int32,
+) -> Result[Unit, @errors.RosError] {
+  let subscription = self.subscriptions[index]
+  if subscription.closed {
+    subscription.targets = []
+    return Ok(())
+  }
+  let discovered = self.discovery_graph.find_publications(
+    subscription.topic.dds_name(),
+    subscription.topic.dds_type_name(),
+  )
+  let retained : Array[CoreReaderTarget] = []
+  for target in subscription.targets {
+    let mut still_matching = false
+    for publication in discovered {
+      if publication.endpoint_guid() == target.endpoint_guid &&
+        subscription.matches_publication(publication) {
+        still_matching = true
+        break
+      }
+    }
+    if still_matching {
+      retained.push(target)
+    }
+  }
+  for publication in discovered {
+    if !subscription.matches_publication(publication) {
+      continue
+    }
+    let endpoint_guid = publication.endpoint_guid()
+    let mut present = false
+    for target in retained {
+      if target.endpoint_guid == endpoint_guid {
+        present = true
+        break
+      }
+    }
+    if present {
+      continue
+    }
+    let target = match self.create_reader_target(subscription, publication) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    retained.push(target)
+  }
+  subscription.targets = retained
+  Ok(())
+}
+
+///|
+fn DdsCore::create_writer_target(
+  self : DdsCore,
+  publisher : CorePublisher,
+  subscription : @rtps_discovery.SedpEndpointData,
+) -> Result[CoreWriterTarget, @errors.RosError] {
+  let destinations = core_udp_v4_destinations(subscription)
+  if destinations.length() == 0 {
+    return Err(
+      @errors.RosError::not_found(
+        "the discovered subscription has no UDP locators",
+      ),
+    )
+  }
+  let requested = match subscription.qos() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let remote_guid = subscription.endpoint_guid()
+  let remote_prefix = remote_guid.prefix()
+  let local_prefix = self.participant_guid().prefix()
+  let vendor_id = self.vendor_id()
+  let writer = if requested.reliability() ==
+    @rtps_discovery.RELIABILITY_RELIABLE {
+    let base = @rtps_core.ReliableDataWriterStateConfig::new(
+      local_prefix,
+      vendor_id,
+      remote_guid.entity_id(),
+      publisher.endpoint_guid.entity_id(),
+      publisher.next_sequence_number,
+    )
+    let config : @rtps_core.ReliableDataWriterStateConfig = {
+      ..base,
+      reader_prefix: Some(remote_prefix),
+      fragment_size: @rtps_core.RELIABLE_WRITER_FRAGMENT_SIZE,
+      datagram_fit_overhead: @rtps_core.RELIABLE_WRITER_DATA_DATAGRAM_OVERHEAD,
+      history_policy: publisher.history_policy,
+      max_history_samples: publisher.max_history_samples,
+      max_history_bytes: publisher.max_history_bytes,
+    }
+    let state = match @rtps_core.ReliableDataWriterState::new(config) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    CoreWriter::Reliable(state)
+  } else {
+    let state = match
+      @rtps_core.DataWriterState::new({
+        guid_prefix: local_prefix,
+        vendor_id,
+        reader_id: remote_guid.entity_id(),
+        writer_id: publisher.endpoint_guid.entity_id(),
+        first_sequence_number: publisher.next_sequence_number,
+      }) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    BestEffort(state)
+  }
+  Ok({
+    endpoint_guid: remote_guid,
+    remote_prefix,
+    destinations,
+    writer,
+    next_heartbeat_ms: None,
+  })
+}
+
+///|
+fn DdsCore::create_reader_target(
+  self : DdsCore,
+  subscription : CoreSubscription,
+  publication : @rtps_discovery.SedpEndpointData,
+) -> Result[CoreReaderTarget, @errors.RosError] {
+  let destinations = core_udp_v4_destinations(publication)
+  if destinations.length() == 0 {
+    return Err(
+      @errors.RosError::not_found(
+        "the discovered publication has no UDP locators",
+      ),
+    )
+  }
+  let remote_guid = publication.endpoint_guid()
+  let remote_prefix = remote_guid.prefix()
+  let local_prefix = self.participant_guid().prefix()
+  let vendor_id = self.vendor_id()
+  let reader = if subscription.sedp_qos.reliability() ==
+    @rtps_discovery.RELIABILITY_RELIABLE {
+    let state = match
+      @rtps_core.ReliableReaderSessionState::new({
+        guid_prefix: local_prefix,
+        vendor_id,
+        reader_id: subscription.endpoint_guid.entity_id(),
+        writer_id: remote_guid.entity_id(),
+        writer_prefix: remote_prefix,
+        destinations,
+      }) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    CoreReader::Reliable(state)
+  } else {
+    BestEffort(
+      @rtps_core.DataReaderState::new({
+        reader_id: subscription.endpoint_guid.entity_id(),
+        writer_id: remote_guid.entity_id(),
+        writer_prefix: Some(remote_prefix),
+        participant_prefix: Some(local_prefix),
+      }),
+    )
+  }
+  Ok({ endpoint_guid: remote_guid, destinations, reader, })
+}
+
+///|
+/// Publish one serialized payload through every matched remote subscription.
+///
+/// The shared publisher sequence number advances once per call even when no
+/// subscription matches. Reliable targets retain the sample for retransmission
+/// and schedule a HEARTBEAT deadline; best-effort targets emit DATA only.
+pub fn DdsCore::publish(
+  self : DdsCore,
+  id : UInt64,
+  payload : Bytes,
+  now_ms : Int64,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
+  }
+  let index = match self.find_publisher_index(id) {
+    Some(value) => value
+    None =>
+      return Err(@errors.RosError::not_found("the publisher is not registered"))
+  }
+  match self.reconcile_publisher_at(index) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let publisher = self.publishers[index]
+  if publisher.closed {
+    return Err(@errors.RosError::invalid_state("the publisher is closed"))
+  }
+  let sequence_number = publisher.next_sequence_number
+  if publisher.targets.length() == 0 {
+    if sequence_number == 0x7FFFFFFFFFFFFFFFL {
+      return Err(
+        @errors.RosError::capacity_exceeded(
+          "the publisher sequence number space is exhausted",
+        ),
+      )
+    }
+    publisher.next_sequence_number = sequence_number + 1L
+    return Ok(())
+  }
+  let prepared : Array[CorePreparedEntry] = []
+  for target in publisher.targets {
+    let entry = match target.writer {
+      Reliable(state) => {
+        let value = match state.prepare_write_at(sequence_number, payload) {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
+        CorePreparedEntry::{ target, prepared: PreparedReliable(value), }
+      }
+      BestEffort(state) => {
+        let messages = match
+          state.messages_for_write_at(sequence_number, payload) {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
+        { target, prepared: PreparedBestEffort(messages), }
+      }
+    }
+    prepared.push(entry)
+  }
+  for entry in prepared {
+    match (entry.target.writer, entry.prepared) {
+      (Reliable(state), PreparedReliable(value)) =>
+        match state.commit_write(value) {
+          Ok(_) => ()
+          Err(message) => return Err(message)
+        }
+      (BestEffort(state), PreparedBestEffort(_)) =>
+        match state.commit_write_at(sequence_number) {
+          Ok(_) => ()
+          Err(message) => return Err(message)
+        }
+      _ => ()
+    }
+  }
+  if sequence_number == 0x7FFFFFFFFFFFFFFFL {
+    publisher.next_sequence_number = sequence_number
+  } else {
+    publisher.next_sequence_number = sequence_number + 1L
+  }
+  for entry in prepared {
+    match entry.prepared {
+      PreparedReliable(value) =>
+        match entry.target.writer {
+          Reliable(state) => {
+            let messages = match state.messages_for_prepared(value) {
+              Ok(value) => value
+              Err(message) => return Err(message)
+            }
+            match self.push_writer_messages(User, entry.target, messages) {
+              Ok(_) => ()
+              Err(message) => return Err(message)
+            }
+          }
+          BestEffort(_) => ()
+        }
+      PreparedBestEffort(messages) =>
+        match self.push_writer_messages(User, entry.target, messages) {
+          Ok(_) => ()
+          Err(message) => return Err(message)
+        }
+    }
+    match entry.target.writer {
+      Reliable(_) =>
+        entry.target.next_heartbeat_ms = Some(
+          now_ms + self.config.heartbeat_interval_ms,
+        )
+      BestEffort(_) => ()
+    }
+  }
+  Ok(())
+}
+
+///|
+/// Remove and return the oldest queued sample for a local subscription, or
+/// `None` when the queue is empty.
+pub fn DdsCore::take_now(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[Bytes?, @errors.RosError] {
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
+  }
+  let index = match self.find_subscription_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the subscription is not registered"),
+      )
+  }
+  let subscription = self.subscriptions[index]
+  if subscription.closed {
+    return Err(@errors.RosError::invalid_state("the subscription is closed"))
+  }
+  if subscription.queue.length() == 0 {
+    Ok(None)
+  } else {
+    Ok(Some(subscription.queue.remove(0)))
+  }
+}
+
+///|
+fn DdsCore::push_writer_messages(
+  self : DdsCore,
+  socket : CoreSocket,
+  target : CoreWriterTarget,
+  messages : Array[@rtps_core.Message],
+) -> Result[Unit, @errors.RosError] {
+  for message in messages {
+    let message = message.with_destination_guid_prefix(target.remote_prefix)
+    for destination in target.destinations {
+      match self.push_message(socket, destination, message) {
+        Ok(_) => ()
+        Err(error) => return Err(error)
+      }
+    }
+  }
+  Ok(())
+}
+
+///|
+fn DdsCore::push_reader_control_messages(
+  self : DdsCore,
+  target : CoreReaderTarget,
+  messages : Array[@rtps_core.Message],
+) -> Result[Unit, @errors.RosError] {
+  for message in messages {
+    for destination in target.destinations {
+      match self.push_message(User, destination, message) {
+        Ok(_) => ()
+        Err(error) => return Err(error)
+      }
+    }
+  }
+  Ok(())
+}
+
+///|
+fn DdsCore::handle_user_message(
+  self : DdsCore,
+  message : @rtps_core.Message,
+  source : @rtps_core.Locator,
+  now_ms : Int64,
+) -> Result[Unit, @errors.RosError] {
+  ignore(now_ms)
+  for publisher in self.publishers {
+    if publisher.closed {
+      continue
+    }
+    for target in publisher.targets {
+      match target.writer {
+        Reliable(state) =>
+          match self.handle_writer_control(publisher, target, state, message) {
+            Ok(_) => ()
+            Err(error) => self.emit_endpoint_error(publisher.id, error)
+          }
+        BestEffort(_) => ()
+      }
+    }
+  }
+  for subscription in self.subscriptions {
+    if subscription.closed {
+      continue
+    }
+    let mut added = false
+    for target in subscription.targets {
+      match target.reader {
+        Reliable(state) => {
+          let outcome = state.process_message(message, source)
+          match
+            self.push_reader_control_messages(
+              target,
+              outcome.control_messages(),
+            ) {
+            Ok(_) => ()
+            Err(error) => self.emit_endpoint_error(subscription.id, error)
+          }
+          match outcome.error() {
+            Some(error) => self.emit_endpoint_error(subscription.id, error)
+            None => ()
+          }
+          for (data, _locator) in state.drain_pending_samples() {
+            match self.enqueue_sample(subscription, data.serialized_payload()) {
+              Ok(true) => added = true
+              Ok(false) => ()
+              Err(error) => self.emit_endpoint_error(subscription.id, error)
+            }
+          }
+        }
+        BestEffort(state) =>
+          match state.handle_message(message) {
+            Ok(Some(data)) =>
+              match
+                self.enqueue_sample(subscription, data.serialized_payload()) {
+                Ok(true) => added = true
+                Ok(false) => ()
+                Err(error) => self.emit_endpoint_error(subscription.id, error)
+              }
+            Ok(None) => ()
+            Err(error) => self.emit_endpoint_error(subscription.id, error)
+          }
+      }
+    }
+    if added {
+      self.emit_sample_available(subscription.id)
+    }
+  }
+  Ok(())
+}
+
+///|
+fn DdsCore::handle_writer_control(
+  self : DdsCore,
+  publisher : CorePublisher,
+  target : CoreWriterTarget,
+  state : @rtps_core.ReliableDataWriterState,
+  message : @rtps_core.Message,
+) -> Result[Unit, @errors.RosError] {
+  let destinations = match @rtps_core.destination_contexts(message) {
+    Ok(value) => value
+    Err(_) => return Ok(())
+  }
+  let submessages = message.submessages_view()
+  let header_prefix = message.header().guid_prefix()
+  let local_prefix = self.participant_guid().prefix()
+  for index in 0..<submessages.length() {
+    let submessage = submessages[index]
+    if destinations.length() > 0 &&
+      !@rtps_core.destination_matches(destinations[index], Some(local_prefix)) {
+      continue
+    }
+    match submessage.id() {
+      AckNack => {
+        let acknack = match
+          @rtps_core.AckNackSubmessage::from_submessage(submessage) {
+          Ok(value) => value
+          Err(_) => continue
+        }
+        if acknack.writer_id() != publisher.endpoint_guid.entity_id() ||
+          acknack.reader_id() != target.endpoint_guid.entity_id() {
+          continue
+        }
+        let plan = match state.plan_acknack(Some(header_prefix), acknack) {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
+        if plan.handled() {
+          match self.push_writer_messages(User, target, plan.messages()) {
+            Ok(_) => ()
+            Err(message) => return Err(message)
+          }
+          match state.commit_control_plan(plan) {
+            Ok(_) => ()
+            Err(message) => return Err(message)
+          }
+        }
+      }
+      NackFrag => {
+        let nackfrag = match
+          @rtps_core.NackFragSubmessage::from_submessage(submessage) {
+          Ok(value) => value
+          Err(_) => continue
+        }
+        if nackfrag.writer_id() != publisher.endpoint_guid.entity_id() ||
+          nackfrag.reader_id() != target.endpoint_guid.entity_id() {
+          continue
+        }
+        let plan = match state.plan_nackfrag(Some(header_prefix), nackfrag) {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
+        if plan.handled() {
+          match self.push_writer_messages(User, target, plan.messages()) {
+            Ok(_) => ()
+            Err(message) => return Err(message)
+          }
+          match state.commit_control_plan(plan) {
+            Ok(_) => ()
+            Err(message) => return Err(message)
+          }
+        }
+      }
+      _ => ()
+    }
+  }
+  Ok(())
+}
+
+///|
+fn DdsCore::enqueue_sample(
+  self : DdsCore,
+  subscription : CoreSubscription,
+  payload : Bytes,
+) -> Result[Bool, @errors.RosError] {
+  ignore(self)
+  if subscription.drop_oldest {
+    while subscription.queue.length() >= subscription.queue_capacity {
+      ignore(subscription.queue.remove(0))
+    }
+  } else if subscription.queue.length() >= subscription.queue_capacity {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS subscription KEEP_ALL queue is full",
+      ),
+    )
+  }
+  subscription.queue.push(payload)
+  Ok(true)
+}

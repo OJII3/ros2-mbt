@@ -10,6 +10,12 @@ import {
 }
 
 // Values
+pub const DDS_CORE_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY : Int32 = 64
+
+pub const DEFAULT_HEARTBEAT_INTERVAL_MS : Int64 = 1000
+
+pub const DEFAULT_SPDP_ANNOUNCE_INTERVAL_MS : Int64 = 1000
+
 pub fn related_endpoint_guid(@discovery.SedpEndpointData) -> Result[@OJII3/ros2-mbt/rtps/core.Guid?, @errors.RosError]
 
 pub fn rmw_graph_from_endpoints(Array[@rmw_dds_common.ParticipantEntitiesInfo], Array[@discovery.SedpEndpointData]) -> @rmw.Graph
@@ -29,6 +35,74 @@ pub fn sedp_qos_from_rmw(@rmw.Qos) -> Result[@discovery.SedpQos, @errors.RosErro
 // Errors
 
 // Types and methods
+pub(all) enum CoreSocket {
+  Discovery
+  User
+}
+
+pub struct DdsCore {
+  // private fields
+}
+pub fn DdsCore::close(Self, Int64) -> Result[Unit, @errors.RosError]
+pub fn DdsCore::close_publisher(Self, UInt64) -> Result[Unit, @errors.RosError]
+pub fn DdsCore::close_subscription(Self, UInt64) -> Result[Unit, @errors.RosError]
+pub fn DdsCore::create_publisher(Self, @rmw.PublisherOptions, Int64) -> Result[UInt64, @errors.RosError]
+pub fn DdsCore::create_subscription(Self, @rmw.SubscriptionOptions, Int64) -> Result[UInt64, @errors.RosError]
+pub fn DdsCore::discovered_participant_count(Self) -> Int32
+pub fn DdsCore::dispose_and_close(Self, Int64) -> Result[Unit, @errors.RosError]
+pub fn DdsCore::graph(Self) -> @rmw.Graph
+pub fn DdsCore::is_closed(Self) -> Bool
+pub fn DdsCore::is_started(Self) -> Bool
+pub fn DdsCore::local_discovery_locator(Self) -> @OJII3/ros2-mbt/rtps/core.Locator?
+pub fn DdsCore::local_user_locator(Self) -> @OJII3/ros2-mbt/rtps/core.Locator?
+pub fn DdsCore::new(DdsCoreConfig) -> Result[Self, @errors.RosError]
+pub fn DdsCore::next_deadline_ms(Self) -> Int64?
+pub fn DdsCore::on_datagram(Self, CoreSocket, @OJII3/ros2-mbt/rtps/core.Locator, Bytes, Int64) -> Result[Unit, @errors.RosError]
+pub fn DdsCore::on_deadline(Self, Int64) -> Result[Unit, @errors.RosError]
+pub fn DdsCore::participant_guid(Self) -> @OJII3/ros2-mbt/rtps/core.Guid
+pub fn DdsCore::publish(Self, UInt64, Bytes, Int64) -> Result[Unit, @errors.RosError]
+pub fn DdsCore::publisher_count(Self) -> Int32
+pub fn DdsCore::publisher_history_length(Self, UInt64) -> Result[Int32, @errors.RosError]
+pub fn DdsCore::publisher_matched_subscription_count(Self, UInt64) -> Result[Int32, @errors.RosError]
+pub fn DdsCore::publisher_next_sequence_number(Self, UInt64) -> Result[Int64, @errors.RosError]
+pub fn DdsCore::start(Self, Int64) -> Result[Unit, @errors.RosError]
+pub fn DdsCore::subscription_count(Self) -> Int32
+pub fn DdsCore::subscription_matched_publication_count(Self, UInt64) -> Result[Int32, @errors.RosError]
+pub fn DdsCore::subscription_queue_length(Self, UInt64) -> Result[Int32, @errors.RosError]
+pub fn DdsCore::take_effects(Self) -> Array[Effect]
+pub fn DdsCore::take_events(Self) -> Array[Event]
+pub fn DdsCore::take_now(Self, UInt64) -> Result[Bytes?, @errors.RosError]
+pub fn DdsCore::vendor_id(Self) -> @OJII3/ros2-mbt/rtps/core.VendorId
+
+pub(all) struct DdsCoreConfig {
+  participant : @discovery.SpdpParticipantData
+  discovery_destination : @OJII3/ros2-mbt/rtps/core.Locator
+  discovery_reader_id : @OJII3/ros2-mbt/rtps/core.EntityId
+  discovery_writer_id : @OJII3/ros2-mbt/rtps/core.EntityId
+  first_sequence_number : Int64
+  user_locator : @OJII3/ros2-mbt/rtps/core.Locator?
+  spdp_announce_interval_ms : Int64
+  heartbeat_interval_ms : Int64
+}
+pub fn DdsCoreConfig::new(participant~ : @discovery.SpdpParticipantData, discovery_destination~ : @OJII3/ros2-mbt/rtps/core.Locator, user_locator? : @OJII3/ros2-mbt/rtps/core.Locator) -> Result[Self, @errors.RosError]
+pub fn DdsCoreConfig::new_ddsi(@OJII3/ros2-mbt/rtps/core.GuidPrefix, @OJII3/ros2-mbt/rtps/core.VendorId, UInt32, UInt32, UInt32, Int32, discovery_destination? : @OJII3/ros2-mbt/rtps/core.Locator, user_locator? : @OJII3/ros2-mbt/rtps/core.Locator) -> Result[Self, @errors.RosError]
+
+pub(all) struct Effect {
+  // private fields
+}
+pub fn Effect::id(Self) -> UInt64
+pub fn Effect::kind(Self) -> EffectKind
+
+pub(all) enum EffectKind {
+  SendDatagram(CoreSocket, @OJII3/ros2-mbt/rtps/core.Locator, Bytes)
+}
+
+pub(all) enum Event {
+  SampleAvailable(UInt64)
+  GraphChanged
+  Closed
+  EndpointError(UInt64, @errors.RosError)
+}
 
 // Type aliases
 

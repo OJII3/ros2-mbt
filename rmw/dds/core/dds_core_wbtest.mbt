@@ -1,0 +1,447 @@
+///|
+priv struct CoreTestPeer {
+  core : DdsCore
+  discovery_locator : @rtps_core.Locator
+  user_locator : @rtps_core.Locator
+}
+
+///|
+fn core_test_publisher_prefix() -> @rtps_core.GuidPrefix {
+  @rtps_core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]).unwrap()
+}
+
+///|
+fn core_test_subscriber_prefix() -> @rtps_core.GuidPrefix {
+  @rtps_core.GuidPrefix::from_array([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).unwrap()
+}
+
+///|
+fn core_test_discovery_locator(participant_id : UInt32) -> @rtps_core.Locator {
+  @rtps_core.ddsi_default_spdp_unicast_locator(0U, participant_id, 0x7F000001U).unwrap()
+}
+
+///|
+fn core_test_user_locator(participant_id : UInt32) -> @rtps_core.Locator {
+  @rtps_core.ddsi_default_user_unicast_locator(0U, participant_id, 0x7F000001U).unwrap()
+}
+
+///|
+fn core_test_peer(
+  prefix : @rtps_core.GuidPrefix,
+  participant_id : UInt32,
+  destination : @rtps_core.Locator,
+  lease_seconds : Int32,
+) -> CoreTestPeer {
+  let participant = @rtps_discovery.new_ddsi_participant({
+    guid_prefix: prefix,
+    vendor_id: @rtps_core.VendorId::new(1, 15),
+    domain_id: 0U,
+    participant_id,
+    ip: 0x7F000001U,
+    lease_seconds,
+  }).unwrap()
+  let discovery_locator = core_test_discovery_locator(participant_id)
+  let user_locator = core_test_user_locator(participant_id)
+  let config = DdsCoreConfig::new(
+    participant~,
+    discovery_destination=destination,
+    user_locator~,
+  ).unwrap()
+  { core: DdsCore::new(config).unwrap(), discovery_locator, user_locator, }
+}
+
+///|
+fn core_test_deliver_effects(
+  sender : CoreTestPeer,
+  receiver : CoreTestPeer,
+  effects : Array[Effect],
+  now_ms : Int64,
+) -> Unit {
+  for effect in effects {
+    if receiver.core.is_closed() {
+      continue
+    }
+    match effect.kind() {
+      SendDatagram(socket, _destination, bytes) => {
+        let source = match socket {
+          Discovery => sender.discovery_locator
+          User => sender.user_locator
+        }
+        receiver.core.on_datagram(socket, source, bytes, now_ms).unwrap()
+      }
+    }
+  }
+}
+
+///|
+fn core_test_deliver(
+  sender : CoreTestPeer,
+  receiver : CoreTestPeer,
+  now_ms : Int64,
+) -> Unit {
+  let effects = sender.core.take_effects()
+  core_test_deliver_effects(sender, receiver, effects, now_ms)
+}
+
+///|
+fn core_test_pump(a : CoreTestPeer, b : CoreTestPeer, now_ms : Int64) -> Unit {
+  let mut rounds = 0
+  while rounds < 32 {
+    let a_effects = a.core.take_effects()
+    let b_effects = b.core.take_effects()
+    if a_effects.length() == 0 && b_effects.length() == 0 {
+      break
+    }
+    core_test_deliver_effects(a, b, a_effects, now_ms)
+    core_test_deliver_effects(b, a, b_effects, now_ms)
+    rounds += 1
+  }
+}
+
+///|
+fn core_test_matched(
+  publisher_qos : @rmw.Qos,
+  subscription_qos : @rmw.Qos,
+  lease_seconds : Int32,
+) -> (CoreTestPeer, CoreTestPeer, UInt64, UInt64) {
+  let a = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    lease_seconds,
+  )
+  let b = core_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    core_test_discovery_locator(1U),
+    lease_seconds,
+  )
+  a.core.start(0L).unwrap()
+  b.core.start(0L).unwrap()
+  core_test_pump(a, b, 0L)
+  let pub_id = a.core
+    .create_publisher(
+      @rmw.PublisherOptions::new(
+        "/chatter", "std_msgs/msg/String", "", publisher_qos,
+      ),
+      0L,
+    )
+    .unwrap()
+  let sub_id = b.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/chatter", "std_msgs/msg/String", "", subscription_qos,
+      ),
+      0L,
+    )
+    .unwrap()
+  core_test_pump(a, b, 0L)
+  (a, b, pub_id, sub_id)
+}
+
+///|
+fn core_test_take_now(core : DdsCore, id : UInt64) -> Bytes? {
+  core.take_now(id).unwrap()
+}
+
+///|
+fn core_test_has_sample_available(events : Array[Event], id : UInt64) -> Bool {
+  for event in events {
+    match event {
+      SampleAvailable(value) => if value == id { return true }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn core_test_has_endpoint_error(events : Array[Event], id : UInt64) -> Bool {
+  for event in events {
+    match event {
+      EndpointError(value, _) => if value == id { return true }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn core_test_has_closed(events : Array[Event]) -> Bool {
+  for event in events {
+    match event {
+      Closed => return true
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+test "DdsCore discovers a reliable publisher and subscriber and delivers a sample" {
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::reliable(depth=4),
+    @rmw.Qos::reliable(depth=4),
+    60,
+  )
+  assert_eq(a.core.discovered_participant_count(), 1)
+  assert_eq(b.core.discovered_participant_count(), 1)
+  assert_eq(a.core.publisher_matched_subscription_count(pub_id).unwrap(), 1)
+  assert_eq(b.core.subscription_matched_publication_count(sub_id).unwrap(), 1)
+  assert_eq(a.core.graph().count_publishers("/chatter"), 1)
+  assert_eq(a.core.graph().count_subscribers("/chatter"), 1)
+  assert_eq(b.core.graph().count_publishers("/chatter"), 1)
+  assert_eq(b.core.graph().count_subscribers("/chatter"), 1)
+  let publishers = a.core.graph().publishers_info_by_topic("/chatter")
+  assert_eq(publishers.length(), 1)
+  assert_eq(publishers[0].name(), "/chatter")
+  assert_eq(publishers[0].type_name(), "std_msgs/msg/String")
+  assert_eq(publishers[0].kind(), Publisher)
+  assert_eq(publishers[0].gid().length(), 16)
+  let payload = b"hello from the pure core"
+  a.core.publish(pub_id, payload, 0L).unwrap()
+  let effects = a.core.take_effects()
+  let mut saw_user_datagram = false
+  for effect in effects {
+    match effect.kind() {
+      SendDatagram(User, destination, _) =>
+        if destination == b.user_locator {
+          saw_user_datagram = true
+        }
+      _ => ()
+    }
+  }
+  assert_true(saw_user_datagram)
+  core_test_deliver_effects(a, b, effects, 0L)
+  let events = b.core.take_events()
+  assert_true(core_test_has_sample_available(events, sub_id))
+  assert_eq(core_test_take_now(b.core, sub_id), Some(payload))
+  assert_true(b.core.take_now(sub_id).unwrap() is None)
+}
+
+///|
+test "DdsCore retransmits a reliable sample after heartbeat and ACKNACK" {
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::reliable(depth=4),
+    @rmw.Qos::reliable(depth=4),
+    60,
+  )
+  let payload = b"retransmitted"
+  a.core.publish(pub_id, payload, 0L).unwrap()
+  let dropped = a.core.take_effects()
+  assert_true(dropped.length() > 0)
+  assert_true(a.core.next_deadline_ms() is Some(_))
+  a.core.on_deadline(1000L).unwrap()
+  core_test_pump(a, b, 1000L)
+  assert_eq(core_test_take_now(b.core, sub_id), Some(payload))
+}
+
+///|
+test "DdsCore KEEP_LAST subscription drops the oldest queued sample" {
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::best_effort(depth=2),
+    @rmw.Qos::best_effort(depth=2),
+    60,
+  )
+  let first = b"one"
+  let second = b"two"
+  let third = b"three"
+  for payload in [first, second, third] {
+    a.core.publish(pub_id, payload, 0L).unwrap()
+    core_test_deliver(a, b, 0L)
+  }
+  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 2)
+  assert_eq(core_test_take_now(b.core, sub_id), Some(second))
+  assert_eq(core_test_take_now(b.core, sub_id), Some(third))
+  assert_true(b.core.take_now(sub_id).unwrap() is None)
+}
+
+///|
+test "DdsCore KEEP_ALL subscription reports overflow without dropping" {
+  let keep_all : @rmw.Qos = @rmw.Qos::new(BestEffort, Volatile, KeepAll, 0)
+  let (a, b, pub_id, sub_id) = core_test_matched(keep_all, keep_all, 60)
+  ignore(b.core.take_events())
+  let payload = b"keep-all"
+  for _ in 0..<65 {
+    a.core.publish(pub_id, payload, 0L).unwrap()
+    core_test_deliver(a, b, 0L)
+  }
+  assert_eq(
+    b.core.subscription_queue_length(sub_id).unwrap(),
+    DDS_CORE_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY,
+  )
+  let events = b.core.take_events()
+  assert_true(core_test_has_endpoint_error(events, sub_id))
+  for _ in 0..<DDS_CORE_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY {
+    assert_eq(core_test_take_now(b.core, sub_id), Some(payload))
+  }
+  assert_true(b.core.take_now(sub_id).unwrap() is None)
+}
+
+///|
+test "DdsCore best-effort publisher matches a best-effort subscription" {
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::best_effort(depth=2),
+    @rmw.Qos::best_effort(depth=2),
+    60,
+  )
+  assert_eq(a.core.publisher_matched_subscription_count(pub_id).unwrap(), 1)
+  assert_eq(b.core.subscription_matched_publication_count(sub_id).unwrap(), 1)
+  let payload = b"best effort"
+  a.core.publish(pub_id, payload, 0L).unwrap()
+  core_test_deliver(a, b, 0L)
+  assert_eq(core_test_take_now(b.core, sub_id), Some(payload))
+}
+
+///|
+test "DdsCore best-effort publisher does not match a reliable subscription" {
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::best_effort(depth=2),
+    @rmw.Qos::reliable(depth=4),
+    60,
+  )
+  assert_eq(a.core.publisher_matched_subscription_count(pub_id).unwrap(), 0)
+  assert_eq(b.core.subscription_matched_publication_count(sub_id).unwrap(), 0)
+}
+
+///|
+test "DdsCore close disposes endpoints and the participant" {
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::reliable(depth=4),
+    @rmw.Qos::reliable(depth=4),
+    60,
+  )
+  a.core.close_publisher(pub_id).unwrap()
+  core_test_pump(a, b, 0L)
+  assert_eq(b.core.subscription_matched_publication_count(sub_id).unwrap(), 0)
+  assert_eq(b.core.graph().count_publishers("/chatter"), 0)
+  b.core.close_subscription(sub_id).unwrap()
+  core_test_pump(a, b, 0L)
+  assert_eq(a.core.publisher_matched_subscription_count(pub_id).unwrap(), 0)
+  assert_eq(a.core.graph().count_subscribers("/chatter"), 0)
+  a.core.close(1000L).unwrap()
+  core_test_pump(a, b, 1000L)
+  assert_true(a.core.is_closed())
+  assert_eq(b.core.discovered_participant_count(), 0)
+  assert_true(core_test_has_closed(a.core.take_events()))
+  assert_true(a.core.publish(pub_id, b"late", 0L) is Err(_))
+  assert_true(
+    a.core.create_publisher(
+      @rmw.PublisherOptions::new(
+        "/late",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    is Err(_),
+  )
+  a.core.close(2000L).unwrap()
+}
+
+///|
+test "DdsCore participant lease expiry removes remote endpoints and matches" {
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::reliable(depth=4),
+    @rmw.Qos::reliable(depth=4),
+    1,
+  )
+  assert_eq(a.core.discovered_participant_count(), 1)
+  b.core.on_deadline(1001L).unwrap()
+  assert_eq(b.core.discovered_participant_count(), 0)
+  assert_eq(b.core.subscription_matched_publication_count(sub_id).unwrap(), 0)
+  assert_eq(b.core.graph().count_publishers("/chatter"), 0)
+  assert_eq(a.core.publisher_matched_subscription_count(pub_id).unwrap(), 1)
+}
+
+///|
+test "DdsCore validates user topic options and unknown endpoint ids" {
+  let peer = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+  )
+  let transient = peer.core.create_publisher(
+    @rmw.PublisherOptions::new(
+      "/chatter",
+      "std_msgs/msg/String",
+      "",
+      @rmw.Qos::transient_local(),
+    ),
+    0L,
+  )
+  match transient {
+    Err(error) => assert_eq(error.kind(), Unsupported)
+    Ok(_) => fail("transient-local user topic must be rejected")
+  }
+  let finite_lifespan = peer.core.create_publisher(
+    @rmw.PublisherOptions::new(
+      "/chatter",
+      "std_msgs/msg/String",
+      "",
+      @rmw.Qos::reliable(depth=4).with_lifespan(@rmw.Duration::from_seconds(1)),
+    ),
+    0L,
+  )
+  match finite_lifespan {
+    Err(error) => assert_eq(error.kind(), Unsupported)
+    Ok(_) => fail("finite lifespan must be rejected")
+  }
+  let invalid_hash = peer.core.create_publisher(
+    @rmw.PublisherOptions::new(
+      "/chatter",
+      "std_msgs/msg/String",
+      "not-a-rihs01-hash",
+      @rmw.Qos::reliable(depth=4),
+    ),
+    0L,
+  )
+  match invalid_hash {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("an invalid type hash must be rejected")
+  }
+  match peer.core.publish(99UL, b"payload", 0L) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("publishing an unknown publisher must fail")
+  }
+  match peer.core.take_now(99UL) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("taking from an unknown subscription must fail")
+  }
+  match peer.core.close_publisher(99UL) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("closing an unknown publisher must fail")
+  }
+  let pub_id = peer.core
+    .create_publisher(
+      @rmw.PublisherOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    .unwrap()
+  peer.core.close_publisher(pub_id).unwrap()
+  match peer.core.publish(pub_id, b"payload", 0L) {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("publishing a closed publisher must fail")
+  }
+}
+
+///|
+test "DdsCore reliable publisher retains only KEEP_LAST depth samples" {
+  let (a, _b, pub_id, _sub_id) = core_test_matched(
+    @rmw.Qos::reliable(depth=2),
+    @rmw.Qos::reliable(depth=2),
+    60,
+  )
+  for payload in [b"one", b"two", b"three"] {
+    a.core.publish(pub_id, payload, 0L).unwrap()
+  }
+  assert_eq(a.core.publisher_history_length(pub_id).unwrap(), 2)
+  assert_eq(a.core.publisher_next_sequence_number(pub_id).unwrap(), 4L)
+}
