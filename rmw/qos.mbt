@@ -9,10 +9,13 @@ pub const DATA_REPRESENTATION_XCDR2 : UInt16 = 2
 ///|
 /// The default ROS 2 deadline, lifespan, and liveliness lease duration.
 ///
-/// Mirrors `RMW_DURATION_UNSPECIFIED`. This model's compatibility calculation
-/// treats an unspecified deadline or liveliness lease duration as infinite,
-/// matching `rmw_dds_common`'s QoS compatibility behavior. Lifespan is not part
-/// of QoS compatibility and is not compared.
+/// Mirrors `RMW_DURATION_UNSPECIFIED`. QoS compatibility follows
+/// `rmw_dds_common`: an offered unspecified deadline or liveliness lease
+/// duration only satisfies an unspecified request, while a requested
+/// unspecified duration accepts any valid offered duration. An explicit
+/// `Duration::infinite()` is distinct from unspecified and is ordered after
+/// every finite duration. Lifespan is not part of QoS compatibility and is not
+/// compared.
 pub const DURATION_UNSPECIFIED_SECONDS : UInt64 = 0UL
 
 ///|
@@ -54,10 +57,11 @@ pub fn Duration::from_seconds(seconds : UInt64) -> Duration {
 ///|
 /// Return the zero/unspecified duration (`RMW_DURATION_UNSPECIFIED`).
 ///
-/// This model's compatibility calculation treats an unspecified deadline or
-/// liveliness lease duration as infinite, matching `rmw_dds_common`'s QoS
-/// compatibility behavior. Lifespan is not part of QoS compatibility and is not
-/// compared.
+/// This is distinct from `Duration::infinite()`. In QoS compatibility an
+/// offered unspecified deadline or liveliness lease duration only satisfies an
+/// unspecified request, while a requested unspecified duration accepts any
+/// valid offered duration, matching `rmw_dds_common`. Lifespan is not part of
+/// QoS compatibility and is not compared.
 pub fn Duration::unspecified() -> Duration {
   { sec: DURATION_UNSPECIFIED_SECONDS, nsec: DURATION_UNSPECIFIED_NANOSECONDS, }
 }
@@ -96,35 +100,25 @@ pub fn Duration::is_infinite(self : Duration) -> Bool {
 ///|
 /// Validate the nanoseconds component and the infinite-duration bound.
 pub fn Duration::is_valid(self : Duration) -> Bool {
-  if self.nsec >= 1_000_000_000UL {
-    return false
-  }
-  self.sec < DURATION_INFINITE_SECONDS ||
-  (
-    self.sec == DURATION_INFINITE_SECONDS &&
-    self.nsec <= DURATION_INFINITE_NANOSECONDS
-  )
+  @spec.duration_is_valid(self.sec, self.nsec)
 }
 
 ///|
-/// Resolve the unspecified duration for this model's compatibility calculation.
+/// Return whether an offered duration satisfies a requested duration.
 ///
-/// In this model's compatibility calculation an unspecified deadline or
-/// liveliness lease duration is treated as infinite, matching
-/// `rmw_dds_common`'s QoS compatibility behavior. Lifespan is not part of QoS
-/// compatibility and is not compared.
-fn Duration::resolved(self : Duration) -> Duration {
-  if self.is_unspecified() {
-    Duration::infinite()
-  } else {
-    self
-  }
-}
-
-///|
-/// Return whether this duration is less than or equal to `other`.
-fn Duration::less_or_equal(self : Duration, other : Duration) -> Bool {
-  self.sec < other.sec || (self.sec == other.sec && self.nsec <= other.nsec)
+/// An offered unspecified duration only satisfies an unspecified request. A
+/// requested unspecified duration accepts any valid offered duration. Once
+/// both durations are specified, the offered duration must not be longer than
+/// the requested duration, with the infinite sentinel ordered after every
+/// finite duration. This mirrors `rmw_dds_common`'s three-state deadline and
+/// liveliness lease compatibility rule.
+fn Duration::satisfies_offered(self : Duration, requested : Duration) -> Bool {
+  @spec.duration_satisfies_offered(
+    self.sec,
+    self.nsec,
+    requested.sec,
+    requested.nsec,
+  )
 }
 
 ///|
@@ -340,51 +334,56 @@ pub fn Qos::avoid_ros_namespace_conventions(self : Qos) -> Bool {
 /// infinite sentinel, and the data representation set must be non-empty and
 /// contain only known representations.
 pub fn Qos::validate(self : Qos) -> Result[Unit, @errors.RosError] {
-  if self.depth < 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "a ROS QoS history depth must not be negative",
-      ),
-    )
+  if !@spec.qos_depth_valid(self.history == KeepLast, self.depth) {
+    if self.depth < 0 {
+      return Err(
+        @errors.RosError::invalid_argument(
+          "a ROS QoS history depth must not be negative",
+        ),
+      )
+    } else {
+      return Err(
+        @errors.RosError::invalid_argument(
+          "a ROS QoS KEEP_LAST history depth must be positive",
+        ),
+      )
+    }
   }
-  if self.history == KeepLast && self.depth <= 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "a ROS QoS KEEP_LAST history depth must be positive",
-      ),
-    )
-  }
-  if !self.deadline.is_valid() {
+  if !@spec.duration_is_valid(self.deadline.sec(), self.deadline.nsec()) {
     return Err(
       @errors.RosError::invalid_argument(
         "the ROS QoS deadline duration is invalid",
       ),
     )
   }
-  if !self.lifespan.is_valid() {
+  if !@spec.duration_is_valid(self.lifespan.sec(), self.lifespan.nsec()) {
     return Err(
       @errors.RosError::invalid_argument(
         "the ROS QoS lifespan duration is invalid",
       ),
     )
   }
-  if !self.liveliness_lease_duration.is_valid() {
+  if !@spec.duration_is_valid(
+      self.liveliness_lease_duration.sec(),
+      self.liveliness_lease_duration.nsec(),
+    ) {
     return Err(
       @errors.RosError::invalid_argument(
         "the ROS QoS liveliness lease duration is invalid",
       ),
     )
   }
-  if self.data_representation.length() == 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "the ROS QoS data representation must not be empty",
-      ),
-    )
-  }
-  for representation in self.data_representation {
-    if representation != DATA_REPRESENTATION_XCDR1 &&
-      representation != DATA_REPRESENTATION_XCDR2 {
+  let representations : FixedArray[UInt16] = FixedArray::from_array(
+    self.data_representation,
+  )
+  if !@spec.data_representation_is_valid(representations) {
+    if representations.length() == 0 {
+      return Err(
+        @errors.RosError::invalid_argument(
+          "the ROS QoS data representation must not be empty",
+        ),
+      )
+    } else {
       return Err(
         @errors.RosError::invalid_argument(
           "the ROS QoS data representation is not XCDR1 or XCDR2",
@@ -442,37 +441,6 @@ pub fn Qos::services_default() -> Qos {
 }
 
 ///|
-fn reliability_rank(policy : Reliability) -> Int32 {
-  match policy {
-    BestEffort => 0
-    Reliable => 1
-  }
-}
-
-///|
-fn durability_rank(policy : Durability) -> Int32 {
-  match policy {
-    Volatile => 0
-    TransientLocal => 1
-  }
-}
-
-///|
-fn data_representation_intersects(
-  offered : Array[UInt16],
-  requested : Array[UInt16],
-) -> Bool {
-  for offered_value in offered {
-    for requested_value in requested {
-      if offered_value == requested_value {
-        return true
-      }
-    }
-  }
-  false
-}
-
-///|
 /// Check whether this offered QoS satisfies a requested QoS.
 ///
 /// Follows the ROS 2 RMW QoS compatibility rules with this model's duration
@@ -482,12 +450,14 @@ fn data_representation_intersects(
 /// liveliness cannot satisfy a requested `ManualByTopic` liveliness (other
 /// liveliness combinations are compatible, matching
 /// `rmw_dds_common`), the offered liveliness lease must not be longer than
-/// requested, and the data representations must intersect. In this model's
-/// compatibility calculation unspecified deadline and liveliness lease
-/// durations are treated as infinite, matching `rmw_dds_common`'s QoS
-/// compatibility behavior. Lifespan is not part of QoS compatibility and is not
-/// compared. Both profiles must pass `Qos::validate`; malformed or unknown
-/// profiles are never compatible.
+/// requested, and the data representations must intersect. Deadline and
+/// liveliness lease durations use the three-state rule of `rmw_dds_common`: an
+/// offered unspecified duration only satisfies an unspecified request, a
+/// requested unspecified duration accepts any valid offered duration, and
+/// otherwise the offered duration must not be longer than the requested one
+/// (with the infinite sentinel ordered after every finite duration). Lifespan
+/// is not part of QoS compatibility and is not compared. Both profiles must
+/// pass `Qos::validate`; malformed or unknown profiles are never compatible.
 pub fn Qos::compatible_with(self : Qos, requested : Qos) -> Bool {
   match self.validate() {
     Ok(_) => ()
@@ -497,15 +467,29 @@ pub fn Qos::compatible_with(self : Qos, requested : Qos) -> Bool {
     Ok(_) => ()
     Err(_) => return false
   }
-  reliability_rank(self.reliability) >= reliability_rank(requested.reliability) &&
-  durability_rank(self.durability) >= durability_rank(requested.durability) &&
-  self.deadline.resolved().less_or_equal(requested.deadline.resolved()) &&
-  !(self.liveliness == Automatic && requested.liveliness == ManualByTopic) &&
-  self.liveliness_lease_duration
-  .resolved()
-  .less_or_equal(requested.liveliness_lease_duration.resolved()) &&
-  data_representation_intersects(
+  let offered_representations : FixedArray[UInt16] = FixedArray::from_array(
     self.data_representation,
+  )
+  let requested_representations : FixedArray[UInt16] = FixedArray::from_array(
     requested.data_representation,
+  )
+  @spec.reliability_compatible(
+    self.reliability == Reliable,
+    requested.reliability == Reliable,
+  ) &&
+  @spec.durability_compatible(
+    self.durability == TransientLocal,
+    requested.durability == TransientLocal,
+  ) &&
+  self.deadline.satisfies_offered(requested.deadline) &&
+  @spec.liveliness_compatible(
+    self.liveliness == Automatic,
+    requested.liveliness == ManualByTopic,
+  ) &&
+  self.liveliness_lease_duration.satisfies_offered(
+    requested.liveliness_lease_duration,
+  ) &&
+  @spec.representation_intersects(
+    offered_representations, requested_representations,
   )
 }
