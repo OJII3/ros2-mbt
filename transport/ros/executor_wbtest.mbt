@@ -72,8 +72,8 @@ async test "executor delivers pub/sub across nodes and multiple subscriptions" {
     assert_eq(spin_result, Ok(()))
     assert_eq(received_a, [b"hello"])
     assert_eq(received_b, [b"hello"])
-    ignore(talker.dispose_and_close())
-    ignore(listener.dispose_and_close())
+    ignore(talker.close())
+    ignore(listener.close())
   })
 }
 
@@ -136,8 +136,8 @@ async test "executor timer callback can take directly from a subscription" {
     }
     assert_eq(spin_result, Ok(()))
     assert_eq(taken, Ok(Some(b"taken")))
-    ignore(talker.dispose_and_close())
-    ignore(listener.dispose_and_close())
+    ignore(talker.close())
+    ignore(listener.close())
   })
 }
 
@@ -202,8 +202,8 @@ async test "async take receives samples while the executor is spinning" {
     assert_eq(spin_result, Ok(()))
     assert_eq(taken, Ok(Some(b"direct")))
     assert_eq(callback_runs, 0)
-    ignore(talker.dispose_and_close())
-    ignore(listener.dispose_and_close())
+    ignore(talker.close())
+    ignore(listener.close())
   })
 }
 
@@ -237,7 +237,7 @@ async test "executor runs user timers on deadline and shutdown from a timer" {
     assert_eq(spin_result, Ok(()))
     assert_eq(count, 3)
     assert_true(timer.cancel() is Ok(_))
-    ignore(node.dispose_and_close())
+    ignore(node.close())
   })
 }
 
@@ -270,7 +270,7 @@ async test "node close wakes a blocked subscription take and ends the executor" 
       test_wait_executor_running(executor)
       group.spawn_bg() <| () => { take_result = subscription.take() }
       @async.sleep(20)
-      ignore(node.dispose_and_close())
+      ignore(node.close())
       while !spin_done {
         @async.sleep(1)
       }
@@ -339,8 +339,8 @@ async test "executor propagates subscription callback errors" {
       }
       Ok(_) => fail("the subscription callback error must propagate")
     }
-    ignore(talker.dispose_and_close())
-    ignore(listener.dispose_and_close())
+    ignore(talker.close())
+    ignore(listener.close())
   })
 }
 
@@ -378,7 +378,7 @@ async test "executor detaches nodes and restarts drivers on a later spin" {
     }
     assert_eq(first_result, Ok(()))
     assert_eq(second_result, Ok(()))
-    ignore(node.dispose_and_close())
+    ignore(node.close())
   })
 }
 
@@ -412,8 +412,8 @@ async test "executor reports running only after every participant driver runs" {
     }
     assert_eq(spin_result, Ok(()))
     assert_true(!executor.is_running())
-    ignore(first.dispose_and_close())
-    ignore(second.dispose_and_close())
+    ignore(first.close())
+    ignore(second.close())
   })
 }
 
@@ -457,6 +457,6 @@ async test "parameter wait right after executor becomes ready is not InvalidStat
       Ok(_) => fail("the parameter wait must time out without a server")
     }
     ignore(client.close())
-    ignore(node.dispose_and_close())
+    ignore(node.close())
   })
 }

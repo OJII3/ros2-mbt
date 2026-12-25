@@ -249,8 +249,12 @@ fn discovery_info_read_gid_sequence(
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    // Humble serialized rmw_dds_common/Gid as 24 bytes. Its DDS GUID is the
-    // first 16 bytes; the remaining bytes are reserved by that version.
+    // ROS 2 Jazzy serializes rmw_dds_common/Gid as 16 bytes, while Humble
+    // serializes it as 24 bytes. In the DDS RMW implementations this project
+    // interoperates with (Fast DDS, CycloneDDS), the 16-byte DDS GUID occupies
+    // the first 16 bytes of that field and the trailing 8 bytes of the Humble
+    // layout are unused padding. The reader consumes all `gid_size` bytes but
+    // keeps only the first 16 bytes.
     result.push(Gid::new(raw[0:16].to_owned()))
   }
   Ok(result)
@@ -352,6 +356,11 @@ pub fn NodeEntitiesInfo::to_cdr_bytes(
 
 ///|
 /// Parse `NodeEntitiesInfo` from CDR little-endian.
+///
+/// Jazzy serializes GIDs as 16 bytes and Humble as 24 bytes. Reading is
+/// backward compatible with both: try 16 bytes first and fall back to 24
+/// bytes only when the 16-byte parse fails. Writing always emits the canonical
+/// 16-byte GID, so peers never receive the 24-byte Humble layout from us.
 pub fn NodeEntitiesInfo::from_cdr_bytes(
   input : Bytes,
 ) -> Result[NodeEntitiesInfo, @errors.RosError] {
@@ -428,6 +437,11 @@ pub fn ParticipantEntitiesInfo::to_cdr_bytes(
 
 ///|
 /// Parse `ParticipantEntitiesInfo` from CDR little-endian.
+///
+/// Jazzy serializes GIDs as 16 bytes and Humble as 24 bytes. Reading is
+/// backward compatible with both: try 16 bytes first and fall back to 24
+/// bytes only when the 16-byte parse fails. Writing always emits the canonical
+/// 16-byte GID, so peers never receive the 24-byte Humble layout from us.
 pub fn ParticipantEntitiesInfo::from_cdr_bytes(
   input : Bytes,
 ) -> Result[ParticipantEntitiesInfo, @errors.RosError] {
@@ -446,6 +460,10 @@ fn discovery_info_read_participant(
   reader : @cdr.Reader,
   gid_size : Int32,
 ) -> Result[ParticipantEntitiesInfo, @errors.RosError] {
+  // In the DDS RMW implementations this project interoperates with (Fast DDS,
+  // CycloneDDS), Humble's 24-byte GID field carries the 16-byte DDS GUID in
+  // its first 16 bytes followed by 8 unused padding bytes; Jazzy uses 16
+  // bytes. Keep the GUID prefix regardless of layout.
   let raw_gid = match reader.read_byte_array(gid_size) {
     Ok(value) => value
     Err(message) => return Err(message)

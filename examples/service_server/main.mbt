@@ -41,7 +41,7 @@ async fn serve_once(
   }
   let mut served = false
   let timer = match
-    node.create_timer(20, async fn() {
+    node.create_timer(20, fn() {
       match server.take_request_for(service_type) {
         Ok(Some((request, identity))) => {
           let response = @example_interfaces.AddTwoIntsResponse::new(
@@ -117,7 +117,7 @@ async fn main {
     Ok(_) => ()
     Err(message) => {
       println(message.to_string())
-      ignore(node.dispose_and_close())
+      ignore(node.close())
       return
     }
   }
@@ -128,7 +128,7 @@ async fn main {
     Ok(_) => println("served AddTwoInts request")
     Err(message) => println(message.to_string())
   }
-  match node.dispose_and_close() {
+  match node.close() {
     Ok(_) => ()
     Err(message) => println(message.to_string())
   }

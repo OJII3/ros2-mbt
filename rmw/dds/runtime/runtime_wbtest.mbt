@@ -369,27 +369,74 @@ async test "runtime close wakes blocked take and is idempotent" {
     assert_true(participant.is_closed())
     assert_true(!subscription.is_active())
     participant.close().unwrap()
-    participant.dispose_and_close().unwrap()
+    participant.close().unwrap()
     subscription.close().unwrap()
     subscription.close().unwrap()
   })
 }
 
 ///|
-async test "runtime dispose_and_close is idempotent and close flushes effects" {
+async test "runtime close is idempotent and flushes dispose effects" {
   @async.with_timeout(15000, async fn() {
-    let participant = runtime_test_participant(
-      runtime_test_prefix(141),
-      "/runtime_dispose",
-      "node",
+    let closing = runtime_test_participant(
+      runtime_test_prefix(151),
+      "/runtime_close_effects",
+      "closing",
     ).unwrap()
+    let observer = runtime_test_participant(
+      runtime_test_prefix(171),
+      "/runtime_close_effects",
+      "observer",
+    ).unwrap()
+    let qos = @rmw.Qos::reliable(depth=4)
     @async.with_task_group() <| group => {
-      group.spawn_bg(no_wait=true) <| () => { participant.run() }
-      participant.dispose_and_close().unwrap()
-      participant.dispose_and_close().unwrap()
-      participant.close().unwrap()
+      group.spawn_bg(no_wait=true) <| () => { closing.run() }
+      group.spawn_bg(no_wait=true) <| () => { observer.run() }
+      let publisher = closing
+        .create_publisher(
+          @rmw.PublisherOptions::new(
+            "/runtime_close_effects_topic", "std_msgs/msg/String", "", qos,
+          ),
+        )
+        .unwrap()
+      let subscription = observer
+        .create_subscription(
+          @rmw.SubscriptionOptions::new(
+            "/runtime_close_effects_topic", "std_msgs/msg/String", "", qos,
+          ),
+        )
+        .unwrap()
+      assert_true(runtime_wait_for_pubsub_match(publisher, subscription, 5000))
+      ignore(
+        observer
+        .wait_for_graph(
+          fn(graph) {
+            runtime_graph_has_node(graph, "/runtime_close_effects", "closing")
+          },
+          timeout_ms=5000,
+        )
+        .unwrap(),
+      )
+      // Closing publishes SEDP/SPDP dispose effects and the observer must see
+      // the peer graph drop the closing participant. Single SEDP endpoint
+      // dispose handling is covered by the core tests.
+      closing.close().unwrap()
+      closing.close().unwrap()
+      closing.close().unwrap()
+      ignore(
+        observer
+        .wait_for_graph(
+          fn(graph) {
+            !runtime_graph_has_node(graph, "/runtime_close_effects", "closing") &&
+            graph.count_publishers("/runtime_close_effects_topic") == 0
+          },
+          timeout_ms=5000,
+        )
+        .unwrap(),
+      )
+      assert_true(closing.is_closed())
+      observer.close().unwrap()
     }
-    assert_true(participant.is_closed())
   })
 }
 
@@ -440,7 +487,7 @@ async test "runtime new_ddsi spawns the driver into a supplied task group" {
         .unwrap()
       assert_eq(subscription.try_take().unwrap(), None)
       participant.close().unwrap()
-      participant.dispose_and_close().unwrap()
+      participant.close().unwrap()
     }
   })
 }

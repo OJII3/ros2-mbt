@@ -24,8 +24,6 @@ pub async fn receive_rtps_datagram(Udp) -> Result[(RtpsDatagram, @socket.Addr), 
 
 pub async fn receive_rtps_message(Udp) -> Result[(@core.Message, @socket.Addr), @errors.RosError]
 
-pub async fn receive_rtps_message_skipping_malformed(Udp) -> Result[(@core.Message, @socket.Addr), @errors.RosError]
-
 pub async fn send_rtps_message(Udp, @core.Message, @socket.Addr) -> Result[Unit, @errors.RosError]
 
 pub fn udp_bind_error_is_address_in_use(@errors.RosError) -> Bool

@@ -108,7 +108,7 @@ fn topic_ros_descriptor(
 }
 
 ///|
-async fn create_bag_publishers(
+fn create_bag_publishers(
   node : @transport.RosNode,
   topics : Array[@rosbag.BagTopic],
 ) -> Result[Array[BagPlaybackPublisher], @errors.RosError] {
@@ -149,14 +149,14 @@ fn qos_profile_uses_transient_local(profile : String) -> Bool {
 }
 
 ///|
-async fn publish_bag_message(
+fn publish_bag_message(
   publishers : Array[BagPlaybackPublisher],
   topic_name : String,
   payload : Bytes,
 ) -> Result[Unit, @errors.RosError] {
   for target in publishers {
     if target.topic_name == topic_name {
-      return target.publisher.publish_without_heartbeat(payload)
+      return target.publisher.publish(payload)
     }
   }
   Err(
@@ -213,7 +213,7 @@ async fn play_bag_pass(
       @async.sleep(duration_ms)
       Ok(())
     },
-    async fn(topic_name, payload) {
+    fn(topic_name, payload) {
       publish_bag_message(publishers, topic_name, payload)
     },
   )
@@ -321,8 +321,8 @@ async fn run_bag_play(
   let playback_result = play_bag_with_node(
     node, recording, selection, rate_milli, discovery_time_ms, loop_enabled,
   )
-  let dispose_result = node.dispose_and_close()
-  match (playback_result, dispose_result) {
+  let close_result = node.close()
+  match (playback_result, close_result) {
     (Err(message), _) => Err(message)
     (Ok(message_count), Ok(_)) => {
       println("played \{message_count} messages")

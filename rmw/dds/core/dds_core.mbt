@@ -419,15 +419,6 @@ pub fn DdsCore::close(
 }
 
 ///|
-/// Alias for `close` that makes the SEDP/SPDP disposal explicit.
-pub fn DdsCore::dispose_and_close(
-  self : DdsCore,
-  now_ms : Int64,
-) -> Result[Unit, @errors.RosError] {
-  self.close(now_ms)
-}
-
-///|
 /// Return a snapshot of the ROS graph built from discovered SEDP endpoints,
 /// received `ros_discovery_info` samples, and local endpoints.
 ///

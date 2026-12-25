@@ -29,7 +29,7 @@ async test "RosNode::new_ddsi creates a participant with node identity" {
   assert_true(found)
   assert_eq(node.close(), Ok(()))
   assert_eq(node.close(), Ok(()))
-  assert_eq(node.dispose_and_close(), Ok(()))
+  assert_eq(node.close(), Ok(()))
 }
 
 ///|
@@ -44,8 +44,8 @@ async test "RosNode::new_ddsi auto-allocates distinct participant IDs" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  assert_eq(first.dispose_and_close(), Ok(()))
-  assert_eq(second.dispose_and_close(), Ok(()))
+  assert_eq(first.close(), Ok(()))
+  assert_eq(second.close(), Ok(()))
 }
 
 ///|
@@ -74,8 +74,8 @@ async test "RosNode::new_ddsi rejects conflicting explicit participant IDs" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  assert_eq(auto.dispose_and_close(), Ok(()))
-  assert_eq(explicit.dispose_and_close(), Ok(()))
+  assert_eq(auto.close(), Ok(()))
+  assert_eq(explicit.close(), Ok(()))
 }
 
 ///|
@@ -86,7 +86,7 @@ async test "RosNode::new_ddsi repeated create and close releases participant por
       Ok(value) => value
       Err(message) => fail(message.to_string())
     }
-    assert_eq(node.dispose_and_close(), Ok(()))
+    assert_eq(node.close(), Ok(()))
   }
 }
 
@@ -101,7 +101,7 @@ async test "RosNode::new_ddsi rejects an out-of-range domain" {
   match result {
     Err(error) => assert_eq(error.kind(), InvalidArgument)
     Ok(node) => {
-      ignore(node.dispose_and_close())
+      ignore(node.close())
       fail("expected an out-of-range domain to be rejected")
     }
   }

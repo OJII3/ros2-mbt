@@ -25,7 +25,7 @@ fn FibonacciServerState::new() -> FibonacciServerState {
 }
 
 ///|
-async fn respond_pending_result(
+fn respond_pending_result(
   server : @transport.RosActionServer,
   action_type : @ros.RosActionType[
     @example_interfaces.FibonacciGoal,
@@ -45,7 +45,7 @@ async fn respond_pending_result(
 }
 
 ///|
-async fn fibonacci_server_tick(
+fn fibonacci_server_tick(
   server : @transport.RosActionServer,
   action_type : @ros.RosActionType[
     @example_interfaces.FibonacciGoal,
@@ -308,7 +308,7 @@ async fn main {
     Ok(_) => ()
     Err(message) => {
       println(message.to_string())
-      ignore(node.dispose_and_close())
+      ignore(node.close())
       return
     }
   }
@@ -322,7 +322,7 @@ async fn main {
       }
       let state = FibonacciServerState::new()
       let timer = match
-        node.create_timer(100, async fn() {
+        node.create_timer(100, fn() {
           fibonacci_server_tick(server, action_type, state)
         }) {
         Ok(value) => value
@@ -343,7 +343,7 @@ async fn main {
     Ok(_) => ()
     Err(message) => println(message.to_string())
   }
-  match node.dispose_and_close() {
+  match node.close() {
     Ok(_) => ()
     Err(message) => println(message.to_string())
   }

@@ -32,13 +32,13 @@ async fn main {
         Ok(value) => value
         Err(message) => {
           println(message.to_string())
-          ignore(node.dispose_and_close())
+          ignore(node.close())
           return
         }
       }
     Err(message) => {
       println(message.to_string())
-      ignore(node.dispose_and_close())
+      ignore(node.close())
       return
     }
   }
@@ -46,7 +46,7 @@ async fn main {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())
-      ignore(node.dispose_and_close())
+      ignore(node.close())
       return
     }
   }
@@ -55,13 +55,13 @@ async fn main {
     Ok(_) => ()
     Err(message) => {
       println(message.to_string())
-      ignore(node.dispose_and_close())
+      ignore(node.close())
       return
     }
   }
   let mut index = 0
   match
-    node.create_timer(1000, async fn() {
+    node.create_timer(1000, fn() {
       let message = @std_msgs.StringMessage::new(
         "hello from MoonBit #" + index.to_string(),
       )
@@ -79,7 +79,7 @@ async fn main {
     Err(message) => {
       println(message.to_string())
       executor.shutdown()
-      ignore(node.dispose_and_close())
+      ignore(node.close())
       return
     }
   }
@@ -87,7 +87,7 @@ async fn main {
     Ok(_) => ()
     Err(message) => println(message.to_string())
   }
-  match node.dispose_and_close() {
+  match node.close() {
     Ok(_) => ()
     Err(message) => println(message.to_string())
   }

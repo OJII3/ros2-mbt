@@ -244,7 +244,7 @@ fn RuntimeShared::close_sockets(self : RuntimeShared) -> Unit {
 }
 
 ///|
-/// Close or dispose the participant once. Serialized by `close_lock`, so a
+/// Close the participant once. Serialized by `close_lock`, so a
 /// concurrent or repeated call observes `shutdown_complete` and returns
 /// `Ok(())`.
 ///
@@ -254,7 +254,6 @@ fn RuntimeShared::close_sockets(self : RuntimeShared) -> Unit {
 /// `shutdown_complete` flag also keeps the operation resumable/idempotent.
 async fn RuntimeShared::shutdown(
   self : RuntimeShared,
-  dispose : Bool,
 ) -> Result[Unit, @errors.RosError] {
   self.close_lock.acquire()
   defer self.close_lock.release()
@@ -266,11 +265,7 @@ async fn RuntimeShared::shutdown(
     if !self.closed {
       let now = @async.now()
       self.core_gate.acquire()
-      let core_result = if dispose {
-        self.core.dispose_and_close(now)
-      } else {
-        self.core.close(now)
-      }
+      let core_result = self.core.close(now)
       self.drain_core_locked()
       self.closed = true
       self.core_gate.release()

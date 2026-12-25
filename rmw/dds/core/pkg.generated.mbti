@@ -63,7 +63,6 @@ pub fn DdsCore::create_publisher(Self, @rmw.PublisherOptions, Int64) -> Result[U
 pub fn DdsCore::create_service(Self, @rmw.ServiceOptions, Int64) -> Result[UInt64, @errors.RosError]
 pub fn DdsCore::create_subscription(Self, @rmw.SubscriptionOptions, Int64) -> Result[UInt64, @errors.RosError]
 pub fn DdsCore::discovered_participant_count(Self) -> Int32
-pub fn DdsCore::dispose_and_close(Self, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::graph(Self) -> @rmw.Graph
 pub fn DdsCore::is_closed(Self) -> Bool
 pub fn DdsCore::is_started(Self) -> Bool

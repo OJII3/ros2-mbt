@@ -163,10 +163,13 @@ async fn ros_wait_for_client_ready(
 /// Return whether a service client currently has at least one matched remote
 /// server. The runtime reports the bidirectional (request and response) match
 /// count, so a non-positive count means a request would not be deliverable.
+/// An error means the endpoint was unregistered or closed, so it is treated
+/// as unmatched; callers detect the closed state through `is_active` /
+/// `ensure_open` and report it as an error.
 fn ros_client_matched(client : @runtime.ClientHandle) -> Bool {
   match client.matched_server_count() {
     Ok(count) => count > 0
-    Err(_) => true
+    Err(_) => false
   }
 }
 
@@ -174,20 +177,26 @@ fn ros_client_matched(client : @runtime.ClientHandle) -> Bool {
 /// Return whether a service server currently has at least one matched remote
 /// client. The runtime reports the bidirectional (request and response) match
 /// count, so a non-positive count means a response would not be deliverable.
+/// An error means the endpoint was unregistered or closed, so it is treated
+/// as unmatched; callers detect the closed state through `is_active` /
+/// `ensure_open` and report it as an error.
 fn ros_service_server_matched(server : @runtime.ServiceHandle) -> Bool {
   match server.matched_client_count() {
     Ok(count) => count > 0
-    Err(_) => true
+    Err(_) => false
   }
 }
 
 ///|
 /// Return whether a subscription currently has at least one matched remote
 /// publication.
+/// An error means the endpoint was unregistered or closed, so it is treated
+/// as unmatched; callers detect the closed state through `is_active` /
+/// `ensure_open` and report it as an error.
 fn ros_subscription_matched(subscription : @runtime.SubscriptionHandle) -> Bool {
   match subscription.matched_publication_count() {
     Ok(count) => count > 0
-    Err(_) => true
+    Err(_) => false
   }
 }
 

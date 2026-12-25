@@ -484,8 +484,7 @@ pub fn RosServiceServer::respond(
 ///|
 /// Encode and send a typed response correlated with the received request
 /// token.
-#warnings("-unused_async")
-pub async fn[Req, Res] RosServiceServer::respond_for(
+pub fn[Req, Res] RosServiceServer::respond_for(
   self : RosServiceServer,
   service_type : @ros_types.RosServiceType[Req, Res],
   request_token : @rmw.RequestToken,

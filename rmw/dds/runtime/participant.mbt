@@ -73,7 +73,7 @@ pub struct DdsParticipant {
 /// registers the ROS node identity, and leaves the driver ready to start.
 /// Unless a `group` is supplied, call `run()` from a task group before
 /// performing operations that wait for incoming data; `run()` stays active
-/// until `close`/`dispose_and_close`.
+/// until `close`.
 ///
 /// `participant_id` selects the DDSI unicast ports explicitly. When omitted,
 /// candidate IDs are scanned in ascending order and the first free pair of
@@ -364,7 +364,7 @@ pub fn DdsParticipant::spawn_driver(
 }
 
 ///|
-/// Run the participant driver until `close` or `dispose_and_close` is called.
+/// Run the participant driver until `close` is called.
 ///
 /// The driver owns dedicated receive tasks for the SPDP unicast, SPDP
 /// multicast, and user-data sockets, a bounded inbox, the FIFO effect sender,
@@ -918,14 +918,5 @@ pub fn DdsParticipant::create_internal_subscription(
 pub async fn DdsParticipant::close(
   self : DdsParticipant,
 ) -> Result[Unit, @errors.RosError] {
-  self.shared.shutdown(false)
-}
-
-///|
-/// Dispose SEDP/SPDP endpoints and close the participant. Closing is
-/// idempotent and equivalent to `close` for the pure core.
-pub async fn DdsParticipant::dispose_and_close(
-  self : DdsParticipant,
-) -> Result[Unit, @errors.RosError] {
-  self.shared.shutdown(true)
+  self.shared.shutdown()
 }

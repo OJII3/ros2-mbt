@@ -122,8 +122,7 @@ pub fn RosNode::spawn_driver(self : RosNode, group : @async.TaskGroup) -> Unit {
 
 ///|
 /// The encoder converts a message value to its serialized CDR payload.
-#warnings("-unused_async")
-pub async fn[T] RosNode::create_publisher(
+pub fn[T] RosNode::create_publisher(
   self : RosNode,
   topic : @ros_types.RosTopic,
   type_hash : String,
@@ -201,8 +200,7 @@ pub fn[T] RosNodePublisher::qos(self : RosNodePublisher[T]) -> @rmw.Qos {
 
 ///|
 /// Cancel this publisher and unregister its endpoint. Idempotent.
-#warnings("-unused_async")
-pub async fn[T] RosNodePublisher::cancel(
+pub fn[T] RosNodePublisher::cancel(
   self : RosNodePublisher[T],
 ) -> Result[Unit, @errors.RosError] {
   self.handle.close()
@@ -240,8 +238,7 @@ pub fn[T] RosNodePublisher::pending_sample_count(
 
 ///|
 /// Serialize and publish one message.
-#warnings("-unused_async")
-pub async fn[T] RosNodePublisher::publish(
+pub fn[T] RosNodePublisher::publish(
   self : RosNodePublisher[T],
   message : T,
 ) -> Result[Unit, @errors.RosError] {
@@ -259,20 +256,8 @@ pub async fn[T] RosNodePublisher::publish(
 }
 
 ///|
-/// Serialize and publish one message without an explicit heartbeat. The
-/// runtime driver owns heartbeat scheduling, so this is equivalent to
-/// `publish`.
-pub async fn[T] RosNodePublisher::publish_without_heartbeat(
-  self : RosNodePublisher[T],
-  message : T,
-) -> Result[Unit, @errors.RosError] {
-  self.publish(message)
-}
-
-///|
 /// Create a subscription whose callback is driven by `Executor::spin`.
-#warnings("-unused_async")
-pub async fn[T] RosNode::create_subscription(
+pub fn[T] RosNode::create_subscription(
   self : RosNode,
   topic : @ros_types.RosTopic,
   type_hash : String,
@@ -354,8 +339,7 @@ pub fn RosSubscriptionHandle::qos(self : RosSubscriptionHandle) -> @rmw.Qos {
 ///|
 /// Cancel this subscription, stop further callbacks, and unregister its
 /// endpoint. Idempotent; wakes a blocked `take`.
-#warnings("-unused_async")
-pub async fn RosSubscriptionHandle::cancel(
+pub fn RosSubscriptionHandle::cancel(
   self : RosSubscriptionHandle,
 ) -> Result[Unit, @errors.RosError] {
   if !self.state.active {
@@ -429,15 +413,6 @@ pub fn RosTimerHandle::cancel(
 pub async fn RosNode::close(self : RosNode) -> Result[Unit, @errors.RosError] {
   self.mark_closed()
   self.participant.close()
-}
-
-///|
-/// Dispose the node's endpoints and close its participant. Idempotent.
-pub async fn RosNode::dispose_and_close(
-  self : RosNode,
-) -> Result[Unit, @errors.RosError] {
-  self.mark_closed()
-  self.participant.dispose_and_close()
 }
 
 ///|
