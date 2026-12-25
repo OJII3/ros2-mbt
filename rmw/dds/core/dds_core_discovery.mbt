@@ -7,6 +7,7 @@ fn DdsCore::handle_discovery_events(
   let mut graph_changed = false
   let mut publishers_need_reconcile = false
   let mut subscriptions_need_reconcile = false
+  let mut new_targets = false
   for event in events {
     match event {
       Participant(participant) =>
@@ -57,12 +58,18 @@ fn DdsCore::handle_discovery_events(
   }
   if publishers_need_reconcile {
     match self.reconcile_publishers(now_ms) {
-      Ok(_) => ()
+      Ok(added) => if added { new_targets = true }
       Err(message) => self.emit_endpoint_error(0UL, message)
     }
   }
   if subscriptions_need_reconcile {
     match self.reconcile_subscriptions() {
+      Ok(added) => if added { new_targets = true }
+      Err(message) => self.emit_endpoint_error(0UL, message)
+    }
+  }
+  if new_targets {
+    match self.replay_pending_user_datagrams() {
       Ok(_) => ()
       Err(message) => self.emit_endpoint_error(0UL, message)
     }

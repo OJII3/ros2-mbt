@@ -499,8 +499,9 @@ fn DdsCore::register_publisher(
   self.local_endpoints.push(endpoint.copy())
   self.publishers.push(publisher)
   let publisher_index = self.publishers.length() - 1
+  let mut new_targets = false
   match self.reconcile_publisher_at(publisher_index) {
-    Ok(_) => ()
+    Ok(added) => new_targets = added
     Err(message) => {
       self.publishers[publisher_index].closed = true
       self.remove_local_endpoint(endpoint_guid)
@@ -525,6 +526,12 @@ fn DdsCore::register_publisher(
     }
   }
   self.emit_graph_changed()
+  if new_targets {
+    match self.replay_pending_user_datagrams() {
+      Ok(_) => ()
+      Err(message) => self.emit_endpoint_error(0UL, message)
+    }
+  }
   Ok(id)
 }
 
@@ -561,8 +568,9 @@ fn DdsCore::register_subscription(
   self.local_endpoints.push(endpoint.copy())
   self.subscriptions.push(subscription)
   let subscription_index = self.subscriptions.length() - 1
+  let mut new_targets = false
   match self.reconcile_subscription_at(subscription_index) {
-    Ok(_) => ()
+    Ok(added) => new_targets = added
     Err(message) => {
       self.subscriptions[subscription_index].closed = true
       self.remove_local_endpoint(endpoint_guid)
@@ -587,6 +595,12 @@ fn DdsCore::register_subscription(
     }
   }
   self.emit_graph_changed()
+  if new_targets {
+    match self.replay_pending_user_datagrams() {
+      Ok(_) => ()
+      Err(message) => self.emit_endpoint_error(0UL, message)
+    }
+  }
   Ok(id)
 }
 
@@ -721,42 +735,48 @@ pub fn DdsCore::close_subscription(
 fn DdsCore::reconcile_publishers(
   self : DdsCore,
   now_ms : Int64,
-) -> Result[Unit, @errors.RosError] {
+) -> Result[Bool, @errors.RosError] {
+  let mut added_target = false
   for index in 0..<self.publishers.length() {
     if !self.publishers[index].closed {
       match self.reconcile_publisher_at(index) {
-        Ok(_) => ()
+        Ok(added) => if added { added_target = true }
         Err(message) => return Err(message)
       }
     }
   }
-  self.replay_pending_publishers(now_ms)
+  match self.replay_pending_publishers(now_ms) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  Ok(added_target)
 }
 
 ///|
 fn DdsCore::reconcile_subscriptions(
   self : DdsCore,
-) -> Result[Unit, @errors.RosError] {
+) -> Result[Bool, @errors.RosError] {
+  let mut added_target = false
   for index in 0..<self.subscriptions.length() {
     if !self.subscriptions[index].closed {
       match self.reconcile_subscription_at(index) {
-        Ok(_) => ()
+        Ok(added) => if added { added_target = true }
         Err(message) => return Err(message)
       }
     }
   }
-  Ok(())
+  Ok(added_target)
 }
 
 ///|
 fn DdsCore::reconcile_publisher_at(
   self : DdsCore,
   index : Int32,
-) -> Result[Unit, @errors.RosError] {
+) -> Result[Bool, @errors.RosError] {
   let publisher = self.publishers[index]
   if publisher.closed {
     publisher.targets = []
-    return Ok(())
+    return Ok(false)
   }
   let discovered = self.discovery_graph.find_subscriptions(
     publisher.dds_topic_name,
@@ -783,6 +803,7 @@ fn DdsCore::reconcile_publisher_at(
       None => ()
     }
   }
+  let mut added_target = false
   for subscription in discovered {
     if !publisher.matches_subscription(subscription) {
       continue
@@ -807,20 +828,21 @@ fn DdsCore::reconcile_publisher_at(
       publisher.replay_pending = true
     }
     retained.push(target)
+    added_target = true
   }
   publisher.targets = retained
-  Ok(())
+  Ok(added_target)
 }
 
 ///|
 fn DdsCore::reconcile_subscription_at(
   self : DdsCore,
   index : Int32,
-) -> Result[Unit, @errors.RosError] {
+) -> Result[Bool, @errors.RosError] {
   let subscription = self.subscriptions[index]
   if subscription.closed {
     subscription.targets = []
-    return Ok(())
+    return Ok(false)
   }
   let discovered = self.discovery_graph.find_publications(
     subscription.dds_topic_name,
@@ -847,6 +869,7 @@ fn DdsCore::reconcile_subscription_at(
       None => ()
     }
   }
+  let mut added_target = false
   for publication in discovered {
     if !subscription.matches_publication(publication) {
       continue
@@ -867,9 +890,10 @@ fn DdsCore::reconcile_subscription_at(
       Err(message) => return Err(message)
     }
     retained.push(target)
+    added_target = true
   }
   subscription.targets = retained
-  Ok(())
+  Ok(added_target)
 }
 
 ///|
@@ -1207,13 +1231,152 @@ fn DdsCore::push_reader_control_messages(
 }
 
 ///|
-fn DdsCore::handle_user_message(
+/// Retain one user datagram that matched no local target yet, discarding the
+/// oldest entry when the bounded buffer is full.
+fn DdsCore::buffer_pending_unmatched(
   self : DdsCore,
   message : @rtps_core.Message,
   source : @rtps_core.Locator,
-  now_ms : Int64,
+) -> Unit {
+  if self.pending_unmatched.length() >= DDS_CORE_PENDING_UNMATCHED_CAPACITY {
+    ignore(self.pending_unmatched.remove(0))
+  }
+  self.pending_unmatched.push({ message, source, })
+}
+
+///|
+/// Retry every retained unmatched user datagram once. Datagrams that still
+/// match no target are re-buffered by `handle_user_message` in arrival order.
+fn DdsCore::replay_pending_user_datagrams(
+  self : DdsCore,
 ) -> Result[Unit, @errors.RosError] {
-  ignore(now_ms)
+  if self.pending_unmatched.length() == 0 {
+    return Ok(())
+  }
+  let pending = self.pending_unmatched
+  self.pending_unmatched = []
+  let mut first_error : @errors.RosError? = None
+  for entry in pending {
+    match self.handle_user_message(entry.message, entry.source, 0L) {
+      Ok(_) => ()
+      Err(error) => {
+        self.buffer_pending_unmatched(entry.message, entry.source)
+        match first_error {
+          None => first_error = Some(error)
+          Some(_) => ()
+        }
+      }
+    }
+  }
+  match first_error {
+    Some(error) => Err(error)
+    None => Ok(())
+  }
+}
+
+///|
+/// Return whether `message` carries a submessage addressed to the reader
+/// target, matching the checks performed by its reliable or best-effort reader
+/// state.
+fn core_reader_target_matches_message(
+  local_prefix : @rtps_core.GuidPrefix,
+  subscription_guid : @rtps_core.Guid,
+  target : CoreReaderTarget,
+  message : @rtps_core.Message,
+) -> Bool {
+  let destinations = match @rtps_core.destination_contexts(message) {
+    Ok(value) => value
+    Err(_) => return false
+  }
+  if message.header().guid_prefix() != target.endpoint_guid.prefix() {
+    return false
+  }
+  let reader_id = subscription_guid.entity_id()
+  let writer_id = target.endpoint_guid.entity_id()
+  let submessages = message.submessages_view()
+  for index in 0..<submessages.length() {
+    let submessage = submessages[index]
+    if destinations.length() > 0 &&
+      !@rtps_core.destination_matches(destinations[index], Some(local_prefix)) {
+      continue
+    }
+    match submessage.id() {
+      Data =>
+        match @rtps_core.DataSubmessage::from_submessage(submessage) {
+          Ok(data) =>
+            if (
+                data.reader_id() == reader_id ||
+                data.reader_id() == @rtps_core.EntityId::unknown()
+              ) &&
+              data.writer_id() == writer_id {
+              return true
+            }
+          Err(_) => ()
+        }
+      DataFrag =>
+        match @rtps_core.DataFragSubmessage::from_submessage(submessage) {
+          Ok(fragment) =>
+            if (
+                fragment.reader_id() == reader_id ||
+                fragment.reader_id() == @rtps_core.EntityId::unknown()
+              ) &&
+              fragment.writer_id() == writer_id {
+              return true
+            }
+          Err(_) => ()
+        }
+      Gap =>
+        match @rtps_core.GapSubmessage::from_submessage(submessage) {
+          Ok(gap) =>
+            if (
+                gap.reader_id() == reader_id ||
+                gap.reader_id() == @rtps_core.EntityId::unknown()
+              ) &&
+              gap.writer_id() == writer_id {
+              return true
+            }
+          Err(_) => ()
+        }
+      Heartbeat =>
+        match @rtps_core.HeartbeatSubmessage::from_submessage(submessage) {
+          Ok(heartbeat) =>
+            if (
+                heartbeat.reader_id() == reader_id ||
+                heartbeat.reader_id() == @rtps_core.EntityId::unknown()
+              ) &&
+              heartbeat.writer_id() == writer_id {
+              return true
+            }
+          Err(_) => ()
+        }
+      HeartbeatFrag =>
+        match @rtps_core.HeartbeatFragSubmessage::from_submessage(submessage) {
+          Ok(heartbeat) =>
+            if (
+                heartbeat.reader_id() == reader_id ||
+                heartbeat.reader_id() == @rtps_core.EntityId::unknown()
+              ) &&
+              heartbeat.writer_id() == writer_id {
+              return true
+            }
+          Err(_) => ()
+        }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+/// Dispatch one user datagram to every local publisher and subscription target
+/// and report whether at least one target handled it.
+fn DdsCore::dispatch_user_message(
+  self : DdsCore,
+  message : @rtps_core.Message,
+  source : @rtps_core.Locator,
+) -> Result[Bool, @errors.RosError] {
+  let mut matched = false
+  let local_prefix = self.participant_guid().prefix()
   for publisher in self.publishers {
     if publisher.closed {
       continue
@@ -1222,7 +1385,7 @@ fn DdsCore::handle_user_message(
       match target.writer {
         Reliable(state) =>
           match self.handle_writer_control(publisher, target, state, message) {
-            Ok(_) => ()
+            Ok(handled) => if handled { matched = true }
             Err(error) => self.emit_endpoint_error(publisher.id, error)
           }
         BestEffort(_) => ()
@@ -1235,6 +1398,14 @@ fn DdsCore::handle_user_message(
     }
     let mut added = false
     for target in subscription.targets {
+      if core_reader_target_matches_message(
+          local_prefix,
+          subscription.endpoint_guid,
+          target,
+          message,
+        ) {
+        matched = true
+      }
       match target.reader {
         Reliable(state) => {
           let outcome = state.process_message(message, source)
@@ -1276,7 +1447,25 @@ fn DdsCore::handle_user_message(
       self.emit_sample_available(subscription.id)
     }
   }
-  Ok(())
+  Ok(matched)
+}
+
+///|
+fn DdsCore::handle_user_message(
+  self : DdsCore,
+  message : @rtps_core.Message,
+  source : @rtps_core.Locator,
+  now_ms : Int64,
+) -> Result[Unit, @errors.RosError] {
+  ignore(now_ms)
+  match self.dispatch_user_message(message, source) {
+    Ok(true) => Ok(())
+    Ok(false) => {
+      self.buffer_pending_unmatched(message, source)
+      Ok(())
+    }
+    Err(error) => Err(error)
+  }
 }
 
 ///|
@@ -1325,14 +1514,15 @@ fn DdsCore::handle_writer_control(
   target : CoreWriterTarget,
   state : @rtps_core.ReliableDataWriterState,
   message : @rtps_core.Message,
-) -> Result[Unit, @errors.RosError] {
+) -> Result[Bool, @errors.RosError] {
   let destinations = match @rtps_core.destination_contexts(message) {
     Ok(value) => value
-    Err(_) => return Ok(())
+    Err(_) => return Ok(false)
   }
   let submessages = message.submessages_view()
   let header_prefix = message.header().guid_prefix()
   let local_prefix = self.participant_guid().prefix()
+  let mut matched = false
   for index in 0..<submessages.length() {
     let submessage = submessages[index]
     if destinations.length() > 0 &&
@@ -1350,6 +1540,7 @@ fn DdsCore::handle_writer_control(
           acknack.reader_id() != target.endpoint_guid.entity_id() {
           continue
         }
+        matched = true
         let plan = match state.plan_acknack(Some(header_prefix), acknack) {
           Ok(value) => value
           Err(message) => return Err(message)
@@ -1375,6 +1566,7 @@ fn DdsCore::handle_writer_control(
           nackfrag.reader_id() != target.endpoint_guid.entity_id() {
           continue
         }
+        matched = true
         let plan = match state.plan_nackfrag(Some(header_prefix), nackfrag) {
           Ok(value) => value
           Err(message) => return Err(message)
@@ -1393,7 +1585,7 @@ fn DdsCore::handle_writer_control(
       _ => ()
     }
   }
-  Ok(())
+  Ok(matched)
 }
 
 ///|

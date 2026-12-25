@@ -66,6 +66,18 @@ priv struct CoreSubscription {
 }
 
 ///|
+/// Maximum number of unmatched user datagrams retained while discovery
+/// creates the reader or writer target that can consume them.
+const DDS_CORE_PENDING_UNMATCHED_CAPACITY : Int32 = 64
+
+///|
+/// One user-socket datagram that matched no local target when it arrived.
+priv struct CorePendingUserDatagram {
+  message : @rtps_core.Message
+  source : @rtps_core.Locator
+}
+
+///|
 /// Last SEDP metadata replayed to one discovered participant, so repeated
 /// SPDP refreshes with unchanged metadata do not replay the SEDP history.
 priv struct CoreReplayedSedp {

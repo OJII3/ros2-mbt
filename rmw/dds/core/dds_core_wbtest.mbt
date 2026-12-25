@@ -551,3 +551,131 @@ test "DdsCore reliable publisher retains only KEEP_LAST depth samples" {
   assert_eq(a.core.publisher_history_length(pub_id).unwrap(), 2)
   assert_eq(a.core.publisher_next_sequence_number(pub_id).unwrap(), 4L)
 }
+
+///|
+test "DdsCore replays user data that arrives before the remote publication is discovered" {
+  let a = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+  )
+  let b = core_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    core_test_discovery_locator(1U),
+    60,
+  )
+  a.core.start(0L).unwrap()
+  b.core.start(0L).unwrap()
+  core_test_pump(a, b, 0L)
+  let sub_id = b.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    .unwrap()
+  core_test_pump(a, b, 0L)
+  let pub_id = a.core
+    .create_publisher(
+      @rmw.PublisherOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    .unwrap()
+  // Hold the publisher SEDP announcement so the subscriber sees DATA first.
+  let held_discovery : Array[Effect] = []
+  let immediate : Array[Effect] = []
+  for effect in a.core.take_effects() {
+    match effect.kind() {
+      SendDatagram(Discovery, _, _) => held_discovery.push(effect)
+      SendDatagram(User, _, _) => immediate.push(effect)
+    }
+  }
+  core_test_deliver_effects(a, b, immediate, 0L)
+  assert_eq(b.core.subscription_matched_publication_count(sub_id).unwrap(), 0)
+  let payload = b"first sample before publication discovery"
+  a.core.publish(pub_id, payload, 0L).unwrap()
+  core_test_deliver_effects(a, b, a.core.take_effects(), 0L)
+  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 0)
+  assert_eq(b.core.pending_unmatched.length(), 1)
+  // Processing the publication SEDP creates the reader target and replays DATA.
+  core_test_deliver_effects(a, b, held_discovery, 0L)
+  assert_eq(b.core.subscription_matched_publication_count(sub_id).unwrap(), 1)
+  assert_eq(b.core.pending_unmatched.length(), 0)
+  assert_eq(core_test_take_now(b.core, sub_id), Some(payload))
+}
+
+///|
+test "DdsCore bounds pending unmatched user datagrams and drops the oldest" {
+  let a = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+  )
+  let b = core_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    core_test_discovery_locator(1U),
+    60,
+  )
+  a.core.start(0L).unwrap()
+  b.core.start(0L).unwrap()
+  core_test_pump(a, b, 0L)
+  let keep_all : @rmw.Qos = @rmw.Qos::new(BestEffort, Volatile, KeepAll, 0)
+  let sub_id = b.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/chatter", "std_msgs/msg/String", "", keep_all,
+      ),
+      0L,
+    )
+    .unwrap()
+  core_test_pump(a, b, 0L)
+  let pub_id = a.core
+    .create_publisher(
+      @rmw.PublisherOptions::new(
+        "/chatter", "std_msgs/msg/String", "", keep_all,
+      ),
+      0L,
+    )
+    .unwrap()
+  let held_discovery : Array[Effect] = []
+  for effect in a.core.take_effects() {
+    match effect.kind() {
+      SendDatagram(Discovery, _, _) => held_discovery.push(effect)
+      SendDatagram(User, _, _) => ()
+    }
+  }
+  for sequence in 1..<=65 {
+    a.core.publish(pub_id, Bytes::from_array([sequence.to_byte()]), 0L).unwrap()
+    core_test_deliver_effects(a, b, a.core.take_effects(), 0L)
+  }
+  assert_eq(
+    b.core.pending_unmatched.length(),
+    DDS_CORE_PENDING_UNMATCHED_CAPACITY,
+  )
+  core_test_deliver_effects(a, b, held_discovery, 0L)
+  assert_eq(
+    b.core.subscription_queue_length(sub_id).unwrap(),
+    DDS_CORE_PENDING_UNMATCHED_CAPACITY,
+  )
+  assert_eq(core_test_take_now(b.core, sub_id), Some(Bytes::from_array([2])))
+  for sequence in 3..<=65 {
+    assert_eq(
+      core_test_take_now(b.core, sub_id),
+      Some(Bytes::from_array([sequence.to_byte()])),
+    )
+  }
+  assert_eq(core_test_take_now(b.core, sub_id), None)
+}

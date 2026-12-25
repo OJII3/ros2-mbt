@@ -64,54 +64,64 @@ async fn RuntimeShared::receive_loop(
 /// `send_lock` so a single logical sender order is preserved even when close
 /// flushes dispose effects concurrently with the driver. New effects produced
 /// while a send is in flight are drained by the next loop iteration.
+///
+/// A batch is detached from `self.outbox` before it is sent, so the send loop
+/// is protected from cancellation: a driver cancelled in the middle of a
+/// batch (for example when an executor shuts down) still sends the rest of the
+/// batch instead of dropping the effects held in the local array. Cancellation
+/// while waiting for `send_lock` is harmless because no effect has been
+/// detached yet, and the `defer` guarantees the lock is released on every
+/// exit path.
 async fn RuntimeShared::flush_outbox(
   self : RuntimeShared,
 ) -> Result[Unit, @errors.RosError] {
   self.send_lock.acquire()
   defer self.send_lock.release()
-  let mut first_error : @errors.RosError? = None
-  while true {
-    let effects = self.outbox
-    if effects.length() == 0 {
-      break
-    }
-    self.outbox = []
-    for effect in effects {
-      match effect.kind() {
-        SendDatagram(socket, destination, bytes) => {
-          let address = match @rtps_wire.udp_locator_to_addr(destination) {
-            Ok(value) => value
-            Err(error) => {
-              self.last_send_error = Some(error)
-              match first_error {
-                None => first_error = Some(error)
-                Some(_) => ()
+  @async.protect_from_cancel(async fn() {
+    let mut first_error : @errors.RosError? = None
+    while true {
+      let effects = self.outbox
+      if effects.length() == 0 {
+        break
+      }
+      self.outbox = []
+      for effect in effects {
+        match effect.kind() {
+          SendDatagram(socket, destination, bytes) => {
+            let address = match @rtps_wire.udp_locator_to_addr(destination) {
+              Ok(value) => value
+              Err(error) => {
+                self.last_send_error = Some(error)
+                match first_error {
+                  None => first_error = Some(error)
+                  Some(_) => ()
+                }
+                continue
               }
-              continue
             }
-          }
-          let target = match socket {
-            Discovery => self.sockets.discovery_send
-            User => self.sockets.user
-          }
-          match @rtps_wire.Udp::send_to(target, bytes, address) {
-            Ok(_) => ()
-            Err(error) => {
-              self.last_send_error = Some(error)
-              match first_error {
-                None => first_error = Some(error)
-                Some(_) => ()
+            let target = match socket {
+              Discovery => self.sockets.discovery_send
+              User => self.sockets.user
+            }
+            match @rtps_wire.Udp::send_to(target, bytes, address) {
+              Ok(_) => ()
+              Err(error) => {
+                self.last_send_error = Some(error)
+                match first_error {
+                  None => first_error = Some(error)
+                  Some(_) => ()
+                }
               }
             }
           }
         }
       }
     }
-  }
-  match first_error {
-    Some(error) => Err(error)
-    None => Ok(())
-  }
+    match first_error {
+      Some(error) => Err(error)
+      None => Ok(())
+    }
+  })
 }
 
 ///|

@@ -727,3 +727,118 @@ async test "runtime handle close stays closed and idempotent after a core close 
     participant.close().unwrap()
   })
 }
+
+///|
+async test "runtime generated guid prefix starts with the vendor id" {
+  @async.with_timeout(10000, async fn() {
+    let participant = DdsParticipant::new_ddsi(
+      "/runtime_vendor",
+      "node",
+      multicast_interface=0x7F000001U,
+    ).unwrap()
+    let prefix = participant.participant_guid().prefix().as_bytes()
+    assert_eq(prefix[0], b'\x01')
+    assert_eq(prefix[1], b'\x0F')
+    assert_eq(participant.vendor_id(), @rtps_core.VendorId::new(1, 15))
+    participant.close().unwrap()
+  })
+}
+
+///|
+/// Publish `sample_count` samples, cancel the publisher driver, and wait until
+/// the subscriber receives every sample. When `pause_before_cancel` is true,
+/// the driver gets one scheduling slice to detach the outbox and start sending
+/// before it is cancelled; otherwise it is cancelled with the effects still
+/// queued in the outbox.
+async fn runtime_test_cancel_driver_flushes(
+  publisher_prefix : Byte,
+  subscriber_prefix : Byte,
+  publisher_participant_id : UInt32,
+  subscriber_participant_id : UInt32,
+  sample_count : Int32,
+  pause_before_cancel : Bool,
+) -> Unit {
+  @async.with_timeout(15000, async fn() {
+    let publisher_participant = match
+      runtime_test_participant(
+        runtime_test_prefix(publisher_prefix),
+        "/runtime_cancel_flush",
+        "talker",
+        participant_id=publisher_participant_id,
+      ) {
+      Ok(value) => value
+      Err(error) =>
+        fail("could not create the publisher participant: " + error.to_string())
+    }
+    let subscriber_participant = match
+      runtime_test_participant(
+        runtime_test_prefix(subscriber_prefix),
+        "/runtime_cancel_flush",
+        "listener",
+        participant_id=subscriber_participant_id,
+      ) {
+      Ok(value) => value
+      Err(error) =>
+        fail(
+          "could not create the subscriber participant: " + error.to_string(),
+        )
+    }
+    let qos = @rmw.Qos::best_effort(depth=256)
+    let publisher = publisher_participant
+      .create_publisher(
+        @rmw.PublisherOptions::new(
+          "/runtime_cancel_flush_topic", "std_msgs/msg/String", "", qos,
+        ),
+      )
+      .unwrap()
+    let subscription = subscriber_participant
+      .create_subscription(
+        @rmw.SubscriptionOptions::new(
+          "/runtime_cancel_flush_topic", "std_msgs/msg/String", "", qos,
+        ),
+      )
+      .unwrap()
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => { subscriber_participant.run() }
+      @async.with_task_group() <| sender_group => {
+        sender_group.spawn_bg(no_wait=true) <| () => {
+          publisher_participant.run()
+        }
+        assert_true(
+          runtime_wait_for_pubsub_match(publisher, subscription, 5000),
+        )
+        for _ in 0..<sample_count {
+          publisher.publish(b"runtime cancellation sample").unwrap()
+        }
+        if pause_before_cancel {
+          // The driver is woken by the publish notifications and runs one
+          // send before yielding back to this task.
+          @async.pause()
+        }
+        sender_group.return_immediately()
+      }
+      for _ in 0..<sample_count {
+        let sample = @async.with_timeout(5000, async fn() {
+            subscription.take()
+          })
+          .unwrap()
+          .unwrap()
+        assert_eq(sample, b"runtime cancellation sample")
+      }
+      subscription.close().unwrap()
+      publisher.close().unwrap()
+      subscriber_participant.close().unwrap()
+      publisher_participant.close().unwrap()
+    }
+  })
+}
+
+///|
+async test "runtime driver cancellation flushes queued outbox effects" {
+  runtime_test_cancel_driver_flushes(231, 233, 114U, 115U, 64, false)
+}
+
+///|
+async test "runtime driver cancellation during a send batch keeps effects" {
+  runtime_test_cancel_driver_flushes(235, 237, 116U, 117U, 64, true)
+}

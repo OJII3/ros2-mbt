@@ -26,6 +26,7 @@ pub struct DdsCore {
   priv mut graph_subscription_core_id : UInt64?
   priv mut last_now_ms : Int64
   priv user_locators : Array[@rtps_core.Locator]
+  priv mut pending_unmatched : Array[CorePendingUserDatagram]
 }
 
 ///|
@@ -99,6 +100,7 @@ pub fn DdsCore::new(
     graph_subscription_core_id: None,
     last_now_ms: 0L,
     user_locators,
+    pending_unmatched: [],
   })
 }
 
@@ -408,6 +410,7 @@ pub fn DdsCore::close(
   self.latest_graph_info = None
   self.graph_publication_core_id = None
   self.graph_subscription_core_id = None
+  self.pending_unmatched = []
   self.events.push(Closed)
   match first_error {
     Some(message) => Err(message)

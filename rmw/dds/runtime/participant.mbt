@@ -1,4 +1,13 @@
 ///|
+/// RTPS vendor ID advertised by the runtime. The first two bytes of a
+/// generated GUID prefix carry the same values so ROS 2 graph observers
+/// recognize the vendor prefix of every MoonBit participant GID.
+const RUNTIME_VENDOR_MAJOR : Byte = 1
+
+///|
+const RUNTIME_VENDOR_MINOR : Byte = 15
+
+///|
 /// Return the largest participant ID whose SPDP and user-data unicast ports
 /// stay inside both the UDP port range and the DDSI port window for
 /// `domain_id`. Mirrors the DDSI participant-ID limits used by the async
@@ -69,7 +78,8 @@ pub struct DdsParticipant {
 /// `participant_id` selects the DDSI unicast ports explicitly. When omitted,
 /// candidate IDs are scanned in ascending order and the first free pair of
 /// SPDP/user ports is used. `guid_prefix` makes the participant GUID
-/// deterministic for tests; when omitted a random prefix is generated.
+/// deterministic for tests; when omitted a random prefix is generated with
+/// the runtime vendor ID as its first two bytes.
 pub async fn DdsParticipant::new_ddsi(
   node_namespace : String,
   node_name : String,
@@ -94,13 +104,21 @@ pub async fn DdsParticipant::new_ddsi(
             ),
           )
       }
+      // ROS 2 validates the vendor prefix of participant GIDs, so pin the
+      // first two bytes to the advertised vendor ID while keeping the rest
+      // random for uniqueness.
+      bytes[0] = RUNTIME_VENDOR_MAJOR
+      bytes[1] = RUNTIME_VENDOR_MINOR
       match @rtps_core.GuidPrefix::from_array(bytes) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
     }
   }
-  let vendor = @rtps_core.VendorId::new(1, 15)
+  let vendor = @rtps_core.VendorId::new(
+    RUNTIME_VENDOR_MAJOR,
+    RUNTIME_VENDOR_MINOR,
+  )
   let max_participant_id = match runtime_max_ddsi_participant_id(domain_id) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -375,7 +393,20 @@ pub async fn DdsParticipant::run(self : DdsParticipant) -> Unit {
     group.spawn_bg(no_wait=true) <| () => {
       shared.receive_loop(shared.sockets.user, User)
     }
-    shared.coordinator_loop()
+    match @async.handle_cancellation(async fn() { shared.coordinator_loop() }) {
+      Some(_) => ()
+      None =>
+        // The driver task was cancelled (for example when an executor shuts
+        // down). Effects already queued in the outbox have not been sent yet;
+        // flush them under cancellation protection so large messages are not
+        // truncated on shutdown.
+        @async.protect_from_cancel(async fn() {
+          match shared.flush_outbox() {
+            Ok(_) => ()
+            Err(_) => ()
+          }
+        })
+    }
     group.return_immediately()
   }
 }
