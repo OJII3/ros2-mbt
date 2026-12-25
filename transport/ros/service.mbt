@@ -5,7 +5,13 @@
 /// request, and waits for the matching response. The raw payload methods
 /// expose the runtime's synchronous `request` and asynchronous
 /// `receive_response` operations. `timeout_ms` bounds the whole `call`
-/// operation, including both the discovery match wait and the response wait.
+/// operation, including both the discovery match wait and the response wait;
+/// on failure or timeout `call` cancels the issued request token. A request
+/// requires a bidirectionally matched server, and waiting for that match is
+/// the caller's responsibility for the raw `request` API.
+///
+/// A raw `receive_response` timeout only bounds waiting and does not cancel
+/// the request; use `cancel_request` when a token will no longer be waited on.
 pub struct RosServiceClient {
   priv participant : @runtime.DdsParticipant
   priv service : @ros_types.RosService
@@ -194,7 +200,7 @@ pub async fn[Req, Res] RosServiceClient::call(
     Ok(_) => ()
     Err(message) => return Err(message)
   }
-  let token = match self.handle.request(payload) {
+  let token = match self.handle.request_until(payload, deadline) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -207,7 +213,10 @@ pub async fn[Req, Res] RosServiceClient::call(
       "the ROS service call",
     ) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      ignore(self.handle.cancel_request(token))
+      return Err(message)
+    }
   }
   service_type.decode_response(response)
 }
@@ -215,7 +224,11 @@ pub async fn[Req, Res] RosServiceClient::call(
 ///|
 /// Send one serialized request and return its opaque correlation token.
 ///
-/// This is the raw payload API; prefer `call` with a `RosServiceType`.
+/// This is the raw payload API; prefer `call` with a `RosServiceType`. The
+/// client must already have a bidirectionally matched server (waiting for a
+/// match belongs to the caller); otherwise `InvalidState` is returned. The
+/// returned token never expires and stays valid until its response is
+/// consumed, `cancel_request` is called, or the client closes.
 pub fn RosServiceClient::request(
   self : RosServiceClient,
   serialized_request : Bytes,
@@ -234,11 +247,26 @@ pub fn RosServiceClient::request(
 }
 
 ///|
+/// Cancel an outstanding raw request and discard any buffered response for it.
+/// Cancelling is idempotent.
+pub fn RosServiceClient::cancel_request(
+  self : RosServiceClient,
+  request_token : @rmw.RequestToken,
+) -> Result[Unit, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  self.handle.cancel_request(request_token)
+}
+
+///|
 /// Wait for and return the serialized response for a request token.
 ///
 /// This is the raw payload API; prefer `call` with a `RosServiceType`.
 /// `timeout_ms` optionally bounds the wait; when omitted, the wait ends only
-/// when a response arrives or the client/participant closes.
+/// when a response arrives or the client/participant closes. A wait timeout
+/// does not cancel the request; call `cancel_request` explicitly to release a
+/// token that will no longer be waited on.
 pub async fn RosServiceClient::receive_response(
   self : RosServiceClient,
   request_token : @rmw.RequestToken,
@@ -333,7 +361,10 @@ pub fn RosServiceServer::take_request(
       let token = request.token()
       match self.pending.record(request) {
         Ok(_) => ()
-        Err(message) => return Err(message)
+        Err(message) => {
+          ignore(self.handle.discard_request(request))
+          return Err(message)
+        }
       }
       Ok(Some((payload, token)))
     }
@@ -372,12 +403,18 @@ pub fn[Req, Res] RosServiceServer::take_request_for(
     Ok(Some(request)) => {
       let decoded = match service_type.decode_request(request.payload()) {
         Ok(value) => value
-        Err(message) => return Err(message)
+        Err(message) => {
+          ignore(self.handle.discard_request(request))
+          return Err(message)
+        }
       }
       let token = request.token()
       match self.pending.record(request) {
         Ok(_) => ()
-        Err(message) => return Err(message)
+        Err(message) => {
+          ignore(self.handle.discard_request(request))
+          return Err(message)
+        }
       }
       Ok(Some((decoded, token)))
     }
@@ -414,7 +451,10 @@ pub async fn RosServiceServer::receive_request(
       let token = request.token()
       match self.pending.record(request) {
         Ok(_) => ()
-        Err(message) => return Err(message)
+        Err(message) => {
+          ignore(self.handle.discard_request(request))
+          return Err(message)
+        }
       }
       Ok((payload, token))
     }
@@ -462,12 +502,18 @@ pub async fn[Req, Res] RosServiceServer::receive_request_for(
     Ok(Some(request)) => {
       let decoded = match service_type.decode_request(request.payload()) {
         Ok(value) => value
-        Err(message) => return Err(message)
+        Err(message) => {
+          ignore(self.handle.discard_request(request))
+          return Err(message)
+        }
       }
       let token = request.token()
       match self.pending.record(request) {
         Ok(_) => ()
-        Err(message) => return Err(message)
+        Err(message) => {
+          ignore(self.handle.discard_request(request))
+          return Err(message)
+        }
       }
       Ok((decoded, token))
     }
@@ -497,6 +543,31 @@ pub fn RosServiceServer::respond(
     request_token,
     serialized_response,
   )
+}
+
+///|
+/// Release a taken request that will not be answered, without sending a
+/// response. The issued token is released so it no longer occupies the
+/// server's bounded request table. Discarding is idempotent: an unknown or
+/// already discarded token succeeds without changing state.
+pub fn RosServiceServer::discard_request(
+  self : RosServiceServer,
+  request_token : @rmw.RequestToken,
+) -> Result[Unit, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  match self.pending.find(request_token) {
+    Some(request) =>
+      match self.handle.discard_request(request) {
+        Ok(_) => {
+          self.pending.remove(request_token)
+          Ok(())
+        }
+        Err(message) => Err(message)
+      }
+    None => Ok(())
+  }
 }
 
 ///|

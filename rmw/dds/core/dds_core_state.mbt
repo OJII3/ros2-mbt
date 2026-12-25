@@ -86,6 +86,16 @@ priv struct CoreReplayedSedp {
 }
 
 ///|
+/// One service request issued by a client, tracked until its response is
+/// consumed, the request is cancelled, the request expires, or the client
+/// closes.
+priv struct CoreServiceIssuedRequest {
+  token : Bytes
+  deadline_ms : Int64?
+  mut expired : Bool
+}
+
+///|
 /// One service request retained by a service server until `take_request_now`.
 priv struct CoreServicePendingRequest {
   payload : Bytes
@@ -108,7 +118,7 @@ priv struct CoreServiceClient {
   response_subscription_id : UInt64
   payload_client_id : UInt64
   response_reader_guid : @rtps_core.Guid
-  mut issued : Array[Bytes]
+  mut issued : Array[CoreServiceIssuedRequest]
   mut consumed : Array[Bytes]
   mut responses : Array[CoreServicePendingResponse]
   mut closed : Bool

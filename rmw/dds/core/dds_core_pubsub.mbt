@@ -527,7 +527,7 @@ fn DdsCore::register_publisher(
   }
   self.emit_graph_changed()
   if new_targets {
-    match self.replay_pending_user_datagrams() {
+    match self.replay_pending_user_datagrams(now_ms) {
       Ok(_) => ()
       Err(message) => self.emit_endpoint_error(0UL, message)
     }
@@ -596,7 +596,7 @@ fn DdsCore::register_subscription(
   }
   self.emit_graph_changed()
   if new_targets {
-    match self.replay_pending_user_datagrams() {
+    match self.replay_pending_user_datagrams(now_ms) {
       Ok(_) => ()
       Err(message) => self.emit_endpoint_error(0UL, message)
     }
@@ -1249,6 +1249,7 @@ fn DdsCore::buffer_pending_unmatched(
 /// match no target are re-buffered by `handle_user_message` in arrival order.
 fn DdsCore::replay_pending_user_datagrams(
   self : DdsCore,
+  now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
   if self.pending_unmatched.length() == 0 {
     return Ok(())
@@ -1257,7 +1258,7 @@ fn DdsCore::replay_pending_user_datagrams(
   self.pending_unmatched = []
   let mut first_error : @errors.RosError? = None
   for entry in pending {
-    match self.handle_user_message(entry.message, entry.source, 0L) {
+    match self.handle_user_message(entry.message, entry.source, now_ms) {
       Ok(_) => ()
       Err(error) => {
         self.buffer_pending_unmatched(entry.message, entry.source)
@@ -1374,6 +1375,7 @@ fn DdsCore::dispatch_user_message(
   self : DdsCore,
   message : @rtps_core.Message,
   source : @rtps_core.Locator,
+  now_ms : Int64,
 ) -> Result[Bool, @errors.RosError] {
   let mut matched = false
   let local_prefix = self.participant_guid().prefix()
@@ -1422,7 +1424,10 @@ fn DdsCore::dispatch_user_message(
             None => ()
           }
           for (data, _locator) in state.drain_pending_samples() {
-            match self.deliver_subscription_sample(subscription, target, data) {
+            match
+              self.deliver_subscription_sample(
+                subscription, target, data, now_ms,
+              ) {
               Ok(true) => added = true
               Ok(false) => ()
               Err(error) => self.emit_endpoint_error(subscription.id, error)
@@ -1433,7 +1438,9 @@ fn DdsCore::dispatch_user_message(
           match state.handle_message(message) {
             Ok(Some(data)) =>
               match
-                self.deliver_subscription_sample(subscription, target, data) {
+                self.deliver_subscription_sample(
+                  subscription, target, data, now_ms,
+                ) {
                 Ok(true) => added = true
                 Ok(false) => ()
                 Err(error) => self.emit_endpoint_error(subscription.id, error)
@@ -1457,8 +1464,7 @@ fn DdsCore::handle_user_message(
   source : @rtps_core.Locator,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  ignore(now_ms)
-  match self.dispatch_user_message(message, source) {
+  match self.dispatch_user_message(message, source, now_ms) {
     Ok(true) => Ok(())
     Ok(false) => {
       self.buffer_pending_unmatched(message, source)
@@ -1477,6 +1483,7 @@ fn DdsCore::deliver_subscription_sample(
   subscription : CoreSubscription,
   target : CoreReaderTarget,
   data : @rtps_core.DataSubmessage,
+  now_ms : Int64,
 ) -> Result[Bool, @errors.RosError] {
   match self.graph_subscription_core_id {
     Some(graph_subscription_id) =>
@@ -1492,7 +1499,7 @@ fn DdsCore::deliver_subscription_sample(
   match
     self.find_service_client_index_by_response_subscription(subscription.id) {
     Some(index) => {
-      self.handle_service_client_response(index, target, data)
+      self.handle_service_client_response(index, target, data, now_ms)
       Ok(false)
     }
     None =>

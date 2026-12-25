@@ -304,6 +304,57 @@ core endpoint matcher uses `SedpQos::compatible_with_remote`, which accepts a
 local unspecified offered duration against a remote infinite requested
 duration to keep the common default-QoS pairing compatible.
 
+### Service requests
+
+A service request requires a bidirectionally matched server: both the request
+publisher and the response subscription must have a matched remote endpoint.
+When either side is unmatched, the core rejects the request immediately with
+`InvalidState`, does not advance the request publisher sequence number, and
+does not issue a token. Waiting for a match belongs to the caller; the
+high-level `RosServiceClient::call` and the action/parameter request helpers
+perform that wait before issuing a request.
+
+Each issued request returns an opaque `RequestToken`. On the client side the
+token remains valid until its response is consumed, the request is cancelled or
+expires, or the client closes; on the server side it remains valid until the
+request is answered, discarded with `Service::discard_request`, or the server
+closes. `Client::request` issues a request without a deadline;
+`Client::request_until` takes an absolute deadline on the caller's clock and
+requires it to be strictly after the current time (a past or current deadline
+fails with `InvalidArgument` without sending, advancing the sequence number, or
+issuing a token). A request that reaches its deadline is marked expired during
+`on_deadline` and reported with a `RequestExpired` event. A response that
+arrived before the deadline remains retrievable; a response that arrives after
+the deadline while the expired token is still tracked is dropped with a
+`LateResponseDropped` event. Checking the expired token with `take_response_now`
+returns `Timeout` once and releases it; after that, or after
+`Client::cancel_request` or client close releases the token, any later response
+for it is silently discarded without a `LateResponseDropped` event. Expired
+records stay in the issued table and continue to occupy its capacity until
+`Timeout`, cancellation, or client close releases them. `Client::cancel_request`
+removes an issued token and any buffered response and is idempotent; it is the
+caller's responsibility to cancel a token that will no longer be waited on. A
+raw `receive_response` timeout only bounds waiting and does not cancel the
+request. `ClientHandle::call` uses its timeout as an overall deadline, issues
+the request with `request_until`, and cancels the token on timeout or failure;
+the transport `RosServiceClient::call`, action client request helpers, and
+parameter operations propagate their deadline and cancel on failure. The
+runtime exposes `RequestExpired` and `LateResponseDropped` through
+`DdsParticipant::take_events`; the high-level transport API has no event API.
+
+Outstanding client and server request tokens are bounded to 256 entries per
+endpoint and are never silently evicted: a client request fails with
+`CapacityExceeded` when its table is full, and a server emits an endpoint error
+with `CapacityExceeded` and drops the incoming request. Consumed and responded
+token tombstones are kept in a separate bounded table for duplicate detection;
+when a tombstone table is full, its oldest entry is discarded, so duplicate
+detection for tokens older than the retained window degrades to treating them
+as unknown tokens.
+A server that takes a request without answering it can release the token with
+`Service::discard_request` (`RosServiceServer::discard_request` at the transport
+layer). A failed `respond` does not lose the pending request, so the server can
+retry it or discard it.
+
 ### Typed APIs
 
 - `RosTopicType[T]` pairs a topic name with a `RosMessageType[T]`. Use it with
@@ -322,7 +373,10 @@ duration to keep the common default-QoS pairing compatible.
 client operations use their `timeout_ms` as a deadline for both the endpoint
 match wait and the response wait. The raw `receive_response` methods accept an
 optional `timeout_ms`; omitting it waits until a response arrives or the
-client closes.
+client closes. A raw `receive_response` timeout only bounds that wait and does
+not cancel the request token; call `RosServiceClient::cancel_request` (or the
+runtime `ClientHandle::cancel_request`) explicitly when a token will no longer
+be waited on.
 
 The `transport` facade re-exports the high-level `RosNode` typed methods and
 the RMW-neutral types and synchronous contracts from `rmw` (`Qos`, `Graph`,

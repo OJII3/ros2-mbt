@@ -996,26 +996,59 @@ async test "runtime surfaces sample events and subscription overflow endpoint er
 }
 
 ///|
-async test "runtime client response wait honors a timeout" {
-  @async.with_timeout(10000, async fn() {
-    let participant = runtime_test_participant(
-      runtime_test_prefix(247),
+async test "runtime service request requires a match and raw wait timeout does not cancel" {
+  @async.with_timeout(15000, async fn() {
+    let server_participant = runtime_test_participant(
+      runtime_test_prefix(249),
       "/runtime",
-      "client_timeout",
+      "service_wait_server",
+    ).unwrap()
+    let client_participant = runtime_test_participant(
+      runtime_test_prefix(251),
+      "/runtime",
+      "service_wait_client",
     ).unwrap()
     @async.with_task_group() <| group => {
-      group.spawn_bg(no_wait=true) <| () => { participant.run() }
-      let client = participant
-        .create_client(
-          @rmw.ServiceOptions::new(
-            "/runtime_no_server",
-            "std_srvs/srv/Empty",
-            "",
-            "",
-            @rmw.Qos::services_default(),
-          ),
-        )
+      group.spawn_bg(no_wait=true) <| () => { server_participant.run() }
+      group.spawn_bg(no_wait=true) <| () => { client_participant.run() }
+      let options = @rmw.ServiceOptions::new(
+        "/runtime_service_wait",
+        "std_srvs/srv/Empty",
+        "",
+        "",
+        @rmw.Qos::services_default(),
+      )
+      let client = client_participant.create_client(options).unwrap()
+      match client.request(b"unmatched") {
+        Err(error) => assert_eq(error.kind(), InvalidState)
+        Ok(_) => fail("an unmatched runtime request must fail immediately")
+      }
+      let service = server_participant.create_service(options).unwrap()
+      assert_true(runtime_wait_for_service_match(client, service, 5000))
+      ignore(client_participant.take_events())
+      match client.request_until(b"past deadline", @async.now() - 1L) {
+        Err(error) => assert_eq(error.kind(), InvalidArgument)
+        Ok(_) => fail("a past request deadline must be rejected")
+      }
+      let now = @async.now()
+      match client.request_until(b"current deadline", now) {
+        Err(error) => assert_eq(error.kind(), InvalidArgument)
+        Ok(_) => fail("a current request deadline must be rejected")
+      }
+      // A timed-out call cancels its token, so a late response is not queued.
+      match client.call(b"call", timeout_ms=50) {
+        Err(error) => assert_eq(error.kind(), Timeout)
+        Ok(_) => fail("the service call must time out without a response")
+      }
+      let call_request = @async.with_timeout(5000, async fn() {
+          service.take_request()
+        })
         .unwrap()
+        .unwrap()
+      service.respond(call_request, b"late call response").unwrap()
+      @async.sleep(50)
+      assert_eq(client.pending_response_count().unwrap(), 0)
+      // A raw wait timeout only bounds waiting; the token remains outstanding.
       let token = client.request(b"request").unwrap()
       let started = @async.now()
       match client.receive_response(token, timeout_ms=50) {
@@ -1026,12 +1059,82 @@ async test "runtime client response wait honors a timeout" {
         Ok(_) => fail("the response wait must time out")
       }
       assert_true(@async.now() - started >= 40L)
+      assert_true(client.try_receive_response(token).unwrap() is None)
+      client.cancel_request(token).unwrap()
+      match client.try_receive_response(token) {
+        Err(error) => assert_eq(error.kind(), InvalidArgument)
+        Ok(_) => fail("a cancelled token must not stay valid")
+      }
       match client.receive_response(token, timeout_ms=0) {
         Err(error) => assert_eq(error.kind(), InvalidArgument)
         Ok(_) => fail("a non-positive response timeout must be rejected")
       }
       client.close().unwrap()
-      participant.close().unwrap()
+      service.close().unwrap()
+      client_participant.close().unwrap()
+      server_participant.close().unwrap()
+    }
+  })
+}
+
+///|
+async test "runtime service request expiry reports timeout and drops a late response" {
+  @async.with_timeout(15000, async fn() {
+    let server_participant = runtime_test_participant(
+      runtime_test_prefix(253),
+      "/runtime",
+      "service_expiry_server",
+    ).unwrap()
+    let client_participant = runtime_test_participant(
+      runtime_test_prefix(255),
+      "/runtime",
+      "service_expiry_client",
+    ).unwrap()
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => { server_participant.run() }
+      group.spawn_bg(no_wait=true) <| () => { client_participant.run() }
+      let options = @rmw.ServiceOptions::new(
+        "/runtime_service_expiry",
+        "std_srvs/srv/Empty",
+        "",
+        "",
+        @rmw.Qos::services_default(),
+      )
+      let service = server_participant.create_service(options).unwrap()
+      let client = client_participant.create_client(options).unwrap()
+      assert_true(runtime_wait_for_service_match(client, service, 5000))
+      ignore(client_participant.take_events())
+      let token = client.request_until(b"request", @async.now() + 50L).unwrap()
+      let request = @async.with_timeout(5000, async fn() {
+          service.take_request()
+        })
+        .unwrap()
+        .unwrap()
+      @async.sleep(150)
+      service.respond(request, b"late response").unwrap()
+      @async.sleep(50)
+      let mut saw_expired = false
+      let mut saw_late_dropped = false
+      for event in client_participant.take_events() {
+        match event {
+          RequestExpired(_, event_token) if event_token == token =>
+            saw_expired = true
+          LateResponseDropped(_, event_token) if event_token == token =>
+            saw_late_dropped = true
+          _ => ()
+        }
+      }
+      assert_true(saw_expired)
+      assert_true(saw_late_dropped)
+      assert_eq(client.pending_response_count().unwrap(), 0)
+      match client.try_receive_response(token) {
+        Err(error) => assert_eq(error.kind(), Timeout)
+        Ok(_) => fail("an expired request must report a timeout")
+      }
+      client.close().unwrap()
+      service.close().unwrap()
+      client_participant.close().unwrap()
+      server_participant.close().unwrap()
     }
   })
 }
