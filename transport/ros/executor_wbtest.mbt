@@ -381,3 +381,82 @@ async test "executor detaches nodes and restarts drivers on a later spin" {
     ignore(node.dispose_and_close())
   })
 }
+
+///|
+async test "executor reports running only after every participant driver runs" {
+  @async.with_timeout(10000, async fn() {
+    let first = test_node(17U, "/executor_ready", "first")
+    let second = test_node(17U, "/executor_ready", "second")
+    let executor = Executor::new()
+    executor.add_node(first).unwrap()
+    executor.add_node(second).unwrap()
+    assert_true(!executor.is_running())
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      while !executor.is_running() {
+        @async.pause()
+      }
+      // The instant `is_running()` becomes true, every open node's driver
+      // must already be running so service/parameter waits cannot reject it.
+      assert_true(first.participant.is_driver_running())
+      assert_true(second.participant.is_driver_running())
+      executor.shutdown()
+      while !spin_done {
+        @async.pause()
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    assert_true(!executor.is_running())
+    ignore(first.dispose_and_close())
+    ignore(second.dispose_and_close())
+  })
+}
+
+///|
+async test "parameter wait right after executor becomes ready is not InvalidState" {
+  @async.with_timeout(10000, async fn() {
+    let node = test_node(18U, "/executor_parameter_ready", "node")
+    let client = node
+      .create_parameter_client(
+        "/executor_parameter_ready/target",
+        timeout_ms=50,
+      )
+      .unwrap()
+    let executor = Executor::new()
+    executor.add_node(node).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    let mut operation_result : Result[
+      Array[@ros_types.RosParameterValue],
+      @errors.RosError,
+    ] = Ok([])
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      while !executor.is_running() {
+        @async.pause()
+      }
+      operation_result = client.get_parameters(["answer"])
+      executor.shutdown()
+      while !spin_done {
+        @async.pause()
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    match operation_result {
+      // No parameter server exists here, so the bounded match wait times out.
+      // It must never fail with InvalidState for a missing driver.
+      Err(error) => assert_eq(error.kind(), Timeout)
+      Ok(_) => fail("the parameter wait must time out without a server")
+    }
+    ignore(client.close())
+    ignore(node.dispose_and_close())
+  })
+}

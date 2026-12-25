@@ -9,6 +9,7 @@
 pub struct Executor {
   priv nodes : Array[RosNode]
   priv mut running : Bool
+  priv mut ready : Bool
   priv mut shutdown_requested : Bool
   priv shutdown_signal : RosWakeSignal
 }
@@ -19,6 +20,7 @@ pub fn Executor::new() -> Executor {
   {
     nodes: [],
     running: false,
+    ready: false,
     shutdown_requested: false,
     shutdown_signal: RosWakeSignal::new(),
   }
@@ -70,9 +72,10 @@ pub fn Executor::add_node(
 }
 
 ///|
-/// Return whether this executor is currently spinning.
+/// Return whether this executor is currently spinning with every open
+/// attached node's participant driver running.
 pub fn Executor::is_running(self : Executor) -> Bool {
-  self.running
+  self.running && self.ready
 }
 
 ///|
@@ -117,8 +120,10 @@ pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
     )
   }
   self.running = true
+  self.ready = false
   defer {
     self.running = false
+    self.ready = false
     self.release_nodes()
   }
   let mut loop_result : Result[Unit, @errors.RosError] = Ok(())
@@ -128,6 +133,10 @@ pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
         if !node.closed {
           node.participant.spawn_driver(group)
         }
+      }
+      self.wait_for_drivers_ready()
+      if !self.shutdown_requested && !self.all_nodes_closed() {
+        self.ready = true
       }
       loop_result = self.spin_loop()
     }
@@ -142,6 +151,33 @@ pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
   match cancellation {
     Some(_) => loop_result
     None => Ok(())
+  }
+}
+
+///|
+/// Wait until every open attached node's participant driver is running.
+///
+/// A node that is closed, whose participant is closed, or an executor that was
+/// shut down during startup can never satisfy the wait; return instead of
+/// spinning forever so the executor loop can observe the shutdown or close.
+async fn Executor::wait_for_drivers_ready(self : Executor) -> Unit {
+  while true {
+    let mut all_ready = true
+    let mut any_open = false
+    for node in self.nodes {
+      if node.closed || node.participant.is_closed() {
+        continue
+      }
+      any_open = true
+      if !node.participant.is_driver_running() {
+        all_ready = false
+        break
+      }
+    }
+    if all_ready || !any_open || self.shutdown_requested {
+      return
+    }
+    @async.pause()
   }
 }
 
