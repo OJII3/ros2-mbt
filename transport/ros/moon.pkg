@@ -1,17 +1,10 @@
 import {
-  "OJII3/ros2-mbt/rmw/dds/core" @dds_core,
-} for "wbtest"
-
-import {
   "moonbitlang/core/debug",
-  "moonbitlang/core/env",
   "moonbitlang/core/async",
-  "moonbitlang/core/async/aqueue",
-  "moonbitlang/core/async/socket",
   "OJII3/ros2-mbt/cdr",
   "OJII3/ros2-mbt/ros" @ros_types,
   "OJII3/ros2-mbt/rmw",
-  "OJII3/ros2-mbt/rmw/dds" @rmw_dds,
+  "OJII3/ros2-mbt/rmw/dds/runtime",
   "OJII3/ros2-mbt/errors",
 }
 
@@ -20,9 +13,5 @@ max_concurrent_tests = 1
 supported_targets = "native"
 
 options(
-  "allow-experimental-packages": [
-    "moonbitlang/core/async",
-    "moonbitlang/core/async/aqueue",
-    "moonbitlang/core/async/socket",
-  ],
+  "allow-experimental-packages": [ "moonbitlang/core/async" ],
 )

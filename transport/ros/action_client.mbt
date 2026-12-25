@@ -1,45 +1,23 @@
 ///|
-/// Internal transport endpoints for a `RosActionClient`.
+/// A ROS 2 action client composed from three runtime service clients and two
+/// runtime subscriptions.
 ///
-/// This composes endpoints in whatever mode they were constructed with; its
-/// direct `handle_message` entry point is available only when none of the
-/// constituents is dispatcher-bound. Each shared socket still requires a
-/// single direct reader.
-priv struct RosActionClientConfig {
-  action : @ros_types.RosAction
-  send_goal_client : @rmw_dds.DdsServiceClient
-  get_result_client : @rmw_dds.DdsServiceClient
-  cancel_goal_client : @rmw_dds.DdsServiceClient
-  feedback_subscription : @rmw_dds.ReliableRosSubscription
-  status_subscription : @rmw_dds.ReliableRosSubscription
-}
-
-///|
-/// A ROS 2 action client composed from its three service clients and two
-/// reliable topic subscriptions.
-///
-/// Create clients with `RosNode::create_action_client` (or
-/// `RosNode::create_action_client_for`);
-/// call `close` to unregister the endpoints they own. The typed methods
-/// (`send_goal`, `get_result`, `receive_feedback`, `receive_goal_feedback`, and
-/// `cancel_goal`) take a `RosActionType` and exchange typed goal, result, and
-/// feedback values. The `*_payload` methods are low-level escape hatches for
-/// callers that already hold serialized CDR.
+/// Creation waits (bounded by `timeout_ms`) until the three service clients
+/// match a remote action server and the feedback/status subscriptions match a
+/// remote publication. The typed methods exchange typed goal, result, and
+/// feedback values; the `*_payload` methods accept and return serialized CDR.
 pub struct RosActionClient {
+  priv participant : @runtime.DdsParticipant
   priv action : @ros_types.RosAction
-  priv send_goal_client : @rmw_dds.DdsServiceClient
-  priv get_result_client : @rmw_dds.DdsServiceClient
-  priv cancel_goal_client : @rmw_dds.DdsServiceClient
-  priv feedback_subscription : @rmw_dds.ReliableRosSubscription
-  priv status_subscription : @rmw_dds.ReliableRosSubscription
-  priv mut ownership : @rmw_dds.RosOwnedResources?
+  priv send_goal_client : @runtime.ClientHandle
+  priv get_result_client : @runtime.ClientHandle
+  priv cancel_goal_client : @runtime.ClientHandle
+  priv feedback_subscription : @runtime.SubscriptionHandle
+  priv status_subscription : @runtime.SubscriptionHandle
+  priv timeout_ms : Int32
   priv mut closed : Bool
   priv feedback_pending : Array[RosActionFeedbackSample]
   priv status_pending : Array[RosActionStatusSample]
-  priv mut feedback_fetching : Bool
-  priv mut status_fetching : Bool
-  priv feedback_change : @rmw_dds.RosDispatchSignal
-  priv status_change : @rmw_dds.RosDispatchSignal
 }
 
 ///|
@@ -118,53 +96,202 @@ fn[ResultMsg] ros_action_result_new(
 }
 
 ///|
-/// Combine the five transport endpoints for one ROS 2 action client.
-fn RosActionClient::new(
-  config : RosActionClientConfig,
+fn ros_action_feedback_qos() -> @rmw.Qos {
+  @rmw.Qos::reliable(depth=10)
+}
+
+///|
+fn ros_action_status_qos() -> @rmw.Qos {
+  @rmw.Qos::reliable(depth=1)
+}
+
+///|
+async fn ros_wait_for_action_client_ready(
+  participant : @runtime.DdsParticipant,
+  send_goal_client : @runtime.ClientHandle,
+  get_result_client : @runtime.ClientHandle,
+  cancel_goal_client : @runtime.ClientHandle,
+  feedback_subscription : @runtime.SubscriptionHandle,
+  status_subscription : @runtime.SubscriptionHandle,
+  timeout_ms : Int32,
+) -> Result[Unit, @errors.RosError] {
+  let all_active = fn() {
+    send_goal_client.is_active() &&
+    get_result_client.is_active() &&
+    cancel_goal_client.is_active() &&
+    feedback_subscription.is_active() &&
+    status_subscription.is_active()
+  }
+  if !all_active() {
+    return Err(
+      @errors.RosError::invalid_state("the ROS action client is closed"),
+    )
+  }
+  let result = ros_wait_for_graph_condition(
+    participant,
+    fn() {
+      if !all_active() {
+        return true
+      }
+      let send_goal_matched = match send_goal_client.matched_server_count() {
+        Ok(count) => count > 0
+        Err(_) => true
+      }
+      let get_result_matched = match get_result_client.matched_server_count() {
+        Ok(count) => count > 0
+        Err(_) => true
+      }
+      let cancel_goal_matched = match
+        cancel_goal_client.matched_server_count() {
+        Ok(count) => count > 0
+        Err(_) => true
+      }
+      let feedback_matched = match
+        feedback_subscription.matched_publication_count() {
+        Ok(count) => count > 0
+        Err(_) => true
+      }
+      let status_matched = match
+        status_subscription.matched_publication_count() {
+        Ok(count) => count > 0
+        Err(_) => true
+      }
+      send_goal_matched &&
+      get_result_matched &&
+      cancel_goal_matched &&
+      feedback_matched &&
+      status_matched
+    },
+    timeout_ms,
+  )
+  match result {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  if !all_active() {
+    return Err(
+      @errors.RosError::invalid_state("the ROS action client is closed"),
+    )
+  }
+  Ok(())
+}
+
+///|
+/// Create an action client from runtime handles and wait for the remote
+/// action server endpoints to match.
+async fn RosActionClient::create(
+  participant : @runtime.DdsParticipant,
+  action : @ros_types.RosAction,
+  type_hashes : @ros_types.RosActionTypeHashes,
+  timeout_ms : Int32,
 ) -> Result[RosActionClient, @errors.RosError] {
-  let action = config.action
-  if config.send_goal_client.service() != action.send_goal_service() ||
-    config.get_result_client.service() != action.get_result_service() ||
-    config.cancel_goal_client.service() != action.cancel_goal_service() {
+  if timeout_ms <= 0 {
     return Err(
       @errors.RosError::invalid_argument(
-        "the action service clients do not match the action descriptor",
+        "the discovery wait timeout must be positive",
       ),
     )
   }
-  let feedback_topic = config.feedback_subscription.topic()
-  if feedback_topic.dds_name() != action.feedback_topic().dds_name() ||
-    feedback_topic.dds_type_name() != action.feedback_topic().dds_type_name() {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "the action feedback subscription does not match the action",
+  let send_goal_client = match
+    participant.create_client(
+      ros_service_options(
+        action.send_goal_service(),
+        type_hashes.send_goal_request(),
+        type_hashes.send_goal_response(),
       ),
-    )
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
-  let status_topic = config.status_subscription.topic()
-  if status_topic.dds_name() != action.status_topic().dds_name() ||
-    status_topic.dds_type_name() != action.status_topic().dds_type_name() {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "the action status subscription does not match the action",
+  let get_result_client = match
+    participant.create_client(
+      ros_service_options(
+        action.get_result_service(),
+        type_hashes.get_result_request(),
+        type_hashes.get_result_response(),
       ),
-    )
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      ignore(send_goal_client.close())
+      return Err(message)
+    }
+  }
+  let cancel_goal_client = match
+    participant.create_client(
+      ros_service_options(
+        action.cancel_goal_service(),
+        type_hashes.cancel_goal_request(),
+        type_hashes.cancel_goal_response(),
+      ),
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      ignore(send_goal_client.close())
+      ignore(get_result_client.close())
+      return Err(message)
+    }
+  }
+  let feedback_subscription = match
+    participant.create_subscription(
+      ros_topic_subscription_options(
+        action.feedback_topic(),
+        type_hashes.feedback(),
+        ros_action_feedback_qos(),
+      ),
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      ignore(send_goal_client.close())
+      ignore(get_result_client.close())
+      ignore(cancel_goal_client.close())
+      return Err(message)
+    }
+  }
+  let status_subscription = match
+    participant.create_subscription(
+      ros_topic_subscription_options(
+        action.status_topic(),
+        type_hashes.status(),
+        ros_action_status_qos(),
+      ),
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      ignore(send_goal_client.close())
+      ignore(get_result_client.close())
+      ignore(cancel_goal_client.close())
+      ignore(feedback_subscription.close())
+      return Err(message)
+    }
+  }
+  let ready = ros_wait_for_action_client_ready(
+    participant, send_goal_client, get_result_client, cancel_goal_client, feedback_subscription,
+    status_subscription, timeout_ms,
+  )
+  match ready {
+    Ok(_) => ()
+    Err(message) => {
+      ignore(send_goal_client.close())
+      ignore(get_result_client.close())
+      ignore(cancel_goal_client.close())
+      ignore(feedback_subscription.close())
+      ignore(status_subscription.close())
+      return Err(message)
+    }
   }
   Ok({
+    participant,
     action,
-    send_goal_client: config.send_goal_client,
-    get_result_client: config.get_result_client,
-    cancel_goal_client: config.cancel_goal_client,
-    feedback_subscription: config.feedback_subscription,
-    status_subscription: config.status_subscription,
-    ownership: None,
+    send_goal_client,
+    get_result_client,
+    cancel_goal_client,
+    feedback_subscription,
+    status_subscription,
+    timeout_ms,
     closed: false,
     feedback_pending: [],
     status_pending: [],
-    feedback_fetching: false,
-    status_fetching: false,
-    feedback_change: @rmw_dds.RosDispatchSignal::new(),
-    status_change: @rmw_dds.RosDispatchSignal::new(),
   })
 }
 
@@ -172,7 +299,12 @@ fn RosActionClient::new(
 fn RosActionClient::ensure_open(
   self : RosActionClient,
 ) -> Result[Unit, @errors.RosError] {
-  if self.closed {
+  if self.closed ||
+    !self.send_goal_client.is_active() ||
+    !self.get_result_client.is_active() ||
+    !self.cancel_goal_client.is_active() ||
+    !self.feedback_subscription.is_active() ||
+    !self.status_subscription.is_active() {
     Err(@errors.RosError::invalid_state("the ROS action client is closed"))
   } else {
     Ok(())
@@ -180,42 +312,38 @@ fn RosActionClient::ensure_open(
 }
 
 ///|
-/// Unregister all local endpoints owned by the action client and stop further
-/// use.
-///
-/// The handle is marked closed immediately, while failed unregister attempts
-/// remain owned and are retried by a later `close`.
-pub async fn RosActionClient::close(
+/// Close all runtime handles owned by the action client. Idempotent.
+pub fn RosActionClient::close(
   self : RosActionClient,
 ) -> Result[Unit, @errors.RosError] {
-  if !self.closed {
-    self.closed = true
-    self.feedback_change.close()
-    self.status_change.close()
-    self.close_constituent_dispatch()
+  if self.closed {
+    return Ok(())
   }
-  match self.ownership {
-    Some(ownership) =>
-      match ownership.close() {
-        Ok(_) => {
-          self.ownership = None
-          Ok(())
+  self.closed = true
+  self.feedback_pending.clear()
+  self.status_pending.clear()
+  let mut first_error : @errors.RosError? = None
+  let results = [
+    self.send_goal_client.close(),
+    self.get_result_client.close(),
+    self.cancel_goal_client.close(),
+    self.feedback_subscription.close(),
+    self.status_subscription.close(),
+  ]
+  for result in results {
+    match result {
+      Ok(_) => ()
+      Err(message) =>
+        match first_error {
+          None => first_error = Some(message)
+          Some(_) => ()
         }
-        Err(message) => Err(message)
-      }
+    }
+  }
+  match first_error {
+    Some(message) => Err(message)
     None => Ok(())
   }
-}
-
-///|
-async fn RosActionClient::close_constituent_dispatch(
-  self : RosActionClient,
-) -> Unit {
-  ignore(self.send_goal_client.close())
-  ignore(self.get_result_client.close())
-  ignore(self.cancel_goal_client.close())
-  self.feedback_subscription.abort_dispatch()
-  self.status_subscription.abort_dispatch()
 }
 
 ///|
@@ -224,64 +352,13 @@ fn RosActionClient::shutdown_with_node(self : RosActionClient) -> Unit {
     return
   }
   self.closed = true
-  self.feedback_change.close()
-  self.status_change.close()
-  self.send_goal_client.shutdown_with_node()
-  self.get_result_client.shutdown_with_node()
-  self.cancel_goal_client.shutdown_with_node()
-  self.feedback_subscription.abort_dispatch()
-  self.status_subscription.abort_dispatch()
-  self.ownership = None
-}
-
-///|
-fn RosActionClient::is_dispatched(self : RosActionClient) -> Bool {
-  self.send_goal_client.is_dispatched() ||
-  self.get_result_client.is_dispatched() ||
-  self.cancel_goal_client.is_dispatched() ||
-  self.feedback_subscription.is_dispatched() ||
-  self.status_subscription.is_dispatched()
-}
-
-///|
-/// Process one datagram in direct-socket mode without reading the socket.
-/// Dispatcher-owned action clients reject this internal entry point.
-#warnings("-unused_value")
-async fn RosActionClient::handle_message(
-  self : RosActionClient,
-  message : @rmw_dds.Message,
-  source : @socket.Addr,
-) -> Result[Unit, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
-  }
-  if self.is_dispatched() {
-    return Err(
-      @errors.RosError::invalid_state(
-        "the ROS action client is owned by an executor dispatcher",
-      ),
-    )
-  }
-  if self.send_goal_client.is_open() {
-    if self.send_goal_client.handle_message(message, source) is Err(message) {
-      return Err(message)
-    }
-  }
-  if self.get_result_client.is_open() {
-    if self.get_result_client.handle_message(message, source) is Err(message) {
-      return Err(message)
-    }
-  }
-  if self.cancel_goal_client.is_open() {
-    if self.cancel_goal_client.handle_message(message, source) is Err(message) {
-      return Err(message)
-    }
-  }
-  if self.feedback_subscription.dispatch_queued_message(message, source)
-    is Err(message) {
-    return Err(message)
-  }
-  self.status_subscription.dispatch_queued_message(message, source)
+  self.feedback_pending.clear()
+  self.status_pending.clear()
+  ignore(self.send_goal_client.close())
+  ignore(self.get_result_client.close())
+  ignore(self.cancel_goal_client.close())
+  ignore(self.feedback_subscription.close())
+  ignore(self.status_subscription.close())
 }
 
 ///|
@@ -306,10 +383,25 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::ensure_action_type(
 }
 
 ///|
+async fn ros_action_client_request(
+  participant : @runtime.DdsParticipant,
+  client : @runtime.ClientHandle,
+  serialized_request : Bytes,
+  timeout_ms : Int32,
+) -> Result[Bytes, @errors.RosError] {
+  match ros_wait_for_client_ready(participant, client, timeout_ms) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let token = match client.request(serialized_request) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  client.receive_response(token)
+}
+
+///|
 /// Send a raw serialized SendGoal request and return its raw response.
-///
-/// This is a low-level escape hatch; prefer `send_goal` with a
-/// `RosActionType`.
 pub async fn RosActionClient::request_send_goal_payload(
   self : RosActionClient,
   serialized_request : Bytes,
@@ -317,7 +409,12 @@ pub async fn RosActionClient::request_send_goal_payload(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  ros_action_client_request(self.send_goal_client, serialized_request)
+  ros_action_client_request(
+    self.participant,
+    self.send_goal_client,
+    serialized_request,
+    self.timeout_ms,
+  )
 }
 
 ///|
@@ -340,9 +437,6 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::send_goal(
 
 ///|
 /// Submit raw serialized goal payload bytes and return their goal handle.
-///
-/// This is a low-level escape hatch; prefer `send_goal` with a
-/// `RosActionType`.
 pub async fn RosActionClient::send_goal_payload(
   self : RosActionClient,
   goal_id : Bytes,
@@ -379,9 +473,6 @@ pub async fn RosActionClient::send_goal_payload(
 
 ///|
 /// Send a raw serialized GetResult request and return its raw response.
-///
-/// This is a low-level escape hatch; prefer `get_result` with a
-/// `RosActionType`.
 pub async fn RosActionClient::request_get_result_payload(
   self : RosActionClient,
   serialized_request : Bytes,
@@ -389,7 +480,12 @@ pub async fn RosActionClient::request_get_result_payload(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  ros_action_client_request(self.get_result_client, serialized_request)
+  ros_action_client_request(
+    self.participant,
+    self.get_result_client,
+    serialized_request,
+    self.timeout_ms,
+  )
 }
 
 ///|
@@ -408,7 +504,12 @@ pub async fn RosActionClient::request_cancel_goal(
     Err(message) => return Err(message)
   }
   let payload = match
-    ros_action_client_request(self.cancel_goal_client, request_payload) {
+    ros_action_client_request(
+      self.participant,
+      self.cancel_goal_client,
+      request_payload,
+      self.timeout_ms,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -454,9 +555,6 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::get_result(
 
 ///|
 /// Request the raw action-specific result payload for an accepted goal.
-///
-/// This is a low-level escape hatch; prefer `get_result` with a
-/// `RosActionType`.
 pub async fn RosActionClient::get_result_payload(
   self : RosActionClient,
   goal : RosActionGoalHandle,
@@ -500,9 +598,6 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_decode_get_result_response(
 
 ///|
 /// Receive the next raw FeedbackMessage payload for `goal_id`.
-///
-/// This is a low-level escape hatch; prefer `receive_feedback` with a
-/// `RosActionType`.
 pub async fn RosActionClient::receive_feedback_payload(
   self : RosActionClient,
   goal_id : Bytes,
@@ -537,61 +632,30 @@ pub async fn RosActionClient::receive_feedback_payload(
       }
       None => ()
     }
-    if self.feedback_fetching {
-      let version = self.feedback_change.version
-      if self.feedback_change.closed {
-        return Err(
-          @errors.RosError::invalid_state("the ROS action client is closed"),
-        )
-      }
-      self.feedback_change.wait_after(version)
-      continue
+    let received = match self.feedback_subscription.take() {
+      Ok(Some(payload)) => payload
+      Ok(None) => continue
+      Err(message) => return Err(message)
     }
-    self.feedback_fetching = true
-    let received = self.feedback_subscription.receive()
-    let (payload, source) = match received {
+    let reader = match @cdr.Reader::from_bytes(received) {
       Ok(value) => value
-      Err(message) => {
-        self.feedback_fetching = false
-        self.feedback_change.notify()
-        return Err(message)
-      }
-    }
-    let reader = match @cdr.Reader::from_bytes(payload) {
-      Ok(value) => value
-      Err(message) => {
-        self.feedback_fetching = false
-        self.feedback_change.notify()
-        return Err(message)
-      }
+      Err(message) => return Err(message)
     }
     let received_goal_id = match reader.read_byte_array(16) {
       Ok(value) => value
-      Err(message) => {
-        self.feedback_fetching = false
-        self.feedback_change.notify()
-        return Err(message)
-      }
+      Err(message) => return Err(message)
     }
     if received_goal_id == goal_id {
-      self.feedback_fetching = false
-      self.feedback_change.notify()
-      return Ok(payload)
+      return Ok(received)
     }
-    if self.feedback_pending.length() >=
-      @rmw_dds.ROS_ACTION_FEEDBACK_QUEUE_CAPACITY {
-      self.feedback_subscription.requeue_consumed_sample_front(payload, source)
-      self.feedback_fetching = false
-      self.feedback_change.notify()
+    if self.feedback_pending.length() >= ROS_ACTION_FEEDBACK_QUEUE_CAPACITY {
       return Err(
         @errors.RosError::capacity_exceeded(
           "the action client feedback queue is full",
         ),
       )
     }
-    self.feedback_pending.push({ goal_id: received_goal_id, payload, })
-    self.feedback_fetching = false
-    self.feedback_change.notify()
+    self.feedback_pending.push({ goal_id: received_goal_id, payload: received, })
   } nobreak {
     Err(@errors.RosError::invalid_state("action feedback receive loop stopped"))
   }
@@ -632,9 +696,6 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::receive_feedback(
 
 ///|
 /// Receive the raw feedback payload for an accepted goal handle.
-///
-/// This is a low-level escape hatch; prefer `receive_goal_feedback` with a
-/// `RosActionType`.
 pub async fn RosActionClient::receive_goal_feedback_payload(
   self : RosActionClient,
   goal : RosActionGoalHandle,
@@ -722,41 +783,19 @@ pub async fn RosActionClient::receive_next_goal_status(
       }
       None => ()
     }
-    if self.status_fetching {
-      let version = self.status_change.version
-      if self.status_change.closed {
-        return Err(
-          @errors.RosError::invalid_state("the ROS action client is closed"),
-        )
-      }
-      self.status_change.wait_after(version)
-      continue
-    }
-    self.status_fetching = true
-    let received = self.status_subscription.receive()
-    let (payload, source) = match received {
-      Ok(value) => value
-      Err(message) => {
-        self.status_fetching = false
-        self.status_change.notify()
-        return Err(message)
-      }
+    let received = match self.status_subscription.take() {
+      Ok(Some(payload)) => payload
+      Ok(None) => continue
+      Err(message) => return Err(message)
     }
     let status_array = match
-      @ros_types.RosActionGoalStatusArray::from_cdr_bytes(payload) {
+      @ros_types.RosActionGoalStatusArray::from_cdr_bytes(received) {
       Ok(value) => value
-      Err(message) => {
-        self.status_fetching = false
-        self.status_change.notify()
-        return Err(message)
-      }
+      Err(message) => return Err(message)
     }
     let statuses = status_array.status_list()
     if self.status_pending.length() + statuses.length() >
-      @rmw_dds.ROS_ACTION_STATUS_QUEUE_CAPACITY {
-      self.status_subscription.requeue_consumed_sample_front(payload, source)
-      self.status_fetching = false
-      self.status_change.notify()
+      ROS_ACTION_STATUS_QUEUE_CAPACITY {
       return Err(
         @errors.RosError::capacity_exceeded(
           "the action client status queue is full",
@@ -769,8 +808,6 @@ pub async fn RosActionClient::receive_next_goal_status(
         status,
       })
     }
-    self.status_fetching = false
-    self.status_change.notify()
   } nobreak {
     Err(@errors.RosError::invalid_state("GoalStatusArray receive loop stopped"))
   }
@@ -833,22 +870,6 @@ pub async fn RosActionClient::receive_goal_status(
   } nobreak {
     Err(@errors.RosError::invalid_state("GoalStatusArray receive loop stopped"))
   }
-}
-
-///|
-async fn ros_action_client_request(
-  client : @rmw_dds.DdsServiceClient,
-  serialized_request : Bytes,
-) -> Result[Bytes, @errors.RosError] {
-  let identity = match client.request(serialized_request) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let (payload, _) = match client.receive_response(identity) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok(payload)
 }
 
 ///|

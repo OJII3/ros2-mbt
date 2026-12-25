@@ -359,6 +359,7 @@ pub async fn DdsParticipant::run(self : DdsParticipant) -> Unit {
   shared.driver_running = true
   defer {
     shared.driver_running = false
+    shared.driver_started = false
     shared.driver_done.notify()
   }
   @async.with_task_group() <| group => {

@@ -1,22 +1,4 @@
 ///|
-/// The matching remote endpoints for the six ROS 2 parameter services of
-/// one node.
-priv struct RosParameterEndpoints {
-  get_request_subscription : @rmw_dds.SedpEndpointData
-  get_response_publication : @rmw_dds.SedpEndpointData
-  get_parameter_types_request_subscription : @rmw_dds.SedpEndpointData
-  get_parameter_types_response_publication : @rmw_dds.SedpEndpointData
-  set_request_subscription : @rmw_dds.SedpEndpointData
-  set_response_publication : @rmw_dds.SedpEndpointData
-  set_atomically_request_subscription : @rmw_dds.SedpEndpointData
-  set_atomically_response_publication : @rmw_dds.SedpEndpointData
-  list_request_subscription : @rmw_dds.SedpEndpointData
-  list_response_publication : @rmw_dds.SedpEndpointData
-  describe_request_subscription : @rmw_dds.SedpEndpointData
-  describe_response_publication : @rmw_dds.SedpEndpointData
-}
-
-///|
 priv struct RosParameterService {
   service : @ros_types.RosService
   request_type_hash : String
@@ -116,184 +98,6 @@ fn ros_parameter_services(
 }
 
 ///|
-fn RosParameterEndpoints::from_graph(
-  graph : @rmw_dds.RosDiscoveryGraph,
-  services : RosParameterServices,
-) -> RosParameterEndpoints? {
-  let get_service = services.get.service
-  let get_parameter_types_service = services.get_parameter_types.service
-  let set_service = services.set.service
-  let set_atomically_service = services.set_atomically.service
-  let list_service = services.list.service
-  let describe_service = services.describe.service
-  let get_request_subscription = @rmw_dds.find_service_request_endpoint(
-    graph,
-    get_service,
-    Subscription,
-  )
-  let get_response_publication = @rmw_dds.find_service_response_endpoint(
-    graph,
-    get_service,
-    Publication,
-  )
-  let get_parameter_types_request_subscription = @rmw_dds.find_service_request_endpoint(
-    graph,
-    get_parameter_types_service,
-    Subscription,
-  )
-  let get_parameter_types_response_publication = @rmw_dds.find_service_response_endpoint(
-    graph,
-    get_parameter_types_service,
-    Publication,
-  )
-  let set_request_subscription = @rmw_dds.find_service_request_endpoint(
-    graph,
-    set_service,
-    Subscription,
-  )
-  let set_response_publication = @rmw_dds.find_service_response_endpoint(
-    graph,
-    set_service,
-    Publication,
-  )
-  let set_atomically_request_subscription = @rmw_dds.find_service_request_endpoint(
-    graph,
-    set_atomically_service,
-    Subscription,
-  )
-  let set_atomically_response_publication = @rmw_dds.find_service_response_endpoint(
-    graph,
-    set_atomically_service,
-    Publication,
-  )
-  let list_request_subscription = @rmw_dds.find_service_request_endpoint(
-    graph,
-    list_service,
-    Subscription,
-  )
-  let list_response_publication = @rmw_dds.find_service_response_endpoint(
-    graph,
-    list_service,
-    Publication,
-  )
-  let describe_request_subscription = @rmw_dds.find_service_request_endpoint(
-    graph,
-    describe_service,
-    Subscription,
-  )
-  let describe_response_publication = @rmw_dds.find_service_response_endpoint(
-    graph,
-    describe_service,
-    Publication,
-  )
-  match
-    (
-      get_request_subscription, get_response_publication, set_request_subscription,
-      set_response_publication, list_request_subscription, list_response_publication,
-      get_parameter_types_request_subscription, get_parameter_types_response_publication,
-      set_atomically_request_subscription, set_atomically_response_publication, describe_request_subscription,
-      describe_response_publication,
-    ) {
-    (
-      Some(get_request_subscription),
-      Some(get_response_publication),
-      Some(set_request_subscription),
-      Some(set_response_publication),
-      Some(list_request_subscription),
-      Some(list_response_publication),
-      Some(get_parameter_types_request_subscription),
-      Some(get_parameter_types_response_publication),
-      Some(set_atomically_request_subscription),
-      Some(set_atomically_response_publication),
-      Some(describe_request_subscription),
-      Some(describe_response_publication),
-    ) =>
-      Some({
-        get_request_subscription,
-        get_response_publication,
-        get_parameter_types_request_subscription,
-        get_parameter_types_response_publication,
-        set_request_subscription,
-        set_response_publication,
-        set_atomically_request_subscription,
-        set_atomically_response_publication,
-        list_request_subscription,
-        list_response_publication,
-        describe_request_subscription,
-        describe_response_publication,
-      })
-    _ => None
-  }
-}
-
-///|
-/// Discover the endpoint pairs for the six standard `rcl_interfaces`
-/// parameter services of `target` (a fully qualified node name or parameter
-/// service prefix) within a bounded timeout.
-async fn RosParameterEndpoints::discover(
-  participant : @rmw_dds.RosParticipant,
-  target : String,
-  timeout_ms~ : Int32,
-) -> Result[RosParameterEndpoints, @errors.RosError] {
-  let services = match ros_parameter_services(target) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let timeout_message = "timed out waiting for ROS parameter endpoints after " +
-    timeout_ms.to_string() +
-    " ms"
-  let graph = match
-    participant.wait_for_discovery_until(
-      fn(graph) {
-        RosParameterEndpoints::from_graph(graph, services) is Some(_)
-      },
-      timeout_ms,
-      timeout_message,
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  match RosParameterEndpoints::from_graph(graph, services) {
-    Some(endpoints) => Ok(endpoints)
-    None => Err(@errors.RosError::timeout(timeout_message))
-  }
-}
-
-///|
-/// Internal six parameter service clients for a `RosParameterClient`.
-priv struct RosParameterClientConfig {
-  get_client : @rmw_dds.DdsServiceClient
-  get_parameter_types_client : @rmw_dds.DdsServiceClient
-  set_client : @rmw_dds.DdsServiceClient
-  set_atomically_client : @rmw_dds.DdsServiceClient
-  list_client : @rmw_dds.DdsServiceClient
-  describe_client : @rmw_dds.DdsServiceClient
-}
-
-///|
-/// A ROS 2 parameter client composed from the six `rcl_interfaces`
-/// parameter service clients of one node.
-///
-/// The generic operations exchange `RosParameterValue` values covering all
-/// parameter value variants, as well as set results, descriptors, and list
-/// results. The `*_integer_*` helpers remain as thin convenience wrappers.
-///
-/// Create clients with `RosNode::create_parameter_client`. They discover the
-/// remote parameter
-/// services, own their twelve local SEDP endpoints, and unregister them on
-/// `close`.
-pub struct RosParameterClient {
-  priv get_client : @rmw_dds.DdsServiceClient
-  priv get_parameter_types_client : @rmw_dds.DdsServiceClient
-  priv set_client : @rmw_dds.DdsServiceClient
-  priv set_atomically_client : @rmw_dds.DdsServiceClient
-  priv list_client : @rmw_dds.DdsServiceClient
-  priv describe_client : @rmw_dds.DdsServiceClient
-  priv mut ownership : @rmw_dds.RosOwnedResources?
-  priv mut closed : Bool
-}
-
-///|
 fn parameter_service_prefix(
   ros_name : String,
   expected_suffix : String,
@@ -313,221 +117,44 @@ fn parameter_service_prefix(
 }
 
 ///|
-/// All clients must belong to the same node (the service names differ only
-/// in the final `/get_parameters`-style suffix).
-fn RosParameterClient::new(
-  config : RosParameterClientConfig,
-) -> Result[RosParameterClient, @errors.RosError] {
-  let prefix = match
-    parameter_service_prefix(
-      config.get_client.service().ros_name(),
-      "get_parameters",
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let others = [
-    (config.get_parameter_types_client, "get_parameter_types"),
-    (config.set_client, "set_parameters"),
-    (config.set_atomically_client, "set_parameters_atomically"),
-    (config.list_client, "list_parameters"),
-    (config.describe_client, "describe_parameters"),
-  ]
-  for (client, suffix) in others {
-    let other_prefix = match
-      parameter_service_prefix(client.service().ros_name(), suffix) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    if other_prefix != prefix {
-      return Err(
-        @errors.RosError::invalid_argument(
-          "the parameter service clients belong to different nodes",
-        ),
-      )
-    }
-  }
-  Ok({
-    get_client: config.get_client,
-    get_parameter_types_client: config.get_parameter_types_client,
-    set_client: config.set_client,
-    set_atomically_client: config.set_atomically_client,
-    list_client: config.list_client,
-    describe_client: config.describe_client,
-    ownership: None,
-    closed: false,
-  })
+/// A ROS 2 parameter client composed from the six `rcl_interfaces`
+/// parameter runtime service clients of one node.
+///
+/// The generic operations exchange `RosParameterValue` values covering all
+/// parameter value variants, as well as set results, descriptors, and list
+/// results. The `*_integer_*` helpers remain as thin convenience wrappers.
+pub struct RosParameterClient {
+  priv participant : @runtime.DdsParticipant
+  priv timeout_ms : Int32
+  priv get_client : @runtime.ClientHandle
+  priv get_parameter_types_client : @runtime.ClientHandle
+  priv set_client : @runtime.ClientHandle
+  priv set_atomically_client : @runtime.ClientHandle
+  priv list_client : @runtime.ClientHandle
+  priv describe_client : @runtime.ClientHandle
+  priv mut closed : Bool
 }
 
 ///|
-fn RosParameterClient::ensure_open(
-  self : RosParameterClient,
-) -> Result[Unit, @errors.RosError] {
-  if self.closed {
-    Err(@errors.RosError::invalid_state("the ROS parameter client is closed"))
-  } else {
-    Ok(())
-  }
-}
-
-///|
-/// Unregister all local endpoints owned by the parameter client and stop
-/// further use. The handle is marked closed immediately, while failed
-/// unregister attempts remain owned and are retried by a later `close`.
-pub async fn RosParameterClient::close(
-  self : RosParameterClient,
-) -> Result[Unit, @errors.RosError] {
-  if !self.closed {
-    self.closed = true
-    self.close_constituent_dispatch()
-  }
-  match self.ownership {
-    Some(ownership) =>
-      match ownership.close() {
-        Ok(_) => {
-          self.ownership = None
-          Ok(())
-        }
-        Err(message) => Err(message)
-      }
-    None => Ok(())
-  }
-}
-
-///|
-async fn RosParameterClient::close_constituent_dispatch(
-  self : RosParameterClient,
-) -> Unit {
-  let clients = [
-    self.get_client,
-    self.get_parameter_types_client,
-    self.set_client,
-    self.set_atomically_client,
-    self.list_client,
-    self.describe_client,
-  ]
-  for client in clients {
-    ignore(client.close())
-  }
-}
-
-///|
-fn RosParameterClient::shutdown_with_node(self : RosParameterClient) -> Unit {
-  if self.closed {
-    return
-  }
-  self.closed = true
-  let clients = [
-    self.get_client,
-    self.get_parameter_types_client,
-    self.set_client,
-    self.set_atomically_client,
-    self.list_client,
-    self.describe_client,
-  ]
-  for client in clients {
-    client.shutdown_with_node()
-  }
-  self.ownership = None
-}
-
-///|
-fn RosParameterClient::is_dispatched(self : RosParameterClient) -> Bool {
-  self.get_client.is_dispatched() ||
-  self.get_parameter_types_client.is_dispatched() ||
-  self.set_client.is_dispatched() ||
-  self.set_atomically_client.is_dispatched() ||
-  self.list_client.is_dispatched() ||
-  self.describe_client.is_dispatched()
-}
-
-///|
-/// Process one datagram in direct-socket mode without reading the socket.
-/// Dispatcher-owned parameter clients reject this internal entry point.
-#warnings("-unused_value")
-async fn RosParameterClient::handle_message(
-  self : RosParameterClient,
-  message : @rmw_dds.Message,
-  source : @socket.Addr,
-) -> Result[Unit, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
-  }
-  if self.is_dispatched() {
-    return Err(
-      @errors.RosError::invalid_state(
-        "the ROS parameter client is owned by an executor dispatcher",
-      ),
-    )
-  }
-  for
-    client in [
-      self.get_client,
-      self.get_parameter_types_client,
-      self.set_client,
-      self.set_atomically_client,
-      self.list_client,
-      self.describe_client,
-    ] {
-    if !client.is_open() {
-      continue
-    }
-    if client.handle_message(message, source) is Err(message) {
-      return Err(message)
-    }
-  }
-  Ok(())
-}
-
-///|
-async fn register_managed_parameter_service(
-  self : @rmw_dds.RosParticipant,
+fn create_parameter_service_client(
+  participant : @runtime.DdsParticipant,
   service : RosParameterService,
-  ownership : @rmw_dds.RosOwnedResources,
-) -> Result[(@rmw_dds.EntityId, @rmw_dds.EntityId), @errors.RosError] {
-  self.register_managed_service_client(
-    service.service,
-    ownership,
-    request_type_hash=service.request_type_hash,
-    response_type_hash=service.response_type_hash,
-  )
-}
-
-///|
-fn parameter_service_client(
-  self : @rmw_dds.RosParticipant,
-  service : RosParameterService,
-  request_writer_id : @rmw_dds.EntityId,
-  request_subscription : @rmw_dds.SedpEndpointData,
-  response_reader_id : @rmw_dds.EntityId,
-  response_publication : @rmw_dds.SedpEndpointData,
-  dispatch : @rmw_dds.RosDispatchOwnership,
-) -> Result[@rmw_dds.DdsServiceClient, @errors.RosError] {
-  let wire_format = self.service_wire_format_for(response_publication)
-  @rmw_dds.DdsServiceClient::new_with_dispatch(
-    self.service_client_config(
+) -> Result[@runtime.ClientHandle, @errors.RosError] {
+  participant.create_client(
+    ros_service_options(
       service.service,
-      request_writer_id,
-      request_subscription,
-      response_reader_id,
-      response_publication,
+      service.request_type_hash,
+      service.response_type_hash,
     ),
-    wire_format,
-    dispatch,
   )
 }
 
 ///|
-/// Create a managed parameter client bound to an explicit dispatch owner.
-async fn create_parameter_client_with_dispatch(
-  self : @rmw_dds.RosParticipant,
+fn RosParameterClient::create(
+  participant : @runtime.DdsParticipant,
   target : String,
   timeout_ms : Int32,
-  dispatch : @rmw_dds.RosDispatchOwnership,
 ) -> Result[RosParameterClient, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
-  }
   if timeout_ms <= 0 {
     return Err(
       @errors.RosError::invalid_argument(
@@ -539,254 +166,162 @@ async fn create_parameter_client_with_dispatch(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let ownership = @rmw_dds.RosOwnedResources::new(self)
-  let built_clients : Array[@rmw_dds.DdsServiceClient] = []
-  let result = ownership.complete_or_rollback(async fn() {
-    let (get_request_id, get_response_id) = match
-      register_managed_parameter_service(self, services.get, ownership) {
+  let prefix = match
+    parameter_service_prefix(services.get.service.ros_name(), "get_parameters") {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let others = [
+    (services.get_parameter_types, "get_parameter_types"),
+    (services.set, "set_parameters"),
+    (services.set_atomically, "set_parameters_atomically"),
+    (services.list, "list_parameters"),
+    (services.describe, "describe_parameters"),
+  ]
+  for entry in others {
+    let (service, suffix) = entry
+    let other_prefix = match
+      parameter_service_prefix(service.service.ros_name(), suffix) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    let (get_types_request_id, get_types_response_id) = match
-      register_managed_parameter_service(
-        self,
-        services.get_parameter_types,
-        ownership,
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
+    if other_prefix != prefix {
+      return Err(
+        @errors.RosError::invalid_argument(
+          "the parameter service clients belong to different nodes",
+        ),
+      )
     }
-    let (set_request_id, set_response_id) = match
-      register_managed_parameter_service(self, services.set, ownership) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    let (set_atomically_request_id, set_atomically_response_id) = match
-      register_managed_parameter_service(
-        self,
-        services.set_atomically,
-        ownership,
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    let (list_request_id, list_response_id) = match
-      register_managed_parameter_service(self, services.list, ownership) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    let (describe_request_id, describe_response_id) = match
-      register_managed_parameter_service(self, services.describe, ownership) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    let endpoints = match
-      RosParameterEndpoints::discover(self, target, timeout_ms~) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    let get_client = match
-      parameter_service_client(
-        self,
-        services.get,
-        get_request_id,
-        endpoints.get_request_subscription(),
-        get_response_id,
-        endpoints.get_response_publication(),
-        dispatch,
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    built_clients.push(get_client)
-    let get_parameter_types_client = match
-      parameter_service_client(
-        self,
-        services.get_parameter_types,
-        get_types_request_id,
-        endpoints.get_parameter_types_request_subscription(),
-        get_types_response_id,
-        endpoints.get_parameter_types_response_publication(),
-        dispatch,
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    built_clients.push(get_parameter_types_client)
-    let set_client = match
-      parameter_service_client(
-        self,
-        services.set,
-        set_request_id,
-        endpoints.set_request_subscription(),
-        set_response_id,
-        endpoints.set_response_publication(),
-        dispatch,
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    built_clients.push(set_client)
-    let set_atomically_client = match
-      parameter_service_client(
-        self,
-        services.set_atomically,
-        set_atomically_request_id,
-        endpoints.set_atomically_request_subscription(),
-        set_atomically_response_id,
-        endpoints.set_atomically_response_publication(),
-        dispatch,
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    built_clients.push(set_atomically_client)
-    let list_client = match
-      parameter_service_client(
-        self,
-        services.list,
-        list_request_id,
-        endpoints.list_request_subscription(),
-        list_response_id,
-        endpoints.list_response_publication(),
-        dispatch,
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    built_clients.push(list_client)
-    let describe_client = match
-      parameter_service_client(
-        self,
-        services.describe,
-        describe_request_id,
-        endpoints.describe_request_subscription(),
-        describe_response_id,
-        endpoints.describe_response_publication(),
-        dispatch,
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    built_clients.push(describe_client)
-    let client = match
-      RosParameterClient::new({
-        get_client,
-        get_parameter_types_client,
-        set_client,
-        set_atomically_client,
-        list_client,
-        describe_client,
-      }) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    client.ownership = Some(ownership)
-    Ok(client)
-  })
-  match result {
-    Ok(client) => Ok(client)
+  }
+  let get_client = match
+    create_parameter_service_client(participant, services.get) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let get_parameter_types_client = match
+    create_parameter_service_client(participant, services.get_parameter_types) {
+    Ok(value) => value
     Err(message) => {
-      for client in built_clients {
-        ignore(client.close())
-      }
-      Err(message)
+      ignore(get_client.close())
+      return Err(message)
     }
+  }
+  let set_client = match
+    create_parameter_service_client(participant, services.set) {
+    Ok(value) => value
+    Err(message) => {
+      ignore(get_client.close())
+      ignore(get_parameter_types_client.close())
+      return Err(message)
+    }
+  }
+  let set_atomically_client = match
+    create_parameter_service_client(participant, services.set_atomically) {
+    Ok(value) => value
+    Err(message) => {
+      ignore(get_client.close())
+      ignore(get_parameter_types_client.close())
+      ignore(set_client.close())
+      return Err(message)
+    }
+  }
+  let list_client = match
+    create_parameter_service_client(participant, services.list) {
+    Ok(value) => value
+    Err(message) => {
+      ignore(get_client.close())
+      ignore(get_parameter_types_client.close())
+      ignore(set_client.close())
+      ignore(set_atomically_client.close())
+      return Err(message)
+    }
+  }
+  let describe_client = match
+    create_parameter_service_client(participant, services.describe) {
+    Ok(value) => value
+    Err(message) => {
+      ignore(get_client.close())
+      ignore(get_parameter_types_client.close())
+      ignore(set_client.close())
+      ignore(set_atomically_client.close())
+      ignore(list_client.close())
+      return Err(message)
+    }
+  }
+  Ok({
+    participant,
+    timeout_ms,
+    get_client,
+    get_parameter_types_client,
+    set_client,
+    set_atomically_client,
+    list_client,
+    describe_client,
+    closed: false,
+  })
+}
+
+///|
+fn RosParameterClient::ensure_open(
+  self : RosParameterClient,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed ||
+    !self.get_client.is_active() ||
+    !self.get_parameter_types_client.is_active() ||
+    !self.set_client.is_active() ||
+    !self.set_atomically_client.is_active() ||
+    !self.list_client.is_active() ||
+    !self.describe_client.is_active() {
+    Err(@errors.RosError::invalid_state("the ROS parameter client is closed"))
+  } else {
+    Ok(())
   }
 }
 
 ///|
-/// Return the get_parameters request subscription.
-fn RosParameterEndpoints::get_request_subscription(
-  self : RosParameterEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.get_request_subscription
+/// Close all runtime service clients owned by the parameter client. Idempotent.
+pub fn RosParameterClient::close(
+  self : RosParameterClient,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Ok(())
+  }
+  self.closed = true
+  let mut first_error : @errors.RosError? = None
+  let results = [
+    self.get_client.close(),
+    self.get_parameter_types_client.close(),
+    self.set_client.close(),
+    self.set_atomically_client.close(),
+    self.list_client.close(),
+    self.describe_client.close(),
+  ]
+  for result in results {
+    match result {
+      Ok(_) => ()
+      Err(message) =>
+        match first_error {
+          None => first_error = Some(message)
+          Some(_) => ()
+        }
+    }
+  }
+  match first_error {
+    Some(message) => Err(message)
+    None => Ok(())
+  }
 }
 
 ///|
-/// Return the get_parameters response publication.
-fn RosParameterEndpoints::get_response_publication(
-  self : RosParameterEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.get_response_publication
-}
-
-///|
-/// Return the get_parameter_types request subscription.
-fn RosParameterEndpoints::get_parameter_types_request_subscription(
-  self : RosParameterEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.get_parameter_types_request_subscription
-}
-
-///|
-/// Return the get_parameter_types response publication.
-fn RosParameterEndpoints::get_parameter_types_response_publication(
-  self : RosParameterEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.get_parameter_types_response_publication
-}
-
-///|
-/// Return the set_parameters request subscription.
-fn RosParameterEndpoints::set_request_subscription(
-  self : RosParameterEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.set_request_subscription
-}
-
-///|
-/// Return the set_parameters response publication.
-fn RosParameterEndpoints::set_response_publication(
-  self : RosParameterEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.set_response_publication
-}
-
-///|
-/// Return the set_parameters_atomically request subscription.
-fn RosParameterEndpoints::set_atomically_request_subscription(
-  self : RosParameterEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.set_atomically_request_subscription
-}
-
-///|
-/// Return the set_parameters_atomically response publication.
-fn RosParameterEndpoints::set_atomically_response_publication(
-  self : RosParameterEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.set_atomically_response_publication
-}
-
-///|
-/// Return the list_parameters request subscription.
-fn RosParameterEndpoints::list_request_subscription(
-  self : RosParameterEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.list_request_subscription
-}
-
-///|
-/// Return the list_parameters response publication.
-fn RosParameterEndpoints::list_response_publication(
-  self : RosParameterEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.list_response_publication
-}
-
-///|
-/// Return the describe_parameters request subscription.
-fn RosParameterEndpoints::describe_request_subscription(
-  self : RosParameterEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.describe_request_subscription
-}
-
-///|
-/// Return the describe_parameters response publication.
-fn RosParameterEndpoints::describe_response_publication(
-  self : RosParameterEndpoints,
-) -> @rmw_dds.SedpEndpointData {
-  self.describe_response_publication
+fn RosParameterClient::shutdown_with_node(self : RosParameterClient) -> Unit {
+  if self.closed {
+    return
+  }
+  self.closed = true
+  ignore(self.get_client.close())
+  ignore(self.get_parameter_types_client.close())
+  ignore(self.set_client.close())
+  ignore(self.set_atomically_client.close())
+  ignore(self.list_client.close())
+  ignore(self.describe_client.close())
 }

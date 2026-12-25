@@ -45,14 +45,20 @@ fn ros_parameter_encode_list_request(
 
 ///|
 async fn ros_parameter_call(
-  client : @rmw_dds.DdsServiceClient,
+  participant : @runtime.DdsParticipant,
+  client : @runtime.ClientHandle,
   payload : Bytes,
+  timeout_ms : Int32,
 ) -> Result[Bytes, @errors.RosError] {
-  let identity = match client.request(payload) {
+  match ros_wait_for_client_ready(participant, client, timeout_ms) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let token = match client.request(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let (response, _) = match client.receive_response(identity) {
+  let response = match client.receive_response(token) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -298,7 +304,13 @@ pub async fn RosParameterClient::get_parameters(
     return Err(message)
   }
   let request = ros_parameter_encode_names_request(names)
-  let response = match ros_parameter_call(self.get_client, request) {
+  let response = match
+    ros_parameter_call(
+      self.participant,
+      self.get_client,
+      request,
+      self.timeout_ms,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -338,7 +350,13 @@ pub async fn RosParameterClient::set_parameters(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let response = match ros_parameter_call(self.set_client, request) {
+  let response = match
+    ros_parameter_call(
+      self.participant,
+      self.set_client,
+      request,
+      self.timeout_ms,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -379,7 +397,13 @@ pub async fn RosParameterClient::set_parameters_atomically(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let response = match ros_parameter_call(self.set_atomically_client, request) {
+  let response = match
+    ros_parameter_call(
+      self.participant,
+      self.set_atomically_client,
+      request,
+      self.timeout_ms,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -456,7 +480,12 @@ pub async fn RosParameterClient::get_parameter_types(
   }
   let request = ros_parameter_encode_names_request(names)
   let response = match
-    ros_parameter_call(self.get_parameter_types_client, request) {
+    ros_parameter_call(
+      self.participant,
+      self.get_parameter_types_client,
+      request,
+      self.timeout_ms,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -494,7 +523,13 @@ pub async fn RosParameterClient::list_parameters(
     return Err(message)
   }
   let request = ros_parameter_encode_list_request(prefixes, depth)
-  let response = match ros_parameter_call(self.list_client, request) {
+  let response = match
+    ros_parameter_call(
+      self.participant,
+      self.list_client,
+      request,
+      self.timeout_ms,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -529,7 +564,13 @@ pub async fn RosParameterClient::describe_parameters(
     return Err(message)
   }
   let request = ros_parameter_encode_names_request(names)
-  let response = match ros_parameter_call(self.describe_client, request) {
+  let response = match
+    ros_parameter_call(
+      self.participant,
+      self.describe_client,
+      request,
+      self.timeout_ms,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

@@ -6,8 +6,8 @@
 /// contracts and data types from `rmw`: `Qos`, `Graph`, endpoint options,
 /// service requests, and the `Node`, `NodeFactory`, `Publisher`,
 /// `Subscription`, `Client`, `Service`, `Context`, `ContextFactory`, and
-/// `TypeSupport` traits. `RosNode`, `RosNodePublisher`, and
-/// `RosSubscriptionHandle` implement those contracts.
+/// `TypeSupport` traits. The high-level wrappers are backed by the async
+/// `rmw/dds/runtime` participant handles.
 ///
 /// Canonical subpackages (`transport/ros`, `rmw`, `rmw/dds`, `rtps/core`,
 /// `rtps/discovery`, `rtps/discovery_session`, and `rtps/wire`) remain

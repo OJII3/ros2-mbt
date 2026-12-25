@@ -1,25 +1,11 @@
 ///|
-fn RosNode::ensure_open(self : RosNode) -> Result[Unit, @errors.RosError] {
-  if self.closed {
-    Err(@errors.RosError::invalid_state("the ROS node is closed"))
-  } else {
-    Ok(())
-  }
-}
-
-///|
-/// Create a managed endpoint and commit it to this node atomically with
-/// respect to close.
-///
-/// Creation runs without holding the node lock. The commit rechecks the closed
-/// flag under the lock; if the node closed while the endpoint was being
-/// created, the new endpoint is released instead of leaking into a closed
-/// node.
-async fn[T] RosNode::create_managed_endpoint(
+/// Create a managed endpoint and adopt it into this node unless the node
+/// closed while the endpoint was being created.
+fn[T] RosNode::create_managed_endpoint_sync(
   self : RosNode,
-  create : async () -> Result[T, @errors.RosError],
+  create : () -> Result[T, @errors.RosError],
   adopt : (RosNode, T) -> Unit,
-  release : async (T) -> Result[Unit, @errors.RosError],
+  release : (T) -> Result[Unit, @errors.RosError],
 ) -> Result[T, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
@@ -28,56 +14,68 @@ async fn[T] RosNode::create_managed_endpoint(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.lock.acquire()
   if self.closed {
-    self.lock.release()
     ignore(release(endpoint))
     return Err(@errors.RosError::invalid_state("the ROS node is closed"))
   }
   adopt(self, endpoint)
-  self.lock.release()
   Ok(endpoint)
 }
 
 ///|
-/// Create a managed service client attached to this node's executor dispatch.
-///
-/// Discovery waits observe events processed by the executor's discovery pump.
-/// Responses and control traffic are routed to this client's own routes by
-/// the node dispatcher and consumed by `receive_response`.
-pub async fn RosNode::create_service_client(
+/// Create an asynchronously constructed managed endpoint and adopt it into
+/// this node unless the node closed while it was being created.
+async fn[T] RosNode::create_managed_endpoint_async(
+  self : RosNode,
+  create : async () -> Result[T, @errors.RosError],
+  adopt : (RosNode, T) -> Unit,
+  release : (T) -> Result[Unit, @errors.RosError],
+) -> Result[T, @errors.RosError] {
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  let endpoint = match create() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if self.closed {
+    ignore(release(endpoint))
+    return Err(@errors.RosError::invalid_state("the ROS node is closed"))
+  }
+  adopt(self, endpoint)
+  Ok(endpoint)
+}
+
+///|
+/// Create a service client backed by a runtime `ClientHandle`.
+pub fn RosNode::create_service_client(
   self : RosNode,
   service : @ros_types.RosService,
   request_type_hash? : String,
   response_type_hash? : String,
-  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosServiceClient, @errors.RosError] {
-  let client = match
-    self.create_managed_endpoint(
-      async fn() {
-        self.middleware.create_service_client(
-          service,
-          request_type_hash,
-          response_type_hash,
-          None,
-          timeout_ms,
-        )
-      },
-      fn(node, endpoint) { node.service_clients.push(endpoint) },
-      async fn(endpoint) { endpoint.close() },
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok(RosServiceClient::from_inner(client))
+  self.create_managed_endpoint_sync(
+    fn() {
+      RosServiceClient::create(
+        self.participant,
+        service,
+        request_type_hash,
+        response_type_hash,
+        timeout_ms,
+      )
+    },
+    fn(node, endpoint) { node.service_clients.push(endpoint) },
+    fn(endpoint) { endpoint.close() },
+  )
 }
 
 ///|
-/// Managed typed service client attached to this node's executor dispatch.
-pub async fn[Req, Res] RosNode::create_service_client_for(
+/// Create a typed service client backed by a runtime `ClientHandle`.
+pub fn[Req, Res] RosNode::create_service_client_for(
   self : RosNode,
   service_type : @ros_types.RosServiceType[Req, Res],
-  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosServiceClient, @errors.RosError] {
   self.create_service_client(
     service_type.service(),
@@ -88,44 +86,35 @@ pub async fn[Req, Res] RosNode::create_service_client_for(
 }
 
 ///|
-/// Create a managed service server attached to this node's executor dispatch.
-///
-/// Requests are routed to this server and queued by the node dispatcher;
-/// `take_request` and `receive_request` can be called from timers or tasks
-/// without reading the socket directly.
-pub async fn RosNode::create_service_server(
+/// Create a service server backed by a runtime `ServiceHandle`.
+pub fn RosNode::create_service_server(
   self : RosNode,
   service : @ros_types.RosService,
   request_type_hash? : String,
   response_type_hash? : String,
-  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosServiceServer, @errors.RosError] {
-  let server = match
-    self.create_managed_endpoint(
-      async fn() {
-        self.middleware.create_service_server(
-          service,
-          request_type_hash,
-          response_type_hash,
-          None,
-          timeout_ms,
-        )
-      },
-      fn(node, endpoint) { node.service_servers.push(endpoint) },
-      async fn(endpoint) { endpoint.close() },
-    ) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok(RosServiceServer::from_inner(server))
+  ignore(timeout_ms)
+  self.create_managed_endpoint_sync(
+    fn() {
+      RosServiceServer::create(
+        service,
+        request_type_hash,
+        response_type_hash,
+        self.participant,
+      )
+    },
+    fn(node, endpoint) { node.service_servers.push(endpoint) },
+    fn(endpoint) { endpoint.close() },
+  )
 }
 
 ///|
-/// Managed typed service server attached to this node's executor dispatch.
-pub async fn[Req, Res] RosNode::create_service_server_for(
+/// Create a typed service server backed by a runtime `ServiceHandle`.
+pub fn[Req, Res] RosNode::create_service_server_for(
   self : RosNode,
   service_type : @ros_types.RosServiceType[Req, Res],
-  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosServiceServer, @errors.RosError] {
   self.create_service_server(
     service_type.service(),
@@ -136,93 +125,78 @@ pub async fn[Req, Res] RosNode::create_service_server_for(
 }
 
 ///|
-/// Create a managed action client attached to this node's executor dispatch.
+/// Create an action client backed by runtime service and topic handles.
+///
+/// Creation waits (bounded by `timeout_ms`) until all three service clients
+/// match a remote action server and both feedback/status subscriptions match
+/// a remote publication.
 pub async fn RosNode::create_action_client(
   self : RosNode,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
-  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionClient, @errors.RosError] {
-  self.create_managed_endpoint(
+  self.create_managed_endpoint_async(
     async fn() {
-      create_action_client_with_dispatch(
-        self.middleware.participant(),
-        action,
-        type_hashes,
-        None,
-        timeout_ms,
-        self.middleware.dispatch_ownership(),
-      )
+      RosActionClient::create(self.participant, action, type_hashes, timeout_ms)
     },
     fn(node, endpoint) { node.action_clients.push(endpoint) },
-    async fn(endpoint) { endpoint.close() },
+    fn(endpoint) { endpoint.close() },
   )
 }
 
 ///|
-/// Managed typed action client attached to this node's executor dispatch.
+/// Create a typed action client backed by runtime handles.
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_client_for(
   self : RosNode,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   type_hashes : @ros_types.RosActionTypeHashes,
-  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionClient, @errors.RosError] {
   self.create_action_client(action_type.action(), type_hashes, timeout_ms~)
 }
 
 ///|
-/// Create a managed action server attached to this node's executor dispatch.
-pub async fn RosNode::create_action_server(
+/// Create an action server backed by runtime service and topic handles.
+///
+/// The server creates its handles immediately and does not wait for a remote
+/// action client to be discovered.
+pub fn RosNode::create_action_server(
   self : RosNode,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
-  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionServer, @errors.RosError] {
-  self.create_managed_endpoint(
-    async fn() {
-      create_action_server_with_dispatch(
-        self.middleware.participant(),
-        action,
-        type_hashes,
-        None,
-        timeout_ms,
-        self.middleware.dispatch_ownership(),
-      )
-    },
+  ignore(timeout_ms)
+  self.create_managed_endpoint_sync(
+    fn() { RosActionServer::create(self.participant, action, type_hashes) },
     fn(node, endpoint) { node.action_servers.push(endpoint) },
-    async fn(endpoint) { endpoint.close() },
+    fn(endpoint) { endpoint.close() },
   )
 }
 
 ///|
-/// Managed typed action server attached to this node's executor dispatch.
-pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_server_for(
+/// Create a typed action server backed by runtime handles.
+pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_server_for(
   self : RosNode,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   type_hashes : @ros_types.RosActionTypeHashes,
-  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionServer, @errors.RosError] {
   self.create_action_server(action_type.action(), type_hashes, timeout_ms~)
 }
 
 ///|
-/// Create a managed parameter client attached to this node's executor
-/// dispatch.
-pub async fn RosNode::create_parameter_client(
+/// Create a parameter client backed by the six standard `rcl_interfaces`
+/// runtime service clients of `target`.
+pub fn RosNode::create_parameter_client(
   self : RosNode,
   target : String,
-  timeout_ms~ : Int32 = @rmw_dds.DEFAULT_DISCOVERY_TIMEOUT_MS,
+  timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosParameterClient, @errors.RosError] {
-  self.create_managed_endpoint(
-    async fn() {
-      create_parameter_client_with_dispatch(
-        self.middleware.participant(),
-        target,
-        timeout_ms,
-        self.middleware.dispatch_ownership(),
-      )
-    },
+  self.create_managed_endpoint_sync(
+    fn() { RosParameterClient::create(self.participant, target, timeout_ms) },
     fn(node, endpoint) { node.parameter_clients.push(endpoint) },
-    async fn(endpoint) { endpoint.close() },
+    fn(endpoint) { endpoint.close() },
   )
 }
