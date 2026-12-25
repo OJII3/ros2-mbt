@@ -82,7 +82,6 @@ pub async fn RosActionServer::respond_cancel_goal(Self, @rmw.RequestToken, @acti
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::respond_get_result(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg], @rmw.RequestToken, Int32, ResultMsg) -> Result[Unit, @errors.RosError]
 pub async fn RosActionServer::respond_get_result_payload(Self, @rmw.RequestToken, Int32, Bytes) -> Result[Unit, @errors.RosError]
 pub async fn RosActionServer::respond_send_goal(Self, @rmw.RequestToken, Bool, Int32, UInt32) -> Result[Unit, @errors.RosError]
-pub async fn RosActionServer::send_heartbeats(Self) -> Result[Unit, @errors.RosError]
 pub fn RosActionServer::take_cancel_goal_request(Self) -> Result[(@action_msgs.RosCancelGoalRequest, @rmw.RequestToken)?, @errors.RosError]
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_get_result_request(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg]) -> Result[(Bytes, @rmw.RequestToken)?, @errors.RosError]
 pub fn RosActionServer::take_get_result_request_payload(Self) -> Result[(Bytes, @rmw.RequestToken)?, @errors.RosError]
@@ -110,7 +109,6 @@ pub fn RosNode::create_timer(Self, Int32, async () -> Result[Unit, @errors.RosEr
 pub async fn RosNode::dispose_and_close(Self) -> Result[Unit, @errors.RosError]
 pub fn RosNode::graph(Self) -> @rmw.Graph
 pub async fn RosNode::new_ddsi(String, String, domain_id? : UInt32, participant_id? : UInt32, ip? : UInt32, multicast_interface? : UInt32) -> Result[Self, @errors.RosError]
-pub async fn RosNode::send_publisher_heartbeats(Self) -> Result[Unit, @errors.RosError]
 
 pub struct RosNodePublisher[T] {
   // private fields

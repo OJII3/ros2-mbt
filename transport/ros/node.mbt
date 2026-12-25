@@ -407,16 +407,6 @@ pub fn RosTimerHandle::cancel(
 }
 
 ///|
-/// Heartbeats are managed by the runtime driver. This compatibility entry
-/// point performs no work and succeeds unless the node is already closed.
-#warnings("-unused_async")
-pub async fn RosNode::send_publisher_heartbeats(
-  self : RosNode,
-) -> Result[Unit, @errors.RosError] {
-  self.ensure_open()
-}
-
-///|
 /// Close the node and its runtime participant. Idempotent.
 ///
 /// Closing marks all node-owned handles closed, cancels timers, and wakes

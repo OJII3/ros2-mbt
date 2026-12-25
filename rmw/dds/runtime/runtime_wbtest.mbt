@@ -343,3 +343,43 @@ async test "runtime new_ddsi spawns the driver into a supplied task group" {
     }
   })
 }
+
+///|
+async test "runtime handles implement the synchronous RMW contracts" {
+  @async.with_timeout(10000, async fn() {
+    @async.with_task_group() <| group => {
+      let participant = DdsParticipant::new_ddsi(
+        "/runtime_contract",
+        "node",
+        guid_prefix=runtime_test_prefix(201),
+        multicast_interface=0x7F000001U,
+        group~,
+      ).unwrap()
+      let qos = @rmw.Qos::reliable(depth=4)
+      let publisher = participant
+        .create_publisher(
+          @rmw.PublisherOptions::new(
+            "/runtime_contract_topic", "std_msgs/msg/String", "", qos,
+          ),
+        )
+        .unwrap()
+      let subscription = participant
+        .create_subscription(
+          @rmw.SubscriptionOptions::new(
+            "/runtime_contract_topic", "std_msgs/msg/String", "", qos,
+          ),
+        )
+        .unwrap()
+      let publisher_contract : &@rmw.Publisher = publisher
+      let subscription_contract : &@rmw.Subscription = subscription
+      assert_eq(publisher_contract.topic_name(), "/runtime_contract_topic")
+      assert_eq(publisher_contract.type_name(), "std_msgs/msg/String")
+      assert_eq(subscription_contract.qos().depth(), 4)
+      publisher_contract.publish(b"contract").unwrap()
+      assert_eq(subscription_contract.take_now().unwrap(), None)
+      publisher_contract.close().unwrap()
+      subscription_contract.close().unwrap()
+      participant.close().unwrap()
+    }
+  })
+}

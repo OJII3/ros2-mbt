@@ -18,7 +18,7 @@ pub fn RequestToken::to_bytes(self : RequestToken) -> Bytes {
 }
 
 ///|
-/// Options for creating a publisher through a `NodeFactory`.
+/// Options for creating a DDS/ROS publisher.
 #derive(Eq, Debug)
 pub struct PublisherOptions {
   priv topic_name : String
@@ -63,7 +63,7 @@ pub fn PublisherOptions::qos(self : PublisherOptions) -> Qos {
 }
 
 ///|
-/// Options for creating a subscription through a `NodeFactory`.
+/// Options for creating a DDS/ROS subscription.
 #derive(Eq, Debug)
 pub struct SubscriptionOptions {
   priv topic_name : String
@@ -108,7 +108,7 @@ pub fn SubscriptionOptions::qos(self : SubscriptionOptions) -> Qos {
 }
 
 ///|
-/// Options for creating a service client or server through a `NodeFactory`.
+/// Options for creating a DDS/ROS service client or server.
 #derive(Eq, Debug)
 pub struct ServiceOptions {
   priv service_name : String

@@ -338,10 +338,6 @@ async fn main {
         Ok(_) => ()
         Err(message) => return Err(message)
       }
-      match server.send_heartbeats() {
-        Ok(_) => ()
-        Err(_) => ()
-      }
       server.close()
     }) {
     Ok(_) => ()

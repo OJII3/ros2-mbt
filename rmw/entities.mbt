@@ -109,10 +109,7 @@ pub(open) trait Service {
   /// Take one pending serialized request without blocking.
   fn take_request_now(Self) -> Result[ServiceRequest?, @errors.RosError]
   /// Enqueue a serialized response for a previously taken request.
-  fn respond(Self, ServiceRequest, Bytes) -> Result[
-    Unit,
-    @errors.RosError,
-  ]
+  fn respond(Self, ServiceRequest, Bytes) -> Result[Unit, @errors.RosError]
   /// Return the ROS service name.
   fn service_name(Self) -> String
   /// Return the full ROS service type path.

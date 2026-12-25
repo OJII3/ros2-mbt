@@ -405,9 +405,7 @@ pub async fn ClientHandle::call(
 }
 
 ///|
-fn client_close_impl(
-  self : ClientHandle,
-) -> Result[Unit, @errors.RosError] {
+fn client_close_impl(self : ClientHandle) -> Result[Unit, @errors.RosError] {
   if self.closed {
     return Ok(())
   }
@@ -600,9 +598,7 @@ pub fn ServiceHandle::respond(
 }
 
 ///|
-fn service_close_impl(
-  self : ServiceHandle,
-) -> Result[Unit, @errors.RosError] {
+fn service_close_impl(self : ServiceHandle) -> Result[Unit, @errors.RosError] {
   if self.closed {
     return Ok(())
   }
@@ -743,10 +739,7 @@ pub impl @rmw.Client for ClientHandle with fn request(self, payload) {
 }
 
 ///|
-pub impl @rmw.Client for ClientHandle with fn try_receive_response(
-  self,
-  token,
-) {
+pub impl @rmw.Client for ClientHandle with fn try_receive_response(self, token) {
   client_try_receive_response_impl(self, token)
 }
 
@@ -776,11 +769,7 @@ pub impl @rmw.Service for ServiceHandle with fn take_request_now(self) {
 }
 
 ///|
-pub impl @rmw.Service for ServiceHandle with fn respond(
-  self,
-  request,
-  payload,
-) {
+pub impl @rmw.Service for ServiceHandle with fn respond(self, request, payload) {
   service_respond_impl(self, request, payload)
 }
 

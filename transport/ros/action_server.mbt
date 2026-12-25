@@ -232,16 +232,6 @@ pub fn RosActionServer::action(self : RosActionServer) -> @ros_types.RosAction {
 }
 
 ///|
-/// Heartbeats are managed by the runtime driver. This compatibility entry
-/// point performs no work and succeeds unless the server is closed.
-#warnings("-unused_async")
-pub async fn RosActionServer::send_heartbeats(
-  self : RosActionServer,
-) -> Result[Unit, @errors.RosError] {
-  self.ensure_open()
-}
-
-///|
 fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::ensure_action_type(
   self : RosActionServer,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
