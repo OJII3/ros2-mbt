@@ -22,13 +22,120 @@ async fn runtime_test_participant(
   prefix : @rtps_core.GuidPrefix,
   node_namespace : String,
   node_name : String,
+  participant_id? : UInt32,
 ) -> Result[DdsParticipant, @errors.RosError] {
   DdsParticipant::new_ddsi(
     node_namespace,
     node_name,
+    participant_id?,
     guid_prefix=prefix,
     multicast_interface=0x7F000001U,
   )
+}
+
+///|
+/// Wait until both sides of a publication/subscription pair report a match.
+/// Waiting only on the publisher side can publish before the subscriber has
+/// installed its matched writer target, which makes the test flaky.
+async fn runtime_wait_for_pubsub_match(
+  publisher : PublisherHandle,
+  subscription : SubscriptionHandle,
+  timeout_ms : Int32,
+) -> Bool {
+  let deadline = @async.now() + timeout_ms.to_int64()
+  while @async.now() < deadline {
+    let publisher_matched = match publisher.subscriber_count() {
+      Ok(count) => count > 0
+      Err(_) => false
+    }
+    let subscriber_matched = match subscription.matched_publication_count() {
+      Ok(count) => count > 0
+      Err(_) => false
+    }
+    if publisher_matched && subscriber_matched {
+      return true
+    }
+    @async.sleep(10)
+  }
+  false
+}
+
+///|
+/// Wait until both sides of a client/service pair report a match.
+async fn runtime_wait_for_service_match(
+  client : ClientHandle,
+  service : ServiceHandle,
+  timeout_ms : Int32,
+) -> Bool {
+  let deadline = @async.now() + timeout_ms.to_int64()
+  while @async.now() < deadline {
+    let client_matched = match client.matched_server_count() {
+      Ok(count) => count > 0
+      Err(_) => false
+    }
+    let service_matched = match service.matched_client_count() {
+      Ok(count) => count > 0
+      Err(_) => false
+    }
+    if client_matched && service_matched {
+      return true
+    }
+    @async.sleep(10)
+  }
+  false
+}
+
+///|
+/// Wait until the next core deadline is at least `min_remaining_ms` away.
+/// Used by the driver wakeup regression test to place the next SPDP/heartbeat
+/// deadline well beyond the publish-to-take budget.
+async fn runtime_wait_for_deadline_gap(
+  participant : DdsParticipant,
+  min_remaining_ms : Int64,
+) -> Bool {
+  for _ in 0..<300 {
+    let now = @async.now()
+    match participant.shared.core.next_deadline_ms() {
+      Some(deadline) if deadline - now >= min_remaining_ms => return true
+      _ => ()
+    }
+    @async.sleep(10)
+  }
+  false
+}
+
+///|
+/// Assert that no two local endpoints share an RTPS GUID.
+fn runtime_test_assert_unique_local_endpoint_guids(
+  participant : DdsParticipant,
+) -> Unit raise {
+  let endpoints = participant.shared.core.local_endpoints()
+  for i in 0..<endpoints.length() {
+    for j in (i + 1)..<endpoints.length() {
+      assert_true(endpoints[i].endpoint_guid() != endpoints[j].endpoint_guid())
+    }
+  }
+}
+
+///|
+/// Assert that the local endpoint for `topic_name` uses the expected entity
+/// kind and lives in the reserved internal key range.
+fn runtime_test_assert_internal_entity(
+  participant : DdsParticipant,
+  topic_name : String,
+  kind : Byte,
+) -> Unit raise {
+  let mut found = false
+  for endpoint in participant.shared.core.local_endpoints() {
+    if endpoint.topic_name() == topic_name {
+      let entity_id = endpoint.endpoint_guid().entity_id()
+      assert_eq(entity_id.kind(), kind)
+      let key = entity_id.key()
+      assert_eq(key[0].to_int(), 0xFF)
+      found = true
+    }
+  }
+  assert_true(found)
 }
 
 ///|
@@ -70,15 +177,7 @@ async test "runtime discovers peers and delivers pub/sub samples" {
         )
         .unwrap(),
       )
-      let mut matched = false
-      for _ in 0..<100 {
-        if publisher.subscriber_count().unwrap() > 0 {
-          matched = true
-          break
-        }
-        @async.sleep(10)
-      }
-      assert_true(matched)
+      assert_true(runtime_wait_for_pubsub_match(publisher, subscription, 5000))
       assert_eq(publisher.topic_name(), "/runtime_chatter")
       assert_eq(publisher.type_name(), "std_msgs/msg/String")
       assert_eq(subscription.topic_name(), "/runtime_chatter")
@@ -138,6 +237,7 @@ async test "runtime service request, response, and call" {
         )
         .unwrap(),
       )
+      assert_true(runtime_wait_for_service_match(client, service, 5000))
       let mut call_result : Result[Bytes, @errors.RosError] = Err(
         @errors.RosError::invalid_state("the service call did not run"),
       )
@@ -328,6 +428,7 @@ async test "runtime new_ddsi spawns the driver into a supplied task group" {
         multicast_interface=0x7F000001U,
         group~,
       ).unwrap()
+      @async.pause()
       assert_true(participant.is_driver_started())
       let qos = @rmw.Qos::reliable(depth=4)
       let subscription = participant
@@ -381,5 +482,248 @@ async test "runtime handles implement the synchronous RMW contracts" {
       subscription_contract.close().unwrap()
       participant.close().unwrap()
     }
+  })
+}
+
+///|
+async test "runtime driver wakes on publish effects before the next deadline" {
+  @async.with_timeout(15000, async fn() {
+    let publisher_participant = runtime_test_participant(
+      runtime_test_prefix(211),
+      "/runtime_wake",
+      "talker",
+      participant_id=110U,
+    ).unwrap()
+    let subscriber_participant = runtime_test_participant(
+      runtime_test_prefix(213),
+      "/runtime_wake",
+      "listener",
+      participant_id=111U,
+    ).unwrap()
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => { publisher_participant.run() }
+      group.spawn_bg(no_wait=true) <| () => { subscriber_participant.run() }
+      let qos = @rmw.Qos::reliable(depth=4)
+      let publisher = publisher_participant
+        .create_publisher(
+          @rmw.PublisherOptions::new(
+            "/runtime_wake_topic", "std_msgs/msg/String", "", qos,
+          ),
+        )
+        .unwrap()
+      let subscription = subscriber_participant
+        .create_subscription(
+          @rmw.SubscriptionOptions::new(
+            "/runtime_wake_topic", "std_msgs/msg/String", "", qos,
+          ),
+        )
+        .unwrap()
+      assert_true(runtime_wait_for_pubsub_match(publisher, subscription, 5000))
+      // Place the next SPDP/heartbeat deadline far away, so a driver that only
+      // waits for inbox data or the core deadline cannot deliver within 500 ms.
+      assert_true(runtime_wait_for_deadline_gap(publisher_participant, 800L))
+      let started = @async.now()
+      publisher.publish(b"wake").unwrap()
+      let sample = @async.with_timeout(500, async fn() { subscription.take() })
+        .unwrap()
+        .unwrap()
+      assert_eq(sample, b"wake")
+      assert_true(@async.now() - started < 500L)
+      subscription.close().unwrap()
+      publisher.close().unwrap()
+      subscriber_participant.close().unwrap()
+      publisher_participant.close().unwrap()
+    }
+  })
+}
+
+///|
+async test "runtime internal transient-local endpoints publish and subscribe" {
+  @async.with_timeout(15000, async fn() {
+    let publisher_participant = runtime_test_participant(
+      runtime_test_prefix(215),
+      "/runtime_internal",
+      "talker",
+      participant_id=112U,
+    ).unwrap()
+    let subscriber_participant = runtime_test_participant(
+      runtime_test_prefix(217),
+      "/runtime_internal",
+      "listener",
+      participant_id=113U,
+    ).unwrap()
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => { publisher_participant.run() }
+      group.spawn_bg(no_wait=true) <| () => { subscriber_participant.run() }
+      let qos = @rmw.Qos::transient_local(depth=1)
+      let topic = "rt/runtime_internal_status"
+      let type_name = "action_msgs/msg/GoalStatusArray"
+      let publisher = publisher_participant
+        .create_internal_publisher(topic, type_name, qos, "")
+        .unwrap()
+      let subscription = subscriber_participant
+        .create_internal_subscription(topic, type_name, qos, "")
+        .unwrap()
+      assert_eq(publisher.topic_name(), topic)
+      assert_eq(publisher.type_name(), type_name)
+      assert_eq(publisher.type_hash(), "")
+      assert_eq(publisher.qos(), qos)
+      assert_eq(subscription.topic_name(), topic)
+      assert_eq(subscription.type_name(), type_name)
+      assert_eq(subscription.qos(), qos)
+      runtime_test_assert_internal_entity(publisher_participant, topic, 0x03)
+      runtime_test_assert_internal_entity(subscriber_participant, topic, 0x04)
+      // User endpoints on the same participants must not collide with the
+      // internal endpoint entity ids.
+      let user_publisher = publisher_participant
+        .create_publisher(
+          @rmw.PublisherOptions::new(
+            "/runtime_internal_user",
+            "std_msgs/msg/String",
+            "",
+            @rmw.Qos::reliable(depth=4),
+          ),
+        )
+        .unwrap()
+      let user_subscription = subscriber_participant
+        .create_subscription(
+          @rmw.SubscriptionOptions::new(
+            "/runtime_internal_user",
+            "std_msgs/msg/String",
+            "",
+            @rmw.Qos::reliable(depth=4),
+          ),
+        )
+        .unwrap()
+      runtime_test_assert_unique_local_endpoint_guids(publisher_participant)
+      runtime_test_assert_unique_local_endpoint_guids(subscriber_participant)
+      assert_true(runtime_wait_for_pubsub_match(publisher, subscription, 5000))
+      publisher.publish(b"internal status").unwrap()
+      let sample = @async.with_timeout(5000, async fn() { subscription.take() })
+        .unwrap()
+        .unwrap()
+      assert_eq(sample, b"internal status")
+      user_subscription.close().unwrap()
+      user_publisher.close().unwrap()
+      subscription.close().unwrap()
+      publisher.close().unwrap()
+      subscriber_participant.close().unwrap()
+      publisher_participant.close().unwrap()
+    }
+  })
+}
+
+///|
+async test "runtime close completes cleanup after cancellation and can rebind ports" {
+  @async.with_timeout(15000, async fn() {
+    let participant = runtime_test_participant(
+      runtime_test_prefix(219),
+      "/runtime_cancel_close",
+      "node",
+      participant_id=119U,
+    ).unwrap()
+    // Hold the send lock so `close` suspends in the middle of its cleanup.
+    participant.shared.send_lock.acquire()
+    let mut close_result : Result[Unit, @errors.RosError]? = None
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => { participant.run() }
+      @async.pause()
+      group.spawn_bg(no_wait=true) <| () => {
+        @async.sleep(20)
+        participant.shared.send_lock.release()
+      }
+      close_result = @async.with_timeout_opt(1, async fn() {
+        participant.close()
+      })
+    }
+    match close_result {
+      Some(Err(error)) => fail("close failed: " + error.to_string())
+      Some(Ok(_)) | None => ()
+    }
+    // A cancelled close must not leave `closed` set while sockets and the
+    // driver are still alive: a retry must complete the remaining cleanup.
+    participant.close().unwrap()
+    assert_true(participant.is_closed())
+    assert_true(!participant.is_driver_running())
+    assert_true(!participant.is_driver_started())
+    // Rebinding the same participant id only succeeds when the old sockets
+    // were really released.
+    let rebound = runtime_test_participant(
+      runtime_test_prefix(221),
+      "/runtime_cancel_close",
+      "rebound",
+      participant_id=119U,
+    ).unwrap()
+    rebound.close().unwrap()
+  })
+}
+
+///|
+async test "runtime handle close stays closed and idempotent after a core close error" {
+  @async.with_timeout(10000, async fn() {
+    let participant = runtime_test_participant(
+      runtime_test_prefix(223),
+      "/runtime_handle_error",
+      "node",
+      participant_id=118U,
+    ).unwrap()
+    let qos = @rmw.Qos::reliable(depth=4)
+    let endpoint_count_before = participant.shared.core
+      .local_endpoints()
+      .length()
+    let publisher = PublisherHandle::{
+      participant,
+      id: 0xFFFFUL,
+      topic_name: "/runtime_handle_error_topic",
+      type_name: "std_msgs/msg/String",
+      type_hash: "",
+      qos,
+      closed: false,
+    }
+    match publisher.close() {
+      Err(error) => assert_eq(error.kind(), NotFound)
+      Ok(_) => fail("closing an unknown publisher must report the core error")
+    }
+    assert_true(!publisher.is_active())
+    publisher.close().unwrap()
+    let subscription = SubscriptionHandle::{
+      participant,
+      id: 0xFFFFUL,
+      topic_name: "/runtime_handle_error_topic",
+      type_name: "std_msgs/msg/String",
+      type_hash: "",
+      qos,
+      closed: false,
+    }
+    match subscription.close() {
+      Err(error) => assert_eq(error.kind(), NotFound)
+      Ok(_) =>
+        fail("closing an unknown subscription must report the core error")
+    }
+    assert_true(!subscription.is_active())
+    subscription.close().unwrap()
+    assert_eq(
+      participant.shared.core.local_endpoints().length(),
+      endpoint_count_before,
+    )
+    // A successfully closed handle also removes its endpoint from the core.
+    let real = participant
+      .create_publisher(
+        @rmw.PublisherOptions::new(
+          "/runtime_handle_error_real", "std_msgs/msg/String", "", qos,
+        ),
+      )
+      .unwrap()
+    assert_eq(
+      participant.shared.core.local_endpoints().length(),
+      endpoint_count_before + 1,
+    )
+    real.close().unwrap()
+    assert_eq(
+      participant.shared.core.local_endpoints().length(),
+      endpoint_count_before,
+    )
+    real.close().unwrap()
+    participant.close().unwrap()
   })
 }

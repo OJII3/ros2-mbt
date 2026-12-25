@@ -38,7 +38,7 @@ fn core_service_test_options() -> @rmw.ServiceOptions {
 ///|
 fn core_service_test_matched(
   vendor_id : @rtps_core.VendorId,
-) -> (CoreTestPeer, CoreTestPeer, UInt64, UInt64) {
+) -> (CoreTestPeer, CoreTestPeer, UInt64, UInt64) raise {
   let client = core_service_test_peer(
     core_test_publisher_prefix(),
     1U,
@@ -211,6 +211,92 @@ test "DdsCore service requests and responses stay non-blocking when unmatched" {
 }
 
 ///|
+test "DdsCore service matched counts require both request and response endpoints" {
+  let client_core = core_service_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  let peer = core_service_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    core_test_discovery_locator(1U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  client_core.core.start(0L).unwrap()
+  peer.core.start(0L).unwrap()
+  core_test_pump(client_core, peer, 0L)
+  let options = core_service_test_options()
+  let client_id = client_core.core.create_client(options, 0L).unwrap()
+  let service_id = client_core.core.create_service(options, 0L).unwrap()
+  let service = @ros_types.RosService::from_name(
+    "/add_two_ints", "example_interfaces", "AddTwoInts",
+  ).unwrap()
+  let qos = sedp_qos_from_rmw(@rmw.Qos::services_default()).unwrap()
+  let request_sub_id = peer.core
+    .create_internal_subscription(
+      service.dds_request_name(),
+      service.dds_request_type_name(),
+      qos,
+      @rtps_core.EntityId::new(b"tsq", 0x04).unwrap(),
+      0L,
+    )
+    .unwrap()
+  let request_pub_id = peer.core
+    .create_internal_publisher(
+      service.dds_request_name(),
+      service.dds_request_type_name(),
+      qos,
+      @rtps_core.EntityId::new(b"tsp", 0x03).unwrap(),
+      0L,
+    )
+    .unwrap()
+  core_test_pump(client_core, peer, 0L)
+  assert_eq(client_core.core.client_matched_server_count(client_id).unwrap(), 0)
+  assert_eq(
+    client_core.core.service_matched_client_count(service_id).unwrap(),
+    0,
+  )
+  let token = client_core.core.request(client_id, b"request", 0L).unwrap()
+  core_test_pump(client_core, peer, 0L)
+  assert_eq(peer.core.take_now(request_sub_id).unwrap(), Some(b"request"))
+  assert_true(
+    client_core.core.take_response_now(client_id, token).unwrap() is None,
+  )
+  peer.core.publish(request_pub_id, b"request2", 0L).unwrap()
+  core_test_pump(peer, client_core, 0L)
+  let request = match client_core.core.take_request_now(service_id).unwrap() {
+    Some(value) => value
+    None => fail("expected the one-sided request to reach the service server")
+  }
+  assert_eq(request.payload(), b"request2")
+  match client_core.core.respond(service_id, request, b"response", 0L) {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("responding without a matched response endpoint must fail")
+  }
+  let response_sub_id = peer.core
+    .create_internal_subscription(
+      service.dds_response_name(),
+      service.dds_response_type_name(),
+      qos,
+      @rtps_core.EntityId::new(b"tsr", 0x04).unwrap(),
+      0L,
+    )
+    .unwrap()
+  core_test_pump(peer, client_core, 0L)
+  assert_eq(
+    client_core.core.service_matched_client_count(service_id).unwrap(),
+    1,
+  )
+  client_core.core.respond(service_id, request, b"response", 0L).unwrap()
+  core_test_pump(client_core, peer, 0L)
+  assert_eq(peer.core.take_now(response_sub_id).unwrap(), Some(b"response"))
+}
+
+///|
 test "DdsCore service responses match only their request token" {
   let (client, server, client_id, service_id) = core_service_test_matched(
     @rtps_core.VendorId::new(1, 15),
@@ -252,6 +338,7 @@ test "DdsCore service close disposes endpoints and rejects later operations" {
   )
   client.core.close_client(client_id).unwrap()
   core_test_pump(client, server, 0L)
+  assert_eq(client.core.local_endpoints().length(), 0)
   assert_eq(server.core.service_matched_client_count(service_id).unwrap(), 0)
   assert_eq(server.core.graph().count_clients("/add_two_ints"), 0)
   match client.core.request(client_id, b"late", 0L) {
@@ -266,6 +353,7 @@ test "DdsCore service close disposes endpoints and rejects later operations" {
   client.core.close_client(client_id).unwrap()
   server.core.close_service(service_id).unwrap()
   core_test_pump(client, server, 0L)
+  assert_eq(server.core.local_endpoints().length(), 0)
   assert_eq(client.core.client_matched_server_count(client_id).unwrap(), 0)
   assert_eq(client.core.graph().count_services("/add_two_ints"), 0)
   match

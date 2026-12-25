@@ -195,3 +195,167 @@ async test "service call wakes when the client closes" {
     ignore(node.dispose_and_close())
   })
 }
+
+///|
+test "pending service requests are bounded to 64 entries" {
+  let pending = RosPendingServiceRequests::new()
+  for index in 0..<64 {
+    let token = @rmw.RequestToken::new(Bytes::from_array([index.to_byte()]))
+    assert_true(
+      pending.record(@rmw.ServiceRequest::new(b"payload", token)) is Ok(_),
+    )
+  }
+  assert_true(pending.is_full())
+  let extra = @rmw.ServiceRequest::new(
+    b"payload",
+    @rmw.RequestToken::new(b"extra"),
+  )
+  match pending.record(extra) {
+    Ok(_) => fail("the pending service request queue exceeded its capacity")
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+  }
+}
+
+///|
+async test "service client waits when only the request side matches" {
+  @async.with_timeout(15000, async fn() {
+    let client_node = test_node(24U, "/service_request_only", "client")
+    let probe_node = test_node(24U, "/service_request_only", "probe")
+    let service_type = test_add_two_ints_service_type()
+    let service = service_type.service()
+    let executor = Executor::new()
+    executor.add_node(client_node).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    let mut raw_request_result : Result[@rmw.RequestToken, @errors.RosError] = Ok(
+      @rmw.RequestToken::new(b"x"),
+    )
+    let mut call_result : Result[TestAddTwoIntsResponse, @errors.RosError] = Ok({
+        sum: 0L,
+      },
+    )
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      probe_node.spawn_driver(group)
+      let probe_subscription = probe_node.participant
+        .create_internal_subscription(
+          service.dds_request_name(),
+          service.dds_request_type_name(),
+          @rmw.Qos::services_default(),
+          service_type.request_type().type_hash(),
+        )
+        .unwrap()
+      let client = client_node
+        .create_service_client_for(service_type, timeout_ms=100)
+        .unwrap()
+      assert_true(
+        test_wait_until(fn() {
+          match probe_subscription.matched_publication_count() {
+            Ok(count) => count > 0
+            Err(_) => false
+          }
+        }),
+      )
+      assert_eq(client.matched_server_count(), 0)
+      raw_request_result = client.request(b"raw request")
+      call_result = client.call(service_type, { a: 1L, b: 2L, })
+      ignore(client.close())
+      ignore(probe_subscription.close())
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    match raw_request_result {
+      Ok(_) =>
+        fail(
+          "the service client accepted a request without a bidirectional match",
+        )
+      Err(error) => assert_eq(error.kind(), InvalidState)
+    }
+    match call_result {
+      Ok(_) => fail("the service call succeeded without a response-side match")
+      Err(error) => assert_eq(error.kind(), Timeout)
+    }
+    ignore(client_node.dispose_and_close())
+    ignore(probe_node.dispose_and_close())
+  })
+}
+
+///|
+async test "service server ignores requests until the response side matches" {
+  @async.with_timeout(15000, async fn() {
+    let server_node = test_node(25U, "/service_response_only", "server")
+    let client_node = test_node(25U, "/service_response_only", "client")
+    let probe_node = test_node(25U, "/service_response_only", "probe")
+    let service_type = test_add_two_ints_service_type()
+    let service = service_type.service()
+    let executor = Executor::new()
+    executor.add_node(server_node).unwrap()
+    executor.add_node(client_node).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    let mut unmatched_take : Result[
+      (Bytes, @rmw.RequestToken)?,
+      @errors.RosError,
+    ] = Ok(None)
+    let mut matched_take : Result[(Bytes, @rmw.RequestToken)?, @errors.RosError] = Ok(
+      None,
+    )
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      let server = server_node.create_service_server_for(service_type).unwrap()
+      probe_node.spawn_driver(group)
+      let probe_publisher = probe_node.participant
+        .create_internal_publisher(
+          service.dds_request_name(),
+          service.dds_request_type_name(),
+          @rmw.Qos::services_default(),
+          service_type.request_type().type_hash(),
+        )
+        .unwrap()
+      assert_true(
+        test_wait_until(fn() {
+          match probe_publisher.subscriber_count() {
+            Ok(count) => count > 0
+            Err(_) => false
+          }
+        }),
+      )
+      assert_eq(server.matched_client_count(), 0)
+      probe_publisher.publish(b"raw request").unwrap()
+      @async.sleep(100)
+      unmatched_take = server.take_request()
+      let client = client_node.create_service_client_for(service_type).unwrap()
+      assert_true(test_wait_until(fn() { server.matched_client_count() > 0 }))
+      matched_take = server.take_request()
+      ignore(client.close())
+      ignore(server.close())
+      ignore(probe_publisher.close())
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    assert_true(unmatched_take is Ok(None))
+    match matched_take {
+      Ok(Some((payload, _token))) => assert_eq(payload, b"raw request")
+      Ok(None) =>
+        fail("the server did not take the queued request after matching")
+      Err(error) => fail(error.to_string())
+    }
+    ignore(server_node.dispose_and_close())
+    ignore(client_node.dispose_and_close())
+    ignore(probe_node.dispose_and_close())
+  })
+}

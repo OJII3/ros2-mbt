@@ -256,24 +256,37 @@ pub fn DdsCore::on_deadline(
   if self.closed {
     return Ok(())
   }
+  let mut first_error : @errors.RosError? = None
   let effects = self.engine.advance(now_ms)
   match self.apply_discovery_effects(effects, now_ms) {
     Ok(_) => ()
-    Err(message) => return Err(message)
+    Err(message) =>
+      match first_error {
+        None => first_error = Some(message)
+        Some(_) => ()
+      }
   }
   match self.next_spdp_announce_ms {
     Some(deadline) if now_ms >= deadline => {
-      let outputs = match self.engine.announce_spdp(false) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      match self.apply_discovery_outputs(outputs) {
-        Ok(_) => ()
-        Err(message) => return Err(message)
-      }
       self.next_spdp_announce_ms = Some(
         now_ms + self.config.spdp_announce_interval_ms,
       )
+      match self.engine.announce_spdp(false) {
+        Ok(outputs) =>
+          match self.apply_discovery_outputs(outputs) {
+            Ok(_) => ()
+            Err(message) =>
+              match first_error {
+                None => first_error = Some(message)
+                Some(_) => ()
+              }
+          }
+        Err(message) =>
+          match first_error {
+            None => first_error = Some(message)
+            Some(_) => ()
+          }
+      }
     }
     _ => ()
   }
@@ -290,18 +303,15 @@ pub fn DdsCore::on_deadline(
                 Ok(value) => value
                 Err(message) => {
                   self.emit_endpoint_error(publisher.id, message)
-                  continue
-                }
-              }
-              match self.push_writer_messages(User, target, messages) {
-                Ok(_) => ()
-                Err(message) => {
-                  self.emit_endpoint_error(publisher.id, message)
-                  continue
+                  []
                 }
               }
               if messages.length() > 0 {
-                state.commit_heartbeat()
+                match self.push_writer_messages(User, target, messages) {
+                  Ok(_) => state.commit_heartbeat()
+                  Err(message) =>
+                    self.emit_endpoint_error(publisher.id, message)
+                }
               }
               target.next_heartbeat_ms = Some(
                 now_ms + self.config.heartbeat_interval_ms,
@@ -313,7 +323,10 @@ pub fn DdsCore::on_deadline(
       }
     }
   }
-  Ok(())
+  match first_error {
+    Some(message) => Err(message)
+    None => Ok(())
+  }
 }
 
 ///|
@@ -328,10 +341,15 @@ pub fn DdsCore::close(
     return Ok(())
   }
   let publisher_ids = self.publishers.map(fn(publisher) { publisher.id })
+  let mut first_error : @errors.RosError? = None
   for id in publisher_ids {
     match self.close_publisher(id) {
       Ok(_) => ()
-      Err(message) => return Err(message)
+      Err(message) =>
+        match first_error {
+          None => first_error = Some(message)
+          Some(_) => ()
+        }
     }
   }
   let subscription_ids = self.subscriptions.map(fn(subscription) {
@@ -340,7 +358,11 @@ pub fn DdsCore::close(
   for id in subscription_ids {
     match self.close_subscription(id) {
       Ok(_) => ()
-      Err(message) => return Err(message)
+      Err(message) =>
+        match first_error {
+          None => first_error = Some(message)
+          Some(_) => ()
+        }
     }
   }
   for client in self.service_clients {
@@ -360,17 +382,37 @@ pub fn DdsCore::close(
     }
   }
   let outputs = match self.engine.announce_spdp(true) {
-    Ok(value) => value
-    Err(message) => return Err(message)
+    Ok(value) => Some(value)
+    Err(message) => {
+      match first_error {
+        None => first_error = Some(message)
+        Some(_) => ()
+      }
+      None
+    }
   }
-  match self.apply_discovery_outputs(outputs) {
-    Ok(_) => ()
-    Err(message) => return Err(message)
+  match outputs {
+    Some(value) =>
+      match self.apply_discovery_outputs(value) {
+        Ok(_) => ()
+        Err(message) =>
+          match first_error {
+            None => first_error = Some(message)
+            Some(_) => ()
+          }
+      }
+    None => ()
   }
   self.closed = true
   self.next_spdp_announce_ms = None
+  self.latest_graph_info = None
+  self.graph_publication_core_id = None
+  self.graph_subscription_core_id = None
   self.events.push(Closed)
-  Ok(())
+  match first_error {
+    Some(message) => Err(message)
+    None => Ok(())
+  }
 }
 
 ///|

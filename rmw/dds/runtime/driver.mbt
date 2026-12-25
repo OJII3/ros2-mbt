@@ -5,6 +5,11 @@ const RUNTIME_INBOX_CAPACITY : Int32 = 1024
 const RUNTIME_MAX_TIMEOUT_MS : Int64 = 2147483647L
 
 ///|
+/// Delay before retrying a failed socket receive. Transient receive failures
+/// must not stop the driver from receiving future datagrams.
+const RUNTIME_RECEIVE_RETRY_MS : Int32 = 10
+
+///|
 /// Dedicated receive loop for one socket. Datagrams are read from the socket
 /// and handed to the bounded inbox; the coordinator never cancels a socket
 /// receive at a timeout boundary, so a datagram cannot be dropped by timeout
@@ -18,10 +23,23 @@ async fn RuntimeShared::receive_loop(
     if self.closed || @async.is_being_cancelled() {
       return
     }
-    let received = Some(socket.receive()) catch { _ => None }
+    let received : Result[(Bytes, @socket.Addr), Error] = Ok(socket.receive()) catch {
+      err => Err(err)
+    }
     let (bytes, address) = match received {
-      Some(value) => value
-      None => return
+      Ok(value) => value
+      Err(err) => {
+        if self.closed || @async.is_being_cancelled() {
+          return
+        }
+        self.last_endpoint_error = Some(
+          @errors.RosError::io(
+            "could not receive a DDS runtime datagram: " + Error::to_string(err),
+          ),
+        )
+        @async.sleep(RUNTIME_RECEIVE_RETRY_MS)
+        continue
+      }
     }
     if self.closed || @async.is_being_cancelled() {
       return
@@ -119,15 +137,21 @@ async fn RuntimeShared::process_datagram(
 }
 
 ///|
-/// Advance deadlines when due, flush effects, and wait for either the next
-/// inbound datagram or the next core deadline. No polling is used: when a
-/// deadline exists the inbox wait is bounded by the remaining time, otherwise
-/// the wait is unbounded until data or close arrives.
+/// Advance deadlines when due, flush effects, and wait for the next inbound
+/// datagram, a runtime change (for example effects queued by a synchronous
+/// handle operation), or the next core deadline.
+///
+/// The change version is read before inspecting the outbox and core deadlines.
+/// A handle operation that queues effects bumps that version, so a wakeup that
+/// races with the check can never be lost: `wait_after` returns immediately
+/// when the version already changed. Timeout remains bounded by the remaining
+/// time to the next core deadline.
 async fn RuntimeShared::coordinator_loop(self : RuntimeShared) -> Unit {
   while true {
     if self.closed {
       break
     }
+    let version = self.change.version
     let now = @async.now()
     let mut due = false
     self.core_gate.acquire()
@@ -169,33 +193,33 @@ async fn RuntimeShared::coordinator_loop(self : RuntimeShared) -> Unit {
     }
     match timeout {
       Some(0) => continue
-      Some(milliseconds) => {
-        let received : InboundDatagram? = @async.with_timeout_opt(
-          milliseconds,
-          async fn() { self.inbox.get() },
-        ) catch {
-          _ => None
-        }
-        if self.closed {
-          break
-        }
-        match received {
-          Some(datagram) => self.process_datagram(datagram)
-          None => ()
-        }
+      _ => ()
+    }
+    let mut received : InboundDatagram? = None
+    let waits : Array[async () -> Unit] = []
+    waits.push(async fn() {
+      // A datagram already handed to the cancelled `get` is returned by the
+      // queue instead of being dropped; store it so no datagram is lost when
+      // another waiter wins the race.
+      let datagram = Some(self.inbox.get()) catch { _ => None }
+      match datagram {
+        Some(value) => received = Some(value)
+        None => ()
       }
-      None => {
-        let received : InboundDatagram? = Some(self.inbox.get()) catch {
-          _ => None
-        }
-        if self.closed {
-          break
-        }
-        match received {
-          Some(datagram) => self.process_datagram(datagram)
-          None => ()
-        }
-      }
+    })
+    waits.push(async fn() { self.change.wait_after(version) })
+    match timeout {
+      Some(milliseconds) =>
+        waits.push(async fn() { @async.sleep(milliseconds) })
+      None => ()
+    }
+    ignore(@async.any(waits))
+    if self.closed {
+      break
+    }
+    match received {
+      Some(datagram) => self.process_datagram(datagram)
+      None => ()
     }
   }
 }
@@ -211,51 +235,62 @@ fn RuntimeShared::close_sockets(self : RuntimeShared) -> Unit {
 
 ///|
 /// Close or dispose the participant once. Serialized by `close_lock`, so a
-/// concurrent or repeated call observes `closed` and returns `Ok(())`.
+/// concurrent or repeated call observes `shutdown_complete` and returns
+/// `Ok(())`.
+///
+/// The cleanup is protected from cancellation: once `closed` is published, the
+/// runtime must still flush disposal effects, close sockets, stop the driver,
+/// and wake waiters even if the caller is cancelled midway. The
+/// `shutdown_complete` flag also keeps the operation resumable/idempotent.
 async fn RuntimeShared::shutdown(
   self : RuntimeShared,
   dispose : Bool,
 ) -> Result[Unit, @errors.RosError] {
   self.close_lock.acquire()
   defer self.close_lock.release()
-  if self.closed {
+  if self.shutdown_complete {
     return Ok(())
   }
-  let now = @async.now()
-  self.core_gate.acquire()
-  let core_result = if dispose {
-    self.core.dispose_and_close(now)
-  } else {
-    self.core.close(now)
-  }
-  self.drain_core_locked()
-  self.closed = true
-  self.core_gate.release()
-  let mut first_error : @errors.RosError? = None
-  match core_result {
-    Ok(_) => ()
-    Err(error) => first_error = Some(error)
-  }
-  // Send SEDP/SPDP disposal effects while the sockets are still open.
-  match self.flush_outbox() {
-    Ok(_) => ()
-    Err(error) =>
-      match first_error {
-        None => first_error = Some(error)
-        Some(_) => ()
+  @async.protect_from_cancel(async fn() {
+    let mut first_error : @errors.RosError? = None
+    if !self.closed {
+      let now = @async.now()
+      self.core_gate.acquire()
+      let core_result = if dispose {
+        self.core.dispose_and_close(now)
+      } else {
+        self.core.close(now)
       }
-  }
-  // Wake blocked receive tasks, the coordinator, and all waiters.
-  self.inbox.close(clear=true)
-  self.close_sockets()
-  self.change.close()
-  while self.driver_running {
-    let version = self.driver_done.version
-    self.driver_done.wait_after(version)
-  }
-  self.driver_started = false
-  match first_error {
-    Some(error) => Err(error)
-    None => Ok(())
-  }
+      self.drain_core_locked()
+      self.closed = true
+      self.core_gate.release()
+      match core_result {
+        Ok(_) => ()
+        Err(error) => first_error = Some(error)
+      }
+    }
+    // Send SEDP/SPDP disposal effects while the sockets are still open.
+    match self.flush_outbox() {
+      Ok(_) => ()
+      Err(error) =>
+        match first_error {
+          None => first_error = Some(error)
+          Some(_) => ()
+        }
+    }
+    // Wake blocked receive tasks, the coordinator, and all waiters.
+    self.inbox.close(clear=true)
+    self.close_sockets()
+    self.change.close()
+    while self.driver_running {
+      let version = self.driver_done.version
+      self.driver_done.wait_after(version)
+    }
+    self.driver_started = false
+    self.shutdown_complete = true
+    match first_error {
+      Some(error) => Err(error)
+      None => Ok(())
+    }
+  })
 }

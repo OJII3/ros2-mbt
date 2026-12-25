@@ -56,17 +56,18 @@ fn core_test_deliver_effects(
   receiver : CoreTestPeer,
   effects : Array[Effect],
   now_ms : Int64,
-) -> Unit {
+) -> Unit raise {
   for effect in effects {
     if receiver.core.is_closed() {
       continue
     }
     match effect.kind() {
-      SendDatagram(socket, _destination, bytes) => {
-        let source = match socket {
-          Discovery => sender.discovery_locator
-          User => sender.user_locator
+      SendDatagram(socket, destination, bytes) => {
+        let (source, expected) = match socket {
+          Discovery => (sender.discovery_locator, receiver.discovery_locator)
+          User => (sender.user_locator, receiver.user_locator)
         }
+        assert_eq(destination, expected)
         receiver.core.on_datagram(socket, source, bytes, now_ms).unwrap()
       }
     }
@@ -78,13 +79,17 @@ fn core_test_deliver(
   sender : CoreTestPeer,
   receiver : CoreTestPeer,
   now_ms : Int64,
-) -> Unit {
+) -> Unit raise {
   let effects = sender.core.take_effects()
   core_test_deliver_effects(sender, receiver, effects, now_ms)
 }
 
 ///|
-fn core_test_pump(a : CoreTestPeer, b : CoreTestPeer, now_ms : Int64) -> Unit {
+fn core_test_pump(
+  a : CoreTestPeer,
+  b : CoreTestPeer,
+  now_ms : Int64,
+) -> Unit raise {
   let mut rounds = 0
   while rounds < 32 {
     let a_effects = a.core.take_effects()
@@ -103,7 +108,7 @@ fn core_test_matched(
   publisher_qos : @rmw.Qos,
   subscription_qos : @rmw.Qos,
   lease_seconds : Int32,
-) -> (CoreTestPeer, CoreTestPeer, UInt64, UInt64) {
+) -> (CoreTestPeer, CoreTestPeer, UInt64, UInt64) raise {
   let a = core_test_peer(
     core_test_publisher_prefix(),
     1U,
@@ -237,6 +242,105 @@ test "DdsCore retransmits a reliable sample after heartbeat and ACKNACK" {
 }
 
 ///|
+test "DdsCore continuous publishes do not postpone the heartbeat deadline" {
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::reliable(depth=16),
+    @rmw.Qos::reliable(depth=16),
+    60,
+  )
+  let payloads : Array[Bytes] = [b"p0", b"p1", b"p2", b"p3", b"p4"]
+  for index, payload in payloads {
+    a.core.publish(pub_id, payload, index.to_int64() * 200L).unwrap()
+    ignore(a.core.take_effects())
+  }
+  a.core.on_deadline(1000L).unwrap()
+  assert_eq(a.core.next_deadline_ms().unwrap(), 2000L)
+  core_test_pump(a, b, 1000L)
+  for payload in payloads {
+    assert_eq(core_test_take_now(b.core, sub_id), Some(payload))
+  }
+}
+
+///|
+test "DdsCore matches a publisher registered after the subscription is discovered" {
+  let a = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+  )
+  let b = core_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    core_test_discovery_locator(1U),
+    60,
+  )
+  a.core.start(0L).unwrap()
+  b.core.start(0L).unwrap()
+  core_test_pump(a, b, 0L)
+  let sub_id = b.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    .unwrap()
+  core_test_pump(a, b, 0L)
+  let pub_id = a.core
+    .create_publisher(
+      @rmw.PublisherOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    .unwrap()
+  assert_eq(a.core.publisher_matched_subscription_count(pub_id).unwrap(), 1)
+  let payload = b"late publisher"
+  a.core.publish(pub_id, payload, 0L).unwrap()
+  core_test_deliver(a, b, 0L)
+  assert_eq(core_test_take_now(b.core, sub_id), Some(payload))
+}
+
+///|
+test "DdsCore updates writer target destinations when remote locators change" {
+  let (a, b, pub_id, _sub_id) = core_test_matched(
+    @rmw.Qos::reliable(depth=4),
+    @rmw.Qos::reliable(depth=4),
+    60,
+  )
+  let remote = b.core.local_endpoints()[0]
+  let new_locator = core_test_user_locator(9U)
+  let updated = remote.with_unicast_locators([new_locator])
+  a.core.handle_discovery_events([Subscription(updated)], 0L).unwrap()
+  a.core.publish(pub_id, b"updated destination", 0L).unwrap()
+  let effects = a.core.take_effects()
+  let mut saw_new = false
+  let mut saw_old = false
+  for effect in effects {
+    match effect.kind() {
+      SendDatagram(User, destination, _) => {
+        if destination == new_locator {
+          saw_new = true
+        }
+        if destination == b.user_locator {
+          saw_old = true
+        }
+      }
+      _ => ()
+    }
+  }
+  assert_true(saw_new)
+  assert_true(!saw_old)
+}
+
+///|
 test "DdsCore KEEP_LAST subscription drops the oldest queued sample" {
   let (a, b, pub_id, sub_id) = core_test_matched(
     @rmw.Qos::best_effort(depth=2),
@@ -313,10 +417,12 @@ test "DdsCore close disposes endpoints and the participant" {
   )
   a.core.close_publisher(pub_id).unwrap()
   core_test_pump(a, b, 0L)
+  assert_eq(a.core.local_endpoints().length(), 0)
   assert_eq(b.core.subscription_matched_publication_count(sub_id).unwrap(), 0)
   assert_eq(b.core.graph().count_publishers("/chatter"), 0)
   b.core.close_subscription(sub_id).unwrap()
   core_test_pump(a, b, 0L)
+  assert_eq(b.core.local_endpoints().length(), 0)
   assert_eq(a.core.publisher_matched_subscription_count(pub_id).unwrap(), 0)
   assert_eq(a.core.graph().count_subscribers("/chatter"), 0)
   a.core.close(1000L).unwrap()

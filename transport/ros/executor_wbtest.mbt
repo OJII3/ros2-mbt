@@ -19,8 +19,7 @@ async test "executor delivers pub/sub across nodes and multiple subscriptions" {
     let executor = Executor::new()
     executor.add_node(talker).unwrap()
     executor.add_node(listener).unwrap()
-    ignore(
-      listener
+    let subscription_a = listener
       .create_subscription(
         topic,
         TEST_TYPE_HASH,
@@ -31,10 +30,8 @@ async test "executor delivers pub/sub across nodes and multiple subscriptions" {
         },
         qos=@rmw.Qos::reliable(depth=4),
       )
-      .unwrap(),
-    )
-    ignore(
-      listener
+      .unwrap()
+    let subscription_b = listener
       .create_subscription(
         topic,
         TEST_TYPE_HASH,
@@ -45,8 +42,7 @@ async test "executor delivers pub/sub across nodes and multiple subscriptions" {
         },
         qos=@rmw.Qos::reliable(depth=4),
       )
-      .unwrap(),
-    )
+      .unwrap()
     let mut spin_done = false
     let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
     @async.with_task_group() <| group => {
@@ -55,7 +51,13 @@ async test "executor delivers pub/sub across nodes and multiple subscriptions" {
         spin_done = true
       }
       test_wait_executor_running(executor)
-      assert_true(test_wait_until(fn() { publisher.subscriber_count() > 0 }))
+      assert_true(
+        test_wait_until(fn() {
+          publisher.subscriber_count() > 0 &&
+          test_subscription_matched(subscription_a) &&
+          test_subscription_matched(subscription_b)
+        }),
+      )
       publisher.publish(b"hello").unwrap()
       assert_true(
         test_wait_until(fn() {
@@ -112,7 +114,12 @@ async test "executor timer callback can take directly from a subscription" {
         spin_done = true
       }
       test_wait_executor_running(executor)
-      assert_true(test_wait_until(fn() { publisher.subscriber_count() > 0 }))
+      assert_true(
+        test_wait_until(fn() {
+          publisher.subscriber_count() > 0 &&
+          test_subscription_matched(subscription)
+        }),
+      )
       ignore(
         listener
         .create_timer(1, async fn() {
@@ -175,7 +182,12 @@ async test "async take receives samples while the executor is spinning" {
         spin_done = true
       }
       test_wait_executor_running(executor)
-      assert_true(test_wait_until(fn() { publisher.subscriber_count() > 0 }))
+      assert_true(
+        test_wait_until(fn() {
+          publisher.subscriber_count() > 0 &&
+          test_subscription_matched(subscription)
+        }),
+      )
       group.spawn_bg() <| () => { taken = subscription.take() }
       @async.sleep(10)
       publisher.publish(b"direct").unwrap()
@@ -287,8 +299,7 @@ async test "executor propagates subscription callback errors" {
         qos=@rmw.Qos::reliable(depth=4),
       )
       .unwrap()
-    ignore(
-      listener
+    let subscription = listener
       .create_subscription(
         topic,
         TEST_TYPE_HASH,
@@ -298,8 +309,7 @@ async test "executor propagates subscription callback errors" {
         },
         qos=@rmw.Qos::reliable(depth=4),
       )
-      .unwrap(),
-    )
+      .unwrap()
     let executor = Executor::new()
     executor.add_node(talker).unwrap()
     executor.add_node(listener).unwrap()
@@ -311,7 +321,12 @@ async test "executor propagates subscription callback errors" {
         spin_done = true
       }
       test_wait_executor_running(executor)
-      assert_true(test_wait_until(fn() { publisher.subscriber_count() > 0 }))
+      assert_true(
+        test_wait_until(fn() {
+          publisher.subscriber_count() > 0 &&
+          test_subscription_matched(subscription)
+        }),
+      )
       publisher.publish(b"error").unwrap()
       while !spin_done {
         @async.sleep(1)

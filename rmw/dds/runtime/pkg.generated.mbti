@@ -36,6 +36,8 @@ pub struct DdsParticipant {
 pub fn DdsParticipant::change_version(Self) -> UInt64
 pub async fn DdsParticipant::close(Self) -> Result[Unit, @errors.RosError]
 pub fn DdsParticipant::create_client(Self, @rmw.ServiceOptions) -> Result[ClientHandle, @errors.RosError]
+pub fn DdsParticipant::create_internal_publisher(Self, String, String, @rmw.Qos, String) -> Result[PublisherHandle, @errors.RosError]
+pub fn DdsParticipant::create_internal_subscription(Self, String, String, @rmw.Qos, String) -> Result[SubscriptionHandle, @errors.RosError]
 pub fn DdsParticipant::create_publisher(Self, @rmw.PublisherOptions) -> Result[PublisherHandle, @errors.RosError]
 pub fn DdsParticipant::create_service(Self, @rmw.ServiceOptions) -> Result[ServiceHandle, @errors.RosError]
 pub fn DdsParticipant::create_subscription(Self, @rmw.SubscriptionOptions) -> Result[SubscriptionHandle, @errors.RosError]

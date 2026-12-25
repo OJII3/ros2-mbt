@@ -636,9 +636,10 @@ pub fn DdsCore::close_publisher(
   match self.find_local_endpoint_index(endpoint_guid) {
     Some(endpoint_index) => {
       let endpoint = self.local_endpoints[endpoint_index]
+      let mut first_error : @errors.RosError? = None
       match self.announce_local_endpoint(endpoint, true) {
         Ok(_) => ()
-        Err(message) => return Err(message)
+        Err(message) => first_error = Some(message)
       }
       ignore(self.local_endpoints.remove(endpoint_index))
       if self.graph_publication_core_id == Some(id) {
@@ -647,9 +648,17 @@ pub fn DdsCore::close_publisher(
       }
       match self.refresh_ros_graph(self.last_now_ms) {
         Ok(_) => ()
-        Err(message) => return Err(message)
+        Err(message) =>
+          match first_error {
+            None => first_error = Some(message)
+            Some(_) => ()
+          }
       }
       self.emit_graph_changed()
+      match first_error {
+        Some(message) => return Err(message)
+        None => ()
+      }
     }
     None => ()
   }
@@ -680,9 +689,10 @@ pub fn DdsCore::close_subscription(
   match self.find_local_endpoint_index(endpoint_guid) {
     Some(endpoint_index) => {
       let endpoint = self.local_endpoints[endpoint_index]
+      let mut first_error : @errors.RosError? = None
       match self.announce_local_endpoint(endpoint, true) {
         Ok(_) => ()
-        Err(message) => return Err(message)
+        Err(message) => first_error = Some(message)
       }
       ignore(self.local_endpoints.remove(endpoint_index))
       if self.graph_subscription_core_id == Some(id) {
@@ -690,9 +700,17 @@ pub fn DdsCore::close_subscription(
       }
       match self.refresh_ros_graph(self.last_now_ms) {
         Ok(_) => ()
-        Err(message) => return Err(message)
+        Err(message) =>
+          match first_error {
+            None => first_error = Some(message)
+            Some(_) => ()
+          }
       }
       self.emit_graph_changed()
+      match first_error {
+        Some(message) => return Err(message)
+        None => ()
+      }
     }
     None => ()
   }
@@ -746,16 +764,23 @@ fn DdsCore::reconcile_publisher_at(
   )
   let retained : Array[CoreWriterTarget] = []
   for target in publisher.targets {
-    let mut still_matching = false
+    let mut matched : @rtps_discovery.SedpEndpointData? = None
     for subscription in discovered {
       if subscription.endpoint_guid() == target.endpoint_guid &&
         publisher.matches_subscription(subscription) {
-        still_matching = true
+        matched = Some(subscription)
         break
       }
     }
-    if still_matching {
-      retained.push(target)
+    match matched {
+      Some(subscription) => {
+        let destinations = core_udp_v4_destinations(subscription)
+        if destinations.length() > 0 {
+          target.destinations = destinations
+        }
+        retained.push(target)
+      }
+      None => ()
     }
   }
   for subscription in discovered {
@@ -803,16 +828,23 @@ fn DdsCore::reconcile_subscription_at(
   )
   let retained : Array[CoreReaderTarget] = []
   for target in subscription.targets {
-    let mut still_matching = false
+    let mut matched : @rtps_discovery.SedpEndpointData? = None
     for publication in discovered {
       if publication.endpoint_guid() == target.endpoint_guid &&
         subscription.matches_publication(publication) {
-        still_matching = true
+        matched = Some(publication)
         break
       }
     }
-    if still_matching {
-      retained.push(target)
+    match matched {
+      Some(publication) => {
+        let destinations = core_udp_v4_destinations(publication)
+        if destinations.length() > 0 {
+          target.destinations = destinations
+        }
+        retained.push(target)
+      }
+      None => ()
     }
   }
   for publication in discovered {
@@ -993,16 +1025,10 @@ fn DdsCore::publish_at(
     None =>
       return Err(@errors.RosError::not_found("the publisher is not registered"))
   }
-  match self.reconcile_publisher_at(index) {
-    Ok(_) => ()
-    Err(message) => return Err(message)
-  }
   let publisher = self.publishers[index]
   if publisher.closed {
     return Err(@errors.RosError::invalid_state("the publisher is closed"))
   }
-  publisher.last_payload = Some(payload)
-  publisher.replay_pending = false
   let sequence_number = publisher.next_sequence_number
   if publisher.targets.length() == 0 {
     if sequence_number == 0x7FFFFFFFFFFFFFFFL {
@@ -1013,6 +1039,11 @@ fn DdsCore::publish_at(
       )
     }
     publisher.next_sequence_number = sequence_number + 1L
+    if publisher.sedp_qos.durability() ==
+      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
+      publisher.last_payload = Some(payload)
+    }
+    publisher.replay_pending = false
     return Ok(sequence_number)
   }
   let prepared : Array[CorePreparedEntry] = []
@@ -1061,7 +1092,30 @@ fn DdsCore::publish_at(
   } else {
     publisher.next_sequence_number = sequence_number + 1L
   }
+  if publisher.sedp_qos.durability() ==
+    @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
+    publisher.last_payload = Some(payload)
+  }
   publisher.replay_pending = false
+  for entry in prepared {
+    match entry.prepared {
+      PreparedReliable(_) =>
+        match entry.target.writer {
+          Reliable(_) => {
+            let next_deadline = now_ms + self.config.heartbeat_interval_ms
+            match entry.target.next_heartbeat_ms {
+              Some(existing) =>
+                entry.target.next_heartbeat_ms = Some(
+                  existing.min(next_deadline),
+                )
+              None => entry.target.next_heartbeat_ms = Some(next_deadline)
+            }
+          }
+          BestEffort(_) => ()
+        }
+      PreparedBestEffort(_) => ()
+    }
+  }
   for entry in prepared {
     match entry.prepared {
       PreparedReliable(value) =>
@@ -1083,13 +1137,6 @@ fn DdsCore::publish_at(
           Ok(_) => ()
           Err(message) => return Err(message)
         }
-    }
-    match entry.target.writer {
-      Reliable(_) =>
-        entry.target.next_heartbeat_ms = Some(
-          now_ms + self.config.heartbeat_interval_ms,
-        )
-      BestEffort(_) => ()
     }
   }
   Ok(sequence_number)

@@ -23,30 +23,6 @@ fn[T] RosNode::create_managed_endpoint_sync(
 }
 
 ///|
-/// Create an asynchronously constructed managed endpoint and adopt it into
-/// this node unless the node closed while it was being created.
-async fn[T] RosNode::create_managed_endpoint_async(
-  self : RosNode,
-  create : async () -> Result[T, @errors.RosError],
-  adopt : (RosNode, T) -> Unit,
-  release : (T) -> Result[Unit, @errors.RosError],
-) -> Result[T, @errors.RosError] {
-  if self.ensure_open() is Err(message) {
-    return Err(message)
-  }
-  let endpoint = match create() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  if self.closed {
-    ignore(release(endpoint))
-    return Err(@errors.RosError::invalid_state("the ROS node is closed"))
-  }
-  adopt(self, endpoint)
-  Ok(endpoint)
-}
-
-///|
 /// Create a service client backed by a runtime `ClientHandle`.
 pub fn RosNode::create_service_client(
   self : RosNode,
@@ -92,9 +68,7 @@ pub fn RosNode::create_service_server(
   service : @ros_types.RosService,
   request_type_hash? : String,
   response_type_hash? : String,
-  timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosServiceServer, @errors.RosError] {
-  ignore(timeout_ms)
   self.create_managed_endpoint_sync(
     fn() {
       RosServiceServer::create(
@@ -114,30 +88,29 @@ pub fn RosNode::create_service_server(
 pub fn[Req, Res] RosNode::create_service_server_for(
   self : RosNode,
   service_type : @ros_types.RosServiceType[Req, Res],
-  timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosServiceServer, @errors.RosError] {
   self.create_service_server(
     service_type.service(),
     request_type_hash=service_type.request_type().type_hash(),
     response_type_hash=service_type.response_type().type_hash(),
-    timeout_ms~,
   )
 }
 
 ///|
 /// Create an action client backed by runtime service and topic handles.
 ///
-/// Creation waits (bounded by `timeout_ms`) until all three service clients
-/// match a remote action server and both feedback/status subscriptions match
-/// a remote publication.
-pub async fn RosNode::create_action_client(
+/// Creation only allocates the handles and does not wait for discovery or a
+/// running participant driver. `timeout_ms` is stored and bounds the waits
+/// performed by `send_goal`, `get_result`, `cancel_goal`, and the other
+/// operations that require matched endpoints.
+pub fn RosNode::create_action_client(
   self : RosNode,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
   timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionClient, @errors.RosError] {
-  self.create_managed_endpoint_async(
-    async fn() {
+  self.create_managed_endpoint_sync(
+    fn() {
       RosActionClient::create(self.participant, action, type_hashes, timeout_ms)
     },
     fn(node, endpoint) { node.action_clients.push(endpoint) },
@@ -147,7 +120,7 @@ pub async fn RosNode::create_action_client(
 
 ///|
 /// Create a typed action client backed by runtime handles.
-pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_client_for(
+pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_client_for(
   self : RosNode,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   type_hashes : @ros_types.RosActionTypeHashes,
@@ -165,9 +138,7 @@ pub fn RosNode::create_action_server(
   self : RosNode,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
-  timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionServer, @errors.RosError] {
-  ignore(timeout_ms)
   self.create_managed_endpoint_sync(
     fn() { RosActionServer::create(self.participant, action, type_hashes) },
     fn(node, endpoint) { node.action_servers.push(endpoint) },
@@ -181,14 +152,18 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_server_for(
   self : RosNode,
   action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   type_hashes : @ros_types.RosActionTypeHashes,
-  timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionServer, @errors.RosError] {
-  self.create_action_server(action_type.action(), type_hashes, timeout_ms~)
+  self.create_action_server(action_type.action(), type_hashes)
 }
 
 ///|
 /// Create a parameter client backed by the six standard `rcl_interfaces`
 /// runtime service clients of `target`.
+///
+/// Creation only allocates the runtime service client handles and does not
+/// wait for discovery or a running participant driver. `timeout_ms` is stored
+/// and bounds the bidirectional match wait performed by each parameter
+/// operation before it sends its request.
 pub fn RosNode::create_parameter_client(
   self : RosNode,
   target : String,

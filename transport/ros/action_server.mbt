@@ -127,12 +127,11 @@ fn RosActionServer::create(
     }
   }
   let status_publisher = match
-    participant.create_publisher(
-      ros_topic_publisher_options(
-        action.status_topic(),
-        type_hashes.status(),
-        ros_action_status_qos(),
-      ),
+    participant.create_internal_publisher(
+      action.status_topic().dds_name(),
+      action.status_topic().dds_type_name(),
+      ros_action_status_qos(),
+      type_hashes.status(),
     ) {
     Ok(value) => value
     Err(message) => {
@@ -261,6 +260,16 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
+  if !ros_service_server_matched(self.send_goal_server) {
+    return Ok(None)
+  }
+  if self.send_goal_pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS action server pending SendGoal request queue is full",
+      ),
+    )
+  }
   match self.send_goal_server.try_take_request() {
     Ok(Some(request)) => {
       let (goal_id, goal_payload) = match
@@ -273,7 +282,10 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
         Err(message) => return Err(message)
       }
       let token = request.token()
-      self.send_goal_pending.record(request)
+      match self.send_goal_pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
       Ok(Some(({ goal_id, goal, }, token)))
     }
     Ok(None) => Ok(None)
@@ -289,6 +301,16 @@ pub fn RosActionServer::take_send_goal_request_payload(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
+  if !ros_service_server_matched(self.send_goal_server) {
+    return Ok(None)
+  }
+  if self.send_goal_pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS action server pending SendGoal request queue is full",
+      ),
+    )
+  }
   match self.send_goal_server.try_take_request() {
     Ok(Some(request)) => {
       let (goal_id, goal_payload) = match
@@ -297,7 +319,10 @@ pub fn RosActionServer::take_send_goal_request_payload(
         Err(message) => return Err(message)
       }
       let token = request.token()
-      self.send_goal_pending.record(request)
+      match self.send_goal_pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
       Ok(Some(({ goal_id, goal_payload, }, token)))
     }
     Ok(None) => Ok(None)
@@ -462,6 +487,16 @@ pub fn RosActionServer::take_get_result_request_payload(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
+  if !ros_service_server_matched(self.get_result_server) {
+    return Ok(None)
+  }
+  if self.get_result_pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS action server pending GetResult request queue is full",
+      ),
+    )
+  }
   match self.get_result_server.try_take_request() {
     Ok(Some(request)) => {
       let goal_id = match ros_action_goal_id_from_request(request.payload()) {
@@ -469,7 +504,10 @@ pub fn RosActionServer::take_get_result_request_payload(
         Err(message) => return Err(message)
       }
       let token = request.token()
-      self.get_result_pending.record(request)
+      match self.get_result_pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
       Ok(Some((goal_id, token)))
     }
     Ok(None) => Ok(None)
@@ -543,6 +581,16 @@ pub fn RosActionServer::take_cancel_goal_request(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
+  if !ros_service_server_matched(self.cancel_goal_server) {
+    return Ok(None)
+  }
+  if self.cancel_goal_pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS action server pending CancelGoal request queue is full",
+      ),
+    )
+  }
   match self.cancel_goal_server.try_take_request() {
     Ok(Some(request)) => {
       let cancel_request = match
@@ -551,7 +599,10 @@ pub fn RosActionServer::take_cancel_goal_request(
         Err(message) => return Err(message)
       }
       let token = request.token()
-      self.cancel_goal_pending.record(request)
+      match self.cancel_goal_pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
       Ok(Some((cancel_request, token)))
     }
     Ok(None) => Ok(None)

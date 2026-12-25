@@ -772,6 +772,31 @@ pub fn DdsCore::respond(
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  let response_publisher_index = match
+    self.find_publisher_index(server.response_publisher_id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found(
+          "the service response publisher is not registered",
+        ),
+      )
+  }
+  let response_publisher = self.publishers[response_publisher_index]
+  if response_publisher.closed {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the service response publisher is closed",
+      ),
+    )
+  }
+  if response_publisher.targets.length() == 0 {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the service response publisher has no matched service clients",
+      ),
+    )
+  }
   match token_data.wire_format {
     DdsRpcInline => {
       let related = match
@@ -951,9 +976,19 @@ pub fn DdsCore::client_matched_server_count(
         @errors.RosError::not_found("the service client is not registered"),
       )
   }
-  self.publisher_matched_subscription_count(
-    self.service_clients[index].request_publisher_id,
-  )
+  let client = self.service_clients[index]
+  let request_count = match
+    self.find_publisher_index(client.request_publisher_id) {
+    Some(publisher_index) => self.publishers[publisher_index].targets.length()
+    None => 0
+  }
+  let response_count = match
+    self.find_subscription_index(client.response_subscription_id) {
+    Some(subscription_index) =>
+      self.subscriptions[subscription_index].targets.length()
+    None => 0
+  }
+  Ok(request_count.min(response_count))
 }
 
 ///|
@@ -969,9 +1004,19 @@ pub fn DdsCore::service_matched_client_count(
         @errors.RosError::not_found("the service server is not registered"),
       )
   }
-  self.subscription_matched_publication_count(
-    self.service_servers[index].request_subscription_id,
-  )
+  let server = self.service_servers[index]
+  let request_count = match
+    self.find_subscription_index(server.request_subscription_id) {
+    Some(subscription_index) =>
+      self.subscriptions[subscription_index].targets.length()
+    None => 0
+  }
+  let response_count = match
+    self.find_publisher_index(server.response_publisher_id) {
+    Some(publisher_index) => self.publishers[publisher_index].targets.length()
+    None => 0
+  }
+  Ok(request_count.min(response_count))
 }
 
 ///|

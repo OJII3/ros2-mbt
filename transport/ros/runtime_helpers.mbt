@@ -13,6 +13,12 @@ const ROS_ACTION_FEEDBACK_QUEUE_CAPACITY : Int32 = 256
 const ROS_ACTION_STATUS_QUEUE_CAPACITY : Int32 = 512
 
 ///|
+/// Bounded pending queue capacity for service requests taken from the runtime
+/// and awaiting a response. This mirrors the runtime service request queue
+/// capacity so a server cannot accumulate unbounded pending tokens.
+const ROS_PENDING_SERVICE_REQUEST_CAPACITY : Int32 = 64
+
+///|
 /// Build runtime service options from a ROS service descriptor and its
 /// request/response type hashes.
 fn ros_service_options(
@@ -137,10 +143,7 @@ async fn ros_wait_for_client_ready(
       if !client.is_active() {
         return true
       }
-      match client.matched_server_count() {
-        Ok(count) => count > 0
-        Err(_) => true
-      }
+      ros_client_matched(client)
     },
     timeout_ms,
   )
@@ -157,6 +160,100 @@ async fn ros_wait_for_client_ready(
 }
 
 ///|
+/// Return whether a service client currently has at least one matched remote
+/// server. The runtime reports the bidirectional (request and response) match
+/// count, so a non-positive count means a request would not be deliverable.
+fn ros_client_matched(client : @runtime.ClientHandle) -> Bool {
+  match client.matched_server_count() {
+    Ok(count) => count > 0
+    Err(_) => true
+  }
+}
+
+///|
+/// Return whether a service server currently has at least one matched remote
+/// client. The runtime reports the bidirectional (request and response) match
+/// count, so a non-positive count means a response would not be deliverable.
+fn ros_service_server_matched(server : @runtime.ServiceHandle) -> Bool {
+  match server.matched_client_count() {
+    Ok(count) => count > 0
+    Err(_) => true
+  }
+}
+
+///|
+/// Return whether a subscription currently has at least one matched remote
+/// publication.
+fn ros_subscription_matched(subscription : @runtime.SubscriptionHandle) -> Bool {
+  match subscription.matched_publication_count() {
+    Ok(count) => count > 0
+    Err(_) => true
+  }
+}
+
+///|
+/// Wait until the service server matches at least one remote client or closes.
+///
+/// This wait has no timeout because the async server receive APIs do not take
+/// one; it wakes when the runtime participant closes or the handle closes.
+async fn ros_wait_for_service_server_ready(
+  participant : @runtime.DdsParticipant,
+  server : @runtime.ServiceHandle,
+) -> Result[Unit, @errors.RosError] {
+  while true {
+    if !server.is_active() {
+      return Err(
+        @errors.RosError::invalid_state("the ROS service server is closed"),
+      )
+    }
+    match server.matched_client_count() {
+      Ok(count) => if count > 0 { return Ok(()) }
+      Err(_) =>
+        return Err(
+          @errors.RosError::invalid_state("the ROS service server is closed"),
+        )
+    }
+    if participant.is_closed() {
+      return Err(
+        @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+      )
+    }
+    if !participant.is_driver_started() {
+      @async.pause()
+      if participant.is_closed() {
+        return Err(
+          @errors.RosError::invalid_state(
+            "the DDS runtime participant is closed",
+          ),
+        )
+      }
+      if !participant.is_driver_started() {
+        return Err(
+          @errors.RosError::invalid_state(
+            "the DDS runtime driver is not running; start DdsParticipant::run() before waiting",
+          ),
+        )
+      }
+    }
+    let version = participant.change_version()
+    match server.matched_client_count() {
+      Ok(count) => if count > 0 { return Ok(()) }
+      Err(_) =>
+        return Err(
+          @errors.RosError::invalid_state("the ROS service server is closed"),
+        )
+    }
+    participant.wait_for_change(version)
+  } nobreak {
+    Err(
+      @errors.RosError::invalid_state(
+        "the ROS service server match wait stopped",
+      ),
+    )
+  }
+}
+
+///|
 /// Requests taken from a runtime service server handle and awaiting a
 /// response. The runtime responds by full request value, while the transport
 /// API exposes an opaque request token.
@@ -170,11 +267,25 @@ fn RosPendingServiceRequests::new() -> RosPendingServiceRequests {
 }
 
 ///|
+/// Return whether the pending queue reached its bounded capacity.
+fn RosPendingServiceRequests::is_full(self : RosPendingServiceRequests) -> Bool {
+  self.requests.length() >= ROS_PENDING_SERVICE_REQUEST_CAPACITY
+}
+
+///|
 fn RosPendingServiceRequests::record(
   self : RosPendingServiceRequests,
   request : @rmw.ServiceRequest,
-) -> Unit {
+) -> Result[Unit, @errors.RosError] {
+  if self.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the pending service request queue is full",
+      ),
+    )
+  }
   self.requests.push(request)
+  Ok(())
 }
 
 ///|

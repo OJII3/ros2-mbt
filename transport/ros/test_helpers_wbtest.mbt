@@ -25,6 +25,17 @@ async fn test_wait_executor_running(executor : Executor) -> Unit {
 }
 
 ///|
+/// Return whether the subscription has matched at least one remote
+/// publication. Tests wait for both sides of a match before publishing so a
+/// publish is never sent before the subscriber endpoint is discovered.
+fn test_subscription_matched(subscription : RosSubscriptionHandle) -> Bool {
+  match subscription.state.handle.matched_publication_count() {
+    Ok(count) => count > 0
+    Err(_) => false
+  }
+}
+
+///|
 async fn test_node(
   domain_id : UInt32,
   node_namespace : String,

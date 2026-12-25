@@ -63,6 +63,17 @@ fn RuntimeSockets::close(self : RuntimeSockets) -> Unit {
 }
 
 ///|
+/// First entity key allocated to internal runtime endpoints. User endpoints
+/// consume sequential keys starting at 1, so internal endpoints use the high
+/// end of the 24-bit key space and also skip any key already present in the
+/// core's local endpoints.
+const RUNTIME_INTERNAL_ENTITY_KEY_BASE : UInt32 = 0xFF0000U
+
+///|
+/// Last entity key available for internal runtime endpoints.
+const RUNTIME_INTERNAL_ENTITY_KEY_MAX : UInt32 = 0xFFFFFFU
+
+///|
 /// Shared state between the participant handle, its endpoint handles, and the
 /// driver task.
 ///
@@ -82,9 +93,11 @@ priv struct RuntimeShared {
   change : ChangeSignal
   driver_done : ChangeSignal
   mut closed : Bool
+  mut shutdown_complete : Bool
   mut sockets_closed : Bool
   mut driver_started : Bool
   mut driver_running : Bool
+  mut next_internal_entity_key : UInt32
   mut last_send_error : @errors.RosError?
   mut last_endpoint_error : @errors.RosError?
 }

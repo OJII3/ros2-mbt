@@ -167,9 +167,7 @@ async test "action server creation does not wait for a client" {
         spin_done = true
       }
       test_wait_executor_running(executor)
-      let server = node
-        .create_action_server_for(action_type, hashes, timeout_ms=50)
-        .unwrap()
+      let server = node.create_action_server_for(action_type, hashes).unwrap()
       assert_true(server.take_send_goal_request(action_type) is Ok(None))
       assert_true(server.take_get_result_request(action_type) is Ok(None))
       assert_true(server.take_cancel_goal_request() is Ok(None))
@@ -185,31 +183,119 @@ async test "action server creation does not wait for a client" {
 }
 
 ///|
-async test "action client creation times out without a server" {
+async test "action client operations time out without a server" {
   @async.with_timeout(10000, async fn() {
     let node = test_node(32U, "/action_client", "client")
     let action_type = test_action_type()
     let hashes = test_action_hashes()
+    let goal_id = Bytes::from_array([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+    ])
     let executor = Executor::new()
     executor.add_node(node).unwrap()
     let mut spin_done = false
     let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    let mut send_goal_result : Result[RosActionGoalHandle, @errors.RosError] = Err(
+      @errors.RosError::invalid_state("the action goal did not run"),
+    )
     @async.with_task_group() <| group => {
       group.spawn_bg(no_wait=true) <| () => {
         spin_result = executor.spin()
         spin_done = true
       }
       test_wait_executor_running(executor)
-      match node.create_action_client_for(action_type, hashes, timeout_ms=50) {
-        Ok(_) => fail("the action client creation succeeded without a server")
-        Err(error) => assert_eq(error.kind(), Timeout)
-      }
+      let client = node
+        .create_action_client_for(action_type, hashes, timeout_ms=50)
+        .unwrap()
+      send_goal_result = client.send_goal(action_type, goal_id, { order: 6, })
+      client.close().unwrap()
       executor.shutdown()
       while !spin_done {
         @async.sleep(1)
       }
     }
     assert_eq(spin_result, Ok(()))
+    match send_goal_result {
+      Ok(_) => fail("the action send_goal succeeded without a server")
+      Err(error) => assert_eq(error.kind(), Timeout)
+    }
     ignore(node.dispose_and_close())
+  })
+}
+
+///|
+async test "action client creation does not require a running driver" {
+  @async.with_timeout(10000, async fn() {
+    let node = test_node(33U, "/action_client_no_driver", "client")
+    let action_type = test_action_type()
+    let hashes = test_action_hashes()
+    let client = node
+      .create_action_client_for(action_type, hashes, timeout_ms=50)
+      .unwrap()
+    assert_eq(
+      client.action().feedback_topic().ros_name(),
+      action_type.action().feedback_topic().ros_name(),
+    )
+    client.close().unwrap()
+    ignore(node.dispose_and_close())
+  })
+}
+
+///|
+async test "action status transient-local replays to a late action client" {
+  @async.with_timeout(15000, async fn() {
+    let server_node = test_node(34U, "/action_status_late", "server")
+    let client_node = test_node(34U, "/action_status_late", "client")
+    let action_type = test_action_type()
+    let hashes = test_action_hashes()
+    let goal_id = Bytes::from_array([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+    ])
+    let executor = Executor::new()
+    executor.add_node(server_node).unwrap()
+    executor.add_node(client_node).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    let mut status_result : Result[
+      @ros_types.RosActionGoalStatus,
+      @errors.RosError,
+    ] = Err(
+      @errors.RosError::invalid_state("the late action status did not arrive"),
+    )
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      let server = server_node
+        .create_action_server_for(action_type, hashes)
+        .unwrap()
+      server
+      .publish_goal_status(
+        goal_id,
+        @ros_types.ROS_ACTION_GOAL_STATUS_EXECUTING,
+        0,
+        0U,
+      )
+      .unwrap()
+      let client = client_node
+        .create_action_client_for(action_type, hashes, timeout_ms=5000)
+        .unwrap()
+      status_result = client.receive_next_goal_status(goal_id)
+      ignore(client.close())
+      ignore(server.close())
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    assert_eq(
+      status_result.unwrap().status(),
+      @ros_types.ROS_ACTION_GOAL_STATUS_EXECUTING,
+    )
+    ignore(server_node.dispose_and_close())
+    ignore(client_node.dispose_and_close())
   })
 }

@@ -19,6 +19,7 @@ pub struct RosServiceClient {
 /// Requests are taken from the runtime service queue and their tokens are
 /// tracked so `respond` can deliver the response for the matching request.
 pub struct RosServiceServer {
+  priv participant : @runtime.DdsParticipant
   priv service : @ros_types.RosService
   priv handle : @runtime.ServiceHandle
   priv pending : RosPendingServiceRequests
@@ -73,6 +74,7 @@ fn RosServiceServer::create(
     Err(message) => return Err(message)
   }
   Ok({
+    participant,
     service,
     handle,
     pending: RosPendingServiceRequests::new(),
@@ -206,6 +208,13 @@ pub fn RosServiceClient::request(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
+  if !ros_client_matched(self.handle) {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the ROS service client has no matched server",
+      ),
+    )
+  }
   self.handle.request(serialized_request)
 }
 
@@ -290,11 +299,24 @@ pub fn RosServiceServer::take_request(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
+  if !ros_service_server_matched(self.handle) {
+    return Ok(None)
+  }
+  if self.pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service server pending request queue is full",
+      ),
+    )
+  }
   match self.handle.try_take_request() {
     Ok(Some(request)) => {
       let payload = request.payload()
       let token = request.token()
-      self.pending.record(request)
+      match self.pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
       Ok(Some((payload, token)))
     }
     Ok(None) => Ok(None)
@@ -318,6 +340,16 @@ pub fn[Req, Res] RosServiceServer::take_request_for(
       ),
     )
   }
+  if !ros_service_server_matched(self.handle) {
+    return Ok(None)
+  }
+  if self.pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service server pending request queue is full",
+      ),
+    )
+  }
   match self.handle.try_take_request() {
     Ok(Some(request)) => {
       let decoded = match service_type.decode_request(request.payload()) {
@@ -325,7 +357,10 @@ pub fn[Req, Res] RosServiceServer::take_request_for(
         Err(message) => return Err(message)
       }
       let token = request.token()
-      self.pending.record(request)
+      match self.pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
       Ok(Some((decoded, token)))
     }
     Ok(None) => Ok(None)
@@ -341,11 +376,28 @@ pub async fn RosServiceServer::receive_request(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
+  match ros_wait_for_service_server_ready(self.participant, self.handle) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  if self.pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service server pending request queue is full",
+      ),
+    )
+  }
   match self.handle.take_request() {
     Ok(Some(request)) => {
       let payload = request.payload()
       let token = request.token()
-      self.pending.record(request)
+      match self.pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
       Ok((payload, token))
     }
     Ok(None) =>
@@ -374,6 +426,20 @@ pub async fn[Req, Res] RosServiceServer::receive_request_for(
       ),
     )
   }
+  match ros_wait_for_service_server_ready(self.participant, self.handle) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  if self.pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service server pending request queue is full",
+      ),
+    )
+  }
   match self.handle.take_request() {
     Ok(Some(request)) => {
       let decoded = match service_type.decode_request(request.payload()) {
@@ -381,7 +447,10 @@ pub async fn[Req, Res] RosServiceServer::receive_request_for(
         Err(message) => return Err(message)
       }
       let token = request.token()
-      self.pending.record(request)
+      match self.pending.record(request) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
       Ok((decoded, token))
     }
     Ok(None) =>

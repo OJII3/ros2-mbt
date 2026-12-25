@@ -291,9 +291,11 @@ pub async fn DdsParticipant::new_ddsi(
     change: ChangeSignal::new(),
     driver_done: ChangeSignal::new(),
     closed: false,
+    shutdown_complete: false,
     sockets_closed: false,
     driver_started: false,
     driver_running: false,
+    next_internal_entity_key: RUNTIME_INTERNAL_ENTITY_KEY_BASE,
     last_send_error: None,
     last_endpoint_error: None,
   }
@@ -330,7 +332,9 @@ pub async fn DdsParticipant::new_ddsi(
 
 ///|
 /// Spawn the driver loop into `group`. The driver keeps running until the
-/// participant is closed. Calling this more than once is a no-op.
+/// participant is closed. Calling this more than once is a no-op. The driver
+/// marks itself as started only when its task actually begins running, so a
+/// task that never gets scheduled cannot make `is_driver_started` lie.
 pub fn DdsParticipant::spawn_driver(
   self : DdsParticipant,
   group : @async.TaskGroup,
@@ -338,7 +342,6 @@ pub fn DdsParticipant::spawn_driver(
   if self.shared.closed || self.shared.driver_started {
     return
   }
-  self.shared.driver_started = true
   group.spawn_bg(no_wait=true) <| () => { self.run() }
 }
 
@@ -384,7 +387,7 @@ pub fn DdsParticipant::is_closed(self : DdsParticipant) -> Bool {
 }
 
 ///|
-/// Return whether a driver has been scheduled or started for this participant.
+/// Return whether a driver task has actually started for this participant.
 pub fn DdsParticipant::is_driver_started(self : DdsParticipant) -> Bool {
   self.shared.driver_started
 }
@@ -535,13 +538,7 @@ pub async fn DdsParticipant::wait_for_graph(
       @async.with_timeout_opt(wait_ms, async fn() {
         self.wait_for_change(version)
       }) {
-      None => {
-        let snapshot = self.graph()
-        if predicate(snapshot) {
-          return Ok(snapshot)
-        }
-        return Err(@errors.RosError::timeout(timeout_message))
-      }
+      None => continue
       Some(_) => ()
     }
   } nobreak {
@@ -600,13 +597,7 @@ pub async fn DdsParticipant::wait_for_ros_graph(
       @async.with_timeout_opt(wait_ms, async fn() {
         self.wait_for_change(version)
       }) {
-      None => {
-        let snapshot = self.ros_discovery_graph()
-        if predicate(snapshot) {
-          return Ok(snapshot)
-        }
-        return Err(@errors.RosError::timeout(timeout_message))
-      }
+      None => continue
       Some(_) => ()
     }
   } nobreak {
@@ -738,6 +729,154 @@ pub fn DdsParticipant::create_service(
     request_type_hash: options.request_type_hash(),
     response_type_hash: options.response_type_hash(),
     qos: options.qos(),
+    closed: false,
+  })
+}
+
+///|
+/// Allocate an entity identifier for an internal runtime endpoint.
+///
+/// Internal endpoints use the reserved high key range and skip keys already
+/// used by local endpoints, so they never collide with the sequential keys
+/// allocated for user publishers, subscriptions, and service endpoints.
+fn RuntimeShared::allocate_internal_entity_id(
+  self : RuntimeShared,
+  kind : Byte,
+) -> Result[@rtps_core.EntityId, @errors.RosError] {
+  while self.next_internal_entity_key <= RUNTIME_INTERNAL_ENTITY_KEY_MAX {
+    let value = self.next_internal_entity_key
+    self.next_internal_entity_key += 1U
+    let key = Bytes::from_array([
+      (value >> 16).to_byte(),
+      (value >> 8).to_byte(),
+      value.to_byte(),
+    ])
+    let entity_id = match @rtps_core.EntityId::new(key, kind) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    let mut used = false
+    for endpoint in self.core.local_endpoints() {
+      if endpoint.endpoint_guid().entity_id() == entity_id {
+        used = true
+        break
+      }
+    }
+    if !used {
+      return Ok(entity_id)
+    }
+  }
+  Err(
+    @errors.RosError::capacity_exceeded(
+      "the DDS runtime exhausted its internal endpoint identifiers",
+    ),
+  )
+}
+
+///|
+/// Create an internal publisher with explicit DDS topic and type names.
+///
+/// Unlike `create_publisher`, internal endpoints may use transient-local
+/// durability. They are intended for runtime-owned ROS endpoints such as
+/// action status topics. The returned handle carries the supplied DDS names
+/// as its metadata.
+pub fn DdsParticipant::create_internal_publisher(
+  self : DdsParticipant,
+  dds_topic_name : String,
+  dds_type_name : String,
+  qos : @rmw.Qos,
+  type_hash : String,
+) -> Result[PublisherHandle, @errors.RosError] {
+  if self.is_closed() {
+    return Err(
+      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+    )
+  }
+  let sedp_qos = match @dds_core.sedp_qos_from_rmw(qos) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let entity_id = match self.shared.allocate_internal_entity_id(0x03) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let id = match
+    self.shared.core.create_internal_publisher(
+      dds_topic_name,
+      dds_type_name,
+      sedp_qos,
+      entity_id,
+      @async.now(),
+      type_hash~,
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      self.shared.drain_core_always()
+      return Err(message)
+    }
+  }
+  self.shared.drain_core_locked()
+  Ok({
+    participant: self,
+    id,
+    topic_name: dds_topic_name,
+    type_name: dds_type_name,
+    type_hash,
+    qos,
+    closed: false,
+  })
+}
+
+///|
+/// Create an internal subscription with explicit DDS topic and type names.
+///
+/// Unlike `create_subscription`, internal endpoints may use transient-local
+/// durability. They are intended for runtime-owned ROS endpoints such as
+/// action status topics. The returned handle carries the supplied DDS names
+/// as its metadata.
+pub fn DdsParticipant::create_internal_subscription(
+  self : DdsParticipant,
+  dds_topic_name : String,
+  dds_type_name : String,
+  qos : @rmw.Qos,
+  type_hash : String,
+) -> Result[SubscriptionHandle, @errors.RosError] {
+  if self.is_closed() {
+    return Err(
+      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+    )
+  }
+  let sedp_qos = match @dds_core.sedp_qos_from_rmw(qos) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let entity_id = match self.shared.allocate_internal_entity_id(0x04) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let id = match
+    self.shared.core.create_internal_subscription(
+      dds_topic_name,
+      dds_type_name,
+      sedp_qos,
+      entity_id,
+      @async.now(),
+      type_hash~,
+    ) {
+    Ok(value) => value
+    Err(message) => {
+      self.shared.drain_core_always()
+      return Err(message)
+    }
+  }
+  self.shared.drain_core_locked()
+  Ok({
+    participant: self,
+    id,
+    topic_name: dds_topic_name,
+    type_name: dds_type_name,
+    type_hash,
+    qos,
     closed: false,
   })
 }

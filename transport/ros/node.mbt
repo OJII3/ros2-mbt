@@ -4,7 +4,8 @@
 /// The participant owns the DDSI sockets and core state; the node owns the
 /// subscription callbacks, user timers, and the service, action, and
 /// parameter client/server wrappers created through it. The participant
-/// driver is not started here; `Executor::spin` starts it.
+/// driver is not started here; `Executor::spin` starts it, or
+/// `RosNode::spawn_driver` can start it directly without an executor.
 pub struct RosNode {
   priv participant : @runtime.DdsParticipant
   priv subscriptions : Array[RosNodeSubscriptionState]
@@ -104,6 +105,19 @@ fn RosNode::ensure_open(self : RosNode) -> Result[Unit, @errors.RosError] {
 /// Return the RMW graph snapshot from the underlying runtime participant.
 pub fn RosNode::graph(self : RosNode) -> @rmw.Graph {
   self.participant.graph()
+}
+
+///|
+/// Spawn the node's runtime participant driver into `group`.
+///
+/// This drives endpoint discovery, outgoing datagrams, and incoming samples
+/// without attaching the node to an `Executor`. It is a no-op when the node is
+/// closed or its participant driver already started.
+pub fn RosNode::spawn_driver(self : RosNode, group : @async.TaskGroup) -> Unit {
+  if self.closed {
+    return
+  }
+  self.participant.spawn_driver(group)
 }
 
 ///|
@@ -436,12 +450,14 @@ fn RosNode::mark_closed(self : RosNode) -> Unit {
   for timer in self.timers {
     timer.active = false
   }
+  self.timers.clear()
   for subscription in self.subscriptions {
     if subscription.active {
       subscription.active = false
       ignore(subscription.handle.close())
     }
   }
+  self.subscriptions.clear()
   for client in self.service_clients {
     client.shutdown_with_node()
   }

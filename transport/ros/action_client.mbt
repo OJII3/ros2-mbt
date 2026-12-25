@@ -2,10 +2,11 @@
 /// A ROS 2 action client composed from three runtime service clients and two
 /// runtime subscriptions.
 ///
-/// Creation waits (bounded by `timeout_ms`) until the three service clients
-/// match a remote action server and the feedback/status subscriptions match a
-/// remote publication. The typed methods exchange typed goal, result, and
+/// Creation only allocates the runtime handles and does not require a running
+/// participant driver. The typed methods exchange typed goal, result, and
 /// feedback values; the `*_payload` methods accept and return serialized CDR.
+/// Each operation waits (bounded by `timeout_ms`) for the endpoints it needs
+/// to match before it sends a request.
 pub struct RosActionClient {
   priv participant : @runtime.DdsParticipant
   priv action : @ros_types.RosAction
@@ -102,84 +103,67 @@ fn ros_action_feedback_qos() -> @rmw.Qos {
 
 ///|
 fn ros_action_status_qos() -> @rmw.Qos {
-  @rmw.Qos::reliable(depth=1)
+  @rmw.Qos::transient_local(depth=1)
 }
 
 ///|
-async fn ros_wait_for_action_client_ready(
-  participant : @runtime.DdsParticipant,
-  send_goal_client : @runtime.ClientHandle,
-  get_result_client : @runtime.ClientHandle,
-  cancel_goal_client : @runtime.ClientHandle,
-  feedback_subscription : @runtime.SubscriptionHandle,
-  status_subscription : @runtime.SubscriptionHandle,
-  timeout_ms : Int32,
+/// Wait until `predicate` accepts the current match state, the client closes,
+/// or `timeout_ms` elapses.
+async fn RosActionClient::wait_ready(
+  self : RosActionClient,
+  predicate : () -> Bool,
 ) -> Result[Unit, @errors.RosError] {
-  let all_active = fn() {
-    send_goal_client.is_active() &&
-    get_result_client.is_active() &&
-    cancel_goal_client.is_active() &&
-    feedback_subscription.is_active() &&
-    status_subscription.is_active()
-  }
-  if !all_active() {
-    return Err(
-      @errors.RosError::invalid_state("the ROS action client is closed"),
-    )
+  if self.ensure_open() is Err(message) {
+    return Err(message)
   }
   let result = ros_wait_for_graph_condition(
-    participant,
+    self.participant,
     fn() {
-      if !all_active() {
+      if self.closed ||
+        !self.send_goal_client.is_active() ||
+        !self.get_result_client.is_active() ||
+        !self.cancel_goal_client.is_active() ||
+        !self.feedback_subscription.is_active() ||
+        !self.status_subscription.is_active() {
         return true
       }
-      let send_goal_matched = match send_goal_client.matched_server_count() {
-        Ok(count) => count > 0
-        Err(_) => true
-      }
-      let get_result_matched = match get_result_client.matched_server_count() {
-        Ok(count) => count > 0
-        Err(_) => true
-      }
-      let cancel_goal_matched = match
-        cancel_goal_client.matched_server_count() {
-        Ok(count) => count > 0
-        Err(_) => true
-      }
-      let feedback_matched = match
-        feedback_subscription.matched_publication_count() {
-        Ok(count) => count > 0
-        Err(_) => true
-      }
-      let status_matched = match
-        status_subscription.matched_publication_count() {
-        Ok(count) => count > 0
-        Err(_) => true
-      }
-      send_goal_matched &&
-      get_result_matched &&
-      cancel_goal_matched &&
-      feedback_matched &&
-      status_matched
+      predicate()
     },
-    timeout_ms,
+    self.timeout_ms,
   )
   match result {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
-  if !all_active() {
-    return Err(
-      @errors.RosError::invalid_state("the ROS action client is closed"),
-    )
+  if self.ensure_open() is Err(message) {
+    return Err(message)
   }
   Ok(())
 }
 
 ///|
-/// Create an action client from runtime handles and wait for the remote
-/// action server endpoints to match.
-async fn RosActionClient::create(
+/// Wait until SendGoal can be delivered and feedback/status publications are
+/// matched so the server's status and feedback are not lost.
+async fn RosActionClient::wait_for_send_goal_ready(
+  self : RosActionClient,
+) -> Result[Unit, @errors.RosError] {
+  let send_goal_client = self.send_goal_client
+  let feedback_subscription = self.feedback_subscription
+  let status_subscription = self.status_subscription
+  self.wait_ready(fn() {
+    ros_client_matched(send_goal_client) &&
+    ros_subscription_matched(feedback_subscription) &&
+    ros_subscription_matched(status_subscription)
+  })
+}
+
+///|
+/// Create an action client from runtime handles.
+///
+/// This only allocates the handles and never waits for discovery or a running
+/// participant driver; `timeout_ms` is stored and used by the operations that
+/// wait for the matching endpoints.
+fn RosActionClient::create(
   participant : @runtime.DdsParticipant,
   action : @ros_types.RosAction,
   type_hashes : @ros_types.RosActionTypeHashes,
@@ -249,12 +233,11 @@ async fn RosActionClient::create(
     }
   }
   let status_subscription = match
-    participant.create_subscription(
-      ros_topic_subscription_options(
-        action.status_topic(),
-        type_hashes.status(),
-        ros_action_status_qos(),
-      ),
+    participant.create_internal_subscription(
+      action.status_topic().dds_name(),
+      action.status_topic().dds_type_name(),
+      ros_action_status_qos(),
+      type_hashes.status(),
     ) {
     Ok(value) => value
     Err(message) => {
@@ -262,21 +245,6 @@ async fn RosActionClient::create(
       ignore(get_result_client.close())
       ignore(cancel_goal_client.close())
       ignore(feedback_subscription.close())
-      return Err(message)
-    }
-  }
-  let ready = ros_wait_for_action_client_ready(
-    participant, send_goal_client, get_result_client, cancel_goal_client, feedback_subscription,
-    status_subscription, timeout_ms,
-  )
-  match ready {
-    Ok(_) => ()
-    Err(message) => {
-      ignore(send_goal_client.close())
-      ignore(get_result_client.close())
-      ignore(cancel_goal_client.close())
-      ignore(feedback_subscription.close())
-      ignore(status_subscription.close())
       return Err(message)
     }
   }
@@ -408,6 +376,10 @@ pub async fn RosActionClient::request_send_goal_payload(
 ) -> Result[Bytes, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
+  }
+  match self.wait_for_send_goal_ready() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
   }
   ros_action_client_request(
     self.participant,

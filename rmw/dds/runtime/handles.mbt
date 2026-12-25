@@ -55,6 +55,10 @@ fn publisher_close_impl(
   if self.closed {
     return Ok(())
   }
+  // Mark the handle closed before touching the core. The core removes the
+  // local endpoint and detaches targets even when disposing the SEDP endpoint
+  // reports an error, so the handle must never become retryable and leave a
+  // ghost endpoint behind. The first close still reports that error.
   self.closed = true
   if self.participant.is_closed() {
     return Ok(())
@@ -203,6 +207,8 @@ fn subscription_close_impl(
   if self.closed {
     return Ok(())
   }
+  // See `publisher_close_impl`: the core cleans up the endpoint on failure, so
+  // the handle stays closed and only the first close returns an error.
   self.closed = true
   if self.participant.is_closed() {
     return Ok(())
@@ -409,6 +415,8 @@ fn client_close_impl(self : ClientHandle) -> Result[Unit, @errors.RosError] {
   if self.closed {
     return Ok(())
   }
+  // See `publisher_close_impl`: both request/response endpoints are cleaned up
+  // by the core even when closing reports an error.
   self.closed = true
   if self.participant.is_closed() {
     return Ok(())
@@ -602,6 +610,8 @@ fn service_close_impl(self : ServiceHandle) -> Result[Unit, @errors.RosError] {
   if self.closed {
     return Ok(())
   }
+  // See `publisher_close_impl`: both request/response endpoints are cleaned up
+  // by the core even when closing reports an error.
   self.closed = true
   if self.participant.is_closed() {
     return Ok(())

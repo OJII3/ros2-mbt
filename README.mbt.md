@@ -327,9 +327,6 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
   transient-local durability are modeled, remote endpoints advertising them are
   rejected in QoS conversion/matching and omitted from the graph, and user
   topics support only volatile durability.
-- Action feedback/status topics use reliable volatile durability in the new
-  runtime because user topics are volatile-only; ROS 2 peers that require
-  transient-local action status durability may not match.
 - A finite local lifespan is unsupported because the DDS backend does not
   enforce lifespan; local topic and service profiles with a finite lifespan are
   rejected, while remote finite lifespan is parsed and reported in SEDP QoS.

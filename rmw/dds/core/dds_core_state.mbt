@@ -3,7 +3,7 @@
 priv struct CoreWriterTarget {
   endpoint_guid : @rtps_core.Guid
   remote_prefix : @rtps_core.GuidPrefix
-  destinations : Array[@rtps_core.Locator]
+  mut destinations : Array[@rtps_core.Locator]
   writer : CoreWriter
   mut next_heartbeat_ms : Int64?
 }
@@ -38,7 +38,7 @@ priv struct CorePublisher {
 /// One local subscription matched to one discovered remote publication.
 priv struct CoreReaderTarget {
   endpoint_guid : @rtps_core.Guid
-  destinations : Array[@rtps_core.Locator]
+  mut destinations : Array[@rtps_core.Locator]
   reader : CoreReader
 }
 
