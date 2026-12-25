@@ -65,6 +65,12 @@ pub const INFO_TIMESTAMP_FLAG_INVALIDATE : Byte = 0x02
 
 pub const INFO_TIMESTAMP_FLAG_LITTLE_ENDIAN : Byte = 0x01
 
+pub const IPV4_HEADER_LENGTH : Int32 = 20
+
+pub const IPV4_MTU : Int32 = 1500
+
+pub const IPV4_UDP_PAYLOAD_BUDGET : Int32 = 1472
+
 pub const LOCATOR_KIND_UDP_V4 : Int32 = 1
 
 pub const LOCATOR_KIND_UDP_V6 : Int32 = 2
@@ -163,6 +169,8 @@ pub const RELIABLE_READER_MAX_GAP_RANGES : Int32 = 256
 
 pub const RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW : Int32 = 256
 
+pub const RELIABLE_WRITER_DATA_DATAGRAM_OVERHEAD : Int32 = 24
+
 pub const RELIABLE_WRITER_DEFAULT_FRAGMENT_SIZE : Int32 = 1200
 
 pub const RELIABLE_WRITER_DEFAULT_MAX_HISTORY_BYTES : Int32 = 16777216
@@ -170,6 +178,14 @@ pub const RELIABLE_WRITER_DEFAULT_MAX_HISTORY_BYTES : Int32 = 16777216
 pub const RELIABLE_WRITER_DEFAULT_MAX_HISTORY_SAMPLES : Int32 = 1024
 
 pub const RELIABLE_WRITER_DEFAULT_MAX_READER_CONTROLS : Int32 = 256
+
+pub const RELIABLE_WRITER_FRAGMENT_DATAGRAM_HEADROOM : Int32 = 200
+
+pub const RELIABLE_WRITER_FRAGMENT_DATAGRAM_OVERHEAD : Int32 = 72
+
+pub const RELIABLE_WRITER_FRAGMENT_SIZE : Int32 = 1200
+
+pub const RTPS_INFO_DESTINATION_BODY_LENGTH : Int32 = 12
 
 pub const SAMPLE_IDENTITY_UNKNOWN_SEQUENCE : Int64 = -4294967296
 
@@ -182,6 +198,8 @@ pub const STATUS_INFO_UNREGISTERED : UInt32 = 0x00000002
 pub const SUBMESSAGE_FLAG_LITTLE_ENDIAN : Byte = 0x01
 
 pub const SUBMESSAGE_HEADER_LENGTH : Int32 = 4
+
+pub const UDP_HEADER_LENGTH : Int32 = 8
 
 pub fn bitmap_contains(Array[UInt32], Int32) -> Bool
 
@@ -203,7 +221,15 @@ pub fn ddsi_user_multicast_port(UInt32) -> Result[Int32, @errors.RosError]
 
 pub fn ddsi_user_unicast_port(UInt32, UInt32) -> Result[Int32, @errors.RosError]
 
+pub fn destination_contexts(Message) -> Result[Array[GuidPrefix?], @errors.RosError]
+
+pub fn destination_matches(GuidPrefix?, GuidPrefix?) -> Bool
+
+pub fn guid_prefix_is_unknown(GuidPrefix) -> Bool
+
 pub fn reliable_control_count_is_new(UInt32?, UInt32) -> Bool
+
+pub fn reliable_writer_data_fits_datagram(DataSubmessage) -> Bool
 
 // Errors
 
@@ -271,6 +297,13 @@ pub fn DataFragSubmessage::with_inline_qos(Self, Bytes) -> Self
 pub fn DataFragSubmessage::writer_id(Self) -> EntityId
 pub fn DataFragSubmessage::writer_sequence_number(Self) -> Int64
 
+pub struct DataReaderState {
+  // private fields
+}
+pub fn DataReaderState::handle_message(Self, Message) -> Result[DataSubmessage?, @errors.RosError]
+pub fn DataReaderState::incoming_sample_upper_bound(Self, Message) -> Int32
+pub fn DataReaderState::new(RtpsReaderStateConfig) -> Self
+
 #derive(Eq, @debug.Debug)
 pub struct DataSubmessage {
   flags : Byte
@@ -305,6 +338,17 @@ pub fn DataSubmessage::with_related_sample_identity(Self, SampleIdentity) -> Sel
 pub fn DataSubmessage::with_status_info(Self, UInt32) -> Self
 pub fn DataSubmessage::writer_id(Self) -> EntityId
 pub fn DataSubmessage::writer_sequence_number(Self) -> Int64
+
+pub struct DataWriterState {
+  // private fields
+}
+pub fn DataWriterState::commit_write(Self) -> Unit
+pub fn DataWriterState::commit_write_at(Self, Int64) -> Result[Unit, @errors.RosError]
+pub fn DataWriterState::messages_for_write(Self, Bytes) -> Result[Array[Message], @errors.RosError]
+pub fn DataWriterState::messages_for_write_at(Self, Int64, Bytes) -> Result[Array[Message], @errors.RosError]
+pub fn DataWriterState::new(RtpsWriterStateConfig) -> Result[Self, @errors.RosError]
+pub fn DataWriterState::next_sequence_number(Self) -> Int64
+pub fn DataWriterState::with_reader_prefix(Self, GuidPrefix) -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct EntityId {
@@ -672,6 +716,41 @@ pub fn ReliablePreparedWrite::fragmented(Self) -> Bool
 pub fn ReliablePreparedWrite::sample_identity(Self, GuidPrefix) -> Result[SampleIdentity, @errors.RosError]
 pub fn ReliablePreparedWrite::sequence_number(Self) -> Int64
 
+pub struct ReliableReaderSessionOutcome {
+  // private fields
+}
+pub fn ReliableReaderSessionOutcome::accepted_heartbeats(Self) -> Array[(HeartbeatSubmessage, Locator)]
+pub fn ReliableReaderSessionOutcome::control_messages(Self) -> Array[Message]
+pub fn ReliableReaderSessionOutcome::error(Self) -> @errors.RosError?
+
+pub struct ReliableReaderSessionState {
+  // private fields
+}
+pub fn ReliableReaderSessionState::destinations(Self) -> Array[Locator]
+pub fn ReliableReaderSessionState::drain_pending_samples(Self) -> Array[(DataSubmessage, Locator)]
+pub fn ReliableReaderSessionState::guid_prefix(Self) -> GuidPrefix
+pub fn ReliableReaderSessionState::handle_data_message_sync(Self, Message, Locator) -> Array[(DataSubmessage, Locator)]
+pub fn ReliableReaderSessionState::incoming_sample_upper_bound(Self, Message) -> Int32
+pub fn ReliableReaderSessionState::new(ReliableReaderSessionStateConfig) -> Result[Self, @errors.RosError]
+pub fn ReliableReaderSessionState::pending_sample_count(Self) -> Int32
+pub fn ReliableReaderSessionState::process_message(Self, Message, Locator) -> ReliableReaderSessionOutcome
+pub fn ReliableReaderSessionState::push_pending_heartbeat(Self, HeartbeatSubmessage, Locator) -> Unit
+pub fn ReliableReaderSessionState::retained_sample_count(Self) -> Int32
+pub fn ReliableReaderSessionState::sample_count(Self) -> Int32
+pub fn ReliableReaderSessionState::take_pending_heartbeat(Self) -> (HeartbeatSubmessage, Locator)?
+pub fn ReliableReaderSessionState::take_pending_sample(Self) -> (DataSubmessage, Locator)?
+pub fn ReliableReaderSessionState::vendor_id(Self) -> VendorId
+pub fn ReliableReaderSessionState::writer_prefix(Self) -> GuidPrefix
+
+pub(all) struct ReliableReaderSessionStateConfig {
+  guid_prefix : GuidPrefix
+  vendor_id : VendorId
+  reader_id : EntityId
+  writer_id : EntityId
+  writer_prefix : GuidPrefix
+  destinations : Array[Locator]
+}
+
 pub struct ReliableWriterControlPlan {
   // private fields
 }
@@ -681,6 +760,21 @@ pub fn ReliableWriterControlPlan::messages(Self) -> Array[Message]
 pub(all) enum ReliableWriterHistoryPolicy {
   KeepAll
   KeepLast
+}
+
+pub(all) struct RtpsReaderStateConfig {
+  reader_id : EntityId
+  writer_id : EntityId
+  writer_prefix : GuidPrefix?
+  participant_prefix : GuidPrefix?
+}
+
+pub(all) struct RtpsWriterStateConfig {
+  guid_prefix : GuidPrefix
+  vendor_id : VendorId
+  reader_id : EntityId
+  writer_id : EntityId
+  first_sequence_number : Int64
 }
 
 #derive(Eq, @debug.Debug)

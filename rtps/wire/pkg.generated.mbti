@@ -48,12 +48,6 @@ pub fn DataReader::local_addr(Self) -> @socket.Addr
 pub fn DataReader::new(RtpsReaderConfig) -> Self
 pub async fn DataReader::receive(Self) -> Result[(@core.DataSubmessage, @socket.Addr), @errors.RosError]
 
-pub struct DataReaderState {
-  // private fields
-}
-pub fn DataReaderState::handle_message(Self, @core.Message) -> Result[@core.DataSubmessage?, @errors.RosError]
-pub fn DataReaderState::new(RtpsReaderStateConfig) -> Self
-
 pub struct DataWriter {
   // private fields
 }
@@ -63,17 +57,6 @@ pub fn DataWriter::next_sequence_number(Self) -> Int64
 pub fn DataWriter::prepare_write_at(Self, Int64, Bytes) -> Result[Array[@core.Message], @errors.RosError]
 pub async fn DataWriter::send_prepared_write(Self, Array[@core.Message]) -> Result[Unit, @errors.RosError]
 pub async fn DataWriter::write(Self, Bytes) -> Result[Unit, @errors.RosError]
-
-pub struct DataWriterState {
-  // private fields
-}
-pub fn DataWriterState::commit_write(Self) -> Unit
-pub fn DataWriterState::commit_write_at(Self, Int64) -> Result[Unit, @errors.RosError]
-pub fn DataWriterState::messages_for_write(Self, Bytes) -> Result[Array[@core.Message], @errors.RosError]
-pub fn DataWriterState::messages_for_write_at(Self, Int64, Bytes) -> Result[Array[@core.Message], @errors.RosError]
-pub fn DataWriterState::new(RtpsWriterStateConfig) -> Result[Self, @errors.RosError]
-pub fn DataWriterState::next_sequence_number(Self) -> Int64
-pub fn DataWriterState::with_reader_prefix(Self, @core.GuidPrefix) -> Self
 
 pub struct ReliableDataReaderSession {
   // private fields
@@ -143,13 +126,6 @@ pub(all) struct RtpsReaderSessionConfig {
   destinations : Array[@socket.Addr]
 }
 
-pub(all) struct RtpsReaderStateConfig {
-  reader_id : @core.EntityId
-  writer_id : @core.EntityId
-  writer_prefix : @core.GuidPrefix?
-  participant_prefix : @core.GuidPrefix?
-}
-
 pub(all) struct RtpsWriterConfig {
   socket : Udp
   guid_prefix : @core.GuidPrefix
@@ -158,14 +134,6 @@ pub(all) struct RtpsWriterConfig {
   writer_id : @core.EntityId
   destinations : Array[@socket.Addr]
   reader_prefix : @core.GuidPrefix?
-  first_sequence_number : Int64
-}
-
-pub(all) struct RtpsWriterStateConfig {
-  guid_prefix : @core.GuidPrefix
-  vendor_id : @core.VendorId
-  reader_id : @core.EntityId
-  writer_id : @core.EntityId
   first_sequence_number : Int64
 }
 
@@ -187,6 +155,5 @@ pub async fn Udp::send_to(Self, Bytes, @socket.Addr) -> Result[Unit, @errors.Ros
 pub fn Udp::set_multicast_interface(Self, @socket.IpAddr) -> Result[Unit, @errors.RosError]
 
 // Type aliases
-pub using @core {type ReliableDataReader}
 
 // Traits

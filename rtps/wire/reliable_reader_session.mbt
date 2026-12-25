@@ -3,15 +3,8 @@
 /// only DATA samples, so unrelated RTPS traffic can share the same socket.
 pub struct ReliableDataReaderSession {
   priv socket : Udp
-  priv guid_prefix : @core.GuidPrefix
-  priv vendor_id : @core.VendorId
   priv destinations : Array[@socket.Addr]
-  priv writer_prefix : @core.GuidPrefix
-  priv state : ReliableDataReader
-  priv mut pending_samples : Array[(@core.DataSubmessage, @socket.Addr)]
-  priv mut pending_sample_index : Int32
-  priv mut pending_heartbeats : Array[(@core.HeartbeatSubmessage, @socket.Addr)]
-  priv mut pending_heartbeat_index : Int32
+  priv state : @core.ReliableReaderSessionState
 }
 
 ///|
@@ -35,41 +28,48 @@ pub(all) struct RtpsReaderSessionConfig {
 pub fn ReliableDataReaderSession::new(
   config : RtpsReaderSessionConfig,
 ) -> Result[ReliableDataReaderSession, @errors.RosError] {
-  if config.destinations.length() == 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "a reliable RTPS reader requires at least one destination",
-      ),
-    )
+  let destinations : Array[@core.Locator] = []
+  for destination in config.destinations {
+    match ddsi_udp_locator(destination) {
+      Ok(locator) => destinations.push(locator)
+      Err(message) => return Err(message)
+    }
   }
-  Ok({
-    socket: config.socket,
-    guid_prefix: config.guid_prefix,
-    vendor_id: config.vendor_id,
-    destinations: config.destinations.copy(),
-    writer_prefix: config.writer_prefix,
-    state: ReliableDataReader::new(config.reader_id, config.writer_id),
-    pending_samples: [],
-    pending_sample_index: 0,
-    pending_heartbeats: [],
-    pending_heartbeat_index: 0,
-  })
+  let state = match
+    @core.ReliableReaderSessionState::new({
+      guid_prefix: config.guid_prefix,
+      vendor_id: config.vendor_id,
+      reader_id: config.reader_id,
+      writer_id: config.writer_id,
+      writer_prefix: config.writer_prefix,
+      destinations,
+    }) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok({ socket: config.socket, destinations: config.destinations.copy(), state, })
+}
+
+///|
+/// Convert a source locator produced by the sans-I/O state back into a socket
+/// address. The state only stores locators derived from UDP/IPv4 addresses.
+fn socket_addr_of_locator(locator : @core.Locator) -> @socket.Addr {
+  let address = locator.address()
+  let ip : UInt32 = (address[12].to_int().reinterpret_as_uint() << 24) |
+    (address[13].to_int().reinterpret_as_uint() << 16) |
+    (address[14].to_int().reinterpret_as_uint() << 8) |
+    address[15].to_int().reinterpret_as_uint()
+  udp_ipv4_addr(ip, locator.port().reinterpret_as_int())
 }
 
 ///|
 fn ReliableDataReaderSession::take_pending_sample(
   self : ReliableDataReaderSession,
 ) -> (@core.DataSubmessage, @socket.Addr)? {
-  if self.pending_sample_index >= self.pending_samples.length() {
-    return None
+  match self.state.take_pending_sample() {
+    Some((data, locator)) => Some((data, socket_addr_of_locator(locator)))
+    None => None
   }
-  let result = self.pending_samples[self.pending_sample_index]
-  self.pending_sample_index += 1
-  if self.pending_sample_index == self.pending_samples.length() {
-    self.pending_samples = []
-    self.pending_sample_index = 0
-  }
-  Some(result)
 }
 
 ///|
@@ -77,13 +77,9 @@ fn ReliableDataReaderSession::drain_pending_samples(
   self : ReliableDataReaderSession,
 ) -> Array[(@core.DataSubmessage, @socket.Addr)] {
   let result : Array[(@core.DataSubmessage, @socket.Addr)] = []
-  if self.pending_sample_index < self.pending_samples.length() {
-    for index in self.pending_sample_index..<self.pending_samples.length() {
-      result.push(self.pending_samples[index])
-    }
+  for (data, locator) in self.state.drain_pending_samples() {
+    result.push((data, socket_addr_of_locator(locator)))
   }
-  self.pending_samples = []
-  self.pending_sample_index = 0
   result
 }
 
@@ -91,16 +87,11 @@ fn ReliableDataReaderSession::drain_pending_samples(
 fn ReliableDataReaderSession::take_pending_heartbeat(
   self : ReliableDataReaderSession,
 ) -> (@core.HeartbeatSubmessage, @socket.Addr)? {
-  if self.pending_heartbeat_index >= self.pending_heartbeats.length() {
-    return None
+  match self.state.take_pending_heartbeat() {
+    Some((heartbeat, locator)) =>
+      Some((heartbeat, socket_addr_of_locator(locator)))
+    None => None
   }
-  let result = self.pending_heartbeats[self.pending_heartbeat_index]
-  self.pending_heartbeat_index += 1
-  if self.pending_heartbeat_index == self.pending_heartbeats.length() {
-    self.pending_heartbeats = []
-    self.pending_heartbeat_index = 0
-  }
-  Some(result)
 }
 
 ///|
@@ -128,56 +119,17 @@ async fn ReliableDataReaderSession::send_control_messages(
 }
 
 ///|
-async fn ReliableDataReaderSession::acknowledge_heartbeat(
-  self : ReliableDataReaderSession,
-  heartbeat : @core.HeartbeatSubmessage,
-) -> Result[Unit, @errors.RosError] {
-  let acknacks = match self.state.acknacks_for_heartbeat(heartbeat) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let messages : Array[@core.Message] = []
-  for acknack in acknacks {
-    messages.push(
-      acknack
-      .to_message(self.guid_prefix, self.vendor_id)
-      .with_destination_guid_prefix(self.writer_prefix),
-    )
-  }
-  self.send_control_messages(messages)
-}
-
-///|
-async fn ReliableDataReaderSession::acknowledge_heartbeat_frag(
-  self : ReliableDataReaderSession,
-  heartbeat : @core.HeartbeatFragSubmessage,
-) -> Result[Unit, @errors.RosError] {
-  let nackfrags = match self.state.nackfrags_for_heartbeat_frag(heartbeat) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let messages : Array[@core.Message] = []
-  for nackfrag in nackfrags {
-    messages.push(
-      nackfrag
-      .to_message(self.guid_prefix, self.vendor_id)
-      .with_destination_guid_prefix(self.writer_prefix),
-    )
-  }
-  self.send_control_messages(messages)
-}
-
-///|
 /// Shared datagram/submessage dispatch used by all receive APIs. Accepted
-/// samples are queued before any control send is attempted, so an ACK send
-/// failure cannot discard an already accepted sample. Malformed submessages
-/// are skipped; fatal socket/I/O errors are returned to the caller.
+/// samples are queued by the sans-I/O state before any control send is
+/// attempted, so an ACK send failure cannot discard an already accepted sample.
+/// Malformed submessages are skipped; fatal socket/I/O errors are returned to
+/// the caller.
 async fn ReliableDataReaderSession::process_message(
   self : ReliableDataReaderSession,
   message : @core.Message,
   source : @socket.Addr,
   control_writer : ReliableDataWriter?,
-) -> Result[Array[(@core.HeartbeatSubmessage, @socket.Addr)], @errors.RosError] {
+) -> Result[Array[(@core.HeartbeatSubmessage, @core.Locator)], @errors.RosError] {
   let mut first_error : @errors.RosError? = None
   match control_writer {
     Some(writer) =>
@@ -187,132 +139,30 @@ async fn ReliableDataReaderSession::process_message(
       }
     None => ()
   }
-  let accepted_heartbeats : Array[(@core.HeartbeatSubmessage, @socket.Addr)] = []
-  let destinations = match transport_destination_contexts(message) {
+  let source_locator = match ddsi_udp_locator(source) {
     Ok(value) => value
-    Err(_) => return Ok(accepted_heartbeats)
+    Err(error) => return Err(error)
   }
-  let submessages = message.submessages_view()
-  let header_prefix = message.header().guid_prefix()
-  for index in 0..<submessages.length() {
-    let submessage = submessages[index]
-    if destinations.length() > 0 &&
-      !transport_destination_matches(
-        destinations[index],
-        Some(self.guid_prefix),
-      ) {
-      continue
-    }
-    match submessage.id() {
-      Data => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        let data = match @core.DataSubmessage::from_submessage(submessage) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        match self.state.accept_data(data) {
-          Ok(Accepted) => self.pending_samples.push((data, source))
-          Ok(Duplicate) => ()
-          Err(_) => ()
-        }
+  let outcome = self.state.process_message(message, source_locator)
+  match outcome.error() {
+    Some(error) =>
+      match first_error {
+        None => first_error = Some(error)
+        Some(_) => ()
       }
-      DataFrag => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        let fragment = match
-          @core.DataFragSubmessage::from_submessage(submessage) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        match self.state.accept_data_frag(fragment) {
-          Ok(Some(data)) => self.pending_samples.push((data, source))
-          Ok(None) => ()
-          Err(_) => ()
-        }
+    None => ()
+  }
+  match self.send_control_messages(outcome.control_messages()) {
+    Ok(_) => ()
+    Err(error) =>
+      match first_error {
+        None => first_error = Some(error)
+        Some(_) => ()
       }
-      Gap => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        match @core.GapSubmessage::from_submessage(submessage) {
-          Ok(gap) => ignore(self.state.accept_gap(gap))
-          Err(_) => ()
-        }
-      }
-      Heartbeat => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        let heartbeat = match
-          @core.HeartbeatSubmessage::from_submessage(submessage) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        if (
-            heartbeat.reader_id() != self.state.reader_id() &&
-            heartbeat.reader_id() != @core.EntityId::unknown()
-          ) ||
-          heartbeat.writer_id() != self.state.writer_id() {
-          continue
-        }
-        let ack_result = self.acknowledge_heartbeat(heartbeat)
-        match ack_result {
-          Ok(_) => accepted_heartbeats.push((heartbeat, source))
-          Err(error) =>
-            match first_error {
-              None => first_error = Some(error)
-              Some(_) => ()
-            }
-        }
-      }
-      HeartbeatFrag => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        let heartbeat = match
-          @core.HeartbeatFragSubmessage::from_submessage(submessage) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        if (
-            heartbeat.reader_id() != self.state.reader_id() &&
-            heartbeat.reader_id() != @core.EntityId::unknown()
-          ) ||
-          heartbeat.writer_id() != self.state.writer_id() {
-          continue
-        }
-        let ack_result = self.acknowledge_heartbeat_frag(heartbeat)
-        match ack_result {
-          Ok(_) => ()
-          Err(error) =>
-            match first_error {
-              None => first_error = Some(error)
-              Some(_) => ()
-            }
-        }
-      }
-      _ => ()
-    }
   }
   match first_error {
     Some(error) => Err(error)
-    None => Ok(accepted_heartbeats)
-  }
-}
-
-///|
-/// Number of accepted samples retained in the reader until the next drain.
-fn ReliableDataReaderSession::pending_sample_count(
-  self : ReliableDataReaderSession,
-) -> Int32 {
-  let remaining = self.pending_samples.length() - self.pending_sample_index
-  if remaining < 0 {
-    0
-  } else {
-    remaining
+    None => Ok(outcome.accepted_heartbeats())
   }
 }
 
@@ -323,54 +173,7 @@ pub fn ReliableDataReaderSession::incoming_sample_upper_bound(
   self : ReliableDataReaderSession,
   message : @core.Message,
 ) -> Int32 {
-  let mut count = self.pending_sample_count()
-  let destinations = match transport_destination_contexts(message) {
-    Ok(value) => value
-    Err(_) => return count
-  }
-  let submessages = message.submessages_view()
-  let header_prefix = message.header().guid_prefix()
-  for index in 0..<submessages.length() {
-    let submessage = submessages[index]
-    if destinations.length() > 0 &&
-      !transport_destination_matches(
-        destinations[index],
-        Some(self.guid_prefix),
-      ) {
-      continue
-    }
-    if header_prefix != self.writer_prefix {
-      continue
-    }
-    match submessage.id() {
-      Data =>
-        match @core.DataSubmessage::from_submessage(submessage) {
-          Ok(data) =>
-            if (
-                data.reader_id() == self.state.reader_id() ||
-                data.reader_id() == @core.EntityId::unknown()
-              ) &&
-              data.writer_id() == self.state.writer_id() {
-              count += 1
-            }
-          Err(_) => ()
-        }
-      DataFrag =>
-        match @core.DataFragSubmessage::from_submessage(submessage) {
-          Ok(fragment) =>
-            if (
-                fragment.reader_id() == self.state.reader_id() ||
-                fragment.reader_id() == @core.EntityId::unknown()
-              ) &&
-              fragment.writer_id() == self.state.writer_id() {
-              count += 1
-            }
-          Err(_) => ()
-        }
-      _ => ()
-    }
-  }
-  count
+  self.state.incoming_sample_upper_bound(message)
 }
 
 ///|
@@ -400,64 +203,16 @@ pub fn ReliableDataReaderSession::handle_data_message_sync(
   message : @core.Message,
   source : @socket.Addr,
 ) -> Array[(@core.DataSubmessage, @socket.Addr)] {
-  let destinations = match transport_destination_contexts(message) {
+  let source_locator = match ddsi_udp_locator(source) {
     Ok(value) => value
     Err(_) => return self.drain_pending_samples()
   }
-  let submessages = message.submessages_view()
-  let header_prefix = message.header().guid_prefix()
-  for index in 0..<submessages.length() {
-    let submessage = submessages[index]
-    if destinations.length() > 0 &&
-      !transport_destination_matches(
-        destinations[index],
-        Some(self.guid_prefix),
-      ) {
-      continue
-    }
-    match submessage.id() {
-      Data => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        let data = match @core.DataSubmessage::from_submessage(submessage) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        match self.state.accept_data(data) {
-          Ok(Accepted) => self.pending_samples.push((data, source))
-          Ok(Duplicate) => ()
-          Err(_) => ()
-        }
-      }
-      DataFrag => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        let fragment = match
-          @core.DataFragSubmessage::from_submessage(submessage) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        match self.state.accept_data_frag(fragment) {
-          Ok(Some(data)) => self.pending_samples.push((data, source))
-          Ok(None) => ()
-          Err(_) => ()
-        }
-      }
-      Gap => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        match @core.GapSubmessage::from_submessage(submessage) {
-          Ok(gap) => ignore(self.state.accept_gap(gap))
-          Err(_) => ()
-        }
-      }
-      _ => ()
-    }
+  let samples = self.state.handle_data_message_sync(message, source_locator)
+  let result : Array[(@core.DataSubmessage, @socket.Addr)] = []
+  for (data, locator) in samples {
+    result.push((data, socket_addr_of_locator(locator)))
   }
-  self.drain_pending_samples()
+  result
 }
 
 ///|
@@ -485,7 +240,7 @@ async fn ReliableDataReaderSession::receive_next_data(
   while true {
     match self.take_pending_sample() {
       Some((data, source)) => {
-        let identity = match data.sample_identity(self.writer_prefix) {
+        let identity = match data.sample_identity(self.state.writer_prefix()) {
           Ok(value) => value
           Err(message) => return Err(message)
         }
@@ -501,7 +256,7 @@ async fn ReliableDataReaderSession::receive_next_data(
     match self.process_message(message, source, control_writer) {
       Ok(_) => ()
       Err(message) =>
-        if self.pending_sample_count() == 0 {
+        if self.state.pending_sample_count() == 0 {
           return Err(message)
         }
     }
@@ -565,8 +320,8 @@ pub async fn ReliableDataReaderSession::receive_heartbeat(
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    for heartbeat in heartbeats {
-      self.pending_heartbeats.push(heartbeat)
+    for (heartbeat, locator) in heartbeats {
+      self.state.push_pending_heartbeat(heartbeat, locator)
     }
   } nobreak {
     Err(@errors.RosError::invalid_state("reliable reader stopped"))

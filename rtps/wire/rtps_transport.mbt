@@ -68,38 +68,3 @@ pub async fn receive_rtps_message_skipping_malformed(
     Err(@errors.RosError::invalid_state("RTPS receive loop stopped"))
   }
 }
-
-///|
-fn transport_guid_prefix_is_unknown(prefix : @core.GuidPrefix) -> Bool {
-  for byte in prefix.as_bytes() {
-    if byte != 0 {
-      return false
-    }
-  }
-  true
-}
-
-///|
-fn transport_destination_matches(
-  destination : @core.GuidPrefix?,
-  participant_prefix : @core.GuidPrefix?,
-) -> Bool {
-  match (destination, participant_prefix) {
-    (Some(destination), Some(participant_prefix)) if destination !=
-      participant_prefix &&
-      !transport_guid_prefix_is_unknown(destination) => false
-    _ => true
-  }
-}
-
-///|
-fn transport_destination_contexts(
-  message : @core.Message,
-) -> Result[Array[@core.GuidPrefix?], @errors.RosError] {
-  let submessages = message.submessages_view()
-  if submessages.any(fn(submessage) { submessage.id() == InfoDestination }) {
-    message.destination_contexts()
-  } else {
-    Ok([])
-  }
-}

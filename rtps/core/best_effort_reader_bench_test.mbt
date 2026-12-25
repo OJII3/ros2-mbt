@@ -21,7 +21,7 @@ test "bench best-effort reader state 512 DATA messages" (b : @bench.T) {
     messages.push(message)
   }
   b.bench(fn() {
-    let state = @wire.DataReaderState::new({
+    let state = @core.DataReaderState::new({
       reader_id,
       writer_id,
       writer_prefix: Some(prefix),

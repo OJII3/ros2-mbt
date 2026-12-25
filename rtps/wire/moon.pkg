@@ -6,10 +6,6 @@ import {
   "OJII3/ros2-mbt/errors",
 }
 
-import {
-  "moonbitlang/core/bench",
-} for "test"
-
 max_concurrent_tests = 1
 
 supported_targets = "native"

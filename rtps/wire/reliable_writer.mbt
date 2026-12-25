@@ -1,49 +1,4 @@
 ///|
-const IPV4_MTU : Int32 = 1500
-
-///|
-const IPV4_HEADER_LENGTH : Int32 = 20
-
-///|
-const UDP_HEADER_LENGTH : Int32 = 8
-
-///|
-const IPV4_UDP_PAYLOAD_BUDGET : Int32 = IPV4_MTU -
-  IPV4_HEADER_LENGTH -
-  UDP_HEADER_LENGTH
-
-///|
-const RTPS_INFO_DESTINATION_BODY_LENGTH : Int32 = 12
-
-///|
-const RELIABLE_WRITER_FRAGMENT_DATAGRAM_OVERHEAD : Int32 = @core.HEADER_LENGTH +
-  @core.SUBMESSAGE_HEADER_LENGTH +
-  @core.DATA_FRAG_FIXED_BODY_LENGTH +
-  @core.SUBMESSAGE_HEADER_LENGTH +
-  RTPS_INFO_DESTINATION_BODY_LENGTH
-
-///|
-const RELIABLE_WRITER_FRAGMENT_DATAGRAM_HEADROOM : Int32 = 200
-
-///|
-const RELIABLE_WRITER_DATA_DATAGRAM_OVERHEAD : Int32 = @core.HEADER_LENGTH +
-  @core.SUBMESSAGE_HEADER_LENGTH
-
-///|
-/// The caller drives HEARTBEAT transmission and passes decoded ACKNACKs to
-/// `handle_acknack`. This keeps scheduling and socket receive ownership in the
-/// application while providing the wire-level retransmission primitive.
-const RELIABLE_WRITER_FRAGMENT_SIZE : Int32 = IPV4_UDP_PAYLOAD_BUDGET -
-  RELIABLE_WRITER_FRAGMENT_DATAGRAM_OVERHEAD -
-  RELIABLE_WRITER_FRAGMENT_DATAGRAM_HEADROOM
-
-///|
-fn reliable_writer_data_fits_datagram(data : @core.DataSubmessage) -> Bool {
-  data.to_payload_length() + RELIABLE_WRITER_DATA_DATAGRAM_OVERHEAD <=
-  RELIABLE_WRITER_FRAGMENT_SIZE
-}
-
-///|
 /// A reliable sample prepared against the writer state but not yet committed.
 pub struct ReliableWriterPreparedWrite {
   priv inner : @core.ReliablePreparedWrite
@@ -96,8 +51,8 @@ fn reliable_data_writer_state_config(
   {
     ..base,
     reader_prefix,
-    fragment_size: RELIABLE_WRITER_FRAGMENT_SIZE,
-    datagram_fit_overhead: RELIABLE_WRITER_DATA_DATAGRAM_OVERHEAD,
+    fragment_size: @core.RELIABLE_WRITER_FRAGMENT_SIZE,
+    datagram_fit_overhead: @core.RELIABLE_WRITER_DATA_DATAGRAM_OVERHEAD,
   }
 }
 
@@ -416,7 +371,7 @@ async fn ReliableDataWriter::process_control_message(
   accept_acknack : Bool,
   accept_nackfrag : Bool,
 ) -> Result[(Bool, ReliableWriterControlEvent?), @errors.RosError] {
-  let destinations = match transport_destination_contexts(message) {
+  let destinations = match @core.destination_contexts(message) {
     Ok(value) => value
     Err(_) => return Ok((false, None))
   }
@@ -428,7 +383,7 @@ async fn ReliableDataWriter::process_control_message(
   for index in 0..<submessages.length() {
     let submessage = submessages[index]
     if destinations.length() > 0 &&
-      !transport_destination_matches(
+      !@core.destination_matches(
         destinations[index],
         Some(self.state.guid_prefix()),
       ) {
@@ -579,7 +534,7 @@ pub fn ReliableDataWriter::has_incoming_control_message(
   self : ReliableDataWriter,
   message : @core.Message,
 ) -> Bool {
-  let destinations = match transport_destination_contexts(message) {
+  let destinations = match @core.destination_contexts(message) {
     Ok(value) => value
     Err(_) => return false
   }
@@ -587,7 +542,7 @@ pub fn ReliableDataWriter::has_incoming_control_message(
   for index in 0..<submessages.length() {
     let submessage = submessages[index]
     if destinations.length() > 0 &&
-      !transport_destination_matches(
+      !@core.destination_matches(
         destinations[index],
         Some(self.state.guid_prefix()),
       ) {
