@@ -19,6 +19,7 @@ pub using @core {
   type SampleIdentity,
   type SubmessageId,
   type VendorId,
+  ddsi_user_unicast_port,
 }
 
 ///|
@@ -32,9 +33,11 @@ pub using @rtps_discovery {
   HISTORY_KEEP_LAST,
   RELIABILITY_BEST_EFFORT,
   RELIABILITY_RELIABLE,
+  new_ddsi_participant,
   qos_durability,
   qos_history,
   qos_reliability,
+  type DdsiParticipantConfig,
   type DiscoveryEvent,
   type SedpEndpointData,
   type SedpEndpointKind,
@@ -45,12 +48,9 @@ pub using @rtps_discovery {
 ///|
 /// Discovery-session helpers and types re-exported for DDS transport adapters.
 ///
-/// `DdsiParticipantConfig` configures `new_ddsi_participant`, and
 /// `DiscoveryService` is returned by `RosParticipant::into_parts`.
 pub using @discovery {
   DEFAULT_DISCOVERY_TIMEOUT_MS,
-  new_ddsi_participant,
-  type DdsiParticipantConfig,
   type DiscoveryService,
   type DiscoverySession,
 }
@@ -58,7 +58,6 @@ pub using @discovery {
 ///|
 /// RTPS UDP wire helpers re-exported for DDS transport adapters and tests.
 pub using @wire {
-  ddsi_user_unicast_port,
   receive_rtps_message,
   send_rtps_message,
   udp_ipv4_addr,

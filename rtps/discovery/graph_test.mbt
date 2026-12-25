@@ -11,13 +11,13 @@ test "discovery graph upserts and matches endpoints" {
     Err(message) => fail(message.to_string())
   }
   let participant_guid = @core.Guid::new(prefix, participant_id)
-  let participant = @participant_discovery.SpdpParticipantData::new(
+  let participant = @discovery.SpdpParticipantData::new(
     participant_guid,
     @core.VendorId::new(1, 15),
     0,
     60,
     0,
-    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
+    @discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
   )
   graph.ingest(Participant(participant))
   graph.ingest(Participant(participant))
@@ -28,7 +28,7 @@ test "discovery graph upserts and matches endpoints" {
     Err(message) => fail(message.to_string())
   }
   let publication = match
-    @participant_discovery.SedpEndpointData::new(
+    @discovery.SedpEndpointData::new(
       Publication,
       @core.Guid::new(prefix, publication_id),
       "rt/chatter",
@@ -63,21 +63,21 @@ test "discovery graph removes a participant and its endpoints" {
     prefix,
     @core.EntityId::new(b"prt", 0xC1).unwrap(),
   )
-  let participant = @participant_discovery.SpdpParticipantData::new(
+  let participant = @discovery.SpdpParticipantData::new(
     participant_guid,
     @core.VendorId::new(1, 15),
     0,
     60,
     0,
-    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
+    @discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
   )
-  let publication = @participant_discovery.SedpEndpointData::new(
+  let publication = @discovery.SedpEndpointData::new(
     Publication,
     @core.Guid::new(prefix, @core.EntityId::new(b"pub", 0xC2).unwrap()),
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
-  let subscription = @participant_discovery.SedpEndpointData::new(
+  let subscription = @discovery.SedpEndpointData::new(
     Subscription,
     @core.Guid::new(prefix, @core.EntityId::new(b"sub", 0xC7).unwrap()),
     "rt/chatter",
@@ -114,7 +114,7 @@ test "discovery graph filters publications by basic QoS" {
     Err(message) => fail(message.to_string())
   }
   let publication = match
-    @participant_discovery.SedpEndpointData::new(
+    @discovery.SedpEndpointData::new(
       Publication,
       @core.Guid::new(prefix, publication_id),
       "rt/chatter",
@@ -124,14 +124,10 @@ test "discovery graph filters publications by basic QoS" {
     Err(message) => fail(message.to_string())
   }
   publication.add_parameter(
-    @participant_discovery.qos_reliability(
-      @participant_discovery.RELIABILITY_RELIABLE,
-      0,
-      0,
-    ),
+    @discovery.qos_reliability(@discovery.RELIABILITY_RELIABLE, 0, 0),
   )
   let subscription = match
-    @participant_discovery.SedpEndpointData::new(
+    @discovery.SedpEndpointData::new(
       Subscription,
       @core.Guid::new(prefix, subscription_id),
       "rt/chatter",
@@ -141,11 +137,7 @@ test "discovery graph filters publications by basic QoS" {
     Err(message) => fail(message.to_string())
   }
   subscription.add_parameter(
-    @participant_discovery.qos_reliability(
-      @participant_discovery.RELIABILITY_RELIABLE,
-      0,
-      0,
-    ),
+    @discovery.qos_reliability(@discovery.RELIABILITY_RELIABLE, 0, 0),
   )
   graph.ingest(Publication(publication))
   let matched = match graph.find_compatible_publications(subscription) {
@@ -165,15 +157,15 @@ test "discovery graph getters and snapshots are isolated from internal state" {
     prefix,
     @core.EntityId::new(b"prt", 0xC1).unwrap(),
   )
-  let participant = @participant_discovery.SpdpParticipantData::new(
+  let participant = @discovery.SpdpParticipantData::new(
     participant_guid,
     @core.VendorId::new(1, 15),
     0,
     60,
     0,
-    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
+    @discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
   )
-  let publication = @participant_discovery.SedpEndpointData::new(
+  let publication = @discovery.SedpEndpointData::new(
     Publication,
     @core.Guid::new(prefix, @core.EntityId::new(b"pub", 0xC2).unwrap()),
     "rt/chatter",
@@ -182,7 +174,7 @@ test "discovery graph getters and snapshots are isolated from internal state" {
   publication.add_unicast_locator(
     @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 9000).unwrap(),
   )
-  let subscription = @participant_discovery.SedpEndpointData::new(
+  let subscription = @discovery.SedpEndpointData::new(
     Subscription,
     @core.Guid::new(prefix, @core.EntityId::new(b"sub", 0xC7).unwrap()),
     "rt/chatter",
@@ -224,23 +216,23 @@ test "discovery graph deep-copies nested arrays and ingest inputs" {
   )
   let locator = @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 9000).unwrap()
   let extra_locator = @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 9001).unwrap()
-  let participant = @participant_discovery.SpdpParticipantData::new(
+  let participant = @discovery.SpdpParticipantData::new(
     participant_guid,
     @core.VendorId::new(1, 15),
     0,
     60,
     0,
-    @participant_discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
+    @discovery.BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER,
   )
   participant.add_default_unicast(locator)
-  let publication = @participant_discovery.SedpEndpointData::new(
+  let publication = @discovery.SedpEndpointData::new(
     Publication,
     @core.Guid::new(prefix, @core.EntityId::new(b"pub", 0xC2).unwrap()),
     "rt/chatter",
     "std_msgs::msg::dds_::String_",
   ).unwrap()
   publication.add_unicast_locator(locator)
-  let subscription = @participant_discovery.SedpEndpointData::new(
+  let subscription = @discovery.SedpEndpointData::new(
     Subscription,
     @core.Guid::new(prefix, @core.EntityId::new(b"sub", 0xC7).unwrap()),
     "rt/chatter",

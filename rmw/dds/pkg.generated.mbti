@@ -54,7 +54,7 @@ pub fn find_topic_endpoint(RosDiscoveryGraph, @endpoints.RosTopic, @discovery.Se
 
 pub fn middleware_matches_reader(@endpoints.RosTopic, MiddlewareQos, @discovery.SedpEndpointData) -> Bool
 
-pub fn new_ddsi_participant(@discovery_session.DdsiParticipantConfig) -> Result[@discovery.SpdpParticipantData, @errors.RosError]
+pub fn new_ddsi_participant(@discovery.DdsiParticipantConfig) -> Result[@discovery.SpdpParticipantData, @errors.RosError]
 
 pub fn qos_durability(UInt32) -> @core.Parameter
 
@@ -491,7 +491,7 @@ pub using @core {type AckNackSubmessage}
 
 pub using @core {type DataSubmessage}
 
-pub using @discovery_session {type DdsiParticipantConfig}
+pub using @discovery {type DdsiParticipantConfig}
 
 pub using @discovery {type DiscoveryEvent}
 

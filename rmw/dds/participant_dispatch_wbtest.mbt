@@ -7,7 +7,7 @@ async test "participant dispatcher recovers a dropped graph announcement" {
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
   let vendor_id = @core.VendorId::new(1, 15)
-  let local_identity = @discovery.new_ddsi_participant({
+  let local_identity = @rtps_discovery.new_ddsi_participant({
     guid_prefix: local_prefix,
     vendor_id,
     domain_id: 0,

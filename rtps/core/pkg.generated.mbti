@@ -29,6 +29,22 @@ pub const DATA_FRAG_INLINE_QOS_OFFSET : Int32 = 28
 
 pub const DATA_INLINE_QOS_OFFSET : Int32 = 16
 
+pub const DDSI_DEFAULT_MULTICAST_IP : UInt32 = 0xEFFF0001
+
+pub const DDSI_DOMAIN_ID_GAIN : Int32 = 250
+
+pub const DDSI_PARTICIPANT_ID_GAIN : Int32 = 2
+
+pub const DDSI_PORT_BASE : Int32 = 7400
+
+pub const DDSI_SPDP_MULTICAST_OFFSET : Int32 = 0
+
+pub const DDSI_SPDP_UNICAST_OFFSET : Int32 = 10
+
+pub const DDSI_USER_MULTICAST_OFFSET : Int32 = 1
+
+pub const DDSI_USER_UNICAST_OFFSET : Int32 = 11
+
 pub const GAP_FLAG_LITTLE_ENDIAN : Byte = 0x01
 
 pub const HEADER_LENGTH : Int32 = 20
@@ -168,6 +184,24 @@ pub const SUBMESSAGE_FLAG_LITTLE_ENDIAN : Byte = 0x01
 pub const SUBMESSAGE_HEADER_LENGTH : Int32 = 4
 
 pub fn bitmap_contains(Array[UInt32], Int32) -> Bool
+
+pub fn ddsi_default_spdp_multicast_locator(UInt32) -> Result[Locator, @errors.RosError]
+
+pub fn ddsi_default_spdp_unicast_locator(UInt32, UInt32, UInt32) -> Result[Locator, @errors.RosError]
+
+pub fn ddsi_default_user_multicast_locator(UInt32) -> Result[Locator, @errors.RosError]
+
+pub fn ddsi_default_user_unicast_locator(UInt32, UInt32, UInt32) -> Result[Locator, @errors.RosError]
+
+pub fn ddsi_spdp_multicast_port(UInt32) -> Result[Int32, @errors.RosError]
+
+pub fn ddsi_spdp_unicast_port(UInt32, UInt32) -> Result[Int32, @errors.RosError]
+
+pub fn ddsi_udp_locator_v4(UInt32, UInt32) -> Result[Locator, @errors.RosError]
+
+pub fn ddsi_user_multicast_port(UInt32) -> Result[Int32, @errors.RosError]
+
+pub fn ddsi_user_unicast_port(UInt32, UInt32) -> Result[Int32, @errors.RosError]
 
 pub fn reliable_control_count_is_new(UInt32?, UInt32) -> Bool
 

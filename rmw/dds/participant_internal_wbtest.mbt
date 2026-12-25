@@ -192,7 +192,7 @@ async test "automatic ROS graph information cache follows endpoint changes" {
   let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant = @discovery.new_ddsi_participant({
+  let participant = @rtps_discovery.new_ddsi_participant({
     guid_prefix: prefix,
     vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
@@ -244,7 +244,7 @@ async test "endpoint registration separates admission from send failures" {
   let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let data = @discovery.new_ddsi_participant({
+  let data = @rtps_discovery.new_ddsi_participant({
     guid_prefix: prefix,
     vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0U,
@@ -548,7 +548,7 @@ async test "endpoint rollback removes metadata when disposal fails" {
   let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant = @discovery.new_ddsi_participant({
+  let participant = @rtps_discovery.new_ddsi_participant({
     guid_prefix: prefix,
     vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,

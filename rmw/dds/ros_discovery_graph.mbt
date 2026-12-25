@@ -87,13 +87,13 @@ fn RosDiscoveryState::ros_participants(
 /// Discovery graph snapshot including generic RTPS discovery state and the
 /// ROS-specific participant graph derived from `ros_discovery_info` samples.
 pub struct RosDiscoveryGraph {
-  priv discovery : @discovery.DiscoveryGraph
+  priv discovery : @rtps_discovery.DiscoveryGraph
   priv ros : RosDiscoveryState
 }
 
 ///|
 fn RosDiscoveryGraph::from_parts(
-  discovery : @discovery.DiscoveryGraph,
+  discovery : @rtps_discovery.DiscoveryGraph,
   ros : RosDiscoveryState,
 ) -> RosDiscoveryGraph {
   { discovery, ros, }
@@ -103,7 +103,7 @@ fn RosDiscoveryGraph::from_parts(
 /// Create an empty ROS discovery graph.
 pub fn RosDiscoveryGraph::new() -> RosDiscoveryGraph {
   {
-    discovery: @discovery.DiscoveryGraph::new(),
+    discovery: @rtps_discovery.DiscoveryGraph::new(),
     ros: RosDiscoveryState::new(),
   }
 }

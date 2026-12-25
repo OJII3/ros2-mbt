@@ -8,22 +8,6 @@ import {
 }
 
 // Values
-pub const DDSI_DEFAULT_MULTICAST_IP : UInt32 = 0xEFFF0001
-
-pub const DDSI_DOMAIN_ID_GAIN : Int32 = 250
-
-pub const DDSI_PARTICIPANT_ID_GAIN : Int32 = 2
-
-pub const DDSI_PORT_BASE : Int32 = 7400
-
-pub const DDSI_SPDP_MULTICAST_OFFSET : Int32 = 0
-
-pub const DDSI_SPDP_UNICAST_OFFSET : Int32 = 10
-
-pub const DDSI_USER_MULTICAST_OFFSET : Int32 = 1
-
-pub const DDSI_USER_UNICAST_OFFSET : Int32 = 11
-
 pub const MAX_DATAGRAM_SIZE : Int32 = 65535
 
 pub fn ddsi_default_spdp_multicast_addr(UInt32) -> Result[@socket.Addr, @errors.RosError]
@@ -34,15 +18,7 @@ pub fn ddsi_default_user_multicast_addr(UInt32) -> Result[@socket.Addr, @errors.
 
 pub fn ddsi_default_user_unicast_addr(UInt32, UInt32, UInt32) -> Result[@socket.Addr, @errors.RosError]
 
-pub fn ddsi_spdp_multicast_port(UInt32) -> Result[Int32, @errors.RosError]
-
-pub fn ddsi_spdp_unicast_port(UInt32, UInt32) -> Result[Int32, @errors.RosError]
-
 pub fn ddsi_udp_locator(@socket.Addr) -> Result[@core.Locator, @errors.RosError]
-
-pub fn ddsi_user_multicast_port(UInt32) -> Result[Int32, @errors.RosError]
-
-pub fn ddsi_user_unicast_port(UInt32, UInt32) -> Result[Int32, @errors.RosError]
 
 pub async fn receive_rtps_datagram(Udp) -> Result[(RtpsDatagram, @socket.Addr), @errors.RosError]
 

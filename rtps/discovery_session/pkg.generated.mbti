@@ -12,8 +12,6 @@ import {
 // Values
 pub const DEFAULT_DISCOVERY_TIMEOUT_MS : Int32 = 10_000
 
-pub fn new_ddsi_participant(DdsiParticipantConfig) -> Result[@discovery.SpdpParticipantData, @errors.RosError]
-
 pub fn wire_reader_config_for_publication(@wire.Udp, @core.EntityId, @discovery.SedpEndpointData, participant_prefix? : @core.GuidPrefix) -> Result[@wire.RtpsReaderConfig, @errors.RosError]
 
 pub fn wire_reader_session_config_for_publication(@wire.Udp, @core.GuidPrefix, @core.VendorId, @core.EntityId, @discovery.SedpEndpointData) -> Result[@wire.RtpsReaderSessionConfig, @errors.RosError]
@@ -23,33 +21,7 @@ pub fn wire_writer_config_for_subscription(@wire.Udp, @core.GuidPrefix, @core.Ve
 // Errors
 
 // Types and methods
-pub(all) struct DdsiParticipantConfig {
-  guid_prefix : @core.GuidPrefix
-  vendor_id : @core.VendorId
-  domain_id : UInt32
-  participant_id : UInt32
-  ip : UInt32
-  lease_seconds : Int32
-}
-
 type DiscoveryClock
-
-pub struct DiscoveryGraph {
-  // private fields
-}
-pub fn DiscoveryGraph::find_compatible_publications(Self, @discovery.SedpEndpointData) -> Result[Array[@discovery.SedpEndpointData], @errors.RosError]
-pub fn DiscoveryGraph::find_publications(Self, String, String) -> Array[@discovery.SedpEndpointData]
-pub fn DiscoveryGraph::find_subscriptions(Self, String, String) -> Array[@discovery.SedpEndpointData]
-pub fn DiscoveryGraph::ingest(Self, @discovery.DiscoveryEvent) -> Unit
-pub fn DiscoveryGraph::new() -> Self
-pub fn DiscoveryGraph::participant_count(Self) -> Int32
-pub fn DiscoveryGraph::participant_vendor_id(Self, @core.Guid) -> @core.VendorId?
-pub fn DiscoveryGraph::participants(Self) -> Array[@discovery.SpdpParticipantData]
-pub fn DiscoveryGraph::publication_count(Self) -> Int32
-pub fn DiscoveryGraph::publications(Self) -> Array[@discovery.SedpEndpointData]
-pub fn DiscoveryGraph::snapshot(Self) -> Self
-pub fn DiscoveryGraph::subscription_count(Self) -> Int32
-pub fn DiscoveryGraph::subscriptions(Self) -> Array[@discovery.SedpEndpointData]
 
 pub struct DiscoveryService {
   // private fields
@@ -67,14 +39,14 @@ pub async fn DiscoveryService::dispose_sedp_to_all(Self, @discovery.SedpEndpoint
 pub fn DiscoveryService::find_publications(Self, String, String) -> Array[@discovery.SedpEndpointData]
 pub fn DiscoveryService::find_subscriptions(Self, String, String) -> Array[@discovery.SedpEndpointData]
 pub async fn DiscoveryService::flush_outgoing(Self) -> Result[Unit, @errors.RosError]
-pub fn DiscoveryService::graph(Self) -> DiscoveryGraph
+pub fn DiscoveryService::graph(Self) -> @discovery.DiscoveryGraph
 pub fn DiscoveryService::local_addr(Self) -> @socket.Addr
 pub fn DiscoveryService::new(DiscoverySession) -> Self
 pub fn DiscoveryService::next_sedp_sequence_number(Self, @discovery.SedpEndpointKind) -> Int64
 pub fn DiscoveryService::queue_sedp_to_all(Self, @discovery.SedpEndpointData) -> Result[Unit, @errors.RosError]
 pub async fn DiscoveryService::receive_once(Self) -> Result[(@socket.Addr, @discovery.DiscoveryEvent), @errors.RosError]
 pub async fn DiscoveryService::replay_sedp(Self, @discovery.SpdpParticipantData) -> Result[Unit, @errors.RosError]
-pub async fn DiscoveryService::wait_for_graph(Self, (DiscoveryGraph) -> Bool, timeout_ms? : Int32) -> Result[DiscoveryGraph, @errors.RosError]
+pub async fn DiscoveryService::wait_for_graph(Self, (@discovery.DiscoveryGraph) -> Bool, timeout_ms? : Int32) -> Result[@discovery.DiscoveryGraph, @errors.RosError]
 
 pub struct DiscoverySession {
   // private fields

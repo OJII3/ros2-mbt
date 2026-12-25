@@ -6,7 +6,7 @@ async test "ROS participant owns discovery and user-data sockets" {
     Err(message) => fail(message.to_string())
   }
   let participant = match
-    @discovery.new_ddsi_participant({
+    @rtps_discovery.new_ddsi_participant({
       guid_prefix: prefix,
       vendor_id: @core.VendorId::new(1, 15),
       domain_id: 0,
@@ -225,7 +225,7 @@ async test "borrowed participant user socket survives participant close" {
   let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant_data = @discovery.new_ddsi_participant({
+  let participant_data = @rtps_discovery.new_ddsi_participant({
     guid_prefix: prefix,
     vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
@@ -257,7 +257,7 @@ async test "participant constructor failure leaves borrowed sockets open" {
   let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant_data = @discovery.new_ddsi_participant({
+  let participant_data = @rtps_discovery.new_ddsi_participant({
     guid_prefix: prefix,
     vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
@@ -294,7 +294,7 @@ async test "participant constructor failure closes discovery socket and keeps bo
   let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant_data = @discovery.new_ddsi_participant({
+  let participant_data = @rtps_discovery.new_ddsi_participant({
     guid_prefix: prefix,
     vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
@@ -333,7 +333,7 @@ async test "from_discovery_session failure closes session sockets and keeps borr
   let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant_data = @discovery.new_ddsi_participant({
+  let participant_data = @rtps_discovery.new_ddsi_participant({
     guid_prefix: prefix,
     vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
@@ -414,7 +414,7 @@ async test "ROS participant drops graph sessions for removed endpoints" {
   let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let participant = @discovery.new_ddsi_participant({
+  let participant = @rtps_discovery.new_ddsi_participant({
     guid_prefix: local_prefix,
     vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
@@ -530,7 +530,7 @@ async test "ROS participant registers and retains local SEDP endpoints" {
     Err(message) => fail(message.to_string())
   }
   let participant = match
-    @discovery.new_ddsi_participant({
+    @rtps_discovery.new_ddsi_participant({
       guid_prefix: prefix,
       vendor_id: @core.VendorId::new(1, 15),
       domain_id: 0,
@@ -668,7 +668,7 @@ async test "ROS participant registers a topic endpoint with its type hash" {
   let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant = @discovery.new_ddsi_participant({
+  let participant = @rtps_discovery.new_ddsi_participant({
     guid_prefix: prefix,
     vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
@@ -720,7 +720,7 @@ async test "ROS participant registers service endpoints with optional type hashe
   let prefix = @core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let participant = @discovery.new_ddsi_participant({
+  let participant = @rtps_discovery.new_ddsi_participant({
     guid_prefix: prefix,
     vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,
@@ -1232,7 +1232,7 @@ async test "concurrent participant graph mutations and dispatch stay consistent"
   let remote_prefix = @core.GuidPrefix::from_array([
     11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
   ]).unwrap()
-  let participant = @discovery.new_ddsi_participant({
+  let participant = @rtps_discovery.new_ddsi_participant({
     guid_prefix: local_prefix,
     vendor_id: @core.VendorId::new(1, 15),
     domain_id: 0,

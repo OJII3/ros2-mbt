@@ -7,14 +7,18 @@ pub const DEFAULT_DISCOVERY_TIMEOUT_MS : Int32 = 10_000
 /// concurrent waiters observe one shared, fully ingested graph.
 pub struct DiscoveryService {
   priv session : DiscoverySession
-  priv graph : DiscoveryGraph
+  priv graph : @participant_discovery.DiscoveryGraph
   priv receive_lock : @async.Mutex
 }
 
 ///|
 /// Create a discovery service from a discovery session.
 pub fn DiscoveryService::new(session : DiscoverySession) -> DiscoveryService {
-  { session, graph: DiscoveryGraph::new(), receive_lock: Mutex(), }
+  {
+    session,
+    graph: @participant_discovery.DiscoveryGraph::new(),
+    receive_lock: Mutex(),
+  }
 }
 
 ///|
@@ -97,7 +101,7 @@ fn DiscoveryService::queue_sedp_to_discovered(
   endpoint : @participant_discovery.SedpEndpointData,
   dispose : Bool,
 ) -> Result[Unit, @errors.RosError] {
-  self.queue_sedp(endpoint, self.graph.participants_for_read(), dispose)
+  self.queue_sedp(endpoint, self.graph.participants(), dispose)
 }
 
 ///|
@@ -234,9 +238,9 @@ async fn DiscoveryService::receive_once_unlocked(
 /// event. Returns an error after `timeout_ms`.
 pub async fn DiscoveryService::wait_for_graph(
   self : DiscoveryService,
-  predicate : (DiscoveryGraph) -> Bool,
+  predicate : (@participant_discovery.DiscoveryGraph) -> Bool,
   timeout_ms~ : Int32 = DEFAULT_DISCOVERY_TIMEOUT_MS,
-) -> Result[DiscoveryGraph, @errors.RosError] {
+) -> Result[@participant_discovery.DiscoveryGraph, @errors.RosError] {
   let timeout_message = "discovery wait timed out after " +
     timeout_ms.to_string() +
     " ms"
@@ -246,8 +250,8 @@ pub async fn DiscoveryService::wait_for_graph(
 ///|
 async fn DiscoveryService::receive_for_wait(
   self : DiscoveryService,
-  predicate : (DiscoveryGraph) -> Bool,
-) -> Result[DiscoveryGraph?, @errors.RosError] {
+  predicate : (@participant_discovery.DiscoveryGraph) -> Bool,
+) -> Result[@participant_discovery.DiscoveryGraph?, @errors.RosError] {
   self.receive_lock.acquire()
   defer self.receive_lock.release()
   let snapshot = self.graph()
@@ -263,10 +267,10 @@ async fn DiscoveryService::receive_for_wait(
 ///|
 async fn DiscoveryService::wait_for_graph_until(
   self : DiscoveryService,
-  predicate : (DiscoveryGraph) -> Bool,
+  predicate : (@participant_discovery.DiscoveryGraph) -> Bool,
   timeout_ms : Int32,
   timeout_message : String,
-) -> Result[DiscoveryGraph, @errors.RosError] {
+) -> Result[@participant_discovery.DiscoveryGraph, @errors.RosError] {
   if timeout_ms <= 0 {
     return Err(
       @errors.RosError::invalid_argument(
@@ -332,7 +336,7 @@ fn DiscoveryService::endpoint_with_participant_locator(
   self : DiscoveryService,
   endpoint : @participant_discovery.SedpEndpointData,
 ) -> @participant_discovery.SedpEndpointData {
-  for participant in self.graph.participants_for_read() {
+  for participant in self.graph.participants() {
     if participant.participant_guid().prefix() !=
       endpoint.endpoint_guid().prefix() {
       continue
@@ -391,7 +395,9 @@ pub fn DiscoveryService::local_addr(self : DiscoveryService) -> @socket.Addr {
 
 ///|
 /// Return a snapshot of the current discovery graph.
-pub fn DiscoveryService::graph(self : DiscoveryService) -> DiscoveryGraph {
+pub fn DiscoveryService::graph(
+  self : DiscoveryService,
+) -> @participant_discovery.DiscoveryGraph {
   self.graph.snapshot()
 }
 
@@ -444,7 +450,7 @@ pub fn DiscoveryService::queue_sedp_to_all(
   self : DiscoveryService,
   endpoint : @participant_discovery.SedpEndpointData,
 ) -> Result[Unit, @errors.RosError] {
-  self.queue_sedp(endpoint, self.graph.participants_for_read(), false)
+  self.queue_sedp(endpoint, self.graph.participants(), false)
 }
 
 ///|

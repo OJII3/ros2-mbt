@@ -378,7 +378,7 @@ priv struct DispatchTestParticipant {
 ///|
 async fn dispatch_test_participant() -> DispatchTestParticipant {
   let prefix = dispatch_test_prefix(0, 1)
-  let data = @discovery.new_ddsi_participant({
+  let data = @rtps_discovery.new_ddsi_participant({
     guid_prefix: prefix,
     vendor_id: dispatch_test_vendor(),
     domain_id: 0,

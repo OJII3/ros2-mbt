@@ -416,14 +416,14 @@ pub fn RosParticipantDdsiConfig::new(
 fn max_ddsi_participant_id(
   domain_id : UInt32,
 ) -> Result[UInt32, @errors.RosError] {
-  let max_offset = if @wire.DDSI_SPDP_UNICAST_OFFSET >
-    @wire.DDSI_USER_UNICAST_OFFSET {
-    @wire.DDSI_SPDP_UNICAST_OFFSET
+  let max_offset = if @core.DDSI_SPDP_UNICAST_OFFSET >
+    @core.DDSI_USER_UNICAST_OFFSET {
+    @core.DDSI_SPDP_UNICAST_OFFSET
   } else {
-    @wire.DDSI_USER_UNICAST_OFFSET
+    @core.DDSI_USER_UNICAST_OFFSET
   }
-  let max_domain = (65535 - @wire.DDSI_PORT_BASE - max_offset) /
-    @wire.DDSI_DOMAIN_ID_GAIN
+  let max_domain = (65535 - @core.DDSI_PORT_BASE - max_offset) /
+    @core.DDSI_DOMAIN_ID_GAIN
   if domain_id > max_domain.reinterpret_as_uint() {
     return Err(
       @errors.RosError::invalid_argument(
@@ -433,8 +433,8 @@ fn max_ddsi_participant_id(
   }
   let domain = domain_id.reinterpret_as_int()
   let remaining = 65535 -
-    @wire.DDSI_PORT_BASE -
-    domain * @wire.DDSI_DOMAIN_ID_GAIN -
+    @core.DDSI_PORT_BASE -
+    domain * @core.DDSI_DOMAIN_ID_GAIN -
     max_offset
   if remaining < 0 {
     return Err(
@@ -443,9 +443,9 @@ fn max_ddsi_participant_id(
       ),
     )
   }
-  let global_limit = remaining / @wire.DDSI_PARTICIPANT_ID_GAIN
-  let domain_limit = (@wire.DDSI_DOMAIN_ID_GAIN - 1 - max_offset) /
-    @wire.DDSI_PARTICIPANT_ID_GAIN
+  let global_limit = remaining / @core.DDSI_PARTICIPANT_ID_GAIN
+  let domain_limit = (@core.DDSI_DOMAIN_ID_GAIN - 1 - max_offset) /
+    @core.DDSI_PARTICIPANT_ID_GAIN
   Ok(global_limit.min(domain_limit).reinterpret_as_uint())
 }
 
@@ -524,7 +524,7 @@ async fn RosParticipant::new_ddsi_with_ports(
   ignore(setup_sockets.own(metatraffic_socket))
   ignore(setup_sockets.own(user_socket))
   let participant = match
-    @discovery.new_ddsi_participant({
+    @rtps_discovery.new_ddsi_participant({
       guid_prefix,
       vendor_id,
       domain_id,

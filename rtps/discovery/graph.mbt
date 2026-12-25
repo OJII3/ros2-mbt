@@ -1,9 +1,9 @@
 ///|
 /// In-memory view of participants and SEDP endpoints seen during discovery.
 pub struct DiscoveryGraph {
-  priv mut participants : Array[@participant_discovery.SpdpParticipantData]
-  priv mut publications : Array[@participant_discovery.SedpEndpointData]
-  priv mut subscriptions : Array[@participant_discovery.SedpEndpointData]
+  priv mut participants : Array[SpdpParticipantData]
+  priv mut publications : Array[SedpEndpointData]
+  priv mut subscriptions : Array[SedpEndpointData]
 }
 
 ///|
@@ -19,23 +19,16 @@ pub fn DiscoveryGraph::snapshot(self : DiscoveryGraph) -> DiscoveryGraph {
 }
 
 ///|
-fn DiscoveryGraph::participants_for_read(
-  self : DiscoveryGraph,
-) -> Array[@participant_discovery.SpdpParticipantData] {
-  self.participants
-}
-
-///|
 fn DiscoveryGraph::publications_for_read(
   self : DiscoveryGraph,
-) -> Array[@participant_discovery.SedpEndpointData] {
+) -> Array[SedpEndpointData] {
   self.publications
 }
 
 ///|
 fn DiscoveryGraph::subscriptions_for_read(
   self : DiscoveryGraph,
-) -> Array[@participant_discovery.SedpEndpointData] {
+) -> Array[SedpEndpointData] {
   self.subscriptions
 }
 
@@ -49,7 +42,7 @@ pub fn DiscoveryGraph::new() -> DiscoveryGraph {
 /// Insert or replace one participant or endpoint discovery event.
 pub fn DiscoveryGraph::ingest(
   self : DiscoveryGraph,
-  event : @participant_discovery.DiscoveryEvent,
+  event : DiscoveryEvent,
 ) -> Unit {
   match event {
     Participant(participant) =>
@@ -123,7 +116,7 @@ pub fn DiscoveryGraph::subscription_count(self : DiscoveryGraph) -> Int32 {
 /// Return the discovered participants.
 pub fn DiscoveryGraph::participants(
   self : DiscoveryGraph,
-) -> Array[@participant_discovery.SpdpParticipantData] {
+) -> Array[SpdpParticipantData] {
   self.participants.map(fn(participant) { participant.copy() })
 }
 
@@ -145,7 +138,7 @@ pub fn DiscoveryGraph::participant_vendor_id(
 /// Return the discovered publications.
 pub fn DiscoveryGraph::publications(
   self : DiscoveryGraph,
-) -> Array[@participant_discovery.SedpEndpointData] {
+) -> Array[SedpEndpointData] {
   self.publications.map(fn(publication) { publication.copy() })
 }
 
@@ -153,7 +146,7 @@ pub fn DiscoveryGraph::publications(
 /// Return the discovered subscriptions.
 pub fn DiscoveryGraph::subscriptions(
   self : DiscoveryGraph,
-) -> Array[@participant_discovery.SedpEndpointData] {
+) -> Array[SedpEndpointData] {
   self.subscriptions.map(fn(subscription) { subscription.copy() })
 }
 
@@ -163,8 +156,8 @@ pub fn DiscoveryGraph::find_publications(
   self : DiscoveryGraph,
   topic_name : String,
   type_name : String,
-) -> Array[@participant_discovery.SedpEndpointData] {
-  let result : Array[@participant_discovery.SedpEndpointData] = []
+) -> Array[SedpEndpointData] {
+  let result : Array[SedpEndpointData] = []
   for publication in self.publications_for_read() {
     if publication.topic_name() == topic_name &&
       publication.type_name() == type_name {
@@ -180,8 +173,8 @@ pub fn DiscoveryGraph::find_subscriptions(
   self : DiscoveryGraph,
   topic_name : String,
   type_name : String,
-) -> Array[@participant_discovery.SedpEndpointData] {
-  let result : Array[@participant_discovery.SedpEndpointData] = []
+) -> Array[SedpEndpointData] {
+  let result : Array[SedpEndpointData] = []
   for subscription in self.subscriptions_for_read() {
     if subscription.topic_name() == topic_name &&
       subscription.type_name() == type_name {
@@ -195,9 +188,9 @@ pub fn DiscoveryGraph::find_subscriptions(
 /// Return publications matching a subscription's topic, type, and basic QoS.
 pub fn DiscoveryGraph::find_compatible_publications(
   self : DiscoveryGraph,
-  subscription : @participant_discovery.SedpEndpointData,
-) -> Result[Array[@participant_discovery.SedpEndpointData], @errors.RosError] {
-  let result : Array[@participant_discovery.SedpEndpointData] = []
+  subscription : SedpEndpointData,
+) -> Result[Array[SedpEndpointData], @errors.RosError] {
+  let result : Array[SedpEndpointData] = []
   for publication in self.publications_for_read() {
     if publication.topic_name() != subscription.topic_name() ||
       publication.type_name() != subscription.type_name() {
