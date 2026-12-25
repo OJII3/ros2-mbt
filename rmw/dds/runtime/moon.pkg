@@ -1,0 +1,21 @@
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/env",
+  "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/rmw",
+  "OJII3/ros2-mbt/rmw/dds/core" @dds_core,
+  "OJII3/ros2-mbt/rtps/core" @rtps_core,
+  "OJII3/ros2-mbt/rtps/wire" @rtps_wire,
+}
+
+max_concurrent_tests = 1
+
+supported_targets = "native"
+
+options(
+  "allow-experimental-packages": [
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/socket",
+  ],
+)
