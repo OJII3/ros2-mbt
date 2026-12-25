@@ -705,3 +705,36 @@ test "rmw graph reports an empty service type hash" {
   // parsed or advertised, so the graph reports an empty service type hash.
   assert_eq(clients[0].type_hash(), "")
 }
+
+///|
+test "rmw and SEDP QoS matchers agree on liveliness ordering" {
+  let automatic = @rmw.Qos::reliable().with_liveliness(Automatic)
+  let by_node = @rmw.Qos::reliable().with_liveliness(ManualByNode)
+  let by_topic = @rmw.Qos::reliable().with_liveliness(ManualByTopic)
+  let sedp_compatible = fn(offered : @rmw.Qos, requested : @rmw.Qos) -> Bool {
+    sedp_qos_from_rmw(offered)
+    .unwrap()
+    .compatible_with_peer(sedp_qos_from_rmw(requested).unwrap(), Local, Local)
+  }
+  let pairs = [
+    (by_topic, by_node),
+    (by_node, by_topic),
+    (by_node, automatic),
+    (automatic, by_node),
+    (automatic, by_topic),
+    (by_topic, automatic),
+  ]
+  for pair in pairs {
+    let (offered, requested) = pair
+    assert_eq(
+      offered.compatible_with(requested),
+      sedp_compatible(offered, requested),
+    )
+  }
+  assert_true(by_topic.compatible_with(by_node))
+  assert_false(by_node.compatible_with(by_topic))
+  assert_true(by_node.compatible_with(automatic))
+  assert_false(automatic.compatible_with(by_node))
+  assert_false(automatic.compatible_with(by_topic))
+  assert_true(by_topic.compatible_with(automatic))
+}

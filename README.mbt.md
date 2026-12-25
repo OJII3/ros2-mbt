@@ -32,8 +32,9 @@ import {
 - `cdr` — CDR readers and writers
 - `cdr/padding` — zero-fill padding checks for CDR buffers
 - `config` — runtime settings shared by the native examples and CLI
-- `duration/spec` — shared three-state duration compatibility contract proved
-  with `moon prove`
+- `duration/spec` — shared duration compatibility contract (three-state
+  durations and the ambiguous remote infinite match model) proved with
+  `moon prove`
 - `errors` — structured errors (`ErrorKind`, `RosError`, context/cause chains)
 - `mcap` — streaming MCAP record reader
 - `ros` — ROS names, endpoints, message types, and built-in message structs
@@ -48,13 +49,16 @@ import {
 - `rosidl` — `.msg`, `.srv`, and `.action` parsing and codec generation
 - `rmw` — backend-neutral RMW data types and synchronous, non-blocking endpoint
   contracts (`Publisher`, `Subscription`, `Client`, `Service`, `TypeSupport`)
-- `rmw/spec` — validated RMW QoS and graph contract helpers checked with
-  `moon prove`
+- `rmw/spec` — validated RMW duration, QoS depth, and graph contract helpers
+  checked with `moon prove`
 - `rmw/dds/core` — pure, sans-I/O DDS/ROS state machine: discovery, pub/sub,
   services, ROS graph discovery, QoS/SEDP projection, and graph conversion.
   It owns no sockets, clocks, timers, locks, or async tasks.
 - `rmw/dds/runtime` — async DDS runtime driver: owns UDP sockets, timers,
   effect sending, and waiters, and drives `rmw/dds/core`
+- `qos/spec` — neutral offered/requested QoS compatibility predicates
+  (reliability, durability, liveliness, data representation) proved with
+  `moon prove`; shared by `rmw` and `rtps/discovery`
 - `rtps` — facade re-exporting `rtps/core` and `rtps/discovery`
 - `rtps/core` — RTPS wire types, submessages, and serialization helpers
 - `rtps/discovery` — SPDP/SEDP discovery engine, endpoint metadata, and QoS
@@ -286,23 +290,38 @@ samples; overflow reports `CapacityExceeded` through an endpoint error event
 and the newer sample is not queued. Internal `ros_discovery_info` endpoints
 are the only endpoints that use transient-local durability.
 
-QoS compatibility follows the ROS 2 offered/requested rules. Deadline and
-liveliness lease durations use `rmw_dds_common`'s three-state rule: an offered
-unspecified duration only satisfies an unspecified request, a requested
-unspecified duration accepts any valid offered duration, and an explicit
-infinite duration is ordered after every finite duration. The shared
-three-state rule is modeled in `duration/spec` and proved by `moon prove`; the
-RMW QoS rules, validation, data-representation intersection, and graph
-endpoint shape checks are modeled in `rmw/spec`.
+QoS compatibility follows the ROS 2 offered/requested rules. Reliability,
+durability, and liveliness use the DDS total order (offered must be at least
+as strong as requested), and the data representation sets must intersect. These
+predicates are defined once in `qos/spec` and proved with `moon prove` (the
+proof model enumerates the allowed rank pairs), and both
+`rmw::Qos::compatible_with` and the SEDP endpoint matcher use them. Deadline
+and liveliness lease durations use the shared duration match model in
+`duration/spec`, proved with `moon prove`. The model defines compatibility as
+the existence of a compatible resolution of the exact duration states; for
+exact local states, an offered unspecified duration only satisfies an
+unspecified request, a requested unspecified duration accepts any valid offered
+duration, and an explicit infinite duration is ordered after every finite
+duration.
 
 The SEDP QoS projection preserves a local ROS unspecified deadline or
 liveliness lease in the projected `SedpQos` value while keeping the DDS
-infinite sentinel on the wire for interoperability. `rmw::Qos::compatible_with`
-and `SedpQos::compatible_with` therefore agree for local profiles. A remote ROS
-peer's unspecified duration still arrives as the DDS infinite sentinel, so the
-core endpoint matcher uses `SedpQos::compatible_with_remote`, which accepts a
-local unspecified offered duration against a remote infinite requested
-duration to keep the common default-QoS pairing compatible.
+infinite sentinel on the wire for interoperability. A remote infinite wire
+value is ambiguous because ROS 2 also encodes an unspecified duration as that
+sentinel. `SedpQos::compatible_with_peer` therefore takes explicit
+`SedpQosOrigin::{Local, Remote}` origins and treats the pair as compatible when
+some resolution of the ambiguous states is compatible: a local unspecified
+offered duration satisfies a remote infinite requested duration, a remote
+infinite offered duration satisfies a local infinite requested duration, and a
+remote infinite offered duration does not satisfy a local finite requested
+duration. `SedpQos::compatible_with` is the local/local wrapper. Unknown QoS
+kinds or data representations are rejected fail-closed by the SEDP matcher.
+
+Endpoints are also matched by RIHS01 type hash in both directions. A remote
+endpoint without a type hash matches any local hash, a local endpoint without a
+type hash matches any remote hash, and when both hashes are known they must be
+equal. A malformed remote type hash is rejected when the local hash is known
+and ignored when the local hash is unknown.
 
 ### Typed APIs
 

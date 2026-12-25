@@ -154,7 +154,6 @@ pub(all) enum DiscoveryEvent {
 pub struct DiscoveryGraph {
   // private fields
 }
-pub fn DiscoveryGraph::find_compatible_publications(Self, SedpEndpointData) -> Result[Array[SedpEndpointData], @errors.RosError]
 pub fn DiscoveryGraph::find_publications(Self, String, String) -> Array[SedpEndpointData]
 pub fn DiscoveryGraph::find_subscriptions(Self, String, String) -> Array[SedpEndpointData]
 pub fn DiscoveryGraph::ingest(Self, DiscoveryEvent) -> Unit
@@ -247,7 +246,7 @@ pub struct SedpQos {
 }
 pub fn SedpQos::best_effort(depth? : Int32) -> Self
 pub fn SedpQos::compatible_with(Self, Self) -> Bool
-pub fn SedpQos::compatible_with_remote(Self, Self, Bool) -> Bool
+pub fn SedpQos::compatible_with_peer(Self, Self, SedpQosOrigin, SedpQosOrigin) -> Bool
 pub fn SedpQos::copy(Self) -> Self
 pub fn SedpQos::data_representation(Self) -> Array[UInt16]
 pub fn SedpQos::deadline_fraction(Self) -> UInt32
@@ -279,6 +278,12 @@ pub fn SedpQos::with_lifespan(Self, Int32, UInt32) -> Result[Self, @errors.RosEr
 pub fn SedpQos::with_liveliness(Self, UInt32, Int32, UInt32) -> Result[Self, @errors.RosError]
 pub fn SedpQos::with_liveliness_infinite_lease(Self, UInt32) -> Result[Self, @errors.RosError]
 pub fn SedpQos::with_liveliness_unspecified_lease(Self, UInt32) -> Result[Self, @errors.RosError]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SedpQosOrigin {
+  Local
+  Remote
+}
 
 pub struct SpdpParticipantData {
   // private fields

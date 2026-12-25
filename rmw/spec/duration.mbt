@@ -42,26 +42,17 @@ fn duration_nsec_to_fraction(nsec : UInt64) -> UInt64 {
 }
 
 ///|
-/// Return whether an offered deadline or liveliness lease duration satisfies a
-/// requested one.
+/// Return the exact local duration match for an RMW duration.
 ///
-/// The three-state rule (`Unspecified`, `Finite`, `Infinite`) is implemented
-/// once in `duration/spec` and shared with the SEDP matcher. An offered
-/// unspecified duration only satisfies an unspecified request, a requested
-/// unspecified duration accepts any valid offered duration, and the explicit
-/// infinite sentinel is ordered after every finite duration.
-pub fn duration_satisfies_offered(
-  offered_sec : UInt64,
-  offered_nsec : UInt64,
-  requested_sec : UInt64,
-  requested_nsec : UInt64,
-) -> Bool {
-  @duration_spec.duration_satisfies_offered(
-    duration_state_of(offered_sec, offered_nsec),
-    offered_sec,
-    duration_nsec_to_fraction(offered_nsec),
-    duration_state_of(requested_sec, requested_nsec),
-    requested_sec,
-    duration_nsec_to_fraction(requested_nsec),
+/// RMW represents unspecified and infinite durations as distinct sentinels, so
+/// both map to their exact states rather than the ambiguous remote state.
+pub fn duration_match(
+  sec : UInt64,
+  nsec : UInt64,
+) -> @duration_spec.DurationMatch {
+  @duration_spec.DurationMatch::from_state(
+    duration_state_of(sec, nsec),
+    sec,
+    duration_nsec_to_fraction(nsec),
   )
 }

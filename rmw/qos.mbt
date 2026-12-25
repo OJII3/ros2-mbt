@@ -104,24 +104,6 @@ pub fn Duration::is_valid(self : Duration) -> Bool {
 }
 
 ///|
-/// Return whether an offered duration satisfies a requested duration.
-///
-/// An offered unspecified duration only satisfies an unspecified request. A
-/// requested unspecified duration accepts any valid offered duration. Once
-/// both durations are specified, the offered duration must not be longer than
-/// the requested duration, with the infinite sentinel ordered after every
-/// finite duration. This mirrors `rmw_dds_common`'s three-state deadline and
-/// liveliness lease compatibility rule.
-fn Duration::satisfies_offered(self : Duration, requested : Duration) -> Bool {
-  @spec.duration_satisfies_offered(
-    self.sec,
-    self.nsec,
-    requested.sec,
-    requested.nsec,
-  )
-}
-
-///|
 /// QoS reliability policy (`rmw_qos_reliability_policy_t`).
 #derive(Eq, Debug)
 pub(all) enum Reliability {
@@ -441,23 +423,47 @@ pub fn Qos::services_default() -> Qos {
 }
 
 ///|
+/// Build the neutral QoS match profile shared with the SEDP matcher.
+fn qos_match_profile(qos : Qos) -> @qos_spec.QosMatchProfile {
+  let reliability : @qos_spec.QosReliability = match qos.reliability {
+    BestEffort => BestEffort
+    Reliable => Reliable
+  }
+  let durability : @qos_spec.QosDurability = match qos.durability {
+    Volatile => Volatile
+    TransientLocal => TransientLocal
+  }
+  let liveliness : @qos_spec.QosLiveliness = match qos.liveliness {
+    Automatic => Automatic
+    ManualByNode => ManualByParticipant
+    ManualByTopic => ManualByTopic
+  }
+  @qos_spec.QosMatchProfile::new(
+    reliability,
+    durability,
+    liveliness,
+    FixedArray::from_array(qos.data_representation),
+    @spec.duration_match(qos.deadline.sec(), qos.deadline.nsec()),
+    @spec.duration_match(
+      qos.liveliness_lease_duration.sec(),
+      qos.liveliness_lease_duration.nsec(),
+    ),
+  )
+}
+
+///|
 /// Check whether this offered QoS satisfies a requested QoS.
 ///
-/// Follows the ROS 2 RMW QoS compatibility rules with this model's duration
-/// convention:
-/// reliability and durability must be at least as strong as requested, the
-/// offered deadline must not be looser than requested, an offered `Automatic`
-/// liveliness cannot satisfy a requested `ManualByTopic` liveliness (other
-/// liveliness combinations are compatible, matching
-/// `rmw_dds_common`), the offered liveliness lease must not be longer than
-/// requested, and the data representations must intersect. Deadline and
-/// liveliness lease durations use the three-state rule of `rmw_dds_common`: an
-/// offered unspecified duration only satisfies an unspecified request, a
-/// requested unspecified duration accepts any valid offered duration, and
-/// otherwise the offered duration must not be longer than the requested one
-/// (with the infinite sentinel ordered after every finite duration). Lifespan
-/// is not part of QoS compatibility and is not compared. Both profiles must
-/// pass `Qos::validate`; malformed or unknown profiles are never compatible.
+/// The offered/requested predicates are defined once in `qos/spec`: the
+/// reliability, durability, and liveliness kinds use the DDS total order
+/// (offered must be at least as strong as requested), and the data
+/// representation sets must intersect. Deadline and liveliness lease durations
+/// use the shared duration match rule: an offered unspecified duration only
+/// satisfies an unspecified request, a requested unspecified duration accepts
+/// any valid offered duration, and the infinite sentinel is ordered after
+/// every finite duration. Lifespan is not part of QoS compatibility and is not
+/// compared. Both profiles must pass `Qos::validate`; malformed or unknown
+/// profiles are never compatible.
 pub fn Qos::compatible_with(self : Qos, requested : Qos) -> Bool {
   match self.validate() {
     Ok(_) => ()
@@ -467,29 +473,5 @@ pub fn Qos::compatible_with(self : Qos, requested : Qos) -> Bool {
     Ok(_) => ()
     Err(_) => return false
   }
-  let offered_representations : FixedArray[UInt16] = FixedArray::from_array(
-    self.data_representation,
-  )
-  let requested_representations : FixedArray[UInt16] = FixedArray::from_array(
-    requested.data_representation,
-  )
-  @spec.reliability_compatible(
-    self.reliability == Reliable,
-    requested.reliability == Reliable,
-  ) &&
-  @spec.durability_compatible(
-    self.durability == TransientLocal,
-    requested.durability == TransientLocal,
-  ) &&
-  self.deadline.satisfies_offered(requested.deadline) &&
-  @spec.liveliness_compatible(
-    self.liveliness == Automatic,
-    requested.liveliness == ManualByTopic,
-  ) &&
-  self.liveliness_lease_duration.satisfies_offered(
-    requested.liveliness_lease_duration,
-  ) &&
-  @spec.representation_intersects(
-    offered_representations, requested_representations,
-  )
+  qos_match_profile(self).compatible_with(qos_match_profile(requested))
 }

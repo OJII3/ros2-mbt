@@ -134,7 +134,6 @@ pub(all) enum Event {
 pub struct RosDiscoveryGraph {
   // private fields
 }
-pub fn RosDiscoveryGraph::find_compatible_publications(Self, @discovery.SedpEndpointData) -> Result[Array[@discovery.SedpEndpointData], @errors.RosError]
 pub fn RosDiscoveryGraph::find_publications(Self, String, String) -> Array[@discovery.SedpEndpointData]
 pub fn RosDiscoveryGraph::find_subscriptions(Self, String, String) -> Array[@discovery.SedpEndpointData]
 pub fn RosDiscoveryGraph::ingest(Self, @discovery.DiscoveryEvent) -> Unit

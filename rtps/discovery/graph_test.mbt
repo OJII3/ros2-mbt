@@ -98,56 +98,6 @@ test "discovery graph removes a participant and its endpoints" {
 }
 
 ///|
-test "discovery graph filters publications by basic QoS" {
-  let graph = @discovery.DiscoveryGraph::new()
-  let prefix = match
-    @core.GuidPrefix::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
-  let publication_id = match @core.EntityId::new(b"pub", 0xC2) {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
-  let subscription_id = match @core.EntityId::new(b"sub", 0xC7) {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
-  let publication = match
-    @discovery.SedpEndpointData::new(
-      Publication,
-      @core.Guid::new(prefix, publication_id),
-      "rt/chatter",
-      "std_msgs::msg::dds_::String_",
-    ) {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
-  publication.add_parameter(
-    @discovery.qos_reliability(@discovery.RELIABILITY_RELIABLE, 0, 0),
-  )
-  let subscription = match
-    @discovery.SedpEndpointData::new(
-      Subscription,
-      @core.Guid::new(prefix, subscription_id),
-      "rt/chatter",
-      "std_msgs::msg::dds_::String_",
-    ) {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
-  subscription.add_parameter(
-    @discovery.qos_reliability(@discovery.RELIABILITY_RELIABLE, 0, 0),
-  )
-  graph.ingest(Publication(publication))
-  let matched = match graph.find_compatible_publications(subscription) {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
-  assert_eq(matched.length(), 1)
-}
-
-///|
 test "discovery graph getters and snapshots are isolated from internal state" {
   let graph = @discovery.DiscoveryGraph::new()
   let prefix = @core.GuidPrefix::from_array([

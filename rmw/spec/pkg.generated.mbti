@@ -2,25 +2,15 @@
 package "OJII3/ros2-mbt/rmw/spec"
 
 // Values
-pub fn contains_representation(FixedArray[UInt16], UInt16) -> Bool
-
 pub fn data_representation_is_valid(FixedArray[UInt16]) -> Bool
-
-pub fn durability_compatible(Bool, Bool) -> Bool
 
 pub fn duration_is_valid(UInt64, UInt64) -> Bool
 
-pub fn duration_satisfies_offered(UInt64, UInt64, UInt64, UInt64) -> Bool
+pub fn duration_match(UInt64, UInt64) -> @OJII3/ros2-mbt/duration/spec.DurationMatch
 
 pub fn gid_is_valid(Int32) -> Bool
 
-pub fn liveliness_compatible(Bool, Bool) -> Bool
-
 pub fn qos_depth_valid(Bool, Int32) -> Bool
-
-pub fn reliability_compatible(Bool, Bool) -> Bool
-
-pub fn representation_intersects(FixedArray[UInt16], FixedArray[UInt16]) -> Bool
 
 pub fn service_endpoint_shape_valid(Int32, Int32) -> Bool
 

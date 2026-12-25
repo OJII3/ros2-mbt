@@ -58,6 +58,7 @@ priv struct CoreSubscription {
   dds_topic_name : String
   dds_type_name : String
   sedp_qos : @rtps_discovery.SedpQos
+  type_hash : String
   queue_capacity : Int32
   drop_oldest : Bool
   mut queue : Array[Bytes]

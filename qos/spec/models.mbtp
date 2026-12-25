@@ -1,0 +1,112 @@
+///|
+/// Offered and requested DDS QoS kinds follow a total order. This model
+/// enumerates every allowed rank pair instead of restating the comparison:
+/// ranks are 0 = weakest through 3 = strongest, and an offered kind satisfies
+/// every requested kind whose rank is not greater.
+predicate qos_rank_compatible_model(
+  offered_rank : Int32,
+  requested_rank : Int32,
+) {
+  (
+    offered_rank == 0 && requested_rank == 0
+  ) ||
+  (
+    offered_rank == 1 &&
+    (requested_rank == 0 || requested_rank == 1)
+  ) ||
+  (
+    offered_rank == 2 &&
+    (requested_rank == 0 || requested_rank == 1 || requested_rank == 2)
+  ) ||
+  (
+    offered_rank == 3 &&
+    (
+      requested_rank == 0 ||
+      requested_rank == 1 ||
+      requested_rank == 2 ||
+      requested_rank == 3
+    )
+  )
+}
+
+///|
+/// Every data representation in the prefix `[0, n)` is XCDR1 or XCDR2.
+predicate data_representation_prefix_valid_model(
+  xs : FixedArray[UInt16],
+  n : Int32,
+) {
+  ∀ i : Int32,
+    0 <= i && i < n → (xs[i] == 0 || xs[i] == 2)
+}
+
+///|
+/// A valid QoS data representation set: non-empty and only XCDR1/XCDR2.
+predicate data_representation_valid_model(xs : FixedArray[UInt16]) {
+  0 < xs.length() &&
+  data_representation_prefix_valid_model(xs, xs.length())
+}
+
+///|
+/// Membership of `value` in the prefix `[0, n)`.
+predicate contains_representation_prefix_model(
+  xs : FixedArray[UInt16],
+  value : UInt16,
+  n : Int32,
+) {
+  ∃ i : Int32, 0 <= i && i < n && xs[i] == value
+}
+
+///|
+/// Membership of `value` in a data representation set.
+predicate contains_representation_model(
+  xs : FixedArray[UInt16],
+  value : UInt16,
+) {
+  contains_representation_prefix_model(xs, value, xs.length())
+}
+
+///|
+/// Offered and requested data representation sets share an entry.
+predicate representation_intersects_prefix_model(
+  offered : FixedArray[UInt16],
+  requested : FixedArray[UInt16],
+  n : Int32,
+) {
+  ∃ i : Int32,
+    0 <= i &&
+    i < n &&
+    contains_representation_model(requested, offered[i])
+}
+
+///|
+/// Offered and requested data representation sets intersect.
+predicate representation_intersects_model(
+  offered : FixedArray[UInt16],
+  requested : FixedArray[UInt16],
+) {
+  representation_intersects_prefix_model(offered, requested, offered.length())
+}
+
+///|
+/// Offered/requested compatibility over the policy and data representation
+/// fields of a neutral QoS match profile. Deadline and liveliness lease
+/// duration compatibility is the separate proven duration match model in
+/// `duration/spec`.
+predicate qos_policy_compatible_model(
+  offered_reliability : Int32,
+  requested_reliability : Int32,
+  offered_durability : Int32,
+  requested_durability : Int32,
+  offered_liveliness : Int32,
+  requested_liveliness : Int32,
+  offered_representations : FixedArray[UInt16],
+  requested_representations : FixedArray[UInt16],
+) {
+  qos_rank_compatible_model(offered_reliability, requested_reliability) &&
+  qos_rank_compatible_model(offered_durability, requested_durability) &&
+  qos_rank_compatible_model(offered_liveliness, requested_liveliness) &&
+  representation_intersects_model(
+    offered_representations,
+    requested_representations,
+  )
+}

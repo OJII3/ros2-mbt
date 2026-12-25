@@ -555,8 +555,13 @@ pub fn SedpEndpointData::extra_parameters(
 }
 
 ///|
+/// Return the type hash advertised in USER_DATA, if any.
+///
 /// A missing USER_DATA or typehash key is represented as `None` so endpoints
 /// from ROS 2 implementations predating type-hash advertisement remain usable.
+/// USER_DATA entries are parsed as bytes so an unrelated non-UTF-8 entry does
+/// not turn an absent typehash into a malformed one. Only a `typehash` entry
+/// with a missing, non-UTF-8, or otherwise malformed value is an error.
 pub fn SedpEndpointData::type_hash(
   self : SedpEndpointData,
 ) -> Result[String?, @errors.RosError] {
@@ -564,25 +569,60 @@ pub fn SedpEndpointData::type_hash(
     if parameter.id() != @core.PID_USER_DATA {
       continue
     }
-    let value = @utf8.decode(parameter.value()) catch {
-      _ =>
-        return Err(
-          @errors.RosError::protocol("SEDP USER_DATA is not valid UTF-8"),
-        )
-    }
-    for entry in value.split(";") {
-      let parts = entry.split("=").collect()
-      if parts.length() == 0 || parts[0] != "typehash" {
-        continue
+    let value = parameter.value()
+    let mut entry_start = 0
+    while entry_start <= value.length() {
+      let mut entry_end = entry_start
+      while entry_end < value.length() && value[entry_end] != b';' {
+        entry_end += 1
       }
-      if parts.length() != 2 || parts[1].length() == 0 {
-        return Err(
-          @errors.RosError::protocol(
-            "SEDP USER_DATA contains an invalid typehash value",
-          ),
-        )
+      let mut equals_index = entry_start
+      while equals_index < entry_end && value[equals_index] != b'=' {
+        equals_index += 1
       }
-      return Ok(Some(parts[1].to_owned()))
+      if value[entry_start:equals_index] == b"typehash" {
+        if equals_index == entry_end {
+          return Err(
+            @errors.RosError::protocol(
+              "SEDP USER_DATA contains an invalid typehash value",
+            ),
+          )
+        }
+        let raw_value = value[equals_index + 1:entry_end]
+        if raw_value.length() == 0 {
+          return Err(
+            @errors.RosError::protocol(
+              "SEDP USER_DATA contains an invalid typehash value",
+            ),
+          )
+        }
+        let mut has_extra_equals = false
+        for index in 0..<raw_value.length() {
+          if raw_value[index] == b'=' {
+            has_extra_equals = true
+          }
+        }
+        if has_extra_equals {
+          return Err(
+            @errors.RosError::protocol(
+              "SEDP USER_DATA contains an invalid typehash value",
+            ),
+          )
+        }
+        let text = @utf8.decode(raw_value) catch {
+          _ =>
+            return Err(
+              @errors.RosError::protocol(
+                "SEDP USER_DATA typehash value is not valid UTF-8",
+              ),
+            )
+        }
+        return Ok(Some(text))
+      }
+      if entry_end >= value.length() {
+        break
+      }
+      entry_start = entry_end + 1
     }
   }
   Ok(None)
@@ -874,21 +914,6 @@ pub fn SedpEndpointData::qos(
 }
 
 ///|
-fn sedp_data_representation_intersects(
-  offered : Array[UInt16],
-  requested : Array[UInt16],
-) -> Bool {
-  for offered_value in offered {
-    for requested_value in requested {
-      if offered_value == requested_value {
-        return true
-      }
-    }
-  }
-  false
-}
-
-///|
 /// Classify a SEDP deadline or liveliness lease duration into the shared
 /// three-state model. A local unspecified flag and a raw DDS `(0, 0)` both map
 /// to unspecified; the DDS infinite sentinel maps to infinite.
@@ -908,142 +933,168 @@ fn sedp_duration_state(
 }
 
 ///|
-/// Return whether an offered SEDP duration satisfies a requested one using the
-/// shared three-state rule.
-fn sedp_duration_satisfies_offered(
-  offered_unspecified : Bool,
-  offered_seconds : Int32,
-  offered_fraction : UInt32,
-  requested_unspecified : Bool,
-  requested_seconds : Int32,
-  requested_fraction : UInt32,
-) -> Bool {
-  @duration_spec.duration_satisfies_offered(
-    sedp_duration_state(offered_unspecified, offered_seconds, offered_fraction),
-    offered_seconds.to_uint64(),
-    offered_fraction.to_uint64(),
-    sedp_duration_state(
-      requested_unspecified, requested_seconds, requested_fraction,
+/// Whether a SEDP QoS profile was produced locally or received from a remote
+/// peer.
+///
+/// A local profile keeps its exact unspecified or explicit infinite state. A
+/// remote profile carries the DDS wire value, where the infinite sentinel is
+/// ambiguous because ROS 2 also encodes an unspecified duration as that
+/// sentinel.
+#derive(Eq, Debug)
+pub(all) enum SedpQosOrigin {
+  Local
+  Remote
+}
+
+///|
+/// Map a SEDP reliability kind to the neutral QoS spec kind.
+fn sedp_reliability(value : UInt32) -> @qos_spec.QosReliability {
+  if value == RELIABILITY_RELIABLE {
+    Reliable
+  } else {
+    BestEffort
+  }
+}
+
+///|
+/// Map a SEDP durability kind to the neutral QoS spec kind.
+fn sedp_durability(value : UInt32) -> @qos_spec.QosDurability {
+  if value == DURABILITY_PERSISTENT {
+    Persistent
+  } else if value == DURABILITY_TRANSIENT {
+    Transient
+  } else if value == DURABILITY_TRANSIENT_LOCAL {
+    TransientLocal
+  } else {
+    Volatile
+  }
+}
+
+///|
+/// Map a SEDP liveliness kind to the neutral QoS spec kind.
+fn sedp_liveliness(value : UInt32) -> @qos_spec.QosLiveliness {
+  if value == LIVELINESS_MANUAL_BY_TOPIC {
+    ManualByTopic
+  } else if value == LIVELINESS_MANUAL_BY_PARTICIPANT {
+    ManualByParticipant
+  } else {
+    Automatic
+  }
+}
+
+///|
+/// Build the shared duration match for a SEDP deadline or liveliness lease.
+fn sedp_duration_match(
+  unspecified : Bool,
+  seconds : Int32,
+  fraction : UInt32,
+  origin : SedpQosOrigin,
+) -> @duration_spec.DurationMatch {
+  let state = sedp_duration_state(unspecified, seconds, fraction)
+  match origin {
+    Local =>
+      @duration_spec.DurationMatch::from_state(
+        state,
+        seconds.to_uint64(),
+        fraction.to_uint64(),
+      )
+    Remote =>
+      @duration_spec.DurationMatch::from_remote_state(
+        state,
+        seconds.to_uint64(),
+        fraction.to_uint64(),
+      )
+  }
+}
+
+///|
+/// Return whether a SEDP QoS profile contains only known, matchable values.
+///
+/// Unknown kinds would otherwise be rounded down to the weakest kind and could
+/// make an invalid endpoint match. Invalid profiles are rejected fail-closed.
+fn sedp_qos_matchable(self : SedpQos) -> Bool {
+  (
+    self.reliability == RELIABILITY_BEST_EFFORT ||
+    self.reliability == RELIABILITY_RELIABLE
+  ) &&
+  self.durability <= DURABILITY_PERSISTENT &&
+  self.liveliness <= LIVELINESS_MANUAL_BY_TOPIC &&
+  @qos_spec.data_representation_is_valid(
+    FixedArray::from_array(self.data_representation),
+  )
+}
+
+///|
+/// Build the neutral QoS match profile for a SEDP QoS profile.
+fn sedp_qos_match_profile(
+  self : SedpQos,
+  origin : SedpQosOrigin,
+) -> @qos_spec.QosMatchProfile {
+  @qos_spec.QosMatchProfile::new(
+    sedp_reliability(self.reliability),
+    sedp_durability(self.durability),
+    sedp_liveliness(self.liveliness),
+    FixedArray::from_array(self.data_representation),
+    sedp_duration_match(
+      self.deadline_unspecified,
+      self.deadline_seconds,
+      self.deadline_fraction,
+      origin,
     ),
-    requested_seconds.to_uint64(),
-    requested_fraction.to_uint64(),
+    sedp_duration_match(
+      self.liveliness_lease_unspecified,
+      self.liveliness_lease_seconds,
+      self.liveliness_lease_fraction,
+      origin,
+    ),
   )
 }
 
 ///|
 /// Check whether an offered QoS is compatible with a requested subscription QoS.
 ///
-/// Reliability and durability follow the DDS offered/requested ordering,
-/// liveliness requires the offered kind to be at least the requested kind, and
+/// This is the single QoS matching function: reliability, durability, and
+/// liveliness use the DDS offered/requested total order, deadline and
+/// liveliness lease use the shared duration match rule in `duration/spec`, and
 /// the data representations must intersect. Lifespan is not compared.
 ///
-/// Deadline and liveliness lease durations use the shared three-state rule
-/// implemented in `duration/spec`. A local ROS unspecified duration keeps its
-/// state through the SEDP projection, while the wire value remains the DDS
-/// infinite sentinel. A raw DDS `(0, 0)` duration is also treated as
-/// unspecified, and the infinite sentinel is treated as infinite.
-pub fn SedpQos::compatible_with(self : SedpQos, requested : SedpQos) -> Bool {
-  self.reliability >= requested.reliability &&
-  self.durability >= requested.durability &&
-  sedp_duration_satisfies_offered(
-    self.deadline_unspecified,
-    self.deadline_seconds,
-    self.deadline_fraction,
-    requested.deadline_unspecified,
-    requested.deadline_seconds,
-    requested.deadline_fraction,
-  ) &&
-  self.liveliness >= requested.liveliness &&
-  sedp_duration_satisfies_offered(
-    self.liveliness_lease_unspecified,
-    self.liveliness_lease_seconds,
-    self.liveliness_lease_fraction,
-    requested.liveliness_lease_unspecified,
-    requested.liveliness_lease_seconds,
-    requested.liveliness_lease_fraction,
-  ) &&
-  sedp_data_representation_intersects(
-    self.data_representation,
-    requested.data_representation,
-  )
-}
-
-///|
-/// Check offered/requested QoS compatibility for a local endpoint paired with
-/// a remote endpoint.
-///
-/// A remote ROS peer's unspecified duration is carried on the wire as the DDS
-/// infinite sentinel, so a remote infinite requested duration may actually be
-/// unspecified. When the offered endpoint is local and its deadline or
-/// liveliness lease is unspecified, this boundary matcher therefore accepts a
-/// remote infinite requested duration instead of rejecting the common ROS
-/// default-QoS pairing. Every other combination uses the same three-state rule
-/// as `compatible_with`.
-pub fn SedpQos::compatible_with_remote(
+/// The origin of each profile decides how an infinite wire value is treated. A
+/// local unspecified deadline or liveliness lease keeps its exact state through
+/// the SEDP projection, while the wire value remains the DDS infinite
+/// sentinel. A remote infinite wire value is ambiguous, so the pair is
+/// compatible when some resolution of the ambiguous states is compatible.
+pub fn SedpQos::compatible_with_peer(
   self : SedpQos,
   requested : SedpQos,
-  offered_is_local : Bool,
+  offered_origin : SedpQosOrigin,
+  requested_origin : SedpQosOrigin,
 ) -> Bool {
-  self.reliability >= requested.reliability &&
-  self.durability >= requested.durability &&
-  sedp_duration_satisfies_offered_remote(
-    self.deadline_unspecified,
-    self.deadline_seconds,
-    self.deadline_fraction,
-    requested.deadline_unspecified,
-    requested.deadline_seconds,
-    requested.deadline_fraction,
-    offered_is_local,
-  ) &&
-  self.liveliness >= requested.liveliness &&
-  sedp_duration_satisfies_offered_remote(
-    self.liveliness_lease_unspecified,
-    self.liveliness_lease_seconds,
-    self.liveliness_lease_fraction,
-    requested.liveliness_lease_unspecified,
-    requested.liveliness_lease_seconds,
-    requested.liveliness_lease_fraction,
-    offered_is_local,
-  ) &&
-  sedp_data_representation_intersects(
-    self.data_representation,
-    requested.data_representation,
-  )
-}
-
-///|
-/// Apply the shared three-state rule, relaxing only the ambiguous case where a
-/// local offered duration is unspecified and the remote requested wire value
-/// is the DDS infinite sentinel.
-fn sedp_duration_satisfies_offered_remote(
-  offered_unspecified : Bool,
-  offered_seconds : Int32,
-  offered_fraction : UInt32,
-  requested_unspecified : Bool,
-  requested_seconds : Int32,
-  requested_fraction : UInt32,
-  offered_is_local : Bool,
-) -> Bool {
-  let offered_state = sedp_duration_state(
-    offered_unspecified, offered_seconds, offered_fraction,
-  )
-  let requested_state = sedp_duration_state(
-    requested_unspecified, requested_seconds, requested_fraction,
-  )
-  if offered_is_local &&
-    offered_state == Unspecified &&
-    requested_state == Infinite {
-    true
-  } else {
-    sedp_duration_satisfies_offered(
-      offered_unspecified, offered_seconds, offered_fraction, requested_unspecified,
-      requested_seconds, requested_fraction,
-    )
+  if !sedp_qos_matchable(self) || !sedp_qos_matchable(requested) {
+    return false
   }
+  sedp_qos_match_profile(self, offered_origin).compatible_with(
+    sedp_qos_match_profile(requested, requested_origin),
+  )
 }
 
 ///|
-/// Check the supported offered/requested QoS compatibility of a writer and reader.
+/// Check whether an offered QoS is compatible with a requested QoS when both
+/// profiles are local.
+///
+/// Equivalent to `compatible_with_peer(self, requested, Local, Local)`. Prefer
+/// `compatible_with_peer` with explicit origins at local/remote boundaries.
+pub fn SedpQos::compatible_with(self : SedpQos, requested : SedpQos) -> Bool {
+  self.compatible_with_peer(requested, Local, Local)
+}
+
+///|
+/// Check the exact local/local QoS compatibility of a publication and
+/// subscription endpoint.
+///
+/// Both profiles are treated as local, so an unspecified duration is not
+/// confused with an explicit infinite duration. This is not the full endpoint
+/// matcher: it ignores topic/type identity, type hashes, and locators. The core
+/// uses `SedpQos::compatible_with_peer` with explicit local/remote origins.
 pub fn SedpEndpointData::qos_compatible_with(
   self : SedpEndpointData,
   reader : SedpEndpointData,
