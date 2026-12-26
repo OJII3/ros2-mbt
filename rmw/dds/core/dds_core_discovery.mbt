@@ -69,7 +69,7 @@ fn DdsCore::handle_discovery_events(
     }
   }
   if new_targets {
-    match self.replay_pending_user_datagrams() {
+    match self.replay_pending_user_datagrams(now_ms) {
       Ok(_) => ()
       Err(message) => self.emit_endpoint_error(0UL, message)
     }

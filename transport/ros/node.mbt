@@ -112,7 +112,8 @@ pub fn RosNode::graph(self : RosNode) -> @rmw.Graph {
 ///
 /// This drives endpoint discovery, outgoing datagrams, and incoming samples
 /// without attaching the node to an `Executor`. It is a no-op when the node is
-/// closed or its participant driver already started.
+/// closed or its participant driver is already spawned or running; a stopped
+/// driver can be spawned again.
 ///
 /// This is a DDS-specific helper in `transport/ros`; the `transport` facade
 /// does not re-export it. Use `Executor::spin` or attach the node to an

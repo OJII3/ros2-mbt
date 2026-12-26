@@ -277,16 +277,25 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
       let (goal_id, goal_payload) = match
         ros_action_parse_send_goal_request(request.payload()) {
         Ok(value) => value
-        Err(message) => return Err(message)
+        Err(message) => {
+          ignore(self.send_goal_server.discard_request(request))
+          return Err(message)
+        }
       }
       let goal = match action_type.decode_goal(goal_payload) {
         Ok(value) => value
-        Err(message) => return Err(message)
+        Err(message) => {
+          ignore(self.send_goal_server.discard_request(request))
+          return Err(message)
+        }
       }
       let token = request.token()
       match self.send_goal_pending.record(request) {
         Ok(_) => ()
-        Err(message) => return Err(message)
+        Err(message) => {
+          ignore(self.send_goal_server.discard_request(request))
+          return Err(message)
+        }
       }
       Ok(Some(({ goal_id, goal, }, token)))
     }
@@ -318,12 +327,18 @@ pub fn RosActionServer::take_send_goal_request_payload(
       let (goal_id, goal_payload) = match
         ros_action_parse_send_goal_request(request.payload()) {
         Ok(value) => value
-        Err(message) => return Err(message)
+        Err(message) => {
+          ignore(self.send_goal_server.discard_request(request))
+          return Err(message)
+        }
       }
       let token = request.token()
       match self.send_goal_pending.record(request) {
         Ok(_) => ()
-        Err(message) => return Err(message)
+        Err(message) => {
+          ignore(self.send_goal_server.discard_request(request))
+          return Err(message)
+        }
       }
       Ok(Some(({ goal_id, goal_payload, }, token)))
     }
@@ -499,12 +514,18 @@ pub fn RosActionServer::take_get_result_request_payload(
     Ok(Some(request)) => {
       let goal_id = match ros_action_goal_id_from_request(request.payload()) {
         Ok(value) => value
-        Err(message) => return Err(message)
+        Err(message) => {
+          ignore(self.get_result_server.discard_request(request))
+          return Err(message)
+        }
       }
       let token = request.token()
       match self.get_result_pending.record(request) {
         Ok(_) => ()
-        Err(message) => return Err(message)
+        Err(message) => {
+          ignore(self.get_result_server.discard_request(request))
+          return Err(message)
+        }
       }
       Ok(Some((goal_id, token)))
     }
@@ -592,12 +613,18 @@ pub fn RosActionServer::take_cancel_goal_request(
       let cancel_request = match
         @action_msgs.RosCancelGoalRequest::from_cdr_bytes(request.payload()) {
         Ok(value) => value
-        Err(message) => return Err(message)
+        Err(message) => {
+          ignore(self.cancel_goal_server.discard_request(request))
+          return Err(message)
+        }
       }
       let token = request.token()
       match self.cancel_goal_pending.record(request) {
         Ok(_) => ()
-        Err(message) => return Err(message)
+        Err(message) => {
+          ignore(self.cancel_goal_server.discard_request(request))
+          return Err(message)
+        }
       }
       Ok(Some((cancel_request, token)))
     }

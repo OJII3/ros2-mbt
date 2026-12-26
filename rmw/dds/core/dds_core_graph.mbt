@@ -280,6 +280,7 @@ pub fn DdsCore::set_node_identity(
       subscription.topic_name(),
       subscription.type_name(),
       subscription_qos,
+      Some(@ros_discovery.ROS_DISCOVERY_INFO_TYPE_HASH),
       subscription_guid,
       subscription,
       now_ms,

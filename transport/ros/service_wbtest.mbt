@@ -140,6 +140,10 @@ async test "service call times out without a matched server" {
       let client = node
         .create_service_client_for(service_type, timeout_ms=50)
         .unwrap()
+      match client.request(b"raw request") {
+        Ok(_) => fail("the raw request succeeded without a matched server")
+        Err(error) => assert_eq(error.kind(), InvalidState)
+      }
       match client.call(service_type, { a: 1L, b: 2L, }) {
         Ok(_) => fail("the service call succeeded without a server")
         Err(error) => assert_eq(error.kind(), Timeout)
@@ -398,5 +402,187 @@ async test "service server ignores requests until the response side matches" {
     ignore(server_node.close())
     ignore(client_node.close())
     ignore(probe_node.close())
+  })
+}
+
+///|
+async test "service call timeout cancels the token and a late response does not succeed" {
+  @async.with_timeout(10000, async fn() {
+    let server_node = test_node(28U, "/service_late_response", "server")
+    let client_node = test_node(28U, "/service_late_response", "client")
+    let service_type = test_add_two_ints_service_type()
+    let executor = Executor::new()
+    executor.add_node(server_node).unwrap()
+    executor.add_node(client_node).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    let mut first_result : Result[TestAddTwoIntsResponse, @errors.RosError] = Ok({
+        sum: 0L,
+      },
+    )
+    let mut second_result : Result[TestAddTwoIntsResponse, @errors.RosError] = Ok({
+        sum: 0L,
+      },
+    )
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      let server = server_node.create_service_server_for(service_type).unwrap()
+      let client = client_node
+        .create_service_client_for(service_type, timeout_ms=200)
+        .unwrap()
+      assert_true(test_wait_until(fn() { client.matched_server_count() > 0 }))
+      assert_true(test_wait_until(fn() { server.matched_client_count() > 0 }))
+      group.spawn_bg() <| () => {
+        let (_, first_token) = server.receive_request_for(service_type).unwrap()
+        @async.sleep(400)
+        server.respond_for(service_type, first_token, { sum: 5L, }).unwrap()
+        let (_, second_token) = server
+          .receive_request_for(service_type)
+          .unwrap()
+        server.respond_for(service_type, second_token, { sum: 7L, }).unwrap()
+      }
+      first_result = client.call(service_type, { a: 1L, b: 2L, })
+      @async.sleep(300)
+      second_result = client.call(service_type, { a: 3L, b: 4L, })
+      client.close().unwrap()
+      server.close().unwrap()
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    match first_result {
+      Err(error) => assert_eq(error.kind(), Timeout)
+      Ok(_) => fail("the first service call must time out")
+    }
+    assert_eq(second_result, Ok({ sum: 7L, }))
+    ignore(server_node.close())
+    ignore(client_node.close())
+  })
+}
+
+///|
+async test "service respond failure keeps the pending request for a retry" {
+  @async.with_timeout(10000, async fn() {
+    let server_node = test_node(29U, "/service_respond_retry", "server")
+    let client_node = test_node(29U, "/service_respond_retry", "client")
+    let service_type = test_add_two_ints_service_type()
+    let executor = Executor::new()
+    executor.add_node(server_node).unwrap()
+    executor.add_node(client_node).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      let server = server_node.create_service_server_for(service_type).unwrap()
+      let client = client_node.create_service_client_for(service_type).unwrap()
+      assert_true(test_wait_until(fn() { client.matched_server_count() > 0 }))
+      assert_true(test_wait_until(fn() { server.matched_client_count() > 0 }))
+      let _token = client.request(b"raw request").unwrap()
+      let mut taken : (Bytes, @rmw.RequestToken)? = None
+      assert_true(
+        test_wait_until(fn() {
+          match server.take_request() {
+            Ok(Some(value)) => {
+              taken = Some(value)
+              true
+            }
+            _ => false
+          }
+        }),
+      )
+      let (_, server_token) = taken.unwrap()
+      client.close().unwrap()
+      assert_true(test_wait_until(fn() { server.matched_client_count() == 0 }))
+      match server.respond(server_token, b"response") {
+        Err(error) => assert_eq(error.kind(), InvalidState)
+        Ok(_) => fail("responding without a matched client must fail")
+      }
+      let retry_client = client_node
+        .create_service_client_for(service_type)
+        .unwrap()
+      assert_true(test_wait_until(fn() { server.matched_client_count() > 0 }))
+      server.respond(server_token, b"response").unwrap()
+      match server.respond(server_token, b"response again") {
+        Err(error) => assert_eq(error.kind(), InvalidArgument)
+        Ok(_) => fail("a responded token must not stay pending")
+      }
+      retry_client.close().unwrap()
+      server.close().unwrap()
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    ignore(server_node.close())
+    ignore(client_node.close())
+  })
+}
+
+///|
+async test "service server discard_request releases a taken request token" {
+  @async.with_timeout(10000, async fn() {
+    let server_node = test_node(30U, "/service_discard", "server")
+    let client_node = test_node(30U, "/service_discard", "client")
+    let service_type = test_add_two_ints_service_type()
+    let executor = Executor::new()
+    executor.add_node(server_node).unwrap()
+    executor.add_node(client_node).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      let server = server_node.create_service_server_for(service_type).unwrap()
+      let client = client_node.create_service_client_for(service_type).unwrap()
+      assert_true(test_wait_until(fn() { client.matched_server_count() > 0 }))
+      assert_true(test_wait_until(fn() { server.matched_client_count() > 0 }))
+      let _token = client.request(b"discard request").unwrap()
+      let mut taken : (Bytes, @rmw.RequestToken)? = None
+      assert_true(
+        test_wait_until(fn() {
+          match server.take_request() {
+            Ok(Some(value)) => {
+              taken = Some(value)
+              true
+            }
+            _ => false
+          }
+        }),
+      )
+      let (_, server_token) = taken.unwrap()
+      server.discard_request(server_token).unwrap()
+      assert_eq(server.discard_request(server_token), Ok(()))
+      assert_eq(
+        server.discard_request(@rmw.RequestToken::new(b"unknown token")),
+        Ok(()),
+      )
+      match server.respond(server_token, b"response") {
+        Err(error) => assert_eq(error.kind(), InvalidArgument)
+        Ok(_) => fail("a discarded request must not be answered")
+      }
+      client.close().unwrap()
+      server.close().unwrap()
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    ignore(server_node.close())
+    ignore(client_node.close())
   })
 }

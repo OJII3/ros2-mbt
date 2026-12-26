@@ -11,6 +11,10 @@ pub const DDS_CORE_SERVICE_RESPONSE_QUEUE_CAPACITY : Int32 = 64
 pub const DDS_CORE_SERVICE_ISSUED_REQUEST_CAPACITY : Int32 = 256
 
 ///|
+/// Bounded capacity of the consumed/responded service token tombstones.
+pub const DDS_CORE_SERVICE_TOMBSTONE_CAPACITY : Int32 = 256
+
+///|
 /// Service payload wire format used by the remote ROS 2 implementation.
 priv enum CoreServiceWireFormat {
   DdsRpcInline
@@ -302,14 +306,48 @@ fn core_service_array_contains(entries : Array[Bytes], value : Bytes) -> Bool {
 }
 
 ///|
-fn core_service_record_token(entries : Array[Bytes], token : Bytes) -> Unit {
+/// Record a consumed or responded token tombstone. Tombstones are only used to
+/// distinguish a reused token from an unknown one, so the oldest tombstone may
+/// be discarded when the bounded table is full.
+fn core_service_record_tombstone(entries : Array[Bytes], token : Bytes) -> Unit {
   if core_service_array_contains(entries, token) {
     return
   }
-  while entries.length() >= DDS_CORE_SERVICE_ISSUED_REQUEST_CAPACITY {
+  while entries.length() >= DDS_CORE_SERVICE_TOMBSTONE_CAPACITY {
     ignore(entries.remove(0))
   }
   entries.push(token)
+}
+
+///|
+/// Record an active issued token without evicting older entries. The caller
+/// must check the issued capacity before calling.
+fn core_service_record_issued_token(
+  entries : Array[Bytes],
+  token : Bytes,
+) -> Unit {
+  if core_service_array_contains(entries, token) {
+    return
+  }
+  entries.push(token)
+}
+
+///|
+/// Return the index of an issued client request record for `token`.
+fn core_service_find_issued_request(
+  client : CoreServiceClient,
+  token : Bytes,
+) -> Int32? {
+  client.issued.search_by(fn(record) { record.token == token })
+}
+
+///|
+/// Return whether a response for `token` is already buffered by the client.
+fn core_service_has_queued_response(
+  client : CoreServiceClient,
+  token : Bytes,
+) -> Bool {
+  client.responses.any(fn(entry) { entry.token == token })
 }
 
 ///|
@@ -418,6 +456,7 @@ pub fn DdsCore::create_client(
       service.dds_response_name(),
       service.dds_response_type_name(),
       sedp_qos,
+      response_hash,
       response_guid,
       response_endpoint,
       now_ms,
@@ -511,6 +550,7 @@ pub fn DdsCore::create_service(
       service.dds_request_name(),
       service.dds_request_type_name(),
       sedp_qos,
+      request_hash,
       request_guid,
       request_endpoint,
       now_ms,
@@ -554,14 +594,29 @@ pub fn DdsCore::create_service(
 ///|
 /// Send one service request and return its opaque correlation token.
 ///
-/// When no remote server endpoint is matched the request is not transmitted,
-/// but the publisher sequence number still advances and a valid token is
-/// returned; `take_response_now` then returns `Ok(None)`.
+/// A request requires a bidirectionally matched server: both the request
+/// publisher and the response subscription must have at least one matched
+/// remote target. When either side is unmatched the request is not
+/// transmitted, the publisher sequence number does not advance, no token is
+/// issued, and `InvalidState` is returned.
+///
+/// `deadline_ms` is an absolute deadline on the caller's clock. When it is
+/// supplied it must be strictly after `now_ms`; a past or current deadline
+/// fails with `InvalidArgument` without transmitting, advancing the sequence
+/// number, or issuing a token. Expiry is reported by `on_deadline` and a late
+/// response is dropped. Omitting it issues a request that never expires; such
+/// a token stays outstanding until its response is consumed, the request is
+/// cancelled, or the client closes.
+///
+/// At most `DDS_CORE_SERVICE_ISSUED_REQUEST_CAPACITY` requests may be
+/// outstanding at once. When the table is full the request is rejected with
+/// `CapacityExceeded` instead of silently evicting an older token.
 pub fn DdsCore::request(
   self : DdsCore,
   client_id : UInt64,
   payload : Bytes,
   now_ms : Int64,
+  deadline_ms? : Int64,
 ) -> Result[@rmw.RequestToken, @errors.RosError] {
   self.last_now_ms = now_ms
   if self.closed {
@@ -592,6 +647,48 @@ pub fn DdsCore::request(
   if publisher.closed {
     return Err(
       @errors.RosError::invalid_state("the service request publisher is closed"),
+    )
+  }
+  match deadline_ms {
+    Some(deadline) if deadline <= now_ms =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          "the service request deadline must be in the future",
+        ),
+      )
+    _ => ()
+  }
+  let response_subscription_index = match
+    self.find_subscription_index(client.response_subscription_id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::invalid_state(
+          "the service request requires a matched server on both endpoints",
+        ),
+      )
+  }
+  let response_subscription = self.subscriptions[response_subscription_index]
+  if response_subscription.closed {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the service response subscription is closed",
+      ),
+    )
+  }
+  if publisher.targets.length() == 0 ||
+    response_subscription.targets.length() == 0 {
+    return Err(
+      @errors.RosError::invalid_state(
+        "the service request requires a matched server on both endpoints",
+      ),
+    )
+  }
+  if client.issued.length() >= DDS_CORE_SERVICE_ISSUED_REQUEST_CAPACITY {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service client issued request table is full",
+      ),
     )
   }
   let wire_format = self.service_wire_format_for_publisher(publisher_index)
@@ -631,7 +728,7 @@ pub fn DdsCore::request(
     used_sequence,
     client.response_reader_guid,
   )
-  core_service_record_token(client.issued, token)
+  client.issued.push({ token, deadline_ms, expired: false, })
   Ok(@rmw.RequestToken::new(token))
 }
 
@@ -639,13 +736,22 @@ pub fn DdsCore::request(
 /// Take a matching service response without blocking.
 ///
 /// Unknown or malformed tokens fail with `InvalidArgument`; a token whose
-/// response was already consumed fails with `InvalidState`; an issued token
-/// with no response yet returns `Ok(None)`.
+/// response was already consumed fails with `InvalidState`; a cancelled token
+/// fails with `InvalidArgument`; an issued token with no response yet returns
+/// `Ok(None)`.
+///
+/// A response that arrived before the request deadline is returned even when
+/// the deadline has since passed. Otherwise, when the request has expired or
+/// `now_ms` reached its deadline, the token is removed and `Timeout` is
+/// returned. Once `Timeout` has been returned, the expired token is released;
+/// later calls with that token fail with `InvalidArgument`.
 pub fn DdsCore::take_response_now(
   self : DdsCore,
   client_id : UInt64,
   token : @rmw.RequestToken,
+  now_ms : Int64,
 ) -> Result[Bytes?, @errors.RosError] {
+  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -672,25 +778,86 @@ pub fn DdsCore::take_response_now(
       ),
     )
   }
-  if !core_service_array_contains(client.issued, token_bytes) {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "the service response token does not belong to this service client",
-      ),
-    )
+  let issued_index = match
+    core_service_find_issued_request(client, token_bytes) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          "the service response token does not belong to this service client",
+        ),
+      )
   }
   match client.responses.search_by(fn(entry) { entry.token == token_bytes }) {
     Some(response_index) => {
       let response = client.responses.remove(response_index)
-      match client.issued.search_by(fn(entry) { entry == token_bytes }) {
-        Some(issued_index) => ignore(client.issued.remove(issued_index))
-        None => ()
-      }
-      core_service_record_token(client.consumed, token_bytes)
+      ignore(client.issued.remove(issued_index))
+      core_service_record_tombstone(client.consumed, token_bytes)
       Ok(Some(response.payload))
     }
-    None => Ok(None)
+    None => {
+      let record = client.issued[issued_index]
+      let deadline_passed = match record.deadline_ms {
+        Some(deadline) => now_ms >= deadline
+        None => false
+      }
+      if record.expired || deadline_passed {
+        if !record.expired {
+          record.expired = true
+          self.events.push(RequestExpired(client.id, token))
+        }
+        ignore(client.issued.remove(issued_index))
+        return Err(
+          @errors.RosError::timeout(
+            "the service request expired before a response arrived",
+          ),
+        )
+      }
+      Ok(None)
+    }
   }
+}
+
+///|
+/// Cancel an outstanding service request.
+///
+/// The token is removed from the issued request table and any buffered
+/// response for it is discarded. Cancelling is idempotent: cancelling an
+/// already consumed, expired, cancelled, or unknown well-formed token succeeds
+/// without changing state. A malformed token fails with `InvalidArgument`.
+pub fn DdsCore::cancel_request(
+  self : DdsCore,
+  client_id : UInt64,
+  token : @rmw.RequestToken,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
+  }
+  let index = match self.find_service_client_index(client_id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service client is not registered"),
+      )
+  }
+  let client = self.service_clients[index]
+  if client.closed {
+    return Err(@errors.RosError::invalid_state("the service client is closed"))
+  }
+  let token_bytes = token.to_bytes()
+  match core_service_token_decode(token_bytes) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  match core_service_find_issued_request(client, token_bytes) {
+    Some(issued_index) => ignore(client.issued.remove(issued_index))
+    None => ()
+  }
+  match client.responses.search_by(fn(entry) { entry.token == token_bytes }) {
+    Some(response_index) => ignore(client.responses.remove(response_index))
+    None => ()
+  }
+  Ok(())
 }
 
 ///|
@@ -725,6 +892,52 @@ pub fn DdsCore::take_request_now(
       ),
     ),
   )
+}
+
+///|
+/// Release a service request that will not be answered.
+///
+/// The token is removed from the server's issued table and from the pending
+/// request queue if it was not taken yet. Discarding is idempotent: discarding
+/// an already responded, discarded, or unknown well-formed token succeeds
+/// without changing state. A malformed token fails with `InvalidArgument`.
+pub fn DdsCore::discard_request(
+  self : DdsCore,
+  service_id : UInt64,
+  request : @rmw.ServiceRequest,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Err(@errors.RosError::invalid_state("the DDS core is closed"))
+  }
+  let index = match self.find_service_server_index(service_id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service server is not registered"),
+      )
+  }
+  let server = self.service_servers[index]
+  if server.closed {
+    return Err(@errors.RosError::invalid_state("the service server is closed"))
+  }
+  let token_bytes = request.token().to_bytes()
+  match core_service_token_decode(token_bytes) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  match server.issued.search_by(fn(entry) { entry == token_bytes }) {
+    Some(issued_index) => ignore(server.issued.remove(issued_index))
+    None => ()
+  }
+  let mut pending_index = 0
+  while pending_index < server.pending_requests.length() {
+    if server.pending_requests[pending_index].token == token_bytes {
+      ignore(server.pending_requests.remove(pending_index))
+    } else {
+      pending_index += 1
+    }
+  }
+  Ok(())
 }
 
 ///|
@@ -837,7 +1050,7 @@ pub fn DdsCore::respond(
     Some(issued_index) => ignore(server.issued.remove(issued_index))
     None => ()
   }
-  core_service_record_token(server.responded, token_bytes)
+  core_service_record_tombstone(server.responded, token_bytes)
   Ok(())
 }
 
@@ -1066,6 +1279,7 @@ fn DdsCore::handle_service_client_response(
   client_index : Int32,
   target : CoreReaderTarget,
   data : @rtps_core.DataSubmessage,
+  now_ms : Int64,
 ) -> Unit {
   ignore(target)
   let client = self.service_clients[client_index]
@@ -1074,14 +1288,15 @@ fn DdsCore::handle_service_client_response(
   }
   let mut matched_token : Bytes? = None
   let mut matched_payload : Bytes? = None
-  for token_bytes in client.issued {
-    let token = match core_service_token_decode(token_bytes) {
+  for index in 0..<client.issued.length() {
+    let record = client.issued[index]
+    let token = match core_service_token_decode(record.token) {
       Ok(value) => value
       Err(_) => continue
     }
     match core_service_response_payload_for_token(token, data) {
       Some(payload) => {
-        matched_token = Some(token_bytes)
+        matched_token = Some(record.token)
         matched_payload = Some(payload)
         break
       }
@@ -1097,6 +1312,22 @@ fn DdsCore::handle_service_client_response(
     None => return
   }
   if client.responses.any(fn(entry) { entry.token == token_bytes }) {
+    return
+  }
+  let issued_index = match
+    core_service_find_issued_request(client, token_bytes) {
+    Some(value) => value
+    None => return
+  }
+  let record = client.issued[issued_index]
+  let deadline_passed = match record.deadline_ms {
+    Some(deadline) => now_ms >= deadline
+    None => false
+  }
+  if record.expired || deadline_passed {
+    self.events.push(
+      LateResponseDropped(client.id, @rmw.RequestToken::new(token_bytes)),
+    )
     return
   }
   if client.responses.length() >= DDS_CORE_SERVICE_RESPONSE_QUEUE_CAPACITY {
@@ -1169,7 +1400,20 @@ fn DdsCore::handle_service_server_request(
   let token = core_service_token_encode(
     wire_format, client_id, sequence_number, response_guid,
   )
-  core_service_record_token(server.issued, token)
+  if core_service_array_contains(server.issued, token) ||
+    core_service_array_contains(server.responded, token) {
+    return
+  }
+  if server.issued.length() >= DDS_CORE_SERVICE_ISSUED_REQUEST_CAPACITY {
+    self.emit_endpoint_error(
+      server.id,
+      @errors.RosError::capacity_exceeded(
+        "the ROS service server issued request table is full",
+      ),
+    )
+    return
+  }
+  core_service_record_issued_token(server.issued, token)
   server.pending_requests.push({ payload, token, })
   self.events.push(RequestAvailable(server.id))
 }

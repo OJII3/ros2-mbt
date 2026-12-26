@@ -17,6 +17,7 @@ pub struct ClientHandle {
   // private fields
 }
 pub async fn ClientHandle::call(Self, Bytes, timeout_ms? : Int32) -> Result[Bytes, @errors.RosError]
+pub fn ClientHandle::cancel_request(Self, @rmw.RequestToken) -> Result[Unit, @errors.RosError]
 pub fn ClientHandle::close(Self) -> Result[Unit, @errors.RosError]
 pub fn ClientHandle::is_active(Self) -> Bool
 pub fn ClientHandle::matched_server_count(Self) -> Result[Int32, @errors.RosError]
@@ -25,6 +26,7 @@ pub fn ClientHandle::qos(Self) -> @rmw.Qos
 pub async fn ClientHandle::receive_response(Self, @rmw.RequestToken, timeout_ms? : Int32) -> Result[Bytes, @errors.RosError]
 pub fn ClientHandle::request(Self, Bytes) -> Result[@rmw.RequestToken, @errors.RosError]
 pub fn ClientHandle::request_type_hash(Self) -> String
+pub fn ClientHandle::request_until(Self, Bytes, Int64) -> Result[@rmw.RequestToken, @errors.RosError]
 pub fn ClientHandle::response_type_hash(Self) -> String
 pub fn ClientHandle::service_name(Self) -> String
 pub fn ClientHandle::try_receive_response(Self, @rmw.RequestToken) -> Result[Bytes?, @errors.RosError]
@@ -42,8 +44,10 @@ pub fn DdsParticipant::create_internal_subscription(Self, String, String, @rmw.Q
 pub fn DdsParticipant::create_publisher(Self, @rmw.PublisherOptions) -> Result[PublisherHandle, @errors.RosError]
 pub fn DdsParticipant::create_service(Self, @rmw.ServiceOptions) -> Result[ServiceHandle, @errors.RosError]
 pub fn DdsParticipant::create_subscription(Self, @rmw.SubscriptionOptions) -> Result[SubscriptionHandle, @errors.RosError]
+pub fn DdsParticipant::driver_state(Self) -> DriverState
 pub fn DdsParticipant::dropped_endpoint_error_count(Self) -> UInt64
 pub fn DdsParticipant::dropped_event_count(Self) -> UInt64
+pub async fn DdsParticipant::ensure_driver_ready(Self) -> Result[Unit, @errors.RosError]
 pub fn DdsParticipant::graph(Self) -> @rmw.Graph
 pub fn DdsParticipant::is_closed(Self) -> Bool
 pub fn DdsParticipant::is_driver_running(Self) -> Bool
@@ -65,6 +69,14 @@ pub fn DdsParticipant::vendor_id(Self) -> @OJII3/ros2-mbt/rtps/core.VendorId
 pub async fn DdsParticipant::wait_for_change(Self, UInt64) -> Unit
 pub async fn DdsParticipant::wait_for_graph(Self, (@rmw.Graph) -> Bool, timeout_ms? : Int32) -> Result[@rmw.Graph, @errors.RosError]
 pub async fn DdsParticipant::wait_for_ros_graph(Self, (@OJII3/ros2-mbt/rmw/dds/core.RosDiscoveryGraph) -> Bool, timeout_ms? : Int32) -> Result[@OJII3/ros2-mbt/rmw/dds/core.RosDiscoveryGraph, @errors.RosError]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DriverState {
+  NotSpawned
+  Spawned
+  Running
+  Stopped
+}
 
 #derive(Eq, @debug.Debug)
 pub struct EndpointErrorInfo {
@@ -91,6 +103,7 @@ pub struct ServiceHandle {
   // private fields
 }
 pub fn ServiceHandle::close(Self) -> Result[Unit, @errors.RosError]
+pub fn ServiceHandle::discard_request(Self, @rmw.ServiceRequest) -> Result[Unit, @errors.RosError]
 pub fn ServiceHandle::is_active(Self) -> Bool
 pub fn ServiceHandle::matched_client_count(Self) -> Result[Int32, @errors.RosError]
 pub fn ServiceHandle::pending_request_count(Self) -> Result[Int32, @errors.RosError]

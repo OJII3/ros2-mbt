@@ -1,5 +1,6 @@
 import {
   "OJII3/ros2-mbt/duration/spec" @duration_spec,
+  "OJII3/ros2-mbt/qos/spec" @qos_spec,
 }
 
 proof_enabled = true

@@ -71,9 +71,12 @@ pub struct DdsParticipant {
 /// This binds the SPDP unicast, user-data unicast, SPDP multicast receive, and
 /// discovery send sockets, creates the pure core, announces the participant,
 /// registers the ROS node identity, and leaves the driver ready to start.
-/// Unless a `group` is supplied, call `run()` from a task group before
-/// performing operations that wait for incoming data; `run()` stays active
-/// until `close`.
+/// Unless a `group` is supplied, start the driver with `run()` from a task
+/// group (or call `spawn_driver`) before performing operations that wait for
+/// incoming data. The driver runs until its task is cancelled or the
+/// participant is closed, and can be started again after it stops. A wait
+/// gives a directly spawned `run()` one scheduling opportunity to start; if
+/// the driver still has not started, the wait returns `InvalidState`.
 ///
 /// `participant_id` selects the DDSI unicast ports explicitly. When omitted,
 /// candidate IDs are scanned in ascending order and the first free pair of
@@ -311,8 +314,7 @@ pub async fn DdsParticipant::new_ddsi(
     closed: false,
     shutdown_complete: false,
     sockets_closed: false,
-    driver_started: false,
-    driver_running: false,
+    driver_state: NotSpawned,
     next_internal_entity_key: RUNTIME_INTERNAL_ENTITY_KEY_BASE,
     last_send_error: None,
     last_endpoint_error: None,
@@ -354,37 +356,54 @@ pub async fn DdsParticipant::new_ddsi(
 
 ///|
 /// Spawn the driver loop into `group`. The driver keeps running until the
-/// participant is closed. Calling this more than once is a no-op. The driver
-/// marks itself as started only when its task actually begins running, so a
-/// task that never gets scheduled cannot make `is_driver_started` lie.
+/// participant is closed or the driver task is cancelled (for example when
+/// its task group ends). This is the preferred way to start a driver;
+/// calling `run()` directly from a task is also supported.
+///
+/// The driver state becomes `Spawned` synchronously before `run()` is
+/// scheduled, and the runtime change signal is notified so waits observe the
+/// transition. Calling this while the driver is `Spawned` or `Running` is a
+/// no-op; a `Stopped` driver can be spawned again. The driver changes the state
+/// to `Running` when its task enters `run()` and to `Stopped` when it exits,
+/// notifying `change` each time.
 pub fn DdsParticipant::spawn_driver(
   self : DdsParticipant,
   group : @async.TaskGroup,
 ) -> Unit {
-  if self.shared.closed || self.shared.driver_started {
+  let shared = self.shared
+  if shared.closed {
     return
   }
+  match shared.driver_state {
+    Spawned | Running => return
+    NotSpawned | Stopped => ()
+  }
+  shared.set_driver_state(Spawned)
   group.spawn_bg(no_wait=true) <| () => { self.run() }
 }
 
 ///|
-/// Run the participant driver until `close` is called.
+/// Run the participant driver until the driver task is cancelled or `close`
+/// is called.
 ///
 /// The driver owns dedicated receive tasks for the SPDP unicast, SPDP
 /// multicast, and user-data sockets, a bounded inbox, the FIFO effect sender,
 /// and deadline processing. It is intended to be spawned into a task group
-/// (see `spawn_driver`); calling `run()` directly also works. A second
-/// concurrent `run()` returns immediately.
+/// (see `spawn_driver`); calling `run()` directly also works when its task
+/// starts promptly. A second concurrent `run()` returns immediately.
+///
+/// Entering `run()` publishes the `Running` driver state and notifies the
+/// runtime change signal. The `defer` publishes `Stopped`, notifies
+/// `driver_done` so `close` can wait for the driver to finish, and notifies
+/// `change` so data waiters wake and report `InvalidState` instead of hanging.
 pub async fn DdsParticipant::run(self : DdsParticipant) -> Unit {
   let shared = self.shared
-  if shared.closed || shared.driver_running {
+  if shared.closed || shared.driver_state == Running {
     return
   }
-  shared.driver_started = true
-  shared.driver_running = true
+  shared.set_driver_state(Running)
   defer {
-    shared.driver_running = false
-    shared.driver_started = false
+    shared.set_driver_state(Stopped)
     shared.driver_done.notify()
   }
   @async.with_task_group() <| group => {
@@ -422,15 +441,44 @@ pub fn DdsParticipant::is_closed(self : DdsParticipant) -> Bool {
 }
 
 ///|
-/// Return whether a driver task has actually started for this participant.
+/// Return the current driver lifecycle state.
+pub fn DdsParticipant::driver_state(self : DdsParticipant) -> DriverState {
+  self.shared.driver_state
+}
+
+///|
+/// Return whether the participant driver is currently running. A driver that
+/// was spawned but has not entered `run()` yet reports `false`; use
+/// `driver_state` to distinguish `Spawned` from `Stopped` or `NotSpawned`.
 pub fn DdsParticipant::is_driver_started(self : DdsParticipant) -> Bool {
-  self.shared.driver_started
+  self.shared.driver_state == Running
 }
 
 ///|
 /// Return whether the driver loop is currently running.
 pub fn DdsParticipant::is_driver_running(self : DdsParticipant) -> Bool {
-  self.shared.driver_running
+  self.shared.driver_state == Running
+}
+
+///|
+/// Wait until the participant's runtime driver is ready for blocking
+/// operations.
+///
+/// Returns `Ok` when the driver is `Running`. Returns `InvalidState` when the
+/// participant is closed or the driver is `Stopped`. A `NotSpawned` driver
+/// gets one scheduling opportunity (`@async.pause()`) before `InvalidState`
+/// is returned, so a directly spawned `run()` that starts promptly is
+/// accepted. When the driver is `Spawned` but has not entered `run()` yet,
+/// waits on the runtime change signal for up to one second and re-checks,
+/// including once at the timeout boundary: a driver that became `Running`
+/// returns `Ok`, while a stopped driver, closed participant, or driver still
+/// `Spawned` after the timeout returns `InvalidState`. Driver state
+/// transitions notify the runtime change signal, so waiters blocked on data
+/// wake and re-check this condition when the driver stops.
+pub async fn DdsParticipant::ensure_driver_ready(
+  self : DdsParticipant,
+) -> Result[Unit, @errors.RosError] {
+  self.shared.ensure_driver_for_wait()
 }
 
 ///|
@@ -537,8 +585,10 @@ pub fn DdsParticipant::take_endpoint_errors(
 
 ///|
 /// Take all buffered semantic runtime events, oldest first, and clear the
-/// queue. Events include sample/request/response availability, graph changes,
-/// endpoint errors, and participant close notifications.
+/// queue. Events include sample/request/response availability, request expiry
+/// (`RequestExpired`), late response drops (`LateResponseDropped`), graph
+/// changes, endpoint errors, and participant close notifications. The
+/// high-level transport API does not expose these events.
 pub fn DdsParticipant::take_events(
   self : DdsParticipant,
 ) -> Array[@dds_core.Event] {
@@ -593,7 +643,7 @@ pub async fn DdsParticipant::wait_for_graph(
         @errors.RosError::invalid_state("the DDS runtime participant is closed"),
       )
     }
-    match self.shared.ensure_driver_for_wait() {
+    match self.ensure_driver_ready() {
       Ok(_) => ()
       Err(message) => return Err(message)
     }
@@ -652,7 +702,7 @@ pub async fn DdsParticipant::wait_for_ros_graph(
         @errors.RosError::invalid_state("the DDS runtime participant is closed"),
       )
     }
-    match self.shared.ensure_driver_for_wait() {
+    match self.ensure_driver_ready() {
       Ok(_) => ()
       Err(message) => return Err(message)
     }

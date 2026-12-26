@@ -177,6 +177,7 @@ pub using @discovery {
   type SedpEndpointData,
   type SedpEndpointKind,
   type SedpQos,
+  type SedpQosOrigin,
   type SpdpParticipantData,
   type SpdpState,
 }

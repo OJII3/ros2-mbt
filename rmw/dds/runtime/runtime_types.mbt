@@ -38,6 +38,25 @@ async fn ChangeSignal::wait_after(
 }
 
 ///|
+/// Lifecycle state of a participant's runtime driver task.
+///
+/// Every transition notifies the participant `change` signal, so waits and the
+/// executor can observe driver progress without polling.
+#derive(Eq, Debug)
+pub(all) enum DriverState {
+  /// No driver task has been spawned. `run()` may be called directly.
+  NotSpawned
+  /// `spawn_driver` was called but the spawned task has not entered `run()`
+  /// yet.
+  Spawned
+  /// The driver loop is executing.
+  Running
+  /// The driver stopped after being cancelled, after returning from `run()`,
+  /// or because the participant closed before a spawned driver started.
+  Stopped
+}
+
+///|
 /// One datagram received by a dedicated socket receive task.
 priv struct InboundDatagram {
   socket : @dds_core.CoreSocket
@@ -130,8 +149,7 @@ priv struct RuntimeShared {
   mut closed : Bool
   mut shutdown_complete : Bool
   mut sockets_closed : Bool
-  mut driver_started : Bool
-  mut driver_running : Bool
+  mut driver_state : DriverState
   mut next_internal_entity_key : UInt32
   mut last_send_error : @errors.RosError?
   mut last_endpoint_error : @errors.RosError?
@@ -240,34 +258,116 @@ fn RuntimeShared::notify(self : RuntimeShared) -> Unit {
 }
 
 ///|
-/// Return whether a driver task has been started (or scheduled) for this
-/// participant. Waiting operations use this to avoid blocking forever when
-/// `run()` was never launched.
+/// Publish a new driver lifecycle state and notify `change` waiters.
+fn RuntimeShared::set_driver_state(
+  self : RuntimeShared,
+  state : DriverState,
+) -> Unit {
+  if self.driver_state != state {
+    self.driver_state = state
+    self.notify()
+  }
+}
+
+///|
+/// Bounded wait allowed for a driver that was spawned but has not entered
+/// `run()` yet.
+const RUNTIME_DRIVER_START_TIMEOUT_MS : Int32 = 1000
+
+///|
+/// Wait until the participant driver is ready for blocking operations.
+///
+/// - `Running`: returns `Ok`.
+/// - `NotSpawned`: yields once (`@async.pause()`) so a directly spawned
+///   `run()` can enter its loop, then returns `InvalidState` if the driver
+///   still has not started. This keeps waits bounded when no driver will
+///   consume inbound data.
+/// - `Stopped`: returns `InvalidState` immediately.
+/// - `Spawned`: waits on the runtime change signal for up to
+///   `RUNTIME_DRIVER_START_TIMEOUT_MS`, re-checking the state when notified
+///   and once more at the timeout boundary. A driver that became `Running`
+///   returns `Ok`; a stopped driver, closed participant, or driver that is
+///   still `Spawned` at the timeout returns `InvalidState`.
+/// - Closed participant: returns `InvalidState`.
+///
+/// Driver state transitions notify `change`, so blocked waiters in `take`,
+/// `receive_response`, `take_request`, and the graph waits wake and re-check
+/// this condition after a driver stops instead of hanging.
 async fn RuntimeShared::ensure_driver_for_wait(
   self : RuntimeShared,
 ) -> Result[Unit, @errors.RosError] {
-  if self.closed {
-    return Err(
-      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
-    )
-  }
-  if self.driver_started {
-    return Ok(())
-  }
-  // A caller may have just spawned `run()` into a task group; give the
-  // scheduler one chance to enter the driver before declaring it absent.
-  @async.pause()
-  if self.closed {
-    return Err(
-      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
-    )
-  }
-  if self.driver_started {
-    Ok(())
-  } else {
+  let mut yielded_for_not_spawned = false
+  while true {
+    if self.closed {
+      return Err(
+        @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+      )
+    }
+    let version = self.change.version
+    match self.driver_state {
+      Running => return Ok(())
+      Stopped =>
+        return Err(
+          @errors.RosError::invalid_state(
+            "the DDS runtime driver is not running; start DdsParticipant::run() or DdsParticipant::spawn_driver() before waiting",
+          ),
+        )
+      NotSpawned =>
+        if !yielded_for_not_spawned {
+          // A caller may have just spawned `run()` directly into a task
+          // group. Give the scheduler one chance to enter the driver before
+          // declaring it absent.
+          yielded_for_not_spawned = true
+          @async.pause()
+          continue
+        } else {
+          return Err(
+            @errors.RosError::invalid_state(
+              "the DDS runtime driver is not running; start DdsParticipant::run() or DdsParticipant::spawn_driver() before waiting",
+            ),
+          )
+        }
+      Spawned =>
+        match
+          @async.with_timeout_opt(RUNTIME_DRIVER_START_TIMEOUT_MS, async fn() {
+            self.change.wait_after(version)
+          }) {
+          Some(_) => ()
+          None => {
+            // The timeout can race a driver state transition. Re-check once
+            // at the boundary so a driver that became `Running` (or a
+            // participant that closed) is not misreported as a timeout.
+            if self.closed {
+              return Err(
+                @errors.RosError::invalid_state(
+                  "the DDS runtime participant is closed",
+                ),
+              )
+            }
+            match self.driver_state {
+              Running => return Ok(())
+              NotSpawned | Stopped =>
+                return Err(
+                  @errors.RosError::invalid_state(
+                    "the DDS runtime driver is not running; start DdsParticipant::run() or DdsParticipant::spawn_driver() before waiting",
+                  ),
+                )
+              Spawned =>
+                return Err(
+                  @errors.RosError::invalid_state(
+                    "the DDS runtime driver did not start within " +
+                    RUNTIME_DRIVER_START_TIMEOUT_MS.to_string() +
+                    " ms; start DdsParticipant::run() or DdsParticipant::spawn_driver() before waiting",
+                  ),
+                )
+            }
+          }
+        }
+    }
+  } nobreak {
     Err(
       @errors.RosError::invalid_state(
-        "the DDS runtime driver is not running; start DdsParticipant::run() before waiting",
+        "the DDS runtime driver wait stopped unexpectedly",
       ),
     )
   }

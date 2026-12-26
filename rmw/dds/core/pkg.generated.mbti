@@ -18,6 +18,8 @@ pub const DDS_CORE_SERVICE_REQUEST_QUEUE_CAPACITY : Int32 = 64
 
 pub const DDS_CORE_SERVICE_RESPONSE_QUEUE_CAPACITY : Int32 = 64
 
+pub const DDS_CORE_SERVICE_TOMBSTONE_CAPACITY : Int32 = 256
+
 pub const DEFAULT_HEARTBEAT_INTERVAL_MS : Int64 = 1000
 
 pub const DEFAULT_SPDP_ANNOUNCE_INTERVAL_MS : Int64 = 1000
@@ -49,6 +51,7 @@ pub(all) enum CoreSocket {
 pub struct DdsCore {
   // private fields
 }
+pub fn DdsCore::cancel_request(Self, UInt64, @rmw.RequestToken) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::client_matched_server_count(Self, UInt64) -> Result[Int32, @errors.RosError]
 pub fn DdsCore::client_pending_response_count(Self, UInt64) -> Result[Int32, @errors.RosError]
 pub fn DdsCore::close(Self, Int64) -> Result[Unit, @errors.RosError]
@@ -62,6 +65,7 @@ pub fn DdsCore::create_internal_subscription(Self, String, String, @discovery.Se
 pub fn DdsCore::create_publisher(Self, @rmw.PublisherOptions, Int64) -> Result[UInt64, @errors.RosError]
 pub fn DdsCore::create_service(Self, @rmw.ServiceOptions, Int64) -> Result[UInt64, @errors.RosError]
 pub fn DdsCore::create_subscription(Self, @rmw.SubscriptionOptions, Int64) -> Result[UInt64, @errors.RosError]
+pub fn DdsCore::discard_request(Self, UInt64, @rmw.ServiceRequest) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::discovered_participant_count(Self) -> Int32
 pub fn DdsCore::graph(Self) -> @rmw.Graph
 pub fn DdsCore::is_closed(Self) -> Bool
@@ -80,7 +84,7 @@ pub fn DdsCore::publisher_count(Self) -> Int32
 pub fn DdsCore::publisher_history_length(Self, UInt64) -> Result[Int32, @errors.RosError]
 pub fn DdsCore::publisher_matched_subscription_count(Self, UInt64) -> Result[Int32, @errors.RosError]
 pub fn DdsCore::publisher_next_sequence_number(Self, UInt64) -> Result[Int64, @errors.RosError]
-pub fn DdsCore::request(Self, UInt64, Bytes, Int64) -> Result[@rmw.RequestToken, @errors.RosError]
+pub fn DdsCore::request(Self, UInt64, Bytes, Int64, deadline_ms? : Int64) -> Result[@rmw.RequestToken, @errors.RosError]
 pub fn DdsCore::respond(Self, UInt64, @rmw.ServiceRequest, Bytes, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::ros_discovery_graph(Self) -> RosDiscoveryGraph
 pub fn DdsCore::ros_node_name(Self) -> String?
@@ -96,7 +100,7 @@ pub fn DdsCore::take_effects(Self) -> Array[Effect]
 pub fn DdsCore::take_events(Self) -> Array[Event]
 pub fn DdsCore::take_now(Self, UInt64) -> Result[Bytes?, @errors.RosError]
 pub fn DdsCore::take_request_now(Self, UInt64) -> Result[@rmw.ServiceRequest?, @errors.RosError]
-pub fn DdsCore::take_response_now(Self, UInt64, @rmw.RequestToken) -> Result[Bytes?, @errors.RosError]
+pub fn DdsCore::take_response_now(Self, UInt64, @rmw.RequestToken, Int64) -> Result[Bytes?, @errors.RosError]
 pub fn DdsCore::vendor_id(Self) -> @OJII3/ros2-mbt/rtps/core.VendorId
 
 pub(all) struct DdsCoreConfig {
@@ -126,6 +130,8 @@ pub(all) enum Event {
   SampleAvailable(UInt64)
   RequestAvailable(UInt64)
   ResponseAvailable(UInt64, @rmw.RequestToken)
+  RequestExpired(UInt64, @rmw.RequestToken)
+  LateResponseDropped(UInt64, @rmw.RequestToken)
   GraphChanged
   Closed
   EndpointError(UInt64, @errors.RosError)
@@ -134,7 +140,6 @@ pub(all) enum Event {
 pub struct RosDiscoveryGraph {
   // private fields
 }
-pub fn RosDiscoveryGraph::find_compatible_publications(Self, @discovery.SedpEndpointData) -> Result[Array[@discovery.SedpEndpointData], @errors.RosError]
 pub fn RosDiscoveryGraph::find_publications(Self, String, String) -> Array[@discovery.SedpEndpointData]
 pub fn RosDiscoveryGraph::find_subscriptions(Self, String, String) -> Array[@discovery.SedpEndpointData]
 pub fn RosDiscoveryGraph::ingest(Self, @discovery.DiscoveryEvent) -> Unit

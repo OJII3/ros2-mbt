@@ -1,5 +1,11 @@
 ///|
 /// An opaque correlation token for an in-flight RMW request.
+///
+/// On the client side a token is valid until its response is consumed, the
+/// request is cancelled or expires, or the client closes. On the server side
+/// it is valid until the request is answered, discarded, or the server closes.
+/// After that, using the token reports an error rather than delivering a
+/// response.
 #derive(Eq, Debug)
 pub struct RequestToken {
   priv bytes : Bytes

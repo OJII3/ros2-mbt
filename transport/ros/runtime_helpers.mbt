@@ -275,7 +275,10 @@ fn ros_subscription_matched(subscription : @runtime.SubscriptionHandle) -> Bool 
 /// Wait until the service server matches at least one remote client or closes.
 ///
 /// This wait has no timeout because the async server receive APIs do not take
-/// one; it wakes when the runtime participant closes or the handle closes.
+/// one; it wakes when the runtime participant closes, the handle closes, or
+/// the runtime driver stops. Driver readiness is checked through the public
+/// runtime API, which waits on the participant change signal instead of
+/// polling.
 async fn ros_wait_for_service_server_ready(
   participant : @runtime.DdsParticipant,
   server : @runtime.ServiceHandle,
@@ -298,24 +301,16 @@ async fn ros_wait_for_service_server_ready(
         @errors.RosError::invalid_state("the DDS runtime participant is closed"),
       )
     }
-    if !participant.is_driver_started() {
-      @async.pause()
-      if participant.is_closed() {
-        return Err(
-          @errors.RosError::invalid_state(
-            "the DDS runtime participant is closed",
-          ),
-        )
-      }
-      if !participant.is_driver_started() {
-        return Err(
-          @errors.RosError::invalid_state(
-            "the DDS runtime driver is not running; start DdsParticipant::run() before waiting",
-          ),
-        )
-      }
+    match participant.ensure_driver_ready() {
+      Ok(_) => ()
+      Err(message) => return Err(message)
     }
     let version = participant.change_version()
+    if !server.is_active() {
+      return Err(
+        @errors.RosError::invalid_state("the ROS service server is closed"),
+      )
+    }
     match server.matched_client_count() {
       Ok(count) => if count > 0 { return Ok(()) }
       Err(_) =>
@@ -369,18 +364,33 @@ fn RosPendingServiceRequests::record(
 }
 
 ///|
-fn RosPendingServiceRequests::take(
+/// Return the pending request for `token` without removing it.
+fn RosPendingServiceRequests::find(
   self : RosPendingServiceRequests,
   token : @rmw.RequestToken,
 ) -> @rmw.ServiceRequest? {
+  for request in self.requests {
+    if request.token() == token {
+      return Some(request)
+    }
+  }
+  None
+}
+
+///|
+/// Remove the pending request for `token`, if present.
+fn RosPendingServiceRequests::remove(
+  self : RosPendingServiceRequests,
+  token : @rmw.RequestToken,
+) -> Unit {
   let mut index = 0
   while index < self.requests.length() {
     if self.requests[index].token() == token {
-      return Some(self.requests.remove(index))
+      ignore(self.requests.remove(index))
+      return
     }
     index += 1
   }
-  None
 }
 
 ///|
@@ -390,15 +400,24 @@ fn RosPendingServiceRequests::clear(self : RosPendingServiceRequests) -> Unit {
 
 ///|
 /// Respond to a previously taken service request. Unknown tokens are rejected
-/// as invalid arguments.
+/// as invalid arguments. The pending request is removed only after the
+/// runtime accepts the response, so a failed respond can be retried or the
+/// request can be discarded explicitly.
 fn ros_respond_pending_service_request(
   handle : @runtime.ServiceHandle,
   pending : RosPendingServiceRequests,
   token : @rmw.RequestToken,
   payload : Bytes,
 ) -> Result[Unit, @errors.RosError] {
-  match pending.take(token) {
-    Some(request) => handle.respond(request, payload)
+  match pending.find(token) {
+    Some(request) =>
+      match handle.respond(request, payload) {
+        Ok(_) => {
+          pending.remove(token)
+          Ok(())
+        }
+        Err(message) => Err(message)
+      }
     None =>
       Err(
         @errors.RosError::invalid_argument(
