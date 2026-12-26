@@ -88,7 +88,7 @@ fn validate_ros_sedp_qos(
 /// Project a ROS topic descriptor into its RTPS SEDP endpoint metadata.
 #warnings("-unused_default_value")
 pub fn ros_topic_to_sedp(
-  topic : @ros_types.RosTopic,
+  topic : @ros_endpoints.RosTopic,
   kind : @rtps_discovery.SedpEndpointKind,
   endpoint_guid : @rtps_core.Guid,
   qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),
@@ -158,7 +158,7 @@ fn sedp_topic_endpoint(
 /// Project a ROS service request topic into its RTPS SEDP endpoint metadata.
 #warnings("-unused_optional_argument-unused_default_value")
 pub fn ros_service_request_to_sedp(
-  service : @ros_types.RosService,
+  service : @ros_endpoints.RosService,
   kind : @rtps_discovery.SedpEndpointKind,
   endpoint_guid : @rtps_core.Guid,
   qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),
@@ -180,7 +180,7 @@ pub fn ros_service_request_to_sedp(
 /// Project a ROS service response topic into its RTPS SEDP endpoint metadata.
 #warnings("-unused_optional_argument-unused_default_value")
 pub fn ros_service_response_to_sedp(
-  service : @ros_types.RosService,
+  service : @ros_endpoints.RosService,
   kind : @rtps_discovery.SedpEndpointKind,
   endpoint_guid : @rtps_core.Guid,
   qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),

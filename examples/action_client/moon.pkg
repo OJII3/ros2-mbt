@@ -3,6 +3,7 @@ import {
   "OJII3/ros2-mbt/ros",
   "OJII3/ros2-mbt/examples/example_interfaces",
   "OJII3/ros2-mbt/transport",
+  "OJII3/ros2-mbt/transport/ros" @transport_ros,
   "moonbitlang/core/async",
   "moonbitlang/core/env",
   "OJII3/ros2-mbt/errors",

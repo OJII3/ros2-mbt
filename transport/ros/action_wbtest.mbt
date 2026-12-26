@@ -34,7 +34,7 @@ async test "action send_goal, feedback, result, and terminal status" {
       @errors.RosError,
     ] = Err(@errors.RosError::invalid_state("the action result did not run"))
     let mut terminal_result : Result[
-      @ros_types.RosActionGoalStatus,
+      @action_msgs.RosActionGoalStatus,
       @errors.RosError,
     ] = Err(
       @errors.RosError::invalid_state("the action terminal status did not run"),
@@ -62,7 +62,7 @@ async test "action send_goal, feedback, result, and terminal status" {
               server
               .publish_goal_status(
                 state.goal_id,
-                @ros_types.ROS_ACTION_GOAL_STATUS_ACCEPTED,
+                @action_msgs.ROS_ACTION_GOAL_STATUS_ACCEPTED,
                 0,
                 0U,
               )
@@ -70,7 +70,7 @@ async test "action send_goal, feedback, result, and terminal status" {
               server
               .publish_goal_status(
                 state.goal_id,
-                @ros_types.ROS_ACTION_GOAL_STATUS_EXECUTING,
+                @action_msgs.ROS_ACTION_GOAL_STATUS_EXECUTING,
                 0,
                 0U,
               )
@@ -93,7 +93,7 @@ async test "action send_goal, feedback, result, and terminal status" {
               .respond_get_result(
                 action_type,
                 token,
-                @ros_types.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
+                @action_msgs.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
                 { total: 42L, },
               )
               .unwrap()
@@ -104,7 +104,7 @@ async test "action send_goal, feedback, result, and terminal status" {
             server
             .publish_goal_status(
               state.goal_id,
-              @ros_types.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
+              @action_msgs.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
               0,
               0U,
             )
@@ -139,12 +139,12 @@ async test "action send_goal, feedback, result, and terminal status" {
     assert_true(goal_result.unwrap().accepted())
     assert_eq(feedback_result, Ok({ sequence: [1, 2, 3], }))
     let result = action_result.unwrap()
-    assert_eq(result.status(), @ros_types.ROS_ACTION_GOAL_STATUS_SUCCEEDED)
+    assert_eq(result.status(), @action_msgs.ROS_ACTION_GOAL_STATUS_SUCCEEDED)
     assert_eq(result.result(), { total: 42L, })
     assert_true(result.succeeded())
     assert_eq(
       terminal_result.unwrap().status(),
-      @ros_types.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
+      @action_msgs.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
     )
     ignore(server_node.close())
     ignore(client_node.close())
@@ -325,7 +325,7 @@ async test "action status transient-local replays to a late action client" {
     let mut spin_done = false
     let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
     let mut status_result : Result[
-      @ros_types.RosActionGoalStatus,
+      @action_msgs.RosActionGoalStatus,
       @errors.RosError,
     ] = Err(
       @errors.RosError::invalid_state("the late action status did not arrive"),
@@ -342,7 +342,7 @@ async test "action status transient-local replays to a late action client" {
       server
       .publish_goal_status(
         goal_id,
-        @ros_types.ROS_ACTION_GOAL_STATUS_EXECUTING,
+        @action_msgs.ROS_ACTION_GOAL_STATUS_EXECUTING,
         0,
         0U,
       )
@@ -361,7 +361,7 @@ async test "action status transient-local replays to a late action client" {
     assert_eq(spin_result, Ok(()))
     assert_eq(
       status_result.unwrap().status(),
-      @ros_types.ROS_ACTION_GOAL_STATUS_EXECUTING,
+      @action_msgs.ROS_ACTION_GOAL_STATUS_EXECUTING,
     )
     ignore(server_node.close())
     ignore(client_node.close())

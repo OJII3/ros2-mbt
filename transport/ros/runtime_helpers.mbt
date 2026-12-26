@@ -22,7 +22,7 @@ const ROS_PENDING_SERVICE_REQUEST_CAPACITY : Int32 = 64
 /// Build runtime service options from a ROS service descriptor and its
 /// request/response type hashes.
 fn ros_service_options(
-  service : @ros_types.RosService,
+  service : @ros_endpoints.RosService,
   request_type_hash : String,
   response_type_hash : String,
 ) -> @rmw.ServiceOptions {
@@ -38,7 +38,7 @@ fn ros_service_options(
 ///|
 /// Build runtime publisher options from a ROS topic descriptor.
 fn ros_topic_publisher_options(
-  topic : @ros_types.RosTopic,
+  topic : @ros_endpoints.RosTopic,
   type_hash : String,
   qos : @rmw.Qos,
 ) -> @rmw.PublisherOptions {
@@ -53,7 +53,7 @@ fn ros_topic_publisher_options(
 ///|
 /// Build runtime subscription options from a ROS topic descriptor.
 fn ros_topic_subscription_options(
-  topic : @ros_types.RosTopic,
+  topic : @ros_endpoints.RosTopic,
   type_hash : String,
   qos : @rmw.Qos,
 ) -> @rmw.SubscriptionOptions {

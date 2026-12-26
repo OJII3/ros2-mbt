@@ -13,6 +13,7 @@ import {
   "OJII3/ros2-mbt/rmw/dds/runtime",
   "OJII3/ros2-mbt/rmw/dds/core" @dds_core,
   "OJII3/ros2-mbt/transport",
+  "OJII3/ros2-mbt/transport/ros" @transport_ros,
   "OJII3/ros2-mbt/errors",
 }
 

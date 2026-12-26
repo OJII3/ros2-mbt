@@ -9,7 +9,7 @@ fn sedp_test_guid(kind : Byte) -> @rtps_core.Guid {
 
 ///|
 test "ROS topic projection maps names and QoS into SEDP metadata" {
-  let topic = @ros_types.RosTopic::from_name(
+  let topic = @ros_endpoints.RosTopic::from_name(
     "/chatter", "std_msgs", "msg", "String",
   ).unwrap()
   let endpoint = ros_topic_to_sedp(topic, Publication, sedp_test_guid(0xC2)).unwrap()
@@ -52,7 +52,7 @@ test "ROS topic projection maps names and QoS into SEDP metadata" {
 
 ///|
 test "ROS topic projection advertises explicit type hashes and data representation" {
-  let topic = @ros_types.RosTopic::from_name(
+  let topic = @ros_endpoints.RosTopic::from_name(
     "/chatter", "std_msgs", "msg", "String",
   ).unwrap()
   let type_hash = "RIHS01_df668c740482bbd48fb39d76a70dfd4bd59db1288021743503259e948f6b1a18"
@@ -83,10 +83,10 @@ test "ROS topic projection advertises explicit type hashes and data representati
 
 ///|
 test "ROS topic and service projections omit an empty type hash" {
-  let topic = @ros_types.RosTopic::from_name(
+  let topic = @ros_endpoints.RosTopic::from_name(
     "/chatter", "std_msgs", "msg", "String",
   ).unwrap()
-  let service = @ros_types.RosService::from_name(
+  let service = @ros_endpoints.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   let topic_endpoint = ros_topic_to_sedp(
@@ -114,7 +114,7 @@ test "ROS topic and service projections omit an empty type hash" {
 
 ///|
 test "ROS topic projection accepts KEEP_ALL depth zero and rejects KEEP_LAST zero" {
-  let topic = @ros_types.RosTopic::from_name(
+  let topic = @ros_endpoints.RosTopic::from_name(
     "/chatter", "std_msgs", "msg", "String",
   ).unwrap()
   let keep_all = @rtps_discovery.SedpQos::new(
@@ -150,7 +150,7 @@ test "ROS topic projection accepts KEEP_ALL depth zero and rejects KEEP_LAST zer
 
 ///|
 test "ROS service projection links request and response endpoints" {
-  let service = @ros_types.RosService::from_name(
+  let service = @ros_endpoints.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   let request_guid = sedp_test_guid(0xC7)
@@ -206,7 +206,7 @@ test "ROS service projection links request and response endpoints" {
 
 ///|
 test "ROS service projection rejects empty and non-XCDR1 data representations" {
-  let service = @ros_types.RosService::from_name(
+  let service = @ros_endpoints.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   let guid = sedp_test_guid(0xC7)
@@ -244,10 +244,10 @@ test "ROS service projection rejects empty and non-XCDR1 data representations" {
 
 ///|
 test "ROS topic and service projections emit the lifespan parameter" {
-  let topic = @ros_types.RosTopic::from_name(
+  let topic = @ros_endpoints.RosTopic::from_name(
     "/chatter", "std_msgs", "msg", "String",
   ).unwrap()
-  let service = @ros_types.RosService::from_name(
+  let service = @ros_endpoints.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   let qos = @rtps_discovery.SedpQos::reliable()

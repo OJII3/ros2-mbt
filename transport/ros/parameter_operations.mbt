@@ -18,7 +18,7 @@ fn ros_parameter_write_names(
 
 ///|
 fn ros_parameter_encode_parameters_request(
-  parameters : Array[(String, @ros_types.RosParameterValue)],
+  parameters : Array[(String, @rcl_interfaces.RosParameterValue)],
 ) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   writer.write_u32(parameters.length().reinterpret_as_uint())
@@ -115,7 +115,7 @@ fn ros_parameter_read_response_count(
 fn ros_parameter_decode_get_parameters_response(
   payload : Bytes,
   expected_count : Int32,
-) -> Result[Array[@ros_types.RosParameterValue], @errors.RosError] {
+) -> Result[Array[@rcl_interfaces.RosParameterValue], @errors.RosError] {
   let reader = match ros_parameter_response_reader(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -132,9 +132,9 @@ fn ros_parameter_decode_get_parameters_response(
       ),
     )
   }
-  let values : Array[@ros_types.RosParameterValue] = []
+  let values : Array[@rcl_interfaces.RosParameterValue] = []
   for _ in 0..<count {
-    let value = match @ros_types.RosParameterValue::read_cdr(reader) {
+    let value = match @rcl_interfaces.RosParameterValue::read_cdr(reader) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -151,7 +151,7 @@ fn ros_parameter_decode_get_parameters_response(
 fn ros_parameter_decode_set_parameters_response(
   payload : Bytes,
   expected_count : Int32,
-) -> Result[Array[@ros_types.RosParameterSetResult], @errors.RosError] {
+) -> Result[Array[@rcl_interfaces.RosParameterSetResult], @errors.RosError] {
   let reader = match ros_parameter_response_reader(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -168,9 +168,9 @@ fn ros_parameter_decode_set_parameters_response(
       ),
     )
   }
-  let results : Array[@ros_types.RosParameterSetResult] = []
+  let results : Array[@rcl_interfaces.RosParameterSetResult] = []
   for _ in 0..<count {
-    let result = match @ros_types.RosParameterSetResult::read_cdr(reader) {
+    let result = match @rcl_interfaces.RosParameterSetResult::read_cdr(reader) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -186,12 +186,12 @@ fn ros_parameter_decode_set_parameters_response(
 ///|
 fn ros_parameter_decode_set_parameters_atomically_response(
   payload : Bytes,
-) -> Result[@ros_types.RosParameterSetResult, @errors.RosError] {
+) -> Result[@rcl_interfaces.RosParameterSetResult, @errors.RosError] {
   let reader = match ros_parameter_response_reader(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let result = match @ros_types.RosParameterSetResult::read_cdr(reader) {
+  let result = match @rcl_interfaces.RosParameterSetResult::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -229,8 +229,8 @@ fn ros_parameter_decode_get_parameter_types_response(
       Ok(value) => value.to_int()
       Err(message) => return Err(message)
     }
-    if !(type_id >= @ros_types.ROS_PARAMETER_TYPE_NOT_SET &&
-      type_id <= @ros_types.ROS_PARAMETER_TYPE_STRING_ARRAY) {
+    if !(type_id >= @rcl_interfaces.ROS_PARAMETER_TYPE_NOT_SET &&
+      type_id <= @rcl_interfaces.ROS_PARAMETER_TYPE_STRING_ARRAY) {
       return Err(
         @errors.RosError::invalid_data(
           "unknown ROS parameter type id: " + type_id.to_string(),
@@ -249,12 +249,12 @@ fn ros_parameter_decode_get_parameter_types_response(
 ///|
 fn ros_parameter_decode_list_parameters_response(
   payload : Bytes,
-) -> Result[@ros_types.RosParameterListResult, @errors.RosError] {
+) -> Result[@rcl_interfaces.RosParameterListResult, @errors.RosError] {
   let reader = match ros_parameter_response_reader(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let result = match @ros_types.RosParameterListResult::read_cdr(reader) {
+  let result = match @rcl_interfaces.RosParameterListResult::read_cdr(reader) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -269,7 +269,7 @@ fn ros_parameter_decode_list_parameters_response(
 fn ros_parameter_decode_describe_parameters_response(
   payload : Bytes,
   expected_count : Int32,
-) -> Result[Array[@ros_types.RosParameterDescriptor], @errors.RosError] {
+) -> Result[Array[@rcl_interfaces.RosParameterDescriptor], @errors.RosError] {
   let reader = match ros_parameter_response_reader(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -286,9 +286,10 @@ fn ros_parameter_decode_describe_parameters_response(
       ),
     )
   }
-  let descriptors : Array[@ros_types.RosParameterDescriptor] = []
+  let descriptors : Array[@rcl_interfaces.RosParameterDescriptor] = []
   for _ in 0..<count {
-    let descriptor = match @ros_types.RosParameterDescriptor::read_cdr(reader) {
+    let descriptor = match
+      @rcl_interfaces.RosParameterDescriptor::read_cdr(reader) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -306,7 +307,7 @@ fn ros_parameter_decode_describe_parameters_response(
 pub async fn RosParameterClient::get_parameters(
   self : RosParameterClient,
   names : Array[String],
-) -> Result[Array[@ros_types.RosParameterValue], @errors.RosError] {
+) -> Result[Array[@rcl_interfaces.RosParameterValue], @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -329,7 +330,7 @@ pub async fn RosParameterClient::get_parameters(
 pub async fn RosParameterClient::get_parameter(
   self : RosParameterClient,
   name : String,
-) -> Result[@ros_types.RosParameterValue, @errors.RosError] {
+) -> Result[@rcl_interfaces.RosParameterValue, @errors.RosError] {
   let values = match self.get_parameters([name]) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -348,8 +349,8 @@ pub async fn RosParameterClient::get_parameter(
 /// Set typed parameters with the set_parameters service.
 pub async fn RosParameterClient::set_parameters(
   self : RosParameterClient,
-  parameters : Array[(String, @ros_types.RosParameterValue)],
-) -> Result[Array[@ros_types.RosParameterSetResult], @errors.RosError] {
+  parameters : Array[(String, @rcl_interfaces.RosParameterValue)],
+) -> Result[Array[@rcl_interfaces.RosParameterSetResult], @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -375,8 +376,8 @@ pub async fn RosParameterClient::set_parameters(
 pub async fn RosParameterClient::set_parameter(
   self : RosParameterClient,
   name : String,
-  value : @ros_types.RosParameterValue,
-) -> Result[@ros_types.RosParameterSetResult, @errors.RosError] {
+  value : @rcl_interfaces.RosParameterValue,
+) -> Result[@rcl_interfaces.RosParameterSetResult, @errors.RosError] {
   let results = match self.set_parameters([(name, value)]) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -395,8 +396,8 @@ pub async fn RosParameterClient::set_parameter(
 /// Set typed parameters atomically with the set_parameters_atomically service.
 pub async fn RosParameterClient::set_parameters_atomically(
   self : RosParameterClient,
-  parameters : Array[(String, @ros_types.RosParameterValue)],
-) -> Result[@ros_types.RosParameterSetResult, @errors.RosError] {
+  parameters : Array[(String, @rcl_interfaces.RosParameterValue)],
+) -> Result[@rcl_interfaces.RosParameterSetResult, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -422,8 +423,8 @@ pub async fn RosParameterClient::set_parameters_atomically(
 pub async fn RosParameterClient::set_parameter_atomically(
   self : RosParameterClient,
   name : String,
-  value : @ros_types.RosParameterValue,
-) -> Result[@ros_types.RosParameterSetResult, @errors.RosError] {
+  value : @rcl_interfaces.RosParameterValue,
+) -> Result[@rcl_interfaces.RosParameterSetResult, @errors.RosError] {
   self.set_parameters_atomically([(name, value)])
 }
 
@@ -525,7 +526,7 @@ pub async fn RosParameterClient::list_parameters(
   self : RosParameterClient,
   prefixes : Array[String],
   depth~ : UInt64 = 0UL,
-) -> Result[@ros_types.RosParameterListResult, @errors.RosError] {
+) -> Result[@rcl_interfaces.RosParameterListResult, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -566,7 +567,7 @@ pub async fn RosParameterClient::parameter_name_is_listed(
 pub async fn RosParameterClient::describe_parameters(
   self : RosParameterClient,
   names : Array[String],
-) -> Result[Array[@ros_types.RosParameterDescriptor], @errors.RosError] {
+) -> Result[Array[@rcl_interfaces.RosParameterDescriptor], @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -589,7 +590,7 @@ pub async fn RosParameterClient::describe_parameters(
 pub async fn RosParameterClient::describe_parameter(
   self : RosParameterClient,
   name : String,
-) -> Result[@ros_types.RosParameterDescriptor, @errors.RosError] {
+) -> Result[@rcl_interfaces.RosParameterDescriptor, @errors.RosError] {
   let descriptors = match self.describe_parameters([name]) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -616,7 +617,7 @@ pub async fn RosParameterClient::describes_integer_parameter(
   }
   Ok(
     descriptor.name() == expected_name &&
-    descriptor.parameter_type() == @ros_types.ROS_PARAMETER_TYPE_INTEGER &&
+    descriptor.parameter_type() == @rcl_interfaces.ROS_PARAMETER_TYPE_INTEGER &&
     descriptor.description() == "" &&
     descriptor.additional_constraints() == "" &&
     !descriptor.read_only() &&

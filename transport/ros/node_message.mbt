@@ -3,7 +3,7 @@
 /// metadata and message codecs.
 pub fn[T] RosNode::create_publisher_for(
   self : RosNode,
-  topic_type : @ros_types.RosTopicType[T],
+  topic_type : @ros_endpoints.RosTopicType[T],
   qos~ : @rmw.Qos = @rmw.Qos::reliable(),
 ) -> Result[RosNodePublisher[T], @errors.RosError] {
   let message_type = topic_type.message_type()
@@ -20,7 +20,7 @@ pub fn[T] RosNode::create_publisher_for(
 /// topic metadata and message codecs.
 pub fn[T] RosNode::create_subscription_for(
   self : RosNode,
-  topic_type : @ros_types.RosTopicType[T],
+  topic_type : @ros_endpoints.RosTopicType[T],
   callback : async (T) -> Result[Unit, @errors.RosError],
   qos~ : @rmw.Qos = @rmw.Qos::reliable(),
 ) -> Result[RosSubscriptionHandle, @errors.RosError] {

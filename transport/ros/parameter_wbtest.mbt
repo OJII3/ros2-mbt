@@ -1,6 +1,6 @@
 ///|
 priv struct FakeParameterServer {
-  entries : Array[(String, @ros_types.RosParameterValue)]
+  entries : Array[(String, @rcl_interfaces.RosParameterValue)]
 }
 
 ///|
@@ -12,7 +12,7 @@ fn FakeParameterServer::new() -> FakeParameterServer {
 fn FakeParameterServer::get(
   self : FakeParameterServer,
   name : String,
-) -> @ros_types.RosParameterValue {
+) -> @rcl_interfaces.RosParameterValue {
   for entry in self.entries {
     if entry.0 == name {
       return entry.1
@@ -25,7 +25,7 @@ fn FakeParameterServer::get(
 fn FakeParameterServer::set(
   self : FakeParameterServer,
   name : String,
-  value : @ros_types.RosParameterValue,
+  value : @rcl_interfaces.RosParameterValue,
 ) -> Unit {
   let mut index = 0
   while index < self.entries.length() {
@@ -64,7 +64,10 @@ fn fake_parameter_decode_names(
 ///|
 fn fake_parameter_decode_set_request(
   payload : Bytes,
-) -> Result[Array[(String, @ros_types.RosParameterValue)], @errors.RosError] {
+) -> Result[
+  Array[(String, @rcl_interfaces.RosParameterValue)],
+  @errors.RosError,
+] {
   let reader = match @cdr.Reader::from_bytes(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -73,13 +76,13 @@ fn fake_parameter_decode_set_request(
     Ok(value) => value.reinterpret_as_int()
     Err(message) => return Err(message)
   }
-  let parameters : Array[(String, @ros_types.RosParameterValue)] = []
+  let parameters : Array[(String, @rcl_interfaces.RosParameterValue)] = []
   for _ in 0..<count {
     let name = match reader.read_string() {
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    let value = match @ros_types.RosParameterValue::read_cdr(reader) {
+    let value = match @rcl_interfaces.RosParameterValue::read_cdr(reader) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -90,7 +93,7 @@ fn fake_parameter_decode_set_request(
 
 ///|
 fn fake_parameter_encode_get_response(
-  values : Array[@ros_types.RosParameterValue],
+  values : Array[@rcl_interfaces.RosParameterValue],
 ) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   writer.write_u32(values.length().reinterpret_as_uint())
@@ -105,7 +108,7 @@ fn fake_parameter_encode_get_response(
 
 ///|
 fn fake_parameter_encode_set_response(
-  results : Array[@ros_types.RosParameterSetResult],
+  results : Array[@rcl_interfaces.RosParameterSetResult],
 ) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   writer.write_u32(results.length().reinterpret_as_uint())
@@ -153,9 +156,9 @@ fn FakeParameterServer::tick(
         let (name, value) = parameter
         self.set(name, value)
       }
-      let results : Array[@ros_types.RosParameterSetResult] = Array::makei(
+      let results : Array[@rcl_interfaces.RosParameterSetResult] = Array::makei(
         parameters.length(),
-        fn(_index) { @ros_types.RosParameterSetResult::new(true, "") },
+        fn(_index) { @rcl_interfaces.RosParameterSetResult::new(true, "") },
       )
       let response = match fake_parameter_encode_set_response(results) {
         Ok(value) => value
@@ -187,7 +190,7 @@ async test "parameter client get and set over runtime handles" {
     let mut set_result : Result[Bool, @errors.RosError] = Ok(false)
     let mut get_result : Result[Int64, @errors.RosError] = Ok(0L)
     let mut typed_result : Result[
-      @ros_types.RosParameterValue,
+      @rcl_interfaces.RosParameterValue,
       @errors.RosError,
     ] = Ok(NotSet)
     @async.with_task_group() <| group => {

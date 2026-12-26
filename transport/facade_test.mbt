@@ -61,3 +61,84 @@ test "transport facade re-exports RMW contracts and data types" {
   let _service : &@transport.Service? = None
   let _type_support : &@transport.TypeSupport? = None
 }
+
+///|
+test "transport facade names callback and endpoint signature types" {
+  let policy : @transport.CallbackErrorPolicy = Continue
+  assert_eq(policy, Continue)
+  let source : @transport.CallbackErrorSource = Timer(1)
+  assert_eq(source, Timer(1))
+  let executor = @transport.Executor::new()
+  let callback_errors : Array[@transport.CallbackError] = executor.take_callback_errors()
+  assert_eq(callback_errors.length(), 0)
+
+  let error = @transport.RosError::invalid_state("x")
+  assert_eq(error.kind(), InvalidState)
+
+  let name = @transport.RosName::new("/chatter").unwrap()
+  assert_eq(name.value(), "/chatter")
+  let identity = @transport.RosTypeIdentity::new("std_msgs", "msg", "String").unwrap()
+  assert_eq(identity.to_type_path(), "std_msgs/msg/String")
+  let message_type = @std_msgs.StringMessage::type_support().unwrap()
+  let typed_message_type : @transport.RosMessageType[@std_msgs.StringMessage] = message_type
+  let hash = @transport.RosTypeHash::new(typed_message_type.hash().value()).unwrap()
+  assert_eq(hash.value(), typed_message_type.hash().value())
+
+  let topic = @transport.RosTopic::new(name, identity)
+  assert_eq(topic.ros_name(), "/chatter")
+  let topic_from_name = @transport.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
+  assert_eq(topic_from_name, topic)
+  let topic_type = @transport.RosTopicType::from_name(
+    "/chatter", typed_message_type,
+  ).unwrap()
+  assert_eq(topic_type.topic().ros_name(), "/chatter")
+  let service = @transport.RosService::from_name(
+    "/add", "example_interfaces", "AddTwoInts",
+  ).unwrap()
+  assert_eq(service.ros_name(), "/add")
+  let action = @transport.RosAction::from_name(
+    "/fib", "example_interfaces", "Fibonacci",
+  ).unwrap()
+  assert_eq(action.ros_name(), "/fib")
+
+  let parameter_value = @transport.RosParameterValue::IntegerValue(1L)
+  assert_true(!parameter_value.is_unset())
+  let descriptor = @transport.RosParameterDescriptor::new(
+    "p", 2, "", "", false, false,
+  )
+  assert_eq(descriptor.name(), "p")
+  let list_result = @transport.RosParameterListResult::new(["a"], ["b"])
+  assert_eq(list_result.names(), ["a"])
+  let set_result = @transport.RosParameterSetResult::new(true, "")
+  assert_true(set_result.successful())
+
+  let topic_types : Array[@transport.RosTopicType[@std_msgs.StringMessage]] = []
+  let service_types : Array[@transport.RosServiceType[Int32, Int32]] = []
+  let action_types : Array[@transport.RosActionType[Int32, Int32, Int32]] = []
+  let action_hashes : Array[@transport.RosActionTypeHashes] = []
+  let goal_statuses : Array[@transport.RosActionGoalStatus] = []
+  let cancel_requests : Array[@transport.RosCancelGoalRequest] = []
+  let cancel_responses : Array[@transport.RosCancelGoalResponse] = []
+  let parameter_values : Array[@transport.RosParameterValue] = [parameter_value]
+  let descriptors : Array[@transport.RosParameterDescriptor] = [descriptor]
+  let list_results : Array[@transport.RosParameterListResult] = [list_result]
+  let set_results : Array[@transport.RosParameterSetResult] = [set_result]
+  assert_eq(topic_types.length(), 0)
+  assert_eq(service_types.length(), 0)
+  assert_eq(action_types.length(), 0)
+  assert_eq(action_hashes.length(), 0)
+  assert_eq(goal_statuses.length(), 0)
+  assert_eq(cancel_requests.length(), 0)
+  assert_eq(cancel_responses.length(), 0)
+  assert_eq(parameter_values.length(), 1)
+  assert_eq(descriptors.length(), 1)
+  assert_eq(list_results.length(), 1)
+  assert_eq(set_results.length(), 1)
+
+  let node_constructor = async fn(node_namespace : String, node_name : String) {
+    @transport.RosNode::new(node_namespace, node_name)
+  }
+  ignore(node_constructor)
+}

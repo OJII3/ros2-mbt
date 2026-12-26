@@ -2,11 +2,17 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/core/async",
   "OJII3/ros2-mbt/cdr",
-  "OJII3/ros2-mbt/ros" @ros_types,
+  "OJII3/ros2-mbt/ros/endpoints" @ros_endpoints,
+  "OJII3/ros2-mbt/ros/messages/action_msgs",
+  "OJII3/ros2-mbt/ros/messages/rcl_interfaces",
   "OJII3/ros2-mbt/rmw",
   "OJII3/ros2-mbt/rmw/dds/runtime",
   "OJII3/ros2-mbt/errors",
 }
+
+import {
+  "OJII3/ros2-mbt/ros/message_type",
+} for "wbtest"
 
 max_concurrent_tests = 1
 

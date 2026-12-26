@@ -1,6 +1,6 @@
 ///|
 priv struct RosParameterService {
-  service : @ros_types.RosService
+  service : @ros_endpoints.RosService
   request_type_hash : String
   response_type_hash : String
 }
@@ -24,7 +24,7 @@ fn ros_parameter_service(
   response_type_hash : String,
 ) -> Result[RosParameterService, @errors.RosError] {
   let service = match
-    @ros_types.RosService::from_name(
+    @ros_endpoints.RosService::from_name(
       prefix + "/" + suffix,
       "rcl_interfaces",
       type_name,

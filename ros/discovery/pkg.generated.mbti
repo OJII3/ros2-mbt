@@ -22,8 +22,6 @@ pub fn gid_from_guid(@core.Guid) -> Result[@rmw_dds_common.Gid, @errors.RosError
 
 pub fn ros_discovery_info_to_sedp(@OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind, @core.Guid) -> Result[@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, @errors.RosError]
 
-pub fn validate_ros_discovery_info_endpoint(@OJII3/ros2-mbt/rtps/discovery.SedpEndpointData, @OJII3/ros2-mbt/rtps/discovery.SedpEndpointKind) -> Result[Unit, @errors.RosError]
-
 // Errors
 
 // Types and methods

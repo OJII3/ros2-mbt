@@ -2,6 +2,7 @@ import {
   "OJII3/ros2-mbt/config",
   "OJII3/ros2-mbt/ros",
   "OJII3/ros2-mbt/transport",
+  "OJII3/ros2-mbt/transport/ros" @transport_ros,
   "moonbitlang/core/async",
   "OJII3/ros2-mbt/errors",
 }

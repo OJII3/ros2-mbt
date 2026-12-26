@@ -27,37 +27,6 @@ pub fn gid_from_guid(
 }
 
 ///|
-/// Validate an endpoint used for ROS graph discovery data.
-pub fn validate_ros_discovery_info_endpoint(
-  endpoint : @rtps_discovery.SedpEndpointData,
-  kind : @rtps_discovery.SedpEndpointKind,
-) -> Result[Unit, @errors.RosError] {
-  if endpoint.kind() != kind {
-    return Err(
-      @errors.RosError::protocol(
-        "the ROS discovery endpoint has the wrong SEDP kind",
-      ),
-    )
-  }
-  if endpoint.topic_name() != ROS_DISCOVERY_INFO_TOPIC_NAME ||
-    endpoint.type_name() != ROS_DISCOVERY_INFO_TYPE_NAME {
-    return Err(
-      @errors.RosError::protocol("the endpoint is not ros_discovery_info"),
-    )
-  }
-  let qos = match endpoint.qos() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  if qos.reliability() != @rtps_discovery.RELIABILITY_RELIABLE {
-    return Err(
-      @errors.RosError::protocol("the ROS discovery endpoint is not reliable"),
-    )
-  }
-  Ok(())
-}
-
-///|
 /// Create the SEDP identity and QoS for the ROS graph-discovery endpoint.
 pub fn ros_discovery_info_to_sedp(
   kind : @rtps_discovery.SedpEndpointKind,

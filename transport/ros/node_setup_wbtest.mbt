@@ -1,6 +1,6 @@
 ///|
-async test "RosNode::new_ddsi creates a participant with node identity" {
-  let failed = RosNode::new_ddsi(
+async test "create_ddsi_node creates a participant with node identity" {
+  let failed = create_ddsi_node(
     String::repeat("x", 257),
     "node_setup_test",
     domain_id=200U,
@@ -9,7 +9,7 @@ async test "RosNode::new_ddsi creates a participant with node identity" {
   )
   assert_true(failed is Err(_))
   let node = match
-    RosNode::new_ddsi(
+    create_ddsi_node(
       "/node_setup_test",
       "node_setup_test",
       domain_id=200U,
@@ -33,14 +33,14 @@ async test "RosNode::new_ddsi creates a participant with node identity" {
 }
 
 ///|
-async test "RosNode::new_ddsi auto-allocates distinct participant IDs" {
+async test "create_ddsi_node auto-allocates distinct participant IDs" {
   let first = match
-    RosNode::new_ddsi("/auto_test", "first", domain_id=210U, ip=0x7F000001U) {
+    create_ddsi_node("/auto_test", "first", domain_id=210U, ip=0x7F000001U) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   let second = match
-    RosNode::new_ddsi("/auto_test", "second", domain_id=210U, ip=0x7F000001U) {
+    create_ddsi_node("/auto_test", "second", domain_id=210U, ip=0x7F000001U) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -49,9 +49,9 @@ async test "RosNode::new_ddsi auto-allocates distinct participant IDs" {
 }
 
 ///|
-async test "RosNode::new_ddsi rejects conflicting explicit participant IDs" {
+async test "create_ddsi_node rejects conflicting explicit participant IDs" {
   let explicit = match
-    RosNode::new_ddsi(
+    create_ddsi_node(
       "/auto_test",
       "explicit",
       domain_id=210U,
@@ -61,7 +61,7 @@ async test "RosNode::new_ddsi rejects conflicting explicit participant IDs" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let conflict = RosNode::new_ddsi(
+  let conflict = create_ddsi_node(
     "/auto_test",
     "conflict",
     domain_id=210U,
@@ -70,7 +70,7 @@ async test "RosNode::new_ddsi rejects conflicting explicit participant IDs" {
   )
   assert_true(conflict is Err(_))
   let auto = match
-    RosNode::new_ddsi("/auto_test", "auto", domain_id=210U, ip=0x7F000001U) {
+    create_ddsi_node("/auto_test", "auto", domain_id=210U, ip=0x7F000001U) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -79,10 +79,10 @@ async test "RosNode::new_ddsi rejects conflicting explicit participant IDs" {
 }
 
 ///|
-async test "RosNode::new_ddsi repeated create and close releases participant ports" {
+async test "create_ddsi_node repeated create and close releases participant ports" {
   for _ in 0..<4 {
     let node = match
-      RosNode::new_ddsi("/auto_test", "repeat", domain_id=211U, ip=0x7F000001U) {
+      create_ddsi_node("/auto_test", "repeat", domain_id=211U, ip=0x7F000001U) {
       Ok(value) => value
       Err(message) => fail(message.to_string())
     }
@@ -91,8 +91,8 @@ async test "RosNode::new_ddsi repeated create and close releases participant por
 }
 
 ///|
-async test "RosNode::new_ddsi rejects an out-of-range domain" {
-  let result = RosNode::new_ddsi(
+async test "create_ddsi_node rejects an out-of-range domain" {
+  let result = create_ddsi_node(
     "/auto_test",
     "domain",
     domain_id=233U,

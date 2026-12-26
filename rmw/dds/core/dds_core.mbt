@@ -21,7 +21,7 @@ pub struct DdsCore {
   priv mut closed : Bool
   priv mut ros_node_namespace : String?
   priv mut ros_node_name : String?
-  priv mut latest_graph_info : @ros_types.ParticipantEntitiesInfo?
+  priv mut latest_graph_info : @rmw_dds_common.ParticipantEntitiesInfo?
   priv mut graph_publication_core_id : UInt64?
   priv mut graph_subscription_core_id : UInt64?
   priv mut last_now_ms : Int64
@@ -440,7 +440,7 @@ pub fn DdsCore::graph(self : DdsCore) -> @rmw.Graph {
     endpoints.push(endpoint)
   }
   for endpoint in self.local_endpoints {
-    if endpoint.topic_name() == @ros_types.ROS_DISCOVERY_INFO_TOPIC_NAME {
+    if endpoint.topic_name() == @ros_discovery.ROS_DISCOVERY_INFO_TOPIC_NAME {
       continue
     }
     let gid = endpoint.endpoint_guid()
@@ -481,7 +481,7 @@ pub fn DdsCore::ros_node_namespace(self : DdsCore) -> String? {
 /// Return the latest `ParticipantEntitiesInfo` retained for graph publication.
 pub fn DdsCore::latest_ros_discovery_info(
   self : DdsCore,
-) -> @ros_types.ParticipantEntitiesInfo? {
+) -> @rmw_dds_common.ParticipantEntitiesInfo? {
   match self.latest_graph_info {
     Some(info) => Some(info.copy())
     None => None

@@ -6,7 +6,7 @@
 /// sample describes only user-visible endpoints.
 fn DdsCore::local_participant_entities_info(
   self : DdsCore,
-) -> Result[@ros_types.ParticipantEntitiesInfo, @errors.RosError] {
+) -> Result[@rmw_dds_common.ParticipantEntitiesInfo, @errors.RosError] {
   let node_namespace = match self.ros_node_namespace {
     Some(value) => value
     None =>
@@ -25,12 +25,12 @@ fn DdsCore::local_participant_entities_info(
         ),
       )
   }
-  let node = @ros_types.NodeEntitiesInfo::new(node_namespace, node_name)
+  let node = @rmw_dds_common.NodeEntitiesInfo::new(node_namespace, node_name)
   for endpoint in self.local_endpoints {
-    if endpoint.topic_name() == @ros_types.ROS_DISCOVERY_INFO_TOPIC_NAME {
+    if endpoint.topic_name() == @ros_discovery.ROS_DISCOVERY_INFO_TOPIC_NAME {
       continue
     }
-    let gid = match @ros_types.gid_from_guid(endpoint.endpoint_guid()) {
+    let gid = match @ros_discovery.gid_from_guid(endpoint.endpoint_guid()) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -40,11 +40,11 @@ fn DdsCore::local_participant_entities_info(
     }
   }
   let participant_gid = match
-    @ros_types.gid_from_guid(self.participant_guid()) {
+    @ros_discovery.gid_from_guid(self.participant_guid()) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let info = @ros_types.ParticipantEntitiesInfo::new(participant_gid)
+  let info = @rmw_dds_common.ParticipantEntitiesInfo::new(participant_gid)
   info.add_node(node)
   Ok(info)
 }
@@ -81,7 +81,7 @@ fn DdsCore::refresh_ros_graph(
 /// publication and retain it as the latest sample.
 fn DdsCore::publish_ros_graph_info(
   self : DdsCore,
-  info : @ros_types.ParticipantEntitiesInfo,
+  info : @rmw_dds_common.ParticipantEntitiesInfo,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
   self.latest_graph_info = Some(info.copy())
@@ -112,7 +112,8 @@ fn DdsCore::handle_graph_subscription_sample(
   self : DdsCore,
   payload : Bytes,
 ) -> Result[Unit, @errors.RosError] {
-  let info = match @ros_types.ParticipantEntitiesInfo::from_cdr_bytes(payload) {
+  let info = match
+    @rmw_dds_common.ParticipantEntitiesInfo::from_cdr_bytes(payload) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -207,7 +208,7 @@ pub fn DdsCore::set_node_identity(
       ),
     )
   }
-  let probe = @ros_types.NodeEntitiesInfo::new(node_namespace, name)
+  let probe = @rmw_dds_common.NodeEntitiesInfo::new(node_namespace, name)
   match probe.to_cdr_bytes() {
     Ok(_) => ()
     Err(message) => return Err(message)
@@ -215,7 +216,7 @@ pub fn DdsCore::set_node_identity(
   let publication_entity_id = match
     @rtps_core.EntityId::new(
       b"gph",
-      @ros_types.ROS_GRAPH_PUBLICATION_ENTITY_KIND,
+      @ros_discovery.ROS_GRAPH_PUBLICATION_ENTITY_KIND,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -223,7 +224,7 @@ pub fn DdsCore::set_node_identity(
   let subscription_entity_id = match
     @rtps_core.EntityId::new(
       b"gph",
-      @ros_types.ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND,
+      @ros_discovery.ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -232,7 +233,7 @@ pub fn DdsCore::set_node_identity(
   let publication_guid = @rtps_core.Guid::new(prefix, publication_entity_id)
   let subscription_guid = @rtps_core.Guid::new(prefix, subscription_entity_id)
   let publication = match
-    @ros_types.ros_discovery_info_to_sedp(Publication, publication_guid) {
+    @ros_discovery.ros_discovery_info_to_sedp(Publication, publication_guid) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -240,7 +241,7 @@ pub fn DdsCore::set_node_identity(
     publication.add_unicast_locator(locator)
   }
   let subscription = match
-    @ros_types.ros_discovery_info_to_sedp(Subscription, subscription_guid) {
+    @ros_discovery.ros_discovery_info_to_sedp(Subscription, subscription_guid) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -262,7 +263,7 @@ pub fn DdsCore::set_node_identity(
       publication.topic_name(),
       publication.type_name(),
       publication_qos,
-      Some(@ros_types.ROS_DISCOVERY_INFO_TYPE_HASH),
+      Some(@ros_discovery.ROS_DISCOVERY_INFO_TYPE_HASH),
       publication_guid,
       publication,
       now_ms,

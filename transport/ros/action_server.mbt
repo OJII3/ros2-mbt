@@ -6,7 +6,7 @@
 /// non-blocking `take_*` APIs from callbacks or timers and publish feedback
 /// and status through the runtime publishers.
 pub struct RosActionServer {
-  priv action : @ros_types.RosAction
+  priv action : @ros_endpoints.RosAction
   priv send_goal_server : @runtime.ServiceHandle
   priv get_result_server : @runtime.ServiceHandle
   priv cancel_goal_server : @runtime.ServiceHandle
@@ -67,8 +67,8 @@ pub fn[GoalMsg] RosActionSendGoalRequest::goal(
 ///|
 fn RosActionServer::create(
   participant : @runtime.DdsParticipant,
-  action : @ros_types.RosAction,
-  type_hashes : @ros_types.RosActionTypeHashes,
+  action : @ros_endpoints.RosAction,
+  type_hashes : @ros_endpoints.RosActionTypeHashes,
 ) -> Result[RosActionServer, @errors.RosError] {
   let send_goal_server = match
     participant.create_service(
@@ -226,14 +226,16 @@ fn RosActionServer::shutdown_with_node(self : RosActionServer) -> Unit {
 
 ///|
 /// Return the action descriptor used by this server.
-pub fn RosActionServer::action(self : RosActionServer) -> @ros_types.RosAction {
+pub fn RosActionServer::action(
+  self : RosActionServer,
+) -> @ros_endpoints.RosAction {
   self.action
 }
 
 ///|
 fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::ensure_action_type(
   self : RosActionServer,
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
 ) -> Result[Unit, @errors.RosError] {
   if !ros_action_matches(self.action, action_type.action()) {
     return Err(
@@ -249,7 +251,7 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::ensure_action_type(
 /// Take and decode one SendGoal request, if available.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
   self : RosActionServer,
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
 ) -> Result[
   (RosActionSendGoalRequest[GoalMsg], @rmw.RequestToken)?,
   @errors.RosError,
@@ -356,7 +358,7 @@ pub fn RosActionServer::respond_send_goal(
 
 ///|
 fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_typed_feedback_message(
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal_id : Bytes,
   feedback : FeedbackMsg,
 ) -> Result[Bytes, @errors.RosError] {
@@ -378,7 +380,7 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_typed_feedback_message(
 
 ///|
 fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_typed_get_result_response(
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   status : Int32,
   result : ResultMsg,
 ) -> Result[Bytes, @errors.RosError] {
@@ -400,7 +402,7 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_typed_get_result_response(
 /// Encode and publish one typed feedback sample for `goal_id`.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::publish_feedback(
   self : RosActionServer,
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal_id : Bytes,
   feedback : FeedbackMsg,
 ) -> Result[Unit, @errors.RosError] {
@@ -448,11 +450,11 @@ pub fn RosActionServer::publish_goal_status(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let goal_info = @ros_types.RosActionGoalInfo::new(
+  let goal_info = @action_msgs.RosActionGoalInfo::new(
     goal_id, stamp_sec, stamp_nanosec,
   )
-  let goal_status = @ros_types.RosActionGoalStatus::new(goal_info, status)
-  let status_array = @ros_types.RosActionGoalStatusArray::new([goal_status])
+  let goal_status = @action_msgs.RosActionGoalStatus::new(goal_info, status)
+  let status_array = @action_msgs.RosActionGoalStatusArray::new([goal_status])
   let payload = match status_array.to_cdr_bytes() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -464,7 +466,7 @@ pub fn RosActionServer::publish_goal_status(
 /// Take one GetResult request and validate its action type.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_get_result_request(
   self : RosActionServer,
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
 ) -> Result[(Bytes, @rmw.RequestToken)?, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
@@ -515,7 +517,7 @@ pub fn RosActionServer::take_get_result_request_payload(
 /// Answer a GetResult request with a status byte and a typed result value.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::respond_get_result(
   self : RosActionServer,
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   request_token : @rmw.RequestToken,
   status : Int32,
   result : ResultMsg,
@@ -569,7 +571,7 @@ pub fn RosActionServer::respond_get_result_payload(
 pub fn RosActionServer::take_cancel_goal_request(
   self : RosActionServer,
 ) -> Result[
-  (@ros_types.RosCancelGoalRequest, @rmw.RequestToken)?,
+  (@action_msgs.RosCancelGoalRequest, @rmw.RequestToken)?,
   @errors.RosError,
 ] {
   if self.ensure_open() is Err(message) {
@@ -588,7 +590,7 @@ pub fn RosActionServer::take_cancel_goal_request(
   match self.cancel_goal_server.try_take_request() {
     Ok(Some(request)) => {
       let cancel_request = match
-        @ros_types.RosCancelGoalRequest::from_cdr_bytes(request.payload()) {
+        @action_msgs.RosCancelGoalRequest::from_cdr_bytes(request.payload()) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
@@ -609,7 +611,7 @@ pub fn RosActionServer::take_cancel_goal_request(
 pub fn RosActionServer::respond_cancel_goal(
   self : RosActionServer,
   request_token : @rmw.RequestToken,
-  response : @ros_types.RosCancelGoalResponse,
+  response : @action_msgs.RosCancelGoalResponse,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)

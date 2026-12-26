@@ -298,7 +298,7 @@ pub fn sedp_qos_from_rmw(
 
 ///|
 fn rmw_graph_node_info(
-  participants : Array[@ros_types.ParticipantEntitiesInfo],
+  participants : Array[@rmw_dds_common.ParticipantEntitiesInfo],
   gid : Bytes,
   writer : Bool,
 ) -> (String, String) {
@@ -394,7 +394,7 @@ fn rmw_service_type_from_dds(
 ///|
 fn rmw_topic_endpoint_info_from_sedp(
   endpoint : @rtps_discovery.SedpEndpointData,
-  participants : Array[@ros_types.ParticipantEntitiesInfo],
+  participants : Array[@rmw_dds_common.ParticipantEntitiesInfo],
   is_writer : Bool,
 ) -> @rmw.EndpointInfo? {
   let dds_name = endpoint.topic_name()
@@ -664,7 +664,7 @@ fn rmw_find_service_response(
 /// - Entries rejected by `rmw::Graph` insertion are skipped rather than
 ///   failing the snapshot.
 pub fn rmw_graph_from_endpoints(
-  participants : Array[@ros_types.ParticipantEntitiesInfo],
+  participants : Array[@rmw_dds_common.ParticipantEntitiesInfo],
   endpoints : Array[@rtps_discovery.SedpEndpointData],
 ) -> @rmw.Graph {
   let builder = @rmw.GraphBuilder::new()

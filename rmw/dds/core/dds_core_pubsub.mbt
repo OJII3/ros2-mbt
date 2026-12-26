@@ -30,7 +30,7 @@ fn core_resolve_topic_options(
   type_hash : String,
   qos : @rmw.Qos,
 ) -> Result[
-  (@ros_types.RosTopic, @rtps_discovery.SedpQos, String?),
+  (@ros_endpoints.RosTopic, @rtps_discovery.SedpQos, String?),
   @errors.RosError,
 ] {
   let lifespan = qos.lifespan()
@@ -66,13 +66,14 @@ fn core_resolve_topic_options(
       ),
     )
   }
-  let topic = match @ros_types.RosTopic::from_type_path(topic_name, type_name) {
+  let topic = match
+    @ros_endpoints.RosTopic::from_type_path(topic_name, type_name) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let validated_hash : String? = if type_hash == "" {
     None
-  } else if @ros_types.ros_type_hash_is_valid(type_hash) {
+  } else if @names.ros_type_hash_is_valid(type_hash) {
     Some(type_hash)
   } else {
     return Err(
@@ -86,7 +87,7 @@ fn core_resolve_topic_options(
 
 ///|
 fn core_build_local_endpoint(
-  topic : @ros_types.RosTopic,
+  topic : @ros_endpoints.RosTopic,
   kind : @rtps_discovery.SedpEndpointKind,
   endpoint_guid : @rtps_core.Guid,
   sedp_qos : @rtps_discovery.SedpQos,
@@ -327,7 +328,7 @@ fn core_validate_internal_type_hash(
 ) -> Result[String?, @errors.RosError] {
   match type_hash {
     Some(hash) if hash != "" =>
-      if @ros_types.ros_type_hash_is_valid(hash) {
+      if @names.ros_type_hash_is_valid(hash) {
         Ok(Some(hash))
       } else {
         Err(

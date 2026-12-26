@@ -5,7 +5,7 @@
 /// subscription callbacks, user timers, and the service, action, and
 /// parameter client/server wrappers created through it. The participant
 /// driver is not started here; `Executor::spin` starts it, or
-/// `RosNode::spawn_driver` can start it directly without an executor.
+/// `spawn_node_driver` can start it directly without an executor.
 pub struct RosNode {
   priv participant : @runtime.DdsParticipant
   priv subscriptions : Array[RosNodeSubscriptionState]
@@ -108,33 +108,40 @@ pub fn RosNode::graph(self : RosNode) -> @rmw.Graph {
 }
 
 ///|
-/// Take buffered endpoint and participant errors from the node's runtime
-/// participant, oldest first. Errors that name an endpoint carry its core
-/// entity id; an id of 0 denotes a participant-level failure.
-pub fn RosNode::take_endpoint_errors(
-  self : RosNode,
-) -> Array[@runtime.EndpointErrorInfo] {
-  self.participant.take_endpoint_errors()
-}
-
-///|
 /// Spawn the node's runtime participant driver into `group`.
 ///
 /// This drives endpoint discovery, outgoing datagrams, and incoming samples
 /// without attaching the node to an `Executor`. It is a no-op when the node is
 /// closed or its participant driver already started.
-pub fn RosNode::spawn_driver(self : RosNode, group : @async.TaskGroup) -> Unit {
-  if self.closed {
+///
+/// This is a DDS-specific helper in `transport/ros`; the `transport` facade
+/// does not re-export it. Use `Executor::spin` or attach the node to an
+/// executor for the backend-neutral API.
+pub fn spawn_node_driver(node : RosNode, group : @async.TaskGroup) -> Unit {
+  if node.closed {
     return
   }
-  self.participant.spawn_driver(group)
+  node.participant.spawn_driver(group)
+}
+
+///|
+/// Take buffered endpoint and participant errors from the node's runtime
+/// participant, oldest first. Errors that name an endpoint carry its core
+/// entity id; an id of 0 denotes a participant-level failure.
+///
+/// This is a DDS-specific helper in `transport/ros`; the returned runtime
+/// `EndpointErrorInfo` type is not part of the `transport` facade.
+pub fn take_node_endpoint_errors(
+  node : RosNode,
+) -> Array[@runtime.EndpointErrorInfo] {
+  node.participant.take_endpoint_errors()
 }
 
 ///|
 /// The encoder converts a message value to its serialized CDR payload.
 pub fn[T] RosNode::create_publisher(
   self : RosNode,
-  topic : @ros_types.RosTopic,
+  topic : @ros_endpoints.RosTopic,
   type_hash : String,
   encoder : (T) -> Result[Bytes, @errors.RosError],
   qos~ : @rmw.Qos = @rmw.Qos::reliable(),
@@ -269,7 +276,7 @@ pub fn[T] RosNodePublisher::publish(
 /// Create a subscription whose callback is driven by `Executor::spin`.
 pub fn[T] RosNode::create_subscription(
   self : RosNode,
-  topic : @ros_types.RosTopic,
+  topic : @ros_endpoints.RosTopic,
   type_hash : String,
   decoder : (Bytes) -> Result[T, @errors.RosError],
   callback : async (T) -> Result[Unit, @errors.RosError],

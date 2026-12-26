@@ -1,6 +1,16 @@
 import {
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/rmw",
+  "OJII3/ros2-mbt/ros/endpoints" @ros_endpoints,
+  "OJII3/ros2-mbt/ros/message_type" @ros_message_type,
+  "OJII3/ros2-mbt/ros/messages/action_msgs",
+  "OJII3/ros2-mbt/ros/messages/rcl_interfaces",
+  "OJII3/ros2-mbt/ros/names" @ros_names,
   "OJII3/ros2-mbt/transport/ros" @ros_transport,
 }
+
+import {
+  "OJII3/ros2-mbt/ros/messages/std_msgs",
+} for "test"
 
 supported_targets = "native"

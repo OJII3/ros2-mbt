@@ -139,7 +139,7 @@ fn core_service_optional_type_hash(
 ) -> Result[String?, @errors.RosError] {
   if hash == "" {
     Ok(None)
-  } else if @ros_types.ros_type_hash_is_valid(hash) {
+  } else if @names.ros_type_hash_is_valid(hash) {
     Ok(Some(hash))
   } else {
     Err(
@@ -160,7 +160,7 @@ fn core_service_optional_type_hash(
 fn core_resolve_service_options(
   options : @rmw.ServiceOptions,
 ) -> Result[
-  (@ros_types.RosService, @rtps_discovery.SedpQos, String?, String?),
+  (@ros_endpoints.RosService, @rtps_discovery.SedpQos, String?, String?),
   @errors.RosError,
 ] {
   let qos = options.qos()
@@ -192,7 +192,7 @@ fn core_resolve_service_options(
     )
   }
   let service = match
-    @ros_types.RosService::from_name(
+    @ros_endpoints.RosService::from_name(
       options.service_name(),
       parts[0].to_owned(),
       parts[2].to_owned(),
@@ -216,7 +216,7 @@ fn core_resolve_service_options(
 
 ///|
 fn core_build_service_local_endpoint(
-  service : @ros_types.RosService,
+  service : @ros_endpoints.RosService,
   kind : @rtps_discovery.SedpEndpointKind,
   is_request : Bool,
   endpoint_guid : @rtps_core.Guid,
@@ -604,7 +604,7 @@ pub fn DdsCore::request(
       (payload, Some(related))
     }
     CycloneDdsPayload => {
-      let header = @ros_types.RosServicePayloadHeader::new(
+      let header = @ros_endpoints.RosServicePayloadHeader::new(
         client.payload_client_id,
         sequence_number,
       )
@@ -819,7 +819,7 @@ pub fn DdsCore::respond(
       }
     }
     CycloneDdsPayload => {
-      let header = @ros_types.RosServicePayloadHeader::new(
+      let header = @ros_endpoints.RosServicePayloadHeader::new(
         token_data.client_id,
         token_data.sequence_number,
       )
@@ -1045,7 +1045,8 @@ fn core_service_response_payload_for_token(
         _ => None
       }
     CycloneDdsPayload =>
-      match @ros_types.ros_service_payload_from_cdr(data.serialized_payload()) {
+      match
+        @ros_endpoints.ros_service_payload_from_cdr(data.serialized_payload()) {
         Ok((header, body)) =>
           if header.client_id() == token.client_id &&
             header.sequence_number() == token.sequence_number {
@@ -1146,7 +1147,7 @@ fn DdsCore::handle_service_server_request(
       )
     CycloneDdsPayload => {
       let (header, body) = match
-        @ros_types.ros_service_payload_from_cdr(data.serialized_payload()) {
+        @ros_endpoints.ros_service_payload_from_cdr(data.serialized_payload()) {
         Ok(value) => value
         Err(message) => {
           self.emit_endpoint_error(server.id, message)

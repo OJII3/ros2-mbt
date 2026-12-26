@@ -308,7 +308,7 @@ async fn run_bag_play(
     Err(message) => return Err(message)
   }
   let node = match
-    @transport.RosNode::new_ddsi(
+    @transport_ros.create_ddsi_node(
       "/ros2_mbt",
       "bag_player",
       domain_id=config.domain_id,

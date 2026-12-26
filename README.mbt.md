@@ -62,10 +62,11 @@ import {
 - `rtps/spec` — validated RTPS specification helpers
 - `rtps/wire` — low-level UDP socket primitives and RTPS datagram helpers used
   by the runtime driver
-- `transport` — high-level ROS node, executor, and endpoint APIs over
-  `rmw/dds/runtime`
-- `transport/ros` — implementation of the high-level node, executor, and
-  endpoint wrappers re-exported by `transport`
+- `transport` — curated backend-neutral facade for high-level ROS node,
+  executor, and endpoint APIs and the RMW types they use
+- `transport/ros` — async DDS-backed implementation of the high-level node,
+  executor, and endpoint wrappers, plus DDS-specific node setup, driver, and
+  endpoint-error helpers
 
 The top-level `ros` package re-exports the public data-model, endpoint,
 discovery, and built-in message APIs from `ros/names`, `ros/endpoints`,
@@ -74,10 +75,17 @@ dynamic decoding, and introspection are not re-exported by `ros`, so import
 `ros/schema`, `ros/dynamic`, and `ros/introspection` directly. The top-level
 `rtps` package re-exports `rtps/core` and `rtps/discovery` only; import
 `rtps/wire` and `rtps/spec` directly.
-`transport` exposes a curated high-level facade that re-exports the transport
-wrappers together with the RMW-neutral types and contracts from `rmw`; import
-`transport/ros`, `rmw`, `rmw/dds/core`, `rmw/dds/runtime`, `rtps/core`, and
-`rtps/discovery` directly for low-level APIs.
+`transport` exposes a curated backend-neutral facade: it re-exports the
+high-level node, executor, service, action, and parameter wrappers from
+`transport/ros`, every type that appears in their public signatures (callback
+errors, endpoint, name, and message-type descriptors, action and parameter
+message types, and structured errors), and the RMW-neutral types and contracts
+from `rmw`. The facade provides `RosNode::new`; the DDS-specific
+`@transport_ros.create_ddsi_node`, `spawn_node_driver`, and
+`take_node_endpoint_errors` helpers live in `transport/ros` and are not
+re-exported by the facade. Import `transport/ros`, `rmw`, `rmw/dds/core`,
+`rmw/dds/runtime`, `rtps/core`, and `rtps/discovery` directly for low-level
+APIs.
 
 The `rmw` package is the backend-neutral data model and synchronous contract
 layer. The DDS backend is split into `rmw/dds/core`, which is pure and
@@ -190,10 +198,13 @@ durability cannot be replayed.
 ## Library usage
 
 `transport.RosNode` groups publishers, subscriptions, and timers.
-`RosNode::new_ddsi` creates a DDSI participant; when `participant_id` is
-omitted, an available ID is selected automatically. Explicit participant IDs
-must be unique for each participant on the same host and domain. Endpoints
-default to reliable, volatile QoS and can be configured with `@rmw.Qos`.
+`RosNode::new` creates a node with the default backend settings (domain 0,
+loopback IP 127.0.0.1, and an automatically selected participant id). For
+explicit DDS settings, import `transport/ros` and call
+`@transport_ros.create_ddsi_node`; when `participant_id` is omitted, an
+available ID is selected automatically. Explicit participant IDs must be
+unique for each participant on the same host and domain. Endpoints default to
+reliable, volatile QoS and can be configured with `@rmw.Qos`.
 
 ```moonbit nocheck
 import {
@@ -203,12 +214,7 @@ import {
 }
 
 async main {
-  let node = @transport.RosNode::new_ddsi(
-    "/demo",
-    "talker",
-    domain_id=0U,
-    ip=0x7F000001U,
-  ).unwrap()
+  let node = @transport.RosNode::new("/demo", "talker").unwrap()
   let topic_type = @ros.RosTopicType::from_name(
     "/chatter",
     @std_msgs.StringMessage::type_support().unwrap(),
@@ -227,13 +233,20 @@ async main {
 }
 ```
 
+To configure the DDS domain, IP address, participant id, or multicast
+interface, import `transport/ros` and call
+`@transport_ros.create_ddsi_node("/demo", "talker", domain_id=..., ip=...)`
+instead of `RosNode::new`.
+
 `Executor::spin` starts the async `rmw/dds/runtime` driver for each node and
 then runs subscription and timer callbacks sequentially. The driver owns
 discovery, datagram I/O, protocol deadlines, heartbeats, and effect sending;
 there is no on-demand socket pump or polling loop in `transport`. A node can
-belong to only one executor at a time. Publishers, subscriptions, and timers
-expose `is_active()` and idempotent `cancel()`, and closing a node deactivates
-its endpoints and wakes blocked waits.
+belong to only one executor at a time. Applications that do not use an
+executor can start the runtime driver directly with
+`@transport_ros.spawn_node_driver(node, group)`. Publishers, subscriptions,
+and timers expose `is_active()` and idempotent `cancel()`, and closing a node
+deactivates its endpoints and wakes blocked waits.
 
 Subscription and timer callback errors are recorded in a bounded queue instead
 of terminating the loop by default. `Executor::take_callback_errors()` returns
@@ -250,10 +263,12 @@ The synchronous `rmw` contracts never wait: they expose `take_now` and
 The runtime records semantic core events through `DdsParticipant::take_events`
 and endpoint/participant errors with their entity ids through
 `DdsParticipant::take_endpoint_errors`; an id of 0 denotes a participant-level
-failure. `RosNode::take_endpoint_errors` exposes the same error queue for the
-high-level node API. `last_endpoint_error` and `last_send_error` remain as
-most-recent debug views, and `dropped_event_count` /
-`dropped_endpoint_error_count` report queue overflow.
+failure. `@transport_ros.take_node_endpoint_errors(node)` exposes the same
+error queue for the high-level node API; it is a DDS-specific helper whose
+runtime `EndpointErrorInfo` result type is not re-exported by the `transport`
+facade. `last_endpoint_error` and `last_send_error` remain as most-recent
+debug views, and `dropped_event_count` / `dropped_endpoint_error_count`
+report queue overflow.
 
 ### QoS
 
@@ -325,13 +340,18 @@ optional `timeout_ms`; omitting it waits until a response arrives or the
 client closes.
 
 The `transport` facade re-exports the high-level `RosNode` typed methods and
-the RMW-neutral types and synchronous contracts from `rmw` (`Qos`, `Graph`,
-`PublisherOptions`, `SubscriptionOptions`, `ServiceOptions`, `RequestToken`,
-`ServiceRequest`, graph metadata and builders, QoS enums, duration constants,
-and the `Publisher`, `Subscription`, `Client`, `Service`, and `TypeSupport`
-traits). The async runtime handles in `rmw/dds/runtime` implement those sync
-contracts; `RosNode` itself is the high-level async convenience layer and does
-not implement the RMW traits. Use the facade for normal applications.
+every type that appears in their public signatures: callback errors and
+policies, endpoint, name, and message-type descriptors, action and parameter
+message types, and structured errors. It also re-exports the RMW-neutral types
+and synchronous contracts from `rmw` (`Qos`, `Graph`, `PublisherOptions`,
+`SubscriptionOptions`, `ServiceOptions`, `RequestToken`, `ServiceRequest`,
+graph metadata and builders, QoS enums, duration constants, and the
+`Publisher`, `Subscription`, `Client`, `Service`, and `TypeSupport` traits).
+The async runtime handles in `rmw/dds/runtime` implement those sync contracts;
+`RosNode` itself is the high-level async convenience layer and does not
+implement the RMW traits. Use the facade for normal applications; the
+DDS-specific `create_ddsi_node`, `spawn_node_driver`, and
+`take_node_endpoint_errors` helpers remain in `transport/ros`.
 
 The DDS backend is split into `rmw/dds/core` (pure, deterministic state
 machine with injected clock/identities/locators and effect outputs) and

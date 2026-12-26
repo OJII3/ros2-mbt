@@ -2,7 +2,13 @@
 package "OJII3/ros2-mbt/transport"
 
 import {
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/rmw",
+  "OJII3/ros2-mbt/ros/endpoints",
+  "OJII3/ros2-mbt/ros/message_type",
+  "OJII3/ros2-mbt/ros/messages/action_msgs",
+  "OJII3/ros2-mbt/ros/messages/rcl_interfaces",
+  "OJII3/ros2-mbt/ros/names",
   "OJII3/ros2-mbt/transport/ros",
 }
 
@@ -24,6 +30,12 @@ pub const DURATION_UNSPECIFIED_SECONDS : UInt64 = 0
 // Types and methods
 
 // Type aliases
+pub using @ros {type CallbackError}
+
+pub using @ros {type CallbackErrorPolicy}
+
+pub using @ros {type CallbackErrorSource}
+
 pub using @rmw {type Durability}
 
 pub using @rmw {type Duration}
@@ -31,6 +43,8 @@ pub using @rmw {type Duration}
 pub using @rmw {type EndpointInfo}
 
 pub using @rmw {type EndpointKind}
+
+pub using @errors {type ErrorKind}
 
 pub using @ros {type Executor}
 
@@ -52,9 +66,13 @@ pub using @rmw {type Reliability}
 
 pub using @rmw {type RequestToken}
 
+pub using @endpoints {type RosAction}
+
 pub using @ros {type RosActionClient}
 
 pub using @ros {type RosActionGoalHandle}
+
+pub using @action_msgs {type RosActionGoalStatus}
 
 pub using @ros {type RosActionResult}
 
@@ -64,19 +82,53 @@ pub using @ros {type RosActionSendGoalRequest}
 
 pub using @ros {type RosActionServer}
 
+pub using @endpoints {type RosActionType}
+
+pub using @endpoints {type RosActionTypeHashes}
+
+pub using @action_msgs {type RosCancelGoalRequest}
+
+pub using @action_msgs {type RosCancelGoalResponse}
+
+pub using @errors {type RosError}
+
+pub using @message_type {type RosMessageType}
+
+pub using @names {type RosName}
+
 pub using @ros {type RosNode}
 
 pub using @ros {type RosNodePublisher}
 
 pub using @ros {type RosParameterClient}
 
+pub using @rcl_interfaces {type RosParameterDescriptor}
+
+pub using @rcl_interfaces {type RosParameterListResult}
+
+pub using @rcl_interfaces {type RosParameterSetResult}
+
+pub using @rcl_interfaces {type RosParameterValue}
+
+pub using @endpoints {type RosService}
+
 pub using @ros {type RosServiceClient}
 
 pub using @ros {type RosServiceServer}
 
+pub using @endpoints {type RosServiceType}
+
 pub using @ros {type RosSubscriptionHandle}
 
 pub using @ros {type RosTimerHandle}
+
+pub using @endpoints {type RosTopic}
+
+pub using @endpoints {type RosTopicType}
+
+pub using @names {type RosTypeHash}
+
+pub using @names {type RosTypeIdentity}
 
 pub using @rmw {type ServiceEndpointInfo}
 

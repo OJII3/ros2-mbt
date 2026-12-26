@@ -3,6 +3,7 @@ import {
   "OJII3/ros2-mbt/ros",
   "OJII3/ros2-mbt/ros/messages/std_msgs",
   "OJII3/ros2-mbt/transport",
+  "OJII3/ros2-mbt/transport/ros" @transport_ros,
   "moonbitlang/core/env",
 }
 

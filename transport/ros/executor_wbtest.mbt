@@ -3,7 +3,7 @@ async test "executor delivers pub/sub across nodes and multiple subscriptions" {
   @async.with_timeout(10000, async fn() {
     let talker = test_node(10U, "/executor", "talker")
     let listener = test_node(10U, "/executor", "listener")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let publisher = talker
@@ -82,7 +82,7 @@ async test "executor timer callback can take directly from a subscription" {
   @async.with_timeout(10000, async fn() {
     let talker = test_node(11U, "/executor_take", "talker")
     let listener = test_node(11U, "/executor_take", "listener")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/take_chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let publisher = talker
@@ -146,7 +146,7 @@ async test "async take receives samples while the executor is spinning" {
   @async.with_timeout(10000, async fn() {
     let talker = test_node(15U, "/executor_direct_take", "talker")
     let listener = test_node(15U, "/executor_direct_take", "listener")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/direct_take_chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let publisher = talker
@@ -245,7 +245,7 @@ async test "executor runs user timers on deadline and shutdown from a timer" {
 async test "node close wakes a blocked subscription take and ends the executor" {
   @async.with_timeout(10000, async fn() {
     let node = test_node(13U, "/executor_close", "node")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/close_chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let subscription = node
@@ -288,7 +288,7 @@ async test "executor records subscription callback errors and keeps spinning" {
   @async.with_timeout(10000, async fn() {
     let talker = test_node(14U, "/executor_error", "talker")
     let listener = test_node(14U, "/executor_error", "listener")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/error_chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let publisher = talker
@@ -360,7 +360,7 @@ async test "executor stops on callback errors when configured to stop" {
   @async.with_timeout(10000, async fn() {
     let talker = test_node(19U, "/executor_error_stop", "talker")
     let listener = test_node(19U, "/executor_error_stop", "listener")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/error_stop_chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let publisher = talker
@@ -555,7 +555,7 @@ async test "parameter wait right after executor becomes ready is not InvalidStat
     let mut spin_done = false
     let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
     let mut operation_result : Result[
-      Array[@ros_types.RosParameterValue],
+      Array[@rcl_interfaces.RosParameterValue],
       @errors.RosError,
     ] = Ok([])
     @async.with_task_group() <| group => {
