@@ -193,18 +193,40 @@ test "SedpQos preserves local unspecified state and handles remote sentinel ambi
   assert_eq(local_unspecified.deadline_fraction(), 0xFFFFFFFFU)
   let remote_infinite = base
   assert_false(remote_infinite.deadline_unspecified())
-
-  // The exact matcher distinguishes local unspecified from explicit infinite.
-  assert_false(local_unspecified.compatible_with(remote_infinite))
-  // A remote ROS peer sends the infinite sentinel for unspecified, so the
-  // boundary matcher accepts that ambiguity for a local offered endpoint.
-  assert_true(local_unspecified.compatible_with_remote(remote_infinite, true))
-  // A remote infinite offered duration still satisfies a local unspecified
-  // request, and finite offered durations follow the ordinary ordering.
-  assert_true(remote_infinite.compatible_with_remote(local_unspecified, false))
+  let local_infinite = base.with_deadline(0x7FFFFFFF, 0xFFFFFFFFU).unwrap()
   let local_finite = base.with_deadline(1, 0U).unwrap()
-  assert_true(local_finite.compatible_with_remote(remote_infinite, true))
-  assert_false(remote_infinite.compatible_with_remote(local_finite, false))
+
+  // The local/local wrapper keeps the exact distinction between unspecified
+  // and explicit infinite.
+  assert_false(local_unspecified.compatible_with(remote_infinite))
+
+  // A remote ROS peer sends the infinite sentinel for unspecified, so the
+  // remote infinite state is ambiguous and the pair is compatible when some
+  // resolution is compatible.
+  assert_true(
+    local_unspecified.compatible_with_peer(remote_infinite, Local, Remote),
+  )
+  // A local unspecified offer cannot satisfy a remote finite request.
+  assert_false(
+    local_unspecified.compatible_with_peer(local_finite, Local, Remote),
+  )
+  // A remote infinite offer satisfies local unspecified and local infinite
+  // requests, but not a local finite request.
+  assert_true(
+    remote_infinite.compatible_with_peer(local_unspecified, Remote, Local),
+  )
+  assert_true(
+    remote_infinite.compatible_with_peer(local_infinite, Remote, Local),
+  )
+  assert_false(
+    remote_infinite.compatible_with_peer(local_finite, Remote, Local),
+  )
+  // A local finite offer satisfies a remote infinite request.
+  assert_true(local_finite.compatible_with_peer(remote_infinite, Local, Remote))
+  // A local explicit infinite offer satisfies a remote infinite request.
+  assert_true(
+    local_infinite.compatible_with_peer(remote_infinite, Local, Remote),
+  )
   // Setting a concrete deadline clears the unspecified state.
   assert_false(
     local_unspecified.with_deadline(2, 0U).unwrap().deadline_unspecified(),
@@ -219,8 +241,68 @@ test "SedpQos preserves local unspecified state and handles remote sentinel ambi
   assert_true(local_lease_unspecified.liveliness_lease_unspecified())
   assert_false(local_lease_unspecified.compatible_with(remote_lease_infinite))
   assert_true(
-    local_lease_unspecified.compatible_with_remote(remote_lease_infinite, true),
+    local_lease_unspecified.compatible_with_peer(
+      remote_lease_infinite,
+      Local,
+      Remote,
+    ),
   )
+  let remote_lease_finite = base
+    .with_liveliness(@discovery.LIVELINESS_AUTOMATIC, 1, 0U)
+    .unwrap()
+  assert_false(
+    local_lease_unspecified.compatible_with_peer(
+      remote_lease_finite,
+      Local,
+      Remote,
+    ),
+  )
+}
+
+///|
+test "SedpQos compatible_with_peer uses the DDS liveliness total order" {
+  let base = @discovery.SedpQos::reliable()
+  let automatic = base
+  let by_participant = base
+    .with_liveliness(@discovery.LIVELINESS_MANUAL_BY_PARTICIPANT, 1, 0U)
+    .unwrap()
+  let by_topic = base
+    .with_liveliness(@discovery.LIVELINESS_MANUAL_BY_TOPIC, 1, 0U)
+    .unwrap()
+  let local_remote = fn(
+    offered : @discovery.SedpQos,
+    requested : @discovery.SedpQos,
+  ) {
+    offered.compatible_with_peer(requested, Local, Remote)
+  }
+  assert_true(local_remote(by_topic, by_participant))
+  assert_false(local_remote(by_participant, by_topic))
+  assert_true(local_remote(by_participant, automatic))
+  assert_false(local_remote(automatic, by_participant))
+  assert_false(local_remote(automatic, by_topic))
+  assert_true(local_remote(by_topic, automatic))
+}
+
+///|
+test "SedpQos compatible_with_peer fails closed for unknown QoS values" {
+  let valid = @discovery.SedpQos::reliable()
+  let bad_reliability = @discovery.SedpQos::new(99U, 0U, 0U, 1)
+  let bad_durability = @discovery.SedpQos::new(
+    @discovery.RELIABILITY_RELIABLE,
+    4U,
+    @discovery.HISTORY_KEEP_LAST,
+    1,
+  )
+  let bad_representation = valid.with_data_representation([99])
+  let empty_representation = valid.with_data_representation([])
+  assert_false(bad_reliability.compatible_with_peer(valid, Local, Local))
+  assert_false(valid.compatible_with_peer(bad_reliability, Local, Local))
+  assert_false(bad_durability.compatible_with_peer(valid, Local, Local))
+  assert_false(valid.compatible_with_peer(bad_durability, Local, Local))
+  assert_false(bad_representation.compatible_with_peer(valid, Local, Local))
+  assert_false(valid.compatible_with_peer(bad_representation, Local, Local))
+  assert_false(empty_representation.compatible_with_peer(valid, Local, Local))
+  assert_false(valid.compatible_with(empty_representation))
 }
 
 ///|

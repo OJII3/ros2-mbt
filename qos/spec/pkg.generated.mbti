@@ -1,0 +1,54 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "OJII3/ros2-mbt/qos/spec"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn contains_representation(FixedArray[UInt16], UInt16) -> Bool
+
+pub fn data_representation_is_valid(FixedArray[UInt16]) -> Bool
+
+pub fn durability_compatible(QosDurability, QosDurability) -> Bool
+
+pub fn liveliness_compatible(QosLiveliness, QosLiveliness) -> Bool
+
+pub fn reliability_compatible(QosReliability, QosReliability) -> Bool
+
+pub fn representation_intersects(FixedArray[UInt16], FixedArray[UInt16]) -> Bool
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum QosDurability {
+  Volatile
+  TransientLocal
+  Transient
+  Persistent
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum QosLiveliness {
+  Automatic
+  ManualByParticipant
+  ManualByTopic
+}
+
+#derive(Eq, @debug.Debug)
+pub struct QosMatchProfile {
+  // private fields
+}
+pub fn QosMatchProfile::compatible_with(Self, Self) -> Bool
+pub fn QosMatchProfile::new(QosReliability, QosDurability, QosLiveliness, FixedArray[UInt16], @OJII3/ros2-mbt/duration/spec.DurationMatch, @OJII3/ros2-mbt/duration/spec.DurationMatch) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum QosReliability {
+  BestEffort
+  Reliable
+}
+
+// Type aliases
+
+// Traits

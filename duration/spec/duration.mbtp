@@ -1,28 +1,25 @@
 ///|
-/// Three-state offered/requested duration compatibility from
+/// Exact three-state offered/requested duration compatibility from
 /// `rmw_dds_common`, expressed over a canonical seconds/fraction
-/// representation. `offered_unspecified` and `offered_infinite` are mutually
-/// exclusive; the same holds for the requested side.
-predicate duration_satisfies_offered_model(
-  offered_unspecified : Bool,
-  offered_infinite : Bool,
+/// representation. State codes are 0 = unspecified, 1 = finite, 2 = infinite.
+predicate duration_exact_satisfies_model(
+  offered_state : Int32,
   offered_seconds : UInt64,
   offered_fraction : UInt64,
-  requested_unspecified : Bool,
-  requested_infinite : Bool,
+  requested_state : Int32,
   requested_seconds : UInt64,
   requested_fraction : UInt64,
 ) {
-  if offered_unspecified {
-    requested_unspecified
+  if offered_state == 0 {
+    requested_state == 0
   } else {
-    if requested_unspecified {
+    if requested_state == 0 {
       true
     } else {
-      if offered_infinite {
-        requested_infinite
+      if offered_state == 2 {
+        requested_state == 2
       } else {
-        if requested_infinite {
+        if requested_state == 2 {
           true
         } else {
           offered_seconds < requested_seconds ||
@@ -34,4 +31,79 @@ predicate duration_satisfies_offered_model(
       }
     }
   }
+}
+
+///|
+/// The exact duration state a match value can resolve to.
+/// `AmbiguousInfinite` can resolve to either unspecified (0) or infinite (2).
+predicate duration_match_resolves(
+  unspecified : Bool,
+  infinite : Bool,
+  ambiguous : Bool,
+  state : Int32,
+) {
+  (state == 0 && (unspecified || ambiguous)) ||
+  (state == 1 && !(unspecified || infinite || ambiguous)) ||
+  (state == 2 && (infinite || ambiguous))
+}
+
+///|
+/// Seconds component of a resolution: only finite resolutions carry values.
+fn duration_resolution_seconds(state : Int32, seconds : UInt64) -> UInt64 {
+  if state == 1 {
+    seconds
+  } else {
+    0UL
+  }
+}
+
+///|
+/// Fraction component of a resolution: only finite resolutions carry values.
+fn duration_resolution_fraction(state : Int32, fraction : UInt64) -> UInt64 {
+  if state == 1 {
+    fraction
+  } else {
+    0UL
+  }
+}
+
+///|
+/// Offered/requested compatibility over the four-state duration match model.
+/// A match resolves to the exact states allowed by its flags; the pair is
+/// compatible when some resolution of the offered and requested states is
+/// compatible under the exact three-state rule.
+predicate duration_match_satisfies_offered_model(
+  offered_unspecified : Bool,
+  offered_infinite : Bool,
+  offered_ambiguous : Bool,
+  offered_seconds : UInt64,
+  offered_fraction : UInt64,
+  requested_unspecified : Bool,
+  requested_infinite : Bool,
+  requested_ambiguous : Bool,
+  requested_seconds : UInt64,
+  requested_fraction : UInt64,
+) {
+  ∃ offered_state : Int32,
+    ∃ requested_state : Int32,
+      duration_match_resolves(
+        offered_unspecified,
+        offered_infinite,
+        offered_ambiguous,
+        offered_state,
+      ) &&
+      duration_match_resolves(
+        requested_unspecified,
+        requested_infinite,
+        requested_ambiguous,
+        requested_state,
+      ) &&
+      duration_exact_satisfies_model(
+        offered_state,
+        duration_resolution_seconds(offered_state, offered_seconds),
+        duration_resolution_fraction(offered_state, offered_fraction),
+        requested_state,
+        duration_resolution_seconds(requested_state, requested_seconds),
+        duration_resolution_fraction(requested_state, requested_fraction),
+      )
 }

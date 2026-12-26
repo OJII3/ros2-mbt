@@ -135,6 +135,27 @@ fn core_qos_has_supported_durability(qos : @rtps_discovery.SedpQos) -> Bool {
 }
 
 ///|
+/// Return whether a local type hash accepts a remote endpoint's type hash.
+///
+/// A remote endpoint without a type hash matches any local hash, and a local
+/// endpoint without a type hash matches any remote hash. When both are present
+/// they must be equal. A malformed remote type hash is rejected when the local
+/// hash is known and ignored when the local hash is unknown.
+fn core_type_hash_matches(
+  local_hash : String,
+  remote_endpoint : @rtps_discovery.SedpEndpointData,
+) -> Bool {
+  if local_hash == "" {
+    return true
+  }
+  match remote_endpoint.type_hash() {
+    Ok(Some(remote_hash)) => remote_hash == local_hash
+    Ok(None) => true
+    Err(_) => false
+  }
+}
+
+///|
 fn CorePublisher::matches_subscription(
   self : CorePublisher,
   subscription : @rtps_discovery.SedpEndpointData,
@@ -143,12 +164,8 @@ fn CorePublisher::matches_subscription(
     subscription.type_name() != self.dds_type_name {
     return false
   }
-  match subscription.type_hash() {
-    Ok(Some(hash)) =>
-      if self.type_hash != "" && hash != self.type_hash {
-        return false
-      }
-    _ => ()
+  if !core_type_hash_matches(self.type_hash, subscription) {
+    return false
   }
   if !ros_endpoint_has_udp_v4_locator(subscription) {
     return false
@@ -156,7 +173,7 @@ fn CorePublisher::matches_subscription(
   match subscription.qos() {
     Ok(requested) =>
       core_qos_has_supported_durability(requested) &&
-      self.sedp_qos.compatible_with_remote(requested, true)
+      self.sedp_qos.compatible_with_peer(requested, Local, Remote)
     Err(_) => false
   }
 }
@@ -170,13 +187,16 @@ fn CoreSubscription::matches_publication(
     publication.type_name() != self.dds_type_name {
     return false
   }
+  if !core_type_hash_matches(self.type_hash, publication) {
+    return false
+  }
   if !ros_endpoint_has_udp_v4_locator(publication) {
     return false
   }
   match publication.qos() {
     Ok(offered) =>
       core_qos_has_supported_durability(offered) &&
-      offered.compatible_with_remote(self.sedp_qos, false)
+      offered.compatible_with_peer(self.sedp_qos, Remote, Local)
     Err(_) => false
   }
 }
@@ -287,6 +307,7 @@ pub fn DdsCore::create_subscription(
     topic.dds_name(),
     topic.dds_type_name(),
     sedp_qos,
+    type_hash,
     endpoint_guid,
     endpoint,
     now_ms,
@@ -442,7 +463,8 @@ pub fn DdsCore::create_internal_subscription(
     endpoint.add_unicast_locator(locator)
   }
   self.register_subscription(
-    dds_topic_name, dds_type_name, qos, endpoint_guid, endpoint, now_ms,
+    dds_topic_name, dds_type_name, qos, validated_hash, endpoint_guid, endpoint,
+    now_ms,
   )
 }
 
@@ -543,6 +565,7 @@ fn DdsCore::register_subscription(
   dds_topic_name : String,
   dds_type_name : String,
   sedp_qos : @rtps_discovery.SedpQos,
+  type_hash : String?,
   endpoint_guid : @rtps_core.Guid,
   endpoint : @rtps_discovery.SedpEndpointData,
   now_ms : Int64,
@@ -559,6 +582,10 @@ fn DdsCore::register_subscription(
     dds_topic_name,
     dds_type_name,
     sedp_qos,
+    type_hash: match type_hash {
+      Some(hash) => hash
+      None => ""
+    },
     queue_capacity,
     drop_oldest,
     queue: [],
