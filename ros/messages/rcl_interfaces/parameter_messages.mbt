@@ -1,4 +1,5 @@
 ///|
+/// The result of setting one parameter (`rcl_interfaces/msg/SetParametersResult`).
 #derive(Eq, Debug)
 pub struct RosParameterSetResult {
   successful : Bool
@@ -12,6 +13,7 @@ pub extend RosParameterSetResult with Eq::{not_equal, equal}
 pub extend RosParameterSetResult with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
+/// Create a parameter set result.
 pub fn RosParameterSetResult::new(
   successful : Bool,
   reason : String,
@@ -20,16 +22,19 @@ pub fn RosParameterSetResult::new(
 }
 
 ///|
+/// Return whether the parameter update succeeded.
 pub fn RosParameterSetResult::successful(self : RosParameterSetResult) -> Bool {
   self.successful
 }
 
 ///|
+/// Return the failure reason reported by the parameter server.
 pub fn RosParameterSetResult::reason(self : RosParameterSetResult) -> String {
   self.reason
 }
 
 ///|
+/// Write a `SetParametersResult` message into a CDR stream.
 pub fn RosParameterSetResult::write_cdr(
   self : RosParameterSetResult,
   writer : @cdr.Writer,
@@ -40,6 +45,7 @@ pub fn RosParameterSetResult::write_cdr(
 }
 
 ///|
+/// Read a `SetParametersResult` message from a CDR stream.
 pub fn RosParameterSetResult::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[RosParameterSetResult, @errors.RosError] {
@@ -55,6 +61,7 @@ pub fn RosParameterSetResult::read_cdr(
 }
 
 ///|
+/// Serialize `SetParametersResult` as CDR bytes.
 pub fn RosParameterSetResult::to_cdr_bytes(
   self : RosParameterSetResult,
 ) -> Result[Bytes, @errors.RosError] {
@@ -68,6 +75,7 @@ pub fn RosParameterSetResult::to_cdr_bytes(
 }
 
 ///|
+/// Parse `SetParametersResult` from CDR bytes.
 pub fn RosParameterSetResult::from_cdr_bytes(
   input : Bytes,
 ) -> Result[RosParameterSetResult, @errors.RosError] {
@@ -88,6 +96,7 @@ pub fn RosParameterSetResult::from_cdr_bytes(
 }
 
 ///|
+/// The result prefixes and nested names returned by `ListParameters`.
 #derive(Eq, Debug)
 pub struct RosParameterListResult {
   names : Array[String]
@@ -134,6 +143,7 @@ pub fn RosParameterListResult::prefixes(
 }
 
 ///|
+/// Write a `ListParametersResult` message into a CDR stream.
 pub fn RosParameterListResult::write_cdr(
   self : RosParameterListResult,
   writer : @cdr.Writer,
@@ -144,6 +154,7 @@ pub fn RosParameterListResult::write_cdr(
 }
 
 ///|
+/// Read a `ListParametersResult` message from a CDR stream.
 pub fn RosParameterListResult::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[RosParameterListResult, @errors.RosError] {
@@ -159,6 +170,7 @@ pub fn RosParameterListResult::read_cdr(
 }
 
 ///|
+/// Serialize `ListParametersResult` as CDR bytes.
 pub fn RosParameterListResult::to_cdr_bytes(
   self : RosParameterListResult,
 ) -> Result[Bytes, @errors.RosError] {
@@ -172,6 +184,7 @@ pub fn RosParameterListResult::to_cdr_bytes(
 }
 
 ///|
+/// Parse `ListParametersResult` from CDR bytes.
 pub fn RosParameterListResult::from_cdr_bytes(
   input : Bytes,
 ) -> Result[RosParameterListResult, @errors.RosError] {
@@ -194,6 +207,7 @@ pub fn RosParameterListResult::from_cdr_bytes(
 }
 
 ///|
+/// A floating-point range constraint on a parameter descriptor.
 #derive(Eq, Debug)
 pub struct RosParameterFloatingPointRange {
   from_value : Double
@@ -210,6 +224,7 @@ pub extend RosParameterFloatingPointRange with @moonbitlang/core/debug.Debug::{
 }
 
 ///|
+/// Create a floating-point range constraint.
 pub fn RosParameterFloatingPointRange::new(
   from_value : Double,
   to_value : Double,
@@ -235,6 +250,7 @@ pub fn RosParameterFloatingPointRange::to_value(
 }
 
 ///|
+/// Return the range step.
 pub fn RosParameterFloatingPointRange::step(
   self : RosParameterFloatingPointRange,
 ) -> Double {
@@ -242,6 +258,7 @@ pub fn RosParameterFloatingPointRange::step(
 }
 
 ///|
+/// Write a `FloatingPointRange` message into a CDR stream.
 pub fn RosParameterFloatingPointRange::write_cdr(
   self : RosParameterFloatingPointRange,
   writer : @cdr.Writer,
@@ -253,6 +270,7 @@ pub fn RosParameterFloatingPointRange::write_cdr(
 }
 
 ///|
+/// Read a `FloatingPointRange` message from a CDR stream.
 pub fn RosParameterFloatingPointRange::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[RosParameterFloatingPointRange, @errors.RosError] {
@@ -272,6 +290,7 @@ pub fn RosParameterFloatingPointRange::read_cdr(
 }
 
 ///|
+/// Serialize `FloatingPointRange` as CDR bytes.
 pub fn RosParameterFloatingPointRange::to_cdr_bytes(
   self : RosParameterFloatingPointRange,
 ) -> Result[Bytes, @errors.RosError] {
@@ -283,6 +302,7 @@ pub fn RosParameterFloatingPointRange::to_cdr_bytes(
 }
 
 ///|
+/// Parse `FloatingPointRange` from CDR bytes.
 pub fn RosParameterFloatingPointRange::from_cdr_bytes(
   input : Bytes,
 ) -> Result[RosParameterFloatingPointRange, @errors.RosError] {
@@ -303,6 +323,7 @@ pub fn RosParameterFloatingPointRange::from_cdr_bytes(
 }
 
 ///|
+/// An integer range constraint on a parameter descriptor.
 #derive(Eq, Debug)
 pub struct RosParameterIntegerRange {
   from_value : Int64
@@ -319,6 +340,7 @@ pub extend RosParameterIntegerRange with @moonbitlang/core/debug.Debug::{
 }
 
 ///|
+/// Create an integer range constraint.
 pub fn RosParameterIntegerRange::new(
   from_value : Int64,
   to_value : Int64,
@@ -344,6 +366,7 @@ pub fn RosParameterIntegerRange::to_value(
 }
 
 ///|
+/// Return the range step.
 pub fn RosParameterIntegerRange::step(
   self : RosParameterIntegerRange,
 ) -> UInt64 {
@@ -351,6 +374,7 @@ pub fn RosParameterIntegerRange::step(
 }
 
 ///|
+/// Write an `IntegerRange` message into a CDR stream.
 pub fn RosParameterIntegerRange::write_cdr(
   self : RosParameterIntegerRange,
   writer : @cdr.Writer,
@@ -362,6 +386,7 @@ pub fn RosParameterIntegerRange::write_cdr(
 }
 
 ///|
+/// Read an `IntegerRange` message from a CDR stream.
 pub fn RosParameterIntegerRange::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[RosParameterIntegerRange, @errors.RosError] {
@@ -381,6 +406,7 @@ pub fn RosParameterIntegerRange::read_cdr(
 }
 
 ///|
+/// Serialize `IntegerRange` as CDR bytes.
 pub fn RosParameterIntegerRange::to_cdr_bytes(
   self : RosParameterIntegerRange,
 ) -> Result[Bytes, @errors.RosError] {
@@ -392,6 +418,7 @@ pub fn RosParameterIntegerRange::to_cdr_bytes(
 }
 
 ///|
+/// Parse `IntegerRange` from CDR bytes.
 pub fn RosParameterIntegerRange::from_cdr_bytes(
   input : Bytes,
 ) -> Result[RosParameterIntegerRange, @errors.RosError] {
@@ -412,6 +439,7 @@ pub fn RosParameterIntegerRange::from_cdr_bytes(
 }
 
 ///|
+/// A parameter descriptor returned by `DescribeParameters`.
 #derive(Eq, Debug)
 pub struct RosParameterDescriptor {
   name : String
@@ -431,7 +459,8 @@ pub extend RosParameterDescriptor with Eq::{not_equal, equal}
 pub extend RosParameterDescriptor with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Parameter type validity is enforced when writing the message.
+/// Create a parameter descriptor. Parameter type validity is enforced when
+/// writing the message.
 pub fn RosParameterDescriptor::new(
   name : String,
   parameter_type : Int32,
@@ -455,11 +484,13 @@ pub fn RosParameterDescriptor::new(
 }
 
 ///|
+/// Return the parameter name.
 pub fn RosParameterDescriptor::name(self : RosParameterDescriptor) -> String {
   self.name
 }
 
 ///|
+/// Return the parameter type id.
 pub fn RosParameterDescriptor::parameter_type(
   self : RosParameterDescriptor,
 ) -> Int32 {
@@ -467,6 +498,7 @@ pub fn RosParameterDescriptor::parameter_type(
 }
 
 ///|
+/// Return the parameter description.
 pub fn RosParameterDescriptor::description(
   self : RosParameterDescriptor,
 ) -> String {
@@ -474,6 +506,7 @@ pub fn RosParameterDescriptor::description(
 }
 
 ///|
+/// Return the additional constraint description.
 pub fn RosParameterDescriptor::additional_constraints(
   self : RosParameterDescriptor,
 ) -> String {
@@ -481,11 +514,13 @@ pub fn RosParameterDescriptor::additional_constraints(
 }
 
 ///|
+/// Return whether the parameter is read-only.
 pub fn RosParameterDescriptor::read_only(self : RosParameterDescriptor) -> Bool {
   self.read_only
 }
 
 ///|
+/// Return whether the parameter allows dynamic typing.
 pub fn RosParameterDescriptor::dynamic_typing(
   self : RosParameterDescriptor,
 ) -> Bool {
@@ -493,6 +528,7 @@ pub fn RosParameterDescriptor::dynamic_typing(
 }
 
 ///|
+/// Return the optional floating-point range constraint.
 pub fn RosParameterDescriptor::floating_point_range(
   self : RosParameterDescriptor,
 ) -> RosParameterFloatingPointRange? {
@@ -500,6 +536,7 @@ pub fn RosParameterDescriptor::floating_point_range(
 }
 
 ///|
+/// Return the optional integer range constraint.
 pub fn RosParameterDescriptor::integer_range(
   self : RosParameterDescriptor,
 ) -> RosParameterIntegerRange? {
@@ -507,6 +544,7 @@ pub fn RosParameterDescriptor::integer_range(
 }
 
 ///|
+/// Write a `ParameterDescriptor` message into a CDR stream.
 pub fn RosParameterDescriptor::write_cdr(
   self : RosParameterDescriptor,
   writer : @cdr.Writer,
@@ -546,6 +584,7 @@ pub fn RosParameterDescriptor::write_cdr(
 }
 
 ///|
+/// Read a `ParameterDescriptor` message from a CDR stream.
 pub fn RosParameterDescriptor::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[RosParameterDescriptor, @errors.RosError] {
@@ -617,6 +656,7 @@ pub fn RosParameterDescriptor::read_cdr(
 }
 
 ///|
+/// Serialize `ParameterDescriptor` as CDR bytes.
 pub fn RosParameterDescriptor::to_cdr_bytes(
   self : RosParameterDescriptor,
 ) -> Result[Bytes, @errors.RosError] {
@@ -636,6 +676,7 @@ pub fn RosParameterDescriptor::to_cdr_bytes(
 }
 
 ///|
+/// Parse `ParameterDescriptor` from CDR bytes.
 pub fn RosParameterDescriptor::from_cdr_bytes(
   input : Bytes,
 ) -> Result[RosParameterDescriptor, @errors.RosError] {

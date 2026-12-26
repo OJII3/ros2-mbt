@@ -50,7 +50,7 @@ pub struct DiscoveryEngine {
   priv reader_id : @core.EntityId
   priv writer_id : @core.EntityId
   priv sender : DiscoverySender
-  priv mut state : DiscoveryEngineState
+  priv mut state : DiscoveryEngineBookkeeping
 }
 
 ///|
@@ -67,7 +67,7 @@ pub fn DiscoveryEngine::new(
     reader_id: config.reader_id,
     writer_id: config.writer_id,
     sender,
-    state: DiscoveryEngineState::new(SpdpState::new(participant)),
+    state: DiscoveryEngineBookkeeping::new(SpdpState::new(participant)),
   })
 }
 

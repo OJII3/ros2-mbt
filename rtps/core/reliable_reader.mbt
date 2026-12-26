@@ -1,4 +1,6 @@
 ///|
+/// Samples larger than this byte limit are dropped before allocation, so a
+/// malformed or hostile fragment cannot reserve gigabytes of memory.
 pub const RELIABLE_READER_MAX_FRAGMENTED_SAMPLE_SIZE : Int32 = 64 * 1024 * 1024
 
 ///|

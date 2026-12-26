@@ -14,16 +14,16 @@ const DISCOVERY_MAX_INCOMPLETE_SAMPLES : Int32 = 16
 const DISCOVERY_MAX_FRAGMENT_BYTES : Int32 = 4 * 1024 * 1024
 
 ///|
-fn DiscoveryEngineState::can_add_discovery_reader(
-  self : DiscoveryEngineState,
+fn DiscoveryEngineBookkeeping::can_add_discovery_reader(
+  self : DiscoveryEngineBookkeeping,
 ) -> Bool {
   self.sedp_readers.length() + self.spdp_fragment_readers.length() <
   DISCOVERY_MAX_RECEIVE_WRITERS
 }
 
 ///|
-fn DiscoveryEngineState::fragment_receive_usage(
-  self : DiscoveryEngineState,
+fn DiscoveryEngineBookkeeping::fragment_receive_usage(
+  self : DiscoveryEngineBookkeeping,
 ) -> (Int32, Int32) {
   let mut count = 0
   let mut bytes = 0
@@ -38,8 +38,8 @@ fn DiscoveryEngineState::fragment_receive_usage(
 }
 
 ///|
-fn DiscoveryEngineState::can_receive_discovery_fragment(
-  self : DiscoveryEngineState,
+fn DiscoveryEngineBookkeeping::can_receive_discovery_fragment(
+  self : DiscoveryEngineBookkeeping,
   prefix : @core.GuidPrefix,
   fragment : @core.DataFragSubmessage,
 ) -> Bool {

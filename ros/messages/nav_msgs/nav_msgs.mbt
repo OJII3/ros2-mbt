@@ -9,6 +9,7 @@ pub struct Odometry {
 }
 
 ///|
+/// Create an odometry message.
 pub fn Odometry::new(
   header : @std_msgs.Header,
   child_frame_id : String,
@@ -19,6 +20,7 @@ pub fn Odometry::new(
 }
 
 ///|
+/// Create an empty odometry message.
 pub fn Odometry::default() -> Odometry {
   let header : @std_msgs.Header = @std_msgs.Header::default()
   let child_frame_id : String = ""
@@ -28,26 +30,31 @@ pub fn Odometry::default() -> Odometry {
 }
 
 ///|
+/// Return the odometry header.
 pub fn Odometry::header(self : Odometry) -> @std_msgs.Header {
   self.header
 }
 
 ///|
+/// Return the child frame identifier.
 pub fn Odometry::child_frame_id(self : Odometry) -> String {
   self.child_frame_id
 }
 
 ///|
+/// Return the pose estimate.
 pub fn Odometry::pose(self : Odometry) -> @geometry_msgs.PoseWithCovariance {
   self.pose
 }
 
 ///|
+/// Return the twist estimate.
 pub fn Odometry::twist(self : Odometry) -> @geometry_msgs.TwistWithCovariance {
   self.twist
 }
 
 ///|
+/// Serialize odometry as ROS 2 CDR.
 pub fn Odometry::write_cdr(
   self : Odometry,
   writer : @cdr.Writer,
@@ -66,6 +73,7 @@ pub fn Odometry::write_cdr(
 }
 
 ///|
+/// Parse odometry from ROS 2 CDR.
 pub fn Odometry::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[Odometry, @errors.RosError] {
@@ -89,6 +97,7 @@ pub fn Odometry::read_cdr(
 }
 
 ///|
+/// Serialize odometry as CDR bytes.
 pub fn Odometry::to_cdr_bytes(
   self : Odometry,
 ) -> Result[Bytes, @errors.RosError] {
@@ -102,6 +111,7 @@ pub fn Odometry::to_cdr_bytes(
 }
 
 ///|
+/// Parse odometry from CDR bytes.
 pub fn Odometry::from_cdr_bytes(
   input : Bytes,
 ) -> Result[Odometry, @errors.RosError] {
@@ -124,6 +134,7 @@ pub fn Odometry::from_cdr_bytes(
 }
 
 ///|
+/// Type hash for `nav_msgs/msg/Odometry`.
 pub const Odometry_TYPE_HASH : String = "RIHS01_3cc97dc7fb7502f8714462c526d369e35b603cfc34d946e3f2eda2766dfec6e0"
 
 ///|
@@ -135,6 +146,7 @@ pub struct Path {
 }
 
 ///|
+/// Create a path message.
 pub fn Path::new(
   header : @std_msgs.Header,
   poses : Array[@geometry_msgs.PoseStamped],
@@ -143,6 +155,7 @@ pub fn Path::new(
 }
 
 ///|
+/// Create an empty path message.
 pub fn Path::default() -> Path {
   let header : @std_msgs.Header = @std_msgs.Header::default()
   let poses : Array[@geometry_msgs.PoseStamped] = []
@@ -150,16 +163,19 @@ pub fn Path::default() -> Path {
 }
 
 ///|
+/// Return the path header.
 pub fn Path::header(self : Path) -> @std_msgs.Header {
   self.header
 }
 
 ///|
+/// Return the stamped poses in the path.
 pub fn Path::poses(self : Path) -> Array[@geometry_msgs.PoseStamped] {
   self.poses.copy()
 }
 
 ///|
+/// Serialize the path as ROS 2 CDR.
 pub fn Path::write_cdr(
   self : Path,
   writer : @cdr.Writer,
@@ -177,6 +193,7 @@ pub fn Path::write_cdr(
 }
 
 ///|
+/// Parse a path from ROS 2 CDR.
 pub fn Path::read_cdr(reader : @cdr.Reader) -> Result[Path, @errors.RosError] {
   let header = match @std_msgs.Header::read_cdr(reader) {
     Ok(value) => value
@@ -209,6 +226,7 @@ pub fn Path::read_cdr(reader : @cdr.Reader) -> Result[Path, @errors.RosError] {
 }
 
 ///|
+/// Serialize the path as CDR bytes.
 pub fn Path::to_cdr_bytes(self : Path) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::with_capacity(20)
   if self.write_cdr(writer) is Err(message) {
@@ -218,6 +236,7 @@ pub fn Path::to_cdr_bytes(self : Path) -> Result[Bytes, @errors.RosError] {
 }
 
 ///|
+/// Parse a path from CDR bytes.
 pub fn Path::from_cdr_bytes(input : Bytes) -> Result[Path, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
@@ -238,6 +257,7 @@ pub fn Path::from_cdr_bytes(input : Bytes) -> Result[Path, @errors.RosError] {
 }
 
 ///|
+/// Type hash for `nav_msgs/msg/Path`.
 pub const Path_TYPE_HASH : String = "RIHS01_1957a5bb3cee5da65c4e52e52b65a93df227efce4c20f8458b36e73066ca334b"
 
 ///|
@@ -252,6 +272,7 @@ pub struct MapMetaData {
 }
 
 ///|
+/// Create map metadata.
 pub fn MapMetaData::new(
   map_load_time : @builtin_interfaces.Time,
   resolution : Float,
@@ -263,6 +284,7 @@ pub fn MapMetaData::new(
 }
 
 ///|
+/// Create empty map metadata.
 pub fn MapMetaData::default() -> MapMetaData {
   let map_load_time : @builtin_interfaces.Time = @builtin_interfaces.Time::default()
   let resolution : Float = 0.0F
@@ -273,6 +295,7 @@ pub fn MapMetaData::default() -> MapMetaData {
 }
 
 ///|
+/// Return the map load time.
 pub fn MapMetaData::map_load_time(
   self : MapMetaData,
 ) -> @builtin_interfaces.Time {
@@ -280,26 +303,31 @@ pub fn MapMetaData::map_load_time(
 }
 
 ///|
+/// Return the map resolution.
 pub fn MapMetaData::resolution(self : MapMetaData) -> Float {
   self.resolution
 }
 
 ///|
+/// Return the map width.
 pub fn MapMetaData::width(self : MapMetaData) -> UInt32 {
   self.width
 }
 
 ///|
+/// Return the map height.
 pub fn MapMetaData::height(self : MapMetaData) -> UInt32 {
   self.height
 }
 
 ///|
+/// Return the map origin pose.
 pub fn MapMetaData::origin(self : MapMetaData) -> @geometry_msgs.Pose {
   self.origin
 }
 
 ///|
+/// Serialize map metadata as ROS 2 CDR.
 pub fn MapMetaData::write_cdr(
   self : MapMetaData,
   writer : @cdr.Writer,
@@ -317,6 +345,7 @@ pub fn MapMetaData::write_cdr(
 }
 
 ///|
+/// Parse map metadata from ROS 2 CDR.
 pub fn MapMetaData::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[MapMetaData, @errors.RosError] {
@@ -344,6 +373,7 @@ pub fn MapMetaData::read_cdr(
 }
 
 ///|
+/// Serialize map metadata as CDR bytes.
 pub fn MapMetaData::to_cdr_bytes(
   self : MapMetaData,
 ) -> Result[Bytes, @errors.RosError] {
@@ -355,6 +385,7 @@ pub fn MapMetaData::to_cdr_bytes(
 }
 
 ///|
+/// Parse map metadata from CDR bytes.
 pub fn MapMetaData::from_cdr_bytes(
   input : Bytes,
 ) -> Result[MapMetaData, @errors.RosError] {
@@ -377,6 +408,7 @@ pub fn MapMetaData::from_cdr_bytes(
 }
 
 ///|
+/// Type hash for `nav_msgs/msg/MapMetaData`.
 pub const MapMetaData_TYPE_HASH : String = "RIHS01_2772d4b2000ef2b35dbaeb80fd3946c1369f817fb4f75677d916d27c17d763c8"
 
 ///|
@@ -413,6 +445,7 @@ pub extend OccupancyGrid with Eq::{not_equal, equal}
 pub extend OccupancyGrid with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
+/// Create an occupancy grid.
 pub fn OccupancyGrid::new(
   header : @std_msgs.Header,
   info : MapMetaData,
@@ -422,6 +455,7 @@ pub fn OccupancyGrid::new(
 }
 
 ///|
+/// Create an empty occupancy grid.
 pub fn OccupancyGrid::default() -> OccupancyGrid {
   let header : @std_msgs.Header = @std_msgs.Header::default()
   let info : MapMetaData = MapMetaData::default()
@@ -430,21 +464,25 @@ pub fn OccupancyGrid::default() -> OccupancyGrid {
 }
 
 ///|
+/// Return the occupancy grid header.
 pub fn OccupancyGrid::header(self : OccupancyGrid) -> @std_msgs.Header {
   self.header
 }
 
 ///|
+/// Return the map metadata.
 pub fn OccupancyGrid::info(self : OccupancyGrid) -> MapMetaData {
   self.info
 }
 
 ///|
+/// Return the occupancy values.
 pub fn OccupancyGrid::data(self : OccupancyGrid) -> Array[Int32] {
   self.data.copy()
 }
 
 ///|
+/// Serialize the occupancy grid as ROS 2 CDR.
 pub fn OccupancyGrid::write_cdr(
   self : OccupancyGrid,
   writer : @cdr.Writer,
@@ -470,6 +508,7 @@ pub fn OccupancyGrid::write_cdr(
 }
 
 ///|
+/// Parse an occupancy grid from ROS 2 CDR.
 pub fn OccupancyGrid::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[OccupancyGrid, @errors.RosError] {
@@ -503,6 +542,7 @@ pub fn OccupancyGrid::read_cdr(
 }
 
 ///|
+/// Serialize the occupancy grid as CDR bytes.
 pub fn OccupancyGrid::to_cdr_bytes(
   self : OccupancyGrid,
 ) -> Result[Bytes, @errors.RosError] {
@@ -514,6 +554,7 @@ pub fn OccupancyGrid::to_cdr_bytes(
 }
 
 ///|
+/// Parse an occupancy grid from CDR bytes.
 pub fn OccupancyGrid::from_cdr_bytes(
   input : Bytes,
 ) -> Result[OccupancyGrid, @errors.RosError] {
@@ -536,4 +577,5 @@ pub fn OccupancyGrid::from_cdr_bytes(
 }
 
 ///|
+/// Type hash for `nav_msgs/msg/OccupancyGrid`.
 pub const OccupancyGrid_TYPE_HASH : String = "RIHS01_8d348150c12913a31ee0ec170fbf25089e4745d17035792a1ba94d6f0bc0cfc7"

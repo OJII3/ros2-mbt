@@ -8,7 +8,6 @@ pub(all) enum CoreSocket {
 
 ///|
 pub(all) enum EffectKind {
-  /// Send `bytes` to `destination` on `socket`.
   SendDatagram(CoreSocket, @rtps_core.Locator, Bytes)
 }
 

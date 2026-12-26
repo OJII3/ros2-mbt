@@ -131,7 +131,6 @@ pub fn Writer::to_bytes(self : Writer) -> Bytes {
 }
 
 ///|
-/// Return the current serialized length in bytes.
 pub fn Writer::length(self : Writer) -> Int32 {
   self.prefix_length + self.current.length()
 }
@@ -288,7 +287,7 @@ pub fn Writer::write_byte_sequence_view(
 }
 
 ///|
-/// Write a UTF-8 CDR string, including its terminating NUL byte.
+/// Include the terminating NUL byte.
 pub fn Writer::write_string(self : Writer, value : String) -> Unit {
   let encoded = @utf8.encode(value)
   self.write_encoded_string(encoded)
@@ -311,7 +310,7 @@ fn Writer::write_encoded_string(self : Writer, encoded : Bytes) -> Unit {
 }
 
 ///|
-/// Write a UTF-8 CDR string if it fits within a character-count bound.
+/// The bound counts UTF-8 characters.
 pub fn Writer::write_bounded_string(
   self : Writer,
   value : String,
@@ -337,7 +336,7 @@ pub fn Writer::write_bounded_string(
 }
 
 ///|
-/// Write a ROS wide string as UTF-16 code units widened to CDR wchar.
+/// ROS wide strings are UTF-16 code units widened to 32-bit CDR wchar.
 pub fn Writer::write_wstring(
   self : Writer,
   value : String,
@@ -359,7 +358,7 @@ fn Writer::write_utf16_units(self : Writer, units : ArrayView[UInt16]) -> Unit {
 }
 
 ///|
-/// Write a ROS wide string if it fits within its UTF-16 code-unit bound.
+/// The bound counts UTF-16 code units.
 pub fn Writer::write_bounded_wstring(
   self : Writer,
   value : String,

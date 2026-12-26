@@ -1029,31 +1029,36 @@ async test "executor readiness waits on driver state changes" {
     let node = test_node(53U, "/executor_event_ready", "node")
     let executor = Executor::new()
     executor.add_node(node).unwrap()
-    match executor.wait_for_drivers_ready() {
+    match executor.ensure_drivers_running() {
       Err(error) => assert_eq(error.kind(), InvalidState)
       Ok(_) => fail("readiness without a driver must fail")
     }
     @async.with_task_group() <| group => {
       spawn_node_driver(node, group)
       assert_eq(node.participant.driver_state(), Spawned)
-      match executor.wait_for_drivers_ready() {
+      match executor.ensure_drivers_running() {
         Ok(_) => ()
         Err(error) => fail("readiness failed: " + error.to_string())
       }
       assert_true(node.participant.is_driver_running())
     }
     assert_eq(node.participant.driver_state(), Stopped)
-    match executor.wait_for_drivers_ready() {
+    match executor.ensure_drivers_running() {
       Err(error) => assert_eq(error.kind(), InvalidState)
       Ok(_) => fail("readiness after a driver stops must fail")
     }
     ignore(node.participant.close())
-    match executor.wait_for_drivers_ready() {
+    match executor.ensure_drivers_running() {
       Err(error) => assert_eq(error.kind(), InvalidState)
       Ok(_) => fail("readiness with a closed participant must fail")
     }
     ignore(node.close())
     executor.shutdown()
+    match executor.ensure_drivers_running() {
+      Ok(_) => ()
+      Err(error) =>
+        fail("readiness after shutdown must succeed: " + error.to_string())
+    }
   })
 }
 

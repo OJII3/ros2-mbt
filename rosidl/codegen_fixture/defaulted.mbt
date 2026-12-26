@@ -17,9 +17,11 @@ pub extend Defaulted with Eq::{not_equal, equal}
 pub extend Defaulted with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
+/// Type hash for `demo/msg/Defaulted`.
 pub const Defaulted_TYPE_HASH : String = "RIHS01_8c05e4b03f35bfc30cddde6bcdae4947d3693b5a2a5ffcb8ae62608c7bb76565"
 
 ///|
+/// Return the ROS message identity and CDR codecs for this type.
 pub fn Defaulted::type_support() -> Result[
   @message_type.RosMessageType[Defaulted],
   @errors.RosError,
@@ -37,6 +39,7 @@ pub fn Defaulted::type_support() -> Result[
 }
 
 ///|
+/// Create a message with the defaulted fields.
 pub fn Defaulted::new(
   enabled : Bool,
   count : Int32,
@@ -56,6 +59,7 @@ pub fn Defaulted::new(
 }
 
 ///|
+/// Create the message using its declared default values.
 pub fn Defaulted::default() -> Defaulted {
   let enabled : Bool = true
   let count : Int32 = 42
@@ -67,36 +71,43 @@ pub fn Defaulted::default() -> Defaulted {
 }
 
 ///|
+/// Return whether the message is enabled.
 pub fn Defaulted::enabled(self : Defaulted) -> Bool {
   self.enabled
 }
 
 ///|
+/// Return the message count.
 pub fn Defaulted::count(self : Defaulted) -> Int32 {
   self.count
 }
 
 ///|
+/// Return the message label.
 pub fn Defaulted::label(self : Defaulted) -> String {
   self.label
 }
 
 ///|
+/// Return the message samples.
 pub fn Defaulted::samples(self : Defaulted) -> Array[Int32] {
   self.samples.copy()
 }
 
 ///|
+/// Return the message history.
 pub fn Defaulted::history(self : Defaulted) -> Array[Int32] {
   self.history.copy()
 }
 
 ///|
+/// Return the message zero values.
 pub fn Defaulted::zeros(self : Defaulted) -> Array[Int32] {
   self.zeros.copy()
 }
 
 ///|
+/// Serialize the defaulted message as ROS 2 CDR.
 pub fn Defaulted::write_cdr(
   self : Defaulted,
   writer : @cdr.Writer,
@@ -139,6 +150,7 @@ pub fn Defaulted::write_cdr(
 }
 
 ///|
+/// Parse the defaulted message from ROS 2 CDR.
 pub fn Defaulted::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[Defaulted, @errors.RosError] {
@@ -201,6 +213,7 @@ pub fn Defaulted::read_cdr(
 }
 
 ///|
+/// Serialize the defaulted message as CDR bytes.
 pub fn Defaulted::to_cdr_bytes(
   self : Defaulted,
 ) -> Result[Bytes, @errors.RosError] {
@@ -220,6 +233,7 @@ pub fn Defaulted::to_cdr_bytes(
 }
 
 ///|
+/// Parse the defaulted message from CDR bytes.
 pub fn Defaulted::from_cdr_bytes(
   input : Bytes,
 ) -> Result[Defaulted, @errors.RosError] {
