@@ -97,10 +97,12 @@ test "QoS compatibility mirrors offered vs requested rules" {
   let automatic = Qos::reliable().with_liveliness(Automatic)
   let by_node = Qos::reliable().with_liveliness(ManualByNode)
   let by_topic = Qos::reliable().with_liveliness(ManualByTopic)
+  // DDS orders liveliness as AUTOMATIC < MANUAL_BY_PARTICIPANT <
+  // MANUAL_BY_TOPIC; an offered policy must be at least the requested one.
   assert_true(by_topic.compatible_with(by_node))
-  assert_true(by_node.compatible_with(by_topic))
+  assert_false(by_node.compatible_with(by_topic))
   assert_true(by_node.compatible_with(automatic))
-  assert_true(automatic.compatible_with(by_node))
+  assert_false(automatic.compatible_with(by_node))
   assert_false(automatic.compatible_with(by_topic))
   assert_true(by_topic.compatible_with(automatic))
 

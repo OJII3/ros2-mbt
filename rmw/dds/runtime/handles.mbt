@@ -291,6 +291,7 @@ pub struct ClientHandle {
 fn client_request_impl(
   self : ClientHandle,
   payload : Bytes,
+  deadline_ms? : Int64,
 ) -> Result[@rmw.RequestToken, @errors.RosError] {
   if self.closed {
     return Err(
@@ -306,6 +307,7 @@ fn client_request_impl(
     self.id,
     payload,
     @async.now(),
+    deadline_ms?,
   )
   match result {
     Ok(_) => self.participant.shared.drain_core_locked()
@@ -316,11 +318,58 @@ fn client_request_impl(
 
 ///|
 /// Send one serialized request and return its opaque correlation token.
+///
+/// The request requires a bidirectionally matched server: both the request
+/// and response endpoints must have a matched remote target. When unmatched it
+/// returns `InvalidState` immediately without sending, advancing the request
+/// sequence number, or issuing a token. Waiting for a match is the caller's
+/// responsibility; the transport `RosServiceClient::call` performs that wait,
+/// while raw runtime callers must wait explicitly. The token never expires and
+/// stays valid until its response is consumed, `cancel_request` is called, or
+/// the client closes.
 pub fn ClientHandle::request(
   self : ClientHandle,
   payload : Bytes,
 ) -> Result[@rmw.RequestToken, @errors.RosError] {
   client_request_impl(self, payload)
+}
+
+///|
+/// Send one serialized request with an absolute deadline and return its
+/// opaque correlation token. Once the deadline passes, the request expires and
+/// late responses are dropped. `deadline_ms` must be strictly after the current
+/// time; a past or current deadline returns `InvalidArgument` without sending,
+/// advancing the request sequence number, or issuing a token. Match
+/// requirements are the same as `request`.
+pub fn ClientHandle::request_until(
+  self : ClientHandle,
+  payload : Bytes,
+  deadline_ms : Int64,
+) -> Result[@rmw.RequestToken, @errors.RosError] {
+  client_request_impl(self, payload, deadline_ms~)
+}
+
+///|
+/// Cancel an outstanding request and discard any buffered response for it.
+/// Cancelling is idempotent.
+pub fn ClientHandle::cancel_request(
+  self : ClientHandle,
+  token : @rmw.RequestToken,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Err(
+      @errors.RosError::invalid_state("the service client handle is closed"),
+    )
+  }
+  if self.participant.is_closed() {
+    return Err(
+      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+    )
+  }
+  let result = self.participant.shared.core.cancel_request(self.id, token)
+  self.participant.shared.drain_core_locked()
+  self.participant.shared.notify()
+  result
 }
 
 ///|
@@ -338,7 +387,11 @@ fn client_try_receive_response_impl(
       @errors.RosError::invalid_state("the DDS runtime participant is closed"),
     )
   }
-  let result = self.participant.shared.core.take_response_now(self.id, token)
+  let result = self.participant.shared.core.take_response_now(
+    self.id,
+    token,
+    @async.now(),
+  )
   self.participant.shared.drain_core_locked()
   result
 }
@@ -359,6 +412,11 @@ pub fn ClientHandle::try_receive_response(
 /// is bounded and a `Timeout` error is returned if no response arrives in
 /// time; omitting it waits until a response arrives or the handle/participant
 /// closes.
+///
+/// A wait timeout only bounds waiting: it does not cancel the request or
+/// remove its token. Use `cancel_request` to release a token that will no
+/// longer be waited on. A token issued by `request_until` can also expire and
+/// then reports `Timeout` on the next check.
 pub async fn ClientHandle::receive_response(
   self : ClientHandle,
   token : @rmw.RequestToken,
@@ -442,16 +500,71 @@ pub async fn ClientHandle::receive_response(
 
 ///|
 /// Send one request and wait for its response.
+///
+/// When `timeout_ms` is supplied it bounds the whole call: the request is
+/// issued with an absolute deadline and the response wait uses the remaining
+/// time. On timeout or any other failure the request token is cancelled so a
+/// late response is not delivered. Omitting `timeout_ms` issues a request
+/// without a deadline; a failure still cancels the token.
+///
+/// A call does not wait for a server match. Because a request requires a
+/// bidirectionally matched server, an unmatched call fails immediately with
+/// `InvalidState` instead of waiting until `timeout_ms`; only the transport
+/// `RosServiceClient::call` waits for a match within its deadline.
 pub async fn ClientHandle::call(
   self : ClientHandle,
   payload : Bytes,
   timeout_ms? : Int32,
 ) -> Result[Bytes, @errors.RosError] {
-  let token = match self.request(payload) {
+  let deadline : Int64? = match timeout_ms {
+    Some(timeout) =>
+      if timeout <= 0 {
+        return Err(
+          @errors.RosError::invalid_argument(
+            "the service response timeout must be positive",
+          ),
+        )
+      } else {
+        Some(@async.now() + timeout.to_int64())
+      }
+    None => None
+  }
+  let token = match deadline {
+    Some(value) => self.request_until(payload, value)
+    None => self.request(payload)
+  }
+  let token = match token {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.receive_response(token, timeout_ms?)
+  let response = match deadline {
+    Some(value) => {
+      let remaining = value - @async.now()
+      if remaining <= 0L {
+        let message = match timeout_ms {
+          Some(timeout) =>
+            "the service call timed out after " + timeout.to_string() + " ms"
+          None => "the service call timed out"
+        }
+        Err(@errors.RosError::timeout(message))
+      } else {
+        let wait_ms = if remaining > RUNTIME_MAX_TIMEOUT_MS {
+          RUNTIME_MAX_TIMEOUT_MS.to_int()
+        } else {
+          remaining.to_int()
+        }
+        self.receive_response(token, timeout_ms=wait_ms)
+      }
+    }
+    None => self.receive_response(token)
+  }
+  match response {
+    Ok(value) => Ok(value)
+    Err(message) => {
+      ignore(self.cancel_request(token))
+      Err(message)
+    }
+  }
 }
 
 ///|
@@ -650,6 +763,28 @@ pub fn ServiceHandle::respond(
 }
 
 ///|
+/// Release a taken request that will not be answered without sending a
+/// response. Discarding is idempotent.
+pub fn ServiceHandle::discard_request(
+  self : ServiceHandle,
+  request : @rmw.ServiceRequest,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Err(
+      @errors.RosError::invalid_state("the service server handle is closed"),
+    )
+  }
+  if self.participant.is_closed() {
+    return Err(
+      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+    )
+  }
+  let result = self.participant.shared.core.discard_request(self.id, request)
+  self.participant.shared.drain_core_locked()
+  result
+}
+
+///|
 fn service_close_impl(self : ServiceHandle) -> Result[Unit, @errors.RosError] {
   if self.closed {
     return Ok(())
@@ -793,6 +928,20 @@ pub impl @rmw.Client for ClientHandle with fn request(self, payload) {
 }
 
 ///|
+pub impl @rmw.Client for ClientHandle with fn request_until(
+  self,
+  payload,
+  deadline_ms,
+) {
+  client_request_impl(self, payload, deadline_ms~)
+}
+
+///|
+pub impl @rmw.Client for ClientHandle with fn cancel_request(self, token) {
+  self.cancel_request(token)
+}
+
+///|
 pub impl @rmw.Client for ClientHandle with fn try_receive_response(self, token) {
   client_try_receive_response_impl(self, token)
 }
@@ -825,6 +974,11 @@ pub impl @rmw.Service for ServiceHandle with fn take_request_now(self) {
 ///|
 pub impl @rmw.Service for ServiceHandle with fn respond(self, request, payload) {
   service_respond_impl(self, request, payload)
+}
+
+///|
+pub impl @rmw.Service for ServiceHandle with fn discard_request(self, request) {
+  self.discard_request(request)
 }
 
 ///|

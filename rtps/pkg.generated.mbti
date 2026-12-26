@@ -344,6 +344,8 @@ pub using @discovery {type SedpEndpointKind}
 
 pub using @discovery {type SedpQos}
 
+pub using @discovery {type SedpQosOrigin}
+
 pub using @discovery {type SpdpParticipantData}
 
 pub using @discovery {type SpdpState}

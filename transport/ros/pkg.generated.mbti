@@ -176,6 +176,7 @@ pub struct RosServiceClient {
   // private fields
 }
 pub async fn[Req, Res] RosServiceClient::call(Self, @endpoints.RosServiceType[Req, Res], Req) -> Result[Res, @errors.RosError]
+pub fn RosServiceClient::cancel_request(Self, @rmw.RequestToken) -> Result[Unit, @errors.RosError]
 pub fn RosServiceClient::close(Self) -> Result[Unit, @errors.RosError]
 pub fn RosServiceClient::is_open(Self) -> Bool
 pub fn RosServiceClient::matched_server_count(Self) -> Int32
@@ -189,6 +190,7 @@ pub struct RosServiceServer {
   // private fields
 }
 pub fn RosServiceServer::close(Self) -> Result[Unit, @errors.RosError]
+pub fn RosServiceServer::discard_request(Self, @rmw.RequestToken) -> Result[Unit, @errors.RosError]
 pub fn RosServiceServer::is_open(Self) -> Bool
 pub fn RosServiceServer::matched_client_count(Self) -> Int32
 pub async fn RosServiceServer::receive_request(Self) -> Result[(Bytes, @rmw.RequestToken), @errors.RosError]

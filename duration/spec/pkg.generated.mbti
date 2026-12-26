@@ -6,11 +6,21 @@ import {
 }
 
 // Values
-pub fn duration_satisfies_offered(DurationState, UInt64, UInt64, DurationState, UInt64, UInt64) -> Bool
 
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum DurationMatch {
+  Unspecified
+  Finite(UInt64, UInt64)
+  Infinite
+  AmbiguousInfinite
+}
+pub fn DurationMatch::from_remote_state(DurationState, UInt64, UInt64) -> Self
+pub fn DurationMatch::from_state(DurationState, UInt64, UInt64) -> Self
+pub fn DurationMatch::matches_offered(Self, Self) -> Bool
+
 #derive(Eq, @debug.Debug)
 pub(all) enum DurationState {
   Unspecified

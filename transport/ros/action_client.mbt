@@ -390,11 +390,17 @@ async fn ros_action_client_request_until(
     Ok(_) => ()
     Err(message) => return Err(message)
   }
-  let token = match client.request(serialized_request) {
+  let token = match client.request_until(serialized_request, deadline) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  ros_receive_response_until(client, token, deadline, timeout_ms, label)
+  match ros_receive_response_until(client, token, deadline, timeout_ms, label) {
+    Ok(response) => Ok(response)
+    Err(message) => {
+      ignore(client.cancel_request(token))
+      Err(message)
+    }
+  }
 }
 
 ///|

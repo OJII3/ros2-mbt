@@ -10,22 +10,31 @@ test "rmw duration validity boundaries" {
 }
 
 ///|
-test "rmw offered/requested duration compatibility is three-state" {
-  let finite = @spec.duration_satisfies_offered
+test "rmw duration match applies the three-state rule" {
+  let compatible = fn(
+    offered_sec : UInt64,
+    offered_nsec : UInt64,
+    requested_sec : UInt64,
+    requested_nsec : UInt64,
+  ) -> Bool {
+    @spec.duration_match(offered_sec, offered_nsec).matches_offered(
+      @spec.duration_match(requested_sec, requested_nsec),
+    )
+  }
   // Unspecified offered only satisfies unspecified requested.
-  assert_true(finite(0UL, 0UL, 0UL, 0UL))
-  assert_false(finite(0UL, 0UL, 1UL, 0UL))
-  assert_false(finite(0UL, 0UL, 9223372036UL, 854775807UL))
+  assert_true(compatible(0UL, 0UL, 0UL, 0UL))
+  assert_false(compatible(0UL, 0UL, 1UL, 0UL))
+  assert_false(compatible(0UL, 0UL, 9223372036UL, 854775807UL))
   // Unspecified requested accepts every valid offered duration.
-  assert_true(finite(1UL, 0UL, 0UL, 0UL))
-  assert_true(finite(9223372036UL, 854775807UL, 0UL, 0UL))
+  assert_true(compatible(1UL, 0UL, 0UL, 0UL))
+  assert_true(compatible(9223372036UL, 854775807UL, 0UL, 0UL))
   // Both specified: the offered duration must not be longer.
-  assert_true(finite(1UL, 0UL, 1UL, 0UL))
-  assert_true(finite(1UL, 0UL, 2UL, 0UL))
-  assert_false(finite(2UL, 0UL, 1UL, 0UL))
-  assert_true(finite(1UL, 0UL, 9223372036UL, 854775807UL))
-  assert_false(finite(9223372036UL, 854775807UL, 1UL, 0UL))
-  assert_true(finite(9223372036UL, 854775807UL, 9223372036UL, 854775807UL))
+  assert_true(compatible(1UL, 0UL, 1UL, 0UL))
+  assert_true(compatible(1UL, 0UL, 2UL, 0UL))
+  assert_false(compatible(2UL, 0UL, 1UL, 0UL))
+  assert_true(compatible(1UL, 0UL, 9223372036UL, 854775807UL))
+  assert_false(compatible(9223372036UL, 854775807UL, 1UL, 0UL))
+  assert_true(compatible(9223372036UL, 854775807UL, 9223372036UL, 854775807UL))
 }
 
 ///|
@@ -39,7 +48,7 @@ test "rmw QoS depth validates KEEP_LAST and non-negative depth" {
 }
 
 ///|
-test "rmw data representation set validation and intersection" {
+test "rmw data representation validation delegates to qos/spec" {
   let empty : FixedArray[UInt16] = []
   assert_false(@spec.data_representation_is_valid(empty))
   assert_true(@spec.data_representation_is_valid([0]))
@@ -47,34 +56,13 @@ test "rmw data representation set validation and intersection" {
   assert_true(@spec.data_representation_is_valid([0, 2]))
   assert_false(@spec.data_representation_is_valid([1]))
   assert_false(@spec.data_representation_is_valid([0, 3]))
-
-  assert_true(@spec.contains_representation([0, 2], 2))
-  assert_false(@spec.contains_representation([0, 2], 1))
-  assert_false(@spec.contains_representation(empty, 0))
-
-  assert_true(@spec.representation_intersects([0], [0]))
-  assert_false(@spec.representation_intersects([0], [2]))
-  assert_true(@spec.representation_intersects([0, 2], [2]))
-  assert_false(@spec.representation_intersects([0], empty))
-  assert_false(@spec.representation_intersects(empty, [0]))
 }
 
 ///|
-test "rmw policy compatibility truth tables" {
-  assert_true(@spec.reliability_compatible(true, true))
-  assert_true(@spec.reliability_compatible(true, false))
-  assert_false(@spec.reliability_compatible(false, true))
-  assert_true(@spec.reliability_compatible(false, false))
-
-  assert_true(@spec.durability_compatible(true, true))
-  assert_true(@spec.durability_compatible(true, false))
-  assert_false(@spec.durability_compatible(false, true))
-  assert_true(@spec.durability_compatible(false, false))
-
-  assert_false(@spec.liveliness_compatible(true, true))
-  assert_true(@spec.liveliness_compatible(true, false))
-  assert_true(@spec.liveliness_compatible(false, true))
-  assert_true(@spec.liveliness_compatible(false, false))
+test "rmw duration match distinguishes unspecified and infinite sentinels" {
+  assert_eq(@spec.duration_match(0UL, 0UL), Unspecified)
+  assert_eq(@spec.duration_match(1UL, 0UL), Finite(1UL, 0UL))
+  assert_eq(@spec.duration_match(9223372036UL, 854775807UL), Infinite)
 }
 
 ///|

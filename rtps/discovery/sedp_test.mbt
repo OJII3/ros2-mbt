@@ -375,7 +375,7 @@ test "SEDP builds an endpoint dispose DATA sample" {
 }
 
 ///|
-test "SEDP endpoint type hash is optional and validates malformed user data" {
+test "SEDP endpoint type hash is optional and validates malformed typehash entries" {
   let endpoint_guid = sedp_test_guid(0xC2).unwrap()
   let endpoint = @discovery.SedpEndpointData::new(
     Publication,
@@ -386,8 +386,48 @@ test "SEDP endpoint type hash is optional and validates malformed user data" {
   assert_eq(endpoint.type_hash(), Ok(None))
   endpoint.add_parameter(@discovery.qos_user_data(b"typehash="))
   assert_true(endpoint.type_hash() is Err(_))
+
+  let non_utf8_value = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  non_utf8_value.add_parameter(@discovery.qos_user_data(b"typehash=\xFF;"))
+  assert_true(non_utf8_value.type_hash() is Err(_))
+
+  let extra_equals = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  extra_equals.add_parameter(@discovery.qos_user_data(b"typehash=RIHS01_a=b;"))
+  assert_true(extra_equals.type_hash() is Err(_))
+}
+
+///|
+test "SEDP endpoint type hash ignores unrelated non-UTF-8 user data" {
+  let endpoint_guid = sedp_test_guid(0xC2).unwrap()
+  let endpoint = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
   endpoint.add_parameter(@discovery.qos_user_data(Bytes::from_array([0xFF])))
-  assert_true(endpoint.type_hash() is Err(_))
+  assert_eq(endpoint.type_hash(), Ok(None))
+
+  let mixed = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  mixed.add_parameter(
+    @discovery.qos_user_data(b"foo=\xFF;typehash=RIHS01_abc;"),
+  )
+  assert_eq(mixed.type_hash(), Ok(Some("RIHS01_abc")))
 }
 
 ///|

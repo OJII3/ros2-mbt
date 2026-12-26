@@ -224,15 +224,6 @@ pub fn RosDiscoveryGraph::find_subscriptions(
 }
 
 ///|
-/// Return publications matching a subscription's topic, type, and basic QoS.
-pub fn RosDiscoveryGraph::find_compatible_publications(
-  self : RosDiscoveryGraph,
-  subscription : @rtps_discovery.SedpEndpointData,
-) -> Result[Array[@rtps_discovery.SedpEndpointData], @errors.RosError] {
-  self.discovery.find_compatible_publications(subscription)
-}
-
-///|
 /// Return an `rmw::Graph` snapshot of the remote discovery state in this graph.
 ///
 /// Local endpoints are not part of this graph; `DdsCore::graph` adds them.

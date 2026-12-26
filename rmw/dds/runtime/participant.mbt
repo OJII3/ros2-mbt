@@ -585,8 +585,10 @@ pub fn DdsParticipant::take_endpoint_errors(
 
 ///|
 /// Take all buffered semantic runtime events, oldest first, and clear the
-/// queue. Events include sample/request/response availability, graph changes,
-/// endpoint errors, and participant close notifications.
+/// queue. Events include sample/request/response availability, request expiry
+/// (`RequestExpired`), late response drops (`LateResponseDropped`), graph
+/// changes, endpoint errors, and participant close notifications. The
+/// high-level transport API does not expose these events.
 pub fn DdsParticipant::take_events(
   self : DdsParticipant,
 ) -> Array[@dds_core.Event] {

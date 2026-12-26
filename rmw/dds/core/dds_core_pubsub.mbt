@@ -135,6 +135,27 @@ fn core_qos_has_supported_durability(qos : @rtps_discovery.SedpQos) -> Bool {
 }
 
 ///|
+/// Return whether a local type hash accepts a remote endpoint's type hash.
+///
+/// A remote endpoint without a type hash matches any local hash, and a local
+/// endpoint without a type hash matches any remote hash. When both are present
+/// they must be equal. A malformed remote type hash is rejected when the local
+/// hash is known and ignored when the local hash is unknown.
+fn core_type_hash_matches(
+  local_hash : String,
+  remote_endpoint : @rtps_discovery.SedpEndpointData,
+) -> Bool {
+  if local_hash == "" {
+    return true
+  }
+  match remote_endpoint.type_hash() {
+    Ok(Some(remote_hash)) => remote_hash == local_hash
+    Ok(None) => true
+    Err(_) => false
+  }
+}
+
+///|
 fn CorePublisher::matches_subscription(
   self : CorePublisher,
   subscription : @rtps_discovery.SedpEndpointData,
@@ -143,12 +164,8 @@ fn CorePublisher::matches_subscription(
     subscription.type_name() != self.dds_type_name {
     return false
   }
-  match subscription.type_hash() {
-    Ok(Some(hash)) =>
-      if self.type_hash != "" && hash != self.type_hash {
-        return false
-      }
-    _ => ()
+  if !core_type_hash_matches(self.type_hash, subscription) {
+    return false
   }
   if !ros_endpoint_has_udp_v4_locator(subscription) {
     return false
@@ -156,7 +173,7 @@ fn CorePublisher::matches_subscription(
   match subscription.qos() {
     Ok(requested) =>
       core_qos_has_supported_durability(requested) &&
-      self.sedp_qos.compatible_with_remote(requested, true)
+      self.sedp_qos.compatible_with_peer(requested, Local, Remote)
     Err(_) => false
   }
 }
@@ -170,13 +187,16 @@ fn CoreSubscription::matches_publication(
     publication.type_name() != self.dds_type_name {
     return false
   }
+  if !core_type_hash_matches(self.type_hash, publication) {
+    return false
+  }
   if !ros_endpoint_has_udp_v4_locator(publication) {
     return false
   }
   match publication.qos() {
     Ok(offered) =>
       core_qos_has_supported_durability(offered) &&
-      offered.compatible_with_remote(self.sedp_qos, false)
+      offered.compatible_with_peer(self.sedp_qos, Remote, Local)
     Err(_) => false
   }
 }
@@ -287,6 +307,7 @@ pub fn DdsCore::create_subscription(
     topic.dds_name(),
     topic.dds_type_name(),
     sedp_qos,
+    type_hash,
     endpoint_guid,
     endpoint,
     now_ms,
@@ -442,7 +463,8 @@ pub fn DdsCore::create_internal_subscription(
     endpoint.add_unicast_locator(locator)
   }
   self.register_subscription(
-    dds_topic_name, dds_type_name, qos, endpoint_guid, endpoint, now_ms,
+    dds_topic_name, dds_type_name, qos, validated_hash, endpoint_guid, endpoint,
+    now_ms,
   )
 }
 
@@ -527,7 +549,7 @@ fn DdsCore::register_publisher(
   }
   self.emit_graph_changed()
   if new_targets {
-    match self.replay_pending_user_datagrams() {
+    match self.replay_pending_user_datagrams(now_ms) {
       Ok(_) => ()
       Err(message) => self.emit_endpoint_error(0UL, message)
     }
@@ -543,6 +565,7 @@ fn DdsCore::register_subscription(
   dds_topic_name : String,
   dds_type_name : String,
   sedp_qos : @rtps_discovery.SedpQos,
+  type_hash : String?,
   endpoint_guid : @rtps_core.Guid,
   endpoint : @rtps_discovery.SedpEndpointData,
   now_ms : Int64,
@@ -559,6 +582,10 @@ fn DdsCore::register_subscription(
     dds_topic_name,
     dds_type_name,
     sedp_qos,
+    type_hash: match type_hash {
+      Some(hash) => hash
+      None => ""
+    },
     queue_capacity,
     drop_oldest,
     queue: [],
@@ -596,7 +623,7 @@ fn DdsCore::register_subscription(
   }
   self.emit_graph_changed()
   if new_targets {
-    match self.replay_pending_user_datagrams() {
+    match self.replay_pending_user_datagrams(now_ms) {
       Ok(_) => ()
       Err(message) => self.emit_endpoint_error(0UL, message)
     }
@@ -1249,6 +1276,7 @@ fn DdsCore::buffer_pending_unmatched(
 /// match no target are re-buffered by `handle_user_message` in arrival order.
 fn DdsCore::replay_pending_user_datagrams(
   self : DdsCore,
+  now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
   if self.pending_unmatched.length() == 0 {
     return Ok(())
@@ -1257,7 +1285,7 @@ fn DdsCore::replay_pending_user_datagrams(
   self.pending_unmatched = []
   let mut first_error : @errors.RosError? = None
   for entry in pending {
-    match self.handle_user_message(entry.message, entry.source, 0L) {
+    match self.handle_user_message(entry.message, entry.source, now_ms) {
       Ok(_) => ()
       Err(error) => {
         self.buffer_pending_unmatched(entry.message, entry.source)
@@ -1374,6 +1402,7 @@ fn DdsCore::dispatch_user_message(
   self : DdsCore,
   message : @rtps_core.Message,
   source : @rtps_core.Locator,
+  now_ms : Int64,
 ) -> Result[Bool, @errors.RosError] {
   let mut matched = false
   let local_prefix = self.participant_guid().prefix()
@@ -1422,7 +1451,10 @@ fn DdsCore::dispatch_user_message(
             None => ()
           }
           for (data, _locator) in state.drain_pending_samples() {
-            match self.deliver_subscription_sample(subscription, target, data) {
+            match
+              self.deliver_subscription_sample(
+                subscription, target, data, now_ms,
+              ) {
               Ok(true) => added = true
               Ok(false) => ()
               Err(error) => self.emit_endpoint_error(subscription.id, error)
@@ -1433,7 +1465,9 @@ fn DdsCore::dispatch_user_message(
           match state.handle_message(message) {
             Ok(Some(data)) =>
               match
-                self.deliver_subscription_sample(subscription, target, data) {
+                self.deliver_subscription_sample(
+                  subscription, target, data, now_ms,
+                ) {
                 Ok(true) => added = true
                 Ok(false) => ()
                 Err(error) => self.emit_endpoint_error(subscription.id, error)
@@ -1457,8 +1491,7 @@ fn DdsCore::handle_user_message(
   source : @rtps_core.Locator,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  ignore(now_ms)
-  match self.dispatch_user_message(message, source) {
+  match self.dispatch_user_message(message, source, now_ms) {
     Ok(true) => Ok(())
     Ok(false) => {
       self.buffer_pending_unmatched(message, source)
@@ -1477,6 +1510,7 @@ fn DdsCore::deliver_subscription_sample(
   subscription : CoreSubscription,
   target : CoreReaderTarget,
   data : @rtps_core.DataSubmessage,
+  now_ms : Int64,
 ) -> Result[Bool, @errors.RosError] {
   match self.graph_subscription_core_id {
     Some(graph_subscription_id) =>
@@ -1492,7 +1526,7 @@ fn DdsCore::deliver_subscription_sample(
   match
     self.find_service_client_index_by_response_subscription(subscription.id) {
     Some(index) => {
-      self.handle_service_client_response(index, target, data)
+      self.handle_service_client_response(index, target, data, now_ms)
       Ok(false)
     }
     None =>
