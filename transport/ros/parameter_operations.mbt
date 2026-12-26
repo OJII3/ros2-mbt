@@ -58,7 +58,7 @@ async fn ros_parameter_call(
     Ok(_) => ()
     Err(message) => return Err(message)
   }
-  let token = match client.request(payload) {
+  let token = match client.request_until(payload, deadline) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -67,7 +67,10 @@ async fn ros_parameter_call(
       client, token, deadline, timeout_ms, "the ROS parameter request",
     ) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      ignore(client.cancel_request(token))
+      return Err(message)
+    }
   }
   Ok(response)
 }

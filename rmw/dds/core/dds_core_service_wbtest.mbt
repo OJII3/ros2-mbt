@@ -96,6 +96,42 @@ fn core_service_test_has_response_available(
 }
 
 ///|
+fn core_service_test_has_request_expired(
+  events : Array[Event],
+  id : UInt64,
+  token : @rmw.RequestToken,
+) -> Bool {
+  for event in events {
+    match event {
+      RequestExpired(value, event_token) =>
+        if value == id && event_token == token {
+          return true
+        }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn core_service_test_has_late_response_dropped(
+  events : Array[Event],
+  id : UInt64,
+  token : @rmw.RequestToken,
+) -> Bool {
+  for event in events {
+    match event {
+      LateResponseDropped(value, event_token) =>
+        if value == id && event_token == token {
+          return true
+        }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
 test "DdsCore service client and server exchange request and response with DdsRpcInline" {
   let (client, server, client_id, service_id) = core_service_test_matched(
     @rtps_core.VendorId::new(1, 15),
@@ -113,7 +149,9 @@ test "DdsCore service client and server exchange request and response with DdsRp
   assert_true(server.core.take_request_now(service_id).unwrap() is None)
   let request_payload = b"request body"
   let token = client.core.request(client_id, request_payload, 0L).unwrap()
-  assert_true(client.core.take_response_now(client_id, token).unwrap() is None)
+  assert_true(
+    client.core.take_response_now(client_id, token, 0L).unwrap() is None,
+  )
   core_test_pump(client, server, 0L)
   let server_events = server.core.take_events()
   assert_true(
@@ -139,15 +177,15 @@ test "DdsCore service client and server exchange request and response with DdsRp
   )
   assert_eq(client.core.client_pending_response_count(client_id).unwrap(), 1)
   assert_eq(
-    client.core.take_response_now(client_id, token).unwrap(),
+    client.core.take_response_now(client_id, token, 0L).unwrap(),
     Some(response_payload),
   )
-  match client.core.take_response_now(client_id, token) {
+  match client.core.take_response_now(client_id, token, 0L) {
     Err(error) => assert_eq(error.kind(), InvalidState)
     Ok(_) => fail("a consumed service response token must be rejected")
   }
   let malformed = @rmw.RequestToken::new(b"short")
-  match client.core.take_response_now(client_id, malformed) {
+  match client.core.take_response_now(client_id, malformed, 0L) {
     Err(error) => assert_eq(error.kind(), InvalidArgument)
     Ok(_) => fail("a malformed service response token must be rejected")
   }
@@ -172,13 +210,13 @@ test "DdsCore service client and server exchange request and response with Cyclo
   server.core.respond(service_id, request, response_payload, 0L).unwrap()
   core_test_pump(server, client, 0L)
   assert_eq(
-    client.core.take_response_now(client_id, token).unwrap(),
+    client.core.take_response_now(client_id, token, 0L).unwrap(),
     Some(response_payload),
   )
 }
 
 ///|
-test "DdsCore service requests and responses stay non-blocking when unmatched" {
+test "DdsCore service requests fail immediately when no server is matched" {
   let client = core_service_test_peer(
     core_test_publisher_prefix(),
     1U,
@@ -199,15 +237,29 @@ test "DdsCore service requests and responses stay non-blocking when unmatched" {
   let options = core_service_test_options()
   let client_id = client.core.create_client(options, 0L).unwrap()
   assert_eq(client.core.client_matched_server_count(client_id).unwrap(), 0)
-  let token = client.core.request(client_id, b"lost request", 0L).unwrap()
-  assert_true(client.core.take_response_now(client_id, token).unwrap() is None)
+  match client.core.request(client_id, b"lost request", 0L) {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("an unmatched service request must not issue a token or send")
+  }
   core_test_pump(client, server, 0L)
   let service_id = server.core.create_service(options, 0L).unwrap()
   core_test_pump(client, server, 0L)
   assert_eq(server.core.service_matched_client_count(service_id).unwrap(), 1)
   assert_eq(client.core.client_matched_server_count(client_id).unwrap(), 1)
   assert_true(server.core.take_request_now(service_id).unwrap() is None)
-  assert_true(client.core.take_response_now(client_id, token).unwrap() is None)
+  let token = client.core.request(client_id, b"matched request", 0L).unwrap()
+  core_test_pump(client, server, 0L)
+  let request = match server.core.take_request_now(service_id).unwrap() {
+    Some(value) => value
+    None => fail("expected the matched request to reach the service server")
+  }
+  assert_eq(request.payload(), b"matched request")
+  server.core.respond(service_id, request, b"response", 0L).unwrap()
+  core_test_pump(server, client, 0L)
+  assert_eq(
+    client.core.take_response_now(client_id, token, 0L).unwrap(),
+    Some(b"response"),
+  )
 }
 
 ///|
@@ -260,12 +312,13 @@ test "DdsCore service matched counts require both request and response endpoints
     client_core.core.service_matched_client_count(service_id).unwrap(),
     0,
   )
-  let token = client_core.core.request(client_id, b"request", 0L).unwrap()
+  match client_core.core.request(client_id, b"request", 0L) {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) =>
+      fail("a request with only the request side matched must be rejected")
+  }
   core_test_pump(client_core, peer, 0L)
-  assert_eq(peer.core.take_now(request_sub_id).unwrap(), Some(b"request"))
-  assert_true(
-    client_core.core.take_response_now(client_id, token).unwrap() is None,
-  )
+  assert_true(peer.core.take_now(request_sub_id).unwrap() is None)
   peer.core.publish(request_pub_id, b"request2", 0L).unwrap()
   core_test_pump(peer, client_core, 0L)
   let request = match client_core.core.take_request_now(service_id).unwrap() {
@@ -317,16 +370,16 @@ test "DdsCore service responses match only their request token" {
   server.core.respond(service_id, second, b"two response", 0L).unwrap()
   core_test_pump(server, client, 0L)
   assert_true(
-    client.core.take_response_now(client_id, token_one).unwrap() is None,
+    client.core.take_response_now(client_id, token_one, 0L).unwrap() is None,
   )
   assert_eq(
-    client.core.take_response_now(client_id, token_two).unwrap(),
+    client.core.take_response_now(client_id, token_two, 0L).unwrap(),
     Some(b"two response"),
   )
   server.core.respond(service_id, first, b"one response", 0L).unwrap()
   core_test_pump(server, client, 0L)
   assert_eq(
-    client.core.take_response_now(client_id, token_one).unwrap(),
+    client.core.take_response_now(client_id, token_one, 0L).unwrap(),
     Some(b"one response"),
   )
 }
@@ -346,7 +399,11 @@ test "DdsCore service close disposes endpoints and rejects later operations" {
     Ok(_) => fail("requesting from a closed service client must fail")
   }
   match
-    client.core.take_response_now(client_id, @rmw.RequestToken::new(b"short")) {
+    client.core.take_response_now(
+      client_id,
+      @rmw.RequestToken::new(b"short"),
+      0L,
+    ) {
     Err(error) => assert_eq(error.kind(), InvalidState)
     Ok(_) => fail("taking from a closed service client must fail")
   }
@@ -446,7 +503,7 @@ test "DdsCore service options and unknown ids are validated" {
     Ok(_) => fail("taking from an unknown server must fail")
   }
   match
-    peer.core.take_response_now(client_id, @rmw.RequestToken::new(b"short")) {
+    peer.core.take_response_now(client_id, @rmw.RequestToken::new(b"short"), 0L) {
     Err(error) => assert_eq(error.kind(), InvalidArgument)
     Ok(_) => fail("an unissued token must be rejected")
   }
@@ -468,5 +525,231 @@ test "DdsCore service options and unknown ids are validated" {
   match peer.core.create_service(valid, 0L) {
     Err(error) => assert_eq(error.kind(), InvalidState)
     Ok(_) => fail("creating a service on a closed core must fail")
+  }
+}
+
+///|
+test "DdsCore service request deadline expiry emits an event and drops late responses" {
+  let (client, server, client_id, service_id) = core_service_test_matched(
+    @rtps_core.VendorId::new(1, 15),
+  )
+  ignore(client.core.take_events())
+  ignore(server.core.take_events())
+  let token = client.core
+    .request(client_id, b"request", 0L, deadline_ms=100L)
+    .unwrap()
+  match client.core.next_deadline_ms() {
+    Some(deadline) => assert_true(deadline <= 100L)
+    None => fail("the service request deadline must be scheduled")
+  }
+  client.core.on_deadline(100L).unwrap()
+  let client_events = client.core.take_events()
+  assert_true(
+    core_service_test_has_request_expired(client_events, client_id, token),
+  )
+  core_test_pump(client, server, 100L)
+  let request = match server.core.take_request_now(service_id).unwrap() {
+    Some(value) => value
+    None => fail("expected the request to reach the service server")
+  }
+  server.core.respond(service_id, request, b"late response", 150L).unwrap()
+  core_test_pump(server, client, 150L)
+  let late_events = client.core.take_events()
+  assert_true(
+    core_service_test_has_late_response_dropped(late_events, client_id, token),
+  )
+  assert_eq(client.core.client_pending_response_count(client_id).unwrap(), 0)
+  match client.core.take_response_now(client_id, token, 150L) {
+    Err(error) => assert_eq(error.kind(), Timeout)
+    Ok(_) => fail("an expired service request must report a timeout")
+  }
+  match client.core.take_response_now(client_id, token, 150L) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) =>
+      fail("an expired token must not stay valid after reporting timeout")
+  }
+}
+
+///|
+test "DdsCore service response before the deadline survives expiry" {
+  let (client, server, client_id, service_id) = core_service_test_matched(
+    @rtps_core.VendorId::new(1, 15),
+  )
+  ignore(client.core.take_events())
+  let token = client.core
+    .request(client_id, b"request", 0L, deadline_ms=100L)
+    .unwrap()
+  core_test_pump(client, server, 0L)
+  let request = match server.core.take_request_now(service_id).unwrap() {
+    Some(value) => value
+    None => fail("expected the request to reach the service server")
+  }
+  server.core.respond(service_id, request, b"early response", 50L).unwrap()
+  core_test_pump(server, client, 50L)
+  assert_eq(client.core.client_pending_response_count(client_id).unwrap(), 1)
+  client.core.on_deadline(200L).unwrap()
+  let events = client.core.take_events()
+  assert_true(!core_service_test_has_request_expired(events, client_id, token))
+  assert_eq(
+    client.core.take_response_now(client_id, token, 200L).unwrap(),
+    Some(b"early response"),
+  )
+}
+
+///|
+test "DdsCore service cancel is idempotent and discards buffered responses" {
+  let (client, server, client_id, service_id) = core_service_test_matched(
+    @rtps_core.VendorId::new(1, 15),
+  )
+  let token = client.core.request(client_id, b"request", 0L).unwrap()
+  core_test_pump(client, server, 0L)
+  let request = match server.core.take_request_now(service_id).unwrap() {
+    Some(value) => value
+    None => fail("expected the request to reach the service server")
+  }
+  server.core.respond(service_id, request, b"response", 0L).unwrap()
+  core_test_pump(server, client, 0L)
+  assert_eq(client.core.client_pending_response_count(client_id).unwrap(), 1)
+  client.core.cancel_request(client_id, token).unwrap()
+  client.core.cancel_request(client_id, token).unwrap()
+  assert_eq(client.core.client_pending_response_count(client_id).unwrap(), 0)
+  match client.core.take_response_now(client_id, token, 0L) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("a cancelled token must not deliver a response")
+  }
+  match
+    client.core.cancel_request(client_id, @rmw.RequestToken::new(b"short")) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("a malformed token must not be cancelled")
+  }
+}
+
+///|
+test "DdsCore service client rejects issued-table overflow without eviction" {
+  let (client, _server, client_id, _service_id) = core_service_test_matched(
+    @rtps_core.VendorId::new(1, 15),
+  )
+  let mut first_token : @rmw.RequestToken? = None
+  for index in 0..<256 {
+    ignore(index)
+    let token = client.core.request(client_id, b"request", 0L).unwrap()
+    match first_token {
+      None => first_token = Some(token)
+      Some(_) => ()
+    }
+  }
+  match client.core.request(client_id, b"overflow", 0L) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("the issued request table must reject overflow")
+  }
+  let first = match first_token {
+    Some(value) => value
+    None => fail("expected a first issued token")
+  }
+  assert_true(
+    client.core.take_response_now(client_id, first, 0L).unwrap() is None,
+  )
+}
+
+///|
+test "DdsCore service server rejects issued-table overflow with an endpoint error" {
+  let (client, server, client_id, service_id) = core_service_test_matched(
+    @rtps_core.VendorId::new(1, 15),
+  )
+  for index in 0..<256 {
+    ignore(index)
+    let _token = client.core.request(client_id, b"request", 0L).unwrap()
+    core_test_pump(client, server, 0L)
+    match server.core.take_request_now(service_id).unwrap() {
+      Some(_) => ()
+      None => fail("expected the request to reach the service server")
+    }
+  }
+  let other_client_id = client.core
+    .create_client(core_service_test_options(), 0L)
+    .unwrap()
+  core_test_pump(client, server, 0L)
+  assert_eq(
+    client.core.client_matched_server_count(other_client_id).unwrap(),
+    1,
+  )
+  ignore(server.core.take_events())
+  let _token = client.core.request(other_client_id, b"overflow", 0L).unwrap()
+  core_test_pump(client, server, 0L)
+  let mut capacity_error = false
+  for event in server.core.take_events() {
+    match event {
+      EndpointError(id, error) if id == service_id &&
+        error.kind() == CapacityExceeded => capacity_error = true
+      _ => ()
+    }
+  }
+  assert_true(capacity_error)
+  assert_eq(server.core.service_pending_request_count(service_id).unwrap(), 0)
+}
+
+///|
+test "DdsCore service server discard_request releases the issued token" {
+  let (client, server, client_id, service_id) = core_service_test_matched(
+    @rtps_core.VendorId::new(1, 15),
+  )
+  let _token = client.core.request(client_id, b"request", 0L).unwrap()
+  core_test_pump(client, server, 0L)
+  let request = match server.core.take_request_now(service_id).unwrap() {
+    Some(value) => value
+    None => fail("expected the request to reach the service server")
+  }
+  server.core.discard_request(service_id, request).unwrap()
+  server.core.discard_request(service_id, request).unwrap()
+  match server.core.respond(service_id, request, b"response", 0L) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("a discarded request must not be answered")
+  }
+}
+
+///|
+test "DdsCore service take_response_now expires without on_deadline" {
+  let (client, _server, client_id, _service_id) = core_service_test_matched(
+    @rtps_core.VendorId::new(1, 15),
+  )
+  ignore(client.core.take_events())
+  let token = client.core
+    .request(client_id, b"request", 0L, deadline_ms=100L)
+    .unwrap()
+  match client.core.take_response_now(client_id, token, 100L) {
+    Err(error) => assert_eq(error.kind(), Timeout)
+    Ok(_) =>
+      fail("an expired request must report a timeout without on_deadline")
+  }
+  let events = client.core.take_events()
+  assert_true(core_service_test_has_request_expired(events, client_id, token))
+  match client.core.take_response_now(client_id, token, 100L) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("a token released after timeout must not stay valid")
+  }
+}
+
+///|
+test "DdsCore service request rejects a deadline at or before now_ms" {
+  let (client, server, client_id, service_id) = core_service_test_matched(
+    @rtps_core.VendorId::new(1, 15),
+  )
+  match client.core.request(client_id, b"equal", 100L, deadline_ms=100L) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("a deadline equal to now_ms must be rejected")
+  }
+  match client.core.request(client_id, b"past", 100L, deadline_ms=99L) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("a past deadline must be rejected")
+  }
+  core_test_pump(client, server, 100L)
+  assert_true(server.core.take_request_now(service_id).unwrap() is None)
+  let _token = client.core
+    .request(client_id, b"future", 100L, deadline_ms=200L)
+    .unwrap()
+  core_test_pump(client, server, 100L)
+  match server.core.take_request_now(service_id).unwrap() {
+    Some(request) => assert_eq(request.payload(), b"future")
+    None => fail("a future deadline must still send the request")
   }
 }

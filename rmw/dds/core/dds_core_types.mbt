@@ -46,6 +46,12 @@ pub(all) enum Event {
   RequestAvailable(UInt64)
   /// A service client identified by its id has a response for the given token.
   ResponseAvailable(UInt64, @rmw.RequestToken)
+  /// A service client request identified by its id and token reached its
+  /// deadline before its response was consumed.
+  RequestExpired(UInt64, @rmw.RequestToken)
+  /// A service response arrived for an expired or timed-out request token and
+  /// was dropped.
+  LateResponseDropped(UInt64, @rmw.RequestToken)
   /// The local or discovered discovery graph changed.
   GraphChanged
   /// The core was closed.

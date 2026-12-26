@@ -17,6 +17,7 @@ pub struct ClientHandle {
   // private fields
 }
 pub async fn ClientHandle::call(Self, Bytes, timeout_ms? : Int32) -> Result[Bytes, @errors.RosError]
+pub fn ClientHandle::cancel_request(Self, @rmw.RequestToken) -> Result[Unit, @errors.RosError]
 pub fn ClientHandle::close(Self) -> Result[Unit, @errors.RosError]
 pub fn ClientHandle::is_active(Self) -> Bool
 pub fn ClientHandle::matched_server_count(Self) -> Result[Int32, @errors.RosError]
@@ -25,6 +26,7 @@ pub fn ClientHandle::qos(Self) -> @rmw.Qos
 pub async fn ClientHandle::receive_response(Self, @rmw.RequestToken, timeout_ms? : Int32) -> Result[Bytes, @errors.RosError]
 pub fn ClientHandle::request(Self, Bytes) -> Result[@rmw.RequestToken, @errors.RosError]
 pub fn ClientHandle::request_type_hash(Self) -> String
+pub fn ClientHandle::request_until(Self, Bytes, Int64) -> Result[@rmw.RequestToken, @errors.RosError]
 pub fn ClientHandle::response_type_hash(Self) -> String
 pub fn ClientHandle::service_name(Self) -> String
 pub fn ClientHandle::try_receive_response(Self, @rmw.RequestToken) -> Result[Bytes?, @errors.RosError]
@@ -91,6 +93,7 @@ pub struct ServiceHandle {
   // private fields
 }
 pub fn ServiceHandle::close(Self) -> Result[Unit, @errors.RosError]
+pub fn ServiceHandle::discard_request(Self, @rmw.ServiceRequest) -> Result[Unit, @errors.RosError]
 pub fn ServiceHandle::is_active(Self) -> Bool
 pub fn ServiceHandle::matched_client_count(Self) -> Result[Int32, @errors.RosError]
 pub fn ServiceHandle::pending_request_count(Self) -> Result[Int32, @errors.RosError]

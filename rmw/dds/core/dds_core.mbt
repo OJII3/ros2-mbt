@@ -207,6 +207,23 @@ pub fn DdsCore::next_deadline_ms(self : DdsCore) -> Int64? {
       }
     }
   }
+  for client in self.service_clients {
+    if client.closed {
+      continue
+    }
+    for record in client.issued {
+      if record.expired {
+        continue
+      }
+      if core_service_has_queued_response(client, record.token) {
+        continue
+      }
+      match record.deadline_ms {
+        Some(value) => deadline = core_min_deadline(deadline, value)
+        None => ()
+      }
+    }
+  }
   deadline
 }
 
@@ -322,6 +339,28 @@ pub fn DdsCore::on_deadline(
             _ => ()
           }
         BestEffort(_) => ()
+      }
+    }
+  }
+  for client in self.service_clients {
+    if client.closed {
+      continue
+    }
+    for record in client.issued {
+      if record.expired {
+        continue
+      }
+      if core_service_has_queued_response(client, record.token) {
+        continue
+      }
+      match record.deadline_ms {
+        Some(deadline) if now_ms >= deadline => {
+          record.expired = true
+          self.events.push(
+            RequestExpired(client.id, @rmw.RequestToken::new(record.token)),
+          )
+        }
+        _ => ()
       }
     }
   }

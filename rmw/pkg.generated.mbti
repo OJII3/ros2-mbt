@@ -247,6 +247,8 @@ pub fn TopicInfo::types(Self) -> Array[String]
 // Traits
 pub(open) trait Client {
   fn request(Self, Bytes) -> Result[RequestToken, @errors.RosError]
+  fn request_until(Self, Bytes, Int64) -> Result[RequestToken, @errors.RosError]
+  fn cancel_request(Self, RequestToken) -> Result[Unit, @errors.RosError]
   fn try_receive_response(Self, RequestToken) -> Result[Bytes?, @errors.RosError]
   fn service_name(Self) -> String
   fn type_name(Self) -> String
@@ -266,6 +268,7 @@ pub(open) trait Publisher {
 pub(open) trait Service {
   fn take_request_now(Self) -> Result[ServiceRequest?, @errors.RosError]
   fn respond(Self, ServiceRequest, Bytes) -> Result[Unit, @errors.RosError]
+  fn discard_request(Self, ServiceRequest) -> Result[Unit, @errors.RosError]
   fn service_name(Self) -> String
   fn type_name(Self) -> String
   fn qos(Self) -> Qos
