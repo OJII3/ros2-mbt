@@ -263,10 +263,15 @@ participant; closing sends SEDP endpoint and SPDP participant dispose samples
 and reports failures. A `take` on a node subscription waits on the runtime
 signal and requires a ready driver (normally `Executor::spin`).
 `DdsParticipant::ensure_driver_ready()` is the public readiness check used by
-transport helpers: it returns `Ok` for a `Running` driver, returns
-`InvalidState` immediately for `NotSpawned`, `Stopped`, or a closed
-participant, and waits on the change signal for up to one second while a
-spawned driver starts. Driver transitions notify `change`, so waiters blocked
+transport helpers: it returns `Ok` for a `Running` driver, gives a
+`NotSpawned` driver one scheduling opportunity (`@async.pause()`) so a
+directly spawned `run()` can start before returning `InvalidState`, returns
+`InvalidState` for `Stopped` or a closed participant, and waits on the change
+signal for up to one second while a spawned driver starts, re-checking the
+state at the timeout boundary. `DdsParticipant::spawn_driver` (or
+`RosNode::spawn_driver`, or `new_ddsi(group~)`) is the preferred way to start
+the `rmw/dds/runtime` driver; calling `run()` directly is supported when its
+task starts promptly. Driver transitions notify `change`, so waiters blocked
 in `take`, `receive_response`, `take_request`, and graph waits wake and report
 `InvalidState` when the driver stops instead of hanging. The synchronous `rmw`
 contracts never wait: they expose `take_now` and `try_receive_response` and

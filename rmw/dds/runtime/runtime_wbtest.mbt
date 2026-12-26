@@ -493,6 +493,64 @@ async test "runtime new_ddsi spawns the driver into a supplied task group" {
 }
 
 ///|
+async test "runtime direct run followed by take succeeds when the task starts promptly" {
+  @async.with_timeout(15000, async fn() {
+    let publisher_participant = runtime_test_participant(
+      runtime_test_prefix(254),
+      "/runtime_direct_run_pub",
+      "publisher",
+    ).unwrap()
+    let subscriber_participant = runtime_test_participant(
+      runtime_test_prefix(255),
+      "/runtime_direct_run_sub",
+      "subscriber",
+    ).unwrap()
+    let qos = @rmw.Qos::reliable(depth=4)
+    let publisher = publisher_participant
+      .create_publisher(
+        @rmw.PublisherOptions::new(
+          "/runtime_direct_run_topic", "std_msgs/msg/String", "", qos,
+        ),
+      )
+      .unwrap()
+    let subscription = subscriber_participant
+      .create_subscription(
+        @rmw.SubscriptionOptions::new(
+          "/runtime_direct_run_topic", "std_msgs/msg/String", "", qos,
+        ),
+      )
+      .unwrap()
+    let mut taken : Result[Bytes?, @errors.RosError] = Ok(None)
+    let mut take_done = false
+    @async.with_task_group() <| group => {
+      // Queue the wait first so it observes `NotSpawned` before either
+      // direct driver task has been scheduled.
+      group.spawn_bg(no_wait=true) <| () => {
+        taken = subscription.take()
+        take_done = true
+      }
+      group.spawn_bg(no_wait=true) <| () => { publisher_participant.run() }
+      group.spawn_bg(no_wait=true) <| () => { subscriber_participant.run() }
+      group.spawn_bg(no_wait=true) <| () => {
+        if runtime_wait_for_pubsub_match(publisher, subscription, 5000) {
+          publisher.publish(b"direct").unwrap()
+        } else {
+          fail("the direct-run participants did not match")
+        }
+      }
+      let deadline = @async.now() + 8000L
+      while !take_done && @async.now() < deadline {
+        @async.sleep(1)
+      }
+      assert_true(take_done)
+    }
+    assert_eq(taken, Ok(Some(b"direct")))
+    publisher_participant.close().unwrap()
+    subscriber_participant.close().unwrap()
+  })
+}
+
+///|
 async test "runtime handles implement the synchronous RMW contracts" {
   @async.with_timeout(10000, async fn() {
     @async.with_task_group() <| group => {
@@ -1169,6 +1227,64 @@ async test "runtime ensure_driver_ready waits for a spawned driver" {
       Err(error) => assert_eq(error.kind(), InvalidState)
       Ok(_) => fail("a stopped driver must not be ready")
     }
+    participant.close().unwrap()
+  })
+}
+
+///|
+async test "runtime ensure_driver_ready times out for a spawned driver that never starts" {
+  @async.with_timeout(5000, async fn() {
+    let participant = runtime_test_participant(
+      runtime_test_prefix(239),
+      "/runtime_spawned_timeout",
+      "node",
+    ).unwrap()
+    // Simulate a driver task that was spawned but never scheduled: the state
+    // stays Spawned, so readiness must report InvalidState after the bounded
+    // wait instead of hanging.
+    participant.shared.set_driver_state(Spawned)
+    let started = @async.now()
+    match participant.ensure_driver_ready() {
+      Err(error) => assert_eq(error.kind(), InvalidState)
+      Ok(_) => fail("a spawned driver that never starts must not be ready")
+    }
+    assert_true(@async.now() - started >= 900L)
+    participant.close().unwrap()
+  })
+}
+
+///|
+async test "runtime ensure_driver_ready re-checks state when the wait times out" {
+  @async.with_timeout(5000, async fn() {
+    let participant = runtime_test_participant(
+      runtime_test_prefix(237),
+      "/runtime_timeout_recheck",
+      "node",
+    ).unwrap()
+    participant.shared.set_driver_state(Spawned)
+    let mut ready : Result[Unit, @errors.RosError] = Err(
+      @errors.RosError::invalid_state("not ready yet"),
+    )
+    let mut wait_done = false
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        ready = participant.ensure_driver_ready()
+        wait_done = true
+      }
+      // Let the readiness wait enter its Spawned timeout. The driver then
+      // becomes Running without notifying the change signal, simulating a
+      // transition that races the timeout boundary.
+      @async.sleep(500)
+      participant.shared.driver_state = Running
+      let deadline = @async.now() + 3000L
+      while !wait_done && @async.now() < deadline {
+        @async.sleep(1)
+      }
+    }
+    assert_true(wait_done)
+    assert_eq(ready, Ok(()))
+    // The driver was only simulated; park it so close does not wait for it.
+    participant.shared.set_driver_state(Stopped)
     participant.close().unwrap()
   })
 }

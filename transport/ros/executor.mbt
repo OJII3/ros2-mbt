@@ -482,6 +482,28 @@ async fn Executor::process_ready(
       }
     }
   }
+  if !more_work && !self.should_stop() {
+    // A sample can arrive on a subscription that was already visited while a
+    // later callback in this pass was awaiting. Re-check every active
+    // callback-driven subscription before reporting that no work remains so
+    // such a sample is processed by the next pass instead of waiting for an
+    // unrelated notification.
+    for node in self.nodes {
+      if executor_node_unavailable(node) {
+        continue
+      }
+      for state in node.subscriptions {
+        if !state.active || state.direct_take {
+          continue
+        }
+        match state.handle.queue_length() {
+          Ok(length) => if length > 0 { more_work = true }
+          // Be conservative when the queue length cannot be read.
+          Err(_) => more_work = true
+        }
+      }
+    }
+  }
   Ok(more_work)
 }
 
@@ -624,6 +646,18 @@ fn Executor::all_nodes_closed(self : Executor) -> Bool {
 /// timer deadline, then process ready work again.
 async fn Executor::spin_loop(self : Executor) -> Result[Unit, @errors.RosError] {
   while true {
+    // Capture the change versions before the pass. Callbacks awaited during
+    // the pass may let notifications (for example a sample arriving on a
+    // subscription already visited) bump these versions. Recording the
+    // versions first means the wait below returns immediately for such a
+    // notification instead of absorbing it.
+    let shutdown_version = self.shutdown_signal.version
+    let versions : Array[(UInt64, UInt64)] = []
+    for node in self.nodes {
+      versions.push(
+        (node.timer_changes.version, node.participant.change_version()),
+      )
+    }
     let more_work = match self.process_ready() {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -638,20 +672,19 @@ async fn Executor::spin_loop(self : Executor) -> Result[Unit, @errors.RosError] 
       continue
     }
     let waits : Array[async () -> Unit] = []
-    let shutdown_version = self.shutdown_signal.version
     waits.push(async fn() { self.shutdown_signal.wait_after(shutdown_version) })
     let mut node_index = 0
     while node_index < self.nodes.length() {
       let node = self.nodes[node_index]
+      let (timer_version, participant_version) = versions[node_index]
       node_index += 1
       if executor_node_unavailable(node) {
         continue
       }
-      let timer_version = node.timer_changes.version
       waits.push(async fn() { node.timer_changes.wait_after(timer_version) })
-      let participant = node.participant
-      let participant_version = participant.change_version()
-      waits.push(async fn() { participant.wait_for_change(participant_version) })
+      waits.push(async fn() {
+        node.participant.wait_for_change(participant_version)
+      })
     }
     match self.next_timer_deadline() {
       Some(deadline) => {

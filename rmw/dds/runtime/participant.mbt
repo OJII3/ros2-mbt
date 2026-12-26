@@ -71,9 +71,12 @@ pub struct DdsParticipant {
 /// This binds the SPDP unicast, user-data unicast, SPDP multicast receive, and
 /// discovery send sockets, creates the pure core, announces the participant,
 /// registers the ROS node identity, and leaves the driver ready to start.
-/// Unless a `group` is supplied, call `run()` from a task group before
-/// performing operations that wait for incoming data; `run()` stays active
-/// until `close`.
+/// Unless a `group` is supplied, start the driver with `run()` from a task
+/// group (or call `spawn_driver`) before performing operations that wait for
+/// incoming data. The driver runs until its task is cancelled or the
+/// participant is closed, and can be started again after it stops. A wait
+/// gives a directly spawned `run()` one scheduling opportunity to start; if
+/// the driver still has not started, the wait returns `InvalidState`.
 ///
 /// `participant_id` selects the DDSI unicast ports explicitly. When omitted,
 /// candidate IDs are scanned in ascending order and the first free pair of
@@ -353,7 +356,9 @@ pub async fn DdsParticipant::new_ddsi(
 
 ///|
 /// Spawn the driver loop into `group`. The driver keeps running until the
-/// participant is closed.
+/// participant is closed or the driver task is cancelled (for example when
+/// its task group ends). This is the preferred way to start a driver;
+/// calling `run()` directly from a task is also supported.
 ///
 /// The driver state becomes `Spawned` synchronously before `run()` is
 /// scheduled, and the runtime change signal is notified so waits observe the
@@ -378,13 +383,14 @@ pub fn DdsParticipant::spawn_driver(
 }
 
 ///|
-/// Run the participant driver until `close` is called.
+/// Run the participant driver until the driver task is cancelled or `close`
+/// is called.
 ///
 /// The driver owns dedicated receive tasks for the SPDP unicast, SPDP
 /// multicast, and user-data sockets, a bounded inbox, the FIFO effect sender,
 /// and deadline processing. It is intended to be spawned into a task group
-/// (see `spawn_driver`); calling `run()` directly also works. A second
-/// concurrent `run()` returns immediately.
+/// (see `spawn_driver`); calling `run()` directly also works when its task
+/// starts promptly. A second concurrent `run()` returns immediately.
 ///
 /// Entering `run()` publishes the `Running` driver state and notifies the
 /// runtime change signal. The `defer` publishes `Stopped`, notifies
@@ -458,14 +464,17 @@ pub fn DdsParticipant::is_driver_running(self : DdsParticipant) -> Bool {
 /// Wait until the participant's runtime driver is ready for blocking
 /// operations.
 ///
-/// Returns `Ok` when the driver is `Running`. Returns `InvalidState`
-/// immediately when the participant is closed or the driver is `NotSpawned`
-/// or `Stopped`. When the driver is `Spawned` but has not entered `run()` yet,
-/// waits on the runtime change signal for up to one second and re-checks; a
-/// stopped driver, closed participant, or timeout is reported as
-/// `InvalidState`. Driver state transitions notify the runtime change signal,
-/// so waiters blocked on data wake and re-check this condition when the driver
-/// stops.
+/// Returns `Ok` when the driver is `Running`. Returns `InvalidState` when the
+/// participant is closed or the driver is `Stopped`. A `NotSpawned` driver
+/// gets one scheduling opportunity (`@async.pause()`) before `InvalidState`
+/// is returned, so a directly spawned `run()` that starts promptly is
+/// accepted. When the driver is `Spawned` but has not entered `run()` yet,
+/// waits on the runtime change signal for up to one second and re-checks,
+/// including once at the timeout boundary: a driver that became `Running`
+/// returns `Ok`, while a stopped driver, closed participant, or driver still
+/// `Spawned` after the timeout returns `InvalidState`. Driver state
+/// transitions notify the runtime change signal, so waiters blocked on data
+/// wake and re-check this condition when the driver stops.
 pub async fn DdsParticipant::ensure_driver_ready(
   self : DdsParticipant,
 ) -> Result[Unit, @errors.RosError] {
