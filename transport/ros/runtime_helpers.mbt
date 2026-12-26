@@ -275,7 +275,10 @@ fn ros_subscription_matched(subscription : @runtime.SubscriptionHandle) -> Bool 
 /// Wait until the service server matches at least one remote client or closes.
 ///
 /// This wait has no timeout because the async server receive APIs do not take
-/// one; it wakes when the runtime participant closes or the handle closes.
+/// one; it wakes when the runtime participant closes, the handle closes, or
+/// the runtime driver stops. Driver readiness is checked through the public
+/// runtime API, which waits on the participant change signal instead of
+/// polling.
 async fn ros_wait_for_service_server_ready(
   participant : @runtime.DdsParticipant,
   server : @runtime.ServiceHandle,
@@ -298,24 +301,16 @@ async fn ros_wait_for_service_server_ready(
         @errors.RosError::invalid_state("the DDS runtime participant is closed"),
       )
     }
-    if !participant.is_driver_started() {
-      @async.pause()
-      if participant.is_closed() {
-        return Err(
-          @errors.RosError::invalid_state(
-            "the DDS runtime participant is closed",
-          ),
-        )
-      }
-      if !participant.is_driver_started() {
-        return Err(
-          @errors.RosError::invalid_state(
-            "the DDS runtime driver is not running; start DdsParticipant::run() before waiting",
-          ),
-        )
-      }
+    match participant.ensure_driver_ready() {
+      Ok(_) => ()
+      Err(message) => return Err(message)
     }
     let version = participant.change_version()
+    if !server.is_active() {
+      return Err(
+        @errors.RosError::invalid_state("the ROS service server is closed"),
+      )
+    }
     match server.matched_client_count() {
       Ok(count) => if count > 0 { return Ok(()) }
       Err(_) =>

@@ -6,8 +6,11 @@ const TEST_RECEIVE_TIMEOUT_MS : Int32 = 5_000
 const TEST_TYPE_HASH : String = "RIHS01_1111111111111111111111111111111111111111111111111111111111111111"
 
 ///|
-async fn test_wait_until(predicate : () -> Bool) -> Bool {
-  let deadline = @async.now() + TEST_RECEIVE_TIMEOUT_MS.to_int64()
+async fn test_wait_until_with_timeout(
+  predicate : () -> Bool,
+  timeout_ms : Int32,
+) -> Bool {
+  let deadline = @async.now() + timeout_ms.to_int64()
   while @async.now() < deadline {
     if predicate() {
       return true
@@ -15,6 +18,11 @@ async fn test_wait_until(predicate : () -> Bool) -> Bool {
     @async.sleep(1)
   }
   predicate()
+}
+
+///|
+async fn test_wait_until(predicate : () -> Bool) -> Bool {
+  test_wait_until_with_timeout(predicate, TEST_RECEIVE_TIMEOUT_MS)
 }
 
 ///|

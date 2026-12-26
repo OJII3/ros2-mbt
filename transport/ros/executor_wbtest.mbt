@@ -78,6 +78,146 @@ async test "executor delivers pub/sub across nodes and multiple subscriptions" {
 }
 
 ///|
+async test "executor processes a sample that arrives during a callback pass" {
+  @async.with_timeout(20000, async fn() {
+    let talker = test_node(55U, "/executor_late_sample", "talker")
+    let listener = test_node(55U, "/executor_late_sample", "listener")
+    let topic_a = @ros_types.RosTopic::from_name(
+      "/late_chatter_a", "std_msgs", "msg", "String",
+    ).unwrap()
+    let topic_b = @ros_types.RosTopic::from_name(
+      "/late_chatter_b", "std_msgs", "msg", "String",
+    ).unwrap()
+    let publisher_a = talker
+      .create_publisher(
+        topic_a,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let publisher_b = talker
+      .create_publisher(
+        topic_b,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let mut blocking_started = false
+    let mut release_blocking = false
+    let mut blocking_finished = false
+    let received : Array[Bytes] = []
+    // Subscription A is created first so a pass visits it, finds it empty,
+    // and then blocks in B's callback. A sample published to A during that
+    // callback must be processed without any unrelated notification.
+    let subscription_a = listener
+      .create_subscription(
+        topic_a,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        fn(payload : Bytes) {
+          received.push(payload)
+          Ok(())
+        },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let subscription_b = listener
+      .create_subscription(
+        topic_b,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        async fn(_payload : Bytes) {
+          blocking_started = true
+          while !release_blocking {
+            @async.sleep(1)
+          }
+          blocking_finished = true
+          Ok(())
+        },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let executor = Executor::new()
+    executor.add_node(talker).unwrap()
+    executor.add_node(listener).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    let mut stop_drivers = false
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        // The drivers live in their own group so the test can stop them while
+        // the callback pass is blocked.
+        @async.with_task_group() <| driver_group => {
+          talker.spawn_driver(driver_group)
+          listener.spawn_driver(driver_group)
+          while !stop_drivers {
+            @async.sleep(1)
+          }
+        }
+      }
+      let ready_deadline = @async.now() + 5000L
+      while !(talker.participant.is_driver_running() &&
+            listener.participant.is_driver_running()) &&
+            @async.now() < ready_deadline {
+        @async.sleep(1)
+      }
+      assert_true(talker.participant.is_driver_running())
+      assert_true(listener.participant.is_driver_running())
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      assert_true(
+        test_wait_until(fn() {
+          publisher_a.subscriber_count() > 0 &&
+          publisher_b.subscriber_count() > 0 &&
+          test_subscription_matched(subscription_a) &&
+          test_subscription_matched(subscription_b)
+        }),
+      )
+      publisher_b.publish(b"blocks").unwrap()
+      assert_true(test_wait_until(fn() { blocking_started }))
+      publisher_a.publish(b"late").unwrap()
+      // Wait until the listener driver queued the late sample and notified
+      // its change signal while B's callback is still blocked.
+      assert_true(
+        test_wait_until(fn() {
+          subscription_a.state.handle.queue_length() is Ok(n) && n >= 1
+        }),
+      )
+      // Stop both drivers so no periodic discovery or heartbeat notification
+      // can wake the executor. The Stopped transitions also occur while the
+      // callback pass is blocked.
+      stop_drivers = true
+      assert_true(
+        test_wait_until(fn() {
+          talker.participant.driver_state() == Stopped &&
+          listener.participant.driver_state() == Stopped
+        }),
+      )
+      release_blocking = true
+      assert_true(
+        test_wait_until_with_timeout(
+          fn() { received.length() > 0 && blocking_finished },
+          8000,
+        ),
+      )
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    assert_eq(received, [b"late"])
+    ignore(talker.close())
+    ignore(listener.close())
+  })
+}
+
+///|
 async test "executor timer callback can take directly from a subscription" {
   @async.with_timeout(10000, async fn() {
     let talker = test_node(11U, "/executor_take", "talker")
@@ -580,6 +720,374 @@ async test "parameter wait right after executor becomes ready is not InvalidStat
       Ok(_) => fail("the parameter wait must time out without a server")
     }
     ignore(client.close())
+    ignore(node.close())
+  })
+}
+
+///|
+async test "executor pass bounds samples per subscription and reports remaining work" {
+  @async.with_timeout(30000, async fn() {
+    let talker = test_node(50U, "/executor_fair", "talker")
+    let listener = test_node(50U, "/executor_fair", "listener")
+    let topic = @ros_types.RosTopic::from_name(
+      "/fair_chatter", "std_msgs", "msg", "String",
+    ).unwrap()
+    let publisher = talker
+      .create_publisher(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        qos=@rmw.Qos::reliable(depth=64),
+      )
+      .unwrap()
+    let mut count_a = 0
+    let mut count_b = 0
+    let subscription_a = listener
+      .create_subscription(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        fn(_payload : Bytes) {
+          count_a += 1
+          Ok(())
+        },
+        qos=@rmw.Qos::reliable(depth=64),
+      )
+      .unwrap()
+    let subscription_b = listener
+      .create_subscription(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        fn(_payload : Bytes) {
+          count_b += 1
+          Ok(())
+        },
+        qos=@rmw.Qos::reliable(depth=64),
+      )
+      .unwrap()
+    let executor = Executor::new()
+    executor.add_node(talker).unwrap()
+    executor.add_node(listener).unwrap()
+    @async.with_task_group() <| group => {
+      talker.spawn_driver(group)
+      listener.spawn_driver(group)
+      assert_true(
+        test_wait_until_with_timeout(
+          fn() {
+            publisher.subscriber_count() > 0 &&
+            test_subscription_matched(subscription_a) &&
+            test_subscription_matched(subscription_b)
+          },
+          15000,
+        ),
+      )
+      for _ in 0..<20 {
+        publisher.publish(b"fair").unwrap()
+      }
+      assert_true(
+        test_wait_until_with_timeout(
+          fn() {
+            let a = subscription_a.state.handle.queue_length() is Ok(n) &&
+              n >= 20
+            let b = subscription_b.state.handle.queue_length() is Ok(n) &&
+              n >= 20
+            a && b
+          },
+          15000,
+        ),
+      )
+      let more = executor.process_ready().unwrap()
+      assert_true(more)
+      assert_eq(count_a, EXECUTOR_SAMPLES_PER_SUBSCRIPTION)
+      assert_eq(count_b, EXECUTOR_SAMPLES_PER_SUBSCRIPTION)
+      assert_eq(subscription_a.state.handle.queue_length().unwrap(), 12)
+      assert_eq(subscription_b.state.handle.queue_length().unwrap(), 12)
+      // The next pass gives both subscriptions another bounded slice.
+      assert_true(executor.process_ready().unwrap())
+      assert_eq(count_a, 16)
+      assert_eq(count_b, 16)
+      assert_eq(subscription_a.state.handle.queue_length().unwrap(), 4)
+      assert_eq(subscription_b.state.handle.queue_length().unwrap(), 4)
+      // The final pass drains the remainder and reports no more work.
+      assert_true(!executor.process_ready().unwrap())
+      assert_eq(count_a, 20)
+      assert_eq(count_b, 20)
+      assert_eq(subscription_a.state.handle.queue_length().unwrap(), 0)
+      assert_eq(subscription_b.state.handle.queue_length().unwrap(), 0)
+    }
+    ignore(talker.close())
+    ignore(listener.close())
+  })
+}
+
+///|
+async test "executor runs due timers before draining subscriptions" {
+  @async.with_timeout(15000, async fn() {
+    let talker = test_node(51U, "/executor_timer_order", "talker")
+    let listener = test_node(51U, "/executor_timer_order", "listener")
+    let topic = @ros_types.RosTopic::from_name(
+      "/timer_order_chatter", "std_msgs", "msg", "String",
+    ).unwrap()
+    let publisher = talker
+      .create_publisher(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        qos=@rmw.Qos::reliable(depth=64),
+      )
+      .unwrap()
+    let events : Array[String] = []
+    let subscription = listener
+      .create_subscription(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        fn(_payload : Bytes) {
+          events.push("subscription")
+          Ok(())
+        },
+        qos=@rmw.Qos::reliable(depth=64),
+      )
+      .unwrap()
+    let timer = listener
+      .create_timer(1, fn() {
+        events.push("timer")
+        Ok(())
+      })
+      .unwrap()
+    let executor = Executor::new()
+    executor.add_node(talker).unwrap()
+    executor.add_node(listener).unwrap()
+    @async.with_task_group() <| group => {
+      talker.spawn_driver(group)
+      listener.spawn_driver(group)
+      assert_true(
+        test_wait_until(fn() {
+          publisher.subscriber_count() > 0 &&
+          test_subscription_matched(subscription)
+        }),
+      )
+      publisher.publish(b"ordered").unwrap()
+      assert_true(
+        test_wait_until(fn() {
+          subscription.state.handle.queue_length() is Ok(n) && n >= 1
+        }),
+      )
+      @async.sleep(5)
+      assert_true(!executor.process_ready().unwrap())
+      assert_true(events.length() >= 2)
+      assert_eq(events[0], "timer")
+      assert_eq(events[1], "subscription")
+      assert_eq(events.filter(fn(event) { event == "timer" }).length(), 1)
+    }
+    ignore(timer.cancel())
+    ignore(talker.close())
+    ignore(listener.close())
+  })
+}
+
+///|
+test "executor timer deadline is anchored and skips missed ticks" {
+  assert_eq(executor_next_timer_deadline(1000L, 10, 1005L), 1010L)
+  assert_eq(executor_next_timer_deadline(1000L, 10, 1010L), 1020L)
+  assert_eq(executor_next_timer_deadline(1000L, 10, 1011L), 1020L)
+  assert_eq(executor_next_timer_deadline(1000L, 10, 1035L), 1040L)
+  assert_eq(executor_next_timer_deadline(1000L, 10, 1039L), 1040L)
+  assert_eq(executor_next_timer_deadline(1000L, 10, 1040L), 1050L)
+  assert_eq(executor_next_timer_deadline(1000L, 10, 0L), 1010L)
+}
+
+///|
+async test "executor shutdown cancels a slow callback" {
+  @async.with_timeout(15000, async fn() {
+    let talker = test_node(52U, "/executor_slow", "talker")
+    let listener = test_node(52U, "/executor_slow", "listener")
+    let topic = @ros_types.RosTopic::from_name(
+      "/slow_chatter", "std_msgs", "msg", "String",
+    ).unwrap()
+    let publisher = talker
+      .create_publisher(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let mut started = false
+    let mut finished = false
+    let subscription = listener
+      .create_subscription(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        async fn(_payload : Bytes) {
+          started = true
+          @async.sleep(5000)
+          finished = true
+          Ok(())
+        },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let executor = Executor::new()
+    executor.add_node(talker).unwrap()
+    executor.add_node(listener).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      assert_true(
+        test_wait_until(fn() {
+          publisher.subscriber_count() > 0 &&
+          test_subscription_matched(subscription)
+        }),
+      )
+      publisher.publish(b"slow").unwrap()
+      assert_true(test_wait_until(fn() { started }))
+      let shutdown_started = @async.now()
+      executor.shutdown()
+      let deadline = @async.now() + 3000L
+      while !spin_done && @async.now() < deadline {
+        @async.sleep(1)
+      }
+      assert_true(spin_done)
+      assert_true(@async.now() - shutdown_started < 3000L)
+    }
+    assert_eq(spin_result, Ok(()))
+    assert_true(!finished)
+    ignore(talker.close())
+    ignore(listener.close())
+  })
+}
+
+///|
+async test "executor callback can opt out of shutdown cancellation" {
+  @async.with_timeout(15000, async fn() {
+    let talker = test_node(56U, "/executor_protected", "talker")
+    let listener = test_node(56U, "/executor_protected", "listener")
+    let topic = @ros_types.RosTopic::from_name(
+      "/protected_chatter", "std_msgs", "msg", "String",
+    ).unwrap()
+    let publisher = talker
+      .create_publisher(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let mut protected_started = false
+    let mut release_cleanup = false
+    let mut finished = false
+    let subscription = listener
+      .create_subscription(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        async fn(_payload : Bytes) {
+          @async.protect_from_cancel(async fn() {
+            protected_started = true
+            while !release_cleanup {
+              @async.sleep(1)
+            }
+            finished = true
+          })
+          Ok(())
+        },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let executor = Executor::new()
+    executor.add_node(talker).unwrap()
+    executor.add_node(listener).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      assert_true(
+        test_wait_until(fn() {
+          publisher.subscriber_count() > 0 &&
+          test_subscription_matched(subscription)
+        }),
+      )
+      publisher.publish(b"protect").unwrap()
+      assert_true(test_wait_until(fn() { protected_started }))
+      executor.shutdown()
+      // Shutdown must wait for the protected cleanup instead of cancelling
+      // the callback mid-way.
+      @async.sleep(50)
+      assert_true(!finished)
+      assert_true(!spin_done)
+      release_cleanup = true
+      let deadline = @async.now() + 3000L
+      while !spin_done && @async.now() < deadline {
+        @async.sleep(1)
+      }
+      assert_true(spin_done)
+      assert_true(finished)
+    }
+    assert_eq(spin_result, Ok(()))
+    ignore(talker.close())
+    ignore(listener.close())
+  })
+}
+
+///|
+async test "executor readiness waits on driver state changes" {
+  @async.with_timeout(10000, async fn() {
+    let node = test_node(53U, "/executor_event_ready", "node")
+    let executor = Executor::new()
+    executor.add_node(node).unwrap()
+    match executor.wait_for_drivers_ready() {
+      Err(error) => assert_eq(error.kind(), InvalidState)
+      Ok(_) => fail("readiness without a driver must fail")
+    }
+    @async.with_task_group() <| group => {
+      node.spawn_driver(group)
+      assert_eq(node.participant.driver_state(), Spawned)
+      // The wait is event-driven: it awaits the participant change signal
+      // published when the driver enters Running.
+      match executor.wait_for_drivers_ready() {
+        Ok(_) => ()
+        Err(error) => fail("readiness failed: " + error.to_string())
+      }
+      assert_true(node.participant.is_driver_running())
+    }
+    assert_eq(node.participant.driver_state(), Stopped)
+    match executor.wait_for_drivers_ready() {
+      Err(error) => assert_eq(error.kind(), InvalidState)
+      Ok(_) => fail("readiness after a driver stops must fail")
+    }
+    ignore(node.participant.close())
+    match executor.wait_for_drivers_ready() {
+      Err(error) => assert_eq(error.kind(), InvalidState)
+      Ok(_) => fail("readiness with a closed participant must fail")
+    }
+    ignore(node.close())
+    executor.shutdown()
+  })
+}
+
+///|
+async test "executor spin fails when an open node's participant is closed" {
+  @async.with_timeout(5000, async fn() {
+    let node = test_node(54U, "/executor_closed_participant", "node")
+    let executor = Executor::new()
+    executor.add_node(node).unwrap()
+    ignore(node.participant.close())
+    match executor.spin() {
+      Err(error) => assert_eq(error.kind(), InvalidState)
+      Ok(_) => fail("spin must fail when a node's participant is closed")
+    }
     ignore(node.close())
   })
 }

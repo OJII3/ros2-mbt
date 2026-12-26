@@ -190,7 +190,7 @@ pub async fn SubscriptionHandle::take(
         @errors.RosError::invalid_state("the DDS runtime participant is closed"),
       )
     }
-    match self.participant.shared.ensure_driver_for_wait() {
+    match self.participant.ensure_driver_ready() {
       Ok(_) => ()
       Err(message) => return Err(message)
     }
@@ -468,7 +468,7 @@ pub async fn ClientHandle::receive_response(
         @errors.RosError::invalid_state("the DDS runtime participant is closed"),
       )
     }
-    match self.participant.shared.ensure_driver_for_wait() {
+    match self.participant.ensure_driver_ready() {
       Ok(_) => ()
       Err(message) => return Err(message)
     }
@@ -712,7 +712,7 @@ pub async fn ServiceHandle::take_request(
         @errors.RosError::invalid_state("the DDS runtime participant is closed"),
       )
     }
-    match self.participant.shared.ensure_driver_for_wait() {
+    match self.participant.ensure_driver_ready() {
       Ok(_) => ()
       Err(message) => return Err(message)
     }
