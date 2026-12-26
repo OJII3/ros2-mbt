@@ -49,15 +49,15 @@ async fn test_node(
   node_namespace : String,
   name : String,
 ) -> RosNode {
-  match RosNode::new_ddsi(node_namespace, name, domain_id~) {
+  match create_ddsi_node(node_namespace, name, domain_id~) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
 }
 
 ///|
-fn test_action_hashes() -> @ros_types.RosActionTypeHashes {
-  @ros_types.RosActionTypeHashes::from_parts(
+fn test_action_hashes() -> @ros_endpoints.RosActionTypeHashes {
+  @ros_endpoints.RosActionTypeHashes::from_parts(
     "RIHS01_1111111111111111111111111111111111111111111111111111111111111111", "RIHS01_2222222222222222222222222222222222222222222222222222222222222222",
     "RIHS01_3333333333333333333333333333333333333333333333333333333333333333", "RIHS01_4444444444444444444444444444444444444444444444444444444444444444",
     "RIHS01_5555555555555555555555555555555555555555555555555555555555555555", "RIHS01_6666666666666666666666666666666666666666666666666666666666666666",
@@ -79,11 +79,11 @@ struct TestAddTwoIntsResponse {
 }
 
 ///|
-fn test_add_two_ints_service_type() -> @ros_types.RosServiceType[
+fn test_add_two_ints_service_type() -> @ros_endpoints.RosServiceType[
   TestAddTwoIntsRequest,
   TestAddTwoIntsResponse,
 ] {
-  let request_type : @ros_types.RosMessageType[TestAddTwoIntsRequest] = @ros_types.RosMessageType::from_parts(
+  let request_type : @message_type.RosMessageType[TestAddTwoIntsRequest] = @message_type.RosMessageType::from_parts(
     "example_interfaces",
     "srv",
     "AddTwoInts_Request",
@@ -131,7 +131,7 @@ fn test_add_two_ints_service_type() -> @ros_types.RosServiceType[
       Ok({ a, b, })
     },
   ).unwrap()
-  let response_type : @ros_types.RosMessageType[TestAddTwoIntsResponse] = @ros_types.RosMessageType::from_parts(
+  let response_type : @message_type.RosMessageType[TestAddTwoIntsResponse] = @message_type.RosMessageType::from_parts(
     "example_interfaces",
     "srv",
     "AddTwoInts_Response",
@@ -163,7 +163,7 @@ fn test_add_two_ints_service_type() -> @ros_types.RosServiceType[
     },
     fn(reader : @cdr.Reader) { reader.read_i64().map(fn(sum) { { sum, } }) },
   ).unwrap()
-  @ros_types.RosServiceType::from_name(
+  @ros_endpoints.RosServiceType::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts", request_type, response_type,
   ).unwrap()
 }

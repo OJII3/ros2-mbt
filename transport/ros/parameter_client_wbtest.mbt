@@ -32,12 +32,12 @@ test "parameter requests encode names and typed parameters" {
   assert_eq(reader.read_u32(), Ok(2U))
   assert_eq(reader.read_string(), Ok("answer"))
   assert_eq(
-    @ros_types.RosParameterValue::read_cdr(reader),
+    @rcl_interfaces.RosParameterValue::read_cdr(reader),
     Ok(IntegerValue(42L)),
   )
   assert_eq(reader.read_string(), Ok("label"))
   assert_eq(
-    @ros_types.RosParameterValue::read_cdr(reader),
+    @rcl_interfaces.RosParameterValue::read_cdr(reader),
     Ok(StringValue("hello")),
   )
   assert_true(reader.remaining_is_zero_filled())
@@ -51,7 +51,7 @@ test "parameter requests encode names and typed parameters" {
 
 ///|
 test "parameter responses decode typed values for all variants" {
-  let values : Array[@ros_types.RosParameterValue] = [
+  let values : Array[@rcl_interfaces.RosParameterValue] = [
     NotSet,
     BoolValue(true),
     IntegerValue(-7L),
@@ -83,8 +83,10 @@ test "parameter responses decode typed values for all variants" {
 test "parameter responses decode set types list and describe operations" {
   let set_writer = @cdr.Writer::new()
   set_writer.write_u32(2U)
-  @ros_types.RosParameterSetResult::new(true, "").write_cdr(set_writer).unwrap()
-  @ros_types.RosParameterSetResult::new(false, "locked")
+  @rcl_interfaces.RosParameterSetResult::new(true, "")
+  .write_cdr(set_writer)
+  .unwrap()
+  @rcl_interfaces.RosParameterSetResult::new(false, "locked")
   .write_cdr(set_writer)
   .unwrap()
   let set_results = match
@@ -100,7 +102,7 @@ test "parameter responses decode set types list and describe operations" {
   )
 
   let atomic_writer = @cdr.Writer::new()
-  @ros_types.RosParameterSetResult::new(false, "denied")
+  @rcl_interfaces.RosParameterSetResult::new(false, "denied")
   .write_cdr(atomic_writer)
   .unwrap()
   let atomic_result = match
@@ -132,7 +134,7 @@ test "parameter responses decode set types list and describe operations" {
   )
 
   let list_writer = @cdr.Writer::new()
-  @ros_types.RosParameterListResult::new(["a", "b"], ["c"])
+  @rcl_interfaces.RosParameterListResult::new(["a", "b"], ["c"])
   .write_cdr(list_writer)
   .unwrap()
   let list_result = ros_parameter_decode_list_parameters_response(
@@ -143,9 +145,9 @@ test "parameter responses decode set types list and describe operations" {
 
   let describe_writer = @cdr.Writer::new()
   describe_writer.write_u32(1U)
-  @ros_types.RosParameterDescriptor::new(
+  @rcl_interfaces.RosParameterDescriptor::new(
     "answer",
-    @ros_types.ROS_PARAMETER_TYPE_INTEGER,
+    @rcl_interfaces.ROS_PARAMETER_TYPE_INTEGER,
     "",
     "",
     false,

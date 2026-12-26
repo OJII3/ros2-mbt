@@ -14,7 +14,7 @@
 /// the request; use `cancel_request` when a token will no longer be waited on.
 pub struct RosServiceClient {
   priv participant : @runtime.DdsParticipant
-  priv service : @ros_types.RosService
+  priv service : @ros_endpoints.RosService
   priv handle : @runtime.ClientHandle
   priv timeout_ms : Int32
   priv mut closed : Bool
@@ -27,7 +27,7 @@ pub struct RosServiceClient {
 /// tracked so `respond` can deliver the response for the matching request.
 pub struct RosServiceServer {
   priv participant : @runtime.DdsParticipant
-  priv service : @ros_types.RosService
+  priv service : @ros_endpoints.RosService
   priv handle : @runtime.ServiceHandle
   priv pending : RosPendingServiceRequests
   priv mut closed : Bool
@@ -36,7 +36,7 @@ pub struct RosServiceServer {
 ///|
 fn RosServiceClient::create(
   participant : @runtime.DdsParticipant,
-  service : @ros_types.RosService,
+  service : @ros_endpoints.RosService,
   request_type_hash : String?,
   response_type_hash : String?,
   timeout_ms : Int32,
@@ -64,7 +64,7 @@ fn RosServiceClient::create(
 
 ///|
 fn RosServiceServer::create(
-  service : @ros_types.RosService,
+  service : @ros_endpoints.RosService,
   request_type_hash : String?,
   response_type_hash : String?,
   participant : @runtime.DdsParticipant,
@@ -115,7 +115,7 @@ fn RosServiceServer::ensure_open(
 /// Return the client service descriptor.
 pub fn RosServiceClient::service(
   self : RosServiceClient,
-) -> @ros_types.RosService {
+) -> @ros_endpoints.RosService {
   self.service
 }
 
@@ -171,7 +171,7 @@ fn RosServiceClient::shutdown_with_node(self : RosServiceClient) -> Unit {
 /// The service type must describe the same service as this client.
 pub async fn[Req, Res] RosServiceClient::call(
   self : RosServiceClient,
-  service_type : @ros_types.RosServiceType[Req, Res],
+  service_type : @ros_endpoints.RosServiceType[Req, Res],
   request : Req,
 ) -> Result[Res, @errors.RosError] {
   if self.ensure_open() is Err(message) {
@@ -282,7 +282,7 @@ pub async fn RosServiceClient::receive_response(
 /// Return the server service descriptor.
 pub fn RosServiceServer::service(
   self : RosServiceServer,
-) -> @ros_types.RosService {
+) -> @ros_endpoints.RosService {
   self.service
 }
 
@@ -377,7 +377,7 @@ pub fn RosServiceServer::take_request(
 /// Take and decode one request without blocking.
 pub fn[Req, Res] RosServiceServer::take_request_for(
   self : RosServiceServer,
-  service_type : @ros_types.RosServiceType[Req, Res],
+  service_type : @ros_endpoints.RosServiceType[Req, Res],
 ) -> Result[(Req, @rmw.RequestToken)?, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
@@ -472,7 +472,7 @@ pub async fn RosServiceServer::receive_request(
 /// Wait for and decode one typed request.
 pub async fn[Req, Res] RosServiceServer::receive_request_for(
   self : RosServiceServer,
-  service_type : @ros_types.RosServiceType[Req, Res],
+  service_type : @ros_endpoints.RosServiceType[Req, Res],
 ) -> Result[(Req, @rmw.RequestToken), @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
@@ -575,7 +575,7 @@ pub fn RosServiceServer::discard_request(
 /// token.
 pub fn[Req, Res] RosServiceServer::respond_for(
   self : RosServiceServer,
-  service_type : @ros_types.RosServiceType[Req, Res],
+  service_type : @ros_endpoints.RosServiceType[Req, Res],
   request_token : @rmw.RequestToken,
   response : Res,
 ) -> Result[Unit, @errors.RosError] {

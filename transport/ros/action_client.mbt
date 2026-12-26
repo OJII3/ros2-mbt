@@ -10,7 +10,7 @@
 /// subscription waits remain open-ended.
 pub struct RosActionClient {
   priv participant : @runtime.DdsParticipant
-  priv action : @ros_types.RosAction
+  priv action : @ros_endpoints.RosAction
   priv send_goal_client : @runtime.ClientHandle
   priv get_result_client : @runtime.ClientHandle
   priv cancel_goal_client : @runtime.ClientHandle
@@ -31,7 +31,7 @@ priv struct RosActionFeedbackSample {
 ///|
 priv struct RosActionStatusSample {
   goal_id : Bytes
-  status : @ros_types.RosActionGoalStatus
+  status : @action_msgs.RosActionGoalStatus
 }
 
 ///|
@@ -81,7 +81,7 @@ pub fn[ResultMsg] RosActionResult::result(
 pub fn[ResultMsg] RosActionResult::succeeded(
   self : RosActionResult[ResultMsg],
 ) -> Bool {
-  self.status == @ros_types.ROS_ACTION_GOAL_STATUS_SUCCEEDED
+  self.status == @action_msgs.ROS_ACTION_GOAL_STATUS_SUCCEEDED
 }
 
 ///|
@@ -176,8 +176,8 @@ async fn RosActionClient::wait_for_send_goal_ready(
 /// wait for the matching endpoints.
 fn RosActionClient::create(
   participant : @runtime.DdsParticipant,
-  action : @ros_types.RosAction,
-  type_hashes : @ros_types.RosActionTypeHashes,
+  action : @ros_endpoints.RosAction,
+  type_hashes : @ros_endpoints.RosActionTypeHashes,
   timeout_ms : Int32,
 ) -> Result[RosActionClient, @errors.RosError] {
   if timeout_ms <= 0 {
@@ -342,14 +342,16 @@ fn RosActionClient::shutdown_with_node(self : RosActionClient) -> Unit {
 
 ///|
 /// Return the action descriptor used by this client.
-pub fn RosActionClient::action(self : RosActionClient) -> @ros_types.RosAction {
+pub fn RosActionClient::action(
+  self : RosActionClient,
+) -> @ros_endpoints.RosAction {
   self.action
 }
 
 ///|
 fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::ensure_action_type(
   self : RosActionClient,
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
 ) -> Result[Unit, @errors.RosError] {
   if !ros_action_matches(self.action, action_type.action()) {
     return Err(
@@ -431,7 +433,7 @@ pub async fn RosActionClient::request_send_goal_payload(
 /// Encode and submit a typed goal, returning its reusable goal handle.
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::send_goal(
   self : RosActionClient,
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal_id : Bytes,
   goal : GoalMsg,
 ) -> Result[RosActionGoalHandle, @errors.RosError] {
@@ -503,12 +505,12 @@ pub async fn RosActionClient::request_get_result_payload(
 pub async fn RosActionClient::request_cancel_goal(
   self : RosActionClient,
   goal_id : Bytes,
-) -> Result[@ros_types.RosCancelGoalResponse, @errors.RosError] {
+) -> Result[@action_msgs.RosCancelGoalResponse, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let goal_info = @ros_types.RosActionGoalInfo::new(goal_id, 0, 0U)
-  let request = @ros_types.RosCancelGoalRequest::new(goal_info)
+  let goal_info = @action_msgs.RosActionGoalInfo::new(goal_id, 0, 0U)
+  let request = @action_msgs.RosCancelGoalRequest::new(goal_info)
   let request_payload = match request.to_cdr_bytes() {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -523,16 +525,16 @@ pub async fn RosActionClient::request_cancel_goal(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  @ros_types.RosCancelGoalResponse::from_cdr_bytes(payload)
+  @action_msgs.RosCancelGoalResponse::from_cdr_bytes(payload)
 }
 
 ///|
 /// Cancel an accepted goal using its handle and typed action descriptor.
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::cancel_goal(
   self : RosActionClient,
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal : RosActionGoalHandle,
-) -> Result[@ros_types.RosCancelGoalResponse, @errors.RosError] {
+) -> Result[@action_msgs.RosCancelGoalResponse, @errors.RosError] {
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
@@ -550,7 +552,7 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::cancel_goal(
 /// Request and decode the typed result for an accepted goal handle.
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::get_result(
   self : RosActionClient,
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal : RosActionGoalHandle,
 ) -> Result[RosActionResult[ResultMsg], @errors.RosError] {
   if self.ensure_action_type(action_type) is Err(message) {
@@ -583,7 +585,7 @@ pub async fn RosActionClient::get_result_payload(
 
 ///|
 fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_decode_get_result_response(
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   payload : Bytes,
 ) -> Result[RosActionResult[ResultMsg], @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(payload) {
@@ -675,7 +677,7 @@ pub async fn RosActionClient::receive_feedback_payload(
 /// Receive and decode the next typed feedback sample for a goal identifier.
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::receive_feedback(
   self : RosActionClient,
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal_id : Bytes,
 ) -> Result[FeedbackMsg, @errors.RosError] {
   if self.ensure_action_type(action_type) is Err(message) {
@@ -741,7 +743,7 @@ pub async fn RosActionClient::receive_goal_feedback_payload(
 /// Receive and decode the typed feedback sample for an accepted goal handle.
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::receive_goal_feedback(
   self : RosActionClient,
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal : RosActionGoalHandle,
 ) -> Result[FeedbackMsg, @errors.RosError] {
   if self.ensure_action_type(action_type) is Err(message) {
@@ -762,7 +764,7 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::receive_goal_feed
 pub async fn RosActionClient::receive_next_goal_status(
   self : RosActionClient,
   goal_id : Bytes,
-) -> Result[@ros_types.RosActionGoalStatus, @errors.RosError] {
+) -> Result[@action_msgs.RosActionGoalStatus, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
@@ -799,7 +801,7 @@ pub async fn RosActionClient::receive_next_goal_status(
       Err(message) => return Err(message)
     }
     let status_array = match
-      @ros_types.RosActionGoalStatusArray::from_cdr_bytes(received) {
+      @action_msgs.RosActionGoalStatusArray::from_cdr_bytes(received) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -828,7 +830,7 @@ pub async fn RosActionClient::receive_next_goal_status(
 pub async fn RosActionClient::receive_terminal_goal_status(
   self : RosActionClient,
   goal_id : Bytes,
-) -> Result[@ros_types.RosActionGoalStatus, @errors.RosError] {
+) -> Result[@action_msgs.RosActionGoalStatus, @errors.RosError] {
   while true {
     let status = match self.receive_next_goal_status(goal_id) {
       Ok(value) => value
@@ -851,7 +853,7 @@ pub async fn RosActionClient::receive_terminal_goal_status(
 pub async fn RosActionClient::receive_goal_terminal_status(
   self : RosActionClient,
   goal : RosActionGoalHandle,
-) -> Result[@ros_types.RosActionGoalStatus, @errors.RosError] {
+) -> Result[@action_msgs.RosActionGoalStatus, @errors.RosError] {
   if !goal.accepted() {
     return Err(
       @errors.RosError::invalid_state(
@@ -868,7 +870,7 @@ pub async fn RosActionClient::receive_goal_status(
   self : RosActionClient,
   goal_id : Bytes,
   expected_status : Int32,
-) -> Result[@ros_types.RosActionGoalStatus, @errors.RosError] {
+) -> Result[@action_msgs.RosActionGoalStatus, @errors.RosError] {
   while true {
     let status = match self.receive_next_goal_status(goal_id) {
       Ok(value) => value

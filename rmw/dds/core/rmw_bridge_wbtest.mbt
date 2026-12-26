@@ -316,7 +316,7 @@ test "rmw graph builds from endpoints and participant info" {
   let prefix = @rtps_core.GuidPrefix::from_array([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   ]).unwrap()
-  let topic = @ros_types.RosTopic::from_name(
+  let topic = @ros_endpoints.RosTopic::from_name(
     "/chatter", "std_msgs", "msg", "String",
   ).unwrap()
   let pub_guid = bridge_test_guid(prefix, 0x03)
@@ -335,11 +335,13 @@ test "rmw graph builds from endpoints and participant info" {
     sub_guid,
     qos=@rtps_discovery.SedpQos::reliable(depth=3),
   ).unwrap()
-  let participant_gid = @ros_types.gid_from_guid(bridge_test_guid(prefix, 0xC1)).unwrap()
-  let info = @ros_types.ParticipantEntitiesInfo::new(participant_gid)
-  let node = @ros_types.NodeEntitiesInfo::new("/demo", "talker")
-  node.add_writer_gid(@ros_types.gid_from_guid(pub_guid).unwrap())
-  node.add_reader_gid(@ros_types.gid_from_guid(sub_guid).unwrap())
+  let participant_gid = @ros_discovery.gid_from_guid(
+    bridge_test_guid(prefix, 0xC1),
+  ).unwrap()
+  let info = @rmw_dds_common.ParticipantEntitiesInfo::new(participant_gid)
+  let node = @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker")
+  node.add_writer_gid(@ros_discovery.gid_from_guid(pub_guid).unwrap())
+  node.add_reader_gid(@ros_discovery.gid_from_guid(sub_guid).unwrap())
   info.add_node(node)
 
   let rmw_graph = rmw_graph_from_endpoints([info], [subscription, publication])
@@ -368,7 +370,7 @@ test "rmw graph pairs service endpoints by related GUID and fallback identity" {
   let prefix = @rtps_core.GuidPrefix::from_array([
     21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
   ]).unwrap()
-  let service = @ros_types.RosService::from_name(
+  let service = @ros_endpoints.RosService::from_name(
     "/fallback_service", "example_interfaces", "Fallback",
   ).unwrap()
   let request_guid = bridge_test_guid(prefix, 0x03)
@@ -383,11 +385,13 @@ test "rmw graph pairs service endpoints by related GUID and fallback identity" {
     Subscription,
     reply_guid,
   ).unwrap()
-  let participant_gid = @ros_types.gid_from_guid(bridge_test_guid(prefix, 0xC1)).unwrap()
-  let info = @ros_types.ParticipantEntitiesInfo::new(participant_gid)
-  let node = @ros_types.NodeEntitiesInfo::new("/demo", "fallback_client")
-  node.add_writer_gid(@ros_types.gid_from_guid(request_guid).unwrap())
-  node.add_reader_gid(@ros_types.gid_from_guid(reply_guid).unwrap())
+  let participant_gid = @ros_discovery.gid_from_guid(
+    bridge_test_guid(prefix, 0xC1),
+  ).unwrap()
+  let info = @rmw_dds_common.ParticipantEntitiesInfo::new(participant_gid)
+  let node = @rmw_dds_common.NodeEntitiesInfo::new("/demo", "fallback_client")
+  node.add_writer_gid(@ros_discovery.gid_from_guid(request_guid).unwrap())
+  node.add_reader_gid(@ros_discovery.gid_from_guid(reply_guid).unwrap())
   info.add_node(node)
 
   let rmw_graph = rmw_graph_from_endpoints([info], [
@@ -408,7 +412,7 @@ test "DDS service identity helpers decode request and response endpoints" {
   let prefix = @rtps_core.GuidPrefix::from_array([
     33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44,
   ]).unwrap()
-  let service = @ros_types.RosService::from_name(
+  let service = @ros_endpoints.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   let request_guid = bridge_test_guid(prefix, 0x03)
@@ -444,7 +448,7 @@ test "rmw endpoint sorting is deterministic by GUID bytes" {
   let prefix = @rtps_core.GuidPrefix::from_array([
     45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56,
   ]).unwrap()
-  let topic = @ros_types.RosTopic::from_name(
+  let topic = @ros_endpoints.RosTopic::from_name(
     "/sort", "std_msgs", "msg", "String",
   ).unwrap()
   let low = bridge_test_guid(prefix, 0x03)
@@ -461,7 +465,7 @@ test "ros endpoint locator helper recognizes UDP v4 locators" {
   let prefix = @rtps_core.GuidPrefix::from_array([
     57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68,
   ]).unwrap()
-  let topic = @ros_types.RosTopic::from_name(
+  let topic = @ros_endpoints.RosTopic::from_name(
     "/locator", "std_msgs", "msg", "String",
   ).unwrap()
   let endpoint = ros_topic_to_sedp(
@@ -506,7 +510,7 @@ test "rmw graph skips service pairs with invalid response QoS" {
   let prefix = @rtps_core.GuidPrefix::from_array([
     69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
   ]).unwrap()
-  let service = @ros_types.RosService::from_name(
+  let service = @ros_endpoints.RosService::from_name(
     "/qos_service", "example_interfaces", "Qos",
   ).unwrap()
   let request_guid = bridge_test_guid(prefix, 0x03)
@@ -547,7 +551,7 @@ test "rmw graph skips service pairs with invalid request QoS" {
   let prefix = @rtps_core.GuidPrefix::from_array([
     129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140,
   ]).unwrap()
-  let service = @ros_types.RosService::from_name(
+  let service = @ros_endpoints.RosService::from_name(
     "/request_qos_service", "example_interfaces", "RequestQos",
   ).unwrap()
   let request_guid = bridge_test_guid(prefix, 0x03)
@@ -588,7 +592,7 @@ test "rmw graph accepts a mixed XCDR1/XCDR2 service response and normalizes it" 
   let prefix = @rtps_core.GuidPrefix::from_array([
     81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92,
   ]).unwrap()
-  let service = @ros_types.RosService::from_name(
+  let service = @ros_endpoints.RosService::from_name(
     "/mixed_service", "example_interfaces", "Mixed",
   ).unwrap()
   let request_guid = bridge_test_guid(prefix, 0x03)
@@ -614,7 +618,7 @@ test "rmw graph aligns service QoS profiles with reader and writer GIDs" {
   let prefix = @rtps_core.GuidPrefix::from_array([
     93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104,
   ]).unwrap()
-  let service = @ros_types.RosService::from_name(
+  let service = @ros_endpoints.RosService::from_name(
     "/ordering_service", "example_interfaces", "Ordering",
   ).unwrap()
 
@@ -678,7 +682,7 @@ test "rmw graph reports an empty service type hash" {
   let prefix = @rtps_core.GuidPrefix::from_array([
     105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
   ]).unwrap()
-  let service = @ros_types.RosService::from_name(
+  let service = @ros_endpoints.RosService::from_name(
     "/hash_service", "example_interfaces", "Hash",
   ).unwrap()
   let request_guid = bridge_test_guid(prefix, 0x03)

@@ -96,8 +96,8 @@ fn[T] test_action_message_type(
   type_name : String,
   write : (T, @cdr.Writer) -> Result[Unit, @errors.RosError],
   read : (@cdr.Reader) -> Result[T, @errors.RosError],
-) -> @ros_types.RosMessageType[T] {
-  @ros_types.RosMessageType::from_parts(
+) -> @message_type.RosMessageType[T] {
+  @message_type.RosMessageType::from_parts(
     "example_interfaces",
     "action",
     type_name,
@@ -133,12 +133,12 @@ fn[T] test_action_message_type(
 }
 
 ///|
-fn test_action_type() -> @ros_types.RosActionType[
+fn test_action_type() -> @ros_endpoints.RosActionType[
   TestActionGoal,
   TestActionResult,
   TestActionFeedback,
 ] {
-  @ros_types.RosActionType::from_name(
+  @ros_endpoints.RosActionType::from_name(
     "/test_action",
     "example_interfaces",
     "TestAction",
@@ -160,15 +160,15 @@ test "typed action result response preserves alignment for int64 results" {
   let result = TestActionResult::{ total: 123_456_789_012L, }
   let payload = ros_action_typed_get_result_response(
     action_type,
-    @ros_types.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
+    @action_msgs.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
     result,
   ).unwrap()
-  assert_eq(payload[4], @ros_types.ROS_ACTION_GOAL_STATUS_SUCCEEDED.to_byte())
+  assert_eq(payload[4], @action_msgs.ROS_ACTION_GOAL_STATUS_SUCCEEDED.to_byte())
   assert_eq(payload[5], 0)
   assert_eq(payload[11], 0)
   assert_eq(payload[12], 0x14)
   let decoded = ros_action_decode_get_result_response(action_type, payload).unwrap()
-  assert_eq(decoded.status(), @ros_types.ROS_ACTION_GOAL_STATUS_SUCCEEDED)
+  assert_eq(decoded.status(), @action_msgs.ROS_ACTION_GOAL_STATUS_SUCCEEDED)
   assert_eq(decoded.result(), result)
   assert_true(decoded.succeeded())
 
@@ -176,11 +176,11 @@ test "typed action result response preserves alignment for int64 results" {
     action_type,
     ros_action_typed_get_result_response(
       action_type,
-      @ros_types.ROS_ACTION_GOAL_STATUS_CANCELED,
+      @action_msgs.ROS_ACTION_GOAL_STATUS_CANCELED,
       { total: -1L, },
     ).unwrap(),
   ).unwrap()
-  assert_eq(canceled.status(), @ros_types.ROS_ACTION_GOAL_STATUS_CANCELED)
+  assert_eq(canceled.status(), @action_msgs.ROS_ACTION_GOAL_STATUS_CANCELED)
   assert_eq(canceled.result(), { total: -1L, })
   assert_false(canceled.succeeded())
   assert_true(
@@ -227,7 +227,7 @@ test "typed action response decoding rejects malformed payloads" {
   let result = TestActionResult::{ total: 5L, }
   let payload = ros_action_typed_get_result_response(
     action_type,
-    @ros_types.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
+    @action_msgs.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
     result,
   ).unwrap()
   for length in 4..<payload.length() {

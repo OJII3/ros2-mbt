@@ -3,7 +3,7 @@ async test "executor delivers pub/sub across nodes and multiple subscriptions" {
   @async.with_timeout(10000, async fn() {
     let talker = test_node(10U, "/executor", "talker")
     let listener = test_node(10U, "/executor", "listener")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let publisher = talker
@@ -82,10 +82,10 @@ async test "executor processes a sample that arrives during a callback pass" {
   @async.with_timeout(20000, async fn() {
     let talker = test_node(55U, "/executor_late_sample", "talker")
     let listener = test_node(55U, "/executor_late_sample", "listener")
-    let topic_a = @ros_types.RosTopic::from_name(
+    let topic_a = @ros_endpoints.RosTopic::from_name(
       "/late_chatter_a", "std_msgs", "msg", "String",
     ).unwrap()
-    let topic_b = @ros_types.RosTopic::from_name(
+    let topic_b = @ros_endpoints.RosTopic::from_name(
       "/late_chatter_b", "std_msgs", "msg", "String",
     ).unwrap()
     let publisher_a = talker
@@ -150,8 +150,8 @@ async test "executor processes a sample that arrives during a callback pass" {
         // The drivers live in their own group so the test can stop them while
         // the callback pass is blocked.
         @async.with_task_group() <| driver_group => {
-          talker.spawn_driver(driver_group)
-          listener.spawn_driver(driver_group)
+          spawn_node_driver(talker, driver_group)
+          spawn_node_driver(listener, driver_group)
           while !stop_drivers {
             @async.sleep(1)
           }
@@ -222,7 +222,7 @@ async test "executor timer callback can take directly from a subscription" {
   @async.with_timeout(10000, async fn() {
     let talker = test_node(11U, "/executor_take", "talker")
     let listener = test_node(11U, "/executor_take", "listener")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/take_chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let publisher = talker
@@ -286,7 +286,7 @@ async test "async take receives samples while the executor is spinning" {
   @async.with_timeout(10000, async fn() {
     let talker = test_node(15U, "/executor_direct_take", "talker")
     let listener = test_node(15U, "/executor_direct_take", "listener")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/direct_take_chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let publisher = talker
@@ -385,7 +385,7 @@ async test "executor runs user timers on deadline and shutdown from a timer" {
 async test "node close wakes a blocked subscription take and ends the executor" {
   @async.with_timeout(10000, async fn() {
     let node = test_node(13U, "/executor_close", "node")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/close_chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let subscription = node
@@ -428,7 +428,7 @@ async test "executor records subscription callback errors and keeps spinning" {
   @async.with_timeout(10000, async fn() {
     let talker = test_node(14U, "/executor_error", "talker")
     let listener = test_node(14U, "/executor_error", "listener")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/error_chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let publisher = talker
@@ -500,7 +500,7 @@ async test "executor stops on callback errors when configured to stop" {
   @async.with_timeout(10000, async fn() {
     let talker = test_node(19U, "/executor_error_stop", "talker")
     let listener = test_node(19U, "/executor_error_stop", "listener")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/error_stop_chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let publisher = talker
@@ -695,7 +695,7 @@ async test "parameter wait right after executor becomes ready is not InvalidStat
     let mut spin_done = false
     let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
     let mut operation_result : Result[
-      Array[@ros_types.RosParameterValue],
+      Array[@rcl_interfaces.RosParameterValue],
       @errors.RosError,
     ] = Ok([])
     @async.with_task_group() <| group => {
@@ -729,7 +729,7 @@ async test "executor pass bounds samples per subscription and reports remaining 
   @async.with_timeout(30000, async fn() {
     let talker = test_node(50U, "/executor_fair", "talker")
     let listener = test_node(50U, "/executor_fair", "listener")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/fair_chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let publisher = talker
@@ -770,8 +770,8 @@ async test "executor pass bounds samples per subscription and reports remaining 
     executor.add_node(talker).unwrap()
     executor.add_node(listener).unwrap()
     @async.with_task_group() <| group => {
-      talker.spawn_driver(group)
-      listener.spawn_driver(group)
+      spawn_node_driver(talker, group)
+      spawn_node_driver(listener, group)
       assert_true(
         test_wait_until_with_timeout(
           fn() {
@@ -826,7 +826,7 @@ async test "executor runs due timers before draining subscriptions" {
   @async.with_timeout(15000, async fn() {
     let talker = test_node(51U, "/executor_timer_order", "talker")
     let listener = test_node(51U, "/executor_timer_order", "listener")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/timer_order_chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let publisher = talker
@@ -860,8 +860,8 @@ async test "executor runs due timers before draining subscriptions" {
     executor.add_node(talker).unwrap()
     executor.add_node(listener).unwrap()
     @async.with_task_group() <| group => {
-      talker.spawn_driver(group)
-      listener.spawn_driver(group)
+      spawn_node_driver(talker, group)
+      spawn_node_driver(listener, group)
       assert_true(
         test_wait_until(fn() {
           publisher.subscriber_count() > 0 &&
@@ -903,7 +903,7 @@ async test "executor shutdown cancels a slow callback" {
   @async.with_timeout(15000, async fn() {
     let talker = test_node(52U, "/executor_slow", "talker")
     let listener = test_node(52U, "/executor_slow", "listener")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/slow_chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let publisher = talker
@@ -970,7 +970,7 @@ async test "executor callback can opt out of shutdown cancellation" {
   @async.with_timeout(15000, async fn() {
     let talker = test_node(56U, "/executor_protected", "talker")
     let listener = test_node(56U, "/executor_protected", "listener")
-    let topic = @ros_types.RosTopic::from_name(
+    let topic = @ros_endpoints.RosTopic::from_name(
       "/protected_chatter", "std_msgs", "msg", "String",
     ).unwrap()
     let publisher = talker
@@ -1052,7 +1052,7 @@ async test "executor readiness waits on driver state changes" {
       Ok(_) => fail("readiness without a driver must fail")
     }
     @async.with_task_group() <| group => {
-      node.spawn_driver(group)
+      spawn_node_driver(node, group)
       assert_eq(node.participant.driver_state(), Spawned)
       // The wait is event-driven: it awaits the participant change signal
       // published when the driver enters Running.

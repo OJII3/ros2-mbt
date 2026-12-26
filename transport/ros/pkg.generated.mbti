@@ -13,6 +13,11 @@ import {
 }
 
 // Values
+pub async fn create_ddsi_node(String, String, domain_id? : UInt32, participant_id? : UInt32, ip? : UInt32, multicast_interface? : UInt32) -> Result[RosNode, @errors.RosError]
+
+pub fn spawn_node_driver(RosNode, @async.TaskGroup) -> Unit
+
+pub fn take_node_endpoint_errors(RosNode) -> Array[@runtime.EndpointErrorInfo]
 
 // Errors
 
@@ -134,9 +139,7 @@ pub fn[T] RosNode::create_subscription(Self, @endpoints.RosTopic, String, (Bytes
 pub fn[T] RosNode::create_subscription_for(Self, @endpoints.RosTopicType[T], async (T) -> Result[Unit, @errors.RosError], qos? : @rmw.Qos) -> Result[RosSubscriptionHandle, @errors.RosError]
 pub fn RosNode::create_timer(Self, Int32, async () -> Result[Unit, @errors.RosError]) -> Result[RosTimerHandle, @errors.RosError]
 pub fn RosNode::graph(Self) -> @rmw.Graph
-pub async fn RosNode::new_ddsi(String, String, domain_id? : UInt32, participant_id? : UInt32, ip? : UInt32, multicast_interface? : UInt32) -> Result[Self, @errors.RosError]
-pub fn RosNode::spawn_driver(Self, @async.TaskGroup) -> Unit
-pub fn RosNode::take_endpoint_errors(Self) -> Array[@runtime.EndpointErrorInfo]
+pub async fn RosNode::new(String, String) -> Result[Self, @errors.RosError]
 
 pub struct RosNodePublisher[T] {
   // private fields

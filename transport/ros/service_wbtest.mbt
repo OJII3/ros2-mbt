@@ -285,7 +285,7 @@ async test "service client waits when only the request side matches" {
         spin_done = true
       }
       test_wait_executor_running(executor)
-      probe_node.spawn_driver(group)
+      spawn_node_driver(probe_node, group)
       let probe_subscription = probe_node.participant
         .create_internal_subscription(
           service.dds_request_name(),
@@ -359,7 +359,7 @@ async test "service server ignores requests until the response side matches" {
       }
       test_wait_executor_running(executor)
       let server = server_node.create_service_server_for(service_type).unwrap()
-      probe_node.spawn_driver(group)
+      spawn_node_driver(probe_node, group)
       let probe_publisher = probe_node.participant
         .create_internal_publisher(
           service.dds_request_name(),

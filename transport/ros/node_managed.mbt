@@ -26,7 +26,7 @@ fn[T] RosNode::create_managed_endpoint_sync(
 /// Create a service client backed by a runtime `ClientHandle`.
 pub fn RosNode::create_service_client(
   self : RosNode,
-  service : @ros_types.RosService,
+  service : @ros_endpoints.RosService,
   request_type_hash? : String,
   response_type_hash? : String,
   timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
@@ -50,7 +50,7 @@ pub fn RosNode::create_service_client(
 /// Create a typed service client backed by a runtime `ClientHandle`.
 pub fn[Req, Res] RosNode::create_service_client_for(
   self : RosNode,
-  service_type : @ros_types.RosServiceType[Req, Res],
+  service_type : @ros_endpoints.RosServiceType[Req, Res],
   timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosServiceClient, @errors.RosError] {
   self.create_service_client(
@@ -65,7 +65,7 @@ pub fn[Req, Res] RosNode::create_service_client_for(
 /// Create a service server backed by a runtime `ServiceHandle`.
 pub fn RosNode::create_service_server(
   self : RosNode,
-  service : @ros_types.RosService,
+  service : @ros_endpoints.RosService,
   request_type_hash? : String,
   response_type_hash? : String,
 ) -> Result[RosServiceServer, @errors.RosError] {
@@ -87,7 +87,7 @@ pub fn RosNode::create_service_server(
 /// Create a typed service server backed by a runtime `ServiceHandle`.
 pub fn[Req, Res] RosNode::create_service_server_for(
   self : RosNode,
-  service_type : @ros_types.RosServiceType[Req, Res],
+  service_type : @ros_endpoints.RosServiceType[Req, Res],
 ) -> Result[RosServiceServer, @errors.RosError] {
   self.create_service_server(
     service_type.service(),
@@ -105,8 +105,8 @@ pub fn[Req, Res] RosNode::create_service_server_for(
 /// operations that require matched endpoints.
 pub fn RosNode::create_action_client(
   self : RosNode,
-  action : @ros_types.RosAction,
-  type_hashes : @ros_types.RosActionTypeHashes,
+  action : @ros_endpoints.RosAction,
+  type_hashes : @ros_endpoints.RosActionTypeHashes,
   timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionClient, @errors.RosError] {
   self.create_managed_endpoint_sync(
@@ -122,8 +122,8 @@ pub fn RosNode::create_action_client(
 /// Create a typed action client backed by runtime handles.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_client_for(
   self : RosNode,
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
-  type_hashes : @ros_types.RosActionTypeHashes,
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  type_hashes : @ros_endpoints.RosActionTypeHashes,
   timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosActionClient, @errors.RosError] {
   self.create_action_client(action_type.action(), type_hashes, timeout_ms~)
@@ -136,8 +136,8 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_client_for(
 /// action client to be discovered.
 pub fn RosNode::create_action_server(
   self : RosNode,
-  action : @ros_types.RosAction,
-  type_hashes : @ros_types.RosActionTypeHashes,
+  action : @ros_endpoints.RosAction,
+  type_hashes : @ros_endpoints.RosActionTypeHashes,
 ) -> Result[RosActionServer, @errors.RosError] {
   self.create_managed_endpoint_sync(
     fn() { RosActionServer::create(self.participant, action, type_hashes) },
@@ -150,8 +150,8 @@ pub fn RosNode::create_action_server(
 /// Create a typed action server backed by runtime handles.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_server_for(
   self : RosNode,
-  action_type : @ros_types.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
-  type_hashes : @ros_types.RosActionTypeHashes,
+  action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
+  type_hashes : @ros_endpoints.RosActionTypeHashes,
 ) -> Result[RosActionServer, @errors.RosError] {
   self.create_action_server(action_type.action(), type_hashes)
 }

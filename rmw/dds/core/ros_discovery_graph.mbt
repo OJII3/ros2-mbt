@@ -2,7 +2,7 @@
 /// ROS graph-discovery participant state derived from `ros_discovery_info`
 /// samples and remote discovery events.
 priv struct RosDiscoveryState {
-  mut ros_participants : Array[@ros_types.ParticipantEntitiesInfo]
+  mut ros_participants : Array[@rmw_dds_common.ParticipantEntitiesInfo]
 }
 
 ///|
@@ -18,7 +18,7 @@ fn RosDiscoveryState::snapshot(self : RosDiscoveryState) -> RosDiscoveryState {
 ///|
 fn RosDiscoveryState::ingest(
   self : RosDiscoveryState,
-  info : @ros_types.ParticipantEntitiesInfo,
+  info : @rmw_dds_common.ParticipantEntitiesInfo,
 ) -> Unit {
   match
     self.ros_participants.search_by(fn(existing) {
@@ -35,11 +35,11 @@ fn RosDiscoveryState::remove_endpoint(
   endpoint_guid : @rtps_core.Guid,
 ) -> Unit {
   let endpoint_gid_bytes = endpoint_guid.to_bytes()
-  let remaining : Array[@ros_types.ParticipantEntitiesInfo] = []
+  let remaining : Array[@rmw_dds_common.ParticipantEntitiesInfo] = []
   for info in self.ros_participants {
-    let updated = @ros_types.ParticipantEntitiesInfo::new(info.gid())
+    let updated = @rmw_dds_common.ParticipantEntitiesInfo::new(info.gid())
     for node in info.node_entities_info_seq() {
-      let updated_node = @ros_types.NodeEntitiesInfo::new(
+      let updated_node = @rmw_dds_common.NodeEntitiesInfo::new(
         node.node_namespace(),
         node.node_name(),
       )
@@ -79,7 +79,7 @@ fn RosDiscoveryState::ros_participant_count(self : RosDiscoveryState) -> Int32 {
 ///|
 fn RosDiscoveryState::ros_participants(
   self : RosDiscoveryState,
-) -> Array[@ros_types.ParticipantEntitiesInfo] {
+) -> Array[@rmw_dds_common.ParticipantEntitiesInfo] {
   self.ros_participants.map(fn(info) { info.copy() })
 }
 
@@ -131,7 +131,7 @@ pub fn RosDiscoveryGraph::ingest(
 /// Insert or replace one ROS graph-discovery sample by participant GID.
 pub fn RosDiscoveryGraph::ingest_ros_discovery_info(
   self : RosDiscoveryGraph,
-  info : @ros_types.ParticipantEntitiesInfo,
+  info : @rmw_dds_common.ParticipantEntitiesInfo,
 ) -> Unit {
   self.ros.ingest(info)
 }
@@ -166,7 +166,7 @@ pub fn RosDiscoveryGraph::ros_participant_count(
 /// Return the retained ROS graph participant information.
 pub fn RosDiscoveryGraph::ros_participants(
   self : RosDiscoveryGraph,
-) -> Array[@ros_types.ParticipantEntitiesInfo] {
+) -> Array[@rmw_dds_common.ParticipantEntitiesInfo] {
   self.ros.ros_participants()
 }
 

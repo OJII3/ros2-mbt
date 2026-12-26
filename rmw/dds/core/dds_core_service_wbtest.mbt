@@ -284,7 +284,7 @@ test "DdsCore service matched counts require both request and response endpoints
   let options = core_service_test_options()
   let client_id = client_core.core.create_client(options, 0L).unwrap()
   let service_id = client_core.core.create_service(options, 0L).unwrap()
-  let service = @ros_types.RosService::from_name(
+  let service = @ros_endpoints.RosService::from_name(
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   let qos = sedp_qos_from_rmw(@rmw.Qos::services_default()).unwrap()
