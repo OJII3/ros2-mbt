@@ -77,17 +77,24 @@ test "transport facade names callback and endpoint signature types" {
 
   let name = @transport.RosName::new("/chatter").unwrap()
   assert_eq(name.value(), "/chatter")
-  let identity = @transport.RosTypeIdentity::new("std_msgs", "msg", "String").unwrap()
-  assert_eq(identity.to_type_path(), "std_msgs/msg/String")
-  let message_type = @std_msgs.StringMessage::type_support().unwrap()
-  let typed_message_type : @transport.RosMessageType[@std_msgs.StringMessage] = message_type
+  let dds_kind : @transport.DdsTopicKind = Topic
+  assert_eq(name.to_dds_topic_name(dds_kind), "rt/chatter")
+  let identity = @transport.RosTypeIdentity::new(
+    "rcl_interfaces", "msg", "ParameterDescriptor",
+  ).unwrap()
+  assert_eq(identity.to_type_path(), "rcl_interfaces/msg/ParameterDescriptor")
+  let message_type = @transport.RosParameterDescriptor::type_support().unwrap()
+  let typed_message_type : @transport.RosMessageType[
+    @transport.RosParameterDescriptor,
+  ] = message_type
+  assert_eq(typed_message_type.identity(), identity)
   let hash = @transport.RosTypeHash::new(typed_message_type.hash().value()).unwrap()
-  assert_eq(hash.value(), typed_message_type.hash().value())
+  assert_eq(hash, typed_message_type.hash())
 
   let topic = @transport.RosTopic::new(name, identity)
   assert_eq(topic.ros_name(), "/chatter")
   let topic_from_name = @transport.RosTopic::from_name(
-    "/chatter", "std_msgs", "msg", "String",
+    "/chatter", "rcl_interfaces", "msg", "ParameterDescriptor",
   ).unwrap()
   assert_eq(topic_from_name, topic)
   let topic_type = @transport.RosTopicType::from_name(
@@ -103,39 +110,81 @@ test "transport facade names callback and endpoint signature types" {
   ).unwrap()
   assert_eq(action.ros_name(), "/fib")
 
+  let goal_info = @transport.RosActionGoalInfo::new(b"0123456789abcdef", 1, 2U)
+  assert_eq(goal_info.goal_id(), b"0123456789abcdef")
+  let goal_status = @transport.RosActionGoalStatus::new(
+    goal_info,
+    @transport.ROS_ACTION_GOAL_STATUS_EXECUTING,
+  )
+  assert_eq(goal_status.status(), @transport.ROS_ACTION_GOAL_STATUS_EXECUTING)
+  assert_eq(goal_status.goal_info(), goal_info)
+  let cancel_request = @transport.RosCancelGoalRequest::new(goal_info)
+  assert_eq(cancel_request.goal_info(), goal_info)
+  let cancel_response = @transport.RosCancelGoalResponse::new(0, [goal_info])
+  assert_eq(cancel_response.goals_canceling().length(), 1)
+
+  let floating_point_range = @transport.RosParameterFloatingPointRange::new(
+    0.0, 1.0, 0.5,
+  )
+  assert_eq(floating_point_range.from_value(), 0.0)
+  let integer_range = @transport.RosParameterIntegerRange::new(0L, 10L, 2UL)
+  assert_eq(integer_range.to_value(), 10L)
   let parameter_value = @transport.RosParameterValue::IntegerValue(1L)
   assert_true(!parameter_value.is_unset())
   let descriptor = @transport.RosParameterDescriptor::new(
-    "p", 2, "", "", false, false,
+    "p",
+    @transport.ROS_PARAMETER_TYPE_INTEGER,
+    "",
+    "",
+    false,
+    false,
+    floating_point_range~,
+    integer_range~,
   )
   assert_eq(descriptor.name(), "p")
+  assert_eq(descriptor.parameter_type(), @transport.ROS_PARAMETER_TYPE_INTEGER)
+  assert_eq(descriptor.floating_point_range(), Some(floating_point_range))
+  assert_eq(descriptor.integer_range(), Some(integer_range))
   let list_result = @transport.RosParameterListResult::new(["a"], ["b"])
   assert_eq(list_result.names(), ["a"])
   let set_result = @transport.RosParameterSetResult::new(true, "")
   assert_true(set_result.successful())
 
-  let topic_types : Array[@transport.RosTopicType[@std_msgs.StringMessage]] = []
+  let topic_types : Array[
+    @transport.RosTopicType[@transport.RosParameterDescriptor],
+  ] = []
   let service_types : Array[@transport.RosServiceType[Int32, Int32]] = []
   let action_types : Array[@transport.RosActionType[Int32, Int32, Int32]] = []
   let action_hashes : Array[@transport.RosActionTypeHashes] = []
-  let goal_statuses : Array[@transport.RosActionGoalStatus] = []
-  let cancel_requests : Array[@transport.RosCancelGoalRequest] = []
-  let cancel_responses : Array[@transport.RosCancelGoalResponse] = []
-  let parameter_values : Array[@transport.RosParameterValue] = [parameter_value]
-  let descriptors : Array[@transport.RosParameterDescriptor] = [descriptor]
-  let list_results : Array[@transport.RosParameterListResult] = [list_result]
-  let set_results : Array[@transport.RosParameterSetResult] = [set_result]
+  let status_constants : Array[Int32] = [
+    @transport.ROS_ACTION_GOAL_STATUS_ABORTED,
+    @transport.ROS_ACTION_GOAL_STATUS_ACCEPTED,
+    @transport.ROS_ACTION_GOAL_STATUS_CANCELED,
+    @transport.ROS_ACTION_GOAL_STATUS_CANCELING,
+    @transport.ROS_ACTION_GOAL_STATUS_EXECUTING,
+    @transport.ROS_ACTION_GOAL_STATUS_SUCCEEDED,
+    @transport.ROS_ACTION_GOAL_STATUS_UNKNOWN,
+  ]
+  let parameter_type_constants : Array[Int32] = [
+    @transport.ROS_PARAMETER_TYPE_BOOL,
+    @transport.ROS_PARAMETER_TYPE_BOOL_ARRAY,
+    @transport.ROS_PARAMETER_TYPE_BYTE_ARRAY,
+    @transport.ROS_PARAMETER_TYPE_DOUBLE,
+    @transport.ROS_PARAMETER_TYPE_DOUBLE_ARRAY,
+    @transport.ROS_PARAMETER_TYPE_INTEGER,
+    @transport.ROS_PARAMETER_TYPE_INTEGER_ARRAY,
+    @transport.ROS_PARAMETER_TYPE_NOT_SET,
+    @transport.ROS_PARAMETER_TYPE_STRING,
+    @transport.ROS_PARAMETER_TYPE_STRING_ARRAY,
+  ]
   assert_eq(topic_types.length(), 0)
   assert_eq(service_types.length(), 0)
   assert_eq(action_types.length(), 0)
   assert_eq(action_hashes.length(), 0)
-  assert_eq(goal_statuses.length(), 0)
-  assert_eq(cancel_requests.length(), 0)
-  assert_eq(cancel_responses.length(), 0)
-  assert_eq(parameter_values.length(), 1)
-  assert_eq(descriptors.length(), 1)
-  assert_eq(list_results.length(), 1)
-  assert_eq(set_results.length(), 1)
+  assert_eq(status_constants.length(), 7)
+  assert_eq(parameter_type_constants.length(), 10)
+  assert_eq(@transport.ROS_ACTION_GOAL_STATUS_EXECUTING, 2)
+  assert_eq(@transport.ROS_PARAMETER_TYPE_INTEGER, 2)
 
   let node_constructor = async fn(node_namespace : String, node_name : String) {
     @transport.RosNode::new(node_namespace, node_name)

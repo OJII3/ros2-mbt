@@ -25,6 +25,40 @@ pub const DURATION_UNSPECIFIED_NANOSECONDS : UInt64 = 0
 
 pub const DURATION_UNSPECIFIED_SECONDS : UInt64 = 0
 
+pub const ROS_ACTION_GOAL_STATUS_ABORTED : Int32 = 6
+
+pub const ROS_ACTION_GOAL_STATUS_ACCEPTED : Int32 = 1
+
+pub const ROS_ACTION_GOAL_STATUS_CANCELED : Int32 = 5
+
+pub const ROS_ACTION_GOAL_STATUS_CANCELING : Int32 = 3
+
+pub const ROS_ACTION_GOAL_STATUS_EXECUTING : Int32 = 2
+
+pub const ROS_ACTION_GOAL_STATUS_SUCCEEDED : Int32 = 4
+
+pub const ROS_ACTION_GOAL_STATUS_UNKNOWN : Int32 = 0
+
+pub const ROS_PARAMETER_TYPE_BOOL : Int32 = 1
+
+pub const ROS_PARAMETER_TYPE_BOOL_ARRAY : Int32 = 6
+
+pub const ROS_PARAMETER_TYPE_BYTE_ARRAY : Int32 = 5
+
+pub const ROS_PARAMETER_TYPE_DOUBLE : Int32 = 3
+
+pub const ROS_PARAMETER_TYPE_DOUBLE_ARRAY : Int32 = 8
+
+pub const ROS_PARAMETER_TYPE_INTEGER : Int32 = 2
+
+pub const ROS_PARAMETER_TYPE_INTEGER_ARRAY : Int32 = 7
+
+pub const ROS_PARAMETER_TYPE_NOT_SET : Int32 = 0
+
+pub const ROS_PARAMETER_TYPE_STRING : Int32 = 4
+
+pub const ROS_PARAMETER_TYPE_STRING_ARRAY : Int32 = 9
+
 // Errors
 
 // Types and methods
@@ -35,6 +69,8 @@ pub using @ros {type CallbackError}
 pub using @ros {type CallbackErrorPolicy}
 
 pub using @ros {type CallbackErrorSource}
+
+pub using @names {type DdsTopicKind}
 
 pub using @rmw {type Durability}
 
@@ -72,6 +108,8 @@ pub using @ros {type RosActionClient}
 
 pub using @ros {type RosActionGoalHandle}
 
+pub using @action_msgs {type RosActionGoalInfo}
+
 pub using @action_msgs {type RosActionGoalStatus}
 
 pub using @ros {type RosActionResult}
@@ -103,6 +141,10 @@ pub using @ros {type RosNodePublisher}
 pub using @ros {type RosParameterClient}
 
 pub using @rcl_interfaces {type RosParameterDescriptor}
+
+pub using @rcl_interfaces {type RosParameterFloatingPointRange}
+
+pub using @rcl_interfaces {type RosParameterIntegerRange}
 
 pub using @rcl_interfaces {type RosParameterListResult}
 

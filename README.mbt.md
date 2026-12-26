@@ -77,10 +77,14 @@ dynamic decoding, and introspection are not re-exported by `ros`, so import
 `rtps/wire` and `rtps/spec` directly.
 `transport` exposes a curated backend-neutral facade: it re-exports the
 high-level node, executor, service, action, and parameter wrappers from
-`transport/ros`, every type that appears in their public signatures (callback
-errors, endpoint, name, and message-type descriptors, action and parameter
-message types, and structured errors), and the RMW-neutral types and contracts
-from `rmw`. The facade provides `RosNode::new`; the DDS-specific
+`transport/ros`, the ROS data types used by those wrappers and their public
+signatures (callback errors and policies; endpoint, name, topic-kind,
+message-type, action, and parameter descriptors; action and parameter message
+types and constants; and structured errors), and the RMW-neutral types and
+contracts from `rmw`. CDR codec types such as `@cdr.Reader` and `@cdr.Writer`,
+and other serialization internals, are intentionally not part of the facade;
+import `cdr` directly when using CDR APIs. The facade provides `RosNode::new`;
+the DDS-specific
 `@transport_ros.create_ddsi_node`, `spawn_node_driver`, and
 `take_node_endpoint_errors` helpers live in `transport/ros` and are not
 re-exported by the facade. Import `transport/ros`, `rmw`, `rmw/dds/core`,
@@ -208,14 +212,13 @@ reliable, volatile QoS and can be configured with `@rmw.Qos`.
 
 ```moonbit nocheck
 import {
-  "OJII3/ros2-mbt/ros" @ros,
   "OJII3/ros2-mbt/ros/messages/std_msgs" @std_msgs,
   "OJII3/ros2-mbt/transport" @transport,
 }
 
 async main {
   let node = @transport.RosNode::new("/demo", "talker").unwrap()
-  let topic_type = @ros.RosTopicType::from_name(
+  let topic_type = @transport.RosTopicType::from_name(
     "/chatter",
     @std_msgs.StringMessage::type_support().unwrap(),
   ).unwrap()
@@ -236,7 +239,18 @@ async main {
 To configure the DDS domain, IP address, participant id, or multicast
 interface, import `transport/ros` and call
 `@transport_ros.create_ddsi_node("/demo", "talker", domain_id=..., ip=...)`
-instead of `RosNode::new`.
+instead of `RosNode::new`. Give `transport/ros` an explicit `@transport_ros`
+alias when the `ros` facade is also imported, because its default alias is
+`@ros`:
+
+```moonbit nocheck
+///|
+import {
+  "OJII3/ros2-mbt/ros",
+  "OJII3/ros2-mbt/transport",
+  "OJII3/ros2-mbt/transport/ros" @transport_ros,
+}
+```
 
 `Executor::spin` starts the async `rmw/dds/runtime` driver for each node and
 then runs subscription and timer callbacks sequentially. The driver owns
@@ -340,14 +354,17 @@ optional `timeout_ms`; omitting it waits until a response arrives or the
 client closes.
 
 The `transport` facade re-exports the high-level `RosNode` typed methods and
-every type that appears in their public signatures: callback errors and
-policies, endpoint, name, and message-type descriptors, action and parameter
-message types, and structured errors. It also re-exports the RMW-neutral types
-and synchronous contracts from `rmw` (`Qos`, `Graph`, `PublisherOptions`,
+the ROS data types used by those methods and their public signatures: callback
+errors and policies; endpoint, name, topic-kind, message-type, action, and
+parameter descriptors; action and parameter message types and constants; and
+structured errors. It also re-exports the RMW-neutral types and synchronous
+contracts from `rmw` (`Qos`, `Graph`, `PublisherOptions`,
 `SubscriptionOptions`, `ServiceOptions`, `RequestToken`, `ServiceRequest`,
 graph metadata and builders, QoS enums, duration constants, and the
 `Publisher`, `Subscription`, `Client`, `Service`, and `TypeSupport` traits).
-The async runtime handles in `rmw/dds/runtime` implement those sync contracts;
+CDR codec types such as `@cdr.Reader` and `@cdr.Writer` are intentionally not
+re-exported by the facade; import `cdr` directly for serialization APIs. The
+async runtime handles in `rmw/dds/runtime` implement those sync contracts;
 `RosNode` itself is the high-level async convenience layer and does not
 implement the RMW traits. Use the facade for normal applications; the
 DDS-specific `create_ddsi_node`, `spawn_node_driver`, and

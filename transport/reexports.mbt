@@ -5,10 +5,13 @@
 /// parameter wrappers from `transport/ros` together with the RMW-neutral
 /// data types and synchronous endpoint contracts from `rmw`: `Qos`, `Graph`,
 /// endpoint options, service requests, and the `Publisher`, `Subscription`,
-/// `Client`, `Service`, and `TypeSupport` traits. It also re-exports every
-/// type that appears in those public signatures: callback errors and
-/// policies, ROS endpoint and name descriptors, message-type descriptors,
-/// action and parameter message types, and the structured error types.
+/// `Client`, `Service`, and `TypeSupport` traits. It also re-exports the ROS
+/// data types used by those wrappers and their public signatures: callback
+/// errors and policies, endpoint, name, message-type, action, and parameter
+/// descriptors, action and parameter message types and constants, and the
+/// structured error types. Low-level CDR codec types (`@cdr.Reader` and
+/// `@cdr.Writer`) and other serialization internals are intentionally not
+/// part of the facade; import `cdr` directly when serializing messages.
 ///
 /// The high-level wrappers are backed by the async `rmw/dds/runtime`
 /// participant handles; waiting belongs to that runtime, while `rmw`
@@ -56,25 +59,52 @@ pub using @ros_endpoints {
 }
 
 ///|
-/// ROS name and type-identity descriptors appearing in endpoint signatures.
-pub using @ros_names {type RosName, type RosTypeHash, type RosTypeIdentity}
+/// ROS name, topic-kind, and type-identity descriptors appearing in endpoint
+/// signatures.
+pub using @ros_names {
+  type DdsTopicKind,
+  type RosName,
+  type RosTypeHash,
+  type RosTypeIdentity,
+}
 
 ///|
 /// Message-type descriptors appearing in typed endpoint signatures.
 pub using @ros_message_type {type RosMessageType}
 
 ///|
-/// Action message types appearing in action client and server signatures.
+/// Action message types and status constants appearing in action signatures.
 pub using @action_msgs {
+  ROS_ACTION_GOAL_STATUS_ABORTED,
+  ROS_ACTION_GOAL_STATUS_ACCEPTED,
+  ROS_ACTION_GOAL_STATUS_CANCELED,
+  ROS_ACTION_GOAL_STATUS_CANCELING,
+  ROS_ACTION_GOAL_STATUS_EXECUTING,
+  ROS_ACTION_GOAL_STATUS_SUCCEEDED,
+  ROS_ACTION_GOAL_STATUS_UNKNOWN,
+  type RosActionGoalInfo,
   type RosActionGoalStatus,
   type RosCancelGoalRequest,
   type RosCancelGoalResponse,
 }
 
 ///|
-/// Parameter message types appearing in parameter client signatures.
+/// Parameter message types and type constants appearing in parameter
+/// signatures.
 pub using @rcl_interfaces {
+  ROS_PARAMETER_TYPE_BOOL,
+  ROS_PARAMETER_TYPE_BOOL_ARRAY,
+  ROS_PARAMETER_TYPE_BYTE_ARRAY,
+  ROS_PARAMETER_TYPE_DOUBLE,
+  ROS_PARAMETER_TYPE_DOUBLE_ARRAY,
+  ROS_PARAMETER_TYPE_INTEGER,
+  ROS_PARAMETER_TYPE_INTEGER_ARRAY,
+  ROS_PARAMETER_TYPE_NOT_SET,
+  ROS_PARAMETER_TYPE_STRING,
+  ROS_PARAMETER_TYPE_STRING_ARRAY,
   type RosParameterDescriptor,
+  type RosParameterFloatingPointRange,
+  type RosParameterIntegerRange,
   type RosParameterListResult,
   type RosParameterSetResult,
   type RosParameterValue,

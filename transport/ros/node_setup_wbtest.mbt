@@ -106,3 +106,21 @@ async test "create_ddsi_node rejects an out-of-range domain" {
     }
   }
 }
+
+///|
+async test "RosNode::new creates a node with default DDS settings" {
+  let node = match RosNode::new("/default_test", "node") {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
+  let graph = node.graph()
+  let mut found = false
+  for info in graph.node_names() {
+    if info.full_name() == "/default_test/node" {
+      found = true
+    }
+  }
+  assert_true(found)
+  assert_eq(node.close(), Ok(()))
+  assert_eq(node.close(), Ok(()))
+}
