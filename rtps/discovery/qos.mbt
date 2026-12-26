@@ -1,69 +1,52 @@
 ///|
-/// DDS reliability kind values used by PID_RELIABILITY.
 pub const RELIABILITY_BEST_EFFORT : UInt32 = 1
 
 ///|
-/// Reliable delivery.
 pub const RELIABILITY_RELIABLE : UInt32 = 2
 
 ///|
-/// DDS durability kind values used by PID_DURABILITY.
 pub const DURABILITY_VOLATILE : UInt32 = 0
 
 ///|
-/// Transient-local durability.
 pub const DURABILITY_TRANSIENT_LOCAL : UInt32 = 1
 
 ///|
-/// Transient durability.
 pub const DURABILITY_TRANSIENT : UInt32 = 2
 
 ///|
-/// Persistent durability.
 pub const DURABILITY_PERSISTENT : UInt32 = 3
 
 ///|
-/// DDS history kind values used by PID_HISTORY.
 pub const HISTORY_KEEP_LAST : UInt32 = 0
 
 ///|
-/// Keep-all history.
 pub const HISTORY_KEEP_ALL : UInt32 = 1
 
 ///|
-/// DDS liveliness kind values used by PID_LIVELINESS.
 pub const LIVELINESS_AUTOMATIC : UInt32 = 0
 
 ///|
-/// Manual liveliness asserted by the participant.
 pub const LIVELINESS_MANUAL_BY_PARTICIPANT : UInt32 = 1
 
 ///|
-/// Manual liveliness asserted by the topic.
 pub const LIVELINESS_MANUAL_BY_TOPIC : UInt32 = 2
 
 ///|
-/// DDS ownership kind values used by PID_OWNERSHIP.
 pub const OWNERSHIP_SHARED : UInt32 = 0
 
 ///|
-/// Exclusive ownership.
 pub const OWNERSHIP_EXCLUSIVE : UInt32 = 1
 
 ///|
-/// DDS destination-order kind values used by PID_DESTINATION_ORDER.
 pub const DESTINATION_ORDER_BY_RECEPTION_TIMESTAMP : UInt32 = 0
 
 ///|
-/// Order by source timestamp.
 pub const DESTINATION_ORDER_BY_SOURCE_TIMESTAMP : UInt32 = 1
 
 ///|
-/// DDS XCDR1 data-representation identifier.
 pub const DATA_REPRESENTATION_XCDR1 : UInt16 = 0
 
 ///|
-/// DDS XCDR2 data-representation identifier.
 pub const DATA_REPRESENTATION_XCDR2 : UInt16 = 2
 
 ///|
@@ -116,7 +99,6 @@ fn qos_kind(kind : UInt32) -> Bytes {
 }
 
 ///|
-/// Construct a PID_RELIABILITY parameter.
 pub fn qos_reliability(
   kind : UInt32,
   max_blocking_seconds : Int32,
@@ -133,13 +115,11 @@ pub fn qos_reliability(
 }
 
 ///|
-/// Construct a PID_DURABILITY parameter.
 pub fn qos_durability(kind : UInt32) -> @core.Parameter {
   @core.Parameter::new(@core.PID_DURABILITY, qos_kind(kind))
 }
 
 ///|
-/// Construct a PID_HISTORY parameter.
 pub fn qos_history(kind : UInt32, depth : Int32) -> @core.Parameter {
   let bytes : Array[Byte] = []
   let kind_bytes = qos_kind(kind)
@@ -150,7 +130,6 @@ pub fn qos_history(kind : UInt32, depth : Int32) -> @core.Parameter {
 }
 
 ///|
-/// Construct a duration-valued QoS parameter.
 pub fn qos_deadline(seconds : Int32, nanoseconds : UInt32) -> @core.Parameter {
   qos_deadline_fraction(seconds, qos_nanoseconds_to_fraction(nanoseconds))
 }
@@ -175,19 +154,16 @@ fn qos_deadline_fraction(seconds : Int32, fraction : UInt32) -> @core.Parameter 
 }
 
 ///|
-/// Construct a PID_LIFESPAN parameter.
 pub fn qos_lifespan(seconds : Int32, nanoseconds : UInt32) -> @core.Parameter {
   qos_lifespan_fraction(seconds, qos_nanoseconds_to_fraction(nanoseconds))
 }
 
 ///|
-/// Construct a PID_LIFESPAN parameter from a raw RTPS 2^-32 second fraction.
 fn qos_lifespan_fraction(seconds : Int32, fraction : UInt32) -> @core.Parameter {
   qos_duration_fraction_parameter(@core.PID_LIFESPAN, seconds, fraction)
 }
 
 ///|
-/// Construct a PID_USER_DATA parameter without interpreting its opaque bytes.
 pub fn qos_user_data(value : Bytes) -> @core.Parameter {
   @core.Parameter::new(@core.PID_USER_DATA, value)
 }
@@ -199,7 +175,6 @@ pub fn qos_user_data_type_hash(type_hash : String) -> @core.Parameter {
 }
 
 ///|
-/// Construct a PID_LATENCY_BUDGET parameter.
 pub fn qos_latency_budget(
   seconds : Int32,
   nanoseconds : UInt32,
@@ -211,7 +186,6 @@ pub fn qos_latency_budget(
 }
 
 ///|
-/// Construct a PID_LIVELINESS parameter.
 pub fn qos_liveliness(
   kind : UInt32,
   lease_seconds : Int32,
@@ -241,25 +215,21 @@ fn qos_liveliness_fraction(
 }
 
 ///|
-/// Construct a PID_OWNERSHIP parameter.
 pub fn qos_ownership(kind : UInt32) -> @core.Parameter {
   @core.Parameter::new(@core.PID_OWNERSHIP, qos_kind(kind))
 }
 
 ///|
-/// Construct a PID_OWNERSHIP_STRENGTH parameter.
 pub fn qos_ownership_strength(value : Int32) -> @core.Parameter {
   @core.Parameter::new(@core.PID_OWNERSHIP_STRENGTH, qos_i32_le(value))
 }
 
 ///|
-/// Construct a PID_DESTINATION_ORDER parameter.
 pub fn qos_destination_order(kind : UInt32) -> @core.Parameter {
   @core.Parameter::new(@core.PID_DESTINATION_ORDER, qos_kind(kind))
 }
 
 ///|
-/// Construct a PID_RESOURCE_LIMITS parameter.
 pub fn qos_resource_limits(
   max_samples : Int32,
   max_instances : Int32,
@@ -275,7 +245,6 @@ pub fn qos_resource_limits(
 }
 
 ///|
-/// Construct the four-byte CDR boolean PID_EXPECTS_INLINE_QOS parameter.
 pub fn qos_expects_inline_qos(value : Bool) -> @core.Parameter {
   @core.Parameter::new(
     @core.PID_EXPECTS_INLINE_QOS,
@@ -288,7 +257,6 @@ pub fn qos_expects_inline_qos(value : Bool) -> @core.Parameter {
 }
 
 ///|
-/// Construct a PID_DATA_REPRESENTATION sequence parameter.
 pub fn qos_data_representation(
   representations : Array[UInt16],
 ) -> @core.Parameter {
@@ -304,7 +272,6 @@ pub fn qos_data_representation(
 }
 
 ///|
-/// Construct a PID_TYPE_MAX_SIZE_SERIALIZED parameter.
 pub fn qos_type_max_size_serialized(value : UInt32) -> @core.Parameter {
   @core.Parameter::new(@core.PID_TYPE_MAX_SIZE_SERIALIZED, qos_u32_le(value))
 }

@@ -212,8 +212,6 @@ test "rmw QoS normalizes mixed SEDP data representations and rejects unsupported
       Ok(_) => false
     },
   )
-  // The local ROS model only supports XCDR1, so projecting a mixed or XCDR2
-  // profile back to SEDP is still rejected.
   let local_mixed = @rmw.Qos::reliable().with_data_representation([
     @rmw.DATA_REPRESENTATION_XCDR1,
     @rmw.DATA_REPRESENTATION_XCDR2,
@@ -222,9 +220,6 @@ test "rmw QoS normalizes mixed SEDP data representations and rejects unsupported
 }
 
 ///|
-/// The SEDP projection preserves the local ROS unspecified state even though
-/// the wire value is the DDS infinite sentinel, so both matchers apply the
-/// same three-state rule to local profiles.
 test "rmw and runtime QoS matchers agree for unspecified vs explicit infinite durations" {
   let offered = @rmw.Qos::reliable().with_deadline(@rmw.Duration::unspecified())
   let requested = @rmw.Qos::reliable().with_deadline(@rmw.Duration::infinite())
@@ -266,7 +261,6 @@ test "rmw QoS preserves lifespan across SEDP conversion" {
 
   let unspecified = @rmw.Qos::reliable()
   let sedp_unspecified = sedp_qos_from_rmw(unspecified).unwrap()
-  // An unspecified lifespan normalizes to the DDS infinite default.
   assert_eq(sedp_unspecified.lifespan_seconds(), 0x7FFFFFFF)
   assert_eq(sedp_unspecified.lifespan_fraction(), 0xFFFFFFFFU)
   let back_unspecified = rmw_qos_from_sedp(sedp_unspecified).unwrap()
@@ -284,7 +278,6 @@ test "rmw QoS preserves lifespan across SEDP conversion" {
   )
   assert_true(sedp_qos_from_rmw(too_long) is Err(_))
 
-  // A SEDP endpoint that omits PID_LIFESPAN reads as the DDS infinite default.
   let omitted_endpoint = @rtps_discovery.SedpEndpointData::new(
     Publication,
     bridge_test_guid(
@@ -492,7 +485,6 @@ test "ros endpoint locator helper recognizes UDP v4 locators" {
   v6_only.add_unicast_locator(v6)
   assert_false(ros_endpoint_has_udp_v4_locator(v6_only))
 
-  // A non-UDPv4 unicast locator must not hide a UDPv4 multicast locator.
   let multicast_v4 = ros_topic_to_sedp(
     topic,
     Publication,
@@ -622,7 +614,6 @@ test "rmw graph aligns service QoS profiles with reader and writer GIDs" {
     "/ordering_service", "example_interfaces", "Ordering",
   ).unwrap()
 
-  // Client: request is the writer, response is the reader.
   let client_request_guid = bridge_test_guid(prefix, 0x03)
   let client_reply_guid = bridge_test_guid(prefix, 0x04)
   let client_request = ros_service_request_to_sedp(
@@ -649,7 +640,6 @@ test "rmw graph aligns service QoS profiles with reader and writer GIDs" {
   assert_eq(client_profiles[0].depth(), 7)
   assert_eq(client_profiles[1].depth(), 5)
 
-  // Service server: request is the reader, response is the writer.
   let server_request_guid = bridge_test_guid(prefix, 0x05)
   let server_response_guid = bridge_test_guid(prefix, 0x06)
   let server_request = ros_service_request_to_sedp(
@@ -704,9 +694,6 @@ test "rmw graph reports an empty service type hash" {
   let graph = rmw_graph_from_endpoints([], [request, response])
   let clients = graph.clients_info_by_service("/hash_service")
   assert_eq(clients.length(), 1)
-  // Request and response endpoints advertise endpoint-specific type hashes.
-  // Newer ROS 2's service-level `sertypehash=` USER_DATA entry is not yet
-  // parsed or advertised, so the graph reports an empty service type hash.
   assert_eq(clients[0].type_hash(), "")
 }
 

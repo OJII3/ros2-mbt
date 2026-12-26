@@ -12,12 +12,9 @@ pub extend Bounded with Eq::{not_equal, equal}
 pub extend Bounded with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Type hash for `demo/msg/Bounded`.
 pub const Bounded_TYPE_HASH : String = "RIHS01_69505d1f37dd3187aa9337a7c6103be470f44c1341711181175e5e5e6bb951f5"
 
 ///|
-/// Return the ROS message identity and CDR codecs for this type.
-/// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, and `OJII3/ros2-mbt/ros/message_type` as `@message_type`.
 pub fn Bounded::type_support() -> Result[
   @message_type.RosMessageType[Bounded],
   @errors.RosError,
@@ -35,19 +32,16 @@ pub fn Bounded::type_support() -> Result[
 }
 
 ///|
-/// Create a bounded integer sequence message.
 pub fn Bounded::new(values : Array[Int32]) -> Bounded {
   { values: values.copy(), }
 }
 
 ///|
-/// Return the bounded integer sequence.
 pub fn Bounded::values(self : Bounded) -> Array[Int32] {
   self.values.copy()
 }
 
 ///|
-/// Serialize the bounded message as ROS 2 CDR.
 pub fn Bounded::write_cdr(
   self : Bounded,
   writer : @cdr.Writer,
@@ -67,7 +61,6 @@ pub fn Bounded::write_cdr(
 }
 
 ///|
-/// Parse a bounded message from ROS 2 CDR.
 pub fn Bounded::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[Bounded, @errors.RosError] {
@@ -100,7 +93,6 @@ pub fn Bounded::read_cdr(
 }
 
 ///|
-/// Serialize the bounded message as CDR bytes.
 pub fn Bounded::to_cdr_bytes(self : Bounded) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::with_capacity(12 + (4 + self.values.length() * 4))
   if self.write_cdr(writer) is Err(message) {
@@ -110,7 +102,6 @@ pub fn Bounded::to_cdr_bytes(self : Bounded) -> Result[Bytes, @errors.RosError] 
 }
 
 ///|
-/// Parse a bounded message from CDR bytes.
 pub fn Bounded::from_cdr_bytes(
   input : Bytes,
 ) -> Result[Bounded, @errors.RosError] {

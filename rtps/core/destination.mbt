@@ -1,9 +1,7 @@
 ///|
-/// INFO_DST submessage flag used for the little-endian RTPS encoding.
 pub const INFO_DESTINATION_FLAG_LITTLE_ENDIAN : Byte = 0x01
 
 ///|
-/// RTPS INFO_DST carrying the destination participant GUID prefix.
 #derive(Eq, Debug)
 pub struct InfoDestinationSubmessage {
   flags : Byte
@@ -19,7 +17,6 @@ pub extend InfoDestinationSubmessage with @moonbitlang/core/debug.Debug::{
 }
 
 ///|
-/// Create a little-endian INFO_DST submessage.
 pub fn InfoDestinationSubmessage::new(
   guid_prefix : GuidPrefix,
 ) -> InfoDestinationSubmessage {
@@ -27,7 +24,6 @@ pub fn InfoDestinationSubmessage::new(
 }
 
 ///|
-/// Return the INFO_DST submessage flags.
 pub fn InfoDestinationSubmessage::flags(
   self : InfoDestinationSubmessage,
 ) -> Byte {
@@ -35,7 +31,6 @@ pub fn InfoDestinationSubmessage::flags(
 }
 
 ///|
-/// Return the destination GUID prefix.
 pub fn InfoDestinationSubmessage::guid_prefix(
   self : InfoDestinationSubmessage,
 ) -> GuidPrefix {
@@ -43,7 +38,6 @@ pub fn InfoDestinationSubmessage::guid_prefix(
 }
 
 ///|
-/// Serialize the INFO_DST body without its four-byte submessage header.
 pub fn InfoDestinationSubmessage::to_payload(
   self : InfoDestinationSubmessage,
 ) -> Bytes {
@@ -51,7 +45,6 @@ pub fn InfoDestinationSubmessage::to_payload(
 }
 
 ///|
-/// Wrap this destination in an RTPS INFO_DST submessage.
 pub fn InfoDestinationSubmessage::to_submessage(
   self : InfoDestinationSubmessage,
 ) -> Submessage {
@@ -59,7 +52,6 @@ pub fn InfoDestinationSubmessage::to_submessage(
 }
 
 ///|
-/// Build an RTPS message containing this INFO_DST submessage.
 pub fn InfoDestinationSubmessage::to_message(
   self : InfoDestinationSubmessage,
   guid_prefix : GuidPrefix,
@@ -71,7 +63,6 @@ pub fn InfoDestinationSubmessage::to_message(
 }
 
 ///|
-/// Parse an RTPS INFO_DST submessage.
 pub fn InfoDestinationSubmessage::from_submessage(
   submessage : Submessage,
 ) -> Result[InfoDestinationSubmessage, @errors.RosError] {

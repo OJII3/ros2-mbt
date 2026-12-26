@@ -51,17 +51,12 @@ test "duration match resolves ambiguous remote infinite states existentially" {
   let infinite = @spec.DurationMatch::Infinite
   let ambiguous = @spec.DurationMatch::AmbiguousInfinite
   let finite = @spec.DurationMatch::Finite(1UL, 0UL)
-  // Local unspecified offered against a remote infinite requested wire value.
   assert_true(unspecified.matches_offered(ambiguous))
-  // Local finite offered against a remote infinite requested wire value.
   assert_true(finite.matches_offered(ambiguous))
-  // Local unspecified offered against a remote finite requested value.
   assert_false(unspecified.matches_offered(finite))
-  // Remote ambiguous infinite offered against local requests.
   assert_true(ambiguous.matches_offered(infinite))
   assert_true(ambiguous.matches_offered(unspecified))
   assert_true(ambiguous.matches_offered(ambiguous))
   assert_false(ambiguous.matches_offered(finite))
-  // Local explicit infinite offered against remote ambiguous request.
   assert_true(infinite.matches_offered(ambiguous))
 }

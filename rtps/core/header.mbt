@@ -1,25 +1,19 @@
 ///|
-/// The fixed RTPS protocol version used by this library.
 pub const PROTOCOL_VERSION_MAJOR : Byte = 2
 
 ///|
-/// The fixed minor component of the RTPS protocol version.
 pub const PROTOCOL_VERSION_MINOR : Byte = 3
 
 ///|
-/// The size of an RTPS message header in bytes.
 pub const HEADER_LENGTH : Int32 = 20
 
 ///|
-/// The size of an RTPS submessage header in bytes.
 pub const SUBMESSAGE_HEADER_LENGTH : Int32 = 4
 
 ///|
-/// RTPS submessage flag indicating little-endian fields.
 pub const SUBMESSAGE_FLAG_LITTLE_ENDIAN : Byte = 0x01
 
 ///|
-/// The RTPS protocol version.
 #derive(Eq, Debug)
 pub struct ProtocolVersion {
   major : Byte
@@ -27,7 +21,6 @@ pub struct ProtocolVersion {
 }
 
 ///|
-/// The vendor identifier carried by an RTPS message header.
 #derive(Eq, Debug)
 pub struct VendorId {
   major : Byte
@@ -42,7 +35,6 @@ pub struct GuidPrefix {
 }
 
 ///|
-/// The RTPS message header.
 #derive(Eq, Debug)
 pub struct Header {
   protocol_version : ProtocolVersion
@@ -51,19 +43,16 @@ pub struct Header {
 }
 
 ///|
-/// Create an RTPS protocol version.
 pub fn ProtocolVersion::new(major : Byte, minor : Byte) -> ProtocolVersion {
   { major, minor, }
 }
 
 ///|
-/// Create a vendor identifier.
 pub fn VendorId::new(major : Byte, minor : Byte) -> VendorId {
   { major, minor, }
 }
 
 ///|
-/// Create a GUID prefix from its wire-format bytes.
 pub fn GuidPrefix::new(bytes : Bytes) -> Result[GuidPrefix, @errors.RosError] {
   if bytes.length() != 12 {
     Err(
@@ -75,7 +64,6 @@ pub fn GuidPrefix::new(bytes : Bytes) -> Result[GuidPrefix, @errors.RosError] {
 }
 
 ///|
-/// Create a GUID prefix from an array of bytes.
 pub fn GuidPrefix::from_array(
   bytes : Array[Byte],
 ) -> Result[GuidPrefix, @errors.RosError] {
@@ -83,13 +71,11 @@ pub fn GuidPrefix::from_array(
 }
 
 ///|
-/// Return the GUID prefix bytes.
 pub fn GuidPrefix::as_bytes(self : GuidPrefix) -> Bytes {
   self.bytes
 }
 
 ///|
-/// Create an RTPS message header.
 pub fn Header::new(guid_prefix : GuidPrefix, vendor_id : VendorId) -> Header {
   {
     protocol_version: ProtocolVersion::new(
@@ -102,7 +88,6 @@ pub fn Header::new(guid_prefix : GuidPrefix, vendor_id : VendorId) -> Header {
 }
 
 ///|
-/// Return the participant prefix carried by this RTPS message.
 pub fn Header::guid_prefix(self : Header) -> GuidPrefix {
   self.guid_prefix
 }
@@ -125,7 +110,6 @@ fn Header::write_to_array(
 }
 
 ///|
-/// Serialize an RTPS message header in network byte order.
 pub fn Header::to_bytes(self : Header) -> Bytes {
   let bytes = FixedArray::make(HEADER_LENGTH, b'\x00')
   self.write_to_array(bytes, 0)
@@ -133,7 +117,6 @@ pub fn Header::to_bytes(self : Header) -> Bytes {
 }
 
 ///|
-/// Parse one RTPS message header.
 pub fn Header::from_bytes(input : Bytes) -> Result[Header, @errors.RosError] {
   if input.length() < HEADER_LENGTH {
     return Err(@errors.RosError::protocol("an RTPS header is 20 bytes"))
@@ -156,7 +139,6 @@ pub fn Header::from_bytes(input : Bytes) -> Result[Header, @errors.RosError] {
 }
 
 ///|
-/// The RTPS submessage identifiers defined by the core protocol.
 #derive(Eq, Debug)
 pub(all) enum SubmessageId {
   Pad
@@ -174,7 +156,6 @@ pub(all) enum SubmessageId {
 }
 
 ///|
-/// Convert a submessage identifier to its wire byte.
 pub fn SubmessageId::to_byte(self : SubmessageId) -> Byte {
   match self {
     Pad => 0x01
@@ -193,7 +174,6 @@ pub fn SubmessageId::to_byte(self : SubmessageId) -> Byte {
 }
 
 ///|
-/// Parse a submessage identifier from its wire byte.
 pub fn SubmessageId::from_byte(
   value : Byte,
 ) -> Result[SubmessageId, @errors.RosError] {
@@ -214,7 +194,6 @@ pub fn SubmessageId::from_byte(
 }
 
 ///|
-/// A raw RTPS submessage. The payload is kept opaque until its type is implemented.
 #derive(Eq, Debug)
 pub struct Submessage {
   id : SubmessageId
@@ -272,7 +251,6 @@ pub extend Submessage with Eq::{not_equal, equal}
 pub extend Submessage with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create an opaque RTPS submessage.
 pub fn Submessage::new(
   id : SubmessageId,
   flags : Byte,
@@ -282,25 +260,21 @@ pub fn Submessage::new(
 }
 
 ///|
-/// Return a copy with the RTPS little-endian flag set.
 pub fn Submessage::little_endian(self : Submessage) -> Submessage {
   { ..self, flags: self.flags | SUBMESSAGE_FLAG_LITTLE_ENDIAN, }
 }
 
 ///|
-/// Return the submessage identifier.
 pub fn Submessage::id(self : Submessage) -> SubmessageId {
   self.id
 }
 
 ///|
-/// Return the submessage flags.
 pub fn Submessage::flags(self : Submessage) -> Byte {
   self.flags
 }
 
 ///|
-/// Serialize an RTPS submessage header followed by its opaque payload.
 pub fn Submessage::to_bytes(
   self : Submessage,
 ) -> Result[Bytes, @errors.RosError] {
@@ -336,7 +310,6 @@ fn bytes_from(input : Bytes, start : Int32, length : Int32) -> Bytes {
 }
 
 ///|
-/// Parse the first RTPS submessage in an input buffer.
 pub fn Submessage::from_bytes(
   input : Bytes,
 ) -> Result[(Submessage, Int32), @errors.RosError] {

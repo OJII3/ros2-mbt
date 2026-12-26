@@ -154,7 +154,6 @@ async test "reader reports a truncated record header" {
 }
 
 ///|
-/// A test reader whose `peek_exactly` always fails with a length limit error.
 pub struct NoPeekReader {
   priv bytes : Bytes
   priv mut offset : Int32

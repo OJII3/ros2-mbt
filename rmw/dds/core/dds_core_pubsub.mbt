@@ -5,25 +5,18 @@
 pub const DDS_CORE_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY : Int32 = 64
 
 ///|
-/// One prepared target write, kept uncommitted until every target prepared.
 priv enum CorePreparedTarget {
   PreparedReliable(@rtps_core.ReliablePreparedWrite)
   PreparedBestEffort(Array[@rtps_core.Message])
 }
 
 ///|
-/// One target and its prepared write.
 priv struct CorePreparedEntry {
   target : CoreWriterTarget
   prepared : CorePreparedTarget
 }
 
 ///|
-/// Validate and project a user topic endpoint's options into its ROS topic,
-/// SEDP QoS, and optional type hash.
-///
-/// Only volatile durability is supported for user topics and finite lifespan
-/// is rejected because the backend does not enforce it.
 fn core_resolve_topic_options(
   topic_name : String,
   type_name : String,
@@ -108,7 +101,6 @@ fn core_build_local_endpoint(
 }
 
 ///|
-/// Select the UDP/IPv4 locators to send user data to, preferring unicast.
 fn core_udp_v4_destinations(
   endpoint : @rtps_discovery.SedpEndpointData,
 ) -> Array[@rtps_core.Locator] {
@@ -136,12 +128,6 @@ fn core_qos_has_supported_durability(qos : @rtps_discovery.SedpQos) -> Bool {
 }
 
 ///|
-/// Return whether a local type hash accepts a remote endpoint's type hash.
-///
-/// A remote endpoint without a type hash matches any local hash, and a local
-/// endpoint without a type hash matches any remote hash. When both are present
-/// they must be equal. A malformed remote type hash is rejected when the local
-/// hash is known and ignored when the local hash is unknown.
 fn core_type_hash_matches(
   local_hash : String,
   remote_endpoint : @rtps_discovery.SedpEndpointData,
@@ -316,10 +302,6 @@ pub fn DdsCore::create_subscription(
 }
 
 ///|
-/// Validate the QoS of an internal endpoint.
-///
-/// Internal endpoints are the only endpoints allowed to use transient-local
-/// durability; user topics stay volatile-only.
 fn core_validate_internal_qos(
   qos : @rtps_discovery.SedpQos,
 ) -> Result[Unit, @errors.RosError] {
@@ -339,11 +321,10 @@ fn core_validate_internal_qos(
       ),
     )
   }
-  validate_ros_sedp_qos(qos, "internal")
+  validate_shared_ros_sedp_qos(qos, "internal")
 }
 
 ///|
-/// Validate an optional internal endpoint type hash.
 fn core_validate_internal_type_hash(
   type_hash : String?,
 ) -> Result[String?, @errors.RosError] {
@@ -470,9 +451,6 @@ pub fn DdsCore::create_internal_subscription(
 }
 
 ///|
-/// Register one already-built local publisher endpoint and announce it through
-/// SEDP. The endpoint GUID is supplied by the caller so service clients and
-/// servers can build related request/response endpoint pairs first.
 fn DdsCore::register_publisher(
   self : DdsCore,
   dds_topic_name : String,
@@ -559,8 +537,6 @@ fn DdsCore::register_publisher(
 }
 
 ///|
-/// Register one already-built local subscription endpoint and announce it
-/// through SEDP.
 fn DdsCore::register_subscription(
   self : DdsCore,
   dds_topic_name : String,
@@ -658,8 +634,7 @@ fn DdsCore::announce_local_endpoint(
 }
 
 ///|
-/// Close a local publisher, dispose its SEDP endpoint, and detach its matched
-/// writers. Closing is idempotent.
+/// Closing is idempotent.
 pub fn DdsCore::close_publisher(
   self : DdsCore,
   id : UInt64,
@@ -1259,8 +1234,6 @@ fn DdsCore::push_reader_control_messages(
 }
 
 ///|
-/// Retain one user datagram that matched no local target yet, discarding the
-/// oldest entry when the bounded buffer is full.
 fn DdsCore::buffer_pending_unmatched(
   self : DdsCore,
   message : @rtps_core.Message,
@@ -1273,8 +1246,6 @@ fn DdsCore::buffer_pending_unmatched(
 }
 
 ///|
-/// Retry every retained unmatched user datagram once. Datagrams that still
-/// match no target are re-buffered by `handle_user_message` in arrival order.
 fn DdsCore::replay_pending_user_datagrams(
   self : DdsCore,
   now_ms : Int64,
@@ -1304,9 +1275,6 @@ fn DdsCore::replay_pending_user_datagrams(
 }
 
 ///|
-/// Return whether `message` carries a submessage addressed to the reader
-/// target, matching the checks performed by its reliable or best-effort reader
-/// state.
 fn core_reader_target_matches_message(
   local_prefix : @rtps_core.GuidPrefix,
   subscription_guid : @rtps_core.Guid,
@@ -1397,8 +1365,6 @@ fn core_reader_target_matches_message(
 }
 
 ///|
-/// Dispatch one user datagram to every local publisher and subscription target
-/// and report whether at least one target handled it.
 fn DdsCore::dispatch_user_message(
   self : DdsCore,
   message : @rtps_core.Message,
@@ -1503,9 +1469,8 @@ fn DdsCore::handle_user_message(
 }
 
 ///|
-/// Deliver one accepted sample to its owner. User-topic subscriptions enqueue
-/// the raw payload; service subscriptions route the full DATA submessage to
-/// the owning client or server so request/response headers are preserved.
+/// Service subscriptions route the full DATA submessage to the owning client or
+/// server so request/response headers are preserved.
 fn DdsCore::deliver_subscription_sample(
   self : DdsCore,
   subscription : CoreSubscription,

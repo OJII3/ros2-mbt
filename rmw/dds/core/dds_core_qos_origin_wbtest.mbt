@@ -26,8 +26,6 @@ test "DdsCore subscription-side origin order rejects remote unspecified against 
   a.core.start(0L).unwrap()
   b.core.start(0L).unwrap()
   core_test_pump(a, b, 0L)
-  // A raw DDS (0, 0) deadline is an exact unspecified offer, not an ambiguous
-  // remote infinite wire value.
   let publisher_qos = @rtps_discovery.SedpQos::reliable()
     .with_deadline(0, 0U)
     .unwrap()

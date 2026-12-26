@@ -1,9 +1,7 @@
 ///|
-/// CDR little-endian encapsulation identifier used by ROS 2.
 pub const CDR_LE : UInt16 = 0x0001
 
 ///|
-/// The four-byte CDR encapsulation header.
 pub const ENCAPSULATION_LENGTH : Int32 = 4
 
 ///|
@@ -23,7 +21,6 @@ pub struct Writer {
 }
 
 ///|
-/// An owned segment kept until `to_bytes()`.
 priv enum WriterChunk {
   ArrayChunk(Array[Byte])
   BufferChunk(@buffer.Buffer)
@@ -44,16 +41,12 @@ fn Writer::with_header(
 }
 
 ///|
-/// Create an empty CDR little-endian payload.
 pub fn Writer::new() -> Writer {
   Writer::with_header(Buffer(capacity=WRITER_INITIAL_CAPACITY), 0)
 }
 
 ///|
-/// Create a writer with a buffer capacity hint.
 pub fn Writer::with_capacity(size_hint : Int32) -> Writer {
-  // Borrowed byte views bypass the scalar buffer, so a large hint is kept for
-  // an eventual owned byte sequence instead of eagerly allocating it here.
   let scalar_capacity = if size_hint > 16384 {
     4096
   } else {
@@ -66,9 +59,6 @@ pub fn Writer::with_capacity(size_hint : Int32) -> Writer {
 ///|
 /// Pad with zero bytes until the next field is aligned to `alignment`
 /// bytes from the start of the CDR stream (after the encapsulation).
-///
-/// Needed when transplanting a separately serialized CDR body into the
-/// middle of another message; generated field writers align implicitly.
 pub fn Writer::align_to(self : Writer, alignment : Int32) -> Unit {
   self.align(alignment)
 }
@@ -118,7 +108,6 @@ fn Writer::flush_current(self : Writer) -> Unit {
 }
 
 ///|
-/// Return the complete serialized CDR payload.
 pub fn Writer::to_bytes(self : Writer) -> Bytes {
   let total = self.length()
   if total == 0 {
@@ -148,32 +137,27 @@ pub fn Writer::length(self : Writer) -> Int32 {
 }
 
 ///|
-/// Write a CDR boolean encoded as 0 or 1.
 pub fn Writer::write_bool(self : Writer, value : Bool) -> Unit {
   self.write_u8(if value { 1 } else { 0 })
 }
 
 ///|
-/// Write a CDR octet without alignment.
 pub fn Writer::write_u8(self : Writer, value : Byte) -> Unit {
   self.current.write_byte(value)
 }
 
 ///|
-/// Write a signed CDR int8 without alignment.
 pub fn Writer::write_i8(self : Writer, value : Int32) -> Unit {
   self.current.write_byte(value.reinterpret_as_uint().to_byte())
 }
 
 ///|
-/// Write a signed 16-bit integer with CDR alignment.
 pub fn Writer::write_i16(self : Writer, value : Int16) -> Unit {
   self.align(2)
   self.current.write_int16_le(value)
 }
 
 ///|
-/// Write a signed CDR int16 from a MoonBit Int.
 pub fn Writer::write_i16_int(self : Writer, value : Int32) -> Unit {
   self.align(2)
   let encoded = value.reinterpret_as_uint()
@@ -182,63 +166,54 @@ pub fn Writer::write_i16_int(self : Writer, value : Int32) -> Unit {
 }
 
 ///|
-/// Write an unsigned 16-bit integer with CDR alignment.
 pub fn Writer::write_u16(self : Writer, value : UInt16) -> Unit {
   self.align(2)
   self.current.write_uint16_le(value)
 }
 
 ///|
-/// Write a CDR uint16 from a MoonBit UInt.
 pub fn Writer::write_u16_uint(self : Writer, value : UInt32) -> Unit {
   self.align(2)
   self.current.write_uint16_le(value.to_uint16())
 }
 
 ///|
-/// Write a signed 32-bit integer with CDR alignment.
 pub fn Writer::write_i32(self : Writer, value : Int32) -> Unit {
   self.align(4)
   self.current.write_int_le(value)
 }
 
 ///|
-/// Write an unsigned 32-bit integer with CDR alignment.
 pub fn Writer::write_u32(self : Writer, value : UInt32) -> Unit {
   self.align(4)
   self.current.write_uint_le(value)
 }
 
 ///|
-/// Write a signed 64-bit integer with CDR alignment.
 pub fn Writer::write_i64(self : Writer, value : Int64) -> Unit {
   self.align(8)
   self.current.write_int64_le(value)
 }
 
 ///|
-/// Write an unsigned 64-bit integer with CDR alignment.
 pub fn Writer::write_u64(self : Writer, value : UInt64) -> Unit {
   self.align(8)
   self.current.write_uint64_le(value)
 }
 
 ///|
-/// Write an IEEE-754 single-precision value with CDR alignment.
 pub fn Writer::write_f32(self : Writer, value : Float) -> Unit {
   self.align(4)
   self.current.write_float_le(value)
 }
 
 ///|
-/// Write an IEEE-754 double-precision value with CDR alignment.
 pub fn Writer::write_f64(self : Writer, value : Double) -> Unit {
   self.align(8)
   self.current.write_double_le(value)
 }
 
 ///|
-/// Write a raw, fixed-size byte array without a sequence length.
 pub fn Writer::write_byte_array(self : Writer, value : Bytes) -> Unit {
   if self.deferred_capacity > 0 && value.length() > 1024 {
     let capacity = self.deferred_capacity
@@ -254,7 +229,6 @@ pub fn Writer::write_byte_array(self : Writer, value : Bytes) -> Unit {
 }
 
 ///|
-/// Write a raw, fixed-size byte array without a sequence length.
 pub fn Writer::write_byte_array_view(
   self : Writer,
   value : ArrayView[Byte],
@@ -299,14 +273,12 @@ fn Writer::write_array_view_bytes(
 }
 
 ///|
-/// Write a byte sequence as a CDR sequence (length followed by bytes).
 pub fn Writer::write_byte_sequence(self : Writer, value : Bytes) -> Unit {
   self.write_u32(value.length().reinterpret_as_uint())
   self.write_byte_array(value)
 }
 
 ///|
-/// Write a byte sequence as a CDR sequence (length followed by bytes).
 pub fn Writer::write_byte_sequence_view(
   self : Writer,
   value : ArrayView[Byte],

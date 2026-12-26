@@ -100,7 +100,6 @@ pub fn MessageWorkspace::generate_moonbit(
 }
 
 ///|
-/// Generate one message definition and only the imports it needs.
 pub fn MessageWorkspace::generate_message_moonbit(
   self : MessageWorkspace,
   package_name : String,

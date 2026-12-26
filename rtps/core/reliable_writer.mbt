@@ -1,21 +1,16 @@
 ///|
-/// Default DATA_FRAG fragment size used by reliable writers.
 pub const RELIABLE_WRITER_DEFAULT_FRAGMENT_SIZE : Int32 = 1200
 
 ///|
-/// Default maximum number of samples retained in a reliable writer history.
 pub const RELIABLE_WRITER_DEFAULT_MAX_HISTORY_SAMPLES : Int32 = 1024
 
 ///|
-/// Default maximum serialized DATA bytes retained in a reliable writer history.
 pub const RELIABLE_WRITER_DEFAULT_MAX_HISTORY_BYTES : Int32 = 16 * 1024 * 1024
 
 ///|
-/// Default maximum number of per-reader reliability control states.
 pub const RELIABLE_WRITER_DEFAULT_MAX_READER_CONTROLS : Int32 = 256
 
 ///|
-/// History capacity behavior when a new sample does not fit.
 pub(all) enum ReliableWriterHistoryPolicy {
   /// Reject the write with `CapacityExceeded` without advancing the sequence.
   KeepAll
@@ -24,7 +19,6 @@ pub(all) enum ReliableWriterHistoryPolicy {
 }
 
 ///|
-/// Sans-I/O configuration for a reliable RTPS writer state.
 pub(all) struct ReliableDataWriterStateConfig {
   guid_prefix : GuidPrefix
   vendor_id : VendorId
@@ -45,7 +39,6 @@ pub(all) struct ReliableDataWriterStateConfig {
 }
 
 ///|
-/// Create a configuration with standard wire defaults for one remote reader.
 pub fn ReliableDataWriterStateConfig::new(
   guid_prefix : GuidPrefix,
   vendor_id : VendorId,
@@ -85,7 +78,6 @@ pub struct ReliablePreparedWrite {
 }
 
 ///|
-/// Return the sequence number reserved by a prepared write.
 pub fn ReliablePreparedWrite::sequence_number(
   self : ReliablePreparedWrite,
 ) -> Int64 {
@@ -93,7 +85,6 @@ pub fn ReliablePreparedWrite::sequence_number(
 }
 
 ///|
-/// Return the RTPS DATA submessage for a prepared write.
 pub fn ReliablePreparedWrite::data(
   self : ReliablePreparedWrite,
 ) -> DataSubmessage {
@@ -101,7 +92,6 @@ pub fn ReliablePreparedWrite::data(
 }
 
 ///|
-/// Return the sample identity of a prepared write.
 pub fn ReliablePreparedWrite::sample_identity(
   self : ReliablePreparedWrite,
   guid_prefix : GuidPrefix,
@@ -110,13 +100,11 @@ pub fn ReliablePreparedWrite::sample_identity(
 }
 
 ///|
-/// Return whether the prepared sample is sent as DATA_FRAG.
 pub fn ReliablePreparedWrite::fragmented(self : ReliablePreparedWrite) -> Bool {
   self.fragmented
 }
 
 ///|
-/// Return the fragment count for a fragmented prepared sample.
 pub fn ReliablePreparedWrite::fragment_count(
   self : ReliablePreparedWrite,
 ) -> Int32 {
@@ -124,7 +112,6 @@ pub fn ReliablePreparedWrite::fragment_count(
 }
 
 ///|
-/// Result of planning a reliable writer control response.
 pub struct ReliableWriterControlPlan {
   priv handled : Bool
   priv kind : Int32
@@ -136,7 +123,6 @@ pub struct ReliableWriterControlPlan {
 }
 
 ///|
-/// Return whether the plan accepted a fresh control message.
 pub fn ReliableWriterControlPlan::handled(
   self : ReliableWriterControlPlan,
 ) -> Bool {
@@ -144,7 +130,6 @@ pub fn ReliableWriterControlPlan::handled(
 }
 
 ///|
-/// Return retransmission/GAP messages produced by the control plan.
 pub fn ReliableWriterControlPlan::messages(
   self : ReliableWriterControlPlan,
 ) -> Array[Message] {
@@ -152,7 +137,6 @@ pub fn ReliableWriterControlPlan::messages(
 }
 
 ///|
-/// One retained sample: the authoritative DATA representation is stored once.
 priv struct ReliableWriterHistoryEntry {
   data : DataSubmessage
   fragmented : Bool
@@ -163,7 +147,6 @@ priv struct ReliableWriterHistoryEntry {
 }
 
 ///|
-/// Per-reader reliability control state with wrap-aware last counts.
 priv struct ReliableWriterReaderControl {
   mut prefix : GuidPrefix?
   reader_id : EntityId
@@ -172,9 +155,6 @@ priv struct ReliableWriterReaderControl {
 }
 
 ///|
-/// Sans-I/O reliable RTPS writer state owning sequence numbers, bounded
-/// history, fragmentation metadata, retransmission generation, and per-reader
-/// ACKNACK/NACK_FRAG control state.
 pub struct ReliableDataWriterState {
   priv guid_prefix : GuidPrefix
   priv vendor_id : VendorId
@@ -203,7 +183,6 @@ pub struct ReliableDataWriterState {
 }
 
 ///|
-/// Create a reliable writer state with validated limits.
 pub fn ReliableDataWriterState::new(
   config : ReliableDataWriterStateConfig,
 ) -> Result[ReliableDataWriterState, @errors.RosError] {
@@ -261,7 +240,6 @@ pub fn ReliableDataWriterState::new(
 }
 
 ///|
-/// Return the local writer GUID prefix.
 pub fn ReliableDataWriterState::guid_prefix(
   self : ReliableDataWriterState,
 ) -> GuidPrefix {
@@ -269,7 +247,6 @@ pub fn ReliableDataWriterState::guid_prefix(
 }
 
 ///|
-/// Return the vendor ID used in outgoing RTPS headers.
 pub fn ReliableDataWriterState::vendor_id(
   self : ReliableDataWriterState,
 ) -> VendorId {
@@ -277,7 +254,6 @@ pub fn ReliableDataWriterState::vendor_id(
 }
 
 ///|
-/// Return the remote reader entity ID targeted by this writer.
 pub fn ReliableDataWriterState::reader_id(
   self : ReliableDataWriterState,
 ) -> EntityId {
@@ -285,7 +261,6 @@ pub fn ReliableDataWriterState::reader_id(
 }
 
 ///|
-/// Return the local writer entity ID.
 pub fn ReliableDataWriterState::writer_id(
   self : ReliableDataWriterState,
 ) -> EntityId {
@@ -293,7 +268,6 @@ pub fn ReliableDataWriterState::writer_id(
 }
 
 ///|
-/// Return the configured remote reader GUID prefix, if any.
 pub fn ReliableDataWriterState::reader_prefix(
   self : ReliableDataWriterState,
 ) -> GuidPrefix? {
@@ -304,7 +278,6 @@ pub fn ReliableDataWriterState::reader_prefix(
 }
 
 ///|
-/// Return the next data sequence number.
 pub fn ReliableDataWriterState::next_sequence_number(
   self : ReliableDataWriterState,
 ) -> Int64 {
@@ -312,7 +285,6 @@ pub fn ReliableDataWriterState::next_sequence_number(
 }
 
 ///|
-/// Jump forward to an explicit next sequence number (for recovery/tests).
 pub fn ReliableDataWriterState::set_next_sequence_number(
   self : ReliableDataWriterState,
   sequence_number : Int64,
@@ -337,7 +309,6 @@ pub fn ReliableDataWriterState::set_next_sequence_number(
 }
 
 ///|
-/// Return whether the sequence number space has been exhausted.
 pub fn ReliableDataWriterState::sequence_exhausted(
   self : ReliableDataWriterState,
 ) -> Bool {
@@ -345,7 +316,6 @@ pub fn ReliableDataWriterState::sequence_exhausted(
 }
 
 ///|
-/// Return the next HEARTBEAT count value.
 pub fn ReliableDataWriterState::next_heartbeat_count(
   self : ReliableDataWriterState,
 ) -> UInt32 {
@@ -353,7 +323,6 @@ pub fn ReliableDataWriterState::next_heartbeat_count(
 }
 
 ///|
-/// Return the number of samples retained for retransmission.
 pub fn ReliableDataWriterState::history_length(
   self : ReliableDataWriterState,
 ) -> Int32 {
@@ -361,7 +330,6 @@ pub fn ReliableDataWriterState::history_length(
 }
 
 ///|
-/// Return the authoritative serialized DATA bytes retained in history.
 pub fn ReliableDataWriterState::history_bytes(
   self : ReliableDataWriterState,
 ) -> Int32 {
@@ -377,7 +345,6 @@ pub fn ReliableDataWriterState::history_sequence_numbers(
 }
 
 ///|
-/// Return the first history index whose sequence number is at least the target.
 fn ReliableDataWriterState::history_lower_bound(
   self : ReliableDataWriterState,
   sequence_number : Int64,
@@ -411,7 +378,6 @@ fn ReliableDataWriterState::history_index_of(
 }
 
 ///|
-/// Return whether a sequence number is currently retained in history.
 pub fn ReliableDataWriterState::retains_sequence(
   self : ReliableDataWriterState,
   sequence_number : Int64,
@@ -433,7 +399,6 @@ pub fn ReliableDataWriterState::retained_sequence_bounds(
 }
 
 ///|
-/// Return the number of per-reader control entries.
 pub fn ReliableDataWriterState::reader_control_count(
   self : ReliableDataWriterState,
 ) -> Int32 {
@@ -441,7 +406,6 @@ pub fn ReliableDataWriterState::reader_control_count(
 }
 
 ///|
-/// Return the last ACKNACK/NACK_FRAG counts for a control prefix, if present.
 pub fn ReliableDataWriterState::reader_control_counts(
   self : ReliableDataWriterState,
   prefix : GuidPrefix?,
@@ -510,7 +474,6 @@ fn reliable_writer_entry_bytes(data : DataSubmessage) -> Int32 {
 }
 
 ///|
-/// Count and byte totals after replacing an existing keyed entry.
 fn ReliableDataWriterState::history_usage_without_key(
   self : ReliableDataWriterState,
   key : Guid?,
@@ -616,7 +579,6 @@ fn ReliableDataWriterState::prepare_data_internal(
 }
 
 ///|
-/// Prepare a payload write at the next sequence number without mutating state.
 pub fn ReliableDataWriterState::prepare_write(
   self : ReliableDataWriterState,
   serialized_payload : Bytes,
@@ -630,7 +592,6 @@ pub fn ReliableDataWriterState::prepare_write(
 }
 
 ///|
-/// Prepare a payload write at an explicit sequence number without mutating state.
 pub fn ReliableDataWriterState::prepare_write_at(
   self : ReliableDataWriterState,
   sequence_number : Int64,
@@ -658,7 +619,6 @@ pub fn ReliableDataWriterState::prepare_write_at(
 }
 
 ///|
-/// Prepare an already constructed DATA submessage at the next sequence number.
 /// The optional key replaces any previously retained sample with the same key.
 pub fn ReliableDataWriterState::prepare_data(
   self : ReliableDataWriterState,
@@ -890,7 +850,6 @@ fn ReliableDataWriterState::entry_messages(
 }
 
 ///|
-/// Encode the DATA or DATA_FRAG messages for a prepared write without I/O.
 pub fn ReliableDataWriterState::messages_for_prepared(
   self : ReliableDataWriterState,
   prepared : ReliablePreparedWrite,
@@ -906,7 +865,6 @@ pub fn ReliableDataWriterState::messages_for_prepared(
 }
 
 ///|
-/// Encode all retained history samples as DATA/DATA_FRAG messages.
 pub fn ReliableDataWriterState::history_messages(
   self : ReliableDataWriterState,
 ) -> Result[Array[Message], @errors.RosError] {
@@ -1033,7 +991,6 @@ pub fn ReliableDataWriterState::heartbeat_messages(
 }
 
 ///|
-/// Advance the HEARTBEAT count after heartbeat messages were accepted for send.
 pub fn ReliableDataWriterState::commit_heartbeat(
   self : ReliableDataWriterState,
 ) -> Unit {
@@ -1063,8 +1020,6 @@ priv enum ReliableControlPrefixResolution {
 }
 
 ///|
-/// Resolve and validate the remote reader prefix for a control message.
-/// Unexpected sources resolve to `Ignored` and must not allocate control state.
 fn ReliableDataWriterState::resolve_control_prefix(
   self : ReliableDataWriterState,
   message_prefix : GuidPrefix?,
@@ -1471,7 +1426,6 @@ pub fn ReliableDataWriterState::commit_control_plan(
 }
 
 ///|
-/// Remove reliability control state associated with a remote participant.
 pub fn ReliableDataWriterState::forget_reader_prefix(
   self : ReliableDataWriterState,
   prefix : GuidPrefix,

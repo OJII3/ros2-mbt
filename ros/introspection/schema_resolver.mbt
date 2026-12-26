@@ -36,8 +36,7 @@ fn schema_message_from_definition(
 }
 
 ///|
-/// Build an introspection schema model from resolved message sources without
-/// performing any I/O.
+/// Performs no I/O.
 pub fn resolve_message_schema(
   root_identity : @names.RosTypeIdentity,
   sources : Array[@rosidl.MessageSource],
@@ -93,8 +92,7 @@ pub fn resolve_message_schema(
 }
 
 ///|
-/// Compute the RIHS01 type hash for a message from its resolved sources
-/// without performing any I/O.
+/// Performs no I/O.
 pub fn message_schema_type_hash(
   root_identity : @names.RosTypeIdentity,
   sources : Array[@rosidl.MessageSource],
@@ -136,8 +134,6 @@ pub fn message_schema_type_hash(
 }
 
 ///|
-/// Validate a computed RIHS01 type hash against an expected hash, such as the
-/// one advertised by a discovered ROS 2 endpoint.
 pub fn validate_message_type_hash(
   type_path : String,
   expected_type_hash : String,
@@ -169,8 +165,6 @@ pub fn validate_message_type_hash(
 }
 
 ///|
-/// Validate that a message schema resolved from sources matches an expected
-/// RIHS01 type hash.
 pub fn validate_message_schema_type_hash(
   root_identity : @names.RosTypeIdentity,
   sources : Array[@rosidl.MessageSource],

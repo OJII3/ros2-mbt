@@ -219,11 +219,7 @@ pub async fn SchemaLoader::load_message_schema_for(
 
 ///|
 /// Load a ROS message type and its nested definitions from `AMENT_PREFIX_PATH`
-/// or the built-in schemas for common ROS messages. Each call uses a fresh
-/// loader; reuse `SchemaLoader` to cache source reads and parsed schemas.
-///
-/// When `expected_type_hash` is provided, the schema's computed RIHS01 hash
-/// must match it. When omitted, the schema is resolved by type name alone.
+/// or the built-in schemas for common ROS messages.
 pub async fn load_message_schema_for(
   identity : @names.RosTypeIdentity,
   expected_type_hash? : String,
@@ -233,10 +229,6 @@ pub async fn load_message_schema_for(
 }
 
 ///|
-/// Load a ROS message type and its nested definitions by type path.
-///
-/// When `expected_type_hash` is provided, the schema's computed RIHS01 hash
-/// must match it. When omitted, the schema is resolved by type name alone.
 pub async fn SchemaLoader::load_message_schema(
   self : SchemaLoader,
   type_path : String,
@@ -250,12 +242,6 @@ pub async fn SchemaLoader::load_message_schema(
 }
 
 ///|
-/// Load a ROS message type and its nested definitions by type path. Each call
-/// uses a fresh loader; reuse `SchemaLoader` to cache source reads and parsed
-/// schemas.
-///
-/// When `expected_type_hash` is provided, the schema's computed RIHS01 hash
-/// must match it. When omitted, the schema is resolved by type name alone.
 pub async fn load_message_schema(
   type_path : String,
   expected_type_hash? : String,

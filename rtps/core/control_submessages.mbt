@@ -1,29 +1,22 @@
 ///|
-/// RTPS HEARTBEAT submessage flag indicating little-endian fields.
 pub const HEARTBEAT_FLAG_LITTLE_ENDIAN : Byte = 0x01
 
 ///|
-/// RTPS HEARTBEAT flag indicating that no immediate ACKNACK is required.
 pub const HEARTBEAT_FLAG_FINAL : Byte = 0x02
 
 ///|
-/// RTPS ACKNACK submessage flag indicating little-endian fields.
 pub const ACKNACK_FLAG_LITTLE_ENDIAN : Byte = 0x01
 
 ///|
-/// RTPS ACKNACK flag indicating that no further response is currently needed.
 pub const ACKNACK_FLAG_FINAL : Byte = 0x02
 
 ///|
-/// RTPS GAP submessage flag indicating little-endian fields.
 pub const GAP_FLAG_LITTLE_ENDIAN : Byte = 0x01
 
 ///|
-/// The RTPS HEARTBEAT body has two EntityIds, two SequenceNumbers, and Count.
 pub const HEARTBEAT_BODY_LENGTH : Int32 = 28
 
 ///|
-/// A decoded RTPS HEARTBEAT submessage.
 #derive(Eq, Debug)
 pub struct HeartbeatSubmessage {
   flags : Byte
@@ -35,7 +28,6 @@ pub struct HeartbeatSubmessage {
 }
 
 ///|
-/// Create a little-endian HEARTBEAT with a valid available sequence range.
 pub fn HeartbeatSubmessage::new(
   reader_id : EntityId,
   writer_id : EntityId,
@@ -61,7 +53,6 @@ pub fn HeartbeatSubmessage::new(
 }
 
 ///|
-/// Mark a HEARTBEAT as final.
 pub fn HeartbeatSubmessage::with_final(
   self : HeartbeatSubmessage,
 ) -> HeartbeatSubmessage {
@@ -69,25 +60,21 @@ pub fn HeartbeatSubmessage::with_final(
 }
 
 ///|
-/// Return the HEARTBEAT flags.
 pub fn HeartbeatSubmessage::flags(self : HeartbeatSubmessage) -> Byte {
   self.flags
 }
 
 ///|
-/// Return the HEARTBEAT reader entity identifier.
 pub fn HeartbeatSubmessage::reader_id(self : HeartbeatSubmessage) -> EntityId {
   self.reader_id
 }
 
 ///|
-/// Return the HEARTBEAT writer entity identifier.
 pub fn HeartbeatSubmessage::writer_id(self : HeartbeatSubmessage) -> EntityId {
   self.writer_id
 }
 
 ///|
-/// Return the first available HEARTBEAT sequence number.
 pub fn HeartbeatSubmessage::first_sequence_number(
   self : HeartbeatSubmessage,
 ) -> Int64 {
@@ -95,7 +82,6 @@ pub fn HeartbeatSubmessage::first_sequence_number(
 }
 
 ///|
-/// Return the last available HEARTBEAT sequence number.
 pub fn HeartbeatSubmessage::last_sequence_number(
   self : HeartbeatSubmessage,
 ) -> Int64 {
@@ -103,13 +89,11 @@ pub fn HeartbeatSubmessage::last_sequence_number(
 }
 
 ///|
-/// Return the HEARTBEAT count.
 pub fn HeartbeatSubmessage::count(self : HeartbeatSubmessage) -> UInt32 {
   self.count
 }
 
 ///|
-/// A decoded RTPS ACKNACK submessage and its missing-sequence bitmap.
 #derive(Eq, Debug)
 pub struct AckNackSubmessage {
   flags : Byte
@@ -122,7 +106,6 @@ pub struct AckNackSubmessage {
 }
 
 ///|
-/// A decoded RTPS GAP submessage and its irrelevant-sequence bitmap.
 #derive(Eq, Debug)
 pub struct GapSubmessage {
   flags : Byte
@@ -153,7 +136,6 @@ pub extend GapSubmessage with Eq::{not_equal, equal}
 pub extend GapSubmessage with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create a little-endian GAP with a valid SequenceNumberSet.
 pub fn GapSubmessage::new(
   reader_id : EntityId,
   writer_id : EntityId,
@@ -225,43 +207,36 @@ fn GapSubmessage::new_owned(
 }
 
 ///|
-/// Return the GAP flags.
 pub fn GapSubmessage::flags(self : GapSubmessage) -> Byte {
   self.flags
 }
 
 ///|
-/// Return the GAP reader entity identifier.
 pub fn GapSubmessage::reader_id(self : GapSubmessage) -> EntityId {
   self.reader_id
 }
 
 ///|
-/// Return the GAP writer entity identifier.
 pub fn GapSubmessage::writer_id(self : GapSubmessage) -> EntityId {
   self.writer_id
 }
 
 ///|
-/// Return the first sequence number covered by the GAP.
 pub fn GapSubmessage::gap_start(self : GapSubmessage) -> Int64 {
   self.gap_start
 }
 
 ///|
-/// Return the base sequence number of the GAP bitmap.
 pub fn GapSubmessage::gap_list_base(self : GapSubmessage) -> Int64 {
   self.gap_list_base
 }
 
 ///|
-/// Return the number of valid bits in the GAP bitmap.
 pub fn GapSubmessage::gap_list_num_bits(self : GapSubmessage) -> UInt32 {
   self.gap_list_num_bits
 }
 
 ///|
-/// Return the words of the GAP bitmap.
 pub fn GapSubmessage::gap_list_bitmap(self : GapSubmessage) -> Array[UInt32] {
   let result : Array[UInt32] = []
   for word in self.gap_list_bitmap {
@@ -271,11 +246,6 @@ pub fn GapSubmessage::gap_list_bitmap(self : GapSubmessage) -> Array[UInt32] {
 }
 
 ///|
-/// Return whether a sequence number is declared irrelevant by this GAP.
-///
-/// Bitmap membership is checked in 64-bit sequence-number space before the
-/// offset is narrowed to an index; the earlier narrowing allowed a sequence
-/// number more than 2^32 past `gapList.base` to alias a bitmap bit.
 pub fn GapSubmessage::contains_sequence(
   self : GapSubmessage,
   sequence_number : Int64,
@@ -352,7 +322,6 @@ fn AckNackSubmessage::new_owned(
 }
 
 ///|
-/// Mark an ACKNACK as final.
 pub fn AckNackSubmessage::with_final(
   self : AckNackSubmessage,
 ) -> AckNackSubmessage {
@@ -360,37 +329,31 @@ pub fn AckNackSubmessage::with_final(
 }
 
 ///|
-/// Return the ACKNACK flags.
 pub fn AckNackSubmessage::flags(self : AckNackSubmessage) -> Byte {
   self.flags
 }
 
 ///|
-/// Return the ACKNACK reader entity identifier.
 pub fn AckNackSubmessage::reader_id(self : AckNackSubmessage) -> EntityId {
   self.reader_id
 }
 
 ///|
-/// Return the ACKNACK writer entity identifier.
 pub fn AckNackSubmessage::writer_id(self : AckNackSubmessage) -> EntityId {
   self.writer_id
 }
 
 ///|
-/// Return the base sequence number of the ACKNACK bitmap.
 pub fn AckNackSubmessage::bitmap_base(self : AckNackSubmessage) -> Int64 {
   self.bitmap_base
 }
 
 ///|
-/// Return the number of valid bits in the ACKNACK bitmap.
 pub fn AckNackSubmessage::num_bits(self : AckNackSubmessage) -> UInt32 {
   self.num_bits
 }
 
 ///|
-/// Return the words of the ACKNACK bitmap.
 pub fn AckNackSubmessage::bitmap(self : AckNackSubmessage) -> Array[UInt32] {
   self.bitmap.copy()
 }
@@ -402,7 +365,6 @@ pub fn bitmap_contains(bitmap : Array[UInt32], offset : Int32) -> Bool {
 }
 
 ///|
-/// Return the ACKNACK count.
 pub fn AckNackSubmessage::count(self : AckNackSubmessage) -> UInt32 {
   self.count
 }
@@ -424,7 +386,6 @@ fn reliability_read_i64(
 }
 
 ///|
-/// Serialize the HEARTBEAT body without its four-byte submessage header.
 pub fn HeartbeatSubmessage::to_payload(self : HeartbeatSubmessage) -> Bytes {
   let bytes : Array[Byte] = []
   let reader_id = self.reader_id.to_bytes()
@@ -438,7 +399,6 @@ pub fn HeartbeatSubmessage::to_payload(self : HeartbeatSubmessage) -> Bytes {
 }
 
 ///|
-/// Wrap the HEARTBEAT body in an RTPS submessage.
 pub fn HeartbeatSubmessage::to_submessage(
   self : HeartbeatSubmessage,
 ) -> Submessage {
@@ -446,7 +406,6 @@ pub fn HeartbeatSubmessage::to_submessage(
 }
 
 ///|
-/// Build an RTPS message containing this HEARTBEAT.
 pub fn HeartbeatSubmessage::to_message(
   self : HeartbeatSubmessage,
   guid_prefix : GuidPrefix,
@@ -458,7 +417,6 @@ pub fn HeartbeatSubmessage::to_message(
 }
 
 ///|
-/// Parse a HEARTBEAT submessage.
 pub fn HeartbeatSubmessage::from_submessage(
   submessage : Submessage,
 ) -> Result[HeartbeatSubmessage, @errors.RosError] {
@@ -505,7 +463,6 @@ pub fn HeartbeatSubmessage::from_submessage(
 }
 
 ///|
-/// Serialize the ACKNACK body without its four-byte submessage header.
 pub fn AckNackSubmessage::to_payload(self : AckNackSubmessage) -> Bytes {
   let bytes : Array[Byte] = []
   let reader_id = self.reader_id.to_bytes()
@@ -522,13 +479,11 @@ pub fn AckNackSubmessage::to_payload(self : AckNackSubmessage) -> Bytes {
 }
 
 ///|
-/// Wrap the ACKNACK body in an RTPS submessage.
 pub fn AckNackSubmessage::to_submessage(self : AckNackSubmessage) -> Submessage {
   Submessage::new(AckNack, self.flags, self.to_payload())
 }
 
 ///|
-/// Build an RTPS message containing this ACKNACK.
 pub fn AckNackSubmessage::to_message(
   self : AckNackSubmessage,
   guid_prefix : GuidPrefix,
@@ -540,7 +495,6 @@ pub fn AckNackSubmessage::to_message(
 }
 
 ///|
-/// Parse an ACKNACK submessage.
 pub fn AckNackSubmessage::from_submessage(
   submessage : Submessage,
 ) -> Result[AckNackSubmessage, @errors.RosError] {
@@ -607,7 +561,6 @@ pub fn AckNackSubmessage::from_submessage(
 }
 
 ///|
-/// Serialize the GAP body without its four-byte submessage header.
 pub fn GapSubmessage::to_payload(self : GapSubmessage) -> Bytes {
   let bytes : Array[Byte] = []
   let reader_id = self.reader_id.to_bytes()
@@ -624,13 +577,11 @@ pub fn GapSubmessage::to_payload(self : GapSubmessage) -> Bytes {
 }
 
 ///|
-/// Wrap the GAP body in an RTPS submessage.
 pub fn GapSubmessage::to_submessage(self : GapSubmessage) -> Submessage {
   Submessage::new(Gap, self.flags, self.to_payload())
 }
 
 ///|
-/// Build an RTPS message containing this GAP.
 pub fn GapSubmessage::to_message(
   self : GapSubmessage,
   guid_prefix : GuidPrefix,
@@ -642,7 +593,6 @@ pub fn GapSubmessage::to_message(
 }
 
 ///|
-/// Parse a GAP submessage.
 pub fn GapSubmessage::from_submessage(
   submessage : Submessage,
 ) -> Result[GapSubmessage, @errors.RosError] {

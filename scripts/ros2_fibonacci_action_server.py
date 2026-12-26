@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""A deterministic ROS 2 Fibonacci action server for MoonBit interop tests."""
 
 import os
 import time

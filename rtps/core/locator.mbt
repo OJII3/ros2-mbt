@@ -1,17 +1,13 @@
 ///|
-/// The size of an RTPS Locator_t value in bytes.
 pub const LOCATOR_LENGTH : Int32 = 24
 
 ///|
-/// Locator kind for UDP over IPv4.
 pub const LOCATOR_KIND_UDP_V4 : Int32 = 1
 
 ///|
-/// Locator kind for UDP over IPv6.
 pub const LOCATOR_KIND_UDP_V6 : Int32 = 2
 
 ///|
-/// An RTPS locator containing a transport kind, port, and 16-byte address.
 #derive(Eq, Debug)
 pub struct Locator {
   kind : Int32
@@ -26,7 +22,6 @@ pub extend Locator with Eq::{not_equal, equal}
 pub extend Locator with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create a locator from its wire-format fields.
 pub fn Locator::new(
   kind : Int32,
   port : UInt32,
@@ -44,7 +39,6 @@ pub fn Locator::new(
 }
 
 ///|
-/// Create a UDP/IPv4 locator from a four-byte network address.
 pub fn Locator::udp_v4(
   address : Bytes,
   port : UInt32,
@@ -78,25 +72,21 @@ pub fn Locator::udp_v4(
 }
 
 ///|
-/// Return the locator kind.
 pub fn Locator::kind(self : Locator) -> Int32 {
   self.kind
 }
 
 ///|
-/// Return the locator port.
 pub fn Locator::port(self : Locator) -> UInt32 {
   self.port
 }
 
 ///|
-/// Return the locator address bytes.
 pub fn Locator::address(self : Locator) -> Bytes {
   self.address
 }
 
 ///|
-/// Serialize an RTPS Locator_t using little-endian integer fields.
 pub fn Locator::to_bytes(self : Locator) -> Bytes {
   let kind = self.kind.reinterpret_as_uint()
   let port = self.port
@@ -115,7 +105,6 @@ pub fn Locator::to_bytes(self : Locator) -> Bytes {
 }
 
 ///|
-/// Parse one RTPS Locator_t value.
 pub fn Locator::from_bytes(input : Bytes) -> Result[Locator, @errors.RosError] {
   if input.length() != LOCATOR_LENGTH {
     return Err(@errors.RosError::protocol("an RTPS locator is 24 bytes"))

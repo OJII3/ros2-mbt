@@ -1,30 +1,25 @@
 ///|
-/// Public interface for this example message helper.
 pub struct AddTwoIntsRequest {
   priv a : Int64
   priv b : Int64
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn AddTwoIntsRequest::new(a : Int64, b : Int64) -> AddTwoIntsRequest {
   { a, b, }
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn AddTwoIntsRequest::a(self : AddTwoIntsRequest) -> Int64 {
   self.a
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn AddTwoIntsRequest::b(self : AddTwoIntsRequest) -> Int64 {
   self.b
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn AddTwoIntsRequest::write_cdr(
   self : AddTwoIntsRequest,
   writer : @cdr.Writer,
@@ -35,7 +30,6 @@ pub fn AddTwoIntsRequest::write_cdr(
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn AddTwoIntsRequest::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[AddTwoIntsRequest, @errors.RosError] {
@@ -51,7 +45,6 @@ pub fn AddTwoIntsRequest::read_cdr(
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn AddTwoIntsRequest::to_cdr_bytes(
   self : AddTwoIntsRequest,
 ) -> Result[Bytes, @errors.RosError] {
@@ -63,7 +56,6 @@ pub fn AddTwoIntsRequest::to_cdr_bytes(
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn AddTwoIntsRequest::from_cdr_bytes(
   input : Bytes,
 ) -> Result[AddTwoIntsRequest, @errors.RosError] {
@@ -86,7 +78,6 @@ pub fn AddTwoIntsRequest::from_cdr_bytes(
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn AddTwoIntsRequest::type_support() -> Result[
   @ros.RosMessageType[AddTwoIntsRequest],
   @errors.RosError,
@@ -104,25 +95,21 @@ pub fn AddTwoIntsRequest::type_support() -> Result[
 }
 
 ///|
-/// Public interface for this example message helper.
 pub struct AddTwoIntsResponse {
   priv sum : Int64
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn AddTwoIntsResponse::new(sum : Int64) -> AddTwoIntsResponse {
   { sum, }
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn AddTwoIntsResponse::sum(self : AddTwoIntsResponse) -> Int64 {
   self.sum
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn AddTwoIntsResponse::write_cdr(
   self : AddTwoIntsResponse,
   writer : @cdr.Writer,
@@ -132,7 +119,6 @@ pub fn AddTwoIntsResponse::write_cdr(
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn AddTwoIntsResponse::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[AddTwoIntsResponse, @errors.RosError] {
@@ -144,7 +130,6 @@ pub fn AddTwoIntsResponse::read_cdr(
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn AddTwoIntsResponse::to_cdr_bytes(
   self : AddTwoIntsResponse,
 ) -> Result[Bytes, @errors.RosError] {
@@ -156,7 +141,6 @@ pub fn AddTwoIntsResponse::to_cdr_bytes(
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn AddTwoIntsResponse::from_cdr_bytes(
   input : Bytes,
 ) -> Result[AddTwoIntsResponse, @errors.RosError] {
@@ -179,7 +163,6 @@ pub fn AddTwoIntsResponse::from_cdr_bytes(
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn AddTwoIntsResponse::type_support() -> Result[
   @ros.RosMessageType[AddTwoIntsResponse],
   @errors.RosError,
@@ -197,7 +180,6 @@ pub fn AddTwoIntsResponse::type_support() -> Result[
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn add_two_ints_service_type() -> Result[
   @ros.RosServiceType[AddTwoIntsRequest, AddTwoIntsResponse],
   @errors.RosError,

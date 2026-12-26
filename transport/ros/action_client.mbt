@@ -1,13 +1,8 @@
 ///|
-/// A ROS 2 action client composed from three runtime service clients and two
-/// runtime subscriptions.
-///
 /// Creation only allocates the runtime handles and does not require a running
-/// participant driver. The typed methods exchange typed goal, result, and
-/// feedback values; the `*_payload` methods accept and return serialized CDR.
-/// Each request/response operation uses `timeout_ms` as a deadline for both
-/// the endpoint match wait and the response wait. Feedback and status
-/// subscription waits remain open-ended.
+/// participant driver. Each request/response operation uses `timeout_ms` as a
+/// deadline for both the endpoint match wait and the response wait. Feedback
+/// and status subscription waits remain open-ended.
 pub struct RosActionClient {
   priv participant : @runtime.DdsParticipant
   priv action : @ros_endpoints.RosAction
@@ -35,20 +30,17 @@ priv struct RosActionStatusSample {
 }
 
 ///|
-/// A goal submitted through a `RosActionClient`.
 pub struct RosActionGoalHandle {
   priv goal_id : Bytes
   priv accepted : Bool
 }
 
 ///|
-/// Return the action goal identifier.
 pub fn RosActionGoalHandle::goal_id(self : RosActionGoalHandle) -> Bytes {
   self.goal_id
 }
 
 ///|
-/// Return whether the action goal was accepted.
 pub fn RosActionGoalHandle::accepted(self : RosActionGoalHandle) -> Bool {
   self.accepted
 }
@@ -61,7 +53,6 @@ pub struct RosActionResult[ResultMsg] {
 }
 
 ///|
-/// Return the `GoalStatus` code returned with an action result.
 pub fn[ResultMsg] RosActionResult::status(
   self : RosActionResult[ResultMsg],
 ) -> Int32 {
@@ -69,7 +60,6 @@ pub fn[ResultMsg] RosActionResult::status(
 }
 
 ///|
-/// Return the action result value.
 pub fn[ResultMsg] RosActionResult::result(
   self : RosActionResult[ResultMsg],
 ) -> ResultMsg {
@@ -77,7 +67,6 @@ pub fn[ResultMsg] RosActionResult::result(
 }
 
 ///|
-/// Return whether the result status is `SUCCEEDED`.
 pub fn[ResultMsg] RosActionResult::succeeded(
   self : RosActionResult[ResultMsg],
 ) -> Bool {
@@ -108,8 +97,6 @@ fn ros_action_status_qos() -> @rmw.Qos {
 }
 
 ///|
-/// Wait until `predicate` accepts the current match state, the client closes,
-/// or `timeout_ms` elapses.
 async fn RosActionClient::wait_ready(
   self : RosActionClient,
   predicate : () -> Bool,
@@ -147,9 +134,7 @@ async fn RosActionClient::wait_ready(
 }
 
 ///|
-/// Wait until SendGoal can be delivered and feedback/status publications are
-/// matched so the server's status and feedback are not lost.
-async fn RosActionClient::wait_for_send_goal_ready(
+async fn RosActionClient::wait_for_send_goal_and_feedback_status_ready(
   self : RosActionClient,
   deadline : Int64,
   timeout_ms : Int32,
@@ -159,7 +144,7 @@ async fn RosActionClient::wait_for_send_goal_ready(
   let status_subscription = self.status_subscription
   self.wait_ready(
     fn() {
-      ros_client_matched(send_goal_client) &&
+      ros_client_has_bidirectional_match(send_goal_client) &&
       ros_subscription_matched(feedback_subscription) &&
       ros_subscription_matched(status_subscription)
     },
@@ -169,11 +154,6 @@ async fn RosActionClient::wait_for_send_goal_ready(
 }
 
 ///|
-/// Create an action client from runtime handles.
-///
-/// This only allocates the handles and never waits for discovery or a running
-/// participant driver; `timeout_ms` is stored and used by the operations that
-/// wait for the matching endpoints.
 fn RosActionClient::create(
   participant : @runtime.DdsParticipant,
   action : @ros_endpoints.RosAction,
@@ -341,7 +321,6 @@ fn RosActionClient::shutdown_with_node(self : RosActionClient) -> Unit {
 }
 
 ///|
-/// Return the action descriptor used by this client.
 pub fn RosActionClient::action(
   self : RosActionClient,
 ) -> @ros_endpoints.RosAction {
@@ -406,7 +385,6 @@ async fn ros_action_client_request_until(
 }
 
 ///|
-/// Send a raw serialized SendGoal request and return its raw response.
 pub async fn RosActionClient::request_send_goal_payload(
   self : RosActionClient,
   serialized_request : Bytes,
@@ -415,7 +393,8 @@ pub async fn RosActionClient::request_send_goal_payload(
     return Err(message)
   }
   let deadline = @async.now() + self.timeout_ms.to_int64()
-  match self.wait_for_send_goal_ready(deadline, self.timeout_ms) {
+  match
+    self.wait_for_send_goal_and_feedback_status_ready(deadline, self.timeout_ms) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
@@ -430,7 +409,6 @@ pub async fn RosActionClient::request_send_goal_payload(
 }
 
 ///|
-/// Encode and submit a typed goal, returning its reusable goal handle.
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::send_goal(
   self : RosActionClient,
   action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
@@ -448,7 +426,6 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::send_goal(
 }
 
 ///|
-/// Submit raw serialized goal payload bytes and return their goal handle.
 pub async fn RosActionClient::send_goal_payload(
   self : RosActionClient,
   goal_id : Bytes,
@@ -484,7 +461,6 @@ pub async fn RosActionClient::send_goal_payload(
 }
 
 ///|
-/// Send a raw serialized GetResult request and return its raw response.
 pub async fn RosActionClient::request_get_result_payload(
   self : RosActionClient,
   serialized_request : Bytes,
@@ -501,7 +477,6 @@ pub async fn RosActionClient::request_get_result_payload(
 }
 
 ///|
-/// Request cancellation of one goal and decode the standard ROS response.
 pub async fn RosActionClient::request_cancel_goal(
   self : RosActionClient,
   goal_id : Bytes,
@@ -529,7 +504,6 @@ pub async fn RosActionClient::request_cancel_goal(
 }
 
 ///|
-/// Cancel an accepted goal using its handle and typed action descriptor.
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::cancel_goal(
   self : RosActionClient,
   action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
@@ -549,7 +523,6 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::cancel_goal(
 }
 
 ///|
-/// Request and decode the typed result for an accepted goal handle.
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::get_result(
   self : RosActionClient,
   action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
@@ -566,7 +539,6 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::get_result(
 }
 
 ///|
-/// Request the raw action-specific result payload for an accepted goal.
 pub async fn RosActionClient::get_result_payload(
   self : RosActionClient,
   goal : RosActionGoalHandle,
@@ -609,7 +581,6 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_decode_get_result_response(
 }
 
 ///|
-/// Receive the next raw FeedbackMessage payload for `goal_id`.
 pub async fn RosActionClient::receive_feedback_payload(
   self : RosActionClient,
   goal_id : Bytes,
@@ -674,7 +645,6 @@ pub async fn RosActionClient::receive_feedback_payload(
 }
 
 ///|
-/// Receive and decode the next typed feedback sample for a goal identifier.
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::receive_feedback(
   self : RosActionClient,
   action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
@@ -707,7 +677,6 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::receive_feedback(
 }
 
 ///|
-/// Receive the raw feedback payload for an accepted goal handle.
 pub async fn RosActionClient::receive_goal_feedback_payload(
   self : RosActionClient,
   goal : RosActionGoalHandle,
@@ -740,7 +709,6 @@ pub async fn RosActionClient::receive_goal_feedback_payload(
 }
 
 ///|
-/// Receive and decode the typed feedback sample for an accepted goal handle.
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::receive_goal_feedback(
   self : RosActionClient,
   action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
@@ -760,7 +728,6 @@ pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::receive_goal_feed
 }
 
 ///|
-/// Receive the next status entry for `goal_id` from GoalStatusArray samples.
 pub async fn RosActionClient::receive_next_goal_status(
   self : RosActionClient,
   goal_id : Bytes,
@@ -826,7 +793,6 @@ pub async fn RosActionClient::receive_next_goal_status(
 }
 
 ///|
-/// Wait until `goal_id` reaches Succeeded, Canceled, or Aborted.
 pub async fn RosActionClient::receive_terminal_goal_status(
   self : RosActionClient,
   goal_id : Bytes,
@@ -849,7 +815,6 @@ pub async fn RosActionClient::receive_terminal_goal_status(
 }
 
 ///|
-/// Wait for an accepted goal handle to reach a terminal status.
 pub async fn RosActionClient::receive_goal_terminal_status(
   self : RosActionClient,
   goal : RosActionGoalHandle,
@@ -865,7 +830,6 @@ pub async fn RosActionClient::receive_goal_terminal_status(
 }
 
 ///|
-/// Receive statuses for `goal_id` until `expected_status` is published.
 pub async fn RosActionClient::receive_goal_status(
   self : RosActionClient,
   goal_id : Bytes,

@@ -1,13 +1,10 @@
 ///|
-/// A typed ROS 2 topic pairing a topic descriptor with a message codec.
 pub struct RosTopicType[T] {
   priv topic : RosTopic
   priv message_type : @message_type.RosMessageType[T]
 }
 
 ///|
-/// Create a typed topic descriptor and check that the message identity
-/// matches the topic's ROS type.
 pub fn[T] RosTopicType::new(
   topic : RosTopic,
   message_type : @message_type.RosMessageType[T],
@@ -23,7 +20,6 @@ pub fn[T] RosTopicType::new(
 }
 
 ///|
-/// Validate a ROS topic name and pair it with a message codec descriptor.
 pub fn[T] RosTopicType::from_name(
   ros_name : String,
   message_type : @message_type.RosMessageType[T],
@@ -37,13 +33,11 @@ pub fn[T] RosTopicType::from_name(
 }
 
 ///|
-/// Return the underlying topic descriptor.
 pub fn[T] RosTopicType::topic(self : RosTopicType[T]) -> RosTopic {
   self.topic
 }
 
 ///|
-/// Return the message codec descriptor.
 pub fn[T] RosTopicType::message_type(
   self : RosTopicType[T],
 ) -> @message_type.RosMessageType[T] {
@@ -51,7 +45,6 @@ pub fn[T] RosTopicType::message_type(
 }
 
 ///|
-/// Encode a message for this topic.
 pub fn[T] RosTopicType::encode(
   self : RosTopicType[T],
   message : T,
@@ -60,7 +53,6 @@ pub fn[T] RosTopicType::encode(
 }
 
 ///|
-/// Decode a message received on this topic.
 pub fn[T] RosTopicType::decode(
   self : RosTopicType[T],
   payload : Bytes,

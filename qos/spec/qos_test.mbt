@@ -74,13 +74,11 @@ test "qos spec profile composes policies and duration matches" {
     Unspecified,
   )
   assert_true(base.compatible_with(requested))
-  // An unspecified offered deadline does not satisfy a finite request.
   assert_false(
     base.compatible_with(
       profile(Reliable, Volatile, Automatic, [0], Finite(1UL, 0UL), Unspecified),
     ),
   )
-  // A remote ambiguous infinite request accepts an unspecified local offer.
   assert_true(
     base.compatible_with(
       profile(
@@ -93,13 +91,11 @@ test "qos spec profile composes policies and duration matches" {
       ),
     ),
   )
-  // A remote ambiguous infinite offer does not satisfy a finite local request.
   assert_false(
     profile(Reliable, Volatile, Automatic, [0], AmbiguousInfinite, Unspecified).compatible_with(
       profile(Reliable, Volatile, Automatic, [0], Finite(1UL, 0UL), Unspecified),
     ),
   )
-  // Liveliness ordering is enforced.
   assert_false(
     profile(Reliable, Volatile, Automatic, [0], Unspecified, Unspecified).compatible_with(
       profile(
@@ -112,7 +108,6 @@ test "qos spec profile composes policies and duration matches" {
       ),
     ),
   )
-  // Disjoint data representations are incompatible.
   assert_false(
     profile(Reliable, Volatile, Automatic, [2], Unspecified, Unspecified).compatible_with(
       requested,

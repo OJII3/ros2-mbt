@@ -1,5 +1,4 @@
 ///|
-/// Sans-I/O best-effort RTPS writer state.
 pub struct DataWriterState {
   priv guid_prefix : GuidPrefix
   priv vendor_id : VendorId
@@ -10,7 +9,6 @@ pub struct DataWriterState {
 }
 
 ///|
-/// RTPS writer state settings without socket I/O.
 pub(all) struct RtpsWriterStateConfig {
   guid_prefix : GuidPrefix
   vendor_id : VendorId
@@ -20,7 +18,6 @@ pub(all) struct RtpsWriterStateConfig {
 }
 
 ///|
-/// Create a Sans-I/O best-effort writer state.
 pub fn DataWriterState::new(
   config : RtpsWriterStateConfig,
 ) -> Result[DataWriterState, @errors.RosError] {
@@ -42,7 +39,6 @@ pub fn DataWriterState::new(
 }
 
 ///|
-/// Configure the remote participant prefix used in INFO_DST.
 pub fn DataWriterState::with_reader_prefix(
   self : DataWriterState,
   prefix : GuidPrefix,
@@ -62,13 +58,11 @@ fn DataWriterState::message_for_reader(
 }
 
 ///|
-/// Return the sequence number that will be used by the next write.
 pub fn DataWriterState::next_sequence_number(self : DataWriterState) -> Int64 {
   self.next_sequence_number
 }
 
 ///|
-/// Encode one best-effort payload at the next sequence number without I/O.
 pub fn DataWriterState::messages_for_write(
   self : DataWriterState,
   serialized_payload : Bytes,
@@ -77,8 +71,6 @@ pub fn DataWriterState::messages_for_write(
 }
 
 ///|
-/// Encode one best-effort payload at an explicit sequence number without
-/// changing the writer's sequence state.
 pub fn DataWriterState::messages_for_write_at(
   self : DataWriterState,
   sequence_number : Int64,
@@ -126,7 +118,6 @@ pub fn DataWriterState::messages_for_write_at(
 }
 
 ///|
-/// Advance past an explicitly sequenced write.
 pub fn DataWriterState::commit_write_at(
   self : DataWriterState,
   sequence_number : Int64,
@@ -150,7 +141,6 @@ pub fn DataWriterState::commit_write_at(
 }
 
 ///|
-/// Mark the current sample sent and advance to the next sequence number.
 pub fn DataWriterState::commit_write(self : DataWriterState) -> Unit {
   self.next_sequence_number += 1L
 }

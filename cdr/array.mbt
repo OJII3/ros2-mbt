@@ -1,5 +1,4 @@
 ///|
-/// Read a CDR fixed-size `float64` array without a length prefix.
 pub fn Reader::read_f64_array(
   self : Reader,
   length : Int32,
@@ -37,7 +36,6 @@ pub fn Reader::read_f64_array(
 }
 
 ///|
-/// Read a CDR `float64` sequence with a uint32 length prefix.
 pub fn Reader::read_f64_sequence(
   self : Reader,
 ) -> Result[Array[Double], @errors.RosError] {
@@ -51,7 +49,6 @@ pub fn Reader::read_f64_sequence(
 }
 
 ///|
-/// Read a CDR fixed-size `float32` array without a length prefix.
 pub fn Reader::read_f32_array(
   self : Reader,
   length : Int32,
@@ -89,7 +86,6 @@ pub fn Reader::read_f32_array(
 }
 
 ///|
-/// Read a CDR `float32` sequence with a uint32 length prefix.
 pub fn Reader::read_f32_sequence(
   self : Reader,
 ) -> Result[Array[Float], @errors.RosError] {
@@ -103,7 +99,6 @@ pub fn Reader::read_f32_sequence(
 }
 
 ///|
-/// Read a CDR fixed-size signed 32-bit array without a length prefix.
 pub fn Reader::read_i32_array(
   self : Reader,
   length : Int32,
@@ -137,7 +132,6 @@ pub fn Reader::read_i32_array(
 }
 
 ///|
-/// Read a CDR signed 32-bit sequence with a uint32 length prefix.
 pub fn Reader::read_i32_sequence(
   self : Reader,
 ) -> Result[Array[Int32], @errors.RosError] {
@@ -151,7 +145,6 @@ pub fn Reader::read_i32_sequence(
 }
 
 ///|
-/// Read a CDR fixed-size unsigned 32-bit array without a length prefix.
 pub fn Reader::read_u32_array(
   self : Reader,
   length : Int32,
@@ -185,7 +178,6 @@ pub fn Reader::read_u32_array(
 }
 
 ///|
-/// Read a CDR unsigned 32-bit sequence with a uint32 length prefix.
 pub fn Reader::read_u32_sequence(
   self : Reader,
 ) -> Result[Array[UInt32], @errors.RosError] {
@@ -202,7 +194,6 @@ pub fn Reader::read_u32_sequence(
 const CDR_BULK_ARRAY_THRESHOLD : Int32 = 32
 
 ///|
-/// Write a CDR fixed-size `float64` array without a length prefix.
 pub fn Writer::write_f64_array(
   self : Writer,
   values : ArrayView[Double],
@@ -228,7 +219,6 @@ pub fn Writer::write_f64_array(
 }
 
 ///|
-/// Write a CDR `float64` sequence with a uint32 length prefix.
 pub fn Writer::write_f64_sequence(
   self : Writer,
   values : ArrayView[Double],
@@ -238,7 +228,6 @@ pub fn Writer::write_f64_sequence(
 }
 
 ///|
-/// Write a CDR fixed-size `float32` array without a length prefix.
 pub fn Writer::write_f32_array(
   self : Writer,
   values : ArrayView[Float],
@@ -264,7 +253,6 @@ pub fn Writer::write_f32_array(
 }
 
 ///|
-/// Write a CDR `float32` sequence with a uint32 length prefix.
 pub fn Writer::write_f32_sequence(
   self : Writer,
   values : ArrayView[Float],
@@ -274,7 +262,6 @@ pub fn Writer::write_f32_sequence(
 }
 
 ///|
-/// Write a CDR fixed-size signed 32-bit array without a length prefix.
 pub fn Writer::write_i32_array(
   self : Writer,
   values : ArrayView[Int32],
@@ -300,7 +287,6 @@ pub fn Writer::write_i32_array(
 }
 
 ///|
-/// Write a CDR signed 32-bit sequence with a uint32 length prefix.
 pub fn Writer::write_i32_sequence(
   self : Writer,
   values : ArrayView[Int32],
@@ -310,7 +296,6 @@ pub fn Writer::write_i32_sequence(
 }
 
 ///|
-/// Write a CDR fixed-size unsigned 32-bit array without a length prefix.
 pub fn Writer::write_u32_array(
   self : Writer,
   values : ArrayView[UInt32],
@@ -336,7 +321,6 @@ pub fn Writer::write_u32_array(
 }
 
 ///|
-/// Write a CDR unsigned 32-bit sequence with a uint32 length prefix.
 pub fn Writer::write_u32_sequence(
   self : Writer,
   values : ArrayView[UInt32],

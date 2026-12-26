@@ -1,6 +1,4 @@
 ///|
-/// A parsed ROS action definition containing its goal, result, and feedback
-/// message definitions.
 #derive(Eq, Debug)
 pub struct ActionDefinition {
   priv package_name : String
@@ -17,7 +15,6 @@ pub extend ActionDefinition with Eq::{not_equal, equal}
 pub extend ActionDefinition with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create a validated ROS action definition.
 pub fn ActionDefinition::new(
   package_name : String,
   action_name : String,
@@ -59,38 +56,32 @@ fn rosidl_action_message_identity(
 }
 
 ///|
-/// Return the ROS package name.
 pub fn ActionDefinition::package_name(self : ActionDefinition) -> String {
   self.package_name
 }
 
 ///|
-/// Return the ROS action name.
 pub fn ActionDefinition::action_name(self : ActionDefinition) -> String {
   self.action_name
 }
 
 ///|
-/// Return the goal message definition.
 pub fn ActionDefinition::goal(self : ActionDefinition) -> MessageDefinition {
   self.goal
 }
 
 ///|
-/// Return the result message definition.
 pub fn ActionDefinition::result(self : ActionDefinition) -> MessageDefinition {
   self.result
 }
 
 ///|
-/// Return the feedback message definition.
 pub fn ActionDefinition::feedback(self : ActionDefinition) -> MessageDefinition {
   self.feedback
 }
 
 ///|
-/// Generate MoonBit codecs for an action's goal, result, and feedback
-/// messages. ROS action service wrappers and transport are separate layers.
+/// ROS action service wrappers and transport are separate layers.
 pub fn ActionDefinition::generate_moonbit(
   self : ActionDefinition,
 ) -> Result[String, @errors.RosError] {
@@ -201,10 +192,6 @@ fn ActionDefinition::protocol_messages(
 }
 
 ///|
-/// Parse the three message sections of a ROS `.action` definition.
-///
-/// `nested_types` supplies the nested message type references used by the
-/// goal, result, and feedback definitions and defaults to an empty list.
 pub fn parse_action(
   package_name : String,
   action_name : String,

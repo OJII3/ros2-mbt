@@ -17,7 +17,6 @@ pub struct ServiceRequest {
 }
 
 ///|
-/// Create a serialized service request.
 pub fn ServiceRequest::new(
   payload : Bytes,
   token : RequestToken,
@@ -26,13 +25,11 @@ pub fn ServiceRequest::new(
 }
 
 ///|
-/// Return the serialized request payload.
 pub fn ServiceRequest::payload(self : ServiceRequest) -> Bytes {
   self.payload
 }
 
 ///|
-/// Return the opaque request correlation token.
 pub fn ServiceRequest::token(self : ServiceRequest) -> RequestToken {
   self.token
 }
@@ -52,44 +49,34 @@ pub(open) trait TypeSupport {
 }
 
 ///|
-/// RMW-neutral publisher contract operating on serialized payloads.
 pub(open) trait Publisher {
   /// Enqueue one serialized CDR payload without waiting for I/O.
   fn publish(Self, Bytes) -> Result[Unit, @errors.RosError]
-  /// Return the ROS topic name.
   fn topic_name(Self) -> String
-  /// Return the full ROS type path.
   fn type_name(Self) -> String
   /// Return the RIHS01 type hash, or an empty string when unknown.
   fn type_hash(Self) -> String
-  /// Return the publisher's QoS profile.
   fn qos(Self) -> Qos
   /// Close the publisher without waiting for I/O. Closing is idempotent.
   fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 ///|
-/// RMW-neutral subscription contract operating on serialized payloads.
 pub(open) trait Subscription {
   /// Return one buffered serialized CDR payload without blocking.
   ///
-  /// `Ok(None)` means no sample is currently available. Waiting belongs to the
-  /// runtime layer, not to the RMW contract.
+  /// `Ok(None)` means no sample is currently available.
   fn take_now(Self) -> Result[Bytes?, @errors.RosError]
-  /// Return the ROS topic name.
   fn topic_name(Self) -> String
-  /// Return the full ROS type path.
   fn type_name(Self) -> String
   /// Return the RIHS01 type hash, or an empty string when unknown.
   fn type_hash(Self) -> String
-  /// Return the subscription's QoS profile.
   fn qos(Self) -> Qos
   /// Close the subscription without waiting for I/O. Closing is idempotent.
   fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 ///|
-/// RMW-neutral service client contract operating on serialized payloads.
 pub(open) trait Client {
   /// Enqueue a serialized request and return its correlation token.
   ///
@@ -114,18 +101,14 @@ pub(open) trait Client {
     Bytes?,
     @errors.RosError,
   ]
-  /// Return the ROS service name.
   fn service_name(Self) -> String
-  /// Return the full ROS service type path.
   fn type_name(Self) -> String
-  /// Return the client's QoS profile.
   fn qos(Self) -> Qos
   /// Close the client without waiting for I/O. Closing is idempotent.
   fn close(Self) -> Result[Unit, @errors.RosError]
 }
 
 ///|
-/// RMW-neutral service server contract operating on serialized payloads.
 pub(open) trait Service {
   /// Take one pending serialized request without blocking.
   fn take_request_now(Self) -> Result[ServiceRequest?, @errors.RosError]
@@ -134,11 +117,8 @@ pub(open) trait Service {
   /// Release a taken request that will not be answered, without sending a
   /// response. Discarding is idempotent.
   fn discard_request(Self, ServiceRequest) -> Result[Unit, @errors.RosError]
-  /// Return the ROS service name.
   fn service_name(Self) -> String
-  /// Return the full ROS service type path.
   fn type_name(Self) -> String
-  /// Return the server's QoS profile.
   fn qos(Self) -> Qos
   /// Close the server without waiting for I/O. Closing is idempotent.
   fn close(Self) -> Result[Unit, @errors.RosError]

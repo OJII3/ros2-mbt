@@ -34,9 +34,6 @@ async fn runtime_test_participant(
 }
 
 ///|
-/// Wait until both sides of a publication/subscription pair report a match.
-/// Waiting only on the publisher side can publish before the subscriber has
-/// installed its matched writer target, which makes the test flaky.
 async fn runtime_wait_for_pubsub_match(
   publisher : PublisherHandle,
   subscription : SubscriptionHandle,
@@ -61,7 +58,6 @@ async fn runtime_wait_for_pubsub_match(
 }
 
 ///|
-/// Wait until both sides of a client/service pair report a match.
 async fn runtime_wait_for_service_match(
   client : ClientHandle,
   service : ServiceHandle,
@@ -86,9 +82,6 @@ async fn runtime_wait_for_service_match(
 }
 
 ///|
-/// Wait until the next core deadline is at least `min_remaining_ms` away.
-/// Used by the driver wakeup regression test to place the next SPDP/heartbeat
-/// deadline well beyond the publish-to-take budget.
 async fn runtime_wait_for_deadline_gap(
   participant : DdsParticipant,
   min_remaining_ms : Int64,
@@ -105,7 +98,6 @@ async fn runtime_wait_for_deadline_gap(
 }
 
 ///|
-/// Assert that no two local endpoints share an RTPS GUID.
 fn runtime_test_assert_unique_local_endpoint_guids(
   participant : DdsParticipant,
 ) -> Unit raise {
@@ -118,8 +110,6 @@ fn runtime_test_assert_unique_local_endpoint_guids(
 }
 
 ///|
-/// Assert that the local endpoint for `topic_name` uses the expected entity
-/// kind and lives in the reserved internal key range.
 fn runtime_test_assert_internal_entity(
   participant : DdsParticipant,
   topic_name : String,
@@ -417,9 +407,6 @@ async test "runtime close is idempotent and flushes dispose effects" {
         )
         .unwrap(),
       )
-      // Closing publishes SEDP/SPDP dispose effects and the observer must see
-      // the peer graph drop the closing participant. Single SEDP endpoint
-      // dispose handling is covered by the core tests.
       closing.close().unwrap()
       closing.close().unwrap()
       closing.close().unwrap()
@@ -523,8 +510,6 @@ async test "runtime direct run followed by take succeeds when the task starts pr
     let mut taken : Result[Bytes?, @errors.RosError] = Ok(None)
     let mut take_done = false
     @async.with_task_group() <| group => {
-      // Queue the wait first so it observes `NotSpawned` before either
-      // direct driver task has been scheduled.
       group.spawn_bg(no_wait=true) <| () => {
         taken = subscription.take()
         take_done = true
@@ -624,8 +609,6 @@ async test "runtime driver wakes on publish effects before the next deadline" {
         )
         .unwrap()
       assert_true(runtime_wait_for_pubsub_match(publisher, subscription, 5000))
-      // Place the next SPDP/heartbeat deadline far away, so a driver that only
-      // waits for inbox data or the core deadline cannot deliver within 500 ms.
       assert_true(runtime_wait_for_deadline_gap(publisher_participant, 800L))
       let started = @async.now()
       publisher.publish(b"wake").unwrap()
@@ -678,8 +661,6 @@ async test "runtime internal transient-local endpoints publish and subscribe" {
       assert_eq(subscription.qos(), qos)
       runtime_test_assert_internal_entity(publisher_participant, topic, 0x03)
       runtime_test_assert_internal_entity(subscriber_participant, topic, 0x04)
-      // User endpoints on the same participants must not collide with the
-      // internal endpoint entity ids.
       let user_publisher = publisher_participant
         .create_publisher(
           @rmw.PublisherOptions::new(
@@ -727,7 +708,6 @@ async test "runtime close completes cleanup after cancellation and can rebind po
       "node",
       participant_id=119U,
     ).unwrap()
-    // Hold the send lock so `close` suspends in the middle of its cleanup.
     participant.shared.send_lock.acquire()
     let mut close_result : Result[Unit, @errors.RosError]? = None
     @async.with_task_group() <| group => {
@@ -745,14 +725,10 @@ async test "runtime close completes cleanup after cancellation and can rebind po
       Some(Err(error)) => fail("close failed: " + error.to_string())
       Some(Ok(_)) | None => ()
     }
-    // A cancelled close must not leave `closed` set while sockets and the
-    // driver are still alive: a retry must complete the remaining cleanup.
     participant.close().unwrap()
     assert_true(participant.is_closed())
     assert_true(!participant.is_driver_running())
     assert_true(!participant.is_driver_started())
-    // Rebinding the same participant id only succeeds when the old sockets
-    // were really released.
     let rebound = runtime_test_participant(
       runtime_test_prefix(221),
       "/runtime_cancel_close",
@@ -811,7 +787,6 @@ async test "runtime handle close stays closed and idempotent after a core close 
       participant.shared.core.local_endpoints().length(),
       endpoint_count_before,
     )
-    // A successfully closed handle also removes its endpoint from the core.
     let real = participant
       .create_publisher(
         @rmw.PublisherOptions::new(
@@ -850,11 +825,6 @@ async test "runtime generated guid prefix starts with the vendor id" {
 }
 
 ///|
-/// Publish `sample_count` samples, cancel the publisher driver, and wait until
-/// the subscriber receives every sample. When `pause_before_cancel` is true,
-/// the driver gets one scheduling slice to detach the outbox and start sending
-/// before it is cancelled; otherwise it is cancelled with the effects still
-/// queued in the outbox.
 async fn runtime_test_cancel_driver_flushes(
   publisher_prefix : Byte,
   subscriber_prefix : Byte,
@@ -914,8 +884,6 @@ async fn runtime_test_cancel_driver_flushes(
           publisher.publish(b"runtime cancellation sample").unwrap()
         }
         if pause_before_cancel {
-          // The driver is woken by the publish notifications and runs one
-          // send before yielding back to this task.
           @async.pause()
         }
         sender_group.return_immediately()
@@ -1091,7 +1059,6 @@ async test "runtime service request requires a match and raw wait timeout does n
         Err(error) => assert_eq(error.kind(), InvalidArgument)
         Ok(_) => fail("a current request deadline must be rejected")
       }
-      // A timed-out call cancels its token, so a late response is not queued.
       match client.call(b"call", timeout_ms=50) {
         Err(error) => assert_eq(error.kind(), Timeout)
         Ok(_) => fail("the service call must time out without a response")
@@ -1104,7 +1071,6 @@ async test "runtime service request requires a match and raw wait timeout does n
       service.respond(call_request, b"late call response").unwrap()
       @async.sleep(50)
       assert_eq(client.pending_response_count().unwrap(), 0)
-      // A raw wait timeout only bounds waiting; the token remains outstanding.
       let token = client.request(b"request").unwrap()
       let started = @async.now()
       match client.receive_response(token, timeout_ms=50) {
@@ -1286,9 +1252,6 @@ async test "runtime driver stop wakes blocked waiters with InvalidState" {
           completed += 1
         }
         @async.sleep(10)
-        // Leaving the driver task group cancels the driver task. The
-        // participant stays open, so waiters must wake because the driver
-        // state transitioned to Stopped.
       }
       assert_eq(participant.driver_state(), Stopped)
       assert_eq(service_participant.driver_state(), Stopped)
@@ -1364,9 +1327,6 @@ async test "runtime ensure_driver_ready times out for a spawned driver that neve
       "/runtime_spawned_timeout",
       "node",
     ).unwrap()
-    // Simulate a driver task that was spawned but never scheduled: the state
-    // stays Spawned, so readiness must report InvalidState after the bounded
-    // wait instead of hanging.
     participant.shared.set_driver_state(Spawned)
     let started = @async.now()
     match participant.ensure_driver_ready() {
@@ -1396,9 +1356,6 @@ async test "runtime ensure_driver_ready re-checks state when the wait times out"
         ready = participant.ensure_driver_ready()
         wait_done = true
       }
-      // Let the readiness wait enter its Spawned timeout. The driver then
-      // becomes Running without notifying the change signal, simulating a
-      // transition that races the timeout boundary.
       @async.sleep(500)
       participant.shared.driver_state = Running
       let deadline = @async.now() + 3000L
@@ -1408,7 +1365,6 @@ async test "runtime ensure_driver_ready re-checks state when the wait times out"
     }
     assert_true(wait_done)
     assert_eq(ready, Ok(()))
-    // The driver was only simulated; park it so close does not wait for it.
     participant.shared.set_driver_state(Stopped)
     participant.close().unwrap()
   })

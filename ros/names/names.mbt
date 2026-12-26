@@ -1,5 +1,4 @@
 ///|
-/// ROS 2 entity-name kinds that use distinct DDS topic prefixes.
 #derive(Eq, Debug)
 pub(all) enum DdsTopicKind {
   Topic
@@ -22,7 +21,6 @@ pub const RIHS01_PREFIX : String = "RIHS01_"
 pub const TYPE_HASH_HEX_LENGTH : Int32 = 64
 
 ///|
-/// A validated ROS 2 graph name (topic, service, action, or namespace).
 #derive(Eq, Debug)
 pub struct RosName {
   priv value : String
@@ -98,7 +96,6 @@ fn ros_name_is_valid(value : String) -> Bool {
 }
 
 ///|
-/// Validate and wrap a ROS 2 graph name.
 pub fn RosName::new(value : String) -> Result[RosName, @errors.RosError] {
   if !ros_name_is_valid(value) {
     return Err(
@@ -111,19 +108,16 @@ pub fn RosName::new(value : String) -> Result[RosName, @errors.RosError] {
 }
 
 ///|
-/// Return the name spelling.
 pub fn RosName::value(self : RosName) -> String {
   self.value
 }
 
 ///|
-/// Return whether this name is absolute (starts with `/`).
 pub fn RosName::is_absolute(self : RosName) -> Bool {
   self.value.has_prefix("/")
 }
 
 ///|
-/// Return whether any name token is hidden (starts with `_`).
 pub fn RosName::is_hidden(self : RosName) -> Bool {
   for token in self.value.split("/").collect() {
     if token.has_prefix("_") {
@@ -134,7 +128,6 @@ pub fn RosName::is_hidden(self : RosName) -> Bool {
 }
 
 ///|
-/// Convert this validated ROS name to its DDS topic name.
 pub fn RosName::to_dds_topic_name(
   self : RosName,
   kind : DdsTopicKind,
@@ -152,19 +145,16 @@ pub fn RosName::to_dds_topic_name(
 }
 
 ///|
-/// Return the DDS service request topic name for this ROS service name.
 pub fn RosName::to_dds_service_request_name(self : RosName) -> String {
   self.to_dds_topic_name(ServiceRequest) + "Request"
 }
 
 ///|
-/// Return the DDS service response topic name for this ROS service name.
 pub fn RosName::to_dds_service_response_name(self : RosName) -> String {
   self.to_dds_topic_name(ServiceResponse) + "Reply"
 }
 
 ///|
-/// A validated ROS interface identity (`package/namespace/Type`).
 #derive(Eq, Debug)
 pub struct RosTypeIdentity {
   priv package_name : String
@@ -184,7 +174,6 @@ fn ros_interface_namespace_is_valid(value : String) -> Bool {
 }
 
 ///|
-/// Validate package, interface namespace, and type name components.
 pub fn RosTypeIdentity::new(
   package_name : String,
   interface_namespace : String,
@@ -213,7 +202,6 @@ pub fn RosTypeIdentity::new(
 }
 
 ///|
-/// Parse a ROS type path such as `std_msgs/msg/String`.
 pub fn RosTypeIdentity::parse(
   type_path : String,
 ) -> Result[RosTypeIdentity, @errors.RosError] {
@@ -233,7 +221,6 @@ pub fn RosTypeIdentity::parse(
 }
 
 ///|
-/// Resolve a `.msg` type reference against its owning interface.
 pub fn RosTypeIdentity::resolve_reference(
   owner_package_name : String,
   owner_interface_namespace : String,
@@ -247,31 +234,26 @@ pub fn RosTypeIdentity::resolve_reference(
 }
 
 ///|
-/// Return the ROS package name.
 pub fn RosTypeIdentity::package_name(self : RosTypeIdentity) -> String {
   self.package_name
 }
 
 ///|
-/// Return the ROS interface namespace (`msg`, `srv`, or `action`).
 pub fn RosTypeIdentity::interface_namespace(self : RosTypeIdentity) -> String {
   self.interface_namespace
 }
 
 ///|
-/// Return the ROS type name.
 pub fn RosTypeIdentity::type_name(self : RosTypeIdentity) -> String {
   self.type_name
 }
 
 ///|
-/// Format this identity as a ROS type path (`package/namespace/Type`).
 pub fn RosTypeIdentity::to_type_path(self : RosTypeIdentity) -> String {
   self.package_name + "/" + self.interface_namespace + "/" + self.type_name
 }
 
 ///|
-/// Format this identity as a ROS 2 DDS type name.
 pub fn RosTypeIdentity::to_dds_type_name(self : RosTypeIdentity) -> String {
   self.package_name +
   "::" +
@@ -282,8 +264,6 @@ pub fn RosTypeIdentity::to_dds_type_name(self : RosTypeIdentity) -> String {
 }
 
 ///|
-/// Return a validated copy with a different type name in the same package
-/// and interface namespace.
 pub fn RosTypeIdentity::with_type_name(
   self : RosTypeIdentity,
   type_name : String,
@@ -292,8 +272,6 @@ pub fn RosTypeIdentity::with_type_name(
 }
 
 ///|
-/// A parsed ROS message type reference (`Type`, `package/Type`, or
-/// `package/namespace/Type`).
 #derive(Eq, Debug)
 pub struct RosTypeReference {
   priv package_name : String?
@@ -308,8 +286,6 @@ pub extend RosTypeReference with Eq::{not_equal, equal}
 pub extend RosTypeReference with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Parse a ROS message type reference used by `.msg`, `.srv`, and `.action`
-/// fields.
 pub fn RosTypeReference::parse(
   reference : String,
 ) -> Result[RosTypeReference, @errors.RosError] {
@@ -348,8 +324,6 @@ pub fn RosTypeReference::parse(
 }
 
 ///|
-/// Resolve this reference against an owning package and interface namespace.
-///
 /// Unqualified references use the owner; `package/Type` follows the ROS
 /// convention of referring to a `msg` interface.
 pub fn RosTypeReference::resolve(
@@ -372,19 +346,16 @@ pub fn RosTypeReference::resolve(
 }
 
 ///|
-/// Return whether this reference names a package explicitly.
 pub fn RosTypeReference::is_qualified(self : RosTypeReference) -> Bool {
   self.package_name is Some(_)
 }
 
 ///|
-/// Return the explicit package name, if one was written.
 pub fn RosTypeReference::package_name(self : RosTypeReference) -> String? {
   self.package_name
 }
 
 ///|
-/// Return the explicit interface namespace, if one was written.
 pub fn RosTypeReference::interface_namespace(
   self : RosTypeReference,
 ) -> String? {
@@ -392,13 +363,11 @@ pub fn RosTypeReference::interface_namespace(
 }
 
 ///|
-/// Return the referenced type name.
 pub fn RosTypeReference::type_name(self : RosTypeReference) -> String {
   self.type_name
 }
 
 ///|
-/// A validated ROS 2 RIHS01 type hash.
 #derive(Eq, Debug)
 pub struct RosTypeHash {
   priv value : String
@@ -436,7 +405,6 @@ pub fn ros_type_hash_is_valid(value : String) -> Bool {
 }
 
 ///|
-/// Validate and wrap a ROS 2 type hash.
 pub fn RosTypeHash::new(
   value : String,
 ) -> Result[RosTypeHash, @errors.RosError] {
@@ -451,13 +419,11 @@ pub fn RosTypeHash::new(
 }
 
 ///|
-/// Return the hash spelling.
 pub fn RosTypeHash::value(self : RosTypeHash) -> String {
   self.value
 }
 
 ///|
-/// Convert a ROS name to its DDS topic name.
 pub fn ros_name_to_dds(
   name : String,
   kind : DdsTopicKind,
@@ -470,13 +436,11 @@ pub fn ros_name_to_dds(
 }
 
 ///|
-/// Convert a ROS topic name to its DDS topic name.
 pub fn ros_topic_to_dds(name : String) -> Result[String, @errors.RosError] {
   ros_name_to_dds(name, Topic)
 }
 
 ///|
-/// Convert a ROS service name to its DDS request topic name.
 pub fn ros_service_request_to_dds(
   name : String,
 ) -> Result[String, @errors.RosError] {
@@ -484,7 +448,6 @@ pub fn ros_service_request_to_dds(
 }
 
 ///|
-/// Convert a ROS service name to its DDS response topic name.
 pub fn ros_service_response_to_dds(
   name : String,
 ) -> Result[String, @errors.RosError] {
@@ -492,7 +455,6 @@ pub fn ros_service_response_to_dds(
 }
 
 ///|
-/// Convert a DDS `rt/` topic name to its absolute ROS topic name.
 pub fn dds_topic_to_ros_name(
   dds_name : String,
 ) -> Result[RosName, @errors.RosError] {
@@ -508,8 +470,6 @@ pub fn dds_topic_to_ros_name(
 }
 
 ///|
-/// Convert a ROS interface type to the Fast DDS/Cyclone DDS type name used by
-/// ROS 2.
 pub fn ros_type_to_dds(
   package_name : String,
   interface_namespace : String,
@@ -524,7 +484,6 @@ pub fn ros_type_to_dds(
 }
 
 ///|
-/// Convert a `package/namespace/Type` path to its ROS 2 DDS type name.
 pub fn ros_type_path_to_dds(path : String) -> Result[String, @errors.RosError] {
   let identity = match RosTypeIdentity::parse(path) {
     Ok(value) => value
@@ -534,7 +493,6 @@ pub fn ros_type_path_to_dds(path : String) -> Result[String, @errors.RosError] {
 }
 
 ///|
-/// Parse a ROS 2 DDS type name such as `std_msgs::msg::dds_::String_`.
 pub fn dds_type_to_ros_type(
   dds_type_name : String,
 ) -> Result[RosTypeIdentity, @errors.RosError] {

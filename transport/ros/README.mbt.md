@@ -14,12 +14,6 @@ the DDS-specific helpers that the facade does not expose:
   as runtime `EndpointErrorInfo` values; that runtime type is not re-exported
   by the facade.
 
-The `transport` facade is the curated backend-neutral API. It re-exports the
-wrappers and the ROS data types used by their public signatures (callback
-errors and policies; endpoint, name, topic-kind, message-type, action, and
-parameter descriptors; action and parameter message types and constants; and
-structured errors), and provides `RosNode::new` with default DDS settings. CDR
-codec types such as `@cdr.Reader` and `@cdr.Writer` are intentionally not
-re-exported by the facade; import `cdr` directly for serialization APIs. The
-DDS-specific helpers above are not re-exported by the facade either; import
-`transport/ros` directly when they or explicit DDS configuration are needed.
+The `transport` facade re-exports the high-level wrappers but not the
+DDS-specific helpers above; import `transport/ros` directly when they or
+explicit DDS configuration are needed.

@@ -12,8 +12,6 @@ test "QoS presets mirror ROS 2 profiles" {
   assert_true(default.validate() is Ok(_))
 
   let system_default = Qos::system_default()
-  // This model resolves SYSTEM_DEFAULT to reliable/volatile/KEEP_LAST(10);
-  // ROS 2's actual SYSTEM_DEFAULT is implementation-defined.
   assert_eq(system_default.reliability(), default.reliability())
   assert_eq(system_default.durability(), default.durability())
   assert_eq(system_default.history(), default.history())
@@ -83,9 +81,6 @@ test "QoS compatibility mirrors offered vs requested rules" {
   assert_true(offered_deadline.compatible_with(requested_deadline))
   assert_true(offered_deadline.compatible_with(looser_offered))
   assert_false(looser_offered.compatible_with(requested_deadline))
-  // rmw_dds_common distinguishes an unspecified request from an explicit
-  // infinite duration: U -> F and U -> I fail, while F -> U, I -> U, F -> I,
-  // I -> F, and I -> I follow the finite/infinite order.
   assert_false(reliable.compatible_with(requested_deadline))
   assert_false(reliable.compatible_with(infinite_deadline))
   assert_true(offered_deadline.compatible_with(reliable))
@@ -97,8 +92,6 @@ test "QoS compatibility mirrors offered vs requested rules" {
   let automatic = Qos::reliable().with_liveliness(Automatic)
   let by_node = Qos::reliable().with_liveliness(ManualByNode)
   let by_topic = Qos::reliable().with_liveliness(ManualByTopic)
-  // DDS orders liveliness as AUTOMATIC < MANUAL_BY_PARTICIPANT <
-  // MANUAL_BY_TOPIC; an offered policy must be at least the requested one.
   assert_true(by_topic.compatible_with(by_node))
   assert_false(by_node.compatible_with(by_topic))
   assert_true(by_node.compatible_with(automatic))

@@ -14,7 +14,6 @@ priv struct ChannelRoute {
 }
 
 ///|
-/// ROS topic information read from a ROS 2 MCAP Channel and Schema.
 pub struct BagTopic {
   priv name : String
   priv type_name : String
@@ -23,7 +22,6 @@ pub struct BagTopic {
 }
 
 ///|
-/// Catalog of the ROS 2 topics and channel routes in an MCAP file.
 pub struct BagCatalog {
   priv topics : Array[BagTopic]
   priv route_by_id : Map[UInt16, ChannelRoute]
@@ -31,7 +29,6 @@ pub struct BagCatalog {
 }
 
 ///|
-/// One opaque CDR payload and its recorded log time.
 pub struct BagMessage {
   priv topic_name : String
   priv log_time_ns : UInt64
@@ -39,8 +36,6 @@ pub struct BagMessage {
 }
 
 ///|
-/// A validated topic selection for one bag recording.
-///
 /// The selection is built once by `BagRecording::select_topics`; message
 /// sources test membership against its precomputed set instead of re-scanning
 /// the requested topic list for every message.
@@ -51,7 +46,6 @@ pub struct BagTopicSelection {
 }
 
 ///|
-/// Return whether this selection includes `topic_name`.
 pub fn BagTopicSelection::contains(
   self : BagTopicSelection,
   topic_name : String,
@@ -66,13 +60,11 @@ pub fn BagTopicSelection::is_all(self : BagTopicSelection) -> Bool {
 }
 
 ///|
-/// Return the selected topic metadata in selection order.
 pub fn BagTopicSelection::topics(self : BagTopicSelection) -> Array[BagTopic] {
   self.topics.map(fn(topic) { topic.copy() })
 }
 
 ///|
-/// Return the selected ROS topic names in selection order.
 pub fn BagTopicSelection::names(self : BagTopicSelection) -> Array[String] {
   self.topics.map(fn(topic) { topic.name() })
 }
@@ -301,9 +293,6 @@ pub struct McapMessageSource {
 }
 
 ///|
-/// Construct a source from an already-opened reader and the catalog belonging
-/// to the same file. Kept package-private so callers cannot pair an unrelated
-/// reader and catalog.
 fn McapMessageSource::new_owned(
   handle : @fs.File,
   reader : @mcap.Reader,
@@ -326,7 +315,6 @@ pub fn McapMessageSource::close(self : McapMessageSource) -> Unit {
 }
 
 ///|
-/// Return whether the source has reached the end of its file.
 pub fn McapMessageSource::is_exhausted(self : McapMessageSource) -> Bool {
   self.exhausted
 }
@@ -389,13 +377,11 @@ fn BagTopic::copy(self : BagTopic) -> BagTopic {
 }
 
 ///|
-/// Return the topics contained in this catalog.
 pub fn BagCatalog::topics(self : BagCatalog) -> Array[BagTopic] {
   self.topics.map(fn(topic) { topic.copy() })
 }
 
 ///|
-/// Return the ROS topic name.
 pub fn BagTopic::name(self : BagTopic) -> String {
   self.name
 }
@@ -419,7 +405,6 @@ pub fn BagTopic::qos_profiles(self : BagTopic) -> Array[String] {
 }
 
 ///|
-/// Return the ROS topic name of a recorded message.
 pub fn BagMessage::topic_name(self : BagMessage) -> String {
   self.topic_name
 }

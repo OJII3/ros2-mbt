@@ -18,8 +18,6 @@ pub fn duration_is_valid(
 }
 
 ///|
-/// Classify an RMW duration into the three states shared with the SEDP
-/// matcher.
 fn duration_state_of(
   sec : UInt64,
   nsec : UInt64,
@@ -35,8 +33,7 @@ fn duration_state_of(
 
 ///|
 /// Scale an RMW nanosecond component into 2^-32 second units so the shared
-/// duration matcher can compare it with a DDS duration fraction. The mapping
-/// is monotonic for every valid nanosecond component.
+/// duration matcher can compare it with a DDS duration fraction.
 fn duration_nsec_to_fraction(nsec : UInt64) -> UInt64 {
   nsec * 4294967296UL / 1_000_000_000UL
 }

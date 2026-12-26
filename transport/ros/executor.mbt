@@ -1,5 +1,4 @@
 ///|
-/// Policy for a subscription or timer callback that returns an error.
 #derive(Eq, Debug)
 pub(all) enum CallbackErrorPolicy {
   /// Record the error and keep the executor loop running.
@@ -9,7 +8,6 @@ pub(all) enum CallbackErrorPolicy {
 }
 
 ///|
-/// Identify which kind of callback failed.
 #derive(Eq, Debug)
 pub(all) enum CallbackErrorSource {
   /// A subscription callback for the given ROS topic name.
@@ -19,7 +17,6 @@ pub(all) enum CallbackErrorSource {
 }
 
 ///|
-/// One subscription or timer callback failure observed by the executor.
 #derive(Eq, Debug)
 pub struct CallbackError {
   priv source : CallbackErrorSource
@@ -39,57 +36,41 @@ fn CallbackError::new(
 }
 
 ///|
-/// Return the callback that failed.
 pub fn CallbackError::source(self : CallbackError) -> CallbackErrorSource {
   self.source
 }
 
 ///|
-/// Return the ROS namespace of the node that owns the callback.
 pub fn CallbackError::node_namespace(self : CallbackError) -> String {
   self.node_namespace
 }
 
 ///|
-/// Return the ROS name of the node that owns the callback.
 pub fn CallbackError::node_name(self : CallbackError) -> String {
   self.node_name
 }
 
 ///|
-/// Return the structured callback error.
 pub fn CallbackError::error(self : CallbackError) -> @errors.RosError {
   self.error
 }
 
 ///|
-/// Bounded capacity of the executor callback error queue.
 const EXECUTOR_CALLBACK_ERROR_CAPACITY : Int32 = 64
 
 ///|
-/// Maximum number of samples delivered to one subscription in a single
-/// executor pass. A subscription with more queued samples is processed over
-/// multiple passes, yielding between passes so timers and other subscriptions
-/// are not starved.
 const EXECUTOR_SAMPLES_PER_SUBSCRIPTION : Int32 = 8
 
 ///|
-/// Drive ROS node drivers, subscription callbacks, and user timers.
+/// Subscription callbacks and timer callbacks run sequentially on the executor
+/// loop; runtime handle operations and service/action waits remain available
+/// from other tasks while it runs.
 ///
-/// `spin` starts each node's runtime participant driver in a task group and
-/// runs a single loop that waits for runtime change signals, timer changes,
-/// and the next user timer deadline. Subscription callbacks and timer
-/// callbacks run sequentially on that loop; runtime handle operations and
-/// service/action waits remain available from other tasks while it runs.
-///
-/// Each pass runs due user timers first and then processes at most
-/// `EXECUTOR_SAMPLES_PER_SUBSCRIPTION` samples per subscription. If queued
-/// samples remain, the loop yields with `@async.pause()` before the next pass.
-/// Shutdown is checked at the start of every pass and between callbacks, and
-/// each callback races the executor shutdown signal so a slow async callback
-/// cannot block shutdown. A callback that loses that race is cancelled;
-/// callbacks that must finish cleanup can wrap that work in
-/// `@async.protect_from_cancel`. Callbacks still run one at a time.
+/// Shutdown is checked between callbacks, and each callback races the executor
+/// shutdown signal so a slow async callback cannot block shutdown. A callback
+/// that loses that race is cancelled; callbacks that must finish cleanup can
+/// wrap that work in `@async.protect_from_cancel`. Callbacks still run one at a
+/// time.
 pub struct Executor {
   priv nodes : Array[RosNode]
   priv mut running : Bool
@@ -101,7 +82,6 @@ pub struct Executor {
 }
 
 ///|
-/// Create an executor with no nodes attached.
 pub fn Executor::new() -> Executor {
   {
     nodes: [],
@@ -115,7 +95,7 @@ pub fn Executor::new() -> Executor {
 }
 
 ///|
-/// Set how the executor handles a callback error. The default is `Continue`.
+/// The default is `Continue`.
 pub fn Executor::set_callback_error_policy(
   self : Executor,
   policy : CallbackErrorPolicy,
@@ -124,7 +104,6 @@ pub fn Executor::set_callback_error_policy(
 }
 
 ///|
-/// Return the current callback error policy.
 pub fn Executor::callback_error_policy(self : Executor) -> CallbackErrorPolicy {
   self.callback_error_policy
 }
@@ -138,8 +117,6 @@ pub fn Executor::take_callback_errors(self : Executor) -> Array[CallbackError] {
 }
 
 ///|
-/// Record a callback error in the bounded queue, dropping the oldest entry on
-/// overflow.
 fn Executor::record_callback_error(
   self : Executor,
   error : CallbackError,
@@ -216,7 +193,6 @@ pub fn Executor::shutdown(self : Executor) -> Unit {
 }
 
 ///|
-/// Detach all nodes so they can be attached to another executor.
 fn Executor::release_nodes(self : Executor) -> Unit {
   for node in self.nodes {
     node.executor_attached = false
@@ -288,17 +264,6 @@ pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
 }
 
 ///|
-/// Wait until every open attached node's participant driver is running.
-///
-/// The wait is event-driven. It captures the shutdown version and each open
-/// participant's change version, inspects the driver state, and waits for the
-/// shutdown signal or any participant change. Driver transitions notify the
-/// participant change signal, so no polling is needed.
-///
-/// A closed node is skipped. An open node whose participant is closed, or
-/// whose driver is `NotSpawned` or `Stopped`, can never become ready and
-/// returns `InvalidState` instead of spinning. An executor that was shut down
-/// during startup returns `Ok` so the loop can observe the shutdown.
 async fn Executor::wait_for_drivers_ready(
   self : Executor,
 ) -> Result[Unit, @errors.RosError] {
@@ -355,20 +320,12 @@ async fn Executor::wait_for_drivers_ready(
 }
 
 ///|
-/// Outcome of racing one callback against the executor shutdown signal.
 priv enum CallbackOutcome {
-  /// The callback returned its result before shutdown was requested.
   CallbackDone(Result[Unit, @errors.RosError])
-  /// Shutdown won the race and the callback task was cancelled.
   CallbackCancelled
 }
 
 ///|
-/// Run one subscription or timer callback while racing the executor shutdown
-/// signal. If shutdown wins, `@async.any` cancels the callback task so a slow
-/// callback cannot delay shutdown. Callbacks still run one at a time; a
-/// callback that must finish cleanup can wrap it in
-/// `@async.protect_from_cancel`.
 async fn Executor::run_callback(
   self : Executor,
   callback : async () -> Result[Unit, @errors.RosError],
@@ -387,13 +344,6 @@ async fn Executor::run_callback(
 }
 
 ///|
-/// Execute due timers and one budgeted slice of queued subscription samples.
-///
-/// Due timers run first so a busy subscription cannot starve them. Each
-/// subscription receives at most `EXECUTOR_SAMPLES_PER_SUBSCRIPTION` samples
-/// per pass, and all subscriptions are visited in one pass before yielding.
-/// Returns `true` when at least one subscription still has queued samples that
-/// were not delivered because its budget was exhausted.
 async fn Executor::process_ready(
   self : Executor,
 ) -> Result[Bool, @errors.RosError] {
@@ -473,21 +423,13 @@ async fn Executor::process_ready(
         state.active &&
         !state.direct_take &&
         !executor_node_unavailable(node) {
-        match state.handle.queue_length() {
-          Ok(length) => if length > 0 { more_work = true }
-          // Be conservative when the queue length cannot be read: run
-          // another pass so queued samples are not stranded.
-          Err(_) => more_work = true
+        if subscription_may_have_queued_samples(state) {
+          more_work = true
         }
       }
     }
   }
   if !more_work && !self.should_stop() {
-    // A sample can arrive on a subscription that was already visited while a
-    // later callback in this pass was awaiting. Re-check every active
-    // callback-driven subscription before reporting that no work remains so
-    // such a sample is processed by the next pass instead of waiting for an
-    // unrelated notification.
     for node in self.nodes {
       if executor_node_unavailable(node) {
         continue
@@ -496,10 +438,8 @@ async fn Executor::process_ready(
         if !state.active || state.direct_take {
           continue
         }
-        match state.handle.queue_length() {
-          Ok(length) => if length > 0 { more_work = true }
-          // Be conservative when the queue length cannot be read.
-          Err(_) => more_work = true
+        if subscription_may_have_queued_samples(state) {
+          more_work = true
         }
       }
     }
@@ -508,12 +448,16 @@ async fn Executor::process_ready(
 }
 
 ///|
-/// Compute the next deadline for a timer anchored to its previous deadline.
-///
-/// The result is `previous_deadline_ms + period_ms`, advanced by whole periods
-/// until it is strictly greater than `now_ms`. Ticks that elapsed while the
-/// executor was busy are skipped instead of being fired in a burst; the timer
-/// callback runs at most once per executor pass.
+fn subscription_may_have_queued_samples(
+  state : RosNodeSubscriptionState,
+) -> Bool {
+  match state.handle.queue_length() {
+    Ok(length) => length > 0
+    Err(_) => true
+  }
+}
+
+///|
 fn executor_next_timer_deadline(
   previous_deadline_ms : Int64,
   period_ms : Int32,
@@ -532,12 +476,6 @@ fn executor_next_timer_deadline(
 }
 
 ///|
-/// Run each user timer whose deadline has elapsed once and reschedule it.
-///
-/// The new deadline is anchored to the previous deadline so timer drift does
-/// not accumulate. If the new deadline is already in the past, missed ticks
-/// are skipped by advancing to the next future deadline; a timer never fires
-/// more than once in a pass.
 async fn Executor::process_timers(
   self : Executor,
 ) -> Result[Unit, @errors.RosError] {
@@ -592,7 +530,6 @@ async fn Executor::process_timers(
 }
 
 ///|
-/// Return the earliest deadline among all active user timers.
 fn Executor::next_timer_deadline(self : Executor) -> Int64? {
   let mut next : Int64? = None
   for node in self.nodes {
@@ -616,22 +553,16 @@ fn Executor::next_timer_deadline(self : Executor) -> Int64? {
 }
 
 ///|
-/// Return whether a node can no longer run callbacks because the node or its
-/// runtime participant is closed.
 fn executor_node_unavailable(node : RosNode) -> Bool {
   node.closed || node.participant.is_closed()
 }
 
 ///|
-/// Return whether an executor pass must stop: shutdown was requested or no
-/// open node remains.
 fn Executor::should_stop(self : Executor) -> Bool {
   self.shutdown_requested || self.all_nodes_closed()
 }
 
 ///|
-/// Return whether every attached node has been closed or its runtime
-/// participant is closed.
 fn Executor::all_nodes_closed(self : Executor) -> Bool {
   for node in self.nodes {
     if !executor_node_unavailable(node) {
@@ -642,15 +573,8 @@ fn Executor::all_nodes_closed(self : Executor) -> Bool {
 }
 
 ///|
-/// Wait for a runtime change, timer change, shutdown request, or the next
-/// timer deadline, then process ready work again.
 async fn Executor::spin_loop(self : Executor) -> Result[Unit, @errors.RosError] {
   while true {
-    // Capture the change versions before the pass. Callbacks awaited during
-    // the pass may let notifications (for example a sample arriving on a
-    // subscription already visited) bump these versions. Recording the
-    // versions first means the wait below returns immediately for such a
-    // notification instead of absorbing it.
     let shutdown_version = self.shutdown_signal.version
     let versions : Array[(UInt64, UInt64)] = []
     for node in self.nodes {
@@ -666,8 +590,6 @@ async fn Executor::spin_loop(self : Executor) -> Result[Unit, @errors.RosError] 
       return Ok(())
     }
     if more_work {
-      // Queued samples remain beyond this pass's budget. Yield instead of
-      // spinning synchronously so other tasks and timers get a chance to run.
       @async.pause()
       continue
     }

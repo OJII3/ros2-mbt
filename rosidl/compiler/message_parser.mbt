@@ -98,10 +98,6 @@ pub fn parse_message(
 }
 
 ///|
-/// Parse a ROS service definition into request and response message codecs.
-///
-/// `nested_types` supplies the nested message type references used by both
-/// the request and response definitions and defaults to an empty list.
 pub fn parse_service(
   package_name : String,
   service_name : String,

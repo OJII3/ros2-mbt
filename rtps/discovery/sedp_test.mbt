@@ -36,8 +36,6 @@ fn sedp_test_octet_sequence_be(value : Bytes) -> Bytes {
 }
 
 ///|
-/// Build a publication or subscription that carries PID_DEADLINE only when a
-/// deadline is supplied; an omitted parameter means the DDS infinite default.
 fn sedp_test_deadline_endpoint(
   kind : @discovery.SedpEndpointKind,
   deadline : (Int32, UInt32)?,
@@ -67,9 +65,6 @@ fn sedp_test_deadline_endpoint(
 }
 
 ///|
-/// Build a publication or subscription that carries PID_LIVELINESS only when a
-/// lease is supplied; an omitted parameter means the DDS infinite default. The
-/// liveliness kind is always automatic so only the lease duration varies.
 fn sedp_test_liveliness_endpoint(
   kind : @discovery.SedpEndpointKind,
   lease : (Int32, UInt32)?,
@@ -641,14 +636,10 @@ test "SEDP deadline parameters follow the three-state offered/requested rule" {
     Some((2, 0U)),
   )
 
-  // An offered (0, 0) deadline only satisfies an unspecified request, so it is
-  // incompatible with the omitted parameter's DDS infinite default.
   assert_false(
     unspecified_publication.qos_compatible_with(infinite_subscription).unwrap(),
   )
 
-  // A requested (0, 0) deadline accepts any offered duration, including the
-  // omitted parameter's infinite default and another unspecified duration.
   assert_true(
     infinite_publication.qos_compatible_with(unspecified_subscription).unwrap(),
   )
@@ -661,7 +652,6 @@ test "SEDP deadline parameters follow the three-state offered/requested rule" {
     finite_publication.qos_compatible_with(unspecified_subscription).unwrap(),
   )
 
-  // An offered (0, 0) deadline does not satisfy a finite request.
   assert_false(
     unspecified_publication.qos_compatible_with(finite_subscription).unwrap(),
   )
@@ -696,9 +686,6 @@ test "SEDP liveliness lease parameters follow the three-state offered/requested 
     Some((2, 0U)),
   )
 
-  // An offered (0, 0) lease only satisfies an unspecified request, so it is
-  // incompatible with the omitted parameter's DDS infinite default and with a
-  // finite request.
   assert_false(
     unspecified_publication.qos_compatible_with(infinite_subscription).unwrap(),
   )
@@ -708,9 +695,6 @@ test "SEDP liveliness lease parameters follow the three-state offered/requested 
     .unwrap(),
   )
 
-  // A requested (0, 0) lease accepts any offered duration, including the
-  // omitted parameter's infinite default, a finite lease, and another
-  // unspecified lease.
   assert_true(
     infinite_publication.qos_compatible_with(unspecified_subscription).unwrap(),
   )
@@ -725,8 +709,6 @@ test "SEDP liveliness lease parameters follow the three-state offered/requested 
     .unwrap(),
   )
 
-  // Finite offered leases must not exceed finite requested leases, and the
-  // omitted parameter's infinite default is ordered after every finite lease.
   assert_true(
     one_second_publication
     .qos_compatible_with(two_seconds_subscription)
@@ -1053,7 +1035,6 @@ test "SEDP parses PID_LIFESPAN and rejects malformed lifespan" {
     "std_msgs::msg::dds_::String_",
   ).unwrap()
   let default_qos = endpoint.qos().unwrap()
-  // A missing PID_LIFESPAN reports the DDS infinite default.
   assert_eq(default_qos.lifespan_seconds(), 0x7FFFFFFF)
   assert_eq(default_qos.lifespan_fraction(), 0xFFFFFFFFU)
 

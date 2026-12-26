@@ -1,5 +1,4 @@
 ///|
-/// Return whether two ROS action descriptors describe the same action.
 fn ros_action_matches(
   left : @ros_endpoints.RosAction,
   right : @ros_endpoints.RosAction,

@@ -1,6 +1,4 @@
 ///|
-/// Convenience facade re-exporting every public RTPS wire and discovery API
-/// from `rtps/core` and `rtps/discovery`.
 
 ///|
 pub using @core {

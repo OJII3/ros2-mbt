@@ -592,7 +592,6 @@ test "DdsCore replays user data that arrives before the remote publication is di
       0L,
     )
     .unwrap()
-  // Hold the publisher SEDP announcement so the subscriber sees DATA first.
   let held_discovery : Array[Effect] = []
   let immediate : Array[Effect] = []
   for effect in a.core.take_effects() {
@@ -608,7 +607,6 @@ test "DdsCore replays user data that arrives before the remote publication is di
   core_test_deliver_effects(a, b, a.core.take_effects(), 0L)
   assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 0)
   assert_eq(b.core.pending_unmatched.length(), 1)
-  // Processing the publication SEDP creates the reader target and replays DATA.
   core_test_deliver_effects(a, b, held_discovery, 0L)
   assert_eq(b.core.subscription_matched_publication_count(sub_id).unwrap(), 1)
   assert_eq(b.core.pending_unmatched.length(), 0)

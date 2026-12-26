@@ -15,5 +15,5 @@ preferred_target = "native"
 description = "A small DDS/RTPS compatibility layer for MoonBit and ROS 2"
 
 options(
-  warnings: "+all@all",
+  warnings: "+all@all-missing_doc",
 )

@@ -2,7 +2,6 @@
 const TEST_RECEIVE_TIMEOUT_MS : Int32 = 5_000
 
 ///|
-/// A valid RIHS01 type hash for tests that do not exercise type matching.
 const TEST_TYPE_HASH : String = "RIHS01_1111111111111111111111111111111111111111111111111111111111111111"
 
 ///|
@@ -33,9 +32,6 @@ async fn test_wait_executor_running(executor : Executor) -> Unit {
 }
 
 ///|
-/// Return whether the subscription has matched at least one remote
-/// publication. Tests wait for both sides of a match before publishing so a
-/// publish is never sent before the subscriber endpoint is discovered.
 fn test_subscription_matched(subscription : RosSubscriptionHandle) -> Bool {
   match subscription.state.handle.matched_publication_count() {
     Ok(count) => count > 0

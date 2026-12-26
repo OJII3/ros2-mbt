@@ -1,5 +1,4 @@
 ///|
-/// Generate request and response MoonBit CDR codecs for a ROS service.
 pub fn ServiceDefinition::generate_moonbit(
   self : ServiceDefinition,
 ) -> Result[String, @errors.RosError] {
@@ -28,7 +27,6 @@ pub fn ServiceDefinition::generate_moonbit(
 }
 
 ///|
-/// Generate a MoonBit struct and CDR codec for a parsed message definition.
 pub fn MessageDefinition::generate_moonbit(
   self : MessageDefinition,
 ) -> Result[String, @errors.RosError] {

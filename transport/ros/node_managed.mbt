@@ -1,6 +1,4 @@
 ///|
-/// Create a managed endpoint and adopt it into this node unless the node
-/// closed while the endpoint was being created.
 fn[T] RosNode::create_managed_endpoint_sync(
   self : RosNode,
   create : () -> Result[T, @errors.RosError],
@@ -23,7 +21,6 @@ fn[T] RosNode::create_managed_endpoint_sync(
 }
 
 ///|
-/// Create a service client backed by a runtime `ClientHandle`.
 pub fn RosNode::create_service_client(
   self : RosNode,
   service : @ros_endpoints.RosService,
@@ -47,7 +44,6 @@ pub fn RosNode::create_service_client(
 }
 
 ///|
-/// Create a typed service client backed by a runtime `ClientHandle`.
 pub fn[Req, Res] RosNode::create_service_client_for(
   self : RosNode,
   service_type : @ros_endpoints.RosServiceType[Req, Res],
@@ -62,7 +58,6 @@ pub fn[Req, Res] RosNode::create_service_client_for(
 }
 
 ///|
-/// Create a service server backed by a runtime `ServiceHandle`.
 pub fn RosNode::create_service_server(
   self : RosNode,
   service : @ros_endpoints.RosService,
@@ -84,7 +79,6 @@ pub fn RosNode::create_service_server(
 }
 
 ///|
-/// Create a typed service server backed by a runtime `ServiceHandle`.
 pub fn[Req, Res] RosNode::create_service_server_for(
   self : RosNode,
   service_type : @ros_endpoints.RosServiceType[Req, Res],
@@ -97,12 +91,6 @@ pub fn[Req, Res] RosNode::create_service_server_for(
 }
 
 ///|
-/// Create an action client backed by runtime service and topic handles.
-///
-/// Creation only allocates the handles and does not wait for discovery or a
-/// running participant driver. `timeout_ms` is stored and bounds the waits
-/// performed by `send_goal`, `get_result`, `cancel_goal`, and the other
-/// operations that require matched endpoints.
 pub fn RosNode::create_action_client(
   self : RosNode,
   action : @ros_endpoints.RosAction,
@@ -119,7 +107,6 @@ pub fn RosNode::create_action_client(
 }
 
 ///|
-/// Create a typed action client backed by runtime handles.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_client_for(
   self : RosNode,
   action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
@@ -130,10 +117,6 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_client_for(
 }
 
 ///|
-/// Create an action server backed by runtime service and topic handles.
-///
-/// The server creates its handles immediately and does not wait for a remote
-/// action client to be discovered.
 pub fn RosNode::create_action_server(
   self : RosNode,
   action : @ros_endpoints.RosAction,
@@ -147,7 +130,6 @@ pub fn RosNode::create_action_server(
 }
 
 ///|
-/// Create a typed action server backed by runtime handles.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_server_for(
   self : RosNode,
   action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
@@ -157,13 +139,6 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_server_for(
 }
 
 ///|
-/// Create a parameter client backed by the six standard `rcl_interfaces`
-/// runtime service clients of `target`.
-///
-/// Creation only allocates the runtime service client handles and does not
-/// wait for discovery or a running participant driver. `timeout_ms` is stored
-/// and bounds the bidirectional match wait performed by each parameter
-/// operation before it sends its request.
 pub fn RosNode::create_parameter_client(
   self : RosNode,
   target : String,

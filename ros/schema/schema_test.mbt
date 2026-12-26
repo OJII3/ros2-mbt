@@ -192,8 +192,6 @@ async test "built-in schema hashes match generated message type hashes" {
 
 ///|
 async test "built-in schema hashes match canonical ROS hashes for messages without generated packages" {
-  // `unique_identifier_msgs/msg/UUID` has no generated message package; it is
-  // also exercised as a nested dependency of `action_msgs/msg/GoalInfo`.
   let cases : Array[(String, String)] = [
     (
       "unique_identifier_msgs/msg/UUID", "RIHS01_1b8e8aca958cbea28fe6ef60bf6c19b683c97a9ef60bb34752067d0f2f7ab437",
@@ -245,7 +243,6 @@ async test "loader rejects a mismatched or malformed advertised type hash" {
     }
     Ok(_) => fail("expected malformed type hash to fail")
   }
-  // Endpoints that advertise no hash fall back to type-name resolution.
   let resolved = match loader.load_message_schema_for(identity) {
     Ok(value) => value
     Err(message) => fail(message.to_string())

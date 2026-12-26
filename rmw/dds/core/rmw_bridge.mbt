@@ -1,10 +1,7 @@
 ///|
-/// Decode a DDS seconds/fraction duration into the ROS time model.
-///
 /// The DDS infinite sentinel `(0x7FFFFFFF, 0xFFFFFFFF)` maps to
 /// `rmw::Duration::infinite()`. A DDS `(0, 0)` duration is read back as
-/// `rmw::Duration::unspecified()`; converting unspecified or infinite values
-/// back to DDS normalizes them to the infinite sentinel.
+/// `rmw::Duration::unspecified()`.
 fn dds_duration_to_rmw(
   seconds : Int32,
   fraction : UInt32,
@@ -555,18 +552,6 @@ pub fn related_endpoint_guid(
 }
 
 ///|
-/// Find the response endpoint paired with a service request endpoint.
-///
-/// The primary lookup uses PID_RELATED_ENTITY_GUID from the request endpoint
-/// and requires the response endpoint kind (reads pair with writes) and
-/// service identity to match. Both sides' PID_RELATED_ENTITY_GUID must agree:
-/// when the response carries a relation, it must be well-formed and point back
-/// to the request. When the relation is present but malformed or does not
-/// resolve to a valid response, no pair is produced. Only when the request's
-/// PID_RELATED_ENTITY_GUID is absent does the lookup fall back to selecting the
-/// first unused response with the same service name, type, and expected kind
-/// deterministically by endpoint GUID; a response whose own relation is
-/// malformed or points to a different request is skipped.
 fn rmw_service_response_matches_request(
   request : @rtps_discovery.SedpEndpointData,
   response : @rtps_discovery.SedpEndpointData,
@@ -579,6 +564,18 @@ fn rmw_service_response_matches_request(
 }
 
 ///|
+/// Find the response endpoint paired with a service request endpoint.
+///
+/// The primary lookup uses PID_RELATED_ENTITY_GUID from the request endpoint
+/// and requires the response endpoint kind (reads pair with writes) and
+/// service identity to match. Both sides' PID_RELATED_ENTITY_GUID must agree:
+/// when the response carries a relation, it must be well-formed and point back
+/// to the request. When the relation is present but malformed or does not
+/// resolve to a valid response, no pair is produced. Only when the request's
+/// PID_RELATED_ENTITY_GUID is absent does the lookup fall back to selecting the
+/// first unused response with the same service name, type, and expected kind
+/// deterministically by endpoint GUID; a response whose own relation is
+/// malformed or points to a different request is skipped.
 fn rmw_find_service_response(
   request : @rtps_discovery.SedpEndpointData,
   responses : Array[@rtps_discovery.SedpEndpointData],
@@ -728,13 +725,8 @@ pub fn rmw_graph_from_endpoints(
     let request_writer = rmw_endpoint_is_writer(request)
     let request_gid = request.endpoint_guid()
     let response_gid = response.endpoint_guid()
-    // ROS 2 service endpoint GIDs are reported reader first, writer second.
     let reader_gid = if request_writer { response_gid } else { request_gid }
     let writer_gid = if request_writer { request_gid } else { response_gid }
-    // QoS profiles follow the same reader-first, writer-second order as the
-    // GIDs. A client's reader is its response endpoint and its writer is its
-    // request endpoint; a service server's reader is its request endpoint and
-    // its writer is its response endpoint.
     let (reader_qos, writer_qos) = if request_writer {
       (response_qos, request_qos)
     } else {

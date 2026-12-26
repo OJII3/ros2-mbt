@@ -1,5 +1,4 @@
 ///|
-/// Return the `builtin_interfaces/msg/Time` wire identity and codecs.
 pub fn Time::type_support() -> Result[
   @message_type.RosMessageType[Time],
   @errors.RosError,
@@ -17,7 +16,6 @@ pub fn Time::type_support() -> Result[
 }
 
 ///|
-/// Return the `builtin_interfaces/msg/Duration` wire identity and codecs.
 pub fn Duration::type_support() -> Result[
   @message_type.RosMessageType[Duration],
   @errors.RosError,

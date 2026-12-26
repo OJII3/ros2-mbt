@@ -1,5 +1,4 @@
 ///|
-/// A ROS 2 service mapped to its request and response DDS topics.
 #derive(Eq, Debug)
 pub struct RosService {
   priv ros_name : @names.RosName
@@ -33,7 +32,6 @@ pub extend RosServicePayloadHeader with Eq::{not_equal, equal}
 pub extend RosServicePayloadHeader with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create a service payload header.
 pub fn RosServicePayloadHeader::new(
   client_id : UInt64,
   sequence_number : Int64,
@@ -42,7 +40,6 @@ pub fn RosServicePayloadHeader::new(
 }
 
 ///|
-/// Return the service client identifier.
 pub fn RosServicePayloadHeader::client_id(
   self : RosServicePayloadHeader,
 ) -> UInt64 {
@@ -50,7 +47,6 @@ pub fn RosServicePayloadHeader::client_id(
 }
 
 ///|
-/// Return the service request sequence number.
 pub fn RosServicePayloadHeader::sequence_number(
   self : RosServicePayloadHeader,
 ) -> Int64 {
@@ -108,8 +104,6 @@ pub fn ros_service_payload_from_cdr(
 }
 
 ///|
-/// Create a service descriptor from validated ROS service name and interface
-/// identity.
 pub fn RosService::new(
   ros_name : @names.RosName,
   service_identity : @names.RosTypeIdentity,
@@ -145,7 +139,6 @@ pub fn RosService::new(
 }
 
 ///|
-/// Validate a `ros_name`, package, and service name and create a descriptor.
 pub fn RosService::from_name(
   ros_name : String,
   package_name : String,
@@ -165,19 +158,16 @@ pub fn RosService::from_name(
 }
 
 ///|
-/// Return the ROS service name.
 pub fn RosService::ros_name(self : RosService) -> String {
   self.ros_name.value()
 }
 
 ///|
-/// Return the validated ROS service name.
 pub fn RosService::name(self : RosService) -> @names.RosName {
   self.ros_name
 }
 
 ///|
-/// Return the service's interface identity.
 pub fn RosService::service_identity(
   self : RosService,
 ) -> @names.RosTypeIdentity {
@@ -185,7 +175,6 @@ pub fn RosService::service_identity(
 }
 
 ///|
-/// Return the request message interface identity.
 pub fn RosService::request_identity(
   self : RosService,
 ) -> @names.RosTypeIdentity {
@@ -193,7 +182,6 @@ pub fn RosService::request_identity(
 }
 
 ///|
-/// Return the response message interface identity.
 pub fn RosService::response_identity(
   self : RosService,
 ) -> @names.RosTypeIdentity {
@@ -201,25 +189,21 @@ pub fn RosService::response_identity(
 }
 
 ///|
-/// Return the DDS request topic name.
 pub fn RosService::dds_request_name(self : RosService) -> String {
   self.dds_request_name
 }
 
 ///|
-/// Return the DDS response topic name.
 pub fn RosService::dds_response_name(self : RosService) -> String {
   self.dds_response_name
 }
 
 ///|
-/// Return the DDS request type name.
 pub fn RosService::dds_request_type_name(self : RosService) -> String {
   self.dds_request_type_name
 }
 
 ///|
-/// Return the DDS response type name.
 pub fn RosService::dds_response_type_name(self : RosService) -> String {
   self.dds_response_type_name
 }

@@ -1,5 +1,4 @@
 ///|
-/// Return the `std_msgs/msg/Header` wire identity and codecs.
 pub fn Header::type_support() -> Result[
   @message_type.RosMessageType[Header],
   @errors.RosError,
@@ -17,7 +16,6 @@ pub fn Header::type_support() -> Result[
 }
 
 ///|
-/// Return the `std_msgs/msg/StringMessage` wire identity and codecs.
 pub fn StringMessage::type_support() -> Result[
   @message_type.RosMessageType[StringMessage],
   @errors.RosError,

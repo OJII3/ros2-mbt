@@ -24,7 +24,9 @@ fn DdsCore::handle_discovery_events(
       Publication(publication) =>
         if publication.endpoint_guid().prefix() !=
           self.participant_guid().prefix() {
-          let normalized = self.normalize_discovered_endpoint(publication)
+          let normalized = self.normalize_discovered_endpoint_locators(
+            publication,
+          )
           self.discovery_graph.ingest(Publication(normalized))
           graph_changed = true
           subscriptions_need_reconcile = true
@@ -32,7 +34,9 @@ fn DdsCore::handle_discovery_events(
       Subscription(subscription) =>
         if subscription.endpoint_guid().prefix() !=
           self.participant_guid().prefix() {
-          let normalized = self.normalize_discovered_endpoint(subscription)
+          let normalized = self.normalize_discovered_endpoint_locators(
+            subscription,
+          )
           self.discovery_graph.ingest(Subscription(normalized))
           graph_changed = true
           publishers_need_reconcile = true
@@ -143,10 +147,7 @@ fn core_locator_has_unspecified_address(locator : @rtps_core.Locator) -> Bool {
 }
 
 ///|
-/// Fill in endpoint locators from the owning participant's defaults when the
-/// SEDP endpoint omitted them, and replace unspecified addresses with the
-/// participant's default unicast address.
-fn DdsCore::normalize_discovered_endpoint(
+fn DdsCore::normalize_discovered_endpoint_locators(
   self : DdsCore,
   endpoint : @rtps_discovery.SedpEndpointData,
 ) -> @rtps_discovery.SedpEndpointData {

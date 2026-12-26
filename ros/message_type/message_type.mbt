@@ -14,7 +14,6 @@ pub struct RosMessageType[T] {
 }
 
 ///|
-/// Create a message descriptor from validated identity, hash, and codecs.
 pub fn[T] RosMessageType::new(
   identity : @names.RosTypeIdentity,
   type_hash : @names.RosTypeHash,
@@ -34,8 +33,6 @@ pub fn[T] RosMessageType::new(
 }
 
 ///|
-/// Validate string metadata and create a message descriptor with complete
-/// standalone and nested CDR codecs.
 pub fn[T] RosMessageType::from_parts(
   package_name : String,
   interface_namespace : String,
@@ -63,7 +60,6 @@ pub fn[T] RosMessageType::from_parts(
 }
 
 ///|
-/// Return this message type's validated ROS interface identity.
 pub fn[T] RosMessageType::identity(
   self : RosMessageType[T],
 ) -> @names.RosTypeIdentity {
@@ -71,19 +67,16 @@ pub fn[T] RosMessageType::identity(
 }
 
 ///|
-/// Return this message type's validated ROS type hash.
 pub fn[T] RosMessageType::hash(self : RosMessageType[T]) -> @names.RosTypeHash {
   self.type_hash
 }
 
 ///|
-/// Return this message type's ROS package name.
 pub fn[T] RosMessageType::package_name(self : RosMessageType[T]) -> String {
   self.identity.package_name()
 }
 
 ///|
-/// Return this message type's interface namespace (for example `msg`).
 pub fn[T] RosMessageType::interface_namespace(
   self : RosMessageType[T],
 ) -> String {
@@ -91,19 +84,16 @@ pub fn[T] RosMessageType::interface_namespace(
 }
 
 ///|
-/// Return this message type's ROS type name.
 pub fn[T] RosMessageType::type_name(self : RosMessageType[T]) -> String {
   self.identity.type_name()
 }
 
 ///|
-/// Return this message type's RIHS01 type hash spelling.
 pub fn[T] RosMessageType::type_hash(self : RosMessageType[T]) -> String {
   self.type_hash.value()
 }
 
 ///|
-/// Encode a message using this type's CDR codec.
 pub fn[T] RosMessageType::encode(
   self : RosMessageType[T],
   message : T,
@@ -112,7 +102,6 @@ pub fn[T] RosMessageType::encode(
 }
 
 ///|
-/// Decode a message using this type's CDR codec.
 pub fn[T] RosMessageType::decode(
   self : RosMessageType[T],
   payload : Bytes,
@@ -121,7 +110,6 @@ pub fn[T] RosMessageType::decode(
 }
 
 ///|
-/// Write this message's fields into an existing CDR stream.
 pub fn[T] RosMessageType::write_body(
   self : RosMessageType[T],
   writer : @cdr.Writer,
@@ -131,7 +119,6 @@ pub fn[T] RosMessageType::write_body(
 }
 
 ///|
-/// Read this message's fields from an existing CDR stream.
 pub fn[T] RosMessageType::read_body(
   self : RosMessageType[T],
   reader : @cdr.Reader,

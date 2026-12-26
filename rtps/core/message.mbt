@@ -1,5 +1,4 @@
 ///|
-/// An RTPS message containing one fixed header and zero or more submessages.
 #derive(Eq, Debug)
 pub struct Message {
   priv header : Header
@@ -13,37 +12,31 @@ pub extend Message with Eq::{not_equal, equal}
 pub extend Message with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create an RTPS message with the given header.
 pub fn Message::new(header : Header) -> Message {
   { header, submessages: [], }
 }
 
 ///|
-/// Append a submessage to the RTPS message.
 pub fn Message::add(self : Message, submessage : Submessage) -> Unit {
   self.submessages.push(submessage)
 }
 
 ///|
-/// Return the RTPS message header.
 pub fn Message::header(self : Message) -> Header {
   self.header
 }
 
 ///|
-/// Return the RTPS message submessages.
 pub fn Message::submessages(self : Message) -> Array[Submessage] {
   self.submessages.copy()
 }
 
 ///|
-/// Return a read-only view over the RTPS message submessages without copying.
 pub fn Message::submessages_view(self : Message) -> ArrayView[Submessage] {
   self.submessages.exact_view()
 }
 
 ///|
-/// Return a copy with an INFO_DST submessage before the existing submessages.
 pub fn Message::with_destination_guid_prefix(
   self : Message,
   guid_prefix : GuidPrefix,
@@ -82,7 +75,6 @@ pub fn Message::destination_contexts(
 }
 
 ///|
-/// Serialize the RTPS header followed by all submessages.
 pub fn Message::to_bytes(self : Message) -> Result[Bytes, @errors.RosError] {
   let mut capacity = HEADER_LENGTH
   for index in 0..<self.submessages.length() {
@@ -137,7 +129,6 @@ pub fn Message::to_bytes(self : Message) -> Result[Bytes, @errors.RosError] {
 }
 
 ///|
-/// Parse an RTPS message and all of its submessages.
 pub fn Message::from_bytes(input : Bytes) -> Result[Message, @errors.RosError] {
   let header = match Header::from_bytes(input) {
     Ok(value) => value

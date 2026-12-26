@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Check the node API's topic samples and ROS graph identity together."""
 
 import subprocess
 import sys

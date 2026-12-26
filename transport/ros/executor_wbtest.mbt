@@ -108,9 +108,6 @@ async test "executor processes a sample that arrives during a callback pass" {
     let mut release_blocking = false
     let mut blocking_finished = false
     let received : Array[Bytes] = []
-    // Subscription A is created first so a pass visits it, finds it empty,
-    // and then blocks in B's callback. A sample published to A during that
-    // callback must be processed without any unrelated notification.
     let subscription_a = listener
       .create_subscription(
         topic_a,
@@ -147,8 +144,6 @@ async test "executor processes a sample that arrives during a callback pass" {
     let mut stop_drivers = false
     @async.with_task_group() <| group => {
       group.spawn_bg(no_wait=true) <| () => {
-        // The drivers live in their own group so the test can stop them while
-        // the callback pass is blocked.
         @async.with_task_group() <| driver_group => {
           spawn_node_driver(talker, driver_group)
           spawn_node_driver(listener, driver_group)
@@ -181,16 +176,11 @@ async test "executor processes a sample that arrives during a callback pass" {
       publisher_b.publish(b"blocks").unwrap()
       assert_true(test_wait_until(fn() { blocking_started }))
       publisher_a.publish(b"late").unwrap()
-      // Wait until the listener driver queued the late sample and notified
-      // its change signal while B's callback is still blocked.
       assert_true(
         test_wait_until(fn() {
           subscription_a.state.handle.queue_length() is Ok(n) && n >= 1
         }),
       )
-      // Stop both drivers so no periodic discovery or heartbeat notification
-      // can wake the executor. The Stopped transitions also occur while the
-      // callback pass is blocked.
       stop_drivers = true
       assert_true(
         test_wait_until(fn() {
@@ -664,8 +654,6 @@ async test "executor reports running only after every participant driver runs" {
       while !executor.is_running() {
         @async.pause()
       }
-      // The instant `is_running()` becomes true, every open node's driver
-      // must already be running so service/parameter waits cannot reject it.
       assert_true(first.participant.is_driver_running())
       assert_true(second.participant.is_driver_running())
       executor.shutdown()
@@ -714,8 +702,6 @@ async test "parameter wait right after executor becomes ready is not InvalidStat
     }
     assert_eq(spin_result, Ok(()))
     match operation_result {
-      // No parameter server exists here, so the bounded match wait times out.
-      // It must never fail with InvalidState for a missing driver.
       Err(error) => assert_eq(error.kind(), Timeout)
       Ok(_) => fail("the parameter wait must time out without a server")
     }
@@ -803,13 +789,11 @@ async test "executor pass bounds samples per subscription and reports remaining 
       assert_eq(count_b, EXECUTOR_SAMPLES_PER_SUBSCRIPTION)
       assert_eq(subscription_a.state.handle.queue_length().unwrap(), 12)
       assert_eq(subscription_b.state.handle.queue_length().unwrap(), 12)
-      // The next pass gives both subscriptions another bounded slice.
       assert_true(executor.process_ready().unwrap())
       assert_eq(count_a, 16)
       assert_eq(count_b, 16)
       assert_eq(subscription_a.state.handle.queue_length().unwrap(), 4)
       assert_eq(subscription_b.state.handle.queue_length().unwrap(), 4)
-      // The final pass drains the remainder and reports no more work.
       assert_true(!executor.process_ready().unwrap())
       assert_eq(count_a, 20)
       assert_eq(count_b, 20)
@@ -1022,8 +1006,6 @@ async test "executor callback can opt out of shutdown cancellation" {
       publisher.publish(b"protect").unwrap()
       assert_true(test_wait_until(fn() { protected_started }))
       executor.shutdown()
-      // Shutdown must wait for the protected cleanup instead of cancelling
-      // the callback mid-way.
       @async.sleep(50)
       assert_true(!finished)
       assert_true(!spin_done)
@@ -1054,8 +1036,6 @@ async test "executor readiness waits on driver state changes" {
     @async.with_task_group() <| group => {
       spawn_node_driver(node, group)
       assert_eq(node.participant.driver_state(), Spawned)
-      // The wait is event-driven: it awaits the participant change signal
-      // published when the driver enters Running.
       match executor.wait_for_drivers_ready() {
         Ok(_) => ()
         Err(error) => fail("readiness failed: " + error.to_string())

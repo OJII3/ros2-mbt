@@ -1,5 +1,4 @@
 ///|
-/// The kind of endpoint announced by an SEDP sample.
 #derive(Eq, Debug)
 pub(all) enum SedpEndpointKind {
   Publication
@@ -7,23 +6,18 @@ pub(all) enum SedpEndpointKind {
 }
 
 ///|
-/// Entity ID suffix for the SEDP publications writer.
 pub const ENTITYID_SEDP_PUBLICATIONS_WRITER : Byte = 0xC2
 
 ///|
-/// Entity ID suffix for the SEDP publications reader.
 pub const ENTITYID_SEDP_PUBLICATIONS_READER : Byte = 0xC7
 
 ///|
-/// Entity ID suffix for the SEDP subscriptions writer.
 pub const ENTITYID_SEDP_SUBSCRIPTIONS_WRITER : Byte = 0xC2
 
 ///|
-/// Entity ID suffix for the SEDP subscriptions reader.
 pub const ENTITYID_SEDP_SUBSCRIPTIONS_READER : Byte = 0xC7
 
 ///|
-/// Return the builtin SEDP reader used by the remote participant.
 pub fn SedpEndpointKind::builtin_reader_id(
   self : SedpEndpointKind,
 ) -> @core.EntityId {
@@ -36,7 +30,6 @@ pub fn SedpEndpointKind::builtin_reader_id(
 }
 
 ///|
-/// Return the builtin SEDP writer used by the local participant.
 pub fn SedpEndpointKind::builtin_writer_id(
   self : SedpEndpointKind,
 ) -> @core.EntityId {
@@ -49,8 +42,6 @@ pub fn SedpEndpointKind::builtin_writer_id(
 }
 
 ///|
-/// The publications and subscriptions writers use entity keys 0x000003 and
-/// 0x000004 respectively. The entity kind is the ordinary writer kind 0xC2.
 pub fn SedpEndpointKind::from_builtin_writer_id(
   writer_id : @core.EntityId,
 ) -> Result[SedpEndpointKind, @errors.RosError] {
@@ -73,7 +64,6 @@ pub fn SedpEndpointKind::from_builtin_writer_id(
 }
 
 ///|
-/// A common SEDP publication/subscription endpoint sample.
 #derive(Eq, Debug)
 pub struct SedpEndpointData {
   priv kind : SedpEndpointKind
@@ -87,7 +77,6 @@ pub struct SedpEndpointData {
 }
 
 ///|
-/// DDS QoS policies needed for endpoint compatibility checks.
 #derive(Eq, Debug)
 pub struct SedpQos {
   priv reliability : UInt32
@@ -131,7 +120,6 @@ const SEDP_QOS_DURATION_INFINITE_SECONDS : Int32 = 0x7FFFFFFF
 const SEDP_QOS_DURATION_INFINITE_FRACTION : UInt32 = 0xFFFFFFFFU
 
 ///|
-/// Create an SEDP QoS value.
 pub fn SedpQos::new(
   reliability : UInt32,
   durability : UInt32,
@@ -157,7 +145,6 @@ pub fn SedpQos::new(
 }
 
 ///|
-/// Create a QoS value with an explicit offered/requested data representation set.
 pub fn SedpQos::with_data_representation(
   self : SedpQos,
   representations : Array[UInt16],
@@ -166,13 +153,11 @@ pub fn SedpQos::with_data_representation(
 }
 
 ///|
-/// Return a deep copy that shares no mutable data representation array.
 pub fn SedpQos::copy(self : SedpQos) -> SedpQos {
   { ..self, data_representation: self.data_representation.copy(), }
 }
 
 ///|
-/// Set the offered/requested deadline in seconds and nanoseconds.
 pub fn SedpQos::with_deadline(
   self : SedpQos,
   seconds : Int32,
@@ -190,8 +175,6 @@ pub fn SedpQos::with_deadline(
 }
 
 ///|
-/// Mark the offered/requested deadline as unspecified.
-///
 /// The DDS wire value remains the infinite sentinel for interoperability,
 /// while the unspecified state is kept for compatibility decisions before the
 /// value is serialized.
@@ -205,10 +188,6 @@ pub fn SedpQos::with_deadline_unspecified(self : SedpQos) -> SedpQos {
 }
 
 ///|
-/// Set the offered/requested lifespan in seconds and nanoseconds.
-///
-/// The default lifespan is the DDS infinite sentinel, matching the DDS default.
-/// Finite durations and the infinite sentinel are preserved.
 pub fn SedpQos::with_lifespan(
   self : SedpQos,
   seconds : Int32,
@@ -225,7 +204,6 @@ pub fn SedpQos::with_lifespan(
 }
 
 ///|
-/// Set the liveliness policy and lease duration in seconds and nanoseconds.
 pub fn SedpQos::with_liveliness(
   self : SedpQos,
   kind : UInt32,
@@ -250,7 +228,6 @@ pub fn SedpQos::with_liveliness(
 }
 
 ///|
-/// Set the liveliness policy while keeping the infinite lease duration.
 pub fn SedpQos::with_liveliness_infinite_lease(
   self : SedpQos,
   kind : UInt32,
@@ -268,8 +245,6 @@ pub fn SedpQos::with_liveliness_infinite_lease(
 }
 
 ///|
-/// Mark the liveliness lease duration as unspecified while keeping the wire
-/// value at the DDS infinite sentinel.
 pub fn SedpQos::with_liveliness_unspecified_lease(
   self : SedpQos,
   kind : UInt32,
@@ -292,110 +267,88 @@ fn sedp_duration_is_valid(seconds : Int32, nanoseconds : UInt32) -> Bool {
 }
 
 ///|
-/// Return the reliability kind.
 pub fn SedpQos::reliability(self : SedpQos) -> UInt32 {
   self.reliability
 }
 
 ///|
-/// Return the durability kind.
 pub fn SedpQos::durability(self : SedpQos) -> UInt32 {
   self.durability
 }
 
 ///|
-/// Return the history kind.
 pub fn SedpQos::history(self : SedpQos) -> UInt32 {
   self.history
 }
 
 ///|
-/// Return the history depth.
 pub fn SedpQos::depth(self : SedpQos) -> Int32 {
   self.depth
 }
 
 ///|
-/// Return the CDR data representations supported by this endpoint.
 pub fn SedpQos::data_representation(self : SedpQos) -> Array[UInt16] {
   self.data_representation.copy()
 }
 
 ///|
-/// Return the deadline seconds component.
 pub fn SedpQos::deadline_seconds(self : SedpQos) -> Int32 {
   self.deadline_seconds
 }
 
 ///|
-/// Return the raw RTPS 2^-32 seconds fraction of the deadline.
 pub fn SedpQos::deadline_fraction(self : SedpQos) -> UInt32 {
   self.deadline_fraction
 }
 
 ///|
-/// Return the lifespan seconds component.
-///
-/// The default is the DDS infinite sentinel.
 pub fn SedpQos::lifespan_seconds(self : SedpQos) -> Int32 {
   self.lifespan_seconds
 }
 
 ///|
-/// Return the raw RTPS 2^-32 seconds fraction of the lifespan.
 pub fn SedpQos::lifespan_fraction(self : SedpQos) -> UInt32 {
   self.lifespan_fraction
 }
 
 ///|
-/// Return the liveliness kind.
 pub fn SedpQos::liveliness(self : SedpQos) -> UInt32 {
   self.liveliness
 }
 
 ///|
-/// Return the liveliness lease seconds component.
 pub fn SedpQos::liveliness_lease_seconds(self : SedpQos) -> Int32 {
   self.liveliness_lease_seconds
 }
 
 ///|
-/// Return the raw RTPS 2^-32 seconds fraction of the liveliness lease.
 pub fn SedpQos::liveliness_lease_fraction(self : SedpQos) -> UInt32 {
   self.liveliness_lease_fraction
 }
 
 ///|
-/// Return whether the deadline is in the unspecified state.
-///
-/// The explicit flag preserves a local ROS unspecified duration through the
-/// SEDP projection; a raw DDS `(0, 0)` duration is also treated as unspecified.
 pub fn SedpQos::deadline_unspecified(self : SedpQos) -> Bool {
   self.deadline_unspecified ||
   (self.deadline_seconds == 0 && self.deadline_fraction == 0U)
 }
 
 ///|
-/// Return whether the liveliness lease duration is in the unspecified state.
 pub fn SedpQos::liveliness_lease_unspecified(self : SedpQos) -> Bool {
   self.liveliness_lease_unspecified ||
   (self.liveliness_lease_seconds == 0 && self.liveliness_lease_fraction == 0U)
 }
 
 ///|
-/// Return the deadline QoS parameter.
 pub fn SedpQos::deadline_parameter(self : SedpQos) -> @core.Parameter {
   qos_deadline_fraction(self.deadline_seconds, self.deadline_fraction)
 }
 
 ///|
-/// Return the lifespan QoS parameter.
 pub fn SedpQos::lifespan_parameter(self : SedpQos) -> @core.Parameter {
   qos_lifespan_fraction(self.lifespan_seconds, self.lifespan_fraction)
 }
 
 ///|
-/// Return the liveliness QoS parameter.
 pub fn SedpQos::liveliness_parameter(self : SedpQos) -> @core.Parameter {
   qos_liveliness_fraction(
     self.liveliness,
@@ -405,7 +358,6 @@ pub fn SedpQos::liveliness_parameter(self : SedpQos) -> @core.Parameter {
 }
 
 ///|
-/// Create a reliable, volatile keep-last QoS preset.
 pub fn SedpQos::reliable(depth~ : Int32 = 10) -> SedpQos {
   SedpQos::new(
     RELIABILITY_RELIABLE,
@@ -416,7 +368,6 @@ pub fn SedpQos::reliable(depth~ : Int32 = 10) -> SedpQos {
 }
 
 ///|
-/// Create a best-effort, volatile keep-last QoS preset.
 pub fn SedpQos::best_effort(depth~ : Int32 = 10) -> SedpQos {
   SedpQos::new(
     RELIABILITY_BEST_EFFORT,
@@ -427,9 +378,6 @@ pub fn SedpQos::best_effort(depth~ : Int32 = 10) -> SedpQos {
 }
 
 ///|
-/// Base QoS applied to omitted SEDP endpoint parameters: best-effort
-/// reliability, volatile durability, and keep-last history depth 1.
-/// `SedpEndpointData::qos` overrides reliability to Reliable for publications.
 pub fn SedpQos::default() -> SedpQos {
   SedpQos::new(
     RELIABILITY_BEST_EFFORT,
@@ -440,7 +388,6 @@ pub fn SedpQos::default() -> SedpQos {
 }
 
 ///|
-/// Create an SEDP endpoint sample with the three required identity fields.
 pub fn SedpEndpointData::new(
   kind : SedpEndpointKind,
   endpoint_guid : @core.Guid,
@@ -470,7 +417,6 @@ pub fn SedpEndpointData::new(
 }
 
 ///|
-/// Return a deep copy that shares no mutable locator or parameter arrays.
 pub fn SedpEndpointData::copy(self : SedpEndpointData) -> SedpEndpointData {
   {
     ..self,
@@ -481,7 +427,6 @@ pub fn SedpEndpointData::copy(self : SedpEndpointData) -> SedpEndpointData {
 }
 
 ///|
-/// Return an endpoint with a replacement participant GUID.
 pub fn SedpEndpointData::with_participant_guid(
   self : SedpEndpointData,
   participant_guid : @core.Guid,
@@ -490,7 +435,6 @@ pub fn SedpEndpointData::with_participant_guid(
 }
 
 ///|
-/// Return an endpoint with a replacement list of unicast locators.
 pub fn SedpEndpointData::with_unicast_locators(
   self : SedpEndpointData,
   unicast_locators : Array[@core.Locator],
@@ -499,19 +443,16 @@ pub fn SedpEndpointData::with_unicast_locators(
 }
 
 ///|
-/// Return the endpoint kind.
 pub fn SedpEndpointData::kind(self : SedpEndpointData) -> SedpEndpointKind {
   self.kind
 }
 
 ///|
-/// Return the endpoint GUID.
 pub fn SedpEndpointData::endpoint_guid(self : SedpEndpointData) -> @core.Guid {
   self.endpoint_guid
 }
 
 ///|
-/// Return the participant GUID.
 pub fn SedpEndpointData::participant_guid(
   self : SedpEndpointData,
 ) -> @core.Guid {
@@ -519,19 +460,16 @@ pub fn SedpEndpointData::participant_guid(
 }
 
 ///|
-/// Return the topic name.
 pub fn SedpEndpointData::topic_name(self : SedpEndpointData) -> String {
   self.topic_name
 }
 
 ///|
-/// Return the type name.
 pub fn SedpEndpointData::type_name(self : SedpEndpointData) -> String {
   self.type_name
 }
 
 ///|
-/// Return the unicast locators.
 pub fn SedpEndpointData::unicast_locators(
   self : SedpEndpointData,
 ) -> Array[@core.Locator] {
@@ -539,7 +477,6 @@ pub fn SedpEndpointData::unicast_locators(
 }
 
 ///|
-/// Return the multicast locators.
 pub fn SedpEndpointData::multicast_locators(
   self : SedpEndpointData,
 ) -> Array[@core.Locator] {
@@ -547,7 +484,6 @@ pub fn SedpEndpointData::multicast_locators(
 }
 
 ///|
-/// Return the additional parameters.
 pub fn SedpEndpointData::extra_parameters(
   self : SedpEndpointData,
 ) -> Array[@core.Parameter] {
@@ -761,7 +697,6 @@ fn sedp_qos_data_representation(
 }
 
 ///|
-/// Read the reliability, durability, and history policies from SEDP.
 pub fn SedpEndpointData::qos(
   self : SedpEndpointData,
 ) -> Result[SedpQos, @errors.RosError] {
@@ -914,9 +849,6 @@ pub fn SedpEndpointData::qos(
 }
 
 ///|
-/// Classify a SEDP deadline or liveliness lease duration into the shared
-/// three-state model. A local unspecified flag and a raw DDS `(0, 0)` both map
-/// to unspecified; the DDS infinite sentinel maps to infinite.
 fn sedp_duration_state(
   unspecified : Bool,
   seconds : Int32,
@@ -933,9 +865,6 @@ fn sedp_duration_state(
 }
 
 ///|
-/// Whether a SEDP QoS profile was produced locally or received from a remote
-/// peer.
-///
 /// A local profile keeps its exact unspecified or explicit infinite state. A
 /// remote profile carries the DDS wire value, where the infinite sentinel is
 /// ambiguous because ROS 2 also encodes an unspecified duration as that
@@ -947,7 +876,6 @@ pub(all) enum SedpQosOrigin {
 }
 
 ///|
-/// Map a SEDP reliability kind to the neutral QoS spec kind.
 fn sedp_reliability(value : UInt32) -> @qos_spec.QosReliability {
   if value == RELIABILITY_RELIABLE {
     Reliable
@@ -957,7 +885,6 @@ fn sedp_reliability(value : UInt32) -> @qos_spec.QosReliability {
 }
 
 ///|
-/// Map a SEDP durability kind to the neutral QoS spec kind.
 fn sedp_durability(value : UInt32) -> @qos_spec.QosDurability {
   if value == DURABILITY_PERSISTENT {
     Persistent
@@ -971,7 +898,6 @@ fn sedp_durability(value : UInt32) -> @qos_spec.QosDurability {
 }
 
 ///|
-/// Map a SEDP liveliness kind to the neutral QoS spec kind.
 fn sedp_liveliness(value : UInt32) -> @qos_spec.QosLiveliness {
   if value == LIVELINESS_MANUAL_BY_TOPIC {
     ManualByTopic
@@ -983,7 +909,6 @@ fn sedp_liveliness(value : UInt32) -> @qos_spec.QosLiveliness {
 }
 
 ///|
-/// Build the shared duration match for a SEDP deadline or liveliness lease.
 fn sedp_duration_match(
   unspecified : Bool,
   seconds : Int32,
@@ -1008,10 +933,6 @@ fn sedp_duration_match(
 }
 
 ///|
-/// Return whether a SEDP QoS profile contains only known, matchable values.
-///
-/// Unknown kinds would otherwise be rounded down to the weakest kind and could
-/// make an invalid endpoint match. Invalid profiles are rejected fail-closed.
 fn sedp_qos_matchable(self : SedpQos) -> Bool {
   (
     self.reliability == RELIABILITY_BEST_EFFORT ||
@@ -1025,7 +946,6 @@ fn sedp_qos_matchable(self : SedpQos) -> Bool {
 }
 
 ///|
-/// Build the neutral QoS match profile for a SEDP QoS profile.
 fn sedp_qos_match_profile(
   self : SedpQos,
   origin : SedpQosOrigin,
@@ -1078,23 +998,11 @@ pub fn SedpQos::compatible_with_peer(
 }
 
 ///|
-/// Check whether an offered QoS is compatible with a requested QoS when both
-/// profiles are local.
-///
-/// Equivalent to `compatible_with_peer(self, requested, Local, Local)`. Prefer
-/// `compatible_with_peer` with explicit origins at local/remote boundaries.
 pub fn SedpQos::compatible_with(self : SedpQos, requested : SedpQos) -> Bool {
   self.compatible_with_peer(requested, Local, Local)
 }
 
 ///|
-/// Check the exact local/local QoS compatibility of a publication and
-/// subscription endpoint.
-///
-/// Both profiles are treated as local, so an unspecified duration is not
-/// confused with an explicit infinite duration. This is not the full endpoint
-/// matcher: it ignores topic/type identity, type hashes, and locators. The core
-/// uses `SedpQos::compatible_with_peer` with explicit local/remote origins.
 pub fn SedpEndpointData::qos_compatible_with(
   self : SedpEndpointData,
   reader : SedpEndpointData,
@@ -1125,7 +1033,6 @@ pub fn SedpEndpointData::qos_compatible_with(
 }
 
 ///|
-/// Add a unicast locator to the endpoint.
 pub fn SedpEndpointData::add_unicast_locator(
   self : SedpEndpointData,
   locator : @core.Locator,
@@ -1134,7 +1041,6 @@ pub fn SedpEndpointData::add_unicast_locator(
 }
 
 ///|
-/// Add a multicast locator to the endpoint.
 pub fn SedpEndpointData::add_multicast_locator(
   self : SedpEndpointData,
   locator : @core.Locator,
@@ -1143,7 +1049,6 @@ pub fn SedpEndpointData::add_multicast_locator(
 }
 
 ///|
-/// Preserve an arbitrary QoS or vendor-specific parameter.
 pub fn SedpEndpointData::add_parameter(
   self : SedpEndpointData,
   parameter : @core.Parameter,
@@ -1279,7 +1184,6 @@ fn sedp_has_parameter(parameters : Array[@core.Parameter], id : UInt16) -> Bool 
 }
 
 ///|
-/// Serialize this endpoint sample as a discovery parameter list.
 pub fn SedpEndpointData::to_parameter_list(
   self : SedpEndpointData,
   vendor_id? : @core.VendorId,
@@ -1374,10 +1278,6 @@ pub fn SedpEndpointData::to_parameter_list(
 }
 
 ///|
-/// Serialize this endpoint sample as a CDR little-endian payload.
-///
-/// When `vendor_id` is supplied, the payload also includes the protocol and
-/// vendor identity parameters emitted by the local RTPS implementation.
 pub fn SedpEndpointData::to_cdr_bytes(
   self : SedpEndpointData,
   vendor_id? : @core.VendorId,
@@ -1390,10 +1290,6 @@ pub fn SedpEndpointData::to_cdr_bytes(
 }
 
 ///|
-/// Build a DATA submessage carrying this SEDP endpoint sample.
-///
-/// When `vendor_id` is supplied, the payload includes protocol and vendor
-/// identity parameters.
 pub fn SedpEndpointData::to_data_submessage(
   self : SedpEndpointData,
   reader_id : @core.EntityId,
@@ -1413,7 +1309,6 @@ pub fn SedpEndpointData::to_data_submessage(
 }
 
 ///|
-/// Build a key-only SEDP DATA sample that removes this endpoint.
 pub fn SedpEndpointData::to_dispose_data_submessage(
   self : SedpEndpointData,
   reader_id : @core.EntityId,
@@ -1426,7 +1321,6 @@ pub fn SedpEndpointData::to_dispose_data_submessage(
 }
 
 ///|
-/// Parse an SEDP endpoint sample from a DATA submessage.
 pub fn SedpEndpointData::from_data_submessage(
   kind : SedpEndpointKind,
   data : @core.DataSubmessage,
@@ -1440,7 +1334,6 @@ pub fn SedpEndpointData::from_data_submessage(
 }
 
 ///|
-/// Parse the endpoint GUID from a key-only SEDP DATA submessage.
 pub fn SedpEndpointData::endpoint_guid_from_key_data(
   data : @core.DataSubmessage,
 ) -> Result[@core.Guid, @errors.RosError] {
@@ -1455,7 +1348,6 @@ pub fn SedpEndpointData::endpoint_guid_from_key_data(
 }
 
 ///|
-/// Build an RTPS message containing this SEDP endpoint announcement.
 pub fn SedpEndpointData::to_message(
   self : SedpEndpointData,
   vendor_id : @core.VendorId,
@@ -1481,7 +1373,6 @@ pub fn SedpEndpointData::to_message(
 }
 
 ///|
-/// Parse an SEDP endpoint sample from a parameter list.
 pub fn SedpEndpointData::from_parameter_list(
   kind : SedpEndpointKind,
   parameters : @core.ParameterList,
@@ -1576,7 +1467,6 @@ pub fn SedpEndpointData::from_parameter_list(
 }
 
 ///|
-/// Parse a CDR little-endian SEDP endpoint sample.
 pub fn SedpEndpointData::from_cdr_bytes(
   kind : SedpEndpointKind,
   input : Bytes,

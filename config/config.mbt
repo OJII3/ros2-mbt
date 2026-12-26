@@ -1,5 +1,4 @@
 ///|
-/// Runtime settings shared by the native ROS 2 interoperability examples.
 pub struct Config {
   ip : UInt32
   domain_id : UInt32

@@ -1,29 +1,4 @@
 ///|
-/// Curated high-level facade for ROS 2 transport APIs.
-///
-/// The facade re-exports the high-level node, executor, service, action, and
-/// parameter wrappers from `transport/ros` together with the RMW-neutral
-/// data types and synchronous endpoint contracts from `rmw`: `Qos`, `Graph`,
-/// endpoint options, service requests, and the `Publisher`, `Subscription`,
-/// `Client`, `Service`, and `TypeSupport` traits. It also re-exports the ROS
-/// data types used by those wrappers and their public signatures: callback
-/// errors and policies, endpoint, name, message-type, action, and parameter
-/// descriptors, action and parameter message types and constants, and the
-/// structured error types. Low-level CDR codec types (`@cdr.Reader` and
-/// `@cdr.Writer`) and other serialization internals are intentionally not
-/// part of the facade; import `cdr` directly when serializing messages.
-///
-/// The high-level wrappers are backed by the async `rmw/dds/runtime`
-/// participant handles; waiting belongs to that runtime, while `rmw`
-/// contracts remain synchronous and non-blocking. `RosNode::new` is the
-/// backend-neutral node constructor. DDS-specific helpers
-/// (`@transport_ros.create_ddsi_node`, `@transport_ros.spawn_node_driver`,
-/// and `@transport_ros.take_node_endpoint_errors`) are intentionally not
-/// re-exported and require importing `transport/ros` directly.
-///
-/// Canonical subpackages (`transport/ros`, `rmw`, `rmw/dds/core`,
-/// `rmw/dds/runtime`, `rtps/core`, `rtps/discovery`, and `rtps/wire`) remain
-/// importable directly when lower-level types are needed.
 
 ///|
 pub using @ros_transport {
@@ -47,7 +22,6 @@ pub using @ros_transport {
 }
 
 ///|
-/// ROS endpoint descriptors appearing in `transport/ros` signatures.
 pub using @ros_endpoints {
   type RosAction,
   type RosActionType,
@@ -59,8 +33,6 @@ pub using @ros_endpoints {
 }
 
 ///|
-/// ROS name, topic-kind, and type-identity descriptors appearing in endpoint
-/// signatures.
 pub using @ros_names {
   type DdsTopicKind,
   type RosName,
@@ -69,11 +41,9 @@ pub using @ros_names {
 }
 
 ///|
-/// Message-type descriptors appearing in typed endpoint signatures.
 pub using @ros_message_type {type RosMessageType}
 
 ///|
-/// Action message types and status constants appearing in action signatures.
 pub using @action_msgs {
   ROS_ACTION_GOAL_STATUS_ABORTED,
   ROS_ACTION_GOAL_STATUS_ACCEPTED,
@@ -89,8 +59,6 @@ pub using @action_msgs {
 }
 
 ///|
-/// Parameter message types and type constants appearing in parameter
-/// signatures.
 pub using @rcl_interfaces {
   ROS_PARAMETER_TYPE_BOOL,
   ROS_PARAMETER_TYPE_BOOL_ARRAY,
@@ -111,11 +79,9 @@ pub using @rcl_interfaces {
 }
 
 ///|
-/// Structured error types returned and consumed by the facade API.
 pub using @errors {type ErrorKind, type RosError}
 
 ///|
-/// RMW-neutral contracts and data types re-exported by the transport facade.
 pub using @rmw {
   DATA_REPRESENTATION_XCDR1,
   DATA_REPRESENTATION_XCDR2,

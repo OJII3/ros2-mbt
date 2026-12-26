@@ -1,5 +1,4 @@
 ///|
-/// A ROS message source file known to the workspace resolver.
 #derive(Eq, Debug)
 pub struct MessageSource {
   priv package_name : String
@@ -30,31 +29,26 @@ pub fn MessageSource::new(
 }
 
 ///|
-/// Return the ROS package name.
 pub fn MessageSource::package_name(self : MessageSource) -> String {
   self.package_name
 }
 
 ///|
-/// Return the interface namespace, such as `msg`, `srv`, or `action`.
 pub fn MessageSource::interface_namespace(self : MessageSource) -> String {
   self.interface_namespace
 }
 
 ///|
-/// Return the ROS type name.
 pub fn MessageSource::type_name(self : MessageSource) -> String {
   self.type_name
 }
 
 ///|
-/// Return the source definition text.
 pub fn MessageSource::source(self : MessageSource) -> String {
   self.source
 }
 
 ///|
-/// A MoonBit package import used by generated message code.
 #derive(Eq, Debug)
 pub struct MessageImport {
   priv ros_package_name : String
@@ -75,7 +69,6 @@ pub extend MessageImport with Eq::{not_equal, equal}
 pub extend MessageImport with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create an import mapping from a ROS package name to a MoonBit package.
 pub fn MessageImport::new(
   ros_package_name : String,
   moon_package_path : String,
@@ -106,32 +99,27 @@ pub fn MessageImport::new(
 }
 
 ///|
-/// Return the ROS package name represented by this import.
 pub fn MessageImport::ros_package_name(self : MessageImport) -> String {
   self.ros_package_name
 }
 
 ///|
-/// Return the imported MoonBit package path.
 pub fn MessageImport::moon_package_path(self : MessageImport) -> String {
   self.moon_package_path
 }
 
 ///|
-/// Return the alias used for the imported MoonBit package.
 pub fn MessageImport::moon_alias(self : MessageImport) -> String {
   self.moon_alias
 }
 
 ///|
-/// A collection of `.msg` sources and their external package mappings.
 pub struct MessageWorkspace {
   priv sources : Array[MessageSource]
   priv imports : Array[MessageImport]
 }
 
 ///|
-/// Create an empty message workspace.
 pub fn MessageWorkspace::new() -> MessageWorkspace {
   { sources: [], imports: [], }
 }
@@ -158,7 +146,6 @@ pub fn MessageWorkspace::add_source(
 }
 
 ///|
-/// Add one external package import mapping.
 pub fn MessageWorkspace::add_import(
   self : MessageWorkspace,
   mapping : MessageImport,
@@ -188,20 +175,16 @@ pub fn MessageWorkspace::add_import(
 }
 
 ///|
-/// Return the number of message sources in the workspace.
 pub fn MessageWorkspace::source_count(self : MessageWorkspace) -> Int32 {
   self.sources.length()
 }
 
 ///|
-/// Return the number of external imports in the workspace.
 pub fn MessageWorkspace::import_count(self : MessageWorkspace) -> Int32 {
   self.imports.length()
 }
 
 ///|
-/// Resolve and parse one source with all nested type references inferred from
-/// the workspace and its import mappings.
 pub fn MessageWorkspace::resolve(
   self : MessageWorkspace,
   package_name : String,
@@ -578,7 +561,6 @@ fn rosidl_workspace_referenced_types(
 }
 
 ///|
-/// Return the non-primitive message types referenced by a ROS `.msg` source.
 pub fn message_referenced_types(
   source : String,
 ) -> Result[Array[String], @errors.RosError] {

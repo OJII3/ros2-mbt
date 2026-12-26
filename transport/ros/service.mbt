@@ -1,17 +1,8 @@
 ///|
-/// A ROS service client backed by a runtime `ClientHandle`.
-///
-/// `call` encodes a typed request, waits for a matched server, sends the
-/// request, and waits for the matching response. The raw payload methods
-/// expose the runtime's synchronous `request` and asynchronous
-/// `receive_response` operations. `timeout_ms` bounds the whole `call`
-/// operation, including both the discovery match wait and the response wait;
-/// on failure or timeout `call` cancels the issued request token. A request
-/// requires a bidirectionally matched server, and waiting for that match is
-/// the caller's responsibility for the raw `request` API.
-///
-/// A raw `receive_response` timeout only bounds waiting and does not cancel
-/// the request; use `cancel_request` when a token will no longer be waited on.
+/// `timeout_ms` bounds the whole `call` operation, including both the discovery
+/// match wait and the response wait; on failure or timeout `call` cancels the
+/// issued request token. Raw `request` requires a bidirectionally matched
+/// server; waiting for that match is the caller's responsibility.
 pub struct RosServiceClient {
   priv participant : @runtime.DdsParticipant
   priv service : @ros_endpoints.RosService
@@ -21,10 +12,6 @@ pub struct RosServiceClient {
 }
 
 ///|
-/// A ROS service server backed by a runtime `ServiceHandle`.
-///
-/// Requests are taken from the runtime service queue and their tokens are
-/// tracked so `respond` can deliver the response for the matching request.
 pub struct RosServiceServer {
   priv participant : @runtime.DdsParticipant
   priv service : @ros_endpoints.RosService
@@ -112,7 +99,6 @@ fn RosServiceServer::ensure_open(
 }
 
 ///|
-/// Return the client service descriptor.
 pub fn RosServiceClient::service(
   self : RosServiceClient,
 ) -> @ros_endpoints.RosService {
@@ -120,25 +106,21 @@ pub fn RosServiceClient::service(
 }
 
 ///|
-/// Return the ROS service name.
 pub fn RosServiceClient::service_name(self : RosServiceClient) -> String {
   self.service.ros_name()
 }
 
 ///|
-/// Return the full ROS service type path.
 pub fn RosServiceClient::type_name(self : RosServiceClient) -> String {
   self.service.service_identity().to_type_path()
 }
 
 ///|
-/// Return whether this client is still open.
 pub fn RosServiceClient::is_open(self : RosServiceClient) -> Bool {
   !self.closed && self.handle.is_active()
 }
 
 ///|
-/// Return the number of matched remote service servers.
 pub fn RosServiceClient::matched_server_count(self : RosServiceClient) -> Int32 {
   match self.handle.matched_server_count() {
     Ok(count) => count
@@ -222,13 +204,10 @@ pub async fn[Req, Res] RosServiceClient::call(
 }
 
 ///|
-/// Send one serialized request and return its opaque correlation token.
-///
-/// This is the raw payload API; prefer `call` with a `RosServiceType`. The
-/// client must already have a bidirectionally matched server (waiting for a
-/// match belongs to the caller); otherwise `InvalidState` is returned. The
-/// returned token never expires and stays valid until its response is
-/// consumed, `cancel_request` is called, or the client closes.
+/// The client must already have a bidirectionally matched server; otherwise
+/// `InvalidState` is returned. The returned token never expires and stays valid
+/// until its response is consumed, `cancel_request` is called, or the client
+/// closes.
 pub fn RosServiceClient::request(
   self : RosServiceClient,
   serialized_request : Bytes,
@@ -236,7 +215,7 @@ pub fn RosServiceClient::request(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  if !ros_client_matched(self.handle) {
+  if !ros_client_has_bidirectional_match(self.handle) {
     return Err(
       @errors.RosError::invalid_state(
         "the ROS service client has no matched server",
@@ -260,9 +239,6 @@ pub fn RosServiceClient::cancel_request(
 }
 
 ///|
-/// Wait for and return the serialized response for a request token.
-///
-/// This is the raw payload API; prefer `call` with a `RosServiceType`.
 /// `timeout_ms` optionally bounds the wait; when omitted, the wait ends only
 /// when a response arrives or the client/participant closes. A wait timeout
 /// does not cancel the request; call `cancel_request` explicitly to release a
@@ -279,7 +255,6 @@ pub async fn RosServiceClient::receive_response(
 }
 
 ///|
-/// Return the server service descriptor.
 pub fn RosServiceServer::service(
   self : RosServiceServer,
 ) -> @ros_endpoints.RosService {
@@ -287,25 +262,21 @@ pub fn RosServiceServer::service(
 }
 
 ///|
-/// Return the ROS service name.
 pub fn RosServiceServer::service_name(self : RosServiceServer) -> String {
   self.service.ros_name()
 }
 
 ///|
-/// Return the full ROS service type path.
 pub fn RosServiceServer::type_name(self : RosServiceServer) -> String {
   self.service.service_identity().to_type_path()
 }
 
 ///|
-/// Return whether this server is still open.
 pub fn RosServiceServer::is_open(self : RosServiceServer) -> Bool {
   !self.closed && self.handle.is_active()
 }
 
 ///|
-/// Return the number of matched remote service clients.
 pub fn RosServiceServer::matched_client_count(self : RosServiceServer) -> Int32 {
   match self.handle.matched_client_count() {
     Ok(count) => count
@@ -337,15 +308,13 @@ fn RosServiceServer::shutdown_with_node(self : RosServiceServer) -> Unit {
 }
 
 ///|
-/// Take one serialized request and its opaque correlation token without
-/// blocking.
 pub fn RosServiceServer::take_request(
   self : RosServiceServer,
 ) -> Result[(Bytes, @rmw.RequestToken)?, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  if !ros_service_server_matched(self.handle) {
+  if !ros_service_server_has_bidirectional_match(self.handle) {
     return Ok(None)
   }
   if self.pending.is_full() {
@@ -374,7 +343,6 @@ pub fn RosServiceServer::take_request(
 }
 
 ///|
-/// Take and decode one request without blocking.
 pub fn[Req, Res] RosServiceServer::take_request_for(
   self : RosServiceServer,
   service_type : @ros_endpoints.RosServiceType[Req, Res],
@@ -389,7 +357,7 @@ pub fn[Req, Res] RosServiceServer::take_request_for(
       ),
     )
   }
-  if !ros_service_server_matched(self.handle) {
+  if !ros_service_server_has_bidirectional_match(self.handle) {
     return Ok(None)
   }
   if self.pending.is_full() {
@@ -424,7 +392,6 @@ pub fn[Req, Res] RosServiceServer::take_request_for(
 }
 
 ///|
-/// Wait for a serialized request and its opaque correlation token.
 pub async fn RosServiceServer::receive_request(
   self : RosServiceServer,
 ) -> Result[(Bytes, @rmw.RequestToken), @errors.RosError] {
@@ -469,7 +436,6 @@ pub async fn RosServiceServer::receive_request(
 }
 
 ///|
-/// Wait for and decode one typed request.
 pub async fn[Req, Res] RosServiceServer::receive_request_for(
   self : RosServiceServer,
   service_type : @ros_endpoints.RosServiceType[Req, Res],
@@ -528,7 +494,6 @@ pub async fn[Req, Res] RosServiceServer::receive_request_for(
 }
 
 ///|
-/// Send a serialized response correlated with the received request token.
 pub fn RosServiceServer::respond(
   self : RosServiceServer,
   request_token : @rmw.RequestToken,
@@ -571,8 +536,6 @@ pub fn RosServiceServer::discard_request(
 }
 
 ///|
-/// Encode and send a typed response correlated with the received request
-/// token.
 pub fn[Req, Res] RosServiceServer::respond_for(
   self : RosServiceServer,
   service_type : @ros_endpoints.RosServiceType[Req, Res],

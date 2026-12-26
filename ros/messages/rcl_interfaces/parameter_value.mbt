@@ -22,7 +22,6 @@ pub extend RosParameterValue with Eq::{not_equal, equal}
 pub extend RosParameterValue with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Return the `rcl_interfaces` parameter type id for a value.
 pub fn RosParameterValue::parameter_type(self : RosParameterValue) -> Int32 {
   match self {
     NotSet => ROS_PARAMETER_TYPE_NOT_SET
@@ -39,7 +38,6 @@ pub fn RosParameterValue::parameter_type(self : RosParameterValue) -> Int32 {
 }
 
 ///|
-/// Return whether this value represents an unset parameter.
 pub fn RosParameterValue::is_unset(self : RosParameterValue) -> Bool {
   self is NotSet
 }
@@ -57,7 +55,6 @@ pub fn RosParameterValue::copy(self : RosParameterValue) -> RosParameterValue {
 }
 
 ///|
-/// Write this parameter value's `ParameterValue` fields into a CDR stream.
 pub fn RosParameterValue::write_cdr(
   self : RosParameterValue,
   writer : @cdr.Writer,
@@ -104,7 +101,6 @@ pub fn RosParameterValue::write_cdr(
 }
 
 ///|
-/// Read one `ParameterValue` message from a CDR stream.
 pub fn RosParameterValue::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[RosParameterValue, @errors.RosError] {
@@ -170,7 +166,6 @@ pub fn RosParameterValue::read_cdr(
 }
 
 ///|
-/// Serialize a standalone `ParameterValue` payload.
 pub fn RosParameterValue::to_cdr_bytes(
   self : RosParameterValue,
 ) -> Result[Bytes, @errors.RosError] {
@@ -182,7 +177,6 @@ pub fn RosParameterValue::to_cdr_bytes(
 }
 
 ///|
-/// Parse a standalone `ParameterValue` payload.
 pub fn RosParameterValue::from_cdr_bytes(
   input : Bytes,
 ) -> Result[RosParameterValue, @errors.RosError] {

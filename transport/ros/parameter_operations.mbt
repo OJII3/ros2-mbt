@@ -306,7 +306,6 @@ fn ros_parameter_decode_describe_parameters_response(
 }
 
 ///|
-/// Get typed values for a list of parameters with the get_parameters service.
 pub async fn RosParameterClient::get_parameters(
   self : RosParameterClient,
   names : Array[String],
@@ -329,7 +328,6 @@ pub async fn RosParameterClient::get_parameters(
 }
 
 ///|
-/// Get one typed parameter value with the get_parameters service.
 pub async fn RosParameterClient::get_parameter(
   self : RosParameterClient,
   name : String,
@@ -349,7 +347,6 @@ pub async fn RosParameterClient::get_parameter(
 }
 
 ///|
-/// Set typed parameters with the set_parameters service.
 pub async fn RosParameterClient::set_parameters(
   self : RosParameterClient,
   parameters : Array[(String, @rcl_interfaces.RosParameterValue)],
@@ -375,7 +372,6 @@ pub async fn RosParameterClient::set_parameters(
 }
 
 ///|
-/// Set one typed parameter with the set_parameters service.
 pub async fn RosParameterClient::set_parameter(
   self : RosParameterClient,
   name : String,
@@ -396,7 +392,6 @@ pub async fn RosParameterClient::set_parameter(
 }
 
 ///|
-/// Set typed parameters atomically with the set_parameters_atomically service.
 pub async fn RosParameterClient::set_parameters_atomically(
   self : RosParameterClient,
   parameters : Array[(String, @rcl_interfaces.RosParameterValue)],
@@ -422,7 +417,6 @@ pub async fn RosParameterClient::set_parameters_atomically(
 }
 
 ///|
-/// Set one typed parameter with the set_parameters_atomically service.
 pub async fn RosParameterClient::set_parameter_atomically(
   self : RosParameterClient,
   name : String,
@@ -432,7 +426,6 @@ pub async fn RosParameterClient::set_parameter_atomically(
 }
 
 ///|
-/// Set one integer parameter with the set_parameters service.
 pub async fn RosParameterClient::set_integer_parameter(
   self : RosParameterClient,
   name : String,
@@ -446,7 +439,6 @@ pub async fn RosParameterClient::set_integer_parameter(
 }
 
 ///|
-/// Set one integer parameter with the set_parameters_atomically service.
 pub async fn RosParameterClient::set_integer_parameter_atomically(
   self : RosParameterClient,
   name : String,
@@ -460,7 +452,6 @@ pub async fn RosParameterClient::set_integer_parameter_atomically(
 }
 
 ///|
-/// Get one integer parameter with the get_parameters service.
 pub async fn RosParameterClient::get_integer_parameter(
   self : RosParameterClient,
   name : String,
@@ -481,7 +472,6 @@ pub async fn RosParameterClient::get_integer_parameter(
 }
 
 ///|
-/// Get parameter type ids with the get_parameter_types service.
 pub async fn RosParameterClient::get_parameter_types(
   self : RosParameterClient,
   names : Array[String],
@@ -504,7 +494,6 @@ pub async fn RosParameterClient::get_parameter_types(
 }
 
 ///|
-/// Get one parameter's rcl_interfaces type id with the get_parameter_types service.
 pub async fn RosParameterClient::get_parameter_type(
   self : RosParameterClient,
   name : String,
@@ -524,7 +513,6 @@ pub async fn RosParameterClient::get_parameter_type(
 }
 
 ///|
-/// List parameter names and prefixes with the list_parameters service.
 pub async fn RosParameterClient::list_parameters(
   self : RosParameterClient,
   prefixes : Array[String],
@@ -548,7 +536,6 @@ pub async fn RosParameterClient::list_parameters(
 }
 
 ///|
-/// Check whether the list_parameters service includes the given name.
 pub async fn RosParameterClient::parameter_name_is_listed(
   self : RosParameterClient,
   expected_name : String,
@@ -566,7 +553,6 @@ pub async fn RosParameterClient::parameter_name_is_listed(
 }
 
 ///|
-/// Describe parameters with the describe_parameters service.
 pub async fn RosParameterClient::describe_parameters(
   self : RosParameterClient,
   names : Array[String],
@@ -589,7 +575,6 @@ pub async fn RosParameterClient::describe_parameters(
 }
 
 ///|
-/// Describe one parameter with the describe_parameters service.
 pub async fn RosParameterClient::describe_parameter(
   self : RosParameterClient,
   name : String,
@@ -609,7 +594,6 @@ pub async fn RosParameterClient::describe_parameter(
 }
 
 ///|
-/// Check whether describe_parameters returns the expected integer descriptor.
 pub async fn RosParameterClient::describes_integer_parameter(
   self : RosParameterClient,
   expected_name : String,

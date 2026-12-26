@@ -1,5 +1,4 @@
 ///|
-/// Serialize one RTPS message and send it as a complete UDP datagram.
 pub async fn send_rtps_message(
   socket : Udp,
   message : @core.Message,
@@ -13,15 +12,12 @@ pub async fn send_rtps_message(
 }
 
 ///|
-/// Outcome of receiving one RTPS datagram from a socket.
 pub(all) enum RtpsDatagram {
   Decoded(@core.Message)
   Malformed(@errors.RosError)
 }
 
 ///|
-/// Receive one datagram and classify malformed RTPS separately from socket
-/// failures, so callers can discard malformed input deliberately.
 pub async fn receive_rtps_datagram(
   socket : Udp,
 ) -> Result[(RtpsDatagram, @socket.Addr), @errors.RosError] {
@@ -35,7 +31,6 @@ pub async fn receive_rtps_datagram(
 }
 
 ///|
-/// Receive one RTPS message and its source address from a UDP datagram.
 pub async fn receive_rtps_message(
   socket : Udp,
 ) -> Result[(@core.Message, @socket.Addr), @errors.RosError] {

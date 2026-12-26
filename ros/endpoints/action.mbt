@@ -1,5 +1,4 @@
 ///|
-/// ROS 2 action endpoints mapped to their DDS service and topic identities.
 pub struct RosAction {
   priv ros_name : @names.RosName
   priv action_identity : @names.RosTypeIdentity
@@ -11,7 +10,6 @@ pub struct RosAction {
 }
 
 ///|
-/// Create a ROS action descriptor from validated name and interface identity.
 pub fn RosAction::new(
   ros_name : @names.RosName,
   action_identity : @names.RosTypeIdentity,
@@ -103,7 +101,6 @@ pub fn RosAction::new(
 }
 
 ///|
-/// Validate a ROS action name and package components and create a descriptor.
 pub fn RosAction::from_name(
   ros_name : String,
   package_name : String,
@@ -122,61 +119,51 @@ pub fn RosAction::from_name(
 }
 
 ///|
-/// Return the ROS action name.
 pub fn RosAction::ros_name(self : RosAction) -> String {
   self.ros_name.value()
 }
 
 ///|
-/// Return the validated ROS action name.
 pub fn RosAction::name(self : RosAction) -> @names.RosName {
   self.ros_name
 }
 
 ///|
-/// Return the ROS package that defines the action.
 pub fn RosAction::package_name(self : RosAction) -> String {
   self.action_identity.package_name()
 }
 
 ///|
-/// Return the ROS action type name.
 pub fn RosAction::action_name(self : RosAction) -> String {
   self.action_identity.type_name()
 }
 
 ///|
-/// Return the action's interface identity.
 pub fn RosAction::action_identity(self : RosAction) -> @names.RosTypeIdentity {
   self.action_identity
 }
 
 ///|
-/// Return the send-goal service descriptor.
 pub fn RosAction::send_goal_service(self : RosAction) -> RosService {
   self.send_goal_service
 }
 
 ///|
-/// Return the get-result service descriptor.
 pub fn RosAction::get_result_service(self : RosAction) -> RosService {
   self.get_result_service
 }
 
 ///|
-/// Return the cancel-goal service descriptor.
 pub fn RosAction::cancel_goal_service(self : RosAction) -> RosService {
   self.cancel_goal_service
 }
 
 ///|
-/// Return the feedback topic descriptor.
 pub fn RosAction::feedback_topic(self : RosAction) -> RosTopic {
   self.feedback_topic
 }
 
 ///|
-/// Return the status topic descriptor.
 pub fn RosAction::status_topic(self : RosAction) -> RosTopic {
   self.status_topic
 }

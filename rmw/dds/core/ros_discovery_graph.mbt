@@ -1,6 +1,4 @@
 ///|
-/// ROS graph-discovery participant state derived from `ros_discovery_info`
-/// samples and remote discovery events.
 priv struct RosDiscoveryState {
   mut ros_participants : Array[@rmw_dds_common.ParticipantEntitiesInfo]
 }
@@ -84,15 +82,12 @@ fn RosDiscoveryState::ros_participants(
 }
 
 ///|
-/// Discovery graph snapshot including generic RTPS discovery state and the
-/// ROS-specific participant graph derived from `ros_discovery_info` samples.
 pub struct RosDiscoveryGraph {
   priv discovery : @rtps_discovery.DiscoveryGraph
   priv ros : RosDiscoveryState
 }
 
 ///|
-/// Create an empty ROS discovery graph.
 pub fn RosDiscoveryGraph::new() -> RosDiscoveryGraph {
   {
     discovery: @rtps_discovery.DiscoveryGraph::new(),
@@ -109,7 +104,6 @@ pub fn RosDiscoveryGraph::snapshot(
 }
 
 ///|
-/// Insert or replace one participant or endpoint discovery event.
 pub fn RosDiscoveryGraph::ingest(
   self : RosDiscoveryGraph,
   event : @rtps_discovery.DiscoveryEvent,
@@ -128,7 +122,6 @@ pub fn RosDiscoveryGraph::ingest(
 }
 
 ///|
-/// Insert or replace one ROS graph-discovery sample by participant GID.
 pub fn RosDiscoveryGraph::ingest_ros_discovery_info(
   self : RosDiscoveryGraph,
   info : @rmw_dds_common.ParticipantEntitiesInfo,
@@ -137,25 +130,21 @@ pub fn RosDiscoveryGraph::ingest_ros_discovery_info(
 }
 
 ///|
-/// Return the number of discovered participants.
 pub fn RosDiscoveryGraph::participant_count(self : RosDiscoveryGraph) -> Int32 {
   self.discovery.participant_count()
 }
 
 ///|
-/// Return the number of discovered publications.
 pub fn RosDiscoveryGraph::publication_count(self : RosDiscoveryGraph) -> Int32 {
   self.discovery.publication_count()
 }
 
 ///|
-/// Return the number of discovered subscriptions.
 pub fn RosDiscoveryGraph::subscription_count(self : RosDiscoveryGraph) -> Int32 {
   self.discovery.subscription_count()
 }
 
 ///|
-/// Return the number of ROS graph participants.
 pub fn RosDiscoveryGraph::ros_participant_count(
   self : RosDiscoveryGraph,
 ) -> Int32 {
@@ -163,7 +152,6 @@ pub fn RosDiscoveryGraph::ros_participant_count(
 }
 
 ///|
-/// Return the retained ROS graph participant information.
 pub fn RosDiscoveryGraph::ros_participants(
   self : RosDiscoveryGraph,
 ) -> Array[@rmw_dds_common.ParticipantEntitiesInfo] {
@@ -171,7 +159,6 @@ pub fn RosDiscoveryGraph::ros_participants(
 }
 
 ///|
-/// Return the discovered participants.
 pub fn RosDiscoveryGraph::participants(
   self : RosDiscoveryGraph,
 ) -> Array[@rtps_discovery.SpdpParticipantData] {
@@ -188,7 +175,6 @@ pub fn RosDiscoveryGraph::participant_vendor_id(
 }
 
 ///|
-/// Return the discovered publications.
 pub fn RosDiscoveryGraph::publications(
   self : RosDiscoveryGraph,
 ) -> Array[@rtps_discovery.SedpEndpointData] {
@@ -196,7 +182,6 @@ pub fn RosDiscoveryGraph::publications(
 }
 
 ///|
-/// Return the discovered subscriptions.
 pub fn RosDiscoveryGraph::subscriptions(
   self : RosDiscoveryGraph,
 ) -> Array[@rtps_discovery.SedpEndpointData] {
@@ -204,7 +189,6 @@ pub fn RosDiscoveryGraph::subscriptions(
 }
 
 ///|
-/// Return all discovered publications matching a DDS topic/type identity.
 pub fn RosDiscoveryGraph::find_publications(
   self : RosDiscoveryGraph,
   topic_name : String,
@@ -214,7 +198,6 @@ pub fn RosDiscoveryGraph::find_publications(
 }
 
 ///|
-/// Return all discovered subscriptions matching a DDS topic/type identity.
 pub fn RosDiscoveryGraph::find_subscriptions(
   self : RosDiscoveryGraph,
   topic_name : String,

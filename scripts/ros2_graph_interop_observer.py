@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Assert MoonBit ROS graph metadata is visible to a ROS 2 participant."""
 
 import os
 import sys

@@ -33,7 +33,7 @@ fn publisher_publish_impl(
   )
   match result {
     Ok(_) => self.participant.shared.drain_core_locked()
-    Err(_) => self.participant.shared.drain_core_always()
+    Err(_) => self.participant.shared.drain_core_after_error()
   }
   result
 }
@@ -55,10 +55,6 @@ fn publisher_close_impl(
   if self.closed {
     return Ok(())
   }
-  // Mark the handle closed before touching the core. The core removes the
-  // local endpoint and detaches targets even when disposing the SEDP endpoint
-  // reports an error, so the handle must never become retryable and leave a
-  // ghost endpoint behind. The first close still reports that error.
   self.closed = true
   if self.participant.is_closed() {
     return Ok(())
@@ -78,31 +74,26 @@ pub fn PublisherHandle::close(
 }
 
 ///|
-/// Return `topic_name` metadata or state for this PublisherHandle.
 pub fn PublisherHandle::topic_name(self : PublisherHandle) -> String {
   self.topic_name
 }
 
 ///|
-/// Return `type_name` metadata or state for this PublisherHandle.
 pub fn PublisherHandle::type_name(self : PublisherHandle) -> String {
   self.type_name
 }
 
 ///|
-/// Return `type_hash` metadata or state for this PublisherHandle.
 pub fn PublisherHandle::type_hash(self : PublisherHandle) -> String {
   self.type_hash
 }
 
 ///|
-/// Return `qos` metadata or state for this PublisherHandle.
 pub fn PublisherHandle::qos(self : PublisherHandle) -> @rmw.Qos {
   self.qos
 }
 
 ///|
-/// Return the number of matched remote subscriptions.
 pub fn PublisherHandle::subscriber_count(
   self : PublisherHandle,
 ) -> Result[Int32, @errors.RosError] {
@@ -119,13 +110,11 @@ pub fn PublisherHandle::history_length(
 }
 
 ///|
-/// Return whether this handle is still usable.
 pub fn PublisherHandle::is_active(self : PublisherHandle) -> Bool {
   !self.closed && !self.participant.is_closed()
 }
 
 ///|
-/// A local subscription handle.
 pub struct SubscriptionHandle {
   priv participant : DdsParticipant
   priv id : UInt64
@@ -207,8 +196,6 @@ fn subscription_close_impl(
   if self.closed {
     return Ok(())
   }
-  // See `publisher_close_impl`: the core cleans up the endpoint on failure, so
-  // the handle stays closed and only the first close returns an error.
   self.closed = true
   if self.participant.is_closed() {
     return Ok(())
@@ -229,31 +216,26 @@ pub fn SubscriptionHandle::close(
 }
 
 ///|
-/// Return `topic_name` metadata or state for this SubscriptionHandle.
 pub fn SubscriptionHandle::topic_name(self : SubscriptionHandle) -> String {
   self.topic_name
 }
 
 ///|
-/// Return `type_name` metadata or state for this SubscriptionHandle.
 pub fn SubscriptionHandle::type_name(self : SubscriptionHandle) -> String {
   self.type_name
 }
 
 ///|
-/// Return `type_hash` metadata or state for this SubscriptionHandle.
 pub fn SubscriptionHandle::type_hash(self : SubscriptionHandle) -> String {
   self.type_hash
 }
 
 ///|
-/// Return `qos` metadata or state for this SubscriptionHandle.
 pub fn SubscriptionHandle::qos(self : SubscriptionHandle) -> @rmw.Qos {
   self.qos
 }
 
 ///|
-/// Return the number of matched remote publications.
 pub fn SubscriptionHandle::matched_publication_count(
   self : SubscriptionHandle,
 ) -> Result[Int32, @errors.RosError] {
@@ -261,7 +243,6 @@ pub fn SubscriptionHandle::matched_publication_count(
 }
 
 ///|
-/// Return the number of buffered samples.
 pub fn SubscriptionHandle::queue_length(
   self : SubscriptionHandle,
 ) -> Result[Int32, @errors.RosError] {
@@ -269,13 +250,11 @@ pub fn SubscriptionHandle::queue_length(
 }
 
 ///|
-/// Return whether this handle is still usable.
 pub fn SubscriptionHandle::is_active(self : SubscriptionHandle) -> Bool {
   !self.closed && !self.participant.is_closed()
 }
 
 ///|
-/// A local service client handle.
 pub struct ClientHandle {
   priv participant : DdsParticipant
   priv id : UInt64
@@ -311,7 +290,7 @@ fn client_request_impl(
   )
   match result {
     Ok(_) => self.participant.shared.drain_core_locked()
-    Err(_) => self.participant.shared.drain_core_always()
+    Err(_) => self.participant.shared.drain_core_after_error()
   }
   result
 }
@@ -572,8 +551,6 @@ fn client_close_impl(self : ClientHandle) -> Result[Unit, @errors.RosError] {
   if self.closed {
     return Ok(())
   }
-  // See `publisher_close_impl`: both request/response endpoints are cleaned up
-  // by the core even when closing reports an error.
   self.closed = true
   if self.participant.is_closed() {
     return Ok(())
@@ -594,37 +571,31 @@ pub fn ClientHandle::close(
 }
 
 ///|
-/// Return `service_name` metadata or state for this ClientHandle.
 pub fn ClientHandle::service_name(self : ClientHandle) -> String {
   self.service_name
 }
 
 ///|
-/// Return `type_name` metadata or state for this ClientHandle.
 pub fn ClientHandle::type_name(self : ClientHandle) -> String {
   self.type_name
 }
 
 ///|
-/// Return `qos` metadata or state for this ClientHandle.
 pub fn ClientHandle::qos(self : ClientHandle) -> @rmw.Qos {
   self.qos
 }
 
 ///|
-/// Return `request_type_hash` metadata or state for this ClientHandle.
 pub fn ClientHandle::request_type_hash(self : ClientHandle) -> String {
   self.request_type_hash
 }
 
 ///|
-/// Return `response_type_hash` metadata or state for this ClientHandle.
 pub fn ClientHandle::response_type_hash(self : ClientHandle) -> String {
   self.response_type_hash
 }
 
 ///|
-/// Return the number of matched remote service servers.
 pub fn ClientHandle::matched_server_count(
   self : ClientHandle,
 ) -> Result[Int32, @errors.RosError] {
@@ -632,7 +603,6 @@ pub fn ClientHandle::matched_server_count(
 }
 
 ///|
-/// Return the number of buffered responses for this client.
 pub fn ClientHandle::pending_response_count(
   self : ClientHandle,
 ) -> Result[Int32, @errors.RosError] {
@@ -640,13 +610,11 @@ pub fn ClientHandle::pending_response_count(
 }
 
 ///|
-/// Return whether this handle is still usable.
 pub fn ClientHandle::is_active(self : ClientHandle) -> Bool {
   !self.closed && !self.participant.is_closed()
 }
 
 ///|
-/// A local service server handle.
 pub struct ServiceHandle {
   priv participant : DdsParticipant
   priv id : UInt64
@@ -746,7 +714,7 @@ fn service_respond_impl(
   )
   match result {
     Ok(_) => self.participant.shared.drain_core_locked()
-    Err(_) => self.participant.shared.drain_core_always()
+    Err(_) => self.participant.shared.drain_core_after_error()
   }
   result
 }
@@ -789,8 +757,6 @@ fn service_close_impl(self : ServiceHandle) -> Result[Unit, @errors.RosError] {
   if self.closed {
     return Ok(())
   }
-  // See `publisher_close_impl`: both request/response endpoints are cleaned up
-  // by the core even when closing reports an error.
   self.closed = true
   if self.participant.is_closed() {
     return Ok(())
@@ -811,37 +777,31 @@ pub fn ServiceHandle::close(
 }
 
 ///|
-/// Return `service_name` metadata or state for this ServiceHandle.
 pub fn ServiceHandle::service_name(self : ServiceHandle) -> String {
   self.service_name
 }
 
 ///|
-/// Return `type_name` metadata or state for this ServiceHandle.
 pub fn ServiceHandle::type_name(self : ServiceHandle) -> String {
   self.type_name
 }
 
 ///|
-/// Return `qos` metadata or state for this ServiceHandle.
 pub fn ServiceHandle::qos(self : ServiceHandle) -> @rmw.Qos {
   self.qos
 }
 
 ///|
-/// Return `request_type_hash` metadata or state for this ServiceHandle.
 pub fn ServiceHandle::request_type_hash(self : ServiceHandle) -> String {
   self.request_type_hash
 }
 
 ///|
-/// Return `response_type_hash` metadata or state for this ServiceHandle.
 pub fn ServiceHandle::response_type_hash(self : ServiceHandle) -> String {
   self.response_type_hash
 }
 
 ///|
-/// Return the number of matched remote service clients.
 pub fn ServiceHandle::matched_client_count(
   self : ServiceHandle,
 ) -> Result[Int32, @errors.RosError] {
@@ -849,7 +809,6 @@ pub fn ServiceHandle::matched_client_count(
 }
 
 ///|
-/// Return the number of buffered requests for this server.
 pub fn ServiceHandle::pending_request_count(
   self : ServiceHandle,
 ) -> Result[Int32, @errors.RosError] {
@@ -857,7 +816,6 @@ pub fn ServiceHandle::pending_request_count(
 }
 
 ///|
-/// Return whether this handle is still usable.
 pub fn ServiceHandle::is_active(self : ServiceHandle) -> Bool {
   !self.closed && !self.participant.is_closed()
 }

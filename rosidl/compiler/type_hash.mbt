@@ -1,5 +1,4 @@
 ///|
-/// RIHS version prefix used by ROS 2 type-description hashes.
 pub const RIHS01_PREFIX : String = "RIHS01_"
 
 ///|
@@ -687,7 +686,6 @@ fn rosidl_hash_with_service_workspace(
 }
 
 ///|
-/// Calculate a RIHS01 service hash using nested message sources in a workspace.
 pub fn MessageWorkspace::service_type_hash(
   self : MessageWorkspace,
   service : ServiceDefinition,
@@ -739,7 +737,6 @@ fn rosidl_workspace_resolve_type_name(
 }
 
 ///|
-/// Calculate a RIHS01 hash with all nested message definitions from a workspace.
 pub fn MessageWorkspace::type_hash(
   self : MessageWorkspace,
   package_name : String,

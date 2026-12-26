@@ -1,6 +1,4 @@
 ///|
-/// Outcome of processing one RTPS message in the sans-I/O reliable reader
-/// session state.
 pub struct ReliableReaderSessionOutcome {
   priv control_messages : Array[Message]
   priv accepted_heartbeats : Array[(HeartbeatSubmessage, Locator)]
@@ -8,7 +6,6 @@ pub struct ReliableReaderSessionOutcome {
 }
 
 ///|
-/// Return the control messages generated for the processed datagram.
 pub fn ReliableReaderSessionOutcome::control_messages(
   self : ReliableReaderSessionOutcome,
 ) -> Array[Message] {
@@ -16,7 +13,6 @@ pub fn ReliableReaderSessionOutcome::control_messages(
 }
 
 ///|
-/// Return the HEARTBEAT submessages accepted from the processed datagram.
 pub fn ReliableReaderSessionOutcome::accepted_heartbeats(
   self : ReliableReaderSessionOutcome,
 ) -> Array[(HeartbeatSubmessage, Locator)] {
@@ -24,7 +20,6 @@ pub fn ReliableReaderSessionOutcome::accepted_heartbeats(
 }
 
 ///|
-/// Return the first protocol/state error raised while processing the message.
 pub fn ReliableReaderSessionOutcome::error(
   self : ReliableReaderSessionOutcome,
 ) -> @errors.RosError? {
@@ -50,8 +45,6 @@ pub struct ReliableReaderSessionState {
 }
 
 ///|
-/// Wire-level identity and destination locators for a sans-I/O reliable
-/// reader session state.
 pub(all) struct ReliableReaderSessionStateConfig {
   guid_prefix : GuidPrefix
   vendor_id : VendorId
@@ -62,8 +55,6 @@ pub(all) struct ReliableReaderSessionStateConfig {
 }
 
 ///|
-/// Create a reliable reader session state with explicit identity and
-/// destination locators.
 pub fn ReliableReaderSessionState::new(
   config : ReliableReaderSessionStateConfig,
 ) -> Result[ReliableReaderSessionState, @errors.RosError] {
@@ -88,7 +79,6 @@ pub fn ReliableReaderSessionState::new(
 }
 
 ///|
-/// Return the local participant GUID prefix.
 pub fn ReliableReaderSessionState::guid_prefix(
   self : ReliableReaderSessionState,
 ) -> GuidPrefix {
@@ -96,7 +86,6 @@ pub fn ReliableReaderSessionState::guid_prefix(
 }
 
 ///|
-/// Return the vendor ID used in outgoing RTPS headers.
 pub fn ReliableReaderSessionState::vendor_id(
   self : ReliableReaderSessionState,
 ) -> VendorId {
@@ -104,7 +93,6 @@ pub fn ReliableReaderSessionState::vendor_id(
 }
 
 ///|
-/// Return the remote writer GUID prefix accepted by this session.
 pub fn ReliableReaderSessionState::writer_prefix(
   self : ReliableReaderSessionState,
 ) -> GuidPrefix {
@@ -112,7 +100,6 @@ pub fn ReliableReaderSessionState::writer_prefix(
 }
 
 ///|
-/// Return the destination locators for generated control messages.
 pub fn ReliableReaderSessionState::destinations(
   self : ReliableReaderSessionState,
 ) -> Array[Locator] {
@@ -120,7 +107,6 @@ pub fn ReliableReaderSessionState::destinations(
 }
 
 ///|
-/// Take the next accepted sample and its source locator, if any.
 pub fn ReliableReaderSessionState::take_pending_sample(
   self : ReliableReaderSessionState,
 ) -> (DataSubmessage, Locator)? {
@@ -137,7 +123,6 @@ pub fn ReliableReaderSessionState::take_pending_sample(
 }
 
 ///|
-/// Drain every accepted sample retained by the session and its source locator.
 pub fn ReliableReaderSessionState::drain_pending_samples(
   self : ReliableReaderSessionState,
 ) -> Array[(DataSubmessage, Locator)] {
@@ -153,7 +138,6 @@ pub fn ReliableReaderSessionState::drain_pending_samples(
 }
 
 ///|
-/// Take the next accepted HEARTBEAT and its source locator, if any.
 pub fn ReliableReaderSessionState::take_pending_heartbeat(
   self : ReliableReaderSessionState,
 ) -> (HeartbeatSubmessage, Locator)? {
@@ -170,7 +154,6 @@ pub fn ReliableReaderSessionState::take_pending_heartbeat(
 }
 
 ///|
-/// Retain an accepted HEARTBEAT for `take_pending_heartbeat`.
 pub fn ReliableReaderSessionState::push_pending_heartbeat(
   self : ReliableReaderSessionState,
   heartbeat : HeartbeatSubmessage,
@@ -180,8 +163,6 @@ pub fn ReliableReaderSessionState::push_pending_heartbeat(
 }
 
 ///|
-/// Process one RTPS message and generate any reader control messages.
-///
 /// Accepted samples are queued before control messages are sent by the caller,
 /// so a send failure cannot discard an already accepted sample. Malformed
 /// submessages are skipped; protocol/state errors are reported through
@@ -316,7 +297,6 @@ pub fn ReliableReaderSessionState::process_message(
 }
 
 ///|
-/// Number of accepted samples retained in the reader until the next drain.
 pub fn ReliableReaderSessionState::pending_sample_count(
   self : ReliableReaderSessionState,
 ) -> Int32 {
@@ -447,7 +427,6 @@ pub fn ReliableReaderSessionState::handle_data_message_sync(
 }
 
 ///|
-/// Return the number of samples accepted by the reader session.
 pub fn ReliableReaderSessionState::sample_count(
   self : ReliableReaderSessionState,
 ) -> Int32 {
@@ -455,7 +434,6 @@ pub fn ReliableReaderSessionState::sample_count(
 }
 
 ///|
-/// Return the number of sequence numbers still retained for duplicate checks.
 pub fn ReliableReaderSessionState::retained_sample_count(
   self : ReliableReaderSessionState,
 ) -> Int32 {

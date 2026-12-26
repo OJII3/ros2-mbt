@@ -1,17 +1,13 @@
 ///|
-/// Bounded capacity of the service server request queue.
 pub const DDS_CORE_SERVICE_REQUEST_QUEUE_CAPACITY : Int32 = 64
 
 ///|
-/// Bounded capacity of the service client response queue.
 pub const DDS_CORE_SERVICE_RESPONSE_QUEUE_CAPACITY : Int32 = 64
 
 ///|
-/// Bounded capacity of the outstanding service request token table.
 pub const DDS_CORE_SERVICE_ISSUED_REQUEST_CAPACITY : Int32 = 256
 
 ///|
-/// Bounded capacity of the consumed/responded service token tombstones.
 pub const DDS_CORE_SERVICE_TOMBSTONE_CAPACITY : Int32 = 256
 
 ///|
@@ -22,7 +18,6 @@ priv enum CoreServiceWireFormat {
 }
 
 ///|
-/// Decoded contents of an opaque service request/response token.
 priv struct CoreServiceTokenData {
   wire_format : CoreServiceWireFormat
   client_id : UInt64
@@ -155,12 +150,6 @@ fn core_service_optional_type_hash(
 }
 
 ///|
-/// Validate service options and resolve the ROS service identity, SEDP QoS,
-/// and optional request/response type hashes.
-///
-/// Only the exact default service QoS profile is supported. User topic QoS
-/// constraints remain separate: service endpoints always use reliable,
-/// volatile, KEEP_LAST(10) endpoints.
 fn core_resolve_service_options(
   options : @rmw.ServiceOptions,
 ) -> Result[
@@ -306,9 +295,6 @@ fn core_service_array_contains(entries : Array[Bytes], value : Bytes) -> Bool {
 }
 
 ///|
-/// Record a consumed or responded token tombstone. Tombstones are only used to
-/// distinguish a reused token from an unknown one, so the oldest tombstone may
-/// be discarded when the bounded table is full.
 fn core_service_record_tombstone(entries : Array[Bytes], token : Bytes) -> Unit {
   if core_service_array_contains(entries, token) {
     return
@@ -320,8 +306,6 @@ fn core_service_record_tombstone(entries : Array[Bytes], token : Bytes) -> Unit 
 }
 
 ///|
-/// Record an active issued token without evicting older entries. The caller
-/// must check the issued capacity before calling.
 fn core_service_record_issued_token(
   entries : Array[Bytes],
   token : Bytes,
@@ -333,7 +317,6 @@ fn core_service_record_issued_token(
 }
 
 ///|
-/// Return the index of an issued client request record for `token`.
 fn core_service_find_issued_request(
   client : CoreServiceClient,
   token : Bytes,
@@ -342,7 +325,6 @@ fn core_service_find_issued_request(
 }
 
 ///|
-/// Return whether a response for `token` is already buffered by the client.
 fn core_service_has_queued_response(
   client : CoreServiceClient,
   token : Bytes,
@@ -351,8 +333,6 @@ fn core_service_has_queued_response(
 }
 
 ///|
-/// Select the wire format used for requests from a client's matched remote
-/// server endpoints. Unknown or unmatched remotes default to DDS-RPC inline.
 fn DdsCore::service_wire_format_for_publisher(
   self : DdsCore,
   publisher_index : Int32,
@@ -367,8 +347,6 @@ fn DdsCore::service_wire_format_for_publisher(
 }
 
 ///|
-/// Select the wire format used to decode a request and encode its response
-/// from the remote participant that published the request endpoint.
 fn DdsCore::service_wire_format_for_reader_target(
   self : DdsCore,
   target : CoreReaderTarget,
@@ -1145,7 +1123,6 @@ pub fn DdsCore::close_service(
 }
 
 ///|
-/// Return the number of buffered requests for a local service server.
 pub fn DdsCore::service_pending_request_count(
   self : DdsCore,
   id : UInt64,
@@ -1161,7 +1138,6 @@ pub fn DdsCore::service_pending_request_count(
 }
 
 ///|
-/// Return the number of matched responses buffered for a local service client.
 pub fn DdsCore::client_pending_response_count(
   self : DdsCore,
   id : UInt64,
@@ -1177,7 +1153,6 @@ pub fn DdsCore::client_pending_response_count(
 }
 
 ///|
-/// Return the number of matched remote service servers for a local client.
 pub fn DdsCore::client_matched_server_count(
   self : DdsCore,
   id : UInt64,
@@ -1205,7 +1180,6 @@ pub fn DdsCore::client_matched_server_count(
 }
 
 ///|
-/// Return the number of matched remote service clients for a local server.
 pub fn DdsCore::service_matched_client_count(
   self : DdsCore,
   id : UInt64,
@@ -1233,7 +1207,6 @@ pub fn DdsCore::service_matched_client_count(
 }
 
 ///|
-/// Decode one response sample for an issued token, if it matches.
 fn core_service_response_payload_for_token(
   token : CoreServiceTokenData,
   data : @rtps_core.DataSubmessage,
@@ -1273,7 +1246,6 @@ fn core_service_response_payload_for_token(
 }
 
 ///|
-/// Route one accepted response sample to a service client.
 fn DdsCore::handle_service_client_response(
   self : DdsCore,
   client_index : Int32,
@@ -1346,7 +1318,6 @@ fn DdsCore::handle_service_client_response(
 }
 
 ///|
-/// Route one accepted request sample to a service server.
 fn DdsCore::handle_service_server_request(
   self : DdsCore,
   server_index : Int32,

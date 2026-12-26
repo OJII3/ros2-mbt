@@ -1,6 +1,4 @@
 ///|
-/// A typed ROS 2 service pairing a service descriptor with request and
-/// response message codecs.
 pub struct RosServiceType[Req, Res] {
   priv service : RosService
   priv request_type : @message_type.RosMessageType[Req]
@@ -8,8 +6,6 @@ pub struct RosServiceType[Req, Res] {
 }
 
 ///|
-/// Create a typed service descriptor and check its wire identities against
-/// `service`.
 pub fn[Req, Res] RosServiceType::new(
   service : RosService,
   request_type : @message_type.RosMessageType[Req],
@@ -33,8 +29,6 @@ pub fn[Req, Res] RosServiceType::new(
 }
 
 ///|
-/// Create a typed service descriptor from a ROS service name and package
-/// identity.
 pub fn[Req, Res] RosServiceType::from_name(
   ros_name : String,
   package_name : String,
@@ -57,7 +51,6 @@ pub fn[Req, Res] RosServiceType::from_name(
 }
 
 ///|
-/// Return the underlying service descriptor.
 pub fn[Req, Res] RosServiceType::service(
   self : RosServiceType[Req, Res],
 ) -> RosService {
@@ -65,7 +58,6 @@ pub fn[Req, Res] RosServiceType::service(
 }
 
 ///|
-/// Return the request message codec descriptor.
 pub fn[Req, Res] RosServiceType::request_type(
   self : RosServiceType[Req, Res],
 ) -> @message_type.RosMessageType[Req] {
@@ -73,7 +65,6 @@ pub fn[Req, Res] RosServiceType::request_type(
 }
 
 ///|
-/// Return the response message codec descriptor.
 pub fn[Req, Res] RosServiceType::response_type(
   self : RosServiceType[Req, Res],
 ) -> @message_type.RosMessageType[Res] {
@@ -81,7 +72,6 @@ pub fn[Req, Res] RosServiceType::response_type(
 }
 
 ///|
-/// Encode a service request.
 pub fn[Req, Res] RosServiceType::encode_request(
   self : RosServiceType[Req, Res],
   request : Req,
@@ -90,7 +80,6 @@ pub fn[Req, Res] RosServiceType::encode_request(
 }
 
 ///|
-/// Decode a service request.
 pub fn[Req, Res] RosServiceType::decode_request(
   self : RosServiceType[Req, Res],
   payload : Bytes,
@@ -99,7 +88,6 @@ pub fn[Req, Res] RosServiceType::decode_request(
 }
 
 ///|
-/// Encode a service response.
 pub fn[Req, Res] RosServiceType::encode_response(
   self : RosServiceType[Req, Res],
   response : Res,
@@ -108,7 +96,6 @@ pub fn[Req, Res] RosServiceType::encode_response(
 }
 
 ///|
-/// Decode a service response.
 pub fn[Req, Res] RosServiceType::decode_response(
   self : RosServiceType[Req, Res],
   payload : Bytes,

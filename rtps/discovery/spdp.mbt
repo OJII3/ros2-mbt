@@ -1,37 +1,28 @@
 ///|
-/// Built-in endpoint bit for the SPDP participant announcer.
 pub const BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER : UInt32 = 0x00000001
 
 ///|
-/// Built-in endpoint bit for the SPDP participant detector.
 pub const BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR : UInt32 = 0x00000002
 
 ///|
-/// Built-in endpoint bit for the SEDP publications announcer.
 pub const BUILTIN_ENDPOINT_PUBLICATIONS_ANNOUNCER : UInt32 = 0x00000004
 
 ///|
-/// Built-in endpoint bit for the SEDP publications detector.
 pub const BUILTIN_ENDPOINT_PUBLICATIONS_DETECTOR : UInt32 = 0x00000008
 
 ///|
-/// Built-in endpoint bit for the SEDP subscriptions announcer.
 pub const BUILTIN_ENDPOINT_SUBSCRIPTIONS_ANNOUNCER : UInt32 = 0x00000010
 
 ///|
-/// Built-in endpoint bit for the SEDP subscriptions detector.
 pub const BUILTIN_ENDPOINT_SUBSCRIPTIONS_DETECTOR : UInt32 = 0x00000020
 
 ///|
-/// EntityId for the SPDP participant writer.
 pub const ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER : Byte = 0xC2
 
 ///|
-/// EntityId for the SPDP participant reader.
 pub const ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER : Byte = 0xC7
 
 ///|
-/// The participant discovery data needed to construct an SPDP announcement.
 pub struct SpdpParticipantData {
   priv protocol_version : @core.ProtocolVersion
   priv vendor_id : @core.VendorId
@@ -47,7 +38,6 @@ pub struct SpdpParticipantData {
 }
 
 ///|
-/// Create SPDP participant data with empty locator lists.
 pub fn SpdpParticipantData::new(
   participant_guid : @core.Guid,
   vendor_id : @core.VendorId,
@@ -75,7 +65,6 @@ pub fn SpdpParticipantData::new(
 }
 
 ///|
-/// Return a deep copy that shares no mutable locator arrays.
 pub fn SpdpParticipantData::copy(
   self : SpdpParticipantData,
 ) -> SpdpParticipantData {
@@ -89,7 +78,6 @@ pub fn SpdpParticipantData::copy(
 }
 
 ///|
-/// Add a metatraffic unicast locator.
 pub fn SpdpParticipantData::add_metatraffic_unicast(
   self : SpdpParticipantData,
   locator : @core.Locator,
@@ -98,7 +86,6 @@ pub fn SpdpParticipantData::add_metatraffic_unicast(
 }
 
 ///|
-/// Add a metatraffic multicast locator.
 pub fn SpdpParticipantData::add_metatraffic_multicast(
   self : SpdpParticipantData,
   locator : @core.Locator,
@@ -107,7 +94,6 @@ pub fn SpdpParticipantData::add_metatraffic_multicast(
 }
 
 ///|
-/// Add a default unicast locator.
 pub fn SpdpParticipantData::add_default_unicast(
   self : SpdpParticipantData,
   locator : @core.Locator,
@@ -116,7 +102,6 @@ pub fn SpdpParticipantData::add_default_unicast(
 }
 
 ///|
-/// Add a default multicast locator.
 pub fn SpdpParticipantData::add_default_multicast(
   self : SpdpParticipantData,
   locator : @core.Locator,
@@ -125,7 +110,6 @@ pub fn SpdpParticipantData::add_default_multicast(
 }
 
 ///|
-/// Return the participant GUID.
 pub fn SpdpParticipantData::participant_guid(
   self : SpdpParticipantData,
 ) -> @core.Guid {
@@ -133,7 +117,6 @@ pub fn SpdpParticipantData::participant_guid(
 }
 
 ///|
-/// Return the vendor identifier.
 pub fn SpdpParticipantData::vendor_id(
   self : SpdpParticipantData,
 ) -> @core.VendorId {
@@ -141,19 +124,16 @@ pub fn SpdpParticipantData::vendor_id(
 }
 
 ///|
-/// Return the DDS domain identifier.
 pub fn SpdpParticipantData::domain_id(self : SpdpParticipantData) -> UInt32 {
   self.domain_id
 }
 
 ///|
-/// Return the participant lease duration in seconds.
 pub fn SpdpParticipantData::lease_seconds(self : SpdpParticipantData) -> Int32 {
   self.lease_seconds
 }
 
 ///|
-/// Return the participant lease duration in nanoseconds.
 pub fn SpdpParticipantData::lease_nanoseconds(
   self : SpdpParticipantData,
 ) -> UInt32 {
@@ -161,7 +141,6 @@ pub fn SpdpParticipantData::lease_nanoseconds(
 }
 
 ///|
-/// Return the enabled builtin endpoint set.
 pub fn SpdpParticipantData::builtin_endpoint_set(
   self : SpdpParticipantData,
 ) -> UInt32 {
@@ -169,7 +148,6 @@ pub fn SpdpParticipantData::builtin_endpoint_set(
 }
 
 ///|
-/// Return the metatraffic unicast locators.
 pub fn SpdpParticipantData::metatraffic_unicast_locators(
   self : SpdpParticipantData,
 ) -> Array[@core.Locator] {
@@ -177,7 +155,6 @@ pub fn SpdpParticipantData::metatraffic_unicast_locators(
 }
 
 ///|
-/// Return the metatraffic multicast locators.
 pub fn SpdpParticipantData::metatraffic_multicast_locators(
   self : SpdpParticipantData,
 ) -> Array[@core.Locator] {
@@ -185,7 +162,6 @@ pub fn SpdpParticipantData::metatraffic_multicast_locators(
 }
 
 ///|
-/// Return the default unicast locators.
 pub fn SpdpParticipantData::default_unicast_locators(
   self : SpdpParticipantData,
 ) -> Array[@core.Locator] {
@@ -193,7 +169,6 @@ pub fn SpdpParticipantData::default_unicast_locators(
 }
 
 ///|
-/// Return the default multicast locators.
 pub fn SpdpParticipantData::default_multicast_locators(
   self : SpdpParticipantData,
 ) -> Array[@core.Locator] {
@@ -325,7 +300,6 @@ fn spdp_add_locators(
 }
 
 ///|
-/// Convert the participant data to the RTPS parameter list used by SPDP.
 pub fn SpdpParticipantData::to_parameter_list(
   self : SpdpParticipantData,
 ) -> @core.ParameterList {
@@ -501,7 +475,6 @@ pub fn SpdpParticipantData::from_parameter_list(
 }
 
 ///|
-/// Parse a CDR little-endian SPDP participant payload.
 pub fn SpdpParticipantData::from_cdr_bytes(
   input : Bytes,
 ) -> Result[SpdpParticipantData, @errors.RosError] {
@@ -528,7 +501,6 @@ pub fn SpdpParticipantData::from_data_submessage(
 }
 
 ///|
-/// Parse the participant GUID from a key-only SPDP DATA submessage.
 pub fn SpdpParticipantData::participant_guid_from_key_data(
   data : @core.DataSubmessage,
 ) -> Result[@core.Guid, @errors.RosError] {
@@ -543,13 +515,11 @@ pub fn SpdpParticipantData::participant_guid_from_key_data(
 }
 
 ///|
-/// Serialize the SPDP participant data as a CDR little-endian payload.
 pub fn SpdpParticipantData::to_cdr_bytes(self : SpdpParticipantData) -> Bytes {
   self.to_parameter_list().to_cdr_bytes()
 }
 
 ///|
-/// Build the DATA submessage used for an SPDP announcement.
 pub fn SpdpParticipantData::to_data_submessage(
   self : SpdpParticipantData,
   reader_id : @core.EntityId,
@@ -565,7 +535,6 @@ pub fn SpdpParticipantData::to_data_submessage(
 }
 
 ///|
-/// Build a key-only SPDP DATA sample that removes this participant.
 pub fn SpdpParticipantData::to_dispose_data_submessage(
   self : SpdpParticipantData,
   reader_id : @core.EntityId,
@@ -578,7 +547,6 @@ pub fn SpdpParticipantData::to_dispose_data_submessage(
 }
 
 ///|
-/// Build an RTPS message containing one SPDP participant announcement.
 pub fn SpdpParticipantData::to_message(
   self : SpdpParticipantData,
   reader_id : @core.EntityId,

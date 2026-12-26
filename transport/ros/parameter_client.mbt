@@ -117,13 +117,6 @@ fn parameter_service_prefix(
 }
 
 ///|
-/// A ROS 2 parameter client composed from the six `rcl_interfaces`
-/// parameter runtime service clients of one node.
-///
-/// The generic operations exchange `RosParameterValue` values covering all
-/// parameter value variants, as well as set results, descriptors, and list
-/// results. The `*_integer_*` helpers remain as thin convenience wrappers.
-///
 /// Creation only allocates the six runtime service client handles; it does
 /// not wait for discovery or a running participant driver. Every operation
 /// uses `timeout_ms` as a deadline for both the bidirectional client/server
@@ -155,11 +148,6 @@ fn create_parameter_service_client(
 }
 
 ///|
-/// Create a parameter client for the six parameter services of `target`.
-///
-/// The handles are created immediately without waiting for discovery, so this
-/// works before a participant driver is started. `timeout_ms` is validated
-/// here because it is stored and used by every operation's match wait.
 fn RosParameterClient::create(
   participant : @runtime.DdsParticipant,
   target : String,

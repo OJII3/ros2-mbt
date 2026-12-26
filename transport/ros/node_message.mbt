@@ -1,6 +1,4 @@
 ///|
-/// Create a publisher from a typed topic descriptor carrying validated topic
-/// metadata and message codecs.
 pub fn[T] RosNode::create_publisher_for(
   self : RosNode,
   topic_type : @ros_endpoints.RosTopicType[T],
@@ -16,8 +14,6 @@ pub fn[T] RosNode::create_publisher_for(
 }
 
 ///|
-/// Create a subscription from a typed topic descriptor carrying validated
-/// topic metadata and message codecs.
 pub fn[T] RosNode::create_subscription_for(
   self : RosNode,
   topic_type : @ros_endpoints.RosTopicType[T],

@@ -1,20 +1,13 @@
 ///|
-/// Maximum sample size a reliable reader reassembles from DATA_FRAG.
-///
-/// Larger samples are dropped before allocation so a malformed or hostile
-/// fragment cannot reserve gigabytes of memory.
 pub const RELIABLE_READER_MAX_FRAGMENTED_SAMPLE_SIZE : Int32 = 64 * 1024 * 1024
 
 ///|
-/// Maximum number of incomplete fragmented samples a reliable reader retains.
 pub const RELIABLE_READER_MAX_FRAGMENTED_SAMPLES : Int32 = 8
 
 ///|
-/// Maximum combined payload size of incomplete fragmented samples.
 pub const RELIABLE_READER_MAX_FRAGMENTED_BYTES : Int32 = 64 * 1024 * 1024
 
 ///|
-/// Maximum fragment-presence slots one sample may reserve.
 pub const RELIABLE_READER_MAX_FRAGMENTS_PER_SAMPLE : Int32 = 65536
 
 ///|
@@ -23,30 +16,19 @@ pub const RELIABLE_READER_MAX_FRAGMENTS_PER_SAMPLE : Int32 = 65536
 pub const RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW : Int32 = 256
 
 ///|
-/// Maximum number of GAP ranges retained for relevance checks.
 pub const RELIABLE_READER_MAX_GAP_RANGES : Int32 = 256
 
 ///|
-/// Maximum number of retired received-sequence ranges retained after trimming
-/// the duplicate window.
 const RELIABLE_READER_MAX_RETIRED_RECEIVED_RANGES : Int32 = 256
 
 ///|
-/// Outcome of accepting one DATA sample.
 #derive(Eq, Debug)
 pub(all) enum ReliableDataAcceptance {
-  /// The sample is newly accepted and should be delivered.
   Accepted
-  /// The sequence number was already received or declared irrelevant.
   Duplicate
 }
 
 ///|
-/// Minimal reliable RTPS reader state for ACKNACK generation.
-///
-/// UDP receive scheduling remains outside this type. The application feeds
-/// decoded DATA samples to `accept_data` and a decoded HEARTBEAT to
-/// `acknack_for_heartbeat`.
 pub struct ReliableFragmentedSample {
   priv reader_id : EntityId
   priv writer_id : EntityId
@@ -168,7 +150,6 @@ fn ReliableFragmentedSample::to_data(
 }
 
 ///|
-/// Reliable RTPS reader state for one remote writer.
 pub struct ReliableDataReader {
   priv reader_id : EntityId
   priv writer_id : EntityId
@@ -187,7 +168,6 @@ pub struct ReliableDataReader {
 }
 
 ///|
-/// Create a reliable reader for one remote RTPS writer.
 pub fn ReliableDataReader::new(
   reader_id : EntityId,
   writer_id : EntityId,
@@ -211,19 +191,16 @@ pub fn ReliableDataReader::new(
 }
 
 ///|
-/// Return the local reader entity ID.
 pub fn ReliableDataReader::reader_id(self : ReliableDataReader) -> EntityId {
   self.reader_id
 }
 
 ///|
-/// Return the remote writer entity ID.
 pub fn ReliableDataReader::writer_id(self : ReliableDataReader) -> EntityId {
   self.writer_id
 }
 
 ///|
-/// Return the next ACKNACK count value.
 pub fn ReliableDataReader::next_acknack_count(
   self : ReliableDataReader,
 ) -> UInt32 {
@@ -231,7 +208,6 @@ pub fn ReliableDataReader::next_acknack_count(
 }
 
 ///|
-/// Return the next NACKFRAG count value.
 pub fn ReliableDataReader::next_nackfrag_count(
   self : ReliableDataReader,
 ) -> UInt32 {
@@ -239,13 +215,11 @@ pub fn ReliableDataReader::next_nackfrag_count(
 }
 
 ///|
-/// Return the number of DATA samples accepted so far.
 pub fn ReliableDataReader::sample_count(self : ReliableDataReader) -> Int32 {
   self.accepted_sample_count
 }
 
 ///|
-/// Return the number of sequence numbers still retained for duplicate checks.
 pub fn ReliableDataReader::retained_sample_count(
   self : ReliableDataReader,
 ) -> Int32 {
@@ -253,7 +227,6 @@ pub fn ReliableDataReader::retained_sample_count(
 }
 
 ///|
-/// Return the number of gap ranges still retained.
 pub fn ReliableDataReader::retained_gap_count(
   self : ReliableDataReader,
 ) -> Int32 {
@@ -269,7 +242,6 @@ pub fn ReliableDataReader::acknowledged_through(
 }
 
 ///|
-/// Return sequence numbers of incomplete fragmented samples in retained order.
 pub fn ReliableDataReader::incomplete_fragment_sequences(
   self : ReliableDataReader,
 ) -> Array[Int64] {
@@ -646,7 +618,6 @@ fn ReliableDataReader::record_received_sequence(
 }
 
 ///|
-/// Accept a DATA sample addressed to this reader and writer.
 pub fn ReliableDataReader::accept_data(
   self : ReliableDataReader,
   data : DataSubmessage,
@@ -685,7 +656,6 @@ pub fn ReliableDataReader::accept_data(
 }
 
 ///|
-/// Accept a GAP addressed to this reader and writer.
 pub fn ReliableDataReader::accept_gap(
   self : ReliableDataReader,
   gap : GapSubmessage,
@@ -789,7 +759,6 @@ fn ReliableDataReader::accept_data_frag_at(
 }
 
 ///|
-/// Accept one DATA_FRAG and return a reassembled DATA when complete.
 pub fn ReliableDataReader::accept_data_frag(
   self : ReliableDataReader,
   fragment : DataFragSubmessage,
@@ -901,7 +870,6 @@ pub fn ReliableDataReader::nackfrags_for_heartbeat_frag(
 }
 
 ///|
-/// Build one NACK_FRAG for the first window of a HEARTBEAT_FRAG range.
 pub fn ReliableDataReader::nackfrag_for_heartbeat_frag(
   self : ReliableDataReader,
   heartbeat : HeartbeatFragSubmessage,
@@ -1056,7 +1024,6 @@ pub fn ReliableDataReader::acknacks_for_heartbeat(
 }
 
 ///|
-/// Build one ACKNACK for the first window of a HEARTBEAT range.
 pub fn ReliableDataReader::acknack_for_heartbeat(
   self : ReliableDataReader,
   heartbeat : HeartbeatSubmessage,
@@ -1074,8 +1041,6 @@ pub fn ReliableDataReader::acknack_for_heartbeat(
 }
 
 ///|
-/// Best-effort sends no ACKNACK, so advance the shared reader state's cumulative
-/// cutoff locally. Release an incomplete sample once DATA completes it as well.
 pub fn ReliableDataReader::prune_best_effort_receive_state(
   self : ReliableDataReader,
   sequence : Int64,
@@ -1117,7 +1082,6 @@ fn ReliableDataReader::remember_abandoned_fragment(
 }
 
 ///|
-/// Return the payload bytes reserved by incomplete fragmented samples.
 pub fn ReliableDataReader::incomplete_fragment_payload_bytes(
   self : ReliableDataReader,
 ) -> Int32 {
@@ -1125,8 +1089,6 @@ pub fn ReliableDataReader::incomplete_fragment_payload_bytes(
 }
 
 ///|
-/// Reject oversized samples before allocating and evict the oldest incomplete
-/// samples when the count or payload budget is exhausted.
 pub fn ReliableDataReader::accept_best_effort_fragment(
   self : ReliableDataReader,
   fragment : DataFragSubmessage,
@@ -1189,8 +1151,6 @@ pub fn ReliableDataReader::fragment_receive_usage(
 }
 
 ///|
-/// Return whether a fragmented sample with `sequence` is still awaiting
-/// missing fragments.
 pub fn ReliableDataReader::has_incomplete_fragment(
   self : ReliableDataReader,
   sequence : Int64,
