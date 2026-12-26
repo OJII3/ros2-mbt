@@ -6,17 +6,19 @@ pub struct Gid {
 }
 
 ///|
-/// The 16-byte length is enforced when writing.
+/// Create a ROS discovery GID. The 16-byte length is enforced when writing.
 pub fn Gid::new(data : Bytes) -> Gid {
   { data, }
 }
 
 ///|
+/// Return the GID bytes.
 pub fn Gid::data(self : Gid) -> Bytes {
   self.data
 }
 
 ///|
+/// Write a GID into a CDR stream.
 pub fn Gid::write_cdr(
   self : Gid,
   writer : @cdr.Writer,
@@ -33,6 +35,7 @@ pub fn Gid::write_cdr(
 }
 
 ///|
+/// Read a GID from a CDR stream.
 pub fn Gid::read_cdr(reader : @cdr.Reader) -> Result[Gid, @errors.RosError] {
   let data = match reader.read_byte_array(16) {
     Ok(value) => value
@@ -42,6 +45,7 @@ pub fn Gid::read_cdr(reader : @cdr.Reader) -> Result[Gid, @errors.RosError] {
 }
 
 ///|
+/// Serialize a GID as CDR bytes.
 pub fn Gid::to_cdr_bytes(self : Gid) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::with_capacity(12 + 16)
   if self.write_cdr(writer) is Err(message) {
@@ -51,6 +55,7 @@ pub fn Gid::to_cdr_bytes(self : Gid) -> Result[Bytes, @errors.RosError] {
 }
 
 ///|
+/// Parse a GID from CDR bytes.
 pub fn Gid::from_cdr_bytes(input : Bytes) -> Result[Gid, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(input) {
     Ok(value) => value
@@ -67,6 +72,7 @@ pub fn Gid::from_cdr_bytes(input : Bytes) -> Result[Gid, @errors.RosError] {
 }
 
 ///|
+/// ROS node metadata and its associated reader/writer GIDs.
 #derive(Eq, Debug)
 pub struct NodeEntitiesInfo {
   node_namespace : String
@@ -92,7 +98,8 @@ fn discovery_info_validate_string(
 }
 
 ///|
-/// Bounded string lengths are enforced when writing and reading the message.
+/// Create node entity information. Bounded string lengths are enforced when
+/// writing and reading the message.
 pub fn NodeEntitiesInfo::new(
   node_namespace : String,
   node_name : String,
@@ -111,26 +118,31 @@ pub fn NodeEntitiesInfo::copy(self : NodeEntitiesInfo) -> NodeEntitiesInfo {
 }
 
 ///|
+/// Return the node namespace.
 pub fn NodeEntitiesInfo::node_namespace(self : NodeEntitiesInfo) -> String {
   self.node_namespace
 }
 
 ///|
+/// Return the node name.
 pub fn NodeEntitiesInfo::node_name(self : NodeEntitiesInfo) -> String {
   self.node_name
 }
 
 ///|
+/// Return the reader GIDs.
 pub fn NodeEntitiesInfo::reader_gid_seq(self : NodeEntitiesInfo) -> Array[Gid] {
   self.reader_gid_seq.copy()
 }
 
 ///|
+/// Return the writer GIDs.
 pub fn NodeEntitiesInfo::writer_gid_seq(self : NodeEntitiesInfo) -> Array[Gid] {
   self.writer_gid_seq.copy()
 }
 
 ///|
+/// Add a reader GID.
 pub fn NodeEntitiesInfo::add_reader_gid(
   self : NodeEntitiesInfo,
   gid : Gid,
@@ -139,6 +151,7 @@ pub fn NodeEntitiesInfo::add_reader_gid(
 }
 
 ///|
+/// Add a writer GID.
 pub fn NodeEntitiesInfo::add_writer_gid(
   self : NodeEntitiesInfo,
   gid : Gid,
@@ -147,6 +160,7 @@ pub fn NodeEntitiesInfo::add_writer_gid(
 }
 
 ///|
+/// Participant metadata containing all nodes owned by the participant.
 #derive(Eq, Debug)
 pub struct ParticipantEntitiesInfo {
   gid : Gid
@@ -172,6 +186,7 @@ pub extend ParticipantEntitiesInfo with Eq::{not_equal, equal}
 pub extend ParticipantEntitiesInfo with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
+/// Create participant entity information.
 pub fn ParticipantEntitiesInfo::new(gid : Gid) -> ParticipantEntitiesInfo {
   { gid, node_entities_info_seq: [], }
 }
@@ -190,11 +205,13 @@ pub fn ParticipantEntitiesInfo::copy(
 }
 
 ///|
+/// Return the participant GID.
 pub fn ParticipantEntitiesInfo::gid(self : ParticipantEntitiesInfo) -> Gid {
   self.gid
 }
 
 ///|
+/// Return the participant's node information.
 pub fn ParticipantEntitiesInfo::node_entities_info_seq(
   self : ParticipantEntitiesInfo,
 ) -> Array[NodeEntitiesInfo] {
@@ -202,6 +219,7 @@ pub fn ParticipantEntitiesInfo::node_entities_info_seq(
 }
 
 ///|
+/// Add node information to the participant.
 pub fn ParticipantEntitiesInfo::add_node(
   self : ParticipantEntitiesInfo,
   node : NodeEntitiesInfo,
@@ -304,6 +322,7 @@ fn discovery_info_read_node(
 }
 
 ///|
+/// Write `NodeEntitiesInfo` fields into a CDR stream.
 pub fn NodeEntitiesInfo::write_cdr(
   self : NodeEntitiesInfo,
   writer : @cdr.Writer,
@@ -312,6 +331,7 @@ pub fn NodeEntitiesInfo::write_cdr(
 }
 
 ///|
+/// Read `NodeEntitiesInfo` fields from a CDR stream.
 pub fn NodeEntitiesInfo::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[NodeEntitiesInfo, @errors.RosError] {
@@ -319,6 +339,7 @@ pub fn NodeEntitiesInfo::read_cdr(
 }
 
 ///|
+/// Serialize `NodeEntitiesInfo` as CDR little-endian.
 pub fn NodeEntitiesInfo::to_cdr_bytes(
   self : NodeEntitiesInfo,
 ) -> Result[Bytes, @errors.RosError] {
@@ -377,6 +398,7 @@ fn discovery_info_read_node_from_cdr_bytes(
 }
 
 ///|
+/// Write `ParticipantEntitiesInfo` fields into a CDR stream.
 pub fn ParticipantEntitiesInfo::write_cdr(
   self : ParticipantEntitiesInfo,
   writer : @cdr.Writer,
@@ -394,6 +416,7 @@ pub fn ParticipantEntitiesInfo::write_cdr(
 }
 
 ///|
+/// Read `ParticipantEntitiesInfo` fields from a CDR stream.
 pub fn ParticipantEntitiesInfo::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[ParticipantEntitiesInfo, @errors.RosError] {
@@ -401,6 +424,7 @@ pub fn ParticipantEntitiesInfo::read_cdr(
 }
 
 ///|
+/// Serialize `ParticipantEntitiesInfo` as CDR little-endian.
 pub fn ParticipantEntitiesInfo::to_cdr_bytes(
   self : ParticipantEntitiesInfo,
 ) -> Result[Bytes, @errors.RosError] {
@@ -412,6 +436,12 @@ pub fn ParticipantEntitiesInfo::to_cdr_bytes(
 }
 
 ///|
+/// Parse `ParticipantEntitiesInfo` from CDR little-endian.
+///
+/// Jazzy serializes GIDs as 16 bytes and Humble as 24 bytes. Reading is
+/// backward compatible with both: try 16 bytes first and fall back to 24
+/// bytes only when the 16-byte parse fails. Writing always emits the canonical
+/// 16-byte GID, so peers never receive the 24-byte Humble layout from us.
 pub fn ParticipantEntitiesInfo::from_cdr_bytes(
   input : Bytes,
 ) -> Result[ParticipantEntitiesInfo, @errors.RosError] {
@@ -430,6 +460,10 @@ fn discovery_info_read_participant(
   reader : @cdr.Reader,
   gid_size : Int32,
 ) -> Result[ParticipantEntitiesInfo, @errors.RosError] {
+  // In the DDS RMW implementations this project interoperates with (Fast DDS,
+  // CycloneDDS), Humble's 24-byte GID field carries the 16-byte DDS GUID in
+  // its first 16 bytes followed by 8 unused padding bytes; Jazzy uses 16
+  // bytes. Keep the GUID prefix regardless of layout.
   let raw_gid = match reader.read_byte_array(gid_size) {
     Ok(value) => value
     Err(message) => return Err(message)

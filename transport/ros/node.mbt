@@ -118,7 +118,6 @@ pub fn take_node_endpoint_errors(
 }
 
 ///|
-/// The encoder converts a message value to its serialized CDR payload.
 pub fn[T] RosNode::create_publisher(
   self : RosNode,
   topic : @ros_endpoints.RosTopic,

@@ -1,5 +1,5 @@
 ///|
-priv struct DiscoveryEngineState {
+priv struct DiscoveryEngineBookkeeping {
   spdp : SpdpState
   sedp_readers : Array[DiscoveryRemoteDataReader]
   spdp_fragment_readers : Array[DiscoveryRemoteDataReader]
@@ -9,7 +9,9 @@ priv struct DiscoveryEngineState {
 }
 
 ///|
-fn DiscoveryEngineState::new(spdp : SpdpState) -> DiscoveryEngineState {
+fn DiscoveryEngineBookkeeping::new(
+  spdp : SpdpState,
+) -> DiscoveryEngineBookkeeping {
   {
     spdp,
     sedp_readers: [],
@@ -22,7 +24,7 @@ fn DiscoveryEngineState::new(spdp : SpdpState) -> DiscoveryEngineState {
 
 ///|
 priv struct DiscoveryAdvanceResult {
-  state : DiscoveryEngineState
+  state : DiscoveryEngineBookkeeping
   events : Array[DiscoveryEvent]
   heartbeat_due : Bool
 }
@@ -34,7 +36,9 @@ priv struct DiscoveryEndpointSequence {
 }
 
 ///|
-fn DiscoveryEngineState::next_deadline(self : DiscoveryEngineState) -> Int64? {
+fn DiscoveryEngineBookkeeping::next_deadline(
+  self : DiscoveryEngineBookkeeping,
+) -> Int64? {
   let mut deadline = self.spdp.next_deadline()
   for readers in [self.sedp_readers, self.spdp_fragment_readers] {
     for remote in readers {
@@ -54,9 +58,9 @@ fn DiscoveryEngineState::next_deadline(self : DiscoveryEngineState) -> Int64? {
 }
 
 ///|
-fn DiscoveryEngineState::schedule_initial_heartbeat(
-  self : DiscoveryEngineState,
-) -> DiscoveryEngineState {
+fn DiscoveryEngineBookkeeping::schedule_initial_heartbeat(
+  self : DiscoveryEngineBookkeeping,
+) -> DiscoveryEngineBookkeeping {
   match self.heartbeat_deadline {
     None => { ..self, heartbeat_deadline: Some(0L), }
     Some(_) => self
@@ -64,8 +68,8 @@ fn DiscoveryEngineState::schedule_initial_heartbeat(
 }
 
 ///|
-fn DiscoveryEngineState::advance(
-  self : DiscoveryEngineState,
+fn DiscoveryEngineBookkeeping::advance(
+  self : DiscoveryEngineBookkeeping,
   now_ms : Int64,
 ) -> DiscoveryAdvanceResult {
   let expired = fn(remote : DiscoveryRemoteDataReader) {
@@ -107,11 +111,11 @@ fn DiscoveryEngineState::advance(
 }
 
 ///|
-fn DiscoveryEngineState::sedp_reader_index(
-  self : DiscoveryEngineState,
+fn DiscoveryEngineBookkeeping::sedp_reader_index(
+  self : DiscoveryEngineBookkeeping,
   writer_prefix : @core.GuidPrefix,
   writer_id : @core.EntityId,
-) -> Result[(DiscoveryEngineState, Int32), @errors.RosError] {
+) -> Result[(DiscoveryEngineBookkeeping, Int32), @errors.RosError] {
   let known_participant = self.spdp.has_participant_prefix(writer_prefix)
   for index in 0..<self.sedp_readers.length() {
     let reader = self.sedp_readers[index]
@@ -168,13 +172,13 @@ fn DiscoveryEngineState::sedp_reader_index(
 }
 
 ///|
-fn DiscoveryEngineState::spdp_fragment_reader_index(
-  self : DiscoveryEngineState,
+fn DiscoveryEngineBookkeeping::spdp_fragment_reader_index(
+  self : DiscoveryEngineBookkeeping,
   writer_prefix : @core.GuidPrefix,
   now_ms : Int64,
   reader_id : @core.EntityId,
   writer_id : @core.EntityId,
-) -> Result[(DiscoveryEngineState, Int32), @errors.RosError] {
+) -> Result[(DiscoveryEngineBookkeeping, Int32), @errors.RosError] {
   for index in 0..<self.spdp_fragment_readers.length() {
     if self.spdp_fragment_readers[index].writer_prefix == writer_prefix {
       return Ok((self, index))
@@ -200,10 +204,10 @@ fn DiscoveryEngineState::spdp_fragment_reader_index(
 }
 
 ///|
-fn DiscoveryEngineState::forget_remote_participant_reliability(
-  self : DiscoveryEngineState,
+fn DiscoveryEngineBookkeeping::forget_remote_participant_reliability(
+  self : DiscoveryEngineBookkeeping,
   participant_prefix : @core.GuidPrefix,
-) -> DiscoveryEngineState {
+) -> DiscoveryEngineBookkeeping {
   {
     ..self,
     sedp_readers: self.sedp_readers.filter(fn(reader) {
@@ -216,10 +220,10 @@ fn DiscoveryEngineState::forget_remote_participant_reliability(
 }
 
 ///|
-fn DiscoveryEngineState::mark_sedp_reader_known(
-  self : DiscoveryEngineState,
+fn DiscoveryEngineBookkeeping::mark_sedp_reader_known(
+  self : DiscoveryEngineBookkeeping,
   writer_prefix : @core.GuidPrefix,
-) -> DiscoveryEngineState {
+) -> DiscoveryEngineBookkeeping {
   let readers : Array[DiscoveryRemoteDataReader] = []
   let mut changed = false
   for reader in self.sedp_readers {
@@ -266,11 +270,11 @@ fn DiscoverySpdpAnnouncement::replays_sedp(
 }
 
 ///|
-fn DiscoveryEngineState::record_spdp_writer_sequence(
-  self : DiscoveryEngineState,
+fn DiscoveryEngineBookkeeping::record_spdp_writer_sequence(
+  self : DiscoveryEngineBookkeeping,
   writer_prefix : @core.GuidPrefix,
   sequence_number : Int64,
-) -> (DiscoveryEngineState, DiscoverySpdpAnnouncement) {
+) -> (DiscoveryEngineBookkeeping, DiscoverySpdpAnnouncement) {
   for index in 0..<self.spdp_writer_sequences.length() {
     let entry = self.spdp_writer_sequences[index]
     if entry.writer_prefix == writer_prefix {
@@ -295,10 +299,10 @@ fn DiscoveryEngineState::record_spdp_writer_sequence(
 }
 
 ///|
-fn DiscoveryEngineState::forget_remote_participant(
-  self : DiscoveryEngineState,
+fn DiscoveryEngineBookkeeping::forget_remote_participant(
+  self : DiscoveryEngineBookkeeping,
   participant_guid : @core.Guid,
-) -> DiscoveryEngineState {
+) -> DiscoveryEngineBookkeeping {
   let next = self.forget_remote_participant_reliability(
     participant_guid.prefix(),
   )
@@ -373,12 +377,12 @@ fn DiscoveryEngine::record_sedp_data_checked(
 }
 
 ///|
-fn DiscoveryEngineState::advance_endpoint_sequence(
-  self : DiscoveryEngineState,
+fn DiscoveryEngineBookkeeping::advance_endpoint_sequence(
+  self : DiscoveryEngineBookkeeping,
   writer_prefix : @core.GuidPrefix,
   data : @core.DataSubmessage,
   endpoint_guid : @core.Guid,
-) -> (DiscoveryEngineState, Bool) {
+) -> (DiscoveryEngineBookkeeping, Bool) {
   let (state, index) = match
     self.sedp_reader_index(writer_prefix, data.writer_id()) {
     Ok(value) => value

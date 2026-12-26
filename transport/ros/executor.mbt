@@ -235,7 +235,7 @@ pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
         }
       }
       let mut driver_wait_failed = false
-      match self.wait_for_drivers_ready() {
+      match self.ensure_drivers_running() {
         Ok(_) => ()
         Err(error) => {
           loop_result = Err(error)
@@ -264,7 +264,7 @@ pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
 }
 
 ///|
-async fn Executor::wait_for_drivers_ready(
+async fn Executor::ensure_drivers_running(
   self : Executor,
 ) -> Result[Unit, @errors.RosError] {
   while true {

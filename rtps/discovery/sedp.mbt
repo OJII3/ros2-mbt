@@ -18,14 +18,26 @@ pub const ENTITYID_SEDP_SUBSCRIPTIONS_WRITER : Byte = 0xC2
 pub const ENTITYID_SEDP_SUBSCRIPTIONS_READER : Byte = 0xC7
 
 ///|
+const SEDP_PUBLICATIONS_ENTITY_KEY : Bytes = b"\x00\x00\x03"
+
+///|
+const SEDP_SUBSCRIPTIONS_ENTITY_KEY : Bytes = b"\x00\x00\x04"
+
+///|
 pub fn SedpEndpointKind::builtin_reader_id(
   self : SedpEndpointKind,
 ) -> @core.EntityId {
   match self {
     Publication =>
-      @core.EntityId::new(b"\x00\x00\x03", ENTITYID_SEDP_PUBLICATIONS_READER).unwrap()
+      @core.EntityId::new(
+        SEDP_PUBLICATIONS_ENTITY_KEY,
+        ENTITYID_SEDP_PUBLICATIONS_READER,
+      ).unwrap()
     Subscription =>
-      @core.EntityId::new(b"\x00\x00\x04", ENTITYID_SEDP_SUBSCRIPTIONS_READER).unwrap()
+      @core.EntityId::new(
+        SEDP_SUBSCRIPTIONS_ENTITY_KEY,
+        ENTITYID_SEDP_SUBSCRIPTIONS_READER,
+      ).unwrap()
   }
 }
 
@@ -35,9 +47,15 @@ pub fn SedpEndpointKind::builtin_writer_id(
 ) -> @core.EntityId {
   match self {
     Publication =>
-      @core.EntityId::new(b"\x00\x00\x03", ENTITYID_SEDP_PUBLICATIONS_WRITER).unwrap()
+      @core.EntityId::new(
+        SEDP_PUBLICATIONS_ENTITY_KEY,
+        ENTITYID_SEDP_PUBLICATIONS_WRITER,
+      ).unwrap()
     Subscription =>
-      @core.EntityId::new(b"\x00\x00\x04", ENTITYID_SEDP_SUBSCRIPTIONS_WRITER).unwrap()
+      @core.EntityId::new(
+        SEDP_SUBSCRIPTIONS_ENTITY_KEY,
+        ENTITYID_SEDP_SUBSCRIPTIONS_WRITER,
+      ).unwrap()
   }
 }
 
@@ -50,10 +68,10 @@ pub fn SedpEndpointKind::from_builtin_writer_id(
       @errors.RosError::invalid_argument("the entity is not an SEDP writer"),
     )
   }
-  if writer_id.key() == b"\x00\x00\x03" {
+  if writer_id.key() == SEDP_PUBLICATIONS_ENTITY_KEY {
     return Ok(Publication)
   }
-  if writer_id.key() == b"\x00\x00\x04" {
+  if writer_id.key() == SEDP_SUBSCRIPTIONS_ENTITY_KEY {
     return Ok(Subscription)
   }
   Err(

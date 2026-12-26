@@ -9,6 +9,10 @@
 - Try to keep deprecated blocks in file called `deprecated.mbt` in each
   directory.
 
+- Document public API contracts such as units, ranges, side effects, and
+  errors, but not paraphrases of names or types, since `missing_doc` is
+  disabled.
+
 ## Tooling
 
 - `moon fmt` is used to format your code properly.

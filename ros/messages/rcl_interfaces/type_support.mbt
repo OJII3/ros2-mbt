@@ -1,4 +1,5 @@
 ///|
+/// Return the `rcl_interfaces/msg/ParameterValue` wire identity and codecs.
 pub fn RosParameterValue::type_support() -> Result[
   @message_type.RosMessageType[RosParameterValue],
   @errors.RosError,
@@ -16,6 +17,8 @@ pub fn RosParameterValue::type_support() -> Result[
 }
 
 ///|
+/// Return the `rcl_interfaces/msg/ParameterDescriptor` wire identity and
+/// codecs.
 pub fn RosParameterDescriptor::type_support() -> Result[
   @message_type.RosMessageType[RosParameterDescriptor],
   @errors.RosError,
@@ -33,6 +36,7 @@ pub fn RosParameterDescriptor::type_support() -> Result[
 }
 
 ///|
+/// Return the `rcl_interfaces/msg/FloatingPointRange` wire identity and codecs.
 pub fn RosParameterFloatingPointRange::type_support() -> Result[
   @message_type.RosMessageType[RosParameterFloatingPointRange],
   @errors.RosError,
@@ -50,6 +54,7 @@ pub fn RosParameterFloatingPointRange::type_support() -> Result[
 }
 
 ///|
+/// Return the `rcl_interfaces/msg/IntegerRange` wire identity and codecs.
 pub fn RosParameterIntegerRange::type_support() -> Result[
   @message_type.RosMessageType[RosParameterIntegerRange],
   @errors.RosError,
@@ -67,6 +72,8 @@ pub fn RosParameterIntegerRange::type_support() -> Result[
 }
 
 ///|
+/// Return the `rcl_interfaces/msg/ListParametersResult` wire identity and
+/// codecs.
 pub fn RosParameterListResult::type_support() -> Result[
   @message_type.RosMessageType[RosParameterListResult],
   @errors.RosError,
@@ -84,6 +91,8 @@ pub fn RosParameterListResult::type_support() -> Result[
 }
 
 ///|
+/// Return the `rcl_interfaces/msg/SetParametersResult` wire identity and
+/// codecs.
 pub fn RosParameterSetResult::type_support() -> Result[
   @message_type.RosMessageType[RosParameterSetResult],
   @errors.RosError,

@@ -72,7 +72,6 @@ fn cdr_reader_read_u64(
 }
 
 ///|
-/// Return the number of unread bytes.
 pub fn Reader::remaining(self : Reader) -> Int32 {
   self.bytes.length() - self.offset
 }
@@ -274,7 +273,7 @@ pub fn Reader::read_byte_sequence(
 }
 
 ///|
-/// Read a UTF-8 CDR string and remove its terminating NUL byte.
+/// Remove the terminating NUL byte.
 pub fn Reader::read_string(self : Reader) -> Result[String, @errors.RosError] {
   let start = self.aligned_offset(4)
   if start > self.bytes.length() - 4 {
@@ -303,7 +302,7 @@ pub fn Reader::read_string(self : Reader) -> Result[String, @errors.RosError] {
 }
 
 ///|
-/// Read a UTF-8 CDR string and enforce its maximum number of characters.
+/// The bound counts UTF-8 characters.
 pub fn Reader::read_bounded_string(
   self : Reader,
   maximum_length : Int32,
@@ -330,7 +329,7 @@ pub fn Reader::read_bounded_string(
 }
 
 ///|
-/// Read a ROS wide string encoded as widened UTF-16 code units.
+/// ROS wide strings are UTF-16 code units widened to 32-bit CDR wchar.
 pub fn Reader::read_wstring(self : Reader) -> Result[String, @errors.RosError] {
   let start = self.aligned_offset(4)
   if start > self.bytes.length() - 4 {
@@ -408,7 +407,7 @@ pub fn Reader::read_wstring(self : Reader) -> Result[String, @errors.RosError] {
 }
 
 ///|
-/// Read a UTF-16 ROS wide string and enforce its code-unit bound.
+/// The bound counts UTF-16 code units.
 pub fn Reader::read_bounded_wstring(
   self : Reader,
   maximum_length : Int32,

@@ -1,4 +1,5 @@
 ///|
+/// Return the `action_msgs/msg/GoalInfo` wire identity and codecs.
 pub fn RosActionGoalInfo::type_support() -> Result[
   @message_type.RosMessageType[RosActionGoalInfo],
   @errors.RosError,
@@ -16,6 +17,7 @@ pub fn RosActionGoalInfo::type_support() -> Result[
 }
 
 ///|
+/// Return the `action_msgs/msg/GoalStatus` wire identity and codecs.
 pub fn RosActionGoalStatus::type_support() -> Result[
   @message_type.RosMessageType[RosActionGoalStatus],
   @errors.RosError,
@@ -33,6 +35,7 @@ pub fn RosActionGoalStatus::type_support() -> Result[
 }
 
 ///|
+/// Return the `action_msgs/msg/GoalStatusArray` wire identity and codecs.
 pub fn RosActionGoalStatusArray::type_support() -> Result[
   @message_type.RosMessageType[RosActionGoalStatusArray],
   @errors.RosError,
@@ -50,6 +53,7 @@ pub fn RosActionGoalStatusArray::type_support() -> Result[
 }
 
 ///|
+/// Return the `action_msgs/srv/CancelGoal_Request` wire identity and codecs.
 pub fn RosCancelGoalRequest::type_support() -> Result[
   @message_type.RosMessageType[RosCancelGoalRequest],
   @errors.RosError,
@@ -67,6 +71,7 @@ pub fn RosCancelGoalRequest::type_support() -> Result[
 }
 
 ///|
+/// Return the `action_msgs/srv/CancelGoal_Response` wire identity and codecs.
 pub fn RosCancelGoalResponse::type_support() -> Result[
   @message_type.RosMessageType[RosCancelGoalResponse],
   @errors.RosError,
