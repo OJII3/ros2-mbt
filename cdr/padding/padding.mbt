@@ -5,11 +5,6 @@ fn padding_bytes_length(bytes : Bytes) -> Int32 {
 }
 
 ///|
-/// Return whether every byte in `bytes` from `start` up to `stop` is zero.
-///
-/// `cdr` uses this for the zero-filled tail padding of an aggregate. The
-/// predicate `zero_filled` is the logic-side specification proved by
-/// `moon prove`.
 pub fn is_zero_filled(
   bytes : Bytes,
   start : Int32,

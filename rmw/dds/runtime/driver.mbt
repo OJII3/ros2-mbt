@@ -5,15 +5,9 @@ const RUNTIME_INBOX_CAPACITY : Int32 = 1024
 const RUNTIME_MAX_TIMEOUT_MS : Int64 = 2147483647L
 
 ///|
-/// Delay before retrying a failed socket receive. Transient receive failures
-/// must not stop the driver from receiving future datagrams.
 const RUNTIME_RECEIVE_RETRY_MS : Int32 = 10
 
 ///|
-/// Dedicated receive loop for one socket. Datagrams are read from the socket
-/// and handed to the bounded inbox; the coordinator never cancels a socket
-/// receive at a timeout boundary, so a datagram cannot be dropped by timeout
-/// cancellation.
 async fn RuntimeShared::receive_loop(
   self : RuntimeShared,
   socket : @rtps_wire.Udp,
@@ -60,18 +54,6 @@ async fn RuntimeShared::receive_loop(
 }
 
 ///|
-/// Send every pending effect in FIFO order. Sends are serialized by
-/// `send_lock` so a single logical sender order is preserved even when close
-/// flushes dispose effects concurrently with the driver. New effects produced
-/// while a send is in flight are drained by the next loop iteration.
-///
-/// A batch is detached from `self.outbox` before it is sent, so the send loop
-/// is protected from cancellation: a driver cancelled in the middle of a
-/// batch (for example when an executor shuts down) still sends the rest of the
-/// batch instead of dropping the effects held in the local array. Cancellation
-/// while waiting for `send_lock` is harmless because no effect has been
-/// detached yet, and the `defer` guarantees the lock is released on every
-/// exit path.
 async fn RuntimeShared::flush_outbox(
   self : RuntimeShared,
 ) -> Result[Unit, @errors.RosError] {
@@ -128,8 +110,6 @@ async fn RuntimeShared::flush_outbox(
 }
 
 ///|
-/// Process one inbound datagram through the core and flush any resulting
-/// effects.
 async fn RuntimeShared::process_datagram(
   self : RuntimeShared,
   datagram : InboundDatagram,
@@ -150,15 +130,6 @@ async fn RuntimeShared::process_datagram(
 }
 
 ///|
-/// Advance deadlines when due, flush effects, and wait for the next inbound
-/// datagram, a runtime change (for example effects queued by a synchronous
-/// handle operation), or the next core deadline.
-///
-/// The change version is read before inspecting the outbox and core deadlines.
-/// A handle operation that queues effects bumps that version, so a wakeup that
-/// races with the check can never be lost: `wait_after` returns immediately
-/// when the version already changed. Timeout remains bounded by the remaining
-/// time to the next core deadline.
 async fn RuntimeShared::coordinator_loop(self : RuntimeShared) -> Unit {
   while true {
     if self.closed {
@@ -211,9 +182,6 @@ async fn RuntimeShared::coordinator_loop(self : RuntimeShared) -> Unit {
     let mut received : InboundDatagram? = None
     let waits : Array[async () -> Unit] = []
     waits.push(async fn() {
-      // A datagram already handed to the cancelled `get` is returned by the
-      // queue instead of being dropped; store it so no datagram is lost when
-      // another waiter wins the race.
       let datagram = Some(self.inbox.get()) catch { _ => None }
       match datagram {
         Some(value) => received = Some(value)
@@ -247,14 +215,6 @@ fn RuntimeShared::close_sockets(self : RuntimeShared) -> Unit {
 }
 
 ///|
-/// Close the participant once. Serialized by `close_lock`, so a
-/// concurrent or repeated call observes `shutdown_complete` and returns
-/// `Ok(())`.
-///
-/// The cleanup is protected from cancellation: once `closed` is published, the
-/// runtime must still flush disposal effects, close sockets, stop the driver,
-/// and wake waiters even if the caller is cancelled midway. The
-/// `shutdown_complete` flag also keeps the operation resumable/idempotent.
 async fn RuntimeShared::shutdown(
   self : RuntimeShared,
 ) -> Result[Unit, @errors.RosError] {
@@ -277,7 +237,6 @@ async fn RuntimeShared::shutdown(
         Err(error) => first_error = Some(error)
       }
     }
-    // Send SEDP/SPDP disposal effects while the sockets are still open.
     match self.flush_outbox() {
       Ok(_) => ()
       Err(error) =>
@@ -286,7 +245,6 @@ async fn RuntimeShared::shutdown(
           Some(_) => ()
         }
     }
-    // Wake blocked receive tasks, the coordinator, and all waiters.
     self.inbox.close(clear=true)
     self.close_sockets()
     self.change.close()
@@ -295,9 +253,6 @@ async fn RuntimeShared::shutdown(
       self.driver_done.wait_after(version)
     }
     if self.driver_state == Spawned {
-      // A driver was spawned but never entered `run()`. The participant is
-      // already closed, so the pending task will return immediately; publish
-      // `Stopped` and wake any waiter observing the driver state.
       self.set_driver_state(Stopped)
     }
     self.shutdown_complete = true

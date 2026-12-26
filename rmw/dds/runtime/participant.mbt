@@ -1,17 +1,10 @@
 ///|
-/// RTPS vendor ID advertised by the runtime. The first two bytes of a
-/// generated GUID prefix carry the same values so ROS 2 graph observers
-/// recognize the vendor prefix of every MoonBit participant GID.
 const RUNTIME_VENDOR_MAJOR : Byte = 1
 
 ///|
 const RUNTIME_VENDOR_MINOR : Byte = 15
 
 ///|
-/// Return the largest participant ID whose SPDP and user-data unicast ports
-/// stay inside both the UDP port range and the DDSI port window for
-/// `domain_id`. Mirrors the DDSI participant-ID limits used by the async
-/// participant constructor.
 fn runtime_max_ddsi_participant_id(
   domain_id : UInt32,
 ) -> Result[UInt32, @errors.RosError] {
@@ -386,16 +379,13 @@ pub fn DdsParticipant::spawn_driver(
 /// Run the participant driver until the driver task is cancelled or `close`
 /// is called.
 ///
-/// The driver owns dedicated receive tasks for the SPDP unicast, SPDP
-/// multicast, and user-data sockets, a bounded inbox, the FIFO effect sender,
-/// and deadline processing. It is intended to be spawned into a task group
-/// (see `spawn_driver`); calling `run()` directly also works when its task
-/// starts promptly. A second concurrent `run()` returns immediately.
+/// It is intended to be spawned into a task group (see `spawn_driver`);
+/// calling `run()` directly also works when its task starts promptly. A
+/// second concurrent `run()` returns immediately.
 ///
-/// Entering `run()` publishes the `Running` driver state and notifies the
-/// runtime change signal. The `defer` publishes `Stopped`, notifies
-/// `driver_done` so `close` can wait for the driver to finish, and notifies
-/// `change` so data waiters wake and report `InvalidState` instead of hanging.
+/// Entering `run()` publishes the `Running` driver state; exiting publishes
+/// `Stopped`, wakes `close`, and wakes data waiters so they report
+/// `InvalidState` instead of hanging.
 pub async fn DdsParticipant::run(self : DdsParticipant) -> Unit {
   let shared = self.shared
   if shared.closed || shared.driver_state == Running {
@@ -419,10 +409,6 @@ pub async fn DdsParticipant::run(self : DdsParticipant) -> Unit {
     match @async.handle_cancellation(async fn() { shared.coordinator_loop() }) {
       Some(_) => ()
       None =>
-        // The driver task was cancelled (for example when an executor shuts
-        // down). Effects already queued in the outbox have not been sent yet;
-        // flush them under cancellation protection so large messages are not
-        // truncated on shutdown.
         @async.protect_from_cancel(async fn() {
           match shared.flush_outbox() {
             Ok(_) => ()
@@ -435,13 +421,11 @@ pub async fn DdsParticipant::run(self : DdsParticipant) -> Unit {
 }
 
 ///|
-/// Return whether the participant has been closed.
 pub fn DdsParticipant::is_closed(self : DdsParticipant) -> Bool {
   self.shared.closed
 }
 
 ///|
-/// Return the current driver lifecycle state.
 pub fn DdsParticipant::driver_state(self : DdsParticipant) -> DriverState {
   self.shared.driver_state
 }
@@ -455,7 +439,6 @@ pub fn DdsParticipant::is_driver_started(self : DdsParticipant) -> Bool {
 }
 
 ///|
-/// Return whether the driver loop is currently running.
 pub fn DdsParticipant::is_driver_running(self : DdsParticipant) -> Bool {
   self.shared.driver_state == Running
 }
@@ -482,13 +465,11 @@ pub async fn DdsParticipant::ensure_driver_ready(
 }
 
 ///|
-/// Return a snapshot of the RMW graph built by the core.
 pub fn DdsParticipant::graph(self : DdsParticipant) -> @rmw.Graph {
   self.shared.core.graph()
 }
 
 ///|
-/// Return a snapshot of the ROS discovery graph built by the core.
 pub fn DdsParticipant::ros_discovery_graph(
   self : DdsParticipant,
 ) -> @dds_core.RosDiscoveryGraph {
@@ -496,7 +477,6 @@ pub fn DdsParticipant::ros_discovery_graph(
 }
 
 ///|
-/// Return the local participant GUID.
 pub fn DdsParticipant::participant_guid(
   self : DdsParticipant,
 ) -> @rtps_core.Guid {
@@ -504,13 +484,11 @@ pub fn DdsParticipant::participant_guid(
 }
 
 ///|
-/// Return the local vendor id.
 pub fn DdsParticipant::vendor_id(self : DdsParticipant) -> @rtps_core.VendorId {
   self.vendor
 }
 
 ///|
-/// Return the advertised user-data locator.
 pub fn DdsParticipant::user_locator(
   self : DdsParticipant,
 ) -> @rtps_core.Locator {
@@ -518,7 +496,6 @@ pub fn DdsParticipant::user_locator(
 }
 
 ///|
-/// Return the advertised user-data locator as reported by the core.
 pub fn DdsParticipant::local_user_locator(
   self : DdsParticipant,
 ) -> @rtps_core.Locator? {
@@ -526,13 +503,11 @@ pub fn DdsParticipant::local_user_locator(
 }
 
 ///|
-/// Return the configured local ROS node namespace.
 pub fn DdsParticipant::node_namespace(self : DdsParticipant) -> String {
   self.node_namespace
 }
 
 ///|
-/// Return the configured local ROS node name.
 pub fn DdsParticipant::node_name(self : DdsParticipant) -> String {
   self.node_name
 }
@@ -555,7 +530,6 @@ pub async fn DdsParticipant::wait_for_change(
 }
 
 ///|
-/// Return the most recent outgoing datagram send failure, if any.
 pub fn DdsParticipant::last_send_error(
   self : DdsParticipant,
 ) -> @errors.RosError? {
@@ -563,7 +537,6 @@ pub fn DdsParticipant::last_send_error(
 }
 
 ///|
-/// Return the most recent core endpoint error, if any.
 pub fn DdsParticipant::last_endpoint_error(
   self : DdsParticipant,
 ) -> @errors.RosError? {
@@ -572,9 +545,7 @@ pub fn DdsParticipant::last_endpoint_error(
 
 ///|
 /// Take all buffered endpoint and participant errors, oldest first, and clear
-/// the queue. Errors are retained in a bounded queue instead of overwriting a
-/// single last-error slot; an `entity_id` of 0 identifies a participant-level
-/// failure.
+/// the queue. An `entity_id` of 0 identifies a participant-level failure.
 pub fn DdsParticipant::take_endpoint_errors(
   self : DdsParticipant,
 ) -> Array[EndpointErrorInfo] {
@@ -585,10 +556,7 @@ pub fn DdsParticipant::take_endpoint_errors(
 
 ///|
 /// Take all buffered semantic runtime events, oldest first, and clear the
-/// queue. Events include sample/request/response availability, request expiry
-/// (`RequestExpired`), late response drops (`LateResponseDropped`), graph
-/// changes, endpoint errors, and participant close notifications. The
-/// high-level transport API does not expose these events.
+/// queue. The high-level transport API does not expose these events.
 pub fn DdsParticipant::take_events(
   self : DdsParticipant,
 ) -> Array[@dds_core.Event] {
@@ -598,8 +566,6 @@ pub fn DdsParticipant::take_events(
 }
 
 ///|
-/// Return how many endpoint errors were dropped because the error queue was
-/// full.
 pub fn DdsParticipant::dropped_endpoint_error_count(
   self : DdsParticipant,
 ) -> UInt64 {
@@ -607,8 +573,6 @@ pub fn DdsParticipant::dropped_endpoint_error_count(
 }
 
 ///|
-/// Return how many semantic events were dropped because the event queue was
-/// full.
 pub fn DdsParticipant::dropped_event_count(self : DdsParticipant) -> UInt64 {
   self.shared.dropped_events
 }
@@ -673,8 +637,6 @@ pub async fn DdsParticipant::wait_for_graph(
 }
 
 ///|
-/// Wait until `predicate` accepts the ROS discovery graph snapshot (used for
-/// action and parameter discovery).
 pub async fn DdsParticipant::wait_for_ros_graph(
   self : DdsParticipant,
   predicate : (@dds_core.RosDiscoveryGraph) -> Bool,
@@ -750,7 +712,7 @@ pub fn DdsParticipant::create_publisher(
   let id = match self.shared.core.create_publisher(options, @async.now()) {
     Ok(value) => value
     Err(message) => {
-      self.shared.drain_core_always()
+      self.shared.drain_core_after_error()
       return Err(message)
     }
   }
@@ -781,7 +743,7 @@ pub fn DdsParticipant::create_subscription(
   let id = match self.shared.core.create_subscription(options, @async.now()) {
     Ok(value) => value
     Err(message) => {
-      self.shared.drain_core_always()
+      self.shared.drain_core_after_error()
       return Err(message)
     }
   }
@@ -798,7 +760,6 @@ pub fn DdsParticipant::create_subscription(
 }
 
 ///|
-/// Create a local service client.
 pub fn DdsParticipant::create_client(
   self : DdsParticipant,
   options : @rmw.ServiceOptions,
@@ -811,7 +772,7 @@ pub fn DdsParticipant::create_client(
   let id = match self.shared.core.create_client(options, @async.now()) {
     Ok(value) => value
     Err(message) => {
-      self.shared.drain_core_always()
+      self.shared.drain_core_after_error()
       return Err(message)
     }
   }
@@ -829,7 +790,6 @@ pub fn DdsParticipant::create_client(
 }
 
 ///|
-/// Create a local service server.
 pub fn DdsParticipant::create_service(
   self : DdsParticipant,
   options : @rmw.ServiceOptions,
@@ -842,7 +802,7 @@ pub fn DdsParticipant::create_service(
   let id = match self.shared.core.create_service(options, @async.now()) {
     Ok(value) => value
     Err(message) => {
-      self.shared.drain_core_always()
+      self.shared.drain_core_after_error()
       return Err(message)
     }
   }
@@ -860,11 +820,6 @@ pub fn DdsParticipant::create_service(
 }
 
 ///|
-/// Allocate an entity identifier for an internal runtime endpoint.
-///
-/// Internal endpoints use the reserved high key range and skip keys already
-/// used by local endpoints, so they never collide with the sequential keys
-/// allocated for user publishers, subscriptions, and service endpoints.
 fn RuntimeShared::allocate_internal_entity_id(
   self : RuntimeShared,
   kind : Byte,
@@ -937,7 +892,7 @@ pub fn DdsParticipant::create_internal_publisher(
     ) {
     Ok(value) => value
     Err(message) => {
-      self.shared.drain_core_always()
+      self.shared.drain_core_after_error()
       return Err(message)
     }
   }
@@ -991,7 +946,7 @@ pub fn DdsParticipant::create_internal_subscription(
     ) {
     Ok(value) => value
     Err(message) => {
-      self.shared.drain_core_always()
+      self.shared.drain_core_after_error()
       return Err(message)
     }
   }

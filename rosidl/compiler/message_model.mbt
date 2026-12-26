@@ -1,5 +1,4 @@
 ///|
-/// The collection shape of a ROS message field.
 #derive(Eq, Debug)
 pub(all) enum MessageFieldCollection {
   Scalar
@@ -9,7 +8,6 @@ pub(all) enum MessageFieldCollection {
 }
 
 ///|
-/// Return the fixed array length, if this collection is a fixed array.
 pub fn MessageFieldCollection::fixed_array_length(
   self : MessageFieldCollection,
 ) -> Int32? {
@@ -20,7 +18,6 @@ pub fn MessageFieldCollection::fixed_array_length(
 }
 
 ///|
-/// Return whether this collection is a variable-length sequence.
 pub fn MessageFieldCollection::is_sequence(
   self : MessageFieldCollection,
 ) -> Bool {
@@ -31,7 +28,6 @@ pub fn MessageFieldCollection::is_sequence(
 }
 
 ///|
-/// Return the maximum sequence length, if one was declared.
 pub fn MessageFieldCollection::sequence_bound(
   self : MessageFieldCollection,
 ) -> Int32? {
@@ -42,7 +38,6 @@ pub fn MessageFieldCollection::sequence_bound(
 }
 
 ///|
-/// A field in a ROS `.msg` definition.
 #derive(Eq, Debug)
 pub struct MessageField {
   priv type_name : String
@@ -53,7 +48,6 @@ pub struct MessageField {
 }
 
 ///|
-/// A nested message type available to the code generator.
 #derive(Eq, Debug)
 pub struct MessageTypeReference {
   priv ros_name : String
@@ -61,7 +55,6 @@ pub struct MessageTypeReference {
 }
 
 ///|
-/// A scalar constant declared in a ROS `.msg` definition.
 #derive(Eq, Debug)
 pub struct MessageConstant {
   priv type_name : String
@@ -70,7 +63,6 @@ pub struct MessageConstant {
 }
 
 ///|
-/// A parsed ROS message definition containing supported primitive fields.
 #derive(Eq, Debug)
 pub struct MessageDefinition {
   priv package_name : String
@@ -82,7 +74,6 @@ pub struct MessageDefinition {
 }
 
 ///|
-/// A parsed ROS service definition containing request and response messages.
 #derive(Eq, Debug)
 pub struct ServiceDefinition {
   priv package_name : String
@@ -128,7 +119,6 @@ pub extend ServiceDefinition with Eq::{not_equal, equal}
 pub extend ServiceDefinition with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create a message field descriptor.
 pub fn MessageField::new(type_name : String, name : String) -> MessageField {
   {
     type_name,
@@ -140,7 +130,6 @@ pub fn MessageField::new(type_name : String, name : String) -> MessageField {
 }
 
 ///|
-/// Return a copy of the field with an explicit collection shape.
 pub fn MessageField::with_collection(
   self : MessageField,
   collection : MessageFieldCollection,
@@ -149,7 +138,6 @@ pub fn MessageField::with_collection(
 }
 
 ///|
-/// Return a copy of the field with a bounded ROS string type.
 pub fn MessageField::with_string_upper_bound(
   self : MessageField,
   string_upper_bound : Int32,
@@ -158,7 +146,6 @@ pub fn MessageField::with_string_upper_bound(
 }
 
 ///|
-/// Return the normalized MoonBit literal for a ROS field default, if present.
 pub fn MessageField::default_value(self : MessageField) -> String? {
   self.default_value
 }
@@ -172,31 +159,26 @@ fn MessageField::with_default_value(
 }
 
 ///|
-/// Return the ROS type spelling of this field.
 pub fn MessageField::type_name(self : MessageField) -> String {
   self.type_name
 }
 
 ///|
-/// Return the field identifier.
 pub fn MessageField::name(self : MessageField) -> String {
   self.name
 }
 
 ///|
-/// Return whether the field is scalar, fixed-size, or a sequence.
 pub fn MessageField::collection(self : MessageField) -> MessageFieldCollection {
   self.collection
 }
 
 ///|
-/// Return the maximum length for a bounded ROS string or wide-string field.
 pub fn MessageField::string_upper_bound(self : MessageField) -> Int32? {
   self.string_upper_bound
 }
 
 ///|
-/// Create a nested message type reference for the code generator.
 pub fn MessageTypeReference::new(
   ros_name : String,
   moon_name : String,
@@ -205,19 +187,16 @@ pub fn MessageTypeReference::new(
 }
 
 ///|
-/// Return the ROS spelling of a nested message type.
 pub fn MessageTypeReference::ros_name(self : MessageTypeReference) -> String {
   self.ros_name
 }
 
 ///|
-/// Return the MoonBit type name used in generated code.
 pub fn MessageTypeReference::moon_name(self : MessageTypeReference) -> String {
   self.moon_name
 }
 
 ///|
-/// Create a message constant descriptor.
 pub fn MessageConstant::new(
   type_name : String,
   name : String,
@@ -227,28 +206,21 @@ pub fn MessageConstant::new(
 }
 
 ///|
-/// Return the ROS type spelling of this constant.
 pub fn MessageConstant::type_name(self : MessageConstant) -> String {
   self.type_name
 }
 
 ///|
-/// Return the constant identifier.
 pub fn MessageConstant::name(self : MessageConstant) -> String {
   self.name
 }
 
 ///|
-/// Return the source literal spelling of this constant.
 pub fn MessageConstant::value(self : MessageConstant) -> String {
   self.value
 }
 
 ///|
-/// Create a validated message definition from its fields.
-///
-/// `nested_types` supplies type references for nested message fields and
-/// defaults to an empty list.
 pub fn MessageDefinition::new(
   package_name : String,
   interface_namespace : String,
@@ -342,7 +314,6 @@ pub fn MessageDefinition::new(
 }
 
 ///|
-/// Add validated constants to a parsed message definition.
 pub fn MessageDefinition::with_constants(
   self : MessageDefinition,
   constants : Array[MessageConstant],
@@ -371,7 +342,6 @@ pub fn MessageDefinition::with_constants(
 }
 
 ///|
-/// Return the nested type references used by this definition.
 pub fn MessageDefinition::nested_types(
   self : MessageDefinition,
 ) -> Array[MessageTypeReference] {
@@ -379,13 +349,11 @@ pub fn MessageDefinition::nested_types(
 }
 
 ///|
-/// Return the ROS package name.
 pub fn MessageDefinition::package_name(self : MessageDefinition) -> String {
   self.package_name
 }
 
 ///|
-/// Return the ROS interface namespace, usually `msg`.
 pub fn MessageDefinition::interface_namespace(
   self : MessageDefinition,
 ) -> String {
@@ -393,13 +361,11 @@ pub fn MessageDefinition::interface_namespace(
 }
 
 ///|
-/// Return the ROS message type name.
 pub fn MessageDefinition::type_name(self : MessageDefinition) -> String {
   self.type_name
 }
 
 ///|
-/// Return the parsed scalar fields.
 pub fn MessageDefinition::fields(
   self : MessageDefinition,
 ) -> Array[MessageField] {
@@ -407,7 +373,6 @@ pub fn MessageDefinition::fields(
 }
 
 ///|
-/// Return the declared constants.
 pub fn MessageDefinition::constants(
   self : MessageDefinition,
 ) -> Array[MessageConstant] {
@@ -415,7 +380,6 @@ pub fn MessageDefinition::constants(
 }
 
 ///|
-/// Create a service definition from its request and response messages.
 pub fn ServiceDefinition::new(
   package_name : String,
   service_name : String,
@@ -451,19 +415,16 @@ pub fn ServiceDefinition::new(
 }
 
 ///|
-/// Return the ROS package name.
 pub fn ServiceDefinition::package_name(self : ServiceDefinition) -> String {
   self.package_name
 }
 
 ///|
-/// Return the ROS service name.
 pub fn ServiceDefinition::service_name(self : ServiceDefinition) -> String {
   self.service_name
 }
 
 ///|
-/// Return the service request message definition.
 pub fn ServiceDefinition::request(
   self : ServiceDefinition,
 ) -> MessageDefinition {
@@ -471,7 +432,6 @@ pub fn ServiceDefinition::request(
 }
 
 ///|
-/// Return the service response message definition.
 pub fn ServiceDefinition::response(
   self : ServiceDefinition,
 ) -> MessageDefinition {

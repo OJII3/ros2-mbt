@@ -1,10 +1,5 @@
 ///|
-/// A lightweight ROS node backed by one async DDS runtime participant.
-///
-/// The participant owns the DDSI sockets and core state; the node owns the
-/// subscription callbacks, user timers, and the service, action, and
-/// parameter client/server wrappers created through it. The participant
-/// driver is not started here; `Executor::spin` starts it, or
+/// The participant driver is not started here; `Executor::spin` starts it, or
 /// `spawn_node_driver` can start it directly without an executor.
 pub struct RosNode {
   priv participant : @runtime.DdsParticipant
@@ -37,7 +32,6 @@ priv struct RosNodeTimerState {
 }
 
 ///|
-/// A publisher returned by `RosNode::create_publisher`.
 pub struct RosNodePublisher[T] {
   priv node : RosNode
   priv handle : @runtime.PublisherHandle
@@ -49,12 +43,10 @@ pub struct RosNodePublisher[T] {
 }
 
 ///|
-/// A subscription returned by `RosNode::create_subscription`.
-///
 /// Subscription callbacks are invoked sequentially by `Executor::spin` from
-/// the runtime subscription queue. `take` delegates to the runtime async
-/// `take`; once `take` is used on a handle, the executor stops draining that
-/// handle through its callback so direct takes are not stolen.
+/// the runtime subscription queue. Once `take` is used on a handle, the
+/// executor stops draining that handle through its callback so direct takes
+/// are not stolen.
 pub struct RosSubscriptionHandle {
   priv node : RosNode
   priv state : RosNodeSubscriptionState
@@ -65,8 +57,6 @@ pub struct RosSubscriptionHandle {
 }
 
 ///|
-/// A timer returned by `RosNode::create_timer`.
-///
 /// Timer deadlines are managed by `Executor::spin`; cancelling a timer wakes
 /// the executor loop.
 pub struct RosTimerHandle {
@@ -75,7 +65,6 @@ pub struct RosTimerHandle {
 }
 
 ///|
-/// Build a node around an existing runtime participant.
 fn RosNode::from_participant(participant : @runtime.DdsParticipant) -> RosNode {
   {
     participant,
@@ -102,22 +91,15 @@ fn RosNode::ensure_open(self : RosNode) -> Result[Unit, @errors.RosError] {
 }
 
 ///|
-/// Return the RMW graph snapshot from the underlying runtime participant.
 pub fn RosNode::graph(self : RosNode) -> @rmw.Graph {
   self.participant.graph()
 }
 
 ///|
-/// Spawn the node's runtime participant driver into `group`.
-///
 /// This drives endpoint discovery, outgoing datagrams, and incoming samples
 /// without attaching the node to an `Executor`. It is a no-op when the node is
 /// closed or its participant driver is already spawned or running; a stopped
 /// driver can be spawned again.
-///
-/// This is a DDS-specific helper in `transport/ros`; the `transport` facade
-/// does not re-export it. Use `Executor::spin` or attach the node to an
-/// executor for the backend-neutral API.
 pub fn spawn_node_driver(node : RosNode, group : @async.TaskGroup) -> Unit {
   if node.closed {
     return
@@ -129,9 +111,6 @@ pub fn spawn_node_driver(node : RosNode, group : @async.TaskGroup) -> Unit {
 /// Take buffered endpoint and participant errors from the node's runtime
 /// participant, oldest first. Errors that name an endpoint carry its core
 /// entity id; an id of 0 denotes a participant-level failure.
-///
-/// This is a DDS-specific helper in `transport/ros`; the returned runtime
-/// `EndpointErrorInfo` type is not part of the `transport` facade.
 pub fn take_node_endpoint_errors(
   node : RosNode,
 ) -> Array[@runtime.EndpointErrorInfo] {
@@ -172,7 +151,6 @@ pub fn[T] RosNode::create_publisher(
 }
 
 ///|
-/// Return whether this publisher is still usable.
 pub fn[T] RosNodePublisher::is_active(self : RosNodePublisher[T]) -> Bool {
   !self.node.closed && self.handle.is_active()
 }
@@ -193,25 +171,21 @@ fn[T] RosNodePublisher::ensure_active(
 }
 
 ///|
-/// Return the publisher topic name.
 pub fn[T] RosNodePublisher::topic_name(self : RosNodePublisher[T]) -> String {
   self.topic_name
 }
 
 ///|
-/// Return the publisher type name.
 pub fn[T] RosNodePublisher::type_name(self : RosNodePublisher[T]) -> String {
   self.type_name
 }
 
 ///|
-/// Return the publisher type hash.
 pub fn[T] RosNodePublisher::type_hash(self : RosNodePublisher[T]) -> String {
   self.type_hash
 }
 
 ///|
-/// Return the publisher QoS profile.
 pub fn[T] RosNodePublisher::qos(self : RosNodePublisher[T]) -> @rmw.Qos {
   self.qos
 }
@@ -255,7 +229,6 @@ pub fn[T] RosNodePublisher::pending_sample_count(
 }
 
 ///|
-/// Serialize and publish one message.
 pub fn[T] RosNodePublisher::publish(
   self : RosNodePublisher[T],
   message : T,
@@ -323,13 +296,11 @@ pub fn[T] RosNode::create_subscription(
 }
 
 ///|
-/// Return whether this subscription is still usable.
 pub fn RosSubscriptionHandle::is_active(self : RosSubscriptionHandle) -> Bool {
   !self.node.closed && self.state.active && self.state.handle.is_active()
 }
 
 ///|
-/// Return the subscription topic name.
 pub fn RosSubscriptionHandle::topic_name(
   self : RosSubscriptionHandle,
 ) -> String {
@@ -337,19 +308,16 @@ pub fn RosSubscriptionHandle::topic_name(
 }
 
 ///|
-/// Return the subscription type name.
 pub fn RosSubscriptionHandle::type_name(self : RosSubscriptionHandle) -> String {
   self.type_name
 }
 
 ///|
-/// Return the subscription type hash.
 pub fn RosSubscriptionHandle::type_hash(self : RosSubscriptionHandle) -> String {
   self.type_hash
 }
 
 ///|
-/// Return the subscription QoS profile.
 pub fn RosSubscriptionHandle::qos(self : RosSubscriptionHandle) -> @rmw.Qos {
   self.qos
 }
@@ -369,7 +337,6 @@ pub fn RosSubscriptionHandle::cancel(
 }
 
 ///|
-/// Wait for the next sample directly from the runtime subscription queue.
 pub async fn RosSubscriptionHandle::take(
   self : RosSubscriptionHandle,
 ) -> Result[Bytes?, @errors.RosError] {
@@ -405,7 +372,6 @@ pub fn RosNode::create_timer(
 }
 
 ///|
-/// Return whether this timer is still active on its node.
 pub fn RosTimerHandle::is_active(self : RosTimerHandle) -> Bool {
   !self.node.closed && self.state.active
 }
@@ -423,11 +389,8 @@ pub fn RosTimerHandle::cancel(
 }
 
 ///|
-/// Close the node and its runtime participant. Idempotent.
-///
-/// Closing marks all node-owned handles closed, cancels timers, and wakes
-/// blocked `take`, service, and executor waits before delegating to the
-/// runtime participant.
+/// Idempotent. Closing marks all node-owned handles closed, cancels timers, and
+/// wakes blocked `take`, service, and executor waits.
 pub async fn RosNode::close(self : RosNode) -> Result[Unit, @errors.RosError] {
   self.mark_closed()
   self.participant.close()

@@ -1,5 +1,4 @@
 ///|
-/// Decode one RTPS message into its SPDP/SEDP discovery events.
 pub fn DiscoveryEngine::receive(
   self : DiscoveryEngine,
   message : @core.Message,

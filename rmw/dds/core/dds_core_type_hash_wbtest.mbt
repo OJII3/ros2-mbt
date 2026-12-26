@@ -129,7 +129,6 @@ test "core type hash matching handles publisher and subscription directions" {
     type_hash_test_remote_endpoint(Publication, pub_topic, pub_type, hash)
   }
 
-  // Publisher-side matching against a remote subscription.
   assert_true(publisher.matches_subscription(sub_endpoint(Some(TYPE_HASH_A))))
   assert_false(publisher.matches_subscription(sub_endpoint(Some(TYPE_HASH_B))))
   assert_true(publisher.matches_subscription(sub_endpoint(None)))
@@ -148,7 +147,6 @@ test "core type hash matching handles publisher and subscription directions" {
     ),
   )
 
-  // Subscription-side matching against a remote publication.
   assert_true(subscription.matches_publication(pub_endpoint(Some(TYPE_HASH_A))))
   assert_false(
     subscription.matches_publication(pub_endpoint(Some(TYPE_HASH_B))),

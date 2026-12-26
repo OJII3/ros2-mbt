@@ -1,6 +1,4 @@
 ///|
-/// Well-formed ROS 2 rmw duration: nanoseconds below one second, and either
-/// below the infinite sentinel's seconds or exactly at it within the bound.
 predicate duration_valid_model(sec : UInt64, nsec : UInt64) {
   nsec < 1000000000UL &&
   (
@@ -10,7 +8,6 @@ predicate duration_valid_model(sec : UInt64, nsec : UInt64) {
 }
 
 ///|
-/// Valid QoS history depth: non-negative, and positive for KEEP_LAST.
 predicate qos_depth_valid_model(history_keep_last : Bool, depth : Int32) {
   0 <= depth && (history_keep_last → 0 < depth)
 }
@@ -22,8 +19,6 @@ predicate gid_valid_model(length : Int32) {
 }
 
 ///|
-/// A ROS 2 service endpoint carries one or two GIDs and exactly one QoS profile
-/// per GID.
 predicate service_endpoint_shape_valid_model(
   gid_count : Int32,
   qos_count : Int32,

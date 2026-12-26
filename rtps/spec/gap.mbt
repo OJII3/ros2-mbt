@@ -1,5 +1,4 @@
 ///|
-/// Validate the fixed GAP fields accepted by an RTPS GAP constructor.
 pub fn gap_layout_valid(
   gap_start : Int64,
   gap_list_base : Int64,
@@ -22,7 +21,6 @@ pub fn gap_layout_valid(
 }
 
 ///|
-/// Return whether a sequence is irrelevant according to RTPS GAP semantics.
 pub fn gap_contains_sequence(
   gap_start : Int64,
   gap_list_base : Int64,

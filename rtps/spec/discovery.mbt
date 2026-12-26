@@ -1,5 +1,4 @@
 ///|
-/// Return whether a parsed RTPS duration in seconds/nanoseconds is well-formed.
 pub fn duration_is_valid(
   seconds : Int32,
   nanoseconds : UInt32,
@@ -16,7 +15,6 @@ pub fn duration_is_valid(
 }
 
 ///|
-/// Return whether a parsed RTPS duration is the infinite sentinel.
 pub fn duration_is_infinite(
   seconds : Int32,
   nanoseconds : UInt32,

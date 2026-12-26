@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""A deterministic ROS 2 Fibonacci action client for MoonBit interop tests.
-
-Pairs with the MoonBit action server example; run through
-scripts/ros2_action_server_interop.sh. Exits non-zero unless the goal is
-accepted, feedback is published, and the result is the expected sequence.
-"""
 
 import os
 import sys

@@ -1,10 +1,6 @@
 ///|
-/// ROS action server backed by runtime service and topic handles.
-///
 /// The server creates its handles immediately and does not wait for a remote
-/// action client to be discovered. Callers consume requests with the
-/// non-blocking `take_*` APIs from callbacks or timers and publish feedback
-/// and status through the runtime publishers.
+/// action client to be discovered.
 pub struct RosActionServer {
   priv action : @ros_endpoints.RosAction
   priv send_goal_server : @runtime.ServiceHandle
@@ -19,14 +15,12 @@ pub struct RosActionServer {
 }
 
 ///|
-/// A raw SendGoal request received by a `RosActionServer`.
 pub struct RosActionSendGoalPayload {
   priv goal_id : Bytes
   priv goal_payload : Bytes
 }
 
 ///|
-/// Return the requested goal's identifier.
 pub fn RosActionSendGoalPayload::goal_id(
   self : RosActionSendGoalPayload,
 ) -> Bytes {
@@ -42,14 +36,12 @@ pub fn RosActionSendGoalPayload::goal_payload(
 }
 
 ///|
-/// A typed SendGoal request received by a `RosActionServer`.
 pub struct RosActionSendGoalRequest[GoalMsg] {
   priv goal_id : Bytes
   priv goal : GoalMsg
 }
 
 ///|
-/// Return the requested goal's identifier.
 pub fn[GoalMsg] RosActionSendGoalRequest::goal_id(
   self : RosActionSendGoalRequest[GoalMsg],
 ) -> Bytes {
@@ -57,7 +49,6 @@ pub fn[GoalMsg] RosActionSendGoalRequest::goal_id(
 }
 
 ///|
-/// Return the decoded goal value.
 pub fn[GoalMsg] RosActionSendGoalRequest::goal(
   self : RosActionSendGoalRequest[GoalMsg],
 ) -> GoalMsg {
@@ -225,7 +216,6 @@ fn RosActionServer::shutdown_with_node(self : RosActionServer) -> Unit {
 }
 
 ///|
-/// Return the action descriptor used by this server.
 pub fn RosActionServer::action(
   self : RosActionServer,
 ) -> @ros_endpoints.RosAction {
@@ -248,7 +238,6 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::ensure_action_type(
 }
 
 ///|
-/// Take and decode one SendGoal request, if available.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
   self : RosActionServer,
   action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
@@ -262,7 +251,7 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
-  if !ros_service_server_matched(self.send_goal_server) {
+  if !ros_service_server_has_bidirectional_match(self.send_goal_server) {
     return Ok(None)
   }
   if self.send_goal_pending.is_full() {
@@ -305,14 +294,13 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
 }
 
 ///|
-/// Take one raw SendGoal request, if available.
 pub fn RosActionServer::take_send_goal_request_payload(
   self : RosActionServer,
 ) -> Result[(RosActionSendGoalPayload, @rmw.RequestToken)?, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  if !ros_service_server_matched(self.send_goal_server) {
+  if !ros_service_server_has_bidirectional_match(self.send_goal_server) {
     return Ok(None)
   }
   if self.send_goal_pending.is_full() {
@@ -348,7 +336,6 @@ pub fn RosActionServer::take_send_goal_request_payload(
 }
 
 ///|
-/// Answer a SendGoal request with the standard accepted/stamp response.
 pub fn RosActionServer::respond_send_goal(
   self : RosActionServer,
   request_token : @rmw.RequestToken,
@@ -414,7 +401,6 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_typed_get_result_response(
 }
 
 ///|
-/// Encode and publish one typed feedback sample for `goal_id`.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::publish_feedback(
   self : RosActionServer,
   action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
@@ -454,7 +440,6 @@ pub fn RosActionServer::publish_feedback_payload(
 }
 
 ///|
-/// Publish a one-entry GoalStatusArray with `status` for `goal_id`.
 pub fn RosActionServer::publish_goal_status(
   self : RosActionServer,
   goal_id : Bytes,
@@ -478,7 +463,6 @@ pub fn RosActionServer::publish_goal_status(
 }
 
 ///|
-/// Take one GetResult request and validate its action type.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_get_result_request(
   self : RosActionServer,
   action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
@@ -493,14 +477,13 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_get_result_request
 }
 
 ///|
-/// Take one raw GetResult request, returning its goal identifier.
 pub fn RosActionServer::take_get_result_request_payload(
   self : RosActionServer,
 ) -> Result[(Bytes, @rmw.RequestToken)?, @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  if !ros_service_server_matched(self.get_result_server) {
+  if !ros_service_server_has_bidirectional_match(self.get_result_server) {
     return Ok(None)
   }
   if self.get_result_pending.is_full() {
@@ -535,7 +518,6 @@ pub fn RosActionServer::take_get_result_request_payload(
 }
 
 ///|
-/// Answer a GetResult request with a status byte and a typed result value.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::respond_get_result(
   self : RosActionServer,
   action_type : @ros_endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
@@ -588,7 +570,6 @@ pub fn RosActionServer::respond_get_result_payload(
 }
 
 ///|
-/// Take one standard CancelGoal request, if available.
 pub fn RosActionServer::take_cancel_goal_request(
   self : RosActionServer,
 ) -> Result[
@@ -598,7 +579,7 @@ pub fn RosActionServer::take_cancel_goal_request(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  if !ros_service_server_matched(self.cancel_goal_server) {
+  if !ros_service_server_has_bidirectional_match(self.cancel_goal_server) {
     return Ok(None)
   }
   if self.cancel_goal_pending.is_full() {
@@ -634,7 +615,6 @@ pub fn RosActionServer::take_cancel_goal_request(
 }
 
 ///|
-/// Answer a CancelGoal request with the standard typed response message.
 pub fn RosActionServer::respond_cancel_goal(
   self : RosActionServer,
   request_token : @rmw.RequestToken,

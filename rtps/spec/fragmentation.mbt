@@ -1,5 +1,4 @@
 ///|
-/// Return whether an RTPS DATA_FRAG fragment size fits its UInt16 field.
 pub fn fragment_size_is_valid(
   fragment_size : Int32,
 ) -> Bool where {
@@ -9,7 +8,6 @@ pub fn fragment_size_is_valid(
 }
 
 ///|
-/// Return the number of fragments needed for a non-empty payload.
 pub fn fragment_count_validated(
   payload_length : Int32,
   fragment_size : Int32,
@@ -27,7 +25,6 @@ pub fn fragment_count_validated(
 }
 
 ///|
-/// Return the in-bounds byte offset of one fragment in a payload.
 pub fn fragment_offset_validated(
   index : Int32,
   payload_length : Int32,
@@ -45,7 +42,6 @@ pub fn fragment_offset_validated(
 }
 
 ///|
-/// Return the byte length of one fragment in a payload.
 pub fn fragment_length_validated(
   index : Int32,
   payload_length : Int32,
@@ -79,7 +75,6 @@ pub fn fragment_length_validated(
 }
 
 ///|
-/// Validate a DATA_FRAG range against the RTPS fragment range and size rules.
 pub fn data_frag_range_valid(
   fragment_starting_number : Int64,
   fragments_in_submessage : Int64,

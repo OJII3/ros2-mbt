@@ -13,13 +13,11 @@ struct SpdpRemoteParticipant {
 }
 
 ///|
-/// Create discovery state for a local participant.
 pub fn SpdpState::new(local_participant : SpdpParticipantData) -> SpdpState {
   { local_participant: local_participant.copy(), participants: [], }
 }
 
 ///|
-/// Return the earliest finite lease deadline in the caller's clock, if any.
 pub fn SpdpState::next_deadline(self : SpdpState) -> Int64? {
   let mut earliest : Int64? = None
   for remote in self.participants {
@@ -46,8 +44,6 @@ fn SpdpState::remove(self : SpdpState, guid : @core.Guid) -> SpdpState {
 }
 
 ///|
-/// Return the state with participants whose deadlines are at or before
-/// `now_ms` removed, together with their removal events.
 pub fn SpdpState::expire(
   self : SpdpState,
   now_ms : Int64,
@@ -143,14 +139,12 @@ fn discovery_spdp_lease_milliseconds(
 }
 
 ///|
-/// Events produced by participant discovery without transport dependencies.
 pub(all) enum ParticipantEvent {
   Participant(SpdpParticipantData)
   ParticipantRemoved(@core.Guid)
 }
 
 ///|
-/// Return whether a remote participant prefix is currently under a live lease.
 fn SpdpState::has_participant_prefix(
   self : SpdpState,
   prefix : @core.GuidPrefix,
@@ -164,7 +158,6 @@ fn SpdpState::has_participant_prefix(
 }
 
 ///|
-/// Return a snapshot of remote participants for locator lookup.
 pub fn SpdpState::participants(self : SpdpState) -> Array[SpdpParticipantData] {
   self.participants.map(fn(remote) { remote.participant.copy() })
 }

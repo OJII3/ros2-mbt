@@ -1,5 +1,4 @@
 ///|
-/// One local publisher matched to one discovered remote subscription.
 priv struct CoreWriterTarget {
   endpoint_guid : @rtps_core.Guid
   remote_prefix : @rtps_core.GuidPrefix
@@ -9,14 +8,12 @@ priv struct CoreWriterTarget {
 }
 
 ///|
-/// Pure RTPS writer state for one matched remote subscription.
 priv enum CoreWriter {
   Reliable(@rtps_core.ReliableDataWriterState)
   BestEffort(@rtps_core.DataWriterState)
 }
 
 ///|
-/// One local publisher and its matched remote subscriptions.
 priv struct CorePublisher {
   id : UInt64
   endpoint_guid : @rtps_core.Guid
@@ -35,7 +32,6 @@ priv struct CorePublisher {
 }
 
 ///|
-/// One local subscription matched to one discovered remote publication.
 priv struct CoreReaderTarget {
   endpoint_guid : @rtps_core.Guid
   mut destinations : Array[@rtps_core.Locator]
@@ -43,15 +39,12 @@ priv struct CoreReaderTarget {
 }
 
 ///|
-/// Pure RTPS reader state for one matched remote publication.
 priv enum CoreReader {
   Reliable(@rtps_core.ReliableReaderSessionState)
   BestEffort(@rtps_core.DataReaderState)
 }
 
 ///|
-/// One local subscription, its buffered samples, and matched remote
-/// publications.
 priv struct CoreSubscription {
   id : UInt64
   endpoint_guid : @rtps_core.Guid
@@ -67,29 +60,21 @@ priv struct CoreSubscription {
 }
 
 ///|
-/// Maximum number of unmatched user datagrams retained while discovery
-/// creates the reader or writer target that can consume them.
 const DDS_CORE_PENDING_UNMATCHED_CAPACITY : Int32 = 64
 
 ///|
-/// One user-socket datagram that matched no local target when it arrived.
 priv struct CorePendingUserDatagram {
   message : @rtps_core.Message
   source : @rtps_core.Locator
 }
 
 ///|
-/// Last SEDP metadata replayed to one discovered participant, so repeated
-/// SPDP refreshes with unchanged metadata do not replay the SEDP history.
 priv struct CoreReplayedSedp {
   participant_guid : @rtps_core.Guid
   metadata : Bytes
 }
 
 ///|
-/// One service request issued by a client, tracked until its response is
-/// consumed, the request is cancelled, the request expires, or the client
-/// closes.
 priv struct CoreServiceIssuedRequest {
   token : Bytes
   deadline_ms : Int64?
@@ -97,22 +82,18 @@ priv struct CoreServiceIssuedRequest {
 }
 
 ///|
-/// One service request retained by a service server until `take_request_now`.
 priv struct CoreServicePendingRequest {
   payload : Bytes
   token : Bytes
 }
 
 ///|
-/// One matched service response retained by a service client until
-/// `take_response_now`.
 priv struct CoreServicePendingResponse {
   token : Bytes
   payload : Bytes
 }
 
 ///|
-/// One local service client: a request publisher and a response subscription.
 priv struct CoreServiceClient {
   id : UInt64
   request_publisher_id : UInt64
@@ -126,7 +107,6 @@ priv struct CoreServiceClient {
 }
 
 ///|
-/// One local service server: a request subscription and a response publisher.
 priv struct CoreServiceServer {
   id : UInt64
   request_subscription_id : UInt64

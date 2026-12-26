@@ -35,7 +35,6 @@ pub struct DiscoverySender {
 }
 
 ///|
-/// Local participant discovery endpoint settings.
 pub(all) struct DiscoveryEndpointConfig {
   participant : SpdpParticipantData
   reader_id : @core.EntityId
@@ -45,8 +44,6 @@ pub(all) struct DiscoveryEndpointConfig {
 }
 
 ///|
-/// Create an I/O-free sender with the local endpoint identities and
-/// metatraffic destination.
 pub fn DiscoverySender::new(
   config : DiscoveryEndpointConfig,
 ) -> Result[DiscoverySender, @errors.RosError] {
@@ -285,8 +282,6 @@ fn DiscoverySender::heartbeats_for_writer(
 }
 
 ///|
-/// Store `endpoint` in the transient-local SEDP history and build the
-/// announcement or disposal datagrams for `remotes`.
 pub fn DiscoverySender::announce_sedp(
   self : DiscoverySender,
   endpoint : SedpEndpointData,
@@ -341,9 +336,6 @@ pub fn DiscoverySender::announce_sedp(
 }
 
 ///|
-/// Retransmit the SEDP samples requested by an ACKNACK and emit GAPs for
-/// sequence numbers no longer retained. Stale or duplicate control counts are
-/// ignored; control capacity exhaustion is reported as an error.
 fn DiscoverySender::retransmit_acknack_internal(
   self : DiscoverySender,
   reader_prefix : @core.GuidPrefix,
@@ -416,8 +408,6 @@ fn DiscoverySender::retransmit_acknack_from_peer(
 }
 
 ///|
-/// Retransmit the SEDP fragments requested by a NACK_FRAG and emit a GAP when
-/// the sample is no longer retained.
 fn DiscoverySender::retransmit_nackfrag_internal(
   self : DiscoverySender,
   reader_prefix : @core.GuidPrefix,
@@ -489,7 +479,6 @@ fn DiscoverySender::retransmit_nackfrag_from_peer(
 }
 
 ///|
-/// A participant restart must be allowed to restart its control-message counts.
 pub fn DiscoverySender::forget_remote_participant(
   self : DiscoverySender,
   prefix : @core.GuidPrefix,
@@ -500,7 +489,6 @@ pub fn DiscoverySender::forget_remote_participant(
 }
 
 ///|
-/// Return the number of per-reader reliability control entries across writers.
 pub fn sender_control_count(self : DiscoverySender) -> Int32 {
   self.writers.fold(init=0, fn(count, writer) {
     count + writer.state.reader_control_count()
@@ -508,7 +496,6 @@ pub fn sender_control_count(self : DiscoverySender) -> Int32 {
 }
 
 ///|
-/// Return the last ACKNACK/NACK_FRAG counts for a reader prefix and kind.
 pub fn sender_control_counts(
   self : DiscoverySender,
   prefix : @core.GuidPrefix,

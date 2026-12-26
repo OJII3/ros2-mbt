@@ -56,7 +56,6 @@ fn liveliness_rank(value : QosLiveliness) -> Int32 {
 }
 
 ///|
-/// Return whether an offered QoS kind rank satisfies a requested rank.
 fn qos_rank_compatible(
   offered_rank : Int32,
   requested_rank : Int32,
@@ -71,7 +70,6 @@ fn qos_rank_compatible(
 }
 
 ///|
-/// Return whether offered reliability satisfies requested reliability.
 pub fn reliability_compatible(
   offered : QosReliability,
   requested : QosReliability,
@@ -88,7 +86,6 @@ pub fn reliability_compatible(
 }
 
 ///|
-/// Return whether offered durability satisfies requested durability.
 pub fn durability_compatible(
   offered : QosDurability,
   requested : QosDurability,
@@ -105,10 +102,6 @@ pub fn durability_compatible(
 }
 
 ///|
-/// Return whether offered liveliness satisfies requested liveliness.
-///
-/// DDS orders liveliness as `AUTOMATIC < MANUAL_BY_PARTICIPANT <
-/// MANUAL_BY_TOPIC`; the offered kind must be at least the requested kind.
 pub fn liveliness_compatible(
   offered : QosLiveliness,
   requested : QosLiveliness,
@@ -154,7 +147,6 @@ pub fn data_representation_is_valid(
 }
 
 ///|
-/// Return whether `value` occurs in the data representation set.
 pub fn contains_representation(
   xs : FixedArray[UInt16],
   value : UInt16,
@@ -178,7 +170,6 @@ pub fn contains_representation(
 }
 
 ///|
-/// Return whether offered and requested data representation sets intersect.
 pub fn representation_intersects(
   offered : FixedArray[UInt16],
   requested : FixedArray[UInt16],
@@ -212,7 +203,8 @@ pub fn representation_intersects(
 /// Reliability, durability, and liveliness are ordered DDS kinds. The data
 /// representation sets must intersect. Deadline and liveliness lease
 /// durations use the shared duration match model, which distinguishes exact
-/// local states from the ambiguous remote DDS infinite sentinel.
+/// local states from the ambiguous remote DDS infinite sentinel. Lifespan is
+/// not part of QoS compatibility and is not compared.
 #derive(Eq, Debug)
 pub struct QosMatchProfile {
   priv reliability : QosReliability
@@ -224,7 +216,6 @@ pub struct QosMatchProfile {
 }
 
 ///|
-/// Create a QoS match profile.
 pub fn QosMatchProfile::new(
   reliability : QosReliability,
   durability : QosDurability,
@@ -244,12 +235,6 @@ pub fn QosMatchProfile::new(
 }
 
 ///|
-/// Return whether offered policy and data representation fields satisfy the
-/// requested ones.
-///
-/// Reliability, durability, and liveliness use the DDS offered/requested
-/// total order and the data representation sets must intersect. Lifespan is
-/// not part of QoS compatibility and is not compared.
 fn qos_policy_compatible_encoded(
   offered_reliability : QosReliability,
   requested_reliability : QosReliability,
@@ -281,12 +266,6 @@ fn qos_policy_compatible_encoded(
 }
 
 ///|
-/// Return whether an offered QoS profile satisfies a requested QoS profile.
-///
-/// Reliability, durability, and liveliness use the DDS offered/requested
-/// total order, deadline and liveliness lease use the shared duration match
-/// rule, and the data representation sets must intersect. Lifespan is not
-/// part of QoS compatibility and is not compared.
 pub fn QosMatchProfile::compatible_with(
   self : QosMatchProfile,
   requested : QosMatchProfile,

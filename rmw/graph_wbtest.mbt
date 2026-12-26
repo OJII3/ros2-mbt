@@ -211,7 +211,6 @@ test "Graph updates replace and remove endpoints by GID" {
     )
     .unwrap()
   assert_eq(graph.count_publishers("/chatter"), 1)
-  // Replacing the same GID updates rather than duplicates.
   graph = graph
     .add_endpoint(
       test_endpoint(
@@ -226,7 +225,6 @@ test "Graph updates replace and remove endpoints by GID" {
     .unwrap()
   assert_eq(graph.count_publishers("/chatter"), 0)
   assert_eq(graph.count_publishers("/chatter2"), 1)
-  // Replacing a service endpoint by either GID updates rather than duplicates.
   graph = graph
     .add_service_endpoint(
       test_service_endpoint(
@@ -294,7 +292,6 @@ test "Graph service replacement matches either side and ignores empty removals" 
       ),
     )
     .unwrap()
-  // Replacement whose reader GID equals the existing reader GID.
   graph = graph
     .add_service_endpoint(
       test_service_endpoint(
@@ -310,7 +307,6 @@ test "Graph service replacement matches either side and ignores empty removals" 
     .unwrap()
   assert_eq(graph.count_clients("/service_a"), 0)
   assert_eq(graph.count_clients("/service_b"), 1)
-  // Duplicate service endpoint GIDs replace rather than duplicate.
   graph = graph
     .add_service_endpoint(
       test_service_endpoint(
@@ -327,7 +323,6 @@ test "Graph service replacement matches either side and ignores empty removals" 
   assert_eq(graph.service_endpoints().length(), 1)
   assert_eq(graph.count_clients("/service_b"), 0)
   assert_eq(graph.count_clients("/service_c"), 1)
-  // Replacement whose writer GID equals the existing reader GID.
   graph = graph
     .add_service_endpoint(
       test_service_endpoint(
@@ -346,8 +341,6 @@ test "Graph service replacement matches either side and ignores empty removals" 
   assert_eq(graph.count_clients("/service_d"), 1)
   assert_eq(graph.service_endpoints()[0].reader_gid(), test_gid(4))
   assert_eq(graph.service_endpoints()[0].writer_gid(), test_gid(1))
-  // Removing with an empty or malformed GID is rejected and leaves the graph
-  // unchanged.
   let endpoints_before = graph.endpoints()
   let services_before = graph.service_endpoints()
   let nodes_before = graph.node_names()
@@ -724,8 +717,6 @@ test "Graph service replacement removes every matching entry" {
       ),
     )
     .unwrap()
-  // The new pair shares its reader with the first entry and its writer with
-  // the second entry, so both stale pairs must be removed.
   graph = graph
     .add_service_endpoint(
       test_service_endpoint(
@@ -866,7 +857,6 @@ test "Graph mutators return Result and validate GIDs" {
   assert_eq(with_node.node_names().length(), 1)
   let without_node = with_node.remove_node("talker", "/demo").unwrap()
   assert_eq(without_node.node_names().length(), 0)
-  // Removing an absent node is still Ok.
   assert_eq(
     with_node.remove_node("missing", "/demo").unwrap().node_names().length(),
     1,
@@ -1056,7 +1046,6 @@ test "GraphBuilder matches Graph insertion, replacement, and removal" {
     test_gid(8),
   ])
 
-  // The builder rejects the same invalid insertions as Graph and stays usable.
   assert_true(
     builder.add_endpoint(
       test_endpoint(
@@ -1087,7 +1076,6 @@ test "GraphBuilder matches Graph insertion, replacement, and removal" {
   assert_eq(builder.build().endpoints().length(), 2)
   assert_eq(builder.build().service_endpoints().length(), 2)
 
-  // build() returns an independent snapshot.
   let snapshot = builder.build()
   builder.add_node(NodeInfo::new("later", "/demo"))
   assert_eq(snapshot.node_names().length(), 2)

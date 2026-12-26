@@ -1,5 +1,4 @@
 ///|
-/// A ROS 2 MCAP bag, made of one or more MCAP files in playback order.
 pub struct BagRecording {
   priv files : Array[BagRecordingFile]
   priv topics : Array[BagTopic]
@@ -293,7 +292,6 @@ fn merge_bag_topics(
 }
 
 ///|
-/// Return the topics contained in this recording.
 pub fn BagRecording::topics(self : BagRecording) -> Array[BagTopic] {
   self.topics.map(fn(topic) { topic.copy() })
 }
@@ -306,7 +304,6 @@ pub fn BagRecording::first_log_time_ns(self : BagRecording) -> UInt64? {
 }
 
 ///|
-/// Return the number of MCAP files in playback order.
 pub fn BagRecording::file_count(self : BagRecording) -> Int32 {
   self.files.length()
 }
@@ -393,7 +390,6 @@ pub async fn BagRecording::open_source(
 }
 
 ///|
-/// Open a validated streaming source using an already-selected topic set.
 pub async fn BagRecording::open_source_for(
   self : BagRecording,
   selection : BagTopicSelection,
@@ -475,8 +471,6 @@ async fn open_mcap_file_source(
 }
 
 ///|
-/// A streaming source across every MCAP file of one recording on a single
-/// timeline. Created by `BagRecording::open_source`.
 pub struct BagMessageSource {
   priv recording : BagRecording
   priv selection : BagTopicSelection
@@ -487,7 +481,6 @@ pub struct BagMessageSource {
 }
 
 ///|
-/// Return the recording's earliest log time, if any messages exist.
 pub fn BagMessageSource::first_log_time_ns(self : BagMessageSource) -> UInt64? {
   self.recording.first_log_time_ns()
 }
@@ -506,7 +499,6 @@ pub fn BagMessageSource::close(self : BagMessageSource) -> Unit {
 }
 
 ///|
-/// Return whether the source has consumed every recording file.
 pub fn BagMessageSource::is_exhausted(self : BagMessageSource) -> Bool {
   self.exhausted
 }

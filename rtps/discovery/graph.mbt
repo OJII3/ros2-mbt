@@ -1,5 +1,4 @@
 ///|
-/// In-memory view of participants and SEDP endpoints seen during discovery.
 pub struct DiscoveryGraph {
   priv mut participants : Array[SpdpParticipantData]
   priv mut publications : Array[SedpEndpointData]
@@ -33,13 +32,11 @@ fn DiscoveryGraph::subscriptions_for_read(
 }
 
 ///|
-/// Create an empty discovery graph.
 pub fn DiscoveryGraph::new() -> DiscoveryGraph {
   { participants: [], publications: [], subscriptions: [], }
 }
 
 ///|
-/// Insert or replace one participant or endpoint discovery event.
 pub fn DiscoveryGraph::ingest(
   self : DiscoveryGraph,
   event : DiscoveryEvent,
@@ -95,25 +92,21 @@ pub fn DiscoveryGraph::ingest(
 }
 
 ///|
-/// Return the number of discovered participants.
 pub fn DiscoveryGraph::participant_count(self : DiscoveryGraph) -> Int32 {
   self.participants.length()
 }
 
 ///|
-/// Return the number of discovered publications.
 pub fn DiscoveryGraph::publication_count(self : DiscoveryGraph) -> Int32 {
   self.publications.length()
 }
 
 ///|
-/// Return the number of discovered subscriptions.
 pub fn DiscoveryGraph::subscription_count(self : DiscoveryGraph) -> Int32 {
   self.subscriptions.length()
 }
 
 ///|
-/// Return the discovered participants.
 pub fn DiscoveryGraph::participants(
   self : DiscoveryGraph,
 ) -> Array[SpdpParticipantData] {
@@ -121,7 +114,6 @@ pub fn DiscoveryGraph::participants(
 }
 
 ///|
-/// Return the vendor ID of the participant owning an endpoint GUID prefix.
 pub fn DiscoveryGraph::participant_vendor_id(
   self : DiscoveryGraph,
   participant_guid : @core.Guid,
@@ -135,7 +127,6 @@ pub fn DiscoveryGraph::participant_vendor_id(
 }
 
 ///|
-/// Return the discovered publications.
 pub fn DiscoveryGraph::publications(
   self : DiscoveryGraph,
 ) -> Array[SedpEndpointData] {
@@ -143,7 +134,6 @@ pub fn DiscoveryGraph::publications(
 }
 
 ///|
-/// Return the discovered subscriptions.
 pub fn DiscoveryGraph::subscriptions(
   self : DiscoveryGraph,
 ) -> Array[SedpEndpointData] {
@@ -151,7 +141,6 @@ pub fn DiscoveryGraph::subscriptions(
 }
 
 ///|
-/// Return all discovered publications matching a DDS topic/type identity.
 pub fn DiscoveryGraph::find_publications(
   self : DiscoveryGraph,
   topic_name : String,
@@ -168,7 +157,6 @@ pub fn DiscoveryGraph::find_publications(
 }
 
 ///|
-/// Return all discovered subscriptions matching a DDS topic/type identity.
 pub fn DiscoveryGraph::find_subscriptions(
   self : DiscoveryGraph,
   topic_name : String,

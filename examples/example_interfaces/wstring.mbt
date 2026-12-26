@@ -1,23 +1,19 @@
 ///|
-/// Public interface for this example message helper.
 pub struct WStringMessage {
   priv data : String
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn WStringMessage::new(data : String) -> WStringMessage {
   { data, }
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn WStringMessage::data(self : WStringMessage) -> String {
   self.data
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn WStringMessage::write_cdr(
   self : WStringMessage,
   writer : @cdr.Writer,
@@ -26,7 +22,6 @@ pub fn WStringMessage::write_cdr(
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn WStringMessage::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[WStringMessage, @errors.RosError] {
@@ -38,7 +33,6 @@ pub fn WStringMessage::read_cdr(
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn WStringMessage::to_cdr_bytes(
   self : WStringMessage,
 ) -> Result[Bytes, @errors.RosError] {
@@ -50,7 +44,6 @@ pub fn WStringMessage::to_cdr_bytes(
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn WStringMessage::from_cdr_bytes(
   input : Bytes,
 ) -> Result[WStringMessage, @errors.RosError] {
@@ -73,7 +66,6 @@ pub fn WStringMessage::from_cdr_bytes(
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn WStringMessage::type_support() -> Result[
   @ros.RosMessageType[WStringMessage],
   @errors.RosError,

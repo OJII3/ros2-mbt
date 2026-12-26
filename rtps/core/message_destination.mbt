@@ -1,5 +1,4 @@
 ///|
-/// Return whether a GUID prefix is the all-zero unknown prefix.
 pub fn guid_prefix_is_unknown(prefix : GuidPrefix) -> Bool {
   for byte in prefix.as_bytes() {
     if byte != 0 {
@@ -25,8 +24,6 @@ pub fn destination_matches(
 }
 
 ///|
-/// Return the per-submessage destination contexts for a message, or an empty
-/// array when the message carries no INFO_DST.
 pub fn destination_contexts(
   message : Message,
 ) -> Result[Array[GuidPrefix?], @errors.RosError] {

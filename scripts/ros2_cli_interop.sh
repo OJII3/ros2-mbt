@@ -18,9 +18,6 @@ else
   moon_build_command=(nix develop --command moon build --release --target native)
 fi
 
-# Advertise the interface that carries multicast. The container runner sets
-# these explicitly; on a Linux host, fall back to the multicast route so the
-# MoonBit participants and the ROS 2 processes use the same interface.
 if [[ -z "${ROS2_MBT_IP:-}" && -z "${ROS2_MBT_MULTICAST_IP:-}" ]] &&
   command -v ip >/dev/null 2>&1; then
   host_ip=$(ip -4 route get 239.255.0.1 2>/dev/null | awk '
@@ -34,11 +31,6 @@ elif [[ -n "${ROS2_MBT_IP:-}" && -z "${ROS2_MBT_MULTICAST_IP:-}" ]]; then
   export ROS2_MBT_MULTICAST_IP="$ROS2_MBT_IP"
 fi
 
-# Every scenario owns a ROS domain, so independent startup orders and
-# discovery leases cannot leak into one another. Scenarios run in waves of at
-# most ROS2_MBT_E2E_JOBS and each wave is joined before the next starts.
-# Scenarios use base .. base + 10. Override with ROS_DOMAIN_ID to move the
-# whole range away from other ROS 2 traffic on the host.
 base_ros_domain_id=${ROS_DOMAIN_ID:-42}
 scenario_timeout_seconds=${ROS2_MBT_E2E_TIMEOUT_SECONDS:-45}
 expected_hello_prefix="hello from MoonBit #"
@@ -69,7 +61,6 @@ queued_domains=()
 scenario_count=0
 failed=0
 
-# Send TERM first so ROS nodes can shut down, then KILL the process group.
 # `ros2 run` starts the node as a child that can outlive its CLI wrapper, so
 # killing only the wrapper leaves participants bound to the scenario's ports.
 terminate_process() {
@@ -561,10 +552,6 @@ run_ros_image_publisher() {
     "The MoonBit image listener did not receive the complete ROS 2 stream"
 }
 
-# Build every fixture before starting any probe so compilation time is not
-# counted against discovery timeouts. Scenario processes invoke the built
-# executables directly, so concurrent scenarios do not contend on the MoonBit
-# build system while they run.
 build_artifacts="$tmp_dir/build-artifacts.json"
 "${moon_build_command[@]}" --output-json \
   cmd/ros2-mbt \

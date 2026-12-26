@@ -40,14 +40,12 @@ predicate data_representation_prefix_valid_model(
 }
 
 ///|
-/// A valid QoS data representation set: non-empty and only XCDR1/XCDR2.
 predicate data_representation_valid_model(xs : FixedArray[UInt16]) {
   0 < xs.length() &&
   data_representation_prefix_valid_model(xs, xs.length())
 }
 
 ///|
-/// Membership of `value` in the prefix `[0, n)`.
 predicate contains_representation_prefix_model(
   xs : FixedArray[UInt16],
   value : UInt16,
@@ -57,7 +55,6 @@ predicate contains_representation_prefix_model(
 }
 
 ///|
-/// Membership of `value` in a data representation set.
 predicate contains_representation_model(
   xs : FixedArray[UInt16],
   value : UInt16,
@@ -66,7 +63,6 @@ predicate contains_representation_model(
 }
 
 ///|
-/// Offered and requested data representation sets share an entry.
 predicate representation_intersects_prefix_model(
   offered : FixedArray[UInt16],
   requested : FixedArray[UInt16],
@@ -79,7 +75,6 @@ predicate representation_intersects_prefix_model(
 }
 
 ///|
-/// Offered and requested data representation sets intersect.
 predicate representation_intersects_model(
   offered : FixedArray[UInt16],
   requested : FixedArray[UInt16],
@@ -88,10 +83,6 @@ predicate representation_intersects_model(
 }
 
 ///|
-/// Offered/requested compatibility over the policy and data representation
-/// fields of a neutral QoS match profile. Deadline and liveliness lease
-/// duration compatibility is the separate proven duration match model in
-/// `duration/spec`.
 predicate qos_policy_compatible_model(
   offered_reliability : Int32,
   requested_reliability : Int32,

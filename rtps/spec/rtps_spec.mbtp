@@ -30,7 +30,6 @@ predicate bitmap_word_bit_model(word : UInt32, bit_index : Int32) {
 }
 
 ///|
-/// Well-formedness of an RTPS SequenceNumberSet/FragmentNumberSet bitmap.
 predicate bitmap_layout_ok(
   num_bits : UInt32,
   word_count : Int32,
@@ -41,7 +40,6 @@ predicate bitmap_layout_ok(
 }
 
 ///|
-/// Field-level validity of an RTPS GAP.
 predicate gap_fields_ok(
   gap_start : Int64,
   gap_list_base : Int64,
@@ -55,8 +53,6 @@ predicate gap_fields_ok(
 }
 
 ///|
-/// RTPS GAP semantics: sequences in `[gapStart, gapList.base)` are
-/// irrelevant, plus the bits set in `gapList` starting at `gapList.base`.
 predicate gap_contains_model(
   gap_start : Int64,
   gap_list_base : Int64,
@@ -79,13 +75,11 @@ predicate gap_contains_model(
 }
 
 ///|
-/// Validity of a nonzero fragment size for DATA_FRAG.
 predicate valid_fragment_size(fragment_size : Int32) {
   0 < fragment_size && fragment_size <= 65535
 }
 
 ///|
-/// Number of fragments needed for a non-empty payload.
 fn fragment_count_model(
   payload_length : Int32,
   fragment_size : Int32,
@@ -94,7 +88,6 @@ fn fragment_count_model(
 }
 
 ///|
-/// Payload slice length for fragment `index`.
 fn fragment_length_model(
   index : Int32,
   payload_length : Int32,
@@ -108,7 +101,6 @@ fn fragment_length_model(
 }
 
 ///|
-/// Infinite RTPS duration sentinel.
 predicate duration_is_infinite_model(
   seconds : Int32,
   nanoseconds : UInt32,
@@ -117,7 +109,6 @@ predicate duration_is_infinite_model(
 }
 
 ///|
-/// Well-formed RTPS duration in its parsed seconds/nanoseconds representation.
 predicate duration_valid_model(
   seconds : Int32,
   nanoseconds : UInt32,
@@ -131,7 +122,6 @@ predicate duration_valid_model(
 }
 
 ///|
-/// Finite RTPS duration rounded up to whole milliseconds.
 fn duration_milliseconds_model(
   seconds : Int32,
   nanoseconds : UInt32,
@@ -141,26 +131,22 @@ fn duration_milliseconds_model(
 }
 
 ///|
-/// Valid RTPS SequenceNumber_t values for DATA/DATA_FRAG/HEARTBEAT bodies.
 predicate valid_sequence_number(sequence : Int64) {
   sequence >= 1L
 }
 
 ///|
-/// Valid RTPS sample identity sequence number: positive or the unknown sentinel.
 predicate valid_sample_identity_sequence(sequence : Int64) {
   sequence >= 1L ||
   sequence == -4294967296L
 }
 
 ///|
-/// Valid RTPS HEARTBEAT sequence range.
 predicate valid_heartbeat_range(first : Int64, last : Int64) {
   first >= 1L && last >= first
 }
 
 ///|
-/// Width of one NACK_FRAG window for a remaining fragment count.
 fn nackfrag_window_bits_model(remaining : UInt32) -> Int32 {
   if remaining > 256U {
     256
@@ -185,7 +171,6 @@ fn data_frag_payload_offset(starting : Int64, fragment_size : Int64) -> Int64 {
 }
 
 ///|
-/// RTPS DATA_FRAG fragment range, sample size, and final-fragment rule.
 predicate data_frag_range_ok(
   starting : Int64,
   count : Int64,

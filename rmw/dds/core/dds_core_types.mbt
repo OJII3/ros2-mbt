@@ -1,6 +1,4 @@
 ///|
-/// Logical socket a driver must send an outgoing datagram on.
-///
 /// The driver owns the actual sockets; the core only names which one is
 /// intended so a pure state machine never performs I/O.
 pub(all) enum CoreSocket {
@@ -9,7 +7,6 @@ pub(all) enum CoreSocket {
 }
 
 ///|
-/// What the driver should do for one effect.
 pub(all) enum EffectKind {
   /// Send `bytes` to `destination` on `socket`.
   SendDatagram(CoreSocket, @rtps_core.Locator, Bytes)
@@ -25,13 +22,11 @@ pub(all) struct Effect {
 }
 
 ///|
-/// Return the unique effect id.
 pub fn Effect::id(self : Effect) -> UInt64 {
   self.id
 }
 
 ///|
-/// Return what the driver should do for this effect.
 pub fn Effect::kind(self : Effect) -> EffectKind {
   self.kind
 }
@@ -54,7 +49,6 @@ pub(all) enum Event {
   LateResponseDropped(UInt64, @rmw.RequestToken)
   /// The local or discovered discovery graph changed.
   GraphChanged
-  /// The core was closed.
   Closed
   /// An endpoint-scoped operation failed without invalidating the core. The
   /// id is the publisher or subscription id, or 0 for core-level failures.
@@ -62,21 +56,16 @@ pub(all) enum Event {
 }
 
 ///|
-/// Default interval between periodic SPDP announcements.
 pub const DEFAULT_SPDP_ANNOUNCE_INTERVAL_MS : Int64 = 1000L
 
 ///|
-/// Default interval between reliable writer HEARTBEATs.
 pub const DEFAULT_HEARTBEAT_INTERVAL_MS : Int64 = 1000L
 
 ///|
-/// Configuration for one pure DDS/ROS core.
-///
-/// `participant` carries the local GUID prefix, vendor id, domain id, lease,
-/// and advertised locators. `discovery_destination` is the metatraffic
-/// destination for SPDP announcements. `user_locator` is the locator
-/// advertised in local SEDP endpoints; when absent the participant's first
-/// default unicast locator is used.
+/// `discovery_destination` is the metatraffic destination for SPDP
+/// announcements. `user_locator` is the locator advertised in local SEDP
+/// endpoints; when absent the participant's first default unicast locator is
+/// used.
 pub(all) struct DdsCoreConfig {
   participant : @rtps_discovery.SpdpParticipantData
   discovery_destination : @rtps_core.Locator
@@ -89,11 +78,6 @@ pub(all) struct DdsCoreConfig {
 }
 
 ///|
-/// Build a core configuration from an SPDP participant and discovery
-/// destination.
-///
-/// The built-in SPDP reader/writer entity ids and the sequence/interval
-/// defaults match the DDSI defaults used elsewhere in this repository.
 pub fn DdsCoreConfig::new(
   participant~ : @rtps_discovery.SpdpParticipantData,
   discovery_destination~ : @rtps_core.Locator,
@@ -128,9 +112,6 @@ pub fn DdsCoreConfig::new(
 }
 
 ///|
-/// Build a core configuration for a DDSI participant created from its
-/// domain, participant id, and IPv4 address.
-///
 /// When `discovery_destination` is absent the domain's default SPDP multicast
 /// locator is used. When `user_locator` is absent the participant's default
 /// unicast locator is advertised.

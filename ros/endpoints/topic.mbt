@@ -1,5 +1,4 @@
 ///|
-/// A ROS topic name and its DDS-mangled type identity.
 #derive(Eq, Debug)
 pub struct RosTopic {
   priv ros_name : @names.RosName
@@ -15,7 +14,6 @@ pub extend RosTopic with Eq::{not_equal, equal}
 pub extend RosTopic with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create a topic descriptor from validated name and type identities.
 pub fn RosTopic::new(
   ros_name : @names.RosName,
   type_identity : @names.RosTypeIdentity,
@@ -29,7 +27,6 @@ pub fn RosTopic::new(
 }
 
 ///|
-/// Validate string components and create a topic descriptor.
 pub fn RosTopic::from_name(
   ros_name : String,
   package_name : String,
@@ -49,7 +46,6 @@ pub fn RosTopic::from_name(
 }
 
 ///|
-/// Create a topic descriptor from a ROS topic name and type path.
 pub fn RosTopic::from_type_path(
   ros_name : String,
   type_path : String,
@@ -66,7 +62,6 @@ pub fn RosTopic::from_type_path(
 }
 
 ///|
-/// Create a topic descriptor from an already discovered DDS identity.
 pub fn RosTopic::from_dds(
   ros_name : String,
   dds_name : String,
@@ -95,49 +90,41 @@ pub fn RosTopic::from_dds(
 }
 
 ///|
-/// Return the original ROS topic name.
 pub fn RosTopic::ros_name(self : RosTopic) -> String {
   self.ros_name.value()
 }
 
 ///|
-/// Return the validated ROS topic name.
 pub fn RosTopic::name(self : RosTopic) -> @names.RosName {
   self.ros_name
 }
 
 ///|
-/// Return the validated ROS message type identity.
 pub fn RosTopic::type_identity(self : RosTopic) -> @names.RosTypeIdentity {
   self.type_identity
 }
 
 ///|
-/// Return the ROS package name of the topic's message type.
 pub fn RosTopic::package_name(self : RosTopic) -> String {
   self.type_identity.package_name()
 }
 
 ///|
-/// Return the interface namespace of the topic's message type.
 pub fn RosTopic::interface_namespace(self : RosTopic) -> String {
   self.type_identity.interface_namespace()
 }
 
 ///|
-/// Return the message type name of the topic's message type.
 pub fn RosTopic::type_name(self : RosTopic) -> String {
   self.type_identity.type_name()
 }
 
 ///|
-/// Return the DDS topic name used on the wire.
 pub fn RosTopic::dds_name(self : RosTopic) -> String {
   self.dds_name
 }
 
 ///|
-/// Return the DDS type name used in SEDP.
 pub fn RosTopic::dds_type_name(self : RosTopic) -> String {
   self.dds_type_name
 }

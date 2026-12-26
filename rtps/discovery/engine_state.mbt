@@ -1,7 +1,4 @@
 ///|
-/// Immutable bookkeeping state owned by `DiscoveryEngine`. Reliable reader
-/// handles are shared mutable collaborators; only the bookkeeping records and
-/// arrays in this state are copied on transition.
 priv struct DiscoveryEngineState {
   spdp : SpdpState
   sedp_readers : Array[DiscoveryRemoteDataReader]

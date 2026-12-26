@@ -1,5 +1,4 @@
 ///|
-/// Serialize an RTPS SequenceNumber_t as high int32 followed by low uint32.
 fn append_sequence_number_le(bytes : Array[Byte], value : Int64) -> Unit {
   let encoded = value.reinterpret_as_uint64()
   append_u32_le(bytes, (encoded >> 32).to_uint())
@@ -7,7 +6,6 @@ fn append_sequence_number_le(bytes : Array[Byte], value : Int64) -> Unit {
 }
 
 ///|
-/// Parse an RTPS SequenceNumber_t using the submessage byte order.
 fn read_sequence_number(
   input : Bytes,
   offset : Int32,

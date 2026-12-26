@@ -1,9 +1,7 @@
 ///|
-/// INFO_TS submessage flag indicating little-endian fields.
 pub const INFO_TIMESTAMP_FLAG_LITTLE_ENDIAN : Byte = 0x01
 
 ///|
-/// INFO_TS submessage flag indicating that the timestamp is invalid.
 pub const INFO_TIMESTAMP_FLAG_INVALIDATE : Byte = 0x02
 
 ///|
@@ -23,7 +21,6 @@ pub extend InfoTimestampSubmessage with Eq::{not_equal, equal}
 pub extend InfoTimestampSubmessage with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create a little-endian INFO_TS with a valid timestamp.
 pub fn InfoTimestampSubmessage::new(
   seconds : Int32,
   fraction : UInt32,
@@ -32,7 +29,6 @@ pub fn InfoTimestampSubmessage::new(
 }
 
 ///|
-/// Create a little-endian INFO_TS that invalidates the current timestamp.
 pub fn InfoTimestampSubmessage::invalid() -> InfoTimestampSubmessage {
   {
     flags: INFO_TIMESTAMP_FLAG_LITTLE_ENDIAN | INFO_TIMESTAMP_FLAG_INVALIDATE,
@@ -43,13 +39,11 @@ pub fn InfoTimestampSubmessage::invalid() -> InfoTimestampSubmessage {
 }
 
 ///|
-/// Return the INFO_TS flags.
 pub fn InfoTimestampSubmessage::flags(self : InfoTimestampSubmessage) -> Byte {
   self.flags
 }
 
 ///|
-/// Return the timestamp seconds.
 pub fn InfoTimestampSubmessage::seconds(
   self : InfoTimestampSubmessage,
 ) -> Int32 {
@@ -57,7 +51,6 @@ pub fn InfoTimestampSubmessage::seconds(
 }
 
 ///|
-/// Return the timestamp fractional seconds.
 pub fn InfoTimestampSubmessage::fraction(
   self : InfoTimestampSubmessage,
 ) -> UInt32 {
@@ -65,7 +58,6 @@ pub fn InfoTimestampSubmessage::fraction(
 }
 
 ///|
-/// Return whether the timestamp is valid.
 pub fn InfoTimestampSubmessage::is_valid(
   self : InfoTimestampSubmessage,
 ) -> Bool {
@@ -73,7 +65,6 @@ pub fn InfoTimestampSubmessage::is_valid(
 }
 
 ///|
-/// Serialize the INFO_TS body without its four-byte submessage header.
 pub fn InfoTimestampSubmessage::to_payload(
   self : InfoTimestampSubmessage,
 ) -> Bytes {
@@ -88,7 +79,6 @@ pub fn InfoTimestampSubmessage::to_payload(
 }
 
 ///|
-/// Wrap this timestamp in an RTPS INFO_TS submessage.
 pub fn InfoTimestampSubmessage::to_submessage(
   self : InfoTimestampSubmessage,
 ) -> Submessage {
@@ -96,7 +86,6 @@ pub fn InfoTimestampSubmessage::to_submessage(
 }
 
 ///|
-/// Build an RTPS message containing this INFO_TS submessage.
 pub fn InfoTimestampSubmessage::to_message(
   self : InfoTimestampSubmessage,
   guid_prefix : GuidPrefix,
@@ -108,7 +97,6 @@ pub fn InfoTimestampSubmessage::to_message(
 }
 
 ///|
-/// Parse an RTPS INFO_TS submessage.
 pub fn InfoTimestampSubmessage::from_submessage(
   submessage : Submessage,
 ) -> Result[InfoTimestampSubmessage, @errors.RosError] {

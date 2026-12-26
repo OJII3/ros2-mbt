@@ -30,7 +30,6 @@ pub struct DdsCore {
 }
 
 ///|
-/// Create a pure core for the configured local participant.
 pub fn DdsCore::new(
   config : DdsCoreConfig,
 ) -> Result[DdsCore, @errors.RosError] {
@@ -105,25 +104,21 @@ pub fn DdsCore::new(
 }
 
 ///|
-/// Return the local participant GUID.
 pub fn DdsCore::participant_guid(self : DdsCore) -> @rtps_core.Guid {
   self.config.participant.participant_guid()
 }
 
 ///|
-/// Return the local vendor id used in outgoing RTPS headers.
 pub fn DdsCore::vendor_id(self : DdsCore) -> @rtps_core.VendorId {
   self.config.participant.vendor_id()
 }
 
 ///|
-/// Return whether the core has been closed.
 pub fn DdsCore::is_closed(self : DdsCore) -> Bool {
   self.closed
 }
 
 ///|
-/// Return whether `start` has already announced the participant.
 pub fn DdsCore::is_started(self : DdsCore) -> Bool {
   self.started
 }
@@ -151,7 +146,6 @@ pub fn DdsCore::local_user_locator(self : DdsCore) -> @rtps_core.Locator? {
 }
 
 ///|
-/// Return the number of discovered remote participants.
 pub fn DdsCore::discovered_participant_count(self : DdsCore) -> Int32 {
   self.discovery_graph.participant_count()
 }
@@ -236,7 +230,6 @@ fn core_min_deadline(current : Int64?, candidate : Int64) -> Int64? {
 }
 
 ///|
-/// Process one received RTPS datagram on `socket`.
 pub fn DdsCore::on_datagram(
   self : DdsCore,
   socket : CoreSocket,
@@ -265,8 +258,6 @@ pub fn DdsCore::on_datagram(
 }
 
 ///|
-/// Process all deadlines due at `now_ms`: participant expiry, SEDP heartbeats,
-/// periodic SPDP announcements, and reliable writer heartbeats.
 pub fn DdsCore::on_deadline(
   self : DdsCore,
   now_ms : Int64,
@@ -371,8 +362,6 @@ pub fn DdsCore::on_deadline(
 }
 
 ///|
-/// Close every local endpoint, dispose SEDP endpoints and the local
-/// participant, and mark the core closed.
 pub fn DdsCore::close(
   self : DdsCore,
   now_ms : Int64,
@@ -498,26 +487,21 @@ pub fn DdsCore::graph(self : DdsCore) -> @rmw.Graph {
 }
 
 ///|
-/// Return a snapshot of the ROS discovery graph, including discovered SEDP
-/// endpoints and `ros_discovery_info` participant samples.
 pub fn DdsCore::ros_discovery_graph(self : DdsCore) -> RosDiscoveryGraph {
   self.discovery_graph.snapshot()
 }
 
 ///|
-/// Return the configured local ROS node name, if any.
 pub fn DdsCore::ros_node_name(self : DdsCore) -> String? {
   self.ros_node_name
 }
 
 ///|
-/// Return the configured local ROS node namespace, if any.
 pub fn DdsCore::ros_node_namespace(self : DdsCore) -> String? {
   self.ros_node_namespace
 }
 
 ///|
-/// Return the latest `ParticipantEntitiesInfo` retained for graph publication.
 pub fn DdsCore::latest_ros_discovery_info(
   self : DdsCore,
 ) -> @rmw_dds_common.ParticipantEntitiesInfo? {
@@ -528,7 +512,6 @@ pub fn DdsCore::latest_ros_discovery_info(
 }
 
 ///|
-/// Return a snapshot of the locally registered SEDP endpoints.
 pub fn DdsCore::local_endpoints(
   self : DdsCore,
 ) -> Array[@rtps_discovery.SedpEndpointData] {
@@ -564,7 +547,6 @@ pub fn DdsCore::subscription_count(self : DdsCore) -> Int32 {
 }
 
 ///|
-/// Return the number of matched remote subscriptions for a local publisher.
 pub fn DdsCore::publisher_matched_subscription_count(
   self : DdsCore,
   id : UInt64,
@@ -578,7 +560,6 @@ pub fn DdsCore::publisher_matched_subscription_count(
 }
 
 ///|
-/// Return the number of matched remote publications for a local subscription.
 pub fn DdsCore::subscription_matched_publication_count(
   self : DdsCore,
   id : UInt64,
@@ -594,7 +575,6 @@ pub fn DdsCore::subscription_matched_publication_count(
 }
 
 ///|
-/// Return the number of buffered samples for a local subscription.
 pub fn DdsCore::subscription_queue_length(
   self : DdsCore,
   id : UInt64,
@@ -633,7 +613,6 @@ pub fn DdsCore::publisher_history_length(
 }
 
 ///|
-/// Return the next RTPS sequence number a publisher will use.
 pub fn DdsCore::publisher_next_sequence_number(
   self : DdsCore,
   id : UInt64,

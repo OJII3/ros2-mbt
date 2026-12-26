@@ -1,53 +1,44 @@
 ///|
-/// Public interface for this example message helper.
 pub struct FibonacciGoal {
   priv order : Int32
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn FibonacciGoal::new(order : Int32) -> FibonacciGoal {
   { order, }
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn FibonacciGoal::order(self : FibonacciGoal) -> Int32 {
   self.order
 }
 
 ///|
-/// Public interface for this example message helper.
 pub struct FibonacciResult {
   priv sequence : Array[Int32]
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn FibonacciResult::new(sequence : Array[Int32]) -> FibonacciResult {
   { sequence: sequence.copy(), }
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn FibonacciResult::sequence(self : FibonacciResult) -> Array[Int32] {
   self.sequence.copy()
 }
 
 ///|
-/// Public interface for this example message helper.
 pub struct FibonacciFeedback {
   priv sequence : Array[Int32]
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn FibonacciFeedback::new(sequence : Array[Int32]) -> FibonacciFeedback {
   { sequence: sequence.copy(), }
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn FibonacciFeedback::sequence(self : FibonacciFeedback) -> Array[Int32] {
   self.sequence.copy()
 }
@@ -239,7 +230,6 @@ fn fibonacci_feedback_from_cdr_bytes(
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn fibonacci_action_type(
   package_name : String,
 ) -> Result[
@@ -296,7 +286,6 @@ pub fn fibonacci_action_type(
 }
 
 ///|
-/// Public interface for this example message helper.
 pub fn fibonacci_action_hashes(
   package_name : String,
 ) -> Result[@ros.RosActionTypeHashes, @errors.RosError] {

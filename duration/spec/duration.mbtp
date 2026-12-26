@@ -34,8 +34,6 @@ predicate duration_exact_satisfies_model(
 }
 
 ///|
-/// The exact duration state a match value can resolve to.
-/// `AmbiguousInfinite` can resolve to either unspecified (0) or infinite (2).
 predicate duration_match_resolves(
   unspecified : Bool,
   infinite : Bool,
@@ -48,7 +46,6 @@ predicate duration_match_resolves(
 }
 
 ///|
-/// Seconds component of a resolution: only finite resolutions carry values.
 fn duration_resolution_seconds(state : Int32, seconds : UInt64) -> UInt64 {
   if state == 1 {
     seconds
@@ -58,7 +55,6 @@ fn duration_resolution_seconds(state : Int32, seconds : UInt64) -> UInt64 {
 }
 
 ///|
-/// Fraction component of a resolution: only finite resolutions carry values.
 fn duration_resolution_fraction(state : Int32, fraction : UInt64) -> UInt64 {
   if state == 1 {
     fraction
@@ -68,10 +64,6 @@ fn duration_resolution_fraction(state : Int32, fraction : UInt64) -> UInt64 {
 }
 
 ///|
-/// Offered/requested compatibility over the four-state duration match model.
-/// A match resolves to the exact states allowed by its flags; the pair is
-/// compatible when some resolution of the offered and requested states is
-/// compatible under the exact three-state rule.
 predicate duration_match_satisfies_offered_model(
   offered_unspecified : Bool,
   offered_infinite : Bool,

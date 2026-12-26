@@ -117,8 +117,6 @@ else
   moon_build_command=(nix develop --command moon build --release --target native)
 fi
 
-# Build before the client starts so compilation time is not counted against
-# the client's discovery and completion timeouts.
 "${moon_build_command[@]}"
 
 run_client() {

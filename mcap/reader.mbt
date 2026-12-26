@@ -8,13 +8,9 @@ const MCAP_MAX_RECORD_BYTES : Int32 = 268_435_456
 const MCAP_MAX_STRING_BYTES : Int32 = 1_048_576
 
 ///|
-/// Records up to this size are parsed from the reader's peeked buffer without
-/// an intermediate allocation; larger records use the owned read path so the
-/// buffered reader does not retain a huge buffer.
 const MCAP_PEEK_RECORD_MAX_BYTES : Int32 = 64 * 1024
 
 ///|
-/// MCAP records needed to read a message stream.
 pub enum Record {
   Schema(UInt16, String, String, Bytes)
   Channel(UInt16, UInt16, String, String, Array[(String, String)])
@@ -24,8 +20,8 @@ pub enum Record {
 }
 
 ///|
-/// A streaming MCAP reader. Chunk records with no compression are expanded
-/// into the same record stream as unchunked files.
+/// Chunk records with no compression are expanded into the same record stream
+/// as unchunked files.
 pub struct Reader {
   priv source : &@io.BinaryReader
   priv profile : String
@@ -277,7 +273,6 @@ async fn read_required_header(
 }
 
 ///|
-/// Open an MCAP stream from any async reader, including a file or memory reader.
 pub async fn Reader::new(
   source : &@io.BinaryReader,
 ) -> Result[Reader, @errors.RosError] {
@@ -289,7 +284,6 @@ pub async fn Reader::new(
 }
 
 ///|
-/// Return the MCAP profile from the file Header record.
 pub fn Reader::profile(self : Reader) -> String {
   self.profile
 }

@@ -1,12 +1,10 @@
 ///|
-/// The caller owns serialization, sockets, and errors.
 pub(all) struct DiscoveryOutput {
   message : @core.Message
   destination : @core.Locator
 }
 
 ///|
-/// Discovery changes emitted independently of a transport.
 pub(all) enum DiscoveryEvent {
   Participant(SpdpParticipantData)
   Publication(SedpEndpointData)
@@ -56,7 +54,6 @@ pub struct DiscoveryEngine {
 }
 
 ///|
-/// Create a discovery engine for the local participant.
 pub fn DiscoveryEngine::new(
   config : DiscoveryEndpointConfig,
 ) -> Result[DiscoveryEngine, @errors.RosError] {
@@ -75,14 +72,11 @@ pub fn DiscoveryEngine::new(
 }
 
 ///|
-/// Return the earliest deadline for participant expiry, fragment reassembly,
-/// or SEDP heartbeat work.
 pub fn DiscoveryEngine::next_deadline(self : DiscoveryEngine) -> Int64? {
   self.state.next_deadline()
 }
 
 ///|
-/// Drop state whose deadline has passed at `now_ms` and emit due heartbeats.
 pub fn DiscoveryEngine::advance(
   self : DiscoveryEngine,
   now_ms : Int64,
@@ -111,7 +105,6 @@ pub fn DiscoveryEngine::next_sequence_number(self : DiscoveryEngine) -> Int64 {
 }
 
 ///|
-/// Build the SPDP announcement or disposal datagrams for the local participant.
 pub fn DiscoveryEngine::announce_spdp(
   self : DiscoveryEngine,
   dispose : Bool,
@@ -129,8 +122,6 @@ pub fn DiscoveryEngine::next_sedp_sequence_number(
 }
 
 ///|
-/// Build the SEDP announcement or disposal datagrams for `endpoint` directed
-/// at `remotes`.
 pub fn DiscoveryEngine::announce_sedp(
   self : DiscoveryEngine,
   endpoint : SedpEndpointData,
@@ -145,7 +136,6 @@ pub fn DiscoveryEngine::announce_sedp(
 }
 
 ///|
-/// Return the currently known remote participants.
 pub fn DiscoveryEngine::participants(
   self : DiscoveryEngine,
 ) -> Array[SpdpParticipantData] {
@@ -163,7 +153,6 @@ fn discovery_guid_prefix_is_unknown(prefix : @core.GuidPrefix) -> Bool {
 }
 
 ///|
-/// Replay existing builtin writer history to a newly discovered participant.
 pub fn DiscoveryEngine::replay_sedp(
   self : DiscoveryEngine,
   remote : SpdpParticipantData,

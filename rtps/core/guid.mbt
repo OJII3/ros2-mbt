@@ -7,7 +7,6 @@ pub struct EntityId {
 }
 
 ///|
-/// A complete RTPS GUID.
 #derive(Eq, Debug)
 pub struct Guid {
   prefix : GuidPrefix
@@ -52,7 +51,6 @@ pub impl Hash for Guid with fn hash_combine(self : Guid, hasher : Hasher) -> Uni
 pub extend Guid with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create an entity identifier from its three-byte key and kind byte.
 pub fn EntityId::new(
   key : Bytes,
   kind : Byte,
@@ -75,19 +73,16 @@ pub fn EntityId::unknown() -> EntityId {
 }
 
 ///|
-/// Return the three-byte entity key.
 pub fn EntityId::key(self : EntityId) -> Bytes {
   self.key
 }
 
 ///|
-/// Return the entity kind byte.
 pub fn EntityId::kind(self : EntityId) -> Byte {
   self.kind
 }
 
 ///|
-/// Serialize an entity identifier.
 pub fn EntityId::to_bytes(self : EntityId) -> Bytes {
   let bytes = FixedArray::make(4, b'\x00')
   bytes.blit_from_bytes(0, self.key, 0, 3)
@@ -102,7 +97,6 @@ fn EntityId::write_to(self : EntityId, buffer : @buffer.Buffer) -> Unit {
 }
 
 ///|
-/// Parse an entity identifier.
 pub fn EntityId::from_bytes(
   input : Bytes,
 ) -> Result[EntityId, @errors.RosError] {
@@ -123,25 +117,21 @@ fn EntityId::from_bytes_at(
 }
 
 ///|
-/// Create a GUID from a participant prefix and entity identifier.
 pub fn Guid::new(prefix : GuidPrefix, entity_id : EntityId) -> Guid {
   { prefix, entity_id, }
 }
 
 ///|
-/// Return the participant prefix of a GUID.
 pub fn Guid::prefix(self : Guid) -> GuidPrefix {
   self.prefix
 }
 
 ///|
-/// Return the entity identifier of a GUID.
 pub fn Guid::entity_id(self : Guid) -> EntityId {
   self.entity_id
 }
 
 ///|
-/// Serialize a GUID as prefix followed by entity identifier.
 pub fn Guid::to_bytes(self : Guid) -> Bytes {
   let buffer = @buffer.Buffer(capacity=16)
   buffer.write_bytesview(self.prefix.as_bytes())
@@ -150,7 +140,6 @@ pub fn Guid::to_bytes(self : Guid) -> Bytes {
 }
 
 ///|
-/// Parse a 16-byte GUID.
 pub fn Guid::from_bytes(input : Bytes) -> Result[Guid, @errors.RosError] {
   if input.length() != 16 {
     return Err(@errors.RosError::protocol("an RTPS GUID is 16 bytes"))

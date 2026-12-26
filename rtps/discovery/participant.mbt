@@ -1,5 +1,4 @@
 ///|
-/// Local DDSI-RTPS participant identity and IPv4 port settings.
 pub(all) struct DdsiParticipantConfig {
   guid_prefix : @core.GuidPrefix
   vendor_id : @core.VendorId

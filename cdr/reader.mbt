@@ -1,9 +1,7 @@
 ///|
-/// CDR big-endian encapsulation identifier.
 pub const CDR_BE : UInt16 = 0x0000
 
 ///|
-/// A cursor for reading a ROS 2 CDR payload.
 pub struct Reader {
   priv bytes : Bytes
   priv mut offset : Int32
@@ -11,7 +9,6 @@ pub struct Reader {
 }
 
 ///|
-/// Start reading a CDR big-endian or little-endian payload.
 pub fn Reader::from_bytes(bytes : Bytes) -> Result[Reader, @errors.RosError] {
   if bytes.length() < ENCAPSULATION_LENGTH {
     return Err(
@@ -81,7 +78,6 @@ pub fn Reader::remaining(self : Reader) -> Int32 {
 }
 
 ///|
-/// Check for the zero-filled final padding of a CDR aggregate.
 pub fn Reader::remaining_is_zero_padding(
   self : Reader,
   alignment : Int32,
@@ -94,7 +90,6 @@ pub fn Reader::remaining_is_zero_padding(
 }
 
 ///|
-/// Check that every unread byte is zero-filled padding.
 pub fn Reader::remaining_is_zero_filled(self : Reader) -> Bool {
   let remaining = self.remaining()
   if remaining < 0 {
@@ -114,7 +109,6 @@ fn Reader::aligned_offset(self : Reader, alignment : Int32) -> Int32 {
 }
 
 ///|
-/// Read an unaligned CDR octet.
 pub fn Reader::read_u8(self : Reader) -> Result[Byte, @errors.RosError] {
   let offset = self.offset
   if offset >= self.bytes.length() {
@@ -125,7 +119,6 @@ pub fn Reader::read_u8(self : Reader) -> Result[Byte, @errors.RosError] {
 }
 
 ///|
-/// Read a signed CDR int8 without alignment.
 pub fn Reader::read_i8(self : Reader) -> Result[Int32, @errors.RosError] {
   let offset = self.offset
   if offset >= self.bytes.length() {
@@ -137,7 +130,6 @@ pub fn Reader::read_i8(self : Reader) -> Result[Int32, @errors.RosError] {
 }
 
 ///|
-/// Read a CDR boolean encoded as 0 or 1.
 pub fn Reader::read_bool(self : Reader) -> Result[Bool, @errors.RosError] {
   let offset = self.offset
   if offset >= self.bytes.length() {
@@ -152,7 +144,6 @@ pub fn Reader::read_bool(self : Reader) -> Result[Bool, @errors.RosError] {
 }
 
 ///|
-/// Read a signed CDR 16-bit integer.
 pub fn Reader::read_i16(self : Reader) -> Result[Int32, @errors.RosError] {
   let start = self.aligned_offset(2)
   if start > self.bytes.length() - 2 {
@@ -164,7 +155,6 @@ pub fn Reader::read_i16(self : Reader) -> Result[Int32, @errors.RosError] {
 }
 
 ///|
-/// Read an unsigned CDR 16-bit integer.
 pub fn Reader::read_u16(self : Reader) -> Result[UInt32, @errors.RosError] {
   let start = self.aligned_offset(2)
   if start > self.bytes.length() - 2 {
@@ -175,7 +165,6 @@ pub fn Reader::read_u16(self : Reader) -> Result[UInt32, @errors.RosError] {
 }
 
 ///|
-/// Read a signed CDR 32-bit integer.
 pub fn Reader::read_i32(self : Reader) -> Result[Int32, @errors.RosError] {
   let start = self.aligned_offset(4)
   if start > self.bytes.length() - 4 {
@@ -188,7 +177,6 @@ pub fn Reader::read_i32(self : Reader) -> Result[Int32, @errors.RosError] {
 }
 
 ///|
-/// Read an unsigned CDR 32-bit integer.
 pub fn Reader::read_u32(self : Reader) -> Result[UInt32, @errors.RosError] {
   let start = self.aligned_offset(4)
   if start > self.bytes.length() - 4 {
@@ -199,7 +187,6 @@ pub fn Reader::read_u32(self : Reader) -> Result[UInt32, @errors.RosError] {
 }
 
 ///|
-/// Read a signed CDR 64-bit integer.
 pub fn Reader::read_i64(self : Reader) -> Result[Int64, @errors.RosError] {
   let start = self.aligned_offset(8)
   if start > self.bytes.length() - 8 {
@@ -212,7 +199,6 @@ pub fn Reader::read_i64(self : Reader) -> Result[Int64, @errors.RosError] {
 }
 
 ///|
-/// Read an unsigned CDR 64-bit integer.
 pub fn Reader::read_u64(self : Reader) -> Result[UInt64, @errors.RosError] {
   let start = self.aligned_offset(8)
   if start > self.bytes.length() - 8 {
@@ -223,7 +209,6 @@ pub fn Reader::read_u64(self : Reader) -> Result[UInt64, @errors.RosError] {
 }
 
 ///|
-/// Read an IEEE-754 single-precision value.
 pub fn Reader::read_f32(self : Reader) -> Result[Float, @errors.RosError] {
   let start = self.aligned_offset(4)
   if start > self.bytes.length() - 4 {
@@ -238,7 +223,6 @@ pub fn Reader::read_f32(self : Reader) -> Result[Float, @errors.RosError] {
 }
 
 ///|
-/// Read an IEEE-754 double-precision value.
 pub fn Reader::read_f64(self : Reader) -> Result[Double, @errors.RosError] {
   let start = self.aligned_offset(8)
   if start > self.bytes.length() - 8 {
@@ -251,7 +235,6 @@ pub fn Reader::read_f64(self : Reader) -> Result[Double, @errors.RosError] {
 }
 
 ///|
-/// Read a fixed-size byte array.
 pub fn Reader::read_byte_array(
   self : Reader,
   length : Int32,
@@ -265,7 +248,6 @@ pub fn Reader::read_byte_array(
 }
 
 ///|
-/// Read a fixed-size byte array into a mutable array.
 pub fn Reader::read_byte_array_to_array(
   self : Reader,
   length : Int32,
@@ -279,7 +261,6 @@ pub fn Reader::read_byte_array_to_array(
 }
 
 ///|
-/// Read a byte sequence with a CDR uint32 length prefix.
 pub fn Reader::read_byte_sequence(
   self : Reader,
 ) -> Result[Bytes, @errors.RosError] {

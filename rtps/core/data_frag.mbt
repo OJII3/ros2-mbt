@@ -3,15 +3,12 @@
 pub const DATA_FRAG_FLAG_KEY : Byte = 0x04
 
 ///|
-/// The fixed DATA_FRAG submessage body before inline QoS or fragment data.
 pub const DATA_FRAG_FIXED_BODY_LENGTH : Int32 = 32
 
 ///|
-/// The DATA_FRAG offset from the octetsToInlineQos field to the next body element.
 pub const DATA_FRAG_INLINE_QOS_OFFSET : Int32 = DATA_FRAG_FIXED_BODY_LENGTH - 4
 
 ///|
-/// A decoded RTPS DATA_FRAG submessage.
 #derive(Eq, Debug)
 pub struct DataFragSubmessage {
   flags : Byte
@@ -35,7 +32,6 @@ pub extend DataFragSubmessage with Eq::{not_equal, equal}
 pub extend DataFragSubmessage with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create a little-endian DATA_FRAG carrying one or more sample fragments.
 pub fn DataFragSubmessage::new(
   reader_id : EntityId,
   writer_id : EntityId,
@@ -91,7 +87,6 @@ fn DataFragSubmessage::with_key_flag(
 }
 
 ///|
-/// Return a copy carrying an RTPS inline QoS parameter list.
 pub fn DataFragSubmessage::with_inline_qos(
   self : DataFragSubmessage,
   inline_qos : Bytes,
@@ -105,25 +100,21 @@ pub fn DataFragSubmessage::with_inline_qos(
 }
 
 ///|
-/// Return the DATA_FRAG submessage flags.
 pub fn DataFragSubmessage::flags(self : DataFragSubmessage) -> Byte {
   self.flags
 }
 
 ///|
-/// Return the reader entity ID.
 pub fn DataFragSubmessage::reader_id(self : DataFragSubmessage) -> EntityId {
   self.reader_id
 }
 
 ///|
-/// Return the writer entity ID.
 pub fn DataFragSubmessage::writer_id(self : DataFragSubmessage) -> EntityId {
   self.writer_id
 }
 
 ///|
-/// Return the writer sequence number.
 pub fn DataFragSubmessage::writer_sequence_number(
   self : DataFragSubmessage,
 ) -> Int64 {
@@ -131,7 +122,6 @@ pub fn DataFragSubmessage::writer_sequence_number(
 }
 
 ///|
-/// Return the first fragment number in this submessage.
 pub fn DataFragSubmessage::fragment_starting_number(
   self : DataFragSubmessage,
 ) -> UInt32 {
@@ -139,7 +129,6 @@ pub fn DataFragSubmessage::fragment_starting_number(
 }
 
 ///|
-/// Return the number of fragments carried by this submessage.
 pub fn DataFragSubmessage::fragments_in_submessage(
   self : DataFragSubmessage,
 ) -> UInt16 {
@@ -147,25 +136,21 @@ pub fn DataFragSubmessage::fragments_in_submessage(
 }
 
 ///|
-/// Return the fragment size in bytes.
 pub fn DataFragSubmessage::fragment_size(self : DataFragSubmessage) -> UInt16 {
   self.fragment_size
 }
 
 ///|
-/// Return the complete sample size in bytes.
 pub fn DataFragSubmessage::sample_size(self : DataFragSubmessage) -> UInt32 {
   self.sample_size
 }
 
 ///|
-/// Return the inline QoS parameter bytes.
 pub fn DataFragSubmessage::inline_qos(self : DataFragSubmessage) -> Bytes {
   self.inline_qos
 }
 
 ///|
-/// Return the serialized fragment payload bytes.
 pub fn DataFragSubmessage::serialized_payload(
   self : DataFragSubmessage,
 ) -> Bytes {
@@ -173,7 +158,6 @@ pub fn DataFragSubmessage::serialized_payload(
 }
 
 ///|
-/// Return the serialized DATA_FRAG body length without allocating it.
 pub fn DataFragSubmessage::to_payload_length(
   self : DataFragSubmessage,
 ) -> Int32 {
@@ -183,7 +167,6 @@ pub fn DataFragSubmessage::to_payload_length(
 }
 
 ///|
-/// Serialize the DATA_FRAG body without its four-byte submessage header.
 pub fn DataFragSubmessage::to_payload(self : DataFragSubmessage) -> Bytes {
   let inline_qos_length = self.inline_qos.length()
   let serialized_payload_length = self.serialized_payload.length()
@@ -215,7 +198,6 @@ pub fn DataFragSubmessage::to_payload(self : DataFragSubmessage) -> Bytes {
 }
 
 ///|
-/// Wrap the DATA_FRAG body in an RTPS submessage.
 pub fn DataFragSubmessage::to_submessage(
   self : DataFragSubmessage,
 ) -> Submessage {
@@ -223,7 +205,6 @@ pub fn DataFragSubmessage::to_submessage(
 }
 
 ///|
-/// Build an RTPS message containing this DATA_FRAG.
 pub fn DataFragSubmessage::to_message(
   self : DataFragSubmessage,
   guid_prefix : GuidPrefix,
@@ -235,7 +216,6 @@ pub fn DataFragSubmessage::to_message(
 }
 
 ///|
-/// Parse a DATA_FRAG submessage.
 pub fn DataFragSubmessage::from_submessage(
   submessage : Submessage,
 ) -> Result[DataFragSubmessage, @errors.RosError] {

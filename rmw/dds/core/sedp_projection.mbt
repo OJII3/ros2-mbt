@@ -1,16 +1,5 @@
 ///|
-/// Validate the QoS policies shared by ROS topic and service endpoints.
-///
-/// The reliability and durability policies are endpoint-role specific and are
-/// checked by the callers. History/depth, data representation, deadline,
-/// liveliness, and lifespan are validated here so topic and service projections
-/// enforce the same rules:
-///
-/// - KEEP_LAST requires a positive depth; KEEP_ALL accepts a non-negative depth.
-/// - The data representation set must be non-empty and contain only XCDR1.
-/// - Deadline, liveliness lease, and lifespan durations must not be negative,
-///   and the liveliness kind must be a known DDS liveliness value.
-fn validate_ros_sedp_qos(
+fn validate_shared_ros_sedp_qos(
   qos : @rtps_discovery.SedpQos,
   label : String,
 ) -> Result[Unit, @errors.RosError] {
@@ -85,7 +74,6 @@ fn validate_ros_sedp_qos(
 }
 
 ///|
-/// Project a ROS topic descriptor into its RTPS SEDP endpoint metadata.
 #warnings("-unused_default_value")
 pub fn ros_topic_to_sedp(
   topic : @ros_endpoints.RosTopic,
@@ -105,7 +93,6 @@ pub fn ros_topic_to_sedp(
 }
 
 ///|
-/// Project explicit DDS topic and type names into RTPS SEDP endpoint metadata.
 fn sedp_topic_endpoint(
   kind : @rtps_discovery.SedpEndpointKind,
   endpoint_guid : @rtps_core.Guid,
@@ -125,7 +112,7 @@ fn sedp_topic_endpoint(
       @errors.RosError::invalid_argument("ROS topic durability QoS is invalid"),
     )
   }
-  match validate_ros_sedp_qos(qos, "topic") {
+  match validate_shared_ros_sedp_qos(qos, "topic") {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
@@ -155,7 +142,6 @@ fn sedp_topic_endpoint(
 }
 
 ///|
-/// Project a ROS service request topic into its RTPS SEDP endpoint metadata.
 #warnings("-unused_optional_argument-unused_default_value")
 pub fn ros_service_request_to_sedp(
   service : @ros_endpoints.RosService,
@@ -177,7 +163,6 @@ pub fn ros_service_request_to_sedp(
 }
 
 ///|
-/// Project a ROS service response topic into its RTPS SEDP endpoint metadata.
 #warnings("-unused_optional_argument-unused_default_value")
 pub fn ros_service_response_to_sedp(
   service : @ros_endpoints.RosService,
@@ -222,7 +207,7 @@ fn ros_service_endpoint_to_sedp(
       ),
     )
   }
-  match validate_ros_sedp_qos(qos, "service") {
+  match validate_shared_ros_sedp_qos(qos, "service") {
     Ok(_) => ()
     Err(message) => return Err(message)
   }

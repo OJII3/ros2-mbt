@@ -1,41 +1,31 @@
 ///|
-/// DATA submessage flag indicating little-endian fields.
 pub const DATA_FLAG_LITTLE_ENDIAN : Byte = 0x01
 
 ///|
-/// DATA submessage flag indicating an inline QoS parameter list.
 pub const DATA_FLAG_INLINE_QOS : Byte = 0x02
 
 ///|
-/// DATA submessage flag indicating a serialized payload.
 pub const DATA_FLAG_DATA : Byte = 0x04
 
 ///|
-/// DATA submessage flag indicating a key-only payload.
 pub const DATA_FLAG_KEY : Byte = 0x08
 
 ///|
-/// RTPS STATUS_INFO value for a live instance.
 pub const STATUS_INFO_ALIVE : UInt32 = 0x00000000U
 
 ///|
-/// RTPS STATUS_INFO bit for a disposed instance.
 pub const STATUS_INFO_DISPOSED : UInt32 = 0x00000001U
 
 ///|
-/// RTPS STATUS_INFO bit for an unregistered instance.
 pub const STATUS_INFO_UNREGISTERED : UInt32 = 0x00000002U
 
 ///|
-/// The fixed DATA submessage body before inline QoS or serialized data.
 pub const DATA_FIXED_BODY_LENGTH : Int32 = 20
 
 ///|
-/// The DATA offset from the octetsToInlineQos field to the next body element.
 pub const DATA_INLINE_QOS_OFFSET : Int32 = DATA_FIXED_BODY_LENGTH - 4
 
 ///|
-/// The RTPS DATA submessage body used by discovery and user data.
 #derive(Eq, Debug)
 pub struct DataSubmessage {
   flags : Byte
@@ -55,7 +45,6 @@ pub extend DataSubmessage with Eq::{not_equal, equal}
 pub extend DataSubmessage with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create a DATA submessage carrying a serialized payload and no inline QoS.
 pub fn DataSubmessage::new(
   reader_id : EntityId,
   writer_id : EntityId,
@@ -75,7 +64,6 @@ pub fn DataSubmessage::new(
 }
 
 ///|
-/// Return a copy carrying an RTPS inline QoS parameter list.
 pub fn DataSubmessage::with_inline_qos(
   self : DataSubmessage,
   inline_qos : Bytes,
@@ -89,7 +77,6 @@ pub fn DataSubmessage::with_inline_qos(
 }
 
 ///|
-/// Return a copy carrying a key-only serialized payload.
 pub fn DataSubmessage::with_key(
   self : DataSubmessage,
   serialized_key : Bytes,
@@ -121,7 +108,6 @@ fn DataSubmessage::with_inline_parameter(
 }
 
 ///|
-/// Return a copy carrying the DDS-RPC related request identity.
 pub fn DataSubmessage::with_related_sample_identity(
   self : DataSubmessage,
   identity : SampleIdentity,
@@ -132,7 +118,6 @@ pub fn DataSubmessage::with_related_sample_identity(
 }
 
 ///|
-/// Return a copy carrying an RTPS instance lifecycle state.
 pub fn DataSubmessage::with_status_info(
   self : DataSubmessage,
   status : UInt32,
@@ -143,37 +128,31 @@ pub fn DataSubmessage::with_status_info(
 }
 
 ///|
-/// Return the DATA submessage flags.
 pub fn DataSubmessage::flags(self : DataSubmessage) -> Byte {
   self.flags
 }
 
 ///|
-/// Return the reader entity ID.
 pub fn DataSubmessage::reader_id(self : DataSubmessage) -> EntityId {
   self.reader_id
 }
 
 ///|
-/// Return the writer entity ID.
 pub fn DataSubmessage::writer_id(self : DataSubmessage) -> EntityId {
   self.writer_id
 }
 
 ///|
-/// Return the writer sequence number.
 pub fn DataSubmessage::writer_sequence_number(self : DataSubmessage) -> Int64 {
   self.writer_sequence_number
 }
 
 ///|
-/// Return the inline QoS parameter bytes.
 pub fn DataSubmessage::inline_qos(self : DataSubmessage) -> Bytes {
   self.inline_qos
 }
 
 ///|
-/// Return the serialized payload bytes.
 pub fn DataSubmessage::serialized_payload(self : DataSubmessage) -> Bytes {
   self.serialized_payload
 }
@@ -199,7 +178,6 @@ fn DataSubmessage::inline_parameter(
 }
 
 ///|
-/// Decode the related request identity from inline QoS, if present.
 pub fn DataSubmessage::related_sample_identity(
   self : DataSubmessage,
 ) -> Result[SampleIdentity?, @errors.RosError] {
@@ -215,7 +193,6 @@ pub fn DataSubmessage::related_sample_identity(
 }
 
 ///|
-/// Decode the optional RTPS instance lifecycle state from inline QoS.
 pub fn DataSubmessage::status_info(
   self : DataSubmessage,
 ) -> Result[UInt32?, @errors.RosError] {
@@ -239,7 +216,6 @@ pub fn DataSubmessage::status_info(
 }
 
 ///|
-/// Return the identity of this DATA sample using the RTPS message prefix.
 pub fn DataSubmessage::sample_identity(
   self : DataSubmessage,
   guid_prefix : GuidPrefix,
@@ -251,7 +227,6 @@ pub fn DataSubmessage::sample_identity(
 }
 
 ///|
-/// Return the serialized DATA body length without allocating it.
 pub fn DataSubmessage::to_payload_length(self : DataSubmessage) -> Int32 {
   DATA_FIXED_BODY_LENGTH +
   self.inline_qos.length() +
@@ -259,7 +234,6 @@ pub fn DataSubmessage::to_payload_length(self : DataSubmessage) -> Int32 {
 }
 
 ///|
-/// Serialize the DATA body without its four-byte submessage header.
 pub fn DataSubmessage::to_payload(self : DataSubmessage) -> Bytes {
   let inline_qos_length = self.inline_qos.length()
   let serialized_payload_length = self.serialized_payload.length()
@@ -287,13 +261,11 @@ pub fn DataSubmessage::to_payload(self : DataSubmessage) -> Bytes {
 }
 
 ///|
-/// Wrap the DATA body in an RTPS submessage.
 pub fn DataSubmessage::to_submessage(self : DataSubmessage) -> Submessage {
   Submessage::new(Data, self.flags, self.to_payload())
 }
 
 ///|
-/// Build an RTPS message containing this DATA submessage.
 pub fn DataSubmessage::to_message(
   self : DataSubmessage,
   guid_prefix : GuidPrefix,
@@ -327,7 +299,6 @@ fn data_inline_qos_from_payload(
 }
 
 ///|
-/// Parse a DATA submessage from an RTPS submessage.
 pub fn DataSubmessage::from_submessage(
   submessage : Submessage,
 ) -> Result[DataSubmessage, @errors.RosError] {

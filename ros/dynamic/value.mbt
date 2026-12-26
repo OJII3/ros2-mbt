@@ -1,5 +1,4 @@
 ///|
-/// A dynamically decoded ROS message value.
 #derive(Eq, Debug)
 pub enum Value {
   BoolValue(Bool)
@@ -18,7 +17,6 @@ pub extend Value with Eq::{not_equal, equal}
 pub extend Value with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Decode one serialized ROS message using its installed interface definition.
 pub fn decode(
   schema : @introspection.MessageSchema,
   payload : Bytes,
@@ -735,7 +733,6 @@ fn decode_primitive_array(
 }
 
 ///|
-/// Format a dynamically decoded ROS message as YAML.
 pub fn to_yaml(value : Value) -> Result[String, @errors.RosError] {
   match value {
     ObjectValue(fields) => {

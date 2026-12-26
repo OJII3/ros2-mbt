@@ -1,5 +1,4 @@
 ///|
-/// A ROS 2 node identity (`name` and `namespace`).
 #derive(Eq, Debug)
 pub struct NodeInfo {
   priv name : String
@@ -7,25 +6,21 @@ pub struct NodeInfo {
 }
 
 ///|
-/// Create a node identity.
 pub fn NodeInfo::new(name : String, node_namespace : String) -> NodeInfo {
   { name, node_namespace, }
 }
 
 ///|
-/// Return the node name.
 pub fn NodeInfo::name(self : NodeInfo) -> String {
   self.name
 }
 
 ///|
-/// Return the node namespace.
 pub fn NodeInfo::node_namespace(self : NodeInfo) -> String {
   self.node_namespace
 }
 
 ///|
-/// Return the fully qualified node name.
 pub fn NodeInfo::full_name(self : NodeInfo) -> String {
   if self.node_namespace == "/" {
     "/" + self.name
@@ -37,7 +32,6 @@ pub fn NodeInfo::full_name(self : NodeInfo) -> String {
 }
 
 ///|
-/// A ROS 2 topic name and its advertised types.
 #derive(Eq, Debug)
 pub struct TopicInfo {
   priv name : String
@@ -45,25 +39,21 @@ pub struct TopicInfo {
 }
 
 ///|
-/// Create topic information from a name and advertised types.
 pub fn TopicInfo::new(name : String, types : Array[String]) -> TopicInfo {
   { name, types: types.copy(), }
 }
 
 ///|
-/// Return the topic name.
 pub fn TopicInfo::name(self : TopicInfo) -> String {
   self.name
 }
 
 ///|
-/// Return the advertised types.
 pub fn TopicInfo::types(self : TopicInfo) -> Array[String] {
   self.types.copy()
 }
 
 ///|
-/// A ROS 2 service name and its advertised types.
 #derive(Eq, Debug)
 pub struct ServiceInfo {
   priv name : String
@@ -71,28 +61,21 @@ pub struct ServiceInfo {
 }
 
 ///|
-/// Create service information from a name and advertised types.
 pub fn ServiceInfo::new(name : String, types : Array[String]) -> ServiceInfo {
   { name, types: types.copy(), }
 }
 
 ///|
-/// Return the service name.
 pub fn ServiceInfo::name(self : ServiceInfo) -> String {
   self.name
 }
 
 ///|
-/// Return the advertised types.
 pub fn ServiceInfo::types(self : ServiceInfo) -> Array[String] {
   self.types.copy()
 }
 
 ///|
-/// The kind of a ROS graph endpoint.
-///
-/// `Publisher` and `Subscription` are used by topic endpoints. `Client` and
-/// `Service` are used by service endpoints.
 #derive(Eq, Debug)
 pub(all) enum EndpointKind {
   Publisher
@@ -127,7 +110,6 @@ pub struct EndpointInfo {
 }
 
 ///|
-/// Create topic endpoint metadata.
 pub fn EndpointInfo::new(
   node_name : String,
   node_namespace : String,
@@ -142,37 +124,31 @@ pub fn EndpointInfo::new(
 }
 
 ///|
-/// Return the owning node name.
 pub fn EndpointInfo::node_name(self : EndpointInfo) -> String {
   self.node_name
 }
 
 ///|
-/// Return the owning node namespace.
 pub fn EndpointInfo::node_namespace(self : EndpointInfo) -> String {
   self.node_namespace
 }
 
 ///|
-/// Return the node identity carried by this endpoint.
 pub fn EndpointInfo::node(self : EndpointInfo) -> NodeInfo {
   NodeInfo::new(self.node_name, self.node_namespace)
 }
 
 ///|
-/// Return the endpoint kind.
 pub fn EndpointInfo::kind(self : EndpointInfo) -> EndpointKind {
   self.kind
 }
 
 ///|
-/// Return the ROS topic name.
 pub fn EndpointInfo::name(self : EndpointInfo) -> String {
   self.name
 }
 
 ///|
-/// Return the ROS type name.
 pub fn EndpointInfo::type_name(self : EndpointInfo) -> String {
   self.type_name
 }
@@ -184,7 +160,6 @@ pub fn EndpointInfo::type_hash(self : EndpointInfo) -> String {
 }
 
 ///|
-/// Return the endpoint QoS profile.
 pub fn EndpointInfo::qos(self : EndpointInfo) -> Qos {
   self.qos
 }
@@ -258,13 +233,11 @@ pub fn ServiceEndpointInfo::new(
 }
 
 ///|
-/// Return the owning node name.
 pub fn ServiceEndpointInfo::node_name(self : ServiceEndpointInfo) -> String {
   self.node_name
 }
 
 ///|
-/// Return the owning node namespace.
 pub fn ServiceEndpointInfo::node_namespace(
   self : ServiceEndpointInfo,
 ) -> String {
@@ -272,31 +245,26 @@ pub fn ServiceEndpointInfo::node_namespace(
 }
 
 ///|
-/// Return the node identity carried by this endpoint.
 pub fn ServiceEndpointInfo::node(self : ServiceEndpointInfo) -> NodeInfo {
   NodeInfo::new(self.node_name, self.node_namespace)
 }
 
 ///|
-/// Return the endpoint kind (`Client` or `Service`).
 pub fn ServiceEndpointInfo::kind(self : ServiceEndpointInfo) -> EndpointKind {
   self.kind
 }
 
 ///|
-/// Return the ROS service name.
 pub fn ServiceEndpointInfo::name(self : ServiceEndpointInfo) -> String {
   self.name
 }
 
 ///|
-/// Return the ROS service name.
 pub fn ServiceEndpointInfo::service_name(self : ServiceEndpointInfo) -> String {
   self.name
 }
 
 ///|
-/// Return the ROS service type path.
 pub fn ServiceEndpointInfo::type_name(self : ServiceEndpointInfo) -> String {
   self.type_name
 }
@@ -308,7 +276,6 @@ pub fn ServiceEndpointInfo::type_hash(self : ServiceEndpointInfo) -> String {
 }
 
 ///|
-/// Return the GID of the service's reader endpoint.
 pub fn ServiceEndpointInfo::reader_gid(self : ServiceEndpointInfo) -> Bytes {
   if self.endpoint_gids.length() > 0 {
     self.endpoint_gids[0]
@@ -318,7 +285,6 @@ pub fn ServiceEndpointInfo::reader_gid(self : ServiceEndpointInfo) -> Bytes {
 }
 
 ///|
-/// Return the GID of the service's writer endpoint.
 pub fn ServiceEndpointInfo::writer_gid(self : ServiceEndpointInfo) -> Bytes {
   if self.endpoint_gids.length() > 1 {
     self.endpoint_gids[1]
@@ -596,13 +562,11 @@ pub struct Graph {
 }
 
 ///|
-/// Create an empty graph cache.
 pub fn Graph::new() -> Graph {
   { nodes: [], endpoints: [], service_endpoints: [], }
 }
 
 ///|
-/// Return a new graph with the node inserted or replaced.
 pub fn Graph::add_node(
   self : Graph,
   node : NodeInfo,
@@ -740,25 +704,18 @@ pub fn Graph::remove_service_endpoint(
 ///|
 /// A mutable builder for constructing a `Graph` incrementally.
 ///
-/// Unlike the value-returning `Graph` methods, each builder insertion updates
-/// the builder in place, so constructing a graph from N entries avoids copying
-/// the whole collection for every insertion. Hash maps from node keys, topic
-/// endpoint GIDs, and service endpoint GIDs to array slots avoid linear scans
-/// per insertion. Validation matches `Graph`: a rejected insertion leaves the
+/// Validation matches `Graph`: a rejected insertion leaves the
 /// builder unchanged and returns the same `InvalidArgument` error.
 pub struct GraphBuilder {
   priv nodes : Array[NodeInfo]
   priv node_slots : @moonbitlang/core/hashmap.HashMap[String, Int32]
   priv endpoints : Array[EndpointInfo]
   priv endpoint_slots : @moonbitlang/core/hashmap.HashMap[Bytes, Int32]
-  // Service endpoint slots are tombstoned instead of compacted so that GID
-  // index entries never shift; `build` skips the `None` slots.
   priv service_endpoints : Array[ServiceEndpointInfo?]
   priv service_slots : @moonbitlang/core/hashmap.HashMap[Bytes, Int32]
 }
 
 ///|
-/// Create an empty graph builder.
 pub fn GraphBuilder::new() -> GraphBuilder {
   let empty_nodes : Array[(String, Int32)] = []
   let empty_endpoints : Array[(Bytes, Int32)] = []
@@ -773,7 +730,6 @@ pub fn GraphBuilder::new() -> GraphBuilder {
 }
 
 ///|
-/// Insert or replace a node in the graph being built.
 pub fn GraphBuilder::add_node(self : GraphBuilder, node : NodeInfo) -> Unit {
   let key = node.node_namespace + "\u{0000}" + node.name
   match self.node_slots.get(key) {
@@ -786,7 +742,6 @@ pub fn GraphBuilder::add_node(self : GraphBuilder, node : NodeInfo) -> Unit {
 }
 
 ///|
-/// Insert or replace a topic endpoint in the graph being built.
 pub fn GraphBuilder::add_endpoint(
   self : GraphBuilder,
   endpoint : EndpointInfo,
@@ -806,7 +761,6 @@ pub fn GraphBuilder::add_endpoint(
 }
 
 ///|
-/// Insert or replace a service endpoint in the graph being built.
 pub fn GraphBuilder::add_service_endpoint(
   self : GraphBuilder,
   endpoint : ServiceEndpointInfo,
@@ -815,9 +769,6 @@ pub fn GraphBuilder::add_service_endpoint(
     Ok(_) => ()
     Err(message) => return Err(message)
   }
-  // Every existing endpoint sharing any GID with the new endpoint is replaced.
-  // Each slot can be matched through at most one of the new endpoint's GIDs,
-  // so remove all of the matched endpoint's GIDs before tombstoning it.
   for gid in endpoint.endpoint_gids {
     match self.service_slots.get(gid) {
       Some(index) =>
@@ -842,7 +793,6 @@ pub fn GraphBuilder::add_service_endpoint(
 }
 
 ///|
-/// Build an immutable `Graph` snapshot from the builder's current contents.
 pub fn GraphBuilder::build(self : GraphBuilder) -> Graph {
   let service_endpoints : Array[ServiceEndpointInfo] = []
   for entry in self.service_endpoints {
@@ -859,7 +809,6 @@ pub fn GraphBuilder::build(self : GraphBuilder) -> Graph {
 }
 
 ///|
-/// Return a copy of all cached topic endpoints in deterministic order.
 pub fn Graph::endpoints(self : Graph) -> Array[EndpointInfo] {
   let endpoints = self.endpoints.copy()
   endpoints.sort_by(compare_topic_endpoints)
@@ -867,7 +816,6 @@ pub fn Graph::endpoints(self : Graph) -> Array[EndpointInfo] {
 }
 
 ///|
-/// Return a copy of all cached service endpoints in deterministic order.
 pub fn Graph::service_endpoints(self : Graph) -> Array[ServiceEndpointInfo] {
   let endpoints = self.service_endpoints.copy()
   endpoints.sort_by(compare_service_endpoints)
@@ -875,7 +823,6 @@ pub fn Graph::service_endpoints(self : Graph) -> Array[ServiceEndpointInfo] {
 }
 
 ///|
-/// Return the discovered node names and namespaces.
 pub fn Graph::node_names(self : Graph) -> Array[NodeInfo] {
   let nodes = self.nodes.copy()
   nodes.sort_by(fn(left, right) {
@@ -906,7 +853,6 @@ fn graph_name_and_types(
 }
 
 ///|
-/// Return topic names and their advertised ROS types.
 pub fn Graph::topic_names_and_types(self : Graph) -> Array[TopicInfo] {
   let names : Array[String] = []
   let types : Array[(String, String)] = []
@@ -924,7 +870,6 @@ pub fn Graph::topic_names_and_types(self : Graph) -> Array[TopicInfo] {
 }
 
 ///|
-/// Return service names and their advertised ROS types.
 pub fn Graph::service_names_and_types(self : Graph) -> Array[ServiceInfo] {
   let names : Array[String] = []
   let types : Array[(String, String)] = []
@@ -972,25 +917,21 @@ fn graph_count_service_endpoints(
 }
 
 ///|
-/// Count publishers of a topic.
 pub fn Graph::count_publishers(self : Graph, topic_name : String) -> Int32 {
   graph_count_topic_endpoints(self.endpoints, Publisher, topic_name)
 }
 
 ///|
-/// Count subscriptions of a topic.
 pub fn Graph::count_subscribers(self : Graph, topic_name : String) -> Int32 {
   graph_count_topic_endpoints(self.endpoints, Subscription, topic_name)
 }
 
 ///|
-/// Count clients of a service.
 pub fn Graph::count_clients(self : Graph, service_name : String) -> Int32 {
   graph_count_service_endpoints(self.service_endpoints, Client, service_name)
 }
 
 ///|
-/// Count service servers of a service.
 pub fn Graph::count_services(self : Graph, service_name : String) -> Int32 {
   graph_count_service_endpoints(self.service_endpoints, Service, service_name)
 }
@@ -1022,7 +963,6 @@ fn graph_service_endpoints_by_name_and_kind(
 }
 
 ///|
-/// Return publisher endpoint info for a topic.
 pub fn Graph::publishers_info_by_topic(
   self : Graph,
   topic_name : String,
@@ -1031,7 +971,6 @@ pub fn Graph::publishers_info_by_topic(
 }
 
 ///|
-/// Return subscription endpoint info for a topic.
 pub fn Graph::subscriptions_info_by_topic(
   self : Graph,
   topic_name : String,
@@ -1044,7 +983,6 @@ pub fn Graph::subscriptions_info_by_topic(
 }
 
 ///|
-/// Return client endpoint info for a service.
 pub fn Graph::clients_info_by_service(
   self : Graph,
   service_name : String,
@@ -1057,7 +995,6 @@ pub fn Graph::clients_info_by_service(
 }
 
 ///|
-/// Return service-server endpoint info for a service.
 pub fn Graph::services_info_by_service(
   self : Graph,
   service_name : String,

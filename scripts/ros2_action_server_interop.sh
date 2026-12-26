@@ -43,8 +43,6 @@ else
   moon_build_command=(nix develop --command moon build --release --target native)
 fi
 
-# Build before starting so compilation time is not counted against
-# discovery and completion timeouts.
 "${moon_build_command[@]}" >"$tmp_dir/moon-build.log" 2>&1
 server_executable="$repo_root/_build/native/release/build/examples/action_server/action_server.exe"
 if [[ ! -x "$server_executable" ]]; then

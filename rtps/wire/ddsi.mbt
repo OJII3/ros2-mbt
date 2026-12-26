@@ -1,5 +1,4 @@
 ///|
-/// Convert a UDP address into an RTPS UDP locator.
 pub fn ddsi_udp_locator(
   address : @socket.Addr,
 ) -> Result[@core.Locator, @errors.RosError] {
@@ -16,7 +15,6 @@ pub fn ddsi_udp_locator(
 }
 
 ///|
-/// Return the default SPDP multicast address for a DDS domain.
 pub fn ddsi_default_spdp_multicast_addr(
   domain_id : UInt32,
 ) -> Result[@socket.Addr, @errors.RosError] {
@@ -28,7 +26,6 @@ pub fn ddsi_default_spdp_multicast_addr(
 }
 
 ///|
-/// Return the default SPDP unicast address for an IPv4 participant.
 pub fn ddsi_default_spdp_unicast_addr(
   domain_id : UInt32,
   participant_id : UInt32,
@@ -42,7 +39,6 @@ pub fn ddsi_default_spdp_unicast_addr(
 }
 
 ///|
-/// Return the default user-data multicast address for a DDS domain.
 pub fn ddsi_default_user_multicast_addr(
   domain_id : UInt32,
 ) -> Result[@socket.Addr, @errors.RosError] {
@@ -54,7 +50,6 @@ pub fn ddsi_default_user_multicast_addr(
 }
 
 ///|
-/// Return the default user-data unicast address for an IPv4 participant.
 pub fn ddsi_default_user_unicast_addr(
   domain_id : UInt32,
   participant_id : UInt32,
@@ -68,7 +63,6 @@ pub fn ddsi_default_user_unicast_addr(
 }
 
 ///|
-/// Bind to the DDSI-RTPS SPDP multicast port for a domain.
 pub async fn Udp::ddsi_spdp_multicast(
   domain_id : UInt32,
   interface_addr? : @socket.IpAddr,
@@ -81,7 +75,6 @@ pub async fn Udp::ddsi_spdp_multicast(
 }
 
 ///|
-/// Bind to a DDSI-RTPS SPDP unicast port.
 pub async fn Udp::ddsi_spdp_unicast(
   domain_id : UInt32,
   participant_id : UInt32,
@@ -96,7 +89,6 @@ pub async fn Udp::ddsi_spdp_unicast(
 }
 
 ///|
-/// Bind to the DDSI-RTPS user-data multicast port for a domain.
 pub async fn Udp::ddsi_user_multicast(
   domain_id : UInt32,
   interface_addr? : @socket.IpAddr,
@@ -109,7 +101,6 @@ pub async fn Udp::ddsi_user_multicast(
 }
 
 ///|
-/// Bind to a DDSI-RTPS user-data unicast port.
 pub async fn Udp::ddsi_user_unicast(
   domain_id : UInt32,
   participant_id : UInt32,

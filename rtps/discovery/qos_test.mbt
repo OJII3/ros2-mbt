@@ -134,22 +134,18 @@ test "SedpQos compatible_with applies the deadline three-state rule" {
   let one_and_half_seconds = base.with_deadline(1, 500_000_000U).unwrap()
   let infinite = base.with_deadline(0x7FFFFFFF, 0xFFFFFFFFU).unwrap()
 
-  // An offered unspecified deadline only satisfies an unspecified request.
   assert_true(unspecified.compatible_with(unspecified))
   assert_false(unspecified.compatible_with(two_seconds))
   assert_false(unspecified.compatible_with(infinite))
 
-  // A requested unspecified deadline accepts any offered duration.
   assert_true(one_second.compatible_with(unspecified))
   assert_true(infinite.compatible_with(unspecified))
 
-  // Finite offered deadlines must not exceed finite requested deadlines.
   assert_true(one_second.compatible_with(two_seconds))
   assert_false(two_seconds.compatible_with(one_second))
   assert_true(one_second.compatible_with(one_and_half_seconds))
   assert_false(one_and_half_seconds.compatible_with(one_second))
 
-  // The infinite sentinel is ordered after every finite duration.
   assert_false(infinite.compatible_with(two_seconds))
   assert_true(two_seconds.compatible_with(infinite))
   assert_true(infinite.compatible_with(infinite))
@@ -171,7 +167,6 @@ test "SedpQos compatible_with applies the liveliness lease three-state rule" {
     .with_liveliness(@discovery.LIVELINESS_AUTOMATIC, 0x7FFFFFFF, 0xFFFFFFFFU)
     .unwrap()
 
-  // Only the lease duration changes; the liveliness kind stays automatic.
   assert_true(unspecified.compatible_with(unspecified))
   assert_false(unspecified.compatible_with(two_seconds))
   assert_false(unspecified.compatible_with(infinite))
@@ -196,22 +191,14 @@ test "SedpQos preserves local unspecified state and handles remote sentinel ambi
   let local_infinite = base.with_deadline(0x7FFFFFFF, 0xFFFFFFFFU).unwrap()
   let local_finite = base.with_deadline(1, 0U).unwrap()
 
-  // The local/local wrapper keeps the exact distinction between unspecified
-  // and explicit infinite.
   assert_false(local_unspecified.compatible_with(remote_infinite))
 
-  // A remote ROS peer sends the infinite sentinel for unspecified, so the
-  // remote infinite state is ambiguous and the pair is compatible when some
-  // resolution is compatible.
   assert_true(
     local_unspecified.compatible_with_peer(remote_infinite, Local, Remote),
   )
-  // A local unspecified offer cannot satisfy a remote finite request.
   assert_false(
     local_unspecified.compatible_with_peer(local_finite, Local, Remote),
   )
-  // A remote infinite offer satisfies local unspecified and local infinite
-  // requests, but not a local finite request.
   assert_true(
     remote_infinite.compatible_with_peer(local_unspecified, Remote, Local),
   )
@@ -221,13 +208,10 @@ test "SedpQos preserves local unspecified state and handles remote sentinel ambi
   assert_false(
     remote_infinite.compatible_with_peer(local_finite, Remote, Local),
   )
-  // A local finite offer satisfies a remote infinite request.
   assert_true(local_finite.compatible_with_peer(remote_infinite, Local, Remote))
-  // A local explicit infinite offer satisfies a remote infinite request.
   assert_true(
     local_infinite.compatible_with_peer(remote_infinite, Local, Remote),
   )
-  // Setting a concrete deadline clears the unspecified state.
   assert_false(
     local_unspecified.with_deadline(2, 0U).unwrap().deadline_unspecified(),
   )
@@ -332,8 +316,6 @@ test "SedpQos lifespan defaults to DDS infinite and encodes finite and infinite 
     b"\xFF\xFF\xFF\x7F\xFF\xFF\xFF\xFF",
   )
 
-  // The raw setter still represents the zero duration, but the default is the
-  // DDS infinite sentinel.
   let zero = qos.with_lifespan(0, 0U).unwrap()
   assert_eq(zero.lifespan_seconds(), 0)
   assert_eq(zero.lifespan_fraction(), 0U)

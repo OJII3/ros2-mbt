@@ -1,5 +1,4 @@
 ///|
-/// Sans-I/O best-effort RTPS reader state for one remote writer.
 pub struct DataReaderState {
   priv reader_id : EntityId
   priv writer_id : EntityId
@@ -9,7 +8,6 @@ pub struct DataReaderState {
 }
 
 ///|
-/// Raw wire settings for a sans-I/O reader state.
 pub(all) struct RtpsReaderStateConfig {
   reader_id : EntityId
   writer_id : EntityId
@@ -18,7 +16,6 @@ pub(all) struct RtpsReaderStateConfig {
 }
 
 ///|
-/// Create a Sans-I/O reader for one local reader entity and one remote writer.
 pub fn DataReaderState::new(config : RtpsReaderStateConfig) -> DataReaderState {
   {
     reader_id: config.reader_id,
@@ -85,7 +82,6 @@ pub fn DataReaderState::incoming_sample_upper_bound(
 }
 
 ///|
-/// Process one already-received RTPS message without performing I/O.
 pub fn DataReaderState::handle_message(
   self : DataReaderState,
   message : Message,

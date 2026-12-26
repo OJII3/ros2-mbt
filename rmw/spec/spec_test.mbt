@@ -21,14 +21,11 @@ test "rmw duration match applies the three-state rule" {
       @spec.duration_match(requested_sec, requested_nsec),
     )
   }
-  // Unspecified offered only satisfies unspecified requested.
   assert_true(compatible(0UL, 0UL, 0UL, 0UL))
   assert_false(compatible(0UL, 0UL, 1UL, 0UL))
   assert_false(compatible(0UL, 0UL, 9223372036UL, 854775807UL))
-  // Unspecified requested accepts every valid offered duration.
   assert_true(compatible(1UL, 0UL, 0UL, 0UL))
   assert_true(compatible(9223372036UL, 854775807UL, 0UL, 0UL))
-  // Both specified: the offered duration must not be longer.
   assert_true(compatible(1UL, 0UL, 1UL, 0UL))
   assert_true(compatible(1UL, 0UL, 2UL, 0UL))
   assert_false(compatible(2UL, 0UL, 1UL, 0UL))

@@ -1,5 +1,4 @@
 ///|
-/// Maximum size of one UDP datagram accepted by the RTPS transport.
 pub const MAX_DATAGRAM_SIZE : Int32 = 65535
 
 ///|
@@ -10,10 +9,6 @@ pub fn udp_ipv4_addr(ip : UInt32, port : Int32) -> @socket.Addr {
 }
 
 ///|
-/// A UDP datagram socket boundary shared by RTPS transport layers.
-///
-/// The wrapper exposes only socket lifecycle, addressing, and raw datagram I/O.
-/// RTPS serialization and protocol policy live in the layers above it.
 pub struct Udp {
   priv server : @socket.UdpServer
   priv receive_buffer : FixedArray[Byte]
@@ -48,7 +43,6 @@ pub fn udp_bind_error_is_address_in_use(error : @errors.RosError) -> Bool {
 }
 
 ///|
-/// Bind a UDP socket to an address.
 /// Return bind failures as `Err`; address-in-use failures are reported with a
 /// stable message so callers can distinguish them from other bind failures.
 pub async fn Udp::bind(addr : @socket.Addr) -> Result[Udp, @errors.RosError] {
@@ -73,8 +67,6 @@ pub async fn Udp::bind(addr : @socket.Addr) -> Result[Udp, @errors.RosError] {
 }
 
 ///|
-/// Bind a socket that receives only the specified multicast group.
-/// Return bind failures as `Err`.
 pub async fn Udp::multicast(
   group : @socket.Addr,
   interface_addr? : @socket.IpAddr,
@@ -94,7 +86,6 @@ pub async fn Udp::multicast(
 }
 
 ///|
-/// Select the IPv4 interface used when sending multicast packets.
 pub fn Udp::set_multicast_interface(
   self : Udp,
   interface_addr : @socket.IpAddr,
@@ -109,13 +100,11 @@ pub fn Udp::set_multicast_interface(
 }
 
 ///|
-/// Return the address selected by the operating system.
 pub fn Udp::local_addr(self : Udp) -> @socket.Addr {
   self.server.local_addr()
 }
 
 ///|
-/// Return the bound IPv4 address as an RTPS UDP locator.
 pub fn Udp::local_unicast_locator(
   self : Udp,
 ) -> Result[@core.Locator, @errors.RosError] {
@@ -123,7 +112,6 @@ pub fn Udp::local_unicast_locator(
 }
 
 ///|
-/// Join a multicast group on a regular UDP server.
 pub fn Udp::join_multicast_group(
   self : Udp,
   group : @socket.IpAddr,
@@ -155,7 +143,6 @@ pub async fn Udp::send_to(
 }
 
 ///|
-/// Receive one complete UDP datagram and its source address.
 pub async fn Udp::receive(self : Udp) -> (Bytes, @socket.Addr) {
   let (length, source) = self.server.recv_into(self.receive_buffer.mut_view())
   (Bytes::from_array(self.receive_buffer[:length]), source)
@@ -164,7 +151,7 @@ pub async fn Udp::receive(self : Udp) -> (Bytes, @socket.Addr) {
 ///|
 /// Only the code that bound or created the socket owns it and should call this.
 /// Protocol endpoints and sessions that receive a socket borrow it and never
-/// close it; `DiscoverySession`/`DiscoveryService` are the discovery-socket
+/// close it.
 pub fn Udp::close(self : Udp) -> Unit {
   self.server.close()
 }

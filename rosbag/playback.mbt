@@ -29,9 +29,6 @@ pub fn playback_target_ms(
 }
 
 ///|
-/// Validate the requested topics, open a streaming source across the
-/// recording files, and play its selected messages on one timeline.
-///
 /// `sleep_ms` and `publish` return structured errors; sleep failures propagate
 /// unchanged and publish failures keep their original category and cause while
 /// adding playback context.
@@ -58,7 +55,6 @@ pub async fn play(
 }
 
 ///|
-/// Play an already-validated topic selection without re-validating topic names.
 pub async fn play_with_selection(
   recording : BagRecording,
   selection : BagTopicSelection,
@@ -87,10 +83,7 @@ pub async fn play_with_selection(
 }
 
 ///|
-/// Schedule and publish messages from an already-opened source.
-///
-/// This separates message iteration and topic filtering (owned by the source)
-/// from timing and publishing. The source is closed before returning.
+/// The source is closed before returning.
 pub async fn play_source(
   source : BagMessageSource,
   first_log_time_ns : UInt64,

@@ -1,26 +1,16 @@
 ///|
-/// Default bounded wait used by transport discovery and match waits.
 const ROS_DEFAULT_DISCOVERY_TIMEOUT_MS : Int32 = 10_000
 
 ///|
-/// Bounded pending queue capacity for action feedback samples belonging to
-/// other goals.
 const ROS_ACTION_FEEDBACK_QUEUE_CAPACITY : Int32 = 256
 
 ///|
-/// Bounded pending queue capacity for action status entries belonging to
-/// other goals.
 const ROS_ACTION_STATUS_QUEUE_CAPACITY : Int32 = 512
 
 ///|
-/// Bounded pending queue capacity for service requests taken from the runtime
-/// and awaiting a response. This mirrors the runtime service request queue
-/// capacity so a server cannot accumulate unbounded pending tokens.
 const ROS_PENDING_SERVICE_REQUEST_CAPACITY : Int32 = 64
 
 ///|
-/// Build runtime service options from a ROS service descriptor and its
-/// request/response type hashes.
 fn ros_service_options(
   service : @ros_endpoints.RosService,
   request_type_hash : String,
@@ -36,7 +26,6 @@ fn ros_service_options(
 }
 
 ///|
-/// Build runtime publisher options from a ROS topic descriptor.
 fn ros_topic_publisher_options(
   topic : @ros_endpoints.RosTopic,
   type_hash : String,
@@ -51,7 +40,6 @@ fn ros_topic_publisher_options(
 }
 
 ///|
-/// Build runtime subscription options from a ROS topic descriptor.
 fn ros_topic_subscription_options(
   topic : @ros_endpoints.RosTopic,
   type_hash : String,
@@ -66,8 +54,6 @@ fn ros_topic_subscription_options(
 }
 
 ///|
-/// A versioned condition variable used by the transport executor to wake up
-/// without losing notifications.
 priv struct RosWakeSignal {
   mut version : UInt64
   changed : @async.Cond
@@ -104,8 +90,6 @@ async fn RosWakeSignal::wait_after(
 }
 
 ///|
-/// Wait until `predicate` accepts the participant graph snapshot or the
-/// participant closes. The wait is bounded by `timeout_ms`.
 async fn ros_wait_for_graph_condition(
   participant : @runtime.DdsParticipant,
   predicate : () -> Bool,
@@ -125,8 +109,6 @@ async fn ros_wait_for_graph_condition(
 }
 
 ///|
-/// Wait until the service client matches at least one remote server, the
-/// client closes, or `timeout_ms` elapses.
 async fn ros_wait_for_client_ready(
   participant : @runtime.DdsParticipant,
   client : @runtime.ClientHandle,
@@ -143,7 +125,7 @@ async fn ros_wait_for_client_ready(
       if !client.is_active() {
         return true
       }
-      ros_client_matched(client)
+      ros_client_has_bidirectional_match(client)
     },
     timeout_ms,
   )
@@ -160,8 +142,6 @@ async fn ros_wait_for_client_ready(
 }
 
 ///|
-/// Return the remaining milliseconds before `deadline`, or `None` when the
-/// deadline has already passed.
 fn ros_remaining_timeout_ms(deadline : Int64) -> Int32? {
   let remaining = deadline - @async.now()
   if remaining <= 0L {
@@ -174,7 +154,6 @@ fn ros_remaining_timeout_ms(deadline : Int64) -> Int32? {
 }
 
 ///|
-/// Build the timeout error reported when an operation deadline elapses.
 fn ros_operation_timeout_error(
   label : String,
   timeout_ms : Int32,
@@ -185,7 +164,6 @@ fn ros_operation_timeout_error(
 }
 
 ///|
-/// Wait for a graph condition until `deadline`.
 async fn ros_wait_for_graph_condition_until(
   participant : @runtime.DdsParticipant,
   predicate : () -> Bool,
@@ -201,7 +179,6 @@ async fn ros_wait_for_graph_condition_until(
 }
 
 ///|
-/// Wait for a service client match until `deadline`.
 async fn ros_wait_for_client_ready_until(
   participant : @runtime.DdsParticipant,
   client : @runtime.ClientHandle,
@@ -216,7 +193,6 @@ async fn ros_wait_for_client_ready_until(
 }
 
 ///|
-/// Wait for a service response until `deadline`.
 async fn ros_receive_response_until(
   client : @runtime.ClientHandle,
   token : @rmw.RequestToken,
@@ -231,13 +207,7 @@ async fn ros_receive_response_until(
 }
 
 ///|
-/// Return whether a service client currently has at least one matched remote
-/// server. The runtime reports the bidirectional (request and response) match
-/// count, so a non-positive count means a request would not be deliverable.
-/// An error means the endpoint was unregistered or closed, so it is treated
-/// as unmatched; callers detect the closed state through `is_active` /
-/// `ensure_open` and report it as an error.
-fn ros_client_matched(client : @runtime.ClientHandle) -> Bool {
+fn ros_client_has_bidirectional_match(client : @runtime.ClientHandle) -> Bool {
   match client.matched_server_count() {
     Ok(count) => count > 0
     Err(_) => false
@@ -245,13 +215,9 @@ fn ros_client_matched(client : @runtime.ClientHandle) -> Bool {
 }
 
 ///|
-/// Return whether a service server currently has at least one matched remote
-/// client. The runtime reports the bidirectional (request and response) match
-/// count, so a non-positive count means a response would not be deliverable.
-/// An error means the endpoint was unregistered or closed, so it is treated
-/// as unmatched; callers detect the closed state through `is_active` /
-/// `ensure_open` and report it as an error.
-fn ros_service_server_matched(server : @runtime.ServiceHandle) -> Bool {
+fn ros_service_server_has_bidirectional_match(
+  server : @runtime.ServiceHandle,
+) -> Bool {
   match server.matched_client_count() {
     Ok(count) => count > 0
     Err(_) => false
@@ -259,11 +225,6 @@ fn ros_service_server_matched(server : @runtime.ServiceHandle) -> Bool {
 }
 
 ///|
-/// Return whether a subscription currently has at least one matched remote
-/// publication.
-/// An error means the endpoint was unregistered or closed, so it is treated
-/// as unmatched; callers detect the closed state through `is_active` /
-/// `ensure_open` and report it as an error.
 fn ros_subscription_matched(subscription : @runtime.SubscriptionHandle) -> Bool {
   match subscription.matched_publication_count() {
     Ok(count) => count > 0
@@ -272,13 +233,6 @@ fn ros_subscription_matched(subscription : @runtime.SubscriptionHandle) -> Bool 
 }
 
 ///|
-/// Wait until the service server matches at least one remote client or closes.
-///
-/// This wait has no timeout because the async server receive APIs do not take
-/// one; it wakes when the runtime participant closes, the handle closes, or
-/// the runtime driver stops. Driver readiness is checked through the public
-/// runtime API, which waits on the participant change signal instead of
-/// polling.
 async fn ros_wait_for_service_server_ready(
   participant : @runtime.DdsParticipant,
   server : @runtime.ServiceHandle,
@@ -329,9 +283,6 @@ async fn ros_wait_for_service_server_ready(
 }
 
 ///|
-/// Requests taken from a runtime service server handle and awaiting a
-/// response. The runtime responds by full request value, while the transport
-/// API exposes an opaque request token.
 priv struct RosPendingServiceRequests {
   requests : Array[@rmw.ServiceRequest]
 }
@@ -342,7 +293,6 @@ fn RosPendingServiceRequests::new() -> RosPendingServiceRequests {
 }
 
 ///|
-/// Return whether the pending queue reached its bounded capacity.
 fn RosPendingServiceRequests::is_full(self : RosPendingServiceRequests) -> Bool {
   self.requests.length() >= ROS_PENDING_SERVICE_REQUEST_CAPACITY
 }
@@ -364,7 +314,6 @@ fn RosPendingServiceRequests::record(
 }
 
 ///|
-/// Return the pending request for `token` without removing it.
 fn RosPendingServiceRequests::find(
   self : RosPendingServiceRequests,
   token : @rmw.RequestToken,
@@ -378,7 +327,6 @@ fn RosPendingServiceRequests::find(
 }
 
 ///|
-/// Remove the pending request for `token`, if present.
 fn RosPendingServiceRequests::remove(
   self : RosPendingServiceRequests,
   token : @rmw.RequestToken,
@@ -399,10 +347,6 @@ fn RosPendingServiceRequests::clear(self : RosPendingServiceRequests) -> Unit {
 }
 
 ///|
-/// Respond to a previously taken service request. Unknown tokens are rejected
-/// as invalid arguments. The pending request is removed only after the
-/// runtime accepts the response, so a failed respond can be retried or the
-/// request can be discarded explicitly.
 fn ros_respond_pending_service_request(
   handle : @runtime.ServiceHandle,
   pending : RosPendingServiceRequests,

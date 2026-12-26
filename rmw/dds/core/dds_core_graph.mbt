@@ -1,9 +1,4 @@
 ///|
-/// Build the local `ParticipantEntitiesInfo` sample from the configured node
-/// identity and the currently registered local endpoints.
-///
-/// Local graph-discovery endpoints (`ros_discovery_info`) are excluded so the
-/// sample describes only user-visible endpoints.
 fn DdsCore::local_participant_entities_info(
   self : DdsCore,
 ) -> Result[@rmw_dds_common.ParticipantEntitiesInfo, @errors.RosError] {
@@ -50,8 +45,6 @@ fn DdsCore::local_participant_entities_info(
 }
 
 ///|
-/// Recompute and retain the latest local graph sample, publishing it through
-/// the local graph publication when one exists.
 fn DdsCore::refresh_ros_graph(
   self : DdsCore,
   now_ms : Int64,
@@ -77,8 +70,6 @@ fn DdsCore::refresh_ros_graph(
 }
 
 ///|
-/// Publish one `ParticipantEntitiesInfo` sample through the local graph
-/// publication and retain it as the latest sample.
 fn DdsCore::publish_ros_graph_info(
   self : DdsCore,
   info : @rmw_dds_common.ParticipantEntitiesInfo,
@@ -106,8 +97,6 @@ fn DdsCore::publish_ros_graph_info(
 }
 
 ///|
-/// Decode one received `ros_discovery_info` sample and ingest it into the ROS
-/// discovery graph.
 fn DdsCore::handle_graph_subscription_sample(
   self : DdsCore,
   payload : Bytes,
@@ -123,9 +112,6 @@ fn DdsCore::handle_graph_subscription_sample(
 }
 
 ///|
-/// Replay the latest retained sample of any transient-local publisher to its
-/// newly matched targets.
-///
 /// A target created after a sample was published starts at the publisher's
 /// current sequence number, so the retained sample must be republished to
 /// satisfy transient-local durability.
@@ -156,8 +142,6 @@ fn DdsCore::replay_pending_publishers(
 }
 
 ///|
-/// Clear the local node identity and graph endpoint state without touching
-/// registered endpoints.
 fn DdsCore::reset_node_identity(self : DdsCore) -> Unit {
   self.ros_node_namespace = None
   self.ros_node_name = None
@@ -167,8 +151,6 @@ fn DdsCore::reset_node_identity(self : DdsCore) -> Unit {
 }
 
 ///|
-/// Roll back a partially configured node identity by clearing the identity and
-/// closing any graph endpoints that were registered.
 fn DdsCore::rollback_node_identity(
   self : DdsCore,
   publication_core_id : UInt64?,

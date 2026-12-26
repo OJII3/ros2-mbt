@@ -3,8 +3,7 @@
 ///
 /// `Unspecified` mirrors `RMW_DURATION_UNSPECIFIED`, `Infinite` mirrors an
 /// explicit infinite duration, and `Finite` covers every other valid value.
-/// The distinction is part of the `rmw_dds_common` offered/requested rule and
-/// must be preserved until the compatibility decision is made.
+/// The distinction is part of the `rmw_dds_common` offered/requested rule.
 #derive(Eq, Debug)
 pub(all) enum DurationState {
   Unspecified
@@ -29,7 +28,6 @@ pub(all) enum DurationMatch {
 }
 
 ///|
-/// Return whether this is the exact unspecified state.
 #proof_pure
 fn DurationMatch::is_unspecified(self : DurationMatch) -> Bool {
   match self {
@@ -39,7 +37,6 @@ fn DurationMatch::is_unspecified(self : DurationMatch) -> Bool {
 }
 
 ///|
-/// Return whether this is the exact infinite state.
 #proof_pure
 fn DurationMatch::is_infinite(self : DurationMatch) -> Bool {
   match self {
@@ -49,7 +46,6 @@ fn DurationMatch::is_infinite(self : DurationMatch) -> Bool {
 }
 
 ///|
-/// Return whether this is the ambiguous remote infinite state.
 #proof_pure
 fn DurationMatch::is_ambiguous_infinite(self : DurationMatch) -> Bool {
   match self {
@@ -59,7 +55,6 @@ fn DurationMatch::is_ambiguous_infinite(self : DurationMatch) -> Bool {
 }
 
 ///|
-/// Return the finite seconds component, or zero for non-finite states.
 #proof_pure
 fn DurationMatch::seconds(self : DurationMatch) -> UInt64 {
   match self {
@@ -69,7 +64,6 @@ fn DurationMatch::seconds(self : DurationMatch) -> UInt64 {
 }
 
 ///|
-/// Return the finite fraction component, or zero for non-finite states.
 #proof_pure
 fn DurationMatch::fraction(self : DurationMatch) -> UInt64 {
   match self {
@@ -79,7 +73,6 @@ fn DurationMatch::fraction(self : DurationMatch) -> UInt64 {
 }
 
 ///|
-/// Build an exact duration match value from a state and its components.
 pub fn DurationMatch::from_state(
   state : DurationState,
   seconds : UInt64,
@@ -115,10 +108,7 @@ pub fn DurationMatch::from_remote_state(
 /// match.
 ///
 /// The pair is compatible when some resolution of the ambiguous states is
-/// compatible. In particular, a local unspecified offered duration satisfies
-/// a remote ambiguous infinite request, a remote ambiguous infinite offered
-/// duration satisfies a local infinite request, and a remote ambiguous
-/// infinite offered duration does not satisfy a local finite request.
+/// compatible.
 pub fn DurationMatch::matches_offered(
   self : DurationMatch,
   requested : DurationMatch,
@@ -154,9 +144,6 @@ pub fn DurationMatch::matches_offered(
 }
 
 ///|
-/// Prove the encoded form of `DurationMatch::matches_offered` against the
-/// shared existential model. The public wrapper derives the state flags from
-/// `DurationMatch`.
 fn duration_match_matches_offered_encoded(
   offered_unspecified : Bool,
   offered_infinite : Bool,

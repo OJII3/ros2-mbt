@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Wait for the MoonBit AddTwoInts server in the ROS 2 graph."""
 
 import os
 import sys

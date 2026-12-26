@@ -1,6 +1,4 @@
 ///|
-/// A typed ROS 2 action pairing the action endpoint descriptors with goal,
-/// result, and feedback message codecs.
 pub struct RosActionType[GoalMsg, ResultMsg, FeedbackMsg] {
   action : RosAction
   goal_type : @message_type.RosMessageType[GoalMsg]
@@ -23,8 +21,6 @@ fn[T] ros_action_message_type_matches(
 }
 
 ///|
-/// Create a typed action descriptor and check its message identities against
-/// `action`.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::new(
   action : RosAction,
   goal_type : @message_type.RosMessageType[GoalMsg],
@@ -56,8 +52,6 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::new(
 }
 
 ///|
-/// Create a typed action descriptor from a ROS action name and package
-/// identity.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::from_name(
   ros_name : String,
   package_name : String,
@@ -74,7 +68,6 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::from_name(
 }
 
 ///|
-/// Return the underlying action descriptor.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::action(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
 ) -> RosAction {
@@ -82,7 +75,6 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::action(
 }
 
 ///|
-/// Return the goal message codec descriptor.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::goal_type(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
 ) -> @message_type.RosMessageType[GoalMsg] {
@@ -90,7 +82,6 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::goal_type(
 }
 
 ///|
-/// Return the result message codec descriptor.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::result_type(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
 ) -> @message_type.RosMessageType[ResultMsg] {
@@ -98,7 +89,6 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::result_type(
 }
 
 ///|
-/// Return the feedback message codec descriptor.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::feedback_type(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
 ) -> @message_type.RosMessageType[FeedbackMsg] {
@@ -106,7 +96,6 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::feedback_type(
 }
 
 ///|
-/// Encode a goal message.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_goal(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   goal : GoalMsg,
@@ -115,7 +104,6 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_goal(
 }
 
 ///|
-/// Decode a goal message.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_goal(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   payload : Bytes,
@@ -124,7 +112,6 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_goal(
 }
 
 ///|
-/// Encode a result message.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_result(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   result : ResultMsg,
@@ -133,7 +120,6 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_result(
 }
 
 ///|
-/// Decode a result message.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_result(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   payload : Bytes,
@@ -142,9 +128,6 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_result(
 }
 
 ///|
-/// The RIHS01 type hashes needed to advertise all service and topic endpoints
-/// of one ROS 2 action.
-///
 /// `RosActionType` carries the goal, result, and feedback payload codecs, while
 /// the action protocol wraps them in generated request, response,
 /// `FeedbackMessage`, and `GoalStatusArray` types whose hashes cannot be derived
@@ -161,7 +144,6 @@ pub struct RosActionTypeHashes {
 }
 
 ///|
-/// Create action type hashes from validated hash values.
 pub fn RosActionTypeHashes::new(
   send_goal_request : @names.RosTypeHash,
   send_goal_response : @names.RosTypeHash,
@@ -185,7 +167,6 @@ pub fn RosActionTypeHashes::new(
 }
 
 ///|
-/// Validate string action hashes and create the descriptor.
 pub fn RosActionTypeHashes::from_parts(
   send_goal_request : String,
   send_goal_response : String,
@@ -238,7 +219,6 @@ pub fn RosActionTypeHashes::from_parts(
 }
 
 ///|
-/// Return the send-goal request type hash.
 pub fn RosActionTypeHashes::send_goal_request(
   self : RosActionTypeHashes,
 ) -> String {
@@ -246,7 +226,6 @@ pub fn RosActionTypeHashes::send_goal_request(
 }
 
 ///|
-/// Return the send-goal response type hash.
 pub fn RosActionTypeHashes::send_goal_response(
   self : RosActionTypeHashes,
 ) -> String {
@@ -254,7 +233,6 @@ pub fn RosActionTypeHashes::send_goal_response(
 }
 
 ///|
-/// Return the get-result request type hash.
 pub fn RosActionTypeHashes::get_result_request(
   self : RosActionTypeHashes,
 ) -> String {
@@ -262,7 +240,6 @@ pub fn RosActionTypeHashes::get_result_request(
 }
 
 ///|
-/// Return the get-result response type hash.
 pub fn RosActionTypeHashes::get_result_response(
   self : RosActionTypeHashes,
 ) -> String {
@@ -270,7 +247,6 @@ pub fn RosActionTypeHashes::get_result_response(
 }
 
 ///|
-/// Return the cancel-goal request type hash.
 pub fn RosActionTypeHashes::cancel_goal_request(
   self : RosActionTypeHashes,
 ) -> String {
@@ -278,7 +254,6 @@ pub fn RosActionTypeHashes::cancel_goal_request(
 }
 
 ///|
-/// Return the cancel-goal response type hash.
 pub fn RosActionTypeHashes::cancel_goal_response(
   self : RosActionTypeHashes,
 ) -> String {
@@ -286,19 +261,16 @@ pub fn RosActionTypeHashes::cancel_goal_response(
 }
 
 ///|
-/// Return the feedback message type hash.
 pub fn RosActionTypeHashes::feedback(self : RosActionTypeHashes) -> String {
   self.feedback.value()
 }
 
 ///|
-/// Return the status message type hash.
 pub fn RosActionTypeHashes::status(self : RosActionTypeHashes) -> String {
   self.status.value()
 }
 
 ///|
-/// Encode a feedback message.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_feedback(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   feedback : FeedbackMsg,
@@ -307,7 +279,6 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::encode_feedback(
 }
 
 ///|
-/// Decode a feedback message.
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_feedback(
   self : RosActionType[GoalMsg, ResultMsg, FeedbackMsg],
   payload : Bytes,
