@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "bridge.h"
@@ -126,6 +127,14 @@ int64_t mbt_rmw_pop_command(void)
   return (int64_t)(intptr_t)cmd;
 }
 
+void mbt_rmw_loop_failed(void)
+{
+  pthread_mutex_lock(&mbt_loop_mutex);
+  mbt_loop_failed = true;
+  pthread_cond_broadcast(&mbt_loop_cond);
+  pthread_mutex_unlock(&mbt_loop_mutex);
+}
+
 int32_t mbt_rmw_cmd_op(int64_t cmd_id)
 {
   mbt_rmw_cmd_t *cmd = (mbt_rmw_cmd_t *)(intptr_t)cmd_id;
@@ -165,6 +174,7 @@ void mbt_rmw_cmd_set_out_bytes(int64_t cmd_id, int32_t index, moonbit_bytes_t da
   }
   void *copy = malloc((size_t)len);
   if (copy == NULL) {
+    cmd->out_failed = true;
     return;
   }
   memcpy(copy, data, (size_t)len);
@@ -200,6 +210,9 @@ void mbt_rmw_cmd_complete(int64_t cmd_id, int32_t ret)
     return;
   }
   cmd->ret = ret;
+  /* The waiter cannot return from pthread_cond_wait until this function
+     unlocks cmd->mutex, and the waiter frees cmd only after that unlock, so
+     the completer touches neither the mutex nor the cond afterwards. */
   pthread_mutex_lock(&cmd->mutex);
   cmd->done = true;
   pthread_cond_broadcast(&cmd->cond);
@@ -376,10 +389,14 @@ void mbt_rmw_record_begin(int64_t cmd_id, int32_t kind)
     size_t next = cmd->record_capacity == 0 ? 8 : cmd->record_capacity * 2;
     mbt_record_t *records = realloc(cmd->records, next * sizeof(mbt_record_t));
     if (records == NULL) {
+      cmd->record_failed = true;
       return;
     }
     cmd->records = records;
     cmd->record_capacity = next;
+  }
+  if (cmd->record_failed) {
+    return;
   }
   mbt_record_t *record = &cmd->records[cmd->record_count++];
   memset(record, 0, sizeof(*record));
@@ -390,7 +407,7 @@ void mbt_rmw_record_str(int64_t cmd_id, int32_t field, moonbit_bytes_t data)
 {
   mbt_rmw_cmd_t *cmd = (mbt_rmw_cmd_t *)(intptr_t)cmd_id;
   if (cmd == NULL || cmd->record_count == 0 || field < 0 ||
-    field >= MBT_RECORD_STR_COUNT)
+    field >= MBT_RECORD_STR_COUNT || cmd->record_failed)
   {
     return;
   }
@@ -400,6 +417,7 @@ void mbt_rmw_record_str(int64_t cmd_id, int32_t field, moonbit_bytes_t data)
   int32_t len = data == NULL ? 0 : Moonbit_array_length(data);
   char *copy = malloc((size_t)len + 1);
   if (copy == NULL) {
+    cmd->record_failed = true;
     return;
   }
   if (len > 0) {
@@ -413,7 +431,7 @@ void mbt_rmw_record_i64(int64_t cmd_id, int32_t field, int64_t value)
 {
   mbt_rmw_cmd_t *cmd = (mbt_rmw_cmd_t *)(intptr_t)cmd_id;
   if (cmd == NULL || cmd->record_count == 0 || field < 0 ||
-    field >= MBT_RECORD_NUM_COUNT)
+    field >= MBT_RECORD_NUM_COUNT || cmd->record_failed)
   {
     return;
   }
@@ -424,7 +442,7 @@ void mbt_rmw_record_bytes(int64_t cmd_id, int32_t field, moonbit_bytes_t data)
 {
   mbt_rmw_cmd_t *cmd = (mbt_rmw_cmd_t *)(intptr_t)cmd_id;
   if (cmd == NULL || cmd->record_count == 0 || field < 0 ||
-    field >= MBT_RECORD_BYTES_COUNT)
+    field >= MBT_RECORD_BYTES_COUNT || cmd->record_failed)
   {
     return;
   }
@@ -490,6 +508,12 @@ void mbt_rmw_cmd_free(mbt_rmw_cmd_t *cmd)
 
 int32_t mbt_rmw_cmd_run(mbt_rmw_cmd_t *cmd)
 {
+  pthread_mutex_lock(&mbt_loop_mutex);
+  bool loop_failed = mbt_loop_failed;
+  pthread_mutex_unlock(&mbt_loop_mutex);
+  if (loop_failed) {
+    return MBT_RET_ERROR;
+  }
   char byte = 1;
   pthread_mutex_lock(&mbt_queue_mutex);
   cmd->next = NULL;
@@ -500,12 +524,58 @@ int32_t mbt_rmw_cmd_run(mbt_rmw_cmd_t *cmd)
   }
   mbt_queue_tail = cmd;
   pthread_mutex_unlock(&mbt_queue_mutex);
-  ssize_t ignored = write(mbt_wake_write_fd, &byte, 1);
-  (void)ignored;
+  /* The pipe is non-blocking: EAGAIN means a wake byte is already pending.
+     Retry EINTR so a signal cannot drop the wakeup. */
+  for (;;) {
+    ssize_t written = write(mbt_wake_write_fd, &byte, 1);
+    if (written >= 0 || errno != EINTR) {
+      break;
+    }
+  }
   pthread_mutex_lock(&cmd->mutex);
   while (!cmd->done) {
-    pthread_cond_wait(&cmd->cond, &cmd->mutex);
+    struct timespec deadline;
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    deadline.tv_nsec += 100000000L;
+    if (deadline.tv_nsec >= 1000000000L) {
+      deadline.tv_sec += 1;
+      deadline.tv_nsec -= 1000000000L;
+    }
+    int wait_result = pthread_cond_timedwait(
+      &cmd->cond, &cmd->mutex, &deadline);
+    if (wait_result == ETIMEDOUT) {
+      pthread_mutex_lock(&mbt_loop_mutex);
+      bool failed = mbt_loop_failed;
+      pthread_mutex_unlock(&mbt_loop_mutex);
+      if (failed) {
+        pthread_mutex_lock(&mbt_queue_mutex);
+        mbt_rmw_cmd_t **cursor = &mbt_queue_head;
+        while (*cursor != NULL) {
+          if (*cursor == cmd) {
+            *cursor = cmd->next;
+            if (mbt_queue_tail == cmd) {
+              mbt_queue_tail = NULL;
+              if (mbt_queue_head != NULL) {
+                mbt_rmw_cmd_t *tail = mbt_queue_head;
+                while (tail->next != NULL) {
+                  tail = tail->next;
+                }
+                mbt_queue_tail = tail;
+              }
+            }
+            break;
+          }
+          cursor = &(*cursor)->next;
+        }
+        pthread_mutex_unlock(&mbt_queue_mutex);
+        pthread_mutex_unlock(&cmd->mutex);
+        return MBT_RET_ERROR;
+      }
+    }
   }
   pthread_mutex_unlock(&cmd->mutex);
+  if (cmd->ret == MBT_RET_OK && cmd->out_failed) {
+    return MBT_RET_BAD_ALLOC;
+  }
   return cmd->ret;
 }

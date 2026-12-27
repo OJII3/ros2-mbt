@@ -112,30 +112,79 @@ fn DdsCore::handle_graph_subscription_sample(
 }
 
 ///|
-/// A target created after a sample was published starts at the publisher's
-/// current sequence number, so the retained sample must be republished to
-/// satisfy transient-local durability.
+/// Replay the retained transient-local sample to targets that matched after
+/// it was published. Each late-joining target receives the sample with its
+/// original sequence number and no other target is written, so existing
+/// subscribers never observe a duplicate sample.
 fn DdsCore::replay_pending_publishers(
   self : DdsCore,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
   for index in 0..<self.publishers.length() {
     let publisher = self.publishers[index]
-    if publisher.closed || !publisher.replay_pending {
+    if publisher.closed {
       continue
     }
-    let id = publisher.id
-    publisher.replay_pending = false
-    let payload = match publisher.last_payload {
-      Some(value) => value
-      None => continue
+    let mut has_pending = false
+    for target in publisher.targets {
+      if target.pending_replay {
+        has_pending = true
+      }
     }
-    match self.publish_at(id, payload, now_ms) {
-      Ok(_) =>
-        if self.graph_publication_core_id == Some(id) {
-          self.emit_graph_changed()
-        }
-      Err(message) => return Err(message)
+    if !has_pending {
+      continue
+    }
+    let payload = publisher.last_payload
+    for target in publisher.targets {
+      if !target.pending_replay {
+        continue
+      }
+      target.pending_replay = false
+      match payload {
+        None => ()
+        Some(payload) =>
+          match target.writer {
+            Reliable(state) => {
+              let prepared = match state.prepare_write(payload) {
+                Ok(value) => value
+                Err(message) => return Err(message)
+              }
+              match state.commit_write(prepared) {
+                Ok(_) => ()
+                Err(message) => return Err(message)
+              }
+              let messages = match state.messages_for_prepared(prepared) {
+                Ok(value) => value
+                Err(message) => return Err(message)
+              }
+              match self.push_writer_messages(User, target, messages) {
+                Ok(_) => ()
+                Err(message) => return Err(message)
+              }
+              let next_deadline = now_ms + self.config.heartbeat_interval_ms
+              match target.next_heartbeat_ms {
+                Some(existing) =>
+                  target.next_heartbeat_ms = Some(existing.min(next_deadline))
+                None => target.next_heartbeat_ms = Some(next_deadline)
+              }
+            }
+            BestEffort(state) => {
+              let messages = match state.messages_for_write(payload) {
+                Ok(value) => value
+                Err(message) => return Err(message)
+              }
+              state.commit_write()
+              match self.push_writer_messages(User, target, messages) {
+                Ok(_) => ()
+                Err(message) => return Err(message)
+              }
+            }
+          }
+      }
+    }
+    if self.graph_publication_core_id == Some(publisher.id) &&
+      payload is Some(_) {
+      self.emit_graph_changed()
     }
   }
   Ok(())

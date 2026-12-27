@@ -11,6 +11,11 @@ extern "C" fn wake_fd() -> Int32 = "mbt_rmw_wake_fd"
 extern "C" fn loop_ready() -> Unit = "mbt_rmw_loop_ready"
 
 ///|
+/// Report that the MoonBit event loop has stopped so pending and future
+/// commands fail instead of blocking forever.
+extern "C" fn loop_failed() -> Unit = "mbt_rmw_loop_failed"
+
+///|
 extern "C" fn pop_command() -> Int64 = "mbt_rmw_pop_command"
 
 ///|

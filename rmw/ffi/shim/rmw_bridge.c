@@ -14,8 +14,6 @@
 
 #define _GNU_SOURCE
 
-#include <moonbit.h>
-
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -169,6 +167,17 @@ static void mbt_set_cmd_error(mbt_rmw_cmd_t *cmd)
     RMW_SET_ERROR_MSG(cmd->error);
   } else {
     RMW_SET_ERROR_MSG("rmw_fastrtps_standalone_mbt command failed");
+  }
+}
+
+/* Release a MoonBit-side entity after the C wrapper failed to allocate. */
+static void mbt_cleanup_entity(int32_t op, int64_t id)
+{
+  mbt_rmw_cmd_t *cmd = mbt_rmw_cmd_new(op);
+  if (cmd != NULL) {
+    cmd->args[0] = id;
+    (void)mbt_rmw_cmd_run(cmd);
+    mbt_rmw_cmd_free(cmd);
   }
 }
 
@@ -569,92 +578,127 @@ static rmw_ret_t mbt_build_names_and_types(
   rmw_names_and_types_t *out,
   rcutils_allocator_t *allocator)
 {
-  size_t unique = 0;
-  const char *last_name = NULL;
-  for (size_t i = 0; i < cmd->record_count; i++) {
-    const mbt_record_t *record = &cmd->records[i];
-    if (record->kind != record_kind || record->str[0] == NULL) {
-      continue;
-    }
-    if (last_name == NULL || strcmp(last_name, record->str[0]) != 0) {
-      unique++;
-      last_name = record->str[0];
-    }
-  }
+  size_t record_count = cmd->record_count;
+  const char **names = NULL;
   size_t *type_counts = NULL;
-  if (unique > 0) {
-    type_counts = calloc(unique, sizeof(size_t));
-    if (type_counts == NULL) {
-      RMW_SET_ERROR_MSG("failed to allocate type counts");
+  size_t unique = 0;
+  if (record_count > 0) {
+    names = calloc(record_count, sizeof(*names));
+    type_counts = calloc(record_count, sizeof(*type_counts));
+    if (names == NULL || type_counts == NULL) {
+      free(names);
+      free(type_counts);
+      RMW_SET_ERROR_MSG("failed to allocate name grouping arrays");
       return RMW_RET_BAD_ALLOC;
     }
   }
-  size_t index = 0;
-  last_name = NULL;
-  const char *last_type = NULL;
-  for (size_t i = 0; i < cmd->record_count; i++) {
+  for (size_t i = 0; i < record_count; i++) {
     const mbt_record_t *record = &cmd->records[i];
     if (record->kind != record_kind || record->str[0] == NULL) {
       continue;
     }
-    if (last_name == NULL || strcmp(last_name, record->str[0]) != 0) {
-      index++;
-      last_name = record->str[0];
-      last_type = NULL;
+    bool known = false;
+    for (size_t j = 0; j < unique; j++) {
+      if (strcmp(names[j], record->str[0]) == 0) {
+        known = true;
+        break;
+      }
+    }
+    if (!known) {
+      names[unique++] = record->str[0];
+    }
+  }
+  for (size_t i = 0; i < record_count; i++) {
+    const mbt_record_t *record = &cmd->records[i];
+    if (record->kind != record_kind || record->str[0] == NULL) {
+      continue;
     }
     const char *type = record->str[1] != NULL ? record->str[1] : "";
-    if (type[0] != '\0' && (last_type == NULL || strcmp(last_type, type) != 0)) {
-      type_counts[index - 1]++;
-      last_type = type;
+    if (type[0] == '\0') {
+      continue;
+    }
+    bool duplicate = false;
+    for (size_t k = 0; k < i; k++) {
+      const mbt_record_t *earlier = &cmd->records[k];
+      if (earlier->kind == record_kind && earlier->str[0] != NULL &&
+        strcmp(earlier->str[0], record->str[0]) == 0 &&
+        earlier->str[1] != NULL && strcmp(earlier->str[1], type) == 0)
+      {
+        duplicate = true;
+        break;
+      }
+    }
+    if (duplicate) {
+      continue;
+    }
+    for (size_t j = 0; j < unique; j++) {
+      if (strcmp(names[j], record->str[0]) == 0) {
+        type_counts[j]++;
+        break;
+      }
     }
   }
   rmw_ret_t ret = rmw_names_and_types_init(out, unique, allocator);
   if (ret != RMW_RET_OK) {
+    free(names);
     free(type_counts);
     return ret;
   }
-  index = 0;
-  last_name = NULL;
-  last_type = NULL;
-  size_t type_index = 0;
-  for (size_t i = 0; i < cmd->record_count; i++) {
-    const mbt_record_t *record = &cmd->records[i];
-    if (record->kind != record_kind || record->str[0] == NULL) {
-      continue;
+  for (size_t j = 0; j < unique; j++) {
+    out->names.data[j] = rcutils_strdup(names[j], *allocator);
+    if (out->names.data[j] == NULL) {
+      ret = RMW_RET_BAD_ALLOC;
+      goto fail;
     }
-    if (last_name == NULL || strcmp(last_name, record->str[0]) != 0) {
-      index++;
-      last_name = record->str[0];
-      last_type = NULL;
-      type_index = 0;
-      out->names.data[index - 1] = rcutils_strdup(record->str[0], *allocator);
-      if (out->names.data[index - 1] == NULL) {
-        ret = RMW_RET_BAD_ALLOC;
-        goto fail;
-      }
-      rcutils_ret_t rr = rcutils_string_array_init(
-        &out->types[index - 1], type_counts[index - 1], allocator);
-      if (rr != RCUTILS_RET_OK) {
-        ret = RMW_RET_BAD_ALLOC;
-        goto fail;
-      }
+    rcutils_ret_t rr = rcutils_string_array_init(
+      &out->types[j], type_counts[j], allocator);
+    if (rr != RCUTILS_RET_OK) {
+      ret = RMW_RET_BAD_ALLOC;
+      goto fail;
     }
-    const char *type = record->str[1] != NULL ? record->str[1] : "";
-    if (type[0] != '\0' && (last_type == NULL || strcmp(last_type, type) != 0)) {
-      out->types[index - 1].data[type_index] = rcutils_strdup(type, *allocator);
-      if (out->types[index - 1].data[type_index] == NULL) {
+    size_t type_index = 0;
+    for (size_t i = 0; i < record_count; i++) {
+      const mbt_record_t *record = &cmd->records[i];
+      if (record->kind != record_kind || record->str[0] == NULL) {
+        continue;
+      }
+      if (strcmp(record->str[0], names[j]) != 0) {
+        continue;
+      }
+      const char *type = record->str[1] != NULL ? record->str[1] : "";
+      if (type[0] == '\0') {
+        continue;
+      }
+      bool duplicate = false;
+      for (size_t k = 0; k < i; k++) {
+        const mbt_record_t *earlier = &cmd->records[k];
+        if (earlier->kind == record_kind && earlier->str[0] != NULL &&
+          strcmp(earlier->str[0], record->str[0]) == 0 &&
+          earlier->str[1] != NULL && strcmp(earlier->str[1], type) == 0)
+        {
+          duplicate = true;
+          break;
+        }
+      }
+      if (duplicate) {
+        continue;
+      }
+      out->types[j].data[type_index] = rcutils_strdup(type, *allocator);
+      if (out->types[j].data[type_index] == NULL) {
         ret = RMW_RET_BAD_ALLOC;
         goto fail;
       }
       type_index++;
-      last_type = type;
     }
   }
+  free(names);
   free(type_counts);
   return RMW_RET_OK;
 fail:
+  free(names);
   free(type_counts);
-  rmw_names_and_types_fini(out);
+  rmw_ret_t fini_ret = rmw_names_and_types_fini(out);
+  (void)fini_ret;
   return ret;
 }
 
@@ -724,7 +768,10 @@ static rmw_ret_t mbt_build_endpoint_array(
   }
   return RMW_RET_OK;
 fail:
-  rmw_topic_endpoint_info_array_fini(out, allocator);
+  {
+    rmw_ret_t fini_ret = rmw_topic_endpoint_info_array_fini(out, allocator);
+    (void)fini_ret;
+  }
   return ret;
 }
 
@@ -737,6 +784,10 @@ static int64_t mbt_next_context_id = 1;
 static bool mbt_resolve_domain_id(size_t requested, size_t *out)
 {
   if (requested != RMW_DEFAULT_DOMAIN_ID) {
+    if (requested > 232) {
+      RMW_SET_ERROR_MSG("the domain id must be between 0 and 232");
+      return false;
+    }
     *out = requested;
     return true;
   }
@@ -916,6 +967,7 @@ rmw_node_t * rmw_create_node(
   mbt_rmw_cmd_free(cmd);
   mbt_node_t *node = calloc(1, sizeof(mbt_node_t));
   if (node == NULL) {
+    mbt_cleanup_entity(MBT_OP_DESTROY_NODE, node_id);
     RMW_SET_ERROR_MSG("failed to allocate node");
     return NULL;
   }
@@ -925,6 +977,7 @@ rmw_node_t * rmw_create_node(
     free(node->name);
     free(node->namespace_);
     free(node);
+    mbt_cleanup_entity(MBT_OP_DESTROY_NODE, node_id);
     RMW_SET_ERROR_MSG("failed to allocate node name");
     return NULL;
   }
@@ -1055,6 +1108,7 @@ rmw_publisher_t * rmw_create_publisher(
   int64_t publisher_id = cmd->out_i64[0];
   mbt_publisher_t *publisher = calloc(1, sizeof(mbt_publisher_t));
   if (publisher == NULL) {
+    mbt_cleanup_entity(MBT_OP_DESTROY_PUBLISHER, publisher_id);
     mbt_rmw_cmd_free(cmd);
     RMW_SET_ERROR_MSG("failed to allocate publisher");
     return NULL;
@@ -1062,6 +1116,7 @@ rmw_publisher_t * rmw_create_publisher(
   publisher->topic_name = rcutils_strdup(topic_name, rcutils_get_default_allocator());
   if (publisher->topic_name == NULL) {
     free(publisher);
+    mbt_cleanup_entity(MBT_OP_DESTROY_PUBLISHER, publisher_id);
     mbt_rmw_cmd_free(cmd);
     RMW_SET_ERROR_MSG("failed to allocate publisher topic name");
     return NULL;
@@ -1162,6 +1217,7 @@ rmw_subscription_t * rmw_create_subscription(
   mbt_rmw_cmd_free(cmd);
   mbt_subscription_t *subscription = calloc(1, sizeof(mbt_subscription_t));
   if (subscription == NULL) {
+    mbt_cleanup_entity(MBT_OP_DESTROY_SUBSCRIPTION, subscription_id);
     RMW_SET_ERROR_MSG("failed to allocate subscription");
     return NULL;
   }
@@ -1169,6 +1225,7 @@ rmw_subscription_t * rmw_create_subscription(
     topic_name, rcutils_get_default_allocator());
   if (subscription->topic_name == NULL) {
     free(subscription);
+    mbt_cleanup_entity(MBT_OP_DESTROY_SUBSCRIPTION, subscription_id);
     RMW_SET_ERROR_MSG("failed to allocate subscription topic name");
     return NULL;
   }
@@ -1425,6 +1482,12 @@ rmw_ret_t rmw_compare_gids_equal(
   RMW_CHECK_ARGUMENT_FOR_NULL(gid1, RMW_RET_INVALID_ARGUMENT);
   RMW_CHECK_ARGUMENT_FOR_NULL(gid2, RMW_RET_INVALID_ARGUMENT);
   RMW_CHECK_ARGUMENT_FOR_NULL(result, RMW_RET_INVALID_ARGUMENT);
+  if (!mbt_identifier_matches(gid1->implementation_identifier) ||
+    !mbt_identifier_matches(gid2->implementation_identifier))
+  {
+    RMW_SET_ERROR_MSG("gid implementation identifier does not match");
+    return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
+  }
   *result = memcmp(gid1->data, gid2->data, RMW_GID_STORAGE_SIZE) == 0;
   return RMW_RET_OK;
 }
@@ -1452,6 +1515,11 @@ static rmw_ret_t mbt_run_take_command(
     mbt_set_cmd_error(cmd);
     mbt_rmw_cmd_free(cmd);
     return (rmw_ret_t)ret;
+  }
+  if (cmd->record_failed) {
+    RMW_SET_ERROR_MSG("failed to allocate graph query records");
+    mbt_rmw_cmd_free(cmd);
+    return RMW_RET_BAD_ALLOC;
   }
   *out_cmd = cmd;
   return RMW_RET_OK;
@@ -1741,6 +1809,7 @@ rmw_guard_condition_t * rmw_create_guard_condition(rmw_context_t * context)
   mbt_rmw_cmd_free(cmd);
   mbt_guard_handle_t *handle = calloc(1, sizeof(mbt_guard_handle_t));
   if (handle == NULL) {
+    mbt_cleanup_entity(MBT_OP_DESTROY_GUARD, guard_id);
     RMW_SET_ERROR_MSG("failed to allocate guard condition");
     return NULL;
   }
@@ -1915,6 +1984,7 @@ rmw_ret_t rmw_wait(
         RMW_SET_ERROR_MSG("guard condition entry is null");
         return RMW_RET_INVALID_ARGUMENT;
       }
+      /* rcl passes each guard condition's `data` field in the wait array. */
       mbt_guard_t *wrapper = (mbt_guard_t *)entry;
       cmd->wait_guard_ids[i] = wrapper->id;
     }
@@ -1968,7 +2038,9 @@ rmw_ret_t rmw_wait(
     for (size_t i = 0; i < event_count; i++) {
       void *entry = events->events[i];
       if (entry == NULL) {
-        continue;
+        mbt_rmw_cmd_free(cmd);
+        RMW_SET_ERROR_MSG("event entry is null");
+        return RMW_RET_INVALID_ARGUMENT;
       }
       rmw_event_t *event = (rmw_event_t *)entry;
       mbt_event_slot_t *slot = (mbt_event_slot_t *)event->data;
@@ -2709,7 +2781,7 @@ rmw_ret_t rmw_publisher_event_init(
     &wrapper->event_slot,
     wrapper->node,
     wrapper->id,
-    0,
+    MBT_EVENT_KIND_PUBLISHER,
     event_type,
     RMW_EVENT_PUBLICATION_MATCHED);
 }
@@ -2733,7 +2805,7 @@ rmw_ret_t rmw_subscription_event_init(
     &wrapper->event_slot,
     wrapper->node,
     wrapper->id,
-    1,
+    MBT_EVENT_KIND_SUBSCRIPTION,
     event_type,
     RMW_EVENT_SUBSCRIPTION_MATCHED);
 }

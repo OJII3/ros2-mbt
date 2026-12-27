@@ -128,6 +128,21 @@ const RECORD_SERVICE : Int32 = 3
 const RECORD_ENDPOINT : Int32 = 4
 
 ///|
+/// Event entity kinds, mirroring `MBT_EVENT_KIND_*` in `bridge.h`.
+const EVENT_KIND_PUBLISHER : Int32 = 0
+
+///|
+const EVENT_KIND_SUBSCRIPTION : Int32 = 1
+
+///|
+/// Event types, mirroring `rmw_event_type_t` in `rmw/event.h` and
+/// `MBT_EVENT_TYPE_*` in `bridge.h`.
+const EVENT_TYPE_SUBSCRIPTION_MATCHED : Int32 = 5
+
+///|
+const EVENT_TYPE_PUBLICATION_MATCHED : Int32 = 10
+
+///|
 priv struct NodeState {
   participant : @runtime.DdsParticipant
   graph_guard : @runtime.GuardCondition
@@ -138,12 +153,14 @@ priv struct NodeState {
 
 ///|
 priv struct PublisherState {
+  node_id : Int64
   handle : @runtime.PublisherHandle
   mut closed : Bool
 }
 
 ///|
 priv struct SubscriptionState {
+  node_id : Int64
   handle : @runtime.SubscriptionHandle
   mut closed : Bool
 }
@@ -156,12 +173,14 @@ priv struct GuardState {
 
 ///|
 priv struct ServiceState {
+  node_id : Int64
   handle : @runtime.ServiceHandle
   mut closed : Bool
 }
 
 ///|
 priv struct ClientState {
+  node_id : Int64
   handle : @runtime.ClientHandle
   mut closed : Bool
 }

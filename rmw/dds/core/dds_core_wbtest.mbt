@@ -879,3 +879,158 @@ test "DdsCore emits Matched events when endpoint match counts change" {
   a.core.close(1000L).unwrap()
   b.core.close(1000L).unwrap()
 }
+
+///|
+fn transient_test_peer(
+  prefix : @rtps_core.GuidPrefix,
+  participant_id : UInt32,
+  discovery_destination : @rtps_core.Locator,
+) -> CoreTestPeer {
+  let participant = @rtps_discovery.new_ddsi_participant({
+    guid_prefix: prefix,
+    vendor_id: @rtps_core.VendorId::new(1, 15),
+    domain_id: 0U,
+    participant_id,
+    ip: 0x7F000001U,
+    lease_seconds: 60,
+  }).unwrap()
+  let user_locator = core_test_user_locator(participant_id)
+  let config = DdsCoreConfig::new(
+    participant~,
+    discovery_destination~,
+    user_locator~,
+  ).unwrap()
+  {
+    core: DdsCore::new(config).unwrap(),
+    discovery_locator: core_test_discovery_locator(participant_id),
+    user_locator,
+  }
+}
+
+///|
+fn transient_test_pump(peers : Array[CoreTestPeer], now_ms : Int64) -> Unit {
+  let mut rounds = 0
+  while rounds < 64 {
+    let mut any = false
+    for sender_index in 0..<peers.length() {
+      let sender = peers[sender_index]
+      let effects = sender.core.take_effects()
+      if effects.length() > 0 {
+        any = true
+      }
+      for effect in effects {
+        match effect.kind() {
+          SendDatagram(socket, destination, bytes) =>
+            for receiver_index in 0..<peers.length() {
+              if receiver_index == sender_index {
+                continue
+              }
+              let receiver = peers[receiver_index]
+              if receiver.core.is_closed() {
+                continue
+              }
+              let matches = match socket {
+                Discovery => true
+                User => destination == receiver.user_locator
+              }
+              if matches {
+                let source = match socket {
+                  Discovery => sender.discovery_locator
+                  User => sender.user_locator
+                }
+                receiver.core
+                .on_datagram(socket, source, bytes, now_ms)
+                .unwrap()
+              }
+            }
+        }
+      }
+    }
+    if !any {
+      break
+    }
+    rounds += 1
+  }
+}
+
+///|
+test "DdsCore transient-local replay reaches only late-joining subscribers" {
+  let multicast = @rtps_core.ddsi_default_spdp_multicast_locator(0U).unwrap()
+  let publisher_peer = transient_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    multicast,
+  )
+  let existing_peer = transient_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    multicast,
+  )
+  let late_prefix = @rtps_core.GuidPrefix::from_array([
+    21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+  ]).unwrap()
+  let late_peer = transient_test_peer(late_prefix, 3U, multicast)
+  let peers = [publisher_peer, existing_peer, late_peer]
+  for peer in peers {
+    peer.core.start(0L).unwrap()
+  }
+  transient_test_pump(peers, 0L)
+  let qos = @rmw.Qos::transient_local(depth=1)
+  let pub_id = publisher_peer.core
+    .create_publisher(
+      @rmw.PublisherOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      0L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 0L)
+  let existing_id = existing_peer.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      0L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 0L)
+  assert_eq(
+    publisher_peer.core.publisher_matched_subscription_count(pub_id).unwrap(),
+    1,
+  )
+  publisher_peer.core.publish(pub_id, b"retained", 1000L).unwrap()
+  transient_test_pump(peers, 1000L)
+  assert_eq(
+    existing_peer.core.subscription_queue_length(existing_id).unwrap(),
+    1,
+  )
+  assert_eq(
+    core_test_take_now(existing_peer.core, existing_id),
+    Some(b"retained"),
+  )
+  let late_id = late_peer.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      1000L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 1000L)
+  assert_eq(
+    publisher_peer.core.publisher_matched_subscription_count(pub_id).unwrap(),
+    2,
+  )
+  assert_eq(late_peer.core.subscription_queue_length(late_id).unwrap(), 1)
+  assert_eq(core_test_take_now(late_peer.core, late_id), Some(b"retained"))
+  assert_eq(
+    existing_peer.core.subscription_queue_length(existing_id).unwrap(),
+    0,
+  )
+  publisher_peer.core.publish(pub_id, b"next", 2000L).unwrap()
+  transient_test_pump(peers, 2000L)
+  assert_eq(
+    existing_peer.core.subscription_queue_length(existing_id).unwrap(),
+    1,
+  )
+  assert_eq(core_test_take_now(existing_peer.core, existing_id), Some(b"next"))
+  assert_eq(late_peer.core.subscription_queue_length(late_id).unwrap(), 1)
+  assert_eq(core_test_take_now(late_peer.core, late_id), Some(b"next"))
+  publisher_peer.core.close(3000L).unwrap()
+  existing_peer.core.close(3000L).unwrap()
+  late_peer.core.close(3000L).unwrap()
+}

@@ -226,11 +226,18 @@ pub(all) struct DdsCoreConfig {
   discovery_writer_id : @rtps_core.EntityId
   first_sequence_number : Int64
   user_locator : @rtps_core.Locator?
+  /// SPDP announcement interval in milliseconds. Must be positive; smaller
+  /// values shorten discovery latency at the cost of more metatraffic.
   spdp_announce_interval_ms : Int64
+  /// Reliable writer HEARTBEAT interval in milliseconds. Must be positive;
+  /// smaller values shorten retransmission latency at the cost of more
+  /// metatraffic.
   heartbeat_interval_ms : Int64
 }
 
 ///|
+/// `spdp_announce_interval_ms` and `heartbeat_interval_ms` are positive
+/// millisecond durations that default to 1000 ms.
 pub fn DdsCoreConfig::new(
   participant~ : @rtps_discovery.SpdpParticipantData,
   discovery_destination~ : @rtps_core.Locator,
@@ -269,7 +276,9 @@ pub fn DdsCoreConfig::new(
 ///|
 /// When `discovery_destination` is absent the domain's default SPDP multicast
 /// locator is used. When `user_locator` is absent the participant's default
-/// unicast locator is advertised.
+/// unicast locator is advertised. `spdp_announce_interval_ms` and
+/// `heartbeat_interval_ms` are positive millisecond durations that default to
+/// 1000 ms.
 pub fn DdsCoreConfig::new_ddsi(
   guid_prefix : @rtps_core.GuidPrefix,
   vendor_id : @rtps_core.VendorId,

@@ -43,16 +43,20 @@ with injected time, identities, locators, and effect outputs, and
 `rmw/dds/runtime`, the async driver that owns sockets, timers, waiters, and
 effect execution. Waiting and callbacks live in the runtime and transport
 layers, never in the `rmw` contract or the pure core. These are MoonBit-native
-abstractions used by this library's DDS backend, not a loadable ROS 2 `rmw` C
-ABI implementation.
+abstractions used by this library's DDS backend and by the loadable ROS 2 `rmw`
+C ABI implementation described next.
 
 An experimental loadable ROS 2 `rmw` C ABI implementation lives in `rmw/ffi`.
 `scripts/build_rmw_lib.sh` builds `librmw_fastrtps_standalone_mbt.so` for
-`RMW_IMPLEMENTATION=rmw_fastrtps_standalone_mbt`; it currently identifies
-itself and handles init options, while middleware initialization and all other
-operations are stubs. `scripts/test_rmw_type_support.sh` (or
-`just test-typesupport`) builds and runs the FastCDR typesupport glue unit
-tests against the ROS 2 Jazzy environment.
+`RMW_IMPLEMENTATION=rmw_fastrtps_standalone_mbt`. It implements the node
+lifecycle, topics with volatile and transient-local durability, services,
+clients, matched events, wait sets and guard conditions, graph queries, and QoS
+profile conversion on top of the MoonBit DDS core; see
+[RMW C ABI scope](#rmw-c-abi-scope) for the supported subset.
+`scripts/test_rmw_type_support.sh` (or `just test-typesupport`) builds and runs
+the FastCDR typesupport glue unit tests against the ROS 2 Jazzy environment,
+and `scripts/test_rmw_c_api.sh` (or `just test-rmw-c-api`) builds and runs the C
+ABI tests for waits, events, and QoS handling.
 
 The ament package in `ros2/rmw_fastrtps_standalone_mbt` wraps the same C ABI
 shim as a ROS 2 middleware package. In a ROS 2 Jazzy environment with the
@@ -71,7 +75,41 @@ tools report the middleware name as `rmw_fastrtps_standalone_mbt`.
 Under Nix, `nix build .#ros2-rmw` builds the MoonBit archive with moon2nix and
 installs the ament package, including the library, the ament index resources
 and the environment hooks; source the resulting
-`share/rmw_fastrtps_standalone_mbt/local_setup.bash` to use it.
+`share/rmw_fastrtps_standalone_mbt/local_setup.bash` to use it. The C shim only
+needs the ROS 2 headers; the MoonBit archive is its sole input from this
+repository, so the package builds without a MoonBit include path.
+
+### RMW C ABI scope
+
+`rmw_fastrtps_standalone_mbt` implements:
+
+- node, publisher, subscription, service, client, guard condition, wait set,
+  event, and context lifecycle;
+- topic publish/take, service request/response, matched events, and graph
+  queries;
+- volatile and transient-local durability, reliable and best-effort
+  reliability, keep-last and keep-all history, deadline, liveliness, and
+  lifespan QoS conversion.
+
+Known limits of the RMW C ABI implementation:
+
+- Service and client QoS is only exercised with `services_default` and the
+  parameter-service profiles; arbitrary service QoS combinations are untested.
+- `avoid_ros_namespace_conventions` is not supported by the DDS backend;
+  endpoints that request it fail to create.
+- A finite lifespan is normalized to infinite because the DDS backend does not
+  enforce lifespan.
+- Transient-local late joiners receive only the single most recent payload;
+  history depth greater than one is not retained for replay.
+- Node enclaves are always reported as `/`.
+- Discovery announcements and reliable heartbeats use 200 ms and 100 ms
+  intervals instead of the 1 s DDS defaults to shorten discovery and
+  retransmission latency, at the cost of more metatraffic.
+- Only `PUBLICATION_MATCHED` and `SUBSCRIPTION_MATCHED` events are supported
+  (`rmw_event_type_is_supported`).
+- Loaned messages, dynamic message types, content-filtered topics, event
+  callbacks, network flow endpoints, and the remaining unimplemented `rmw`
+  entry points return `RMW_RET_UNSUPPORTED`.
 
 ## Quick start
 
@@ -267,10 +305,12 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 - TRANSIENT and PERSISTENT durability are unsupported; only volatile and
   transient-local durability are modeled, remote endpoints advertising them are
   rejected in QoS conversion/matching and omitted from the graph, and user
-  topics support only volatile durability.
+  topics support volatile and transient-local durability with late-join replay
+  limited to the most recent payload.
 - A finite local lifespan is unsupported because the DDS backend does not
-  enforce lifespan; local topic and service profiles with a finite lifespan are
-  rejected, while remote finite lifespan is parsed and reported in SEDP QoS.
+  enforce lifespan; finite local lifespan values are normalized to infinite so
+  endpoints still attach, while remote finite lifespan is parsed and reported
+  in SEDP QoS.
 - DDS discovery requires UDP multicast/unicast on the network. The CLI uses
   `ROS2_MBT_IP` as its multicast interface by default (loopback for local use).
   Set `ROS2_MBT_MULTICAST_IP` to an interface's IPv4 address when needed.

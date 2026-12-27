@@ -114,10 +114,10 @@ async fn watch_graph(
   participant : @runtime.DdsParticipant,
   condition : @runtime.GuardCondition,
 ) -> Unit {
-  let mut version = participant.change_version()
+  let mut version = participant.graph_change_version()
   while !participant.is_closed() && !condition.is_closed() {
-    participant.wait_for_change(version)
-    version = participant.change_version()
+    participant.wait_for_graph_change(version)
+    version = participant.graph_change_version()
     if !participant.is_closed() && !condition.is_closed() {
       condition.trigger()
     }
@@ -148,6 +148,9 @@ async fn cmd_create_node(
       multicast_interface=multicast,
       lease_seconds=60,
       first_sequence_number=1L,
+      // Shorter than the 1 s DDS defaults so discovery and reliable
+      // retransmission settle quickly for CLI tools and tests. The trade-off
+      // is more metatraffic.
       spdp_announce_interval_ms=200L,
       heartbeat_interval_ms=100L,
       group~,
@@ -186,13 +189,88 @@ async fn close_node(state : RmwState, node_id : Int64) -> Unit {
       }
       node.closed = true
       node.graph_guard.close()
-      match state.guards.get(node.graph_guard_id) {
-        Some(entry) => entry.closed = true
-        None => ()
-      }
+      state.guards.remove(node.graph_guard_id)
       ignore(node.participant.close())
     }
     None => ()
+  }
+  state.nodes.remove(node_id)
+  let publisher_ids : Array[Int64] = []
+  state.publishers.each(fn(id, entry) {
+    if entry.node_id == node_id {
+      publisher_ids.push(id)
+    }
+  })
+  for id in publisher_ids {
+    match state.publishers.get(id) {
+      Some(entry) =>
+        if !entry.closed {
+          entry.closed = true
+          ignore(entry.handle.close())
+        }
+      None => ()
+    }
+    state.publishers.remove(id)
+  }
+  let subscription_ids : Array[Int64] = []
+  state.subscriptions.each(fn(id, entry) {
+    if entry.node_id == node_id {
+      subscription_ids.push(id)
+    }
+  })
+  for id in subscription_ids {
+    match state.subscriptions.get(id) {
+      Some(entry) =>
+        if !entry.closed {
+          entry.closed = true
+          ignore(entry.handle.close())
+        }
+      None => ()
+    }
+    state.subscriptions.remove(id)
+  }
+  let service_ids : Array[Int64] = []
+  state.services.each(fn(id, entry) {
+    if entry.node_id == node_id {
+      service_ids.push(id)
+    }
+  })
+  for id in service_ids {
+    match state.services.get(id) {
+      Some(entry) =>
+        if !entry.closed {
+          entry.closed = true
+          ignore(entry.handle.close())
+        }
+      None => ()
+    }
+    state.services.remove(id)
+  }
+  let client_ids : Array[Int64] = []
+  state.clients.each(fn(id, entry) {
+    if entry.node_id == node_id {
+      client_ids.push(id)
+    }
+  })
+  for id in client_ids {
+    match state.clients.get(id) {
+      Some(entry) =>
+        if !entry.closed {
+          entry.closed = true
+          ignore(entry.handle.close())
+        }
+      None => ()
+    }
+    state.clients.remove(id)
+  }
+  let event_ids : Array[Int64] = []
+  state.events.each(fn(id, entry) {
+    if entry.node_id == node_id {
+      event_ids.push(id)
+    }
+  })
+  for id in event_ids {
+    state.events.remove(id)
   }
 }
 
@@ -223,7 +301,11 @@ fn cmd_create_publisher(state : RmwState, cmd : Int64) -> Unit {
   match node.participant.create_publisher(options) {
     Ok(handle) => {
       let id = state.alloc_id()
-      state.publishers.set(id, { handle, closed: false, })
+      state.publishers.set(id, {
+        node_id: cmd_arg(cmd, 0),
+        handle,
+        closed: false,
+      })
       cmd_set_out_i64(cmd, 0, id)
       cmd_set_out_bytes(cmd, 0, handle.gid().to_bytes())
       cmd_complete(cmd, RET_OK)
@@ -234,7 +316,8 @@ fn cmd_create_publisher(state : RmwState, cmd : Int64) -> Unit {
 
 ///|
 fn cmd_destroy_publisher(state : RmwState, cmd : Int64) -> Unit {
-  match state.publishers.get(cmd_arg(cmd, 0)) {
+  let id = cmd_arg(cmd, 0)
+  match state.publishers.get(id) {
     Some(publisher) =>
       if !publisher.closed {
         publisher.closed = true
@@ -242,6 +325,7 @@ fn cmd_destroy_publisher(state : RmwState, cmd : Int64) -> Unit {
       }
     None => ()
   }
+  state.publishers.remove(id)
   cmd_complete(cmd, RET_OK)
 }
 
@@ -290,7 +374,11 @@ fn cmd_create_subscription(state : RmwState, cmd : Int64) -> Unit {
   match node.participant.create_subscription(options) {
     Ok(handle) => {
       let id = state.alloc_id()
-      state.subscriptions.set(id, { handle, closed: false, })
+      state.subscriptions.set(id, {
+        node_id: cmd_arg(cmd, 0),
+        handle,
+        closed: false,
+      })
       cmd_set_out_i64(cmd, 0, id)
       cmd_complete(cmd, RET_OK)
     }
@@ -300,7 +388,8 @@ fn cmd_create_subscription(state : RmwState, cmd : Int64) -> Unit {
 
 ///|
 fn cmd_destroy_subscription(state : RmwState, cmd : Int64) -> Unit {
-  match state.subscriptions.get(cmd_arg(cmd, 0)) {
+  let id = cmd_arg(cmd, 0)
+  match state.subscriptions.get(id) {
     Some(subscription) =>
       if !subscription.closed {
         subscription.closed = true
@@ -308,6 +397,7 @@ fn cmd_destroy_subscription(state : RmwState, cmd : Int64) -> Unit {
       }
     None => ()
   }
+  state.subscriptions.remove(id)
   cmd_complete(cmd, RET_OK)
 }
 
@@ -379,7 +469,11 @@ fn cmd_create_service(state : RmwState, cmd : Int64) -> Unit {
   match node.participant.create_service(options) {
     Ok(handle) => {
       let id = state.alloc_id()
-      state.services.set(id, { handle, closed: false, })
+      state.services.set(id, {
+        node_id: cmd_arg(cmd, 0),
+        handle,
+        closed: false,
+      })
       cmd_set_out_i64(cmd, 0, id)
       cmd_set_out_bytes(cmd, 0, handle.gid().to_bytes())
       cmd_complete(cmd, RET_OK)
@@ -390,7 +484,8 @@ fn cmd_create_service(state : RmwState, cmd : Int64) -> Unit {
 
 ///|
 fn cmd_destroy_service(state : RmwState, cmd : Int64) -> Unit {
-  match state.services.get(cmd_arg(cmd, 0)) {
+  let id = cmd_arg(cmd, 0)
+  match state.services.get(id) {
     Some(entry) =>
       if !entry.closed {
         entry.closed = true
@@ -398,6 +493,7 @@ fn cmd_destroy_service(state : RmwState, cmd : Int64) -> Unit {
       }
     None => ()
   }
+  state.services.remove(id)
   cmd_complete(cmd, RET_OK)
 }
 
@@ -431,7 +527,7 @@ fn cmd_create_client(state : RmwState, cmd : Int64) -> Unit {
   match node.participant.create_client(options) {
     Ok(handle) => {
       let id = state.alloc_id()
-      state.clients.set(id, { handle, closed: false, })
+      state.clients.set(id, { node_id: cmd_arg(cmd, 0), handle, closed: false, })
       cmd_set_out_i64(cmd, 0, id)
       cmd_set_out_bytes(cmd, 0, handle.gid().to_bytes())
       cmd_complete(cmd, RET_OK)
@@ -442,7 +538,8 @@ fn cmd_create_client(state : RmwState, cmd : Int64) -> Unit {
 
 ///|
 fn cmd_destroy_client(state : RmwState, cmd : Int64) -> Unit {
-  match state.clients.get(cmd_arg(cmd, 0)) {
+  let id = cmd_arg(cmd, 0)
+  match state.clients.get(id) {
     Some(entry) =>
       if !entry.closed {
         entry.closed = true
@@ -450,6 +547,7 @@ fn cmd_destroy_client(state : RmwState, cmd : Int64) -> Unit {
       }
     None => ()
   }
+  state.clients.remove(id)
   cmd_complete(cmd, RET_OK)
 }
 
@@ -599,7 +697,7 @@ fn event_current_count(state : RmwState, event : EventState) -> Int32? {
     return None
   }
   match event.kind {
-    0 =>
+    EVENT_KIND_PUBLISHER =>
       match state.publishers.get(event.entity_id) {
         Some(publisher) =>
           if publisher.closed {
@@ -612,7 +710,7 @@ fn event_current_count(state : RmwState, event : EventState) -> Int32? {
           }
         None => None
       }
-    1 =>
+    EVENT_KIND_SUBSCRIPTION =>
       match state.subscriptions.get(event.entity_id) {
         Some(subscription) =>
           if subscription.closed {
@@ -647,8 +745,14 @@ fn cmd_create_event(state : RmwState, cmd : Int64) -> Unit {
   let kind = cmd_arg(cmd, 1).to_int()
   let entity_id = cmd_arg(cmd, 2)
   let event_type = cmd_arg(cmd, 3).to_int()
-  let supported = (kind == 0 && event_type == 10) ||
-    (kind == 1 && event_type == 5)
+  let supported = (
+      kind == EVENT_KIND_PUBLISHER &&
+      event_type == EVENT_TYPE_PUBLICATION_MATCHED
+    ) ||
+    (
+      kind == EVENT_KIND_SUBSCRIPTION &&
+      event_type == EVENT_TYPE_SUBSCRIPTION_MATCHED
+    )
   if !supported {
     fail_message(cmd, "unsupported event type")
     return
@@ -689,10 +793,12 @@ fn cmd_create_event(state : RmwState, cmd : Int64) -> Unit {
 
 ///|
 fn cmd_destroy_event(state : RmwState, cmd : Int64) -> Unit {
-  match state.events.get(cmd_arg(cmd, 0)) {
+  let id = cmd_arg(cmd, 0)
+  match state.events.get(id) {
     Some(event) => event.closed = true
     None => ()
   }
+  state.events.remove(id)
   cmd_complete(cmd, RET_OK)
 }
 
@@ -736,7 +842,8 @@ fn cmd_create_guard(state : RmwState, cmd : Int64) -> Unit {
 
 ///|
 fn cmd_destroy_guard(state : RmwState, cmd : Int64) -> Unit {
-  match state.guards.get(cmd_arg(cmd, 0)) {
+  let id = cmd_arg(cmd, 0)
+  match state.guards.get(id) {
     Some(entry) =>
       if !entry.closed {
         entry.closed = true
@@ -744,6 +851,7 @@ fn cmd_destroy_guard(state : RmwState, cmd : Int64) -> Unit {
       }
     None => ()
   }
+  state.guards.remove(id)
   cmd_complete(cmd, RET_OK)
 }
 
@@ -1153,8 +1261,9 @@ fn handle_wait(state : RmwState, group : @async.TaskGroup, cmd : Int64) -> Unit 
     waitset.guard_condition_count() > 0 ||
     event_count > 0
   if !has_target {
+    fill_wait_none(cmd)
     if timeout_ms < 0 {
-      cmd_complete(cmd, RET_OK)
+      cmd_complete(cmd, RET_TIMEOUT)
     } else {
       group.spawn_bg(no_wait=true) <| () => {
         @async.sleep(timeout_ms)
@@ -1227,7 +1336,7 @@ async fn run_wait(
       match error.kind() {
         InvalidState => {
           fill_wait_none(cmd)
-          cmd_complete(cmd, RET_OK)
+          cmd_complete(cmd, RET_TIMEOUT)
         }
         _ => fail_command(cmd, error)
       }
@@ -1262,10 +1371,14 @@ async fn run_wait_with_events(
         match error.kind() {
           InvalidState => {
             fill_wait_none(cmd)
+            let mut any_event = false
             for i in 0..<event_ready.length() {
+              if event_ready[i] {
+                any_event = true
+              }
               cmd_wait_event_ready(cmd, i, if event_ready[i] { 1 } else { 0 })
             }
-            cmd_complete(cmd, RET_OK)
+            cmd_complete(cmd, if any_event { RET_OK } else { RET_TIMEOUT })
             return
           }
           _ => {
@@ -1316,7 +1429,7 @@ async fn run_wait_with_events(
         match error.kind() {
           InvalidState => {
             fill_wait_none(cmd)
-            cmd_complete(cmd, RET_OK)
+            cmd_complete(cmd, RET_TIMEOUT)
             return
           }
           _ => {
@@ -1397,12 +1510,21 @@ async fn loop_main() -> Unit {
   let fd = @raw_fd.RawFd(fd_from_int(wake_fd()))
   let buffer = FixedArray::make(64, b'\x00')
   let state = RmwState::new()
+  defer loop_failed()
   @async.with_task_group(async fn(group) {
     loop_ready()
     while true {
       drain_commands(state, group)
-      let n = fd.read_into_once(buffer.mut_view())
-      if n <= 0 {
+      let n = fd.read_into_once(buffer.mut_view()) catch {
+        _ => {
+          @async.sleep(1)
+          continue
+        }
+      }
+      if n < 0 {
+        continue
+      }
+      if n == 0 {
         break
       }
     }

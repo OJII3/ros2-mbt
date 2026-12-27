@@ -307,6 +307,7 @@ pub async fn DdsParticipant::new_ddsi(
     inbox: Queue(kind=Blocking(RUNTIME_INBOX_CAPACITY)),
     outbox: [],
     change: ChangeSignal::new(),
+    graph_change: ChangeSignal::new(),
     driver_done: ChangeSignal::new(),
     closed: false,
     shutdown_complete: false,
@@ -531,6 +532,24 @@ pub async fn DdsParticipant::wait_for_change(
   version : UInt64,
 ) -> Unit {
   self.shared.change.wait_after(version)
+}
+
+///|
+/// Return the current graph change version. Waiters pass this version to
+/// `wait_for_graph_change` after inspecting the graph.
+pub fn DdsParticipant::graph_change_version(self : DdsParticipant) -> UInt64 {
+  self.shared.graph_change.version
+}
+
+///|
+/// Wait until the participant graph changes, an endpoint match count changes,
+/// or the participant closes. Unlike `wait_for_change`, this does not wake on
+/// publish, receive, or driver progress.
+pub async fn DdsParticipant::wait_for_graph_change(
+  self : DdsParticipant,
+  version : UInt64,
+) -> Unit {
+  self.shared.graph_change.wait_after(version)
 }
 
 ///|

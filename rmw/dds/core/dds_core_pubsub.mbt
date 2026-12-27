@@ -489,7 +489,7 @@ fn DdsCore::register_publisher(
     max_history_bytes,
     next_sequence_number: 1L,
     last_payload: None,
-    replay_pending: false,
+    last_payload_sequence: None,
     targets: [],
     closed: false,
   }
@@ -819,13 +819,20 @@ fn DdsCore::reconcile_publisher_at(
     if present {
       continue
     }
-    let target = match self.create_writer_target(publisher, subscription) {
+    let replay_sequence = if publisher.sedp_qos.durability() ==
+      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
+      publisher.last_payload_sequence
+    } else {
+      None
+    }
+    let target = match
+      self.create_writer_target(publisher, subscription, replay_sequence) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    if publisher.sedp_qos.durability() ==
-      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
-      publisher.replay_pending = true
+    match replay_sequence {
+      Some(_) => target.pending_replay = true
+      None => ()
     }
     retained.push(target)
     added_target = true
@@ -908,6 +915,7 @@ fn DdsCore::create_writer_target(
   self : DdsCore,
   publisher : CorePublisher,
   subscription : @rtps_discovery.SedpEndpointData,
+  replay_sequence : Int64?,
 ) -> Result[CoreWriterTarget, @errors.RosError] {
   let destinations = core_udp_v4_destinations(subscription)
   if destinations.length() == 0 {
@@ -925,6 +933,13 @@ fn DdsCore::create_writer_target(
   let remote_prefix = remote_guid.prefix()
   let local_prefix = self.participant_guid().prefix()
   let vendor_id = self.vendor_id()
+  // A target that replays the retained transient-local sample starts at that
+  // sample's sequence number so it stays in step with the publisher after the
+  // replay commits.
+  let first_sequence_number = match replay_sequence {
+    Some(sequence) => sequence
+    None => publisher.next_sequence_number
+  }
   let writer = if requested.reliability() ==
     @rtps_discovery.RELIABILITY_RELIABLE {
     let base = @rtps_core.ReliableDataWriterStateConfig::new(
@@ -932,7 +947,7 @@ fn DdsCore::create_writer_target(
       vendor_id,
       remote_guid.entity_id(),
       publisher.endpoint_guid.entity_id(),
-      publisher.next_sequence_number,
+      first_sequence_number,
     )
     let config : @rtps_core.ReliableDataWriterStateConfig = {
       ..base,
@@ -955,7 +970,7 @@ fn DdsCore::create_writer_target(
         vendor_id,
         reader_id: remote_guid.entity_id(),
         writer_id: publisher.endpoint_guid.entity_id(),
-        first_sequence_number: publisher.next_sequence_number,
+        first_sequence_number,
       }) {
       Ok(value) => value
       Err(message) => return Err(message)
@@ -968,6 +983,7 @@ fn DdsCore::create_writer_target(
     destinations,
     writer,
     next_heartbeat_ms: None,
+    pending_replay: false,
   })
 }
 
@@ -1073,8 +1089,8 @@ fn DdsCore::publish_at(
     if publisher.sedp_qos.durability() ==
       @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
       publisher.last_payload = Some(payload)
+      publisher.last_payload_sequence = Some(sequence_number)
     }
-    publisher.replay_pending = false
     return Ok(sequence_number)
   }
   let prepared : Array[CorePreparedEntry] = []
@@ -1126,8 +1142,8 @@ fn DdsCore::publish_at(
   if publisher.sedp_qos.durability() ==
     @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
     publisher.last_payload = Some(payload)
+    publisher.last_payload_sequence = Some(sequence_number)
   }
-  publisher.replay_pending = false
   for entry in prepared {
     match entry.prepared {
       PreparedReliable(_) =>

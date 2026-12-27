@@ -127,6 +127,10 @@ priv struct RuntimeShared {
   inbox : @async.Queue[InboundDatagram]
   mut outbox : Array[@dds_core.Effect]
   change : ChangeSignal
+  /// Signalled only when the participant graph changes or an endpoint match
+  /// count changes, so graph guard conditions do not wake on every publish
+  /// or receive.
+  graph_change : ChangeSignal
   driver_done : ChangeSignal
   mut closed : Bool
   mut shutdown_complete : Bool
@@ -184,6 +188,7 @@ fn RuntimeShared::record_participant_error(
 ///|
 fn RuntimeShared::drain_core_locked(self : RuntimeShared) -> Unit {
   let mut changed = false
+  let mut graph_changed = false
   let effects = self.core.take_effects()
   if effects.length() > 0 {
     changed = true
@@ -195,11 +200,18 @@ fn RuntimeShared::drain_core_locked(self : RuntimeShared) -> Unit {
   if events.length() > 0 {
     changed = true
     for event in events {
+      match event {
+        GraphChanged | Matched(_, _) => graph_changed = true
+        _ => ()
+      }
       self.push_event(event)
     }
   }
   if changed {
     self.change.notify()
+  }
+  if graph_changed {
+    self.graph_change.notify()
   }
 }
 
@@ -214,10 +226,18 @@ fn RuntimeShared::drain_core_after_error(self : RuntimeShared) -> Unit {
   }
   let events = self.core.take_events()
   if events.length() > 0 {
+    let mut graph_changed = false
     for event in events {
+      match event {
+        GraphChanged | Matched(_, _) => graph_changed = true
+        _ => ()
+      }
       self.push_event(event)
     }
     self.change.notify()
+    if graph_changed {
+      self.graph_change.notify()
+    }
   }
 }
 

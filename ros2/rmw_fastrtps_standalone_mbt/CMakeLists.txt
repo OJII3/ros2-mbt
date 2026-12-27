@@ -117,6 +117,7 @@ target_link_libraries(rmw_fastrtps_standalone_mbt
   ${CMAKE_DL_LIBS})
 if(NOT APPLE)
   target_link_libraries(rmw_fastrtps_standalone_mbt m)
+  target_link_options(rmw_fastrtps_standalone_mbt PRIVATE "-Wl,--no-undefined")
 endif()
 
 install(TARGETS rmw_fastrtps_standalone_mbt

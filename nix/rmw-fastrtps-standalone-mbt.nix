@@ -45,8 +45,8 @@ let
     installPhase = ''
       runHook preInstall
       mkdir -p $out/lib
-      archive=$(find $TMP/_build/native/release/build -name '*.a' -type f | head -n1)
-      if [ -z "$archive" ]; then
+      archive="$TMP/_build/native/release/build/rmw/ffi/ffi.a"
+      if [ ! -f "$archive" ]; then
         echo "moon build did not produce the rmw/ffi archive" >&2
         exit 1
       fi

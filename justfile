@@ -29,6 +29,10 @@ bench:
 test-typesupport:
     nix develop .#ros2 --command bash scripts/test_rmw_type_support.sh
 
+# Run the RMW C ABI tests (waits, events, QoS, lifecycle) in the ROS 2 shell.
+test-rmw-c-api:
+    nix develop .#ros2 --command bash scripts/test_rmw_c_api.sh
+
 # Build and install the rmw implementation as an ament package.
 build-rmw prefix="build/rmw-ament":
     nix develop .#ros2 --command bash scripts/build_rmw_ament.sh "{{prefix}}"

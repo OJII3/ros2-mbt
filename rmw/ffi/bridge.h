@@ -58,6 +58,17 @@ enum {
   MBT_RECORD_ENDPOINT = 4,
 };
 
+/* Values mirror rmw/event.h: rmw_event_type_t. */
+enum {
+  MBT_EVENT_TYPE_SUBSCRIPTION_MATCHED = 5,
+  MBT_EVENT_TYPE_PUBLICATION_MATCHED = 10,
+};
+
+enum {
+  MBT_EVENT_KIND_PUBLISHER = 0,
+  MBT_EVENT_KIND_SUBSCRIPTION = 1,
+};
+
 enum {
   MBT_QOS_RELIABILITY = 0,
   MBT_QOS_DURABILITY = 1,
@@ -114,6 +125,7 @@ typedef struct mbt_rmw_cmd {
   mbt_record_t *records;
   size_t record_count;
   size_t record_capacity;
+  bool record_failed;
   int64_t *wait_sub_ids;
   size_t wait_sub_count;
   int64_t *wait_guard_ids;
@@ -130,6 +142,7 @@ typedef struct mbt_rmw_cmd {
   size_t wait_event_count;
   uint8_t *wait_event_ready;
   int32_t ret;
+  bool out_failed;
   bool done;
   pthread_mutex_t mutex;
   pthread_cond_t cond;
