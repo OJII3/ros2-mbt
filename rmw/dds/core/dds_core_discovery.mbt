@@ -5,6 +5,7 @@ fn DdsCore::handle_discovery_events(
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
   let mut graph_changed = false
+  let mut announce_spdp = false
   let mut publishers_need_reconcile = false
   let mut subscriptions_need_reconcile = false
   let mut new_targets = false
@@ -12,6 +13,16 @@ fn DdsCore::handle_discovery_events(
     match event {
       Participant(participant) =>
         if participant.participant_guid() != self.participant_guid() {
+          let mut known = false
+          for existing in self.discovery_graph.participants() {
+            if existing.participant_guid() == participant.participant_guid() {
+              known = true
+              break
+            }
+          }
+          if !known {
+            announce_spdp = true
+          }
           self.discovery_graph.ingest(Participant(participant.copy()))
           graph_changed = true
           publishers_need_reconcile = true
@@ -75,6 +86,16 @@ fn DdsCore::handle_discovery_events(
   if new_targets {
     match self.replay_pending_user_datagrams(now_ms) {
       Ok(_) => ()
+      Err(message) => self.emit_endpoint_error(0UL, message)
+    }
+  }
+  if announce_spdp && self.started {
+    match self.engine.announce_spdp(false) {
+      Ok(outputs) =>
+        match self.apply_discovery_outputs(outputs) {
+          Ok(_) => ()
+          Err(message) => self.emit_endpoint_error(0UL, message)
+        }
       Err(message) => self.emit_endpoint_error(0UL, message)
     }
   }

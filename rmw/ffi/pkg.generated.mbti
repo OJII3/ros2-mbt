@@ -4,6 +4,8 @@ package "OJII3/ros2-mbt/rmw/ffi"
 // Values
 pub fn boot() -> Int32
 
+pub fn loop_start() -> Unit
+
 // Errors
 
 // Types and methods

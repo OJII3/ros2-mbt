@@ -235,6 +235,8 @@ pub fn DdsCoreConfig::new(
   participant~ : @rtps_discovery.SpdpParticipantData,
   discovery_destination~ : @rtps_core.Locator,
   user_locator? : @rtps_core.Locator,
+  spdp_announce_interval_ms~ : Int64 = DEFAULT_SPDP_ANNOUNCE_INTERVAL_MS,
+  heartbeat_interval_ms~ : Int64 = DEFAULT_HEARTBEAT_INTERVAL_MS,
 ) -> Result[DdsCoreConfig, @errors.RosError] {
   let reader_id = match
     @rtps_core.EntityId::new(
@@ -259,8 +261,8 @@ pub fn DdsCoreConfig::new(
     discovery_writer_id: writer_id,
     first_sequence_number: 1L,
     user_locator,
-    spdp_announce_interval_ms: DEFAULT_SPDP_ANNOUNCE_INTERVAL_MS,
-    heartbeat_interval_ms: DEFAULT_HEARTBEAT_INTERVAL_MS,
+    spdp_announce_interval_ms,
+    heartbeat_interval_ms,
   })
 }
 
@@ -277,6 +279,8 @@ pub fn DdsCoreConfig::new_ddsi(
   lease_seconds : Int32,
   discovery_destination? : @rtps_core.Locator,
   user_locator? : @rtps_core.Locator,
+  spdp_announce_interval_ms~ : Int64 = DEFAULT_SPDP_ANNOUNCE_INTERVAL_MS,
+  heartbeat_interval_ms~ : Int64 = DEFAULT_HEARTBEAT_INTERVAL_MS,
 ) -> Result[DdsCoreConfig, @errors.RosError] {
   let participant = match
     @rtps_discovery.new_ddsi_participant({
@@ -302,5 +306,7 @@ pub fn DdsCoreConfig::new_ddsi(
     participant~,
     discovery_destination=destination,
     user_locator?,
+    spdp_announce_interval_ms~,
+    heartbeat_interval_ms~,
   )
 }

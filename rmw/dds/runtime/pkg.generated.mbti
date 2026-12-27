@@ -61,7 +61,7 @@ pub fn DdsParticipant::is_driver_started(Self) -> Bool
 pub fn DdsParticipant::last_endpoint_error(Self) -> @errors.RosError?
 pub fn DdsParticipant::last_send_error(Self) -> @errors.RosError?
 pub fn DdsParticipant::local_user_locator(Self) -> @OJII3/ros2-mbt/rtps/core.Locator?
-pub async fn DdsParticipant::new_ddsi(String, String, domain_id? : UInt32, participant_id? : UInt32, ip? : UInt32, multicast_interface? : UInt32, guid_prefix? : @OJII3/ros2-mbt/rtps/core.GuidPrefix, lease_seconds? : Int32, first_sequence_number? : Int64, group? : @async.TaskGroup) -> Result[Self, @errors.RosError]
+pub async fn DdsParticipant::new_ddsi(String, String, domain_id? : UInt32, participant_id? : UInt32, ip? : UInt32, multicast_interface? : UInt32, guid_prefix? : @OJII3/ros2-mbt/rtps/core.GuidPrefix, lease_seconds? : Int32, first_sequence_number? : Int64, spdp_announce_interval_ms? : Int64, heartbeat_interval_ms? : Int64, group? : @async.TaskGroup) -> Result[Self, @errors.RosError]
 pub fn DdsParticipant::node_name(Self) -> String
 pub fn DdsParticipant::node_namespace(Self) -> String
 pub fn DdsParticipant::participant_guid(Self) -> @OJII3/ros2-mbt/rtps/core.Guid

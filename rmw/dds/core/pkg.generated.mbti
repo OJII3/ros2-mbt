@@ -124,8 +124,8 @@ pub(all) struct DdsCoreConfig {
   spdp_announce_interval_ms : Int64
   heartbeat_interval_ms : Int64
 }
-pub fn DdsCoreConfig::new(participant~ : @discovery.SpdpParticipantData, discovery_destination~ : @OJII3/ros2-mbt/rtps/core.Locator, user_locator? : @OJII3/ros2-mbt/rtps/core.Locator) -> Result[Self, @errors.RosError]
-pub fn DdsCoreConfig::new_ddsi(@OJII3/ros2-mbt/rtps/core.GuidPrefix, @OJII3/ros2-mbt/rtps/core.VendorId, UInt32, UInt32, UInt32, Int32, discovery_destination? : @OJII3/ros2-mbt/rtps/core.Locator, user_locator? : @OJII3/ros2-mbt/rtps/core.Locator) -> Result[Self, @errors.RosError]
+pub fn DdsCoreConfig::new(participant~ : @discovery.SpdpParticipantData, discovery_destination~ : @OJII3/ros2-mbt/rtps/core.Locator, user_locator? : @OJII3/ros2-mbt/rtps/core.Locator, spdp_announce_interval_ms? : Int64, heartbeat_interval_ms? : Int64) -> Result[Self, @errors.RosError]
+pub fn DdsCoreConfig::new_ddsi(@OJII3/ros2-mbt/rtps/core.GuidPrefix, @OJII3/ros2-mbt/rtps/core.VendorId, UInt32, UInt32, UInt32, Int32, discovery_destination? : @OJII3/ros2-mbt/rtps/core.Locator, user_locator? : @OJII3/ros2-mbt/rtps/core.Locator, spdp_announce_interval_ms? : Int64, heartbeat_interval_ms? : Int64) -> Result[Self, @errors.RosError]
 
 pub(all) struct Effect {
   // private fields

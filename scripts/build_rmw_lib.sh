@@ -82,12 +82,24 @@ fi
 tmp_dir=$(mktemp -d)
 trap 'rm -rf -- "$tmp_dir"' EXIT
 shim_object="$tmp_dir/rmw_shim.o"
+bridge_object="$tmp_dir/rmw_bridge.o"
 type_support_object="$tmp_dir/type_support.o"
+
+moon_bin=$(readlink -f "$(command -v moon)")
+moon_include=$(cd "$(dirname "$moon_bin")/../include" && pwd)
+include_flags+=("-I$moon_include")
 
 cc -fPIC -O2 -std=gnu11 -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter \
   "${include_flags[@]}" \
   -c "$repo_root/rmw/ffi/shim/rmw_shim.c" \
   -o "$shim_object"
+
+# The bridge defines the exported rmw_* symbols, so it keeps default
+# visibility; the version script still hides every non-rmw_* helper.
+cc -fPIC -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+  "${include_flags[@]}" \
+  -c "$repo_root/rmw/ffi/shim/rmw_bridge.c" \
+  -o "$bridge_object"
 
 c++ -fPIC -O2 -std=c++17 -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter \
   "${include_flags[@]}" \
@@ -100,7 +112,7 @@ c++ -shared -fPIC \
   -Wl,-soname,librmw_fastrtps_standalone_mbt.so \
   -Wl,--version-script="$repo_root/rmw/ffi/shim/rmw.map" \
   -Wl,--whole-archive "$moon_library" -Wl,--no-whole-archive \
-  "$shim_object" "$type_support_object" \
+  "$shim_object" "$bridge_object" "$type_support_object" \
   "${lib_flags[@]}" -lrmw -lrcutils -lrosidl_runtime_c \
   -lrosidl_typesupport_fastrtps_c -lrosidl_typesupport_fastrtps_cpp \
   -lfastcdr \

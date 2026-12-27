@@ -86,6 +86,8 @@ pub async fn DdsParticipant::new_ddsi(
   guid_prefix? : @rtps_core.GuidPrefix,
   lease_seconds~ : Int32 = 60,
   first_sequence_number~ : Int64 = 1L,
+  spdp_announce_interval_ms~ : Int64 = @dds_core.DEFAULT_SPDP_ANNOUNCE_INTERVAL_MS,
+  heartbeat_interval_ms~ : Int64 = @dds_core.DEFAULT_HEARTBEAT_INTERVAL_MS,
   group? : @async.TaskGroup,
 ) -> Result[DdsParticipant, @errors.RosError] {
   let guid = match guid_prefix {
@@ -267,6 +269,8 @@ pub async fn DdsParticipant::new_ddsi(
       ip,
       lease_seconds,
       user_locator~,
+      spdp_announce_interval_ms~,
+      heartbeat_interval_ms~,
     ) {
     Ok(value) => value
     Err(message) => {
