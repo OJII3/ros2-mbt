@@ -112,10 +112,6 @@ fn DdsCore::handle_graph_subscription_sample(
 }
 
 ///|
-/// Replay the retained transient-local sample to targets that matched after
-/// it was published. Each late-joining target receives the sample with its
-/// original sequence number and no other target is written, so existing
-/// subscribers never observe a duplicate sample.
 fn DdsCore::replay_pending_publishers(
   self : DdsCore,
   now_ms : Int64,

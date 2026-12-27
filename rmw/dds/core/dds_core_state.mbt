@@ -5,8 +5,6 @@ priv struct CoreWriterTarget {
   mut destinations : Array[@rtps_core.Locator]
   writer : CoreWriter
   mut next_heartbeat_ms : Int64?
-  /// Set when the target joined after the publisher already retained a
-  /// transient-local sample; only this target receives the replay.
   mut pending_replay : Bool
 }
 

@@ -1,18 +1,15 @@
 ///|
 /// C bridge helpers supplied by `rmw/ffi/shim/rmw_bridge.c`.
 ///
-/// All functions must be called from the MoonBit loop thread except the
-/// command completion helpers, which the loop thread uses to wake the C
-/// caller. Byte buffers are copied across the boundary so neither side
-/// retains memory owned by the other.
+/// All functions must be called from the MoonBit loop thread. Byte buffers are
+/// copied across the boundary so neither side retains memory owned by the
+/// other.
 extern "C" fn wake_fd() -> Int32 = "mbt_rmw_wake_fd"
 
 ///|
 extern "C" fn loop_ready() -> Unit = "mbt_rmw_loop_ready"
 
 ///|
-/// Report that the MoonBit event loop has stopped so pending and future
-/// commands fail instead of blocking forever.
 extern "C" fn loop_failed() -> Unit = "mbt_rmw_loop_failed"
 
 ///|

@@ -149,8 +149,7 @@ pub fn SubscriptionHandle::try_take(
 }
 
 ///|
-/// Take one buffered sample together with its metadata without blocking.
-/// Returns `Ok(None)` when the queue is empty; errors match `try_take`.
+/// Errors match `try_take`.
 pub fn SubscriptionHandle::try_take_with_info(
   self : SubscriptionHandle,
 ) -> Result[@dds_core.SubscriptionSample?, @errors.RosError] {
@@ -213,8 +212,7 @@ pub async fn SubscriptionHandle::take(
 }
 
 ///|
-/// Wait for the next sample and return it with its metadata. Returns an error
-/// when the handle or participant closes while waiting.
+/// Returns an error when the handle or participant closes while waiting.
 pub async fn SubscriptionHandle::take_with_info(
   self : SubscriptionHandle,
 ) -> Result[@dds_core.SubscriptionSample?, @errors.RosError] {
@@ -299,8 +297,6 @@ pub fn SubscriptionHandle::type_hash(self : SubscriptionHandle) -> String {
 }
 
 ///|
-/// Return the subscription endpoint GUID. `Guid::to_bytes` is the 16-byte GID
-/// reported for this subscription in the ROS graph.
 pub fn SubscriptionHandle::gid(self : SubscriptionHandle) -> @rtps_core.Guid {
   self.gid
 }
@@ -412,15 +408,7 @@ pub fn ClientHandle::request_until(
 }
 
 ///|
-/// Send one serialized request without requiring a matched server and return
-/// its opaque correlation token.
-///
-/// This is the relaxed counterpart of `request` used by `rmw_send_request`.
-/// It still succeeds when no server is matched, advancing the request sequence
-/// number and issuing a token. A request whose request publisher is unmatched
-/// is not transmitted, and a request whose response subscription is unmatched
-/// cannot receive a response. Deadline, capacity, and handle state errors
-/// match `request`.
+/// Succeeds without a matched server.
 pub fn ClientHandle::request_relaxed(
   self : ClientHandle,
   payload : Bytes,
@@ -429,9 +417,8 @@ pub fn ClientHandle::request_relaxed(
 }
 
 ///|
-/// Send one serialized request with an absolute deadline without requiring a
-/// matched server. Deadline validation and errors match `request_until`; the
-/// match requirement is relaxed as in `request_relaxed`.
+/// Deadline validation and errors match `request_until`; the match requirement
+/// is relaxed as in `request_relaxed`.
 pub fn ClientHandle::request_relaxed_until(
   self : ClientHandle,
   payload : Bytes,
@@ -464,8 +451,6 @@ pub fn ClientHandle::cancel_request(
 }
 
 ///|
-/// Take a matching response without blocking. Returns `Ok(None)` when the
-/// token is still outstanding.
 pub fn ClientHandle::try_receive_response(
   self : ClientHandle,
   token : @rmw.RequestToken,
@@ -478,9 +463,7 @@ pub fn ClientHandle::try_receive_response(
 }
 
 ///|
-/// Take a matching response together with its metadata without blocking.
-/// Returns `Ok(None)` when the token is still outstanding; errors match
-/// `try_receive_response`.
+/// Errors match `try_receive_response`.
 pub fn ClientHandle::try_receive_response_with_info(
   self : ClientHandle,
   token : @rmw.RequestToken,
@@ -723,13 +706,11 @@ pub fn ClientHandle::gid(self : ClientHandle) -> @rtps_core.Guid {
 }
 
 ///|
-/// Return the request writer GUID of the client.
 pub fn ClientHandle::request_writer_gid(self : ClientHandle) -> @rtps_core.Guid {
   self.request_writer_gid
 }
 
 ///|
-/// Return the response reader GUID of the client.
 pub fn ClientHandle::response_reader_gid(
   self : ClientHandle,
 ) -> @rtps_core.Guid {
@@ -756,8 +737,6 @@ pub fn ClientHandle::is_active(self : ClientHandle) -> Bool {
 }
 
 ///|
-/// Return the request sequence number encoded in an RMW request token, or
-/// `None` when the token is malformed.
 pub fn request_token_sequence_number(token : @rmw.RequestToken) -> Int64? {
   @dds_core.request_token_sequence_number(token)
 }
@@ -790,9 +769,7 @@ pub fn ServiceHandle::try_take_request(
 }
 
 ///|
-/// Take one pending request together with its metadata without blocking.
-/// Returns `Ok(None)` when no request is buffered; errors match
-/// `try_take_request`.
+/// Errors match `try_take_request`.
 pub fn ServiceHandle::try_take_request_with_info(
   self : ServiceHandle,
 ) -> Result[@dds_core.ServiceRequestSample?, @errors.RosError] {
@@ -951,14 +928,11 @@ pub fn ServiceHandle::type_name(self : ServiceHandle) -> String {
 }
 
 ///|
-/// Return the response writer GUID of the service server. `Guid::to_bytes` is
-/// the 16-byte GID reported for the service in the ROS graph.
 pub fn ServiceHandle::gid(self : ServiceHandle) -> @rtps_core.Guid {
   self.response_writer_gid
 }
 
 ///|
-/// Return the response writer GUID of the service server.
 pub fn ServiceHandle::response_writer_gid(
   self : ServiceHandle,
 ) -> @rtps_core.Guid {
@@ -966,7 +940,6 @@ pub fn ServiceHandle::response_writer_gid(
 }
 
 ///|
-/// Return the request reader GUID of the service server.
 pub fn ServiceHandle::request_reader_gid(
   self : ServiceHandle,
 ) -> @rtps_core.Guid {

@@ -148,9 +148,6 @@ async fn cmd_create_node(
       multicast_interface=multicast,
       lease_seconds=60,
       first_sequence_number=1L,
-      // Shorter than the 1 s DDS defaults so discovery and reliable
-      // retransmission settle quickly for CLI tools and tests. The trade-off
-      // is more metatraffic.
       spdp_announce_interval_ms=200L,
       heartbeat_interval_ms=100L,
       group~,

@@ -794,11 +794,6 @@ pub fn DdsCore::take_response_now(
 }
 
 ///|
-/// Take a matching service response and its correlation metadata without
-/// blocking.
-///
-/// The returned `ServiceResponse` reports the response payload, the identity of
-/// the request it answers (`request_id`), and the response sample metadata.
 /// Error, expiry, and token-consumption behavior are the same as
 /// `take_response_now`.
 pub fn DdsCore::take_response_now_with_info(
@@ -939,10 +934,7 @@ pub fn DdsCore::take_request_now(
 }
 
 ///|
-/// Take one pending service request with its metadata without blocking.
-///
-/// The returned metadata reports the request writer GUID, the request sequence
-/// number, and the request timestamps. Errors match `take_request_now`.
+/// Errors match `take_request_now`.
 pub fn DdsCore::take_request_now_with_info(
   self : DdsCore,
   service_id : UInt64,
@@ -1325,8 +1317,6 @@ fn DdsCore::service_matched_client_count_for(
 }
 
 ///|
-/// Emit a `Matched` event for each open service client or server whose matched
-/// remote endpoint count changed since the last call.
 fn DdsCore::emit_service_match_changes(self : DdsCore) -> Unit {
   for client in self.service_clients {
     if client.closed {
@@ -1351,8 +1341,7 @@ fn DdsCore::emit_service_match_changes(self : DdsCore) -> Unit {
 }
 
 ///|
-/// Return the request writer GUID of a service client, which is the client GID
-/// reported by ROS graph discovery.
+/// The client GID reported by ROS graph discovery.
 pub fn DdsCore::client_request_writer_gid(
   self : DdsCore,
   id : UInt64,
@@ -1368,7 +1357,6 @@ pub fn DdsCore::client_request_writer_gid(
 }
 
 ///|
-/// Return the response reader GUID of a service client.
 pub fn DdsCore::client_response_reader_gid(
   self : DdsCore,
   id : UInt64,
@@ -1384,7 +1372,6 @@ pub fn DdsCore::client_response_reader_gid(
 }
 
 ///|
-/// Return the response writer GUID of a service server.
 pub fn DdsCore::service_response_writer_gid(
   self : DdsCore,
   id : UInt64,
@@ -1400,7 +1387,6 @@ pub fn DdsCore::service_response_writer_gid(
 }
 
 ///|
-/// Return the request reader GUID of a service server.
 pub fn DdsCore::service_request_reader_gid(
   self : DdsCore,
   id : UInt64,

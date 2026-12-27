@@ -59,8 +59,6 @@ pub(all) enum Event {
 }
 
 ///|
-/// Identity and timing metadata of one received sample.
-///
 /// `writer_gid` is the RTPS GUID of the writer that produced the sample and
 /// `sequence_number` is that writer's RTPS sequence number. Timestamps are
 /// nanoseconds since the Unix epoch. The source timestamp comes from the RTPS
@@ -105,9 +103,6 @@ pub fn SampleInfo::reception_timestamp_ns(self : SampleInfo) -> Int64 {
 }
 
 ///|
-/// The identity of a service request: the GUID of the request writer and the
-/// request's sequence number. A service response reports the identity of the
-/// request it answers so a client can pair them.
 #derive(Eq, Debug)
 pub struct RequestId {
   priv writer_gid : @rtps_core.Guid
@@ -133,7 +128,6 @@ pub fn RequestId::sequence_number(self : RequestId) -> Int64 {
 }
 
 ///|
-/// One taken subscription sample together with its metadata.
 #derive(Eq, Debug)
 pub struct SubscriptionSample {
   priv payload : Bytes
@@ -151,10 +145,6 @@ pub fn SubscriptionSample::info(self : SubscriptionSample) -> SampleInfo {
 }
 
 ///|
-/// One taken service request, its correlation token, and its metadata.
-///
-/// `info()` reports the request's own writer GUID and sequence number, which
-/// are also the request identity reported by `request_id()`.
 #derive(Eq, Debug)
 pub struct ServiceRequestSample {
   priv request : @rmw.ServiceRequest
@@ -181,11 +171,6 @@ pub fn ServiceRequestSample::request_id(
 }
 
 ///|
-/// One taken service response, the identity of the request it answers, and its
-/// metadata.
-///
-/// `sample_info()` describes the response sample itself: the response writer
-/// GUID, the response sequence number, and the response timestamps.
 #derive(Eq, Debug)
 pub struct ServiceResponse {
   priv payload : Bytes
@@ -226,18 +211,11 @@ pub(all) struct DdsCoreConfig {
   discovery_writer_id : @rtps_core.EntityId
   first_sequence_number : Int64
   user_locator : @rtps_core.Locator?
-  /// SPDP announcement interval in milliseconds. Must be positive; smaller
-  /// values shorten discovery latency at the cost of more metatraffic.
   spdp_announce_interval_ms : Int64
-  /// Reliable writer HEARTBEAT interval in milliseconds. Must be positive;
-  /// smaller values shorten retransmission latency at the cost of more
-  /// metatraffic.
   heartbeat_interval_ms : Int64
 }
 
 ///|
-/// `spdp_announce_interval_ms` and `heartbeat_interval_ms` are positive
-/// millisecond durations that default to 1000 ms.
 pub fn DdsCoreConfig::new(
   participant~ : @rtps_discovery.SpdpParticipantData,
   discovery_destination~ : @rtps_core.Locator,
@@ -276,9 +254,7 @@ pub fn DdsCoreConfig::new(
 ///|
 /// When `discovery_destination` is absent the domain's default SPDP multicast
 /// locator is used. When `user_locator` is absent the participant's default
-/// unicast locator is advertised. `spdp_announce_interval_ms` and
-/// `heartbeat_interval_ms` are positive millisecond durations that default to
-/// 1000 ms.
+/// unicast locator is advertised.
 pub fn DdsCoreConfig::new_ddsi(
   guid_prefix : @rtps_core.GuidPrefix,
   vendor_id : @rtps_core.VendorId,

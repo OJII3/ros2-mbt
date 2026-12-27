@@ -1,16 +1,6 @@
 ///|
-/// A QoS profile flattened into the numeric fields exchanged with the C shim.
-///
 /// Enum fields use the `rmw_qos_*_policy_t` numbering after resolving
-/// implementation defaults:
-/// - `reliability`: 1 = reliable, 2 = best effort
-/// - `durability`: 1 = transient local, 2 = volatile
-/// - `history`: 1 = keep last, 2 = keep all
-/// - `liveliness`: 1 = automatic, 2 = manual by node, 3 = manual by topic
-///
-/// `depth` is the KEEP_LAST history depth. Durations are split into seconds
-/// and nanoseconds in the `rmw_time_t` representation, including the
-/// unspecified and infinite sentinels. `avoid` mirrors
+/// implementation defaults. `avoid` mirrors
 /// `rmw_qos_profile_t.avoid_ros_namespace_conventions`.
 #derive(Eq, Debug)
 pub(all) struct QosFields {
@@ -29,7 +19,6 @@ pub(all) struct QosFields {
 }
 
 ///|
-/// Flatten a QoS profile into the canonical numeric fields.
 pub fn QosFields::from_qos(qos : @rmw.Qos) -> QosFields {
   let reliability : Int32 = match qos.reliability() {
     Reliable => 1
@@ -68,12 +57,8 @@ pub fn QosFields::from_qos(qos : @rmw.Qos) -> QosFields {
 }
 
 ///|
-/// Build a QoS profile from the canonical numeric fields.
-///
-/// Returns `InvalidArgument` for an unknown enum value and propagates
-/// `Qos::validate` failures such as a non-positive KEEP_LAST depth or an
-/// invalid duration. Data representation is fixed to XCDR1 because the
-/// `rmw_qos_profile_t` ABI carries no data representation field.
+/// Data representation is fixed to XCDR1 because the `rmw_qos_profile_t` ABI
+/// carries no data representation field.
 pub fn QosFields::to_qos(
   self : QosFields,
 ) -> Result[@rmw.Qos, @errors.RosError] {

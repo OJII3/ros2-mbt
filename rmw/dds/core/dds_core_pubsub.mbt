@@ -342,10 +342,6 @@ fn core_validate_internal_type_hash(
 ///|
 /// Register an internal publisher with an explicit DDS topic/type identity,
 /// QoS, and entity id.
-///
-/// Unlike `create_publisher`, this takes DDS names and a preallocated entity id
-/// directly instead of ROS names and a type hash. It is intended for internal
-/// endpoints such as `ros_discovery_info`.
 pub fn DdsCore::create_internal_publisher(
   self : DdsCore,
   dds_topic_name : String,
@@ -396,9 +392,6 @@ pub fn DdsCore::create_internal_publisher(
 ///|
 /// Register an internal subscription with an explicit DDS topic/type identity,
 /// QoS, and entity id.
-///
-/// Unlike `create_subscription`, this takes DDS names and a preallocated entity
-/// id directly instead of ROS names and a type hash.
 pub fn DdsCore::create_internal_subscription(
   self : DdsCore,
   dds_topic_name : String,
@@ -911,6 +904,14 @@ fn DdsCore::reconcile_subscription_at(
 }
 
 ///|
+fn initial_sequence_number(replay_sequence : Int64?, next : Int64) -> Int64 {
+  match replay_sequence {
+    Some(sequence) => sequence
+    None => next
+  }
+}
+
+///|
 fn DdsCore::create_writer_target(
   self : DdsCore,
   publisher : CorePublisher,
@@ -933,13 +934,10 @@ fn DdsCore::create_writer_target(
   let remote_prefix = remote_guid.prefix()
   let local_prefix = self.participant_guid().prefix()
   let vendor_id = self.vendor_id()
-  // A target that replays the retained transient-local sample starts at that
-  // sample's sequence number so it stays in step with the publisher after the
-  // replay commits.
-  let first_sequence_number = match replay_sequence {
-    Some(sequence) => sequence
-    None => publisher.next_sequence_number
-  }
+  let first_sequence_number = initial_sequence_number(
+    replay_sequence,
+    publisher.next_sequence_number,
+  )
   let writer = if requested.reliability() ==
     @rtps_discovery.RELIABILITY_RELIABLE {
     let base = @rtps_core.ReliableDataWriterStateConfig::new(
@@ -1204,9 +1202,6 @@ pub fn DdsCore::take_now(
 }
 
 ///|
-/// Remove and return the oldest queued sample for a local subscription together
-/// with its metadata, or `None` when the queue is empty.
-///
 /// Errors match `take_now`: an unknown id is `NotFound` and a closed
 /// subscription or core is `InvalidState`.
 pub fn DdsCore::take_now_with_info(
@@ -1323,8 +1318,6 @@ priv struct CoreSubmessageTimestamp {
 }
 
 ///|
-/// Convert an RTPS INFO_TS timestamp to nanoseconds since the Unix epoch.
-/// Invalid timestamps and timestamps before the Unix epoch yield `None`.
 fn core_ntp_timestamp_ns(seconds : Int32, fraction : UInt32) -> Int64? {
   let unix_seconds = seconds
     .reinterpret_as_uint()
@@ -1342,7 +1335,8 @@ fn core_ntp_timestamp_ns(seconds : Int32, fraction : UInt32) -> Int64? {
 ///|
 /// Collect the RTPS source timestamp that applies to each DATA or DATA_FRAG
 /// submessage in `message`. An INFO_TS submessage applies to the submessages
-/// that follow it until the next INFO_TS, matching RTPS receiver semantics.
+/// that follow it until the next INFO_TS, matching RTPS receiver semantics
+/// (DDSI-RTPS 2.x, `INFO_TS`).
 fn core_message_timestamps(
   message : @rtps_core.Message,
 ) -> Array[CoreSubmessageTimestamp] {
@@ -1412,31 +1406,30 @@ fn core_message_source_timestamp_ns(
 }
 
 ///|
-/// Build the metadata for one received DATA submessage. The writer GUID and
-/// sequence number come from the sample identity; a malformed sample identity
-/// falls back to the matched writer target and the raw sequence number.
+fn sample_identity_or_target(
+  data : @rtps_core.DataSubmessage,
+  target_guid : @rtps_core.Guid,
+) -> (@rtps_core.Guid, Int64) {
+  match data.sample_identity(target_guid.prefix()) {
+    Ok(identity) => (identity.writer_guid(), identity.sequence_number())
+    Err(_) => (target_guid, data.writer_sequence_number())
+  }
+}
+
+///|
 fn core_sample_info(
   data : @rtps_core.DataSubmessage,
   target : CoreReaderTarget,
   source_timestamp_ns : Int64,
   reception_timestamp_ns : Int64,
 ) -> SampleInfo {
-  match data.sample_identity(target.endpoint_guid.prefix()) {
-    Ok(identity) =>
-      SampleInfo::new(
-        identity.writer_guid(),
-        identity.sequence_number(),
-        source_timestamp_ns,
-        reception_timestamp_ns,
-      )
-    Err(_) =>
-      SampleInfo::new(
-        target.endpoint_guid,
-        data.writer_sequence_number(),
-        source_timestamp_ns,
-        reception_timestamp_ns,
-      )
-  }
+  let (writer_gid, sequence_number) = sample_identity_or_target(
+    data,
+    target.endpoint_guid,
+  )
+  SampleInfo::new(
+    writer_gid, sequence_number, source_timestamp_ns, reception_timestamp_ns,
+  )
 }
 
 ///|

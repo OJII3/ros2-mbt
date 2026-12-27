@@ -1,6 +1,4 @@
 ///|
-/// A triggerable condition that wakes every wait set waiting on it.
-///
 /// A trigger is latched: `trigger` sets the condition and wakes waiters, and
 /// the next wait that observes it reports it ready and clears the latch.
 /// Triggering an already triggered condition is idempotent.
@@ -15,7 +13,7 @@ pub fn GuardCondition::new() -> GuardCondition {
 }
 
 ///|
-/// Trigger the condition and wake waiters. Does nothing once closed.
+/// Does nothing once closed.
 pub fn GuardCondition::trigger(self : GuardCondition) -> Unit {
   if self.change.closed {
     return
@@ -25,15 +23,13 @@ pub fn GuardCondition::trigger(self : GuardCondition) -> Unit {
 }
 
 ///|
-/// Destroy the condition: clear the latch, wake waiters, and ignore later
-/// triggers. Closing is idempotent.
+/// Closing is idempotent.
 pub fn GuardCondition::close(self : GuardCondition) -> Unit {
   self.triggered = false
   self.change.close()
 }
 
 ///|
-/// Return whether the condition is currently latched as triggered.
 pub fn GuardCondition::is_triggered(self : GuardCondition) -> Bool {
   self.triggered && !self.change.closed
 }
@@ -44,9 +40,6 @@ pub fn GuardCondition::is_closed(self : GuardCondition) -> Bool {
 }
 
 ///|
-/// A set of runtime entities and guard conditions waited on together.
-///
-/// Registration order defines the slot index reported by `WaitSetResult`.
 /// Entity readiness is level-triggered: an entity whose queue is non-empty is
 /// ready on every call until its queue is drained. Guard condition readiness is
 /// latched: the wait that observes a trigger clears it.
@@ -63,7 +56,6 @@ pub fn WaitSet::new() -> WaitSet {
 }
 
 ///|
-/// Register a subscription and return its slot index.
 pub fn WaitSet::add_subscription(
   self : WaitSet,
   subscription : SubscriptionHandle,
@@ -74,7 +66,6 @@ pub fn WaitSet::add_subscription(
 }
 
 ///|
-/// Register a service server and return its slot index.
 pub fn WaitSet::add_service(self : WaitSet, service : ServiceHandle) -> Int32 {
   let index = self.services.length()
   self.services.push(service)
@@ -82,7 +73,6 @@ pub fn WaitSet::add_service(self : WaitSet, service : ServiceHandle) -> Int32 {
 }
 
 ///|
-/// Register a service client and return its slot index.
 pub fn WaitSet::add_client(self : WaitSet, client : ClientHandle) -> Int32 {
   let index = self.clients.length()
   self.clients.push(client)
@@ -90,7 +80,6 @@ pub fn WaitSet::add_client(self : WaitSet, client : ClientHandle) -> Int32 {
 }
 
 ///|
-/// Register a guard condition and return its slot index.
 pub fn WaitSet::add_guard_condition(
   self : WaitSet,
   condition : GuardCondition,
@@ -101,7 +90,6 @@ pub fn WaitSet::add_guard_condition(
 }
 
 ///|
-/// Remove every registered entity and guard condition.
 pub fn WaitSet::clear(self : WaitSet) -> Unit {
   self.subscriptions = []
   self.services = []
@@ -130,10 +118,6 @@ pub fn WaitSet::guard_condition_count(self : WaitSet) -> Int32 {
 }
 
 ///|
-/// Readiness of each registered wait set entry when `WaitSet::wait` returned.
-///
-/// A guard condition entry reports ready exactly once per trigger: the wait
-/// that observes it clears the latch.
 #derive(Eq, Debug)
 pub struct WaitSetResult {
   priv subscriptions : Array[Bool]
@@ -182,14 +166,11 @@ pub fn WaitSetResult::guard_condition_ready(
 }
 
 ///|
-/// Return whether the wait ended because its timeout elapsed. A timed out wait
-/// reports every entry as not ready.
 pub fn WaitSetResult::timed_out(self : WaitSetResult) -> Bool {
   self.timed_out
 }
 
 ///|
-/// Return whether any registered entry is ready.
 pub fn WaitSetResult::any_ready(self : WaitSetResult) -> Bool {
   self.subscriptions.any(fn(value) { value }) ||
   self.services.any(fn(value) { value }) ||
@@ -233,9 +214,6 @@ fn waitset_add_participant(
 }
 
 ///|
-/// Check every registered entry and capture the change versions that must be
-/// awaited. No await point separates the version capture from the readiness
-/// check, so a change cannot be missed between them.
 fn WaitSet::inspect(self : WaitSet) -> WaitSetSnapshot {
   let subscription_ready : Array[Bool] = []
   let service_ready : Array[Bool] = []
@@ -329,7 +307,7 @@ fn WaitSet::timed_out_result(self : WaitSet) -> WaitSetResult {
 /// `Ok` with `timed_out()` true and every entry reported not ready. When every
 /// registered endpoint is closed (or its participant is closed) and no guard
 /// condition is open, the wait fails with `InvalidState` instead of blocking
-/// forever. Spurious wakeups are re-checked before returning.
+/// forever.
 pub async fn WaitSet::wait(
   self : WaitSet,
   timeout_ms? : Int32,

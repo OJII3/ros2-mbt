@@ -128,15 +128,12 @@ const RECORD_SERVICE : Int32 = 3
 const RECORD_ENDPOINT : Int32 = 4
 
 ///|
-/// Event entity kinds, mirroring `MBT_EVENT_KIND_*` in `bridge.h`.
 const EVENT_KIND_PUBLISHER : Int32 = 0
 
 ///|
 const EVENT_KIND_SUBSCRIPTION : Int32 = 1
 
 ///|
-/// Event types, mirroring `rmw_event_type_t` in `rmw/event.h` and
-/// `MBT_EVENT_TYPE_*` in `bridge.h`.
 const EVENT_TYPE_SUBSCRIPTION_MATCHED : Int32 = 5
 
 ///|

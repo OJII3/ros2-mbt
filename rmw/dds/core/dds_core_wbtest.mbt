@@ -746,6 +746,28 @@ test "DdsCore exposes publisher and subscription GIDs and sample metadata" {
 }
 
 ///|
+test "DdsCore sample metadata falls back to the matched writer for an invalid sample identity" {
+  let fallback = @rtps_core.Guid::new(
+    core_test_subscriber_prefix(),
+    @rtps_core.EntityId::new(b"\x00\x00\x04", 0x02).unwrap(),
+  )
+  let writer_id = @rtps_core.EntityId::new(b"\x00\x00\x04", 0x03).unwrap()
+  let reader_id = @rtps_core.EntityId::new(b"\x00\x00\x07", 0x07).unwrap()
+  let malformed = @rtps_core.DataSubmessage::new(
+    reader_id, writer_id, 0L, b"payload",
+  )
+  let (gid, sequence_number) = sample_identity_or_target(malformed, fallback)
+  assert_eq(gid, fallback)
+  assert_eq(sequence_number, 0L)
+  let valid = @rtps_core.DataSubmessage::new(
+    reader_id, writer_id, 7L, b"payload",
+  )
+  let (valid_gid, valid_sequence) = sample_identity_or_target(valid, fallback)
+  assert_eq(valid_gid, @rtps_core.Guid::new(fallback.prefix(), writer_id))
+  assert_eq(valid_sequence, 7L)
+}
+
+///|
 test "DdsCore sample source timestamp comes from RTPS INFO_TS" {
   let (a, b, pub_id, sub_id) = core_test_matched(
     @rmw.Qos::best_effort(depth=4),

@@ -535,8 +535,6 @@ pub async fn DdsParticipant::wait_for_change(
 }
 
 ///|
-/// Return the current graph change version. Waiters pass this version to
-/// `wait_for_graph_change` after inspecting the graph.
 pub fn DdsParticipant::graph_change_version(self : DdsParticipant) -> UInt64 {
   self.shared.graph_change.version
 }
@@ -913,11 +911,6 @@ fn RuntimeShared::allocate_internal_entity_id(
 
 ///|
 /// Create an internal publisher with explicit DDS topic and type names.
-///
-/// Unlike `create_publisher`, internal endpoints take DDS names and a
-/// preallocated internal entity id directly. They are intended for
-/// runtime-owned ROS endpoints such as action status topics. The returned
-/// handle carries the supplied DDS names as its metadata.
 pub fn DdsParticipant::create_internal_publisher(
   self : DdsParticipant,
   dds_topic_name : String,
@@ -972,11 +965,6 @@ pub fn DdsParticipant::create_internal_publisher(
 
 ///|
 /// Create an internal subscription with explicit DDS topic and type names.
-///
-/// Unlike `create_subscription`, internal endpoints take DDS names and a
-/// preallocated internal entity id directly. They are intended for
-/// runtime-owned ROS endpoints such as action status topics. The returned
-/// handle carries the supplied DDS names as its metadata.
 pub fn DdsParticipant::create_internal_subscription(
   self : DdsParticipant,
   dds_topic_name : String,

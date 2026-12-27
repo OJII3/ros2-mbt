@@ -1,6 +1,4 @@
 ///|
-/// Convert an `rmw_time_t` pair into the millisecond wait timeout.
-///
 /// Returns -1 for the infinite sentinel, 0 for a zero timeout, and otherwise
 /// the duration rounded up to whole milliseconds and clamped to `Int32::max`.
 pub fn wait_timeout_ms(sec : UInt64, nsec : UInt64) -> Int32 {

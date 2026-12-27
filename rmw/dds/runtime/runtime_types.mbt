@@ -127,9 +127,6 @@ priv struct RuntimeShared {
   inbox : @async.Queue[InboundDatagram]
   mut outbox : Array[@dds_core.Effect]
   change : ChangeSignal
-  /// Signalled only when the participant graph changes or an endpoint match
-  /// count changes, so graph guard conditions do not wake on every publish
-  /// or receive.
   graph_change : ChangeSignal
   driver_done : ChangeSignal
   mut closed : Bool
