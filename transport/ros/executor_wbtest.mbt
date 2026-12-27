@@ -53,7 +53,7 @@ async test "executor delivers pub/sub across nodes and multiple subscriptions" {
       test_wait_executor_running(executor)
       assert_true(
         test_wait_until(fn() {
-          publisher.subscriber_count() > 0 &&
+          publisher.subscriber_count() >= 2 &&
           test_subscription_matched(subscription_a) &&
           test_subscription_matched(subscription_b)
         }),
@@ -761,7 +761,7 @@ async test "executor pass bounds samples per subscription and reports remaining 
       assert_true(
         test_wait_until_with_timeout(
           fn() {
-            publisher.subscriber_count() > 0 &&
+            publisher.subscriber_count() >= 2 &&
             test_subscription_matched(subscription_a) &&
             test_subscription_matched(subscription_b)
           },
