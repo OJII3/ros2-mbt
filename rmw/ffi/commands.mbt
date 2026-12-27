@@ -6,6 +6,9 @@ fn RmwState::new() -> RmwState {
     publishers: HashMap([]),
     subscriptions: HashMap([]),
     guards: HashMap([]),
+    services: HashMap([]),
+    clients: HashMap([]),
+    events: HashMap([]),
   }
 }
 
@@ -347,6 +350,382 @@ fn cmd_take(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
+fn cmd_create_service(state : RmwState, cmd : Int64) -> Unit {
+  let node = match state.nodes.get(cmd_arg(cmd, 0)) {
+    Some(value) => value
+    None => {
+      fail_message(cmd, "unknown node")
+      return
+    }
+  }
+  if node.closed {
+    fail_message(cmd, "the node is closed")
+    return
+  }
+  let qos = match read_qos_fields(cmd, 1).to_qos() {
+    Ok(value) => value
+    Err(error) => {
+      fail_command(cmd, error)
+      return
+    }
+  }
+  let options = @rmw.ServiceOptions::new(
+    decode_bytes(cmd_in_str(cmd, 0)),
+    decode_bytes(cmd_in_str(cmd, 1)),
+    decode_bytes(cmd_in_str(cmd, 2)),
+    decode_bytes(cmd_in_str(cmd, 3)),
+    qos,
+  )
+  match node.participant.create_service(options) {
+    Ok(handle) => {
+      let id = state.alloc_id()
+      state.services.set(id, { handle, closed: false, })
+      cmd_set_out_i64(cmd, 0, id)
+      cmd_set_out_bytes(cmd, 0, handle.gid().to_bytes())
+      cmd_complete(cmd, RET_OK)
+    }
+    Err(error) => fail_command(cmd, error)
+  }
+}
+
+///|
+fn cmd_destroy_service(state : RmwState, cmd : Int64) -> Unit {
+  match state.services.get(cmd_arg(cmd, 0)) {
+    Some(entry) =>
+      if !entry.closed {
+        entry.closed = true
+        ignore(entry.handle.close())
+      }
+    None => ()
+  }
+  cmd_complete(cmd, RET_OK)
+}
+
+///|
+fn cmd_create_client(state : RmwState, cmd : Int64) -> Unit {
+  let node = match state.nodes.get(cmd_arg(cmd, 0)) {
+    Some(value) => value
+    None => {
+      fail_message(cmd, "unknown node")
+      return
+    }
+  }
+  if node.closed {
+    fail_message(cmd, "the node is closed")
+    return
+  }
+  let qos = match read_qos_fields(cmd, 1).to_qos() {
+    Ok(value) => value
+    Err(error) => {
+      fail_command(cmd, error)
+      return
+    }
+  }
+  let options = @rmw.ServiceOptions::new(
+    decode_bytes(cmd_in_str(cmd, 0)),
+    decode_bytes(cmd_in_str(cmd, 1)),
+    decode_bytes(cmd_in_str(cmd, 2)),
+    decode_bytes(cmd_in_str(cmd, 3)),
+    qos,
+  )
+  match node.participant.create_client(options) {
+    Ok(handle) => {
+      let id = state.alloc_id()
+      state.clients.set(id, { handle, closed: false, })
+      cmd_set_out_i64(cmd, 0, id)
+      cmd_set_out_bytes(cmd, 0, handle.gid().to_bytes())
+      cmd_complete(cmd, RET_OK)
+    }
+    Err(error) => fail_command(cmd, error)
+  }
+}
+
+///|
+fn cmd_destroy_client(state : RmwState, cmd : Int64) -> Unit {
+  match state.clients.get(cmd_arg(cmd, 0)) {
+    Some(entry) =>
+      if !entry.closed {
+        entry.closed = true
+        ignore(entry.handle.close())
+      }
+    None => ()
+  }
+  cmd_complete(cmd, RET_OK)
+}
+
+///|
+fn cmd_send_request(state : RmwState, cmd : Int64) -> Unit {
+  match state.clients.get(cmd_arg(cmd, 0)) {
+    Some(client) => {
+      if client.closed {
+        fail_message(cmd, "the client is closed")
+        return
+      }
+      let payload = cmd_in_bytes(cmd, 0)
+      match client.handle.request_relaxed(payload) {
+        Ok(token) =>
+          match @runtime.request_token_sequence_number(token) {
+            Some(sequence) => {
+              cmd_set_out_i64(cmd, 0, sequence)
+              cmd_set_out_bytes(cmd, 0, token.to_bytes())
+              cmd_complete(cmd, RET_OK)
+            }
+            None => fail_message(cmd, "the request token is malformed")
+          }
+        Err(error) => fail_command(cmd, error)
+      }
+    }
+    None => fail_message(cmd, "unknown client")
+  }
+}
+
+///|
+fn cmd_take_request(state : RmwState, cmd : Int64) -> Unit {
+  match state.services.get(cmd_arg(cmd, 0)) {
+    Some(service) => {
+      if service.closed {
+        cmd_set_out_i64(cmd, 0, 0L)
+        cmd_complete(cmd, RET_OK)
+        return
+      }
+      match service.handle.try_take_request_with_info() {
+        Ok(None) => {
+          cmd_set_out_i64(cmd, 0, 0L)
+          cmd_complete(cmd, RET_OK)
+        }
+        Ok(Some(sample)) => {
+          let info = sample.info()
+          let request_id = sample.request_id()
+          cmd_set_out_i64(cmd, 0, 1L)
+          cmd_set_out_i64(cmd, 1, request_id.sequence_number())
+          cmd_set_out_i64(cmd, 2, info.source_timestamp_ns())
+          cmd_set_out_i64(cmd, 3, info.reception_timestamp_ns())
+          cmd_set_out_bytes(cmd, 0, sample.request().payload())
+          cmd_set_out_bytes(cmd, 1, request_id.writer_gid().to_bytes())
+          cmd_set_out_bytes(cmd, 2, sample.request().token().to_bytes())
+          cmd_complete(cmd, RET_OK)
+        }
+        Err(error) =>
+          match error.kind() {
+            InvalidState => {
+              cmd_set_out_i64(cmd, 0, 0L)
+              cmd_complete(cmd, RET_OK)
+            }
+            _ => fail_command(cmd, error)
+          }
+      }
+    }
+    None => fail_message(cmd, "unknown service")
+  }
+}
+
+///|
+fn cmd_send_response(state : RmwState, cmd : Int64) -> Unit {
+  match state.services.get(cmd_arg(cmd, 0)) {
+    Some(service) => {
+      if service.closed {
+        fail_message(cmd, "the service is closed")
+        return
+      }
+      let token = @rmw.RequestToken::new(cmd_in_bytes(cmd, 0))
+      let request = @rmw.ServiceRequest::new(b"", token)
+      match service.handle.respond(request, cmd_in_bytes(cmd, 1)) {
+        Ok(_) => cmd_complete(cmd, RET_OK)
+        Err(error) => fail_command(cmd, error)
+      }
+    }
+    None => fail_message(cmd, "unknown service")
+  }
+}
+
+///|
+fn cmd_take_response(state : RmwState, cmd : Int64) -> Unit {
+  match state.clients.get(cmd_arg(cmd, 0)) {
+    Some(client) => {
+      if client.closed {
+        cmd_set_out_i64(cmd, 0, 2L)
+        cmd_complete(cmd, RET_OK)
+        return
+      }
+      let token = @rmw.RequestToken::new(cmd_in_bytes(cmd, 0))
+      match client.handle.try_receive_response_with_info(token) {
+        Ok(None) => {
+          cmd_set_out_i64(cmd, 0, 0L)
+          cmd_complete(cmd, RET_OK)
+        }
+        Ok(Some(response)) => {
+          let info = response.sample_info()
+          let request_id = response.request_id()
+          cmd_set_out_i64(cmd, 0, 1L)
+          cmd_set_out_i64(cmd, 1, info.source_timestamp_ns())
+          cmd_set_out_i64(cmd, 2, info.reception_timestamp_ns())
+          cmd_set_out_i64(cmd, 3, request_id.sequence_number())
+          cmd_set_out_bytes(cmd, 0, response.payload())
+          cmd_set_out_bytes(cmd, 1, request_id.writer_gid().to_bytes())
+          cmd_complete(cmd, RET_OK)
+        }
+        Err(error) =>
+          match error.kind() {
+            InvalidState | InvalidArgument | Timeout => {
+              cmd_set_out_i64(cmd, 0, 2L)
+              cmd_complete(cmd, RET_OK)
+            }
+            _ => fail_command(cmd, error)
+          }
+      }
+    }
+    None => fail_message(cmd, "unknown client")
+  }
+}
+
+///|
+fn cmd_client_matched_count(state : RmwState, cmd : Int64) -> Unit {
+  match state.clients.get(cmd_arg(cmd, 0)) {
+    Some(client) =>
+      match client.handle.matched_server_count() {
+        Ok(count) => {
+          cmd_set_out_i64(cmd, 0, count.to_int64())
+          cmd_complete(cmd, RET_OK)
+        }
+        Err(error) => fail_command(cmd, error)
+      }
+    None => fail_message(cmd, "unknown client")
+  }
+}
+
+///|
+fn event_current_count(state : RmwState, event : EventState) -> Int32? {
+  if event.closed {
+    return None
+  }
+  match event.kind {
+    0 =>
+      match state.publishers.get(event.entity_id) {
+        Some(publisher) =>
+          if publisher.closed {
+            None
+          } else {
+            match publisher.handle.subscriber_count() {
+              Ok(count) => Some(count)
+              Err(_) => None
+            }
+          }
+        None => None
+      }
+    1 =>
+      match state.subscriptions.get(event.entity_id) {
+        Some(subscription) =>
+          if subscription.closed {
+            None
+          } else {
+            match subscription.handle.matched_publication_count() {
+              Ok(count) => Some(count)
+              Err(_) => None
+            }
+          }
+        None => None
+      }
+    _ => None
+  }
+}
+
+///|
+fn event_is_ready(state : RmwState, event_id : Int64) -> Bool {
+  match state.events.get(event_id) {
+    Some(event) =>
+      match event_current_count(state, event) {
+        Some(current) => current != event.last_count
+        None => false
+      }
+    None => false
+  }
+}
+
+///|
+fn cmd_create_event(state : RmwState, cmd : Int64) -> Unit {
+  let node_id = cmd_arg(cmd, 0)
+  let kind = cmd_arg(cmd, 1).to_int()
+  let entity_id = cmd_arg(cmd, 2)
+  let event_type = cmd_arg(cmd, 3).to_int()
+  let supported = (kind == 0 && event_type == 10) ||
+    (kind == 1 && event_type == 5)
+  if !supported {
+    fail_message(cmd, "unsupported event type")
+    return
+  }
+  match state.nodes.get(node_id) {
+    Some(node) =>
+      if node.closed {
+        fail_message(cmd, "the node is closed")
+        return
+      }
+    None => {
+      fail_message(cmd, "unknown node")
+      return
+    }
+  }
+  let event = EventState::{
+    node_id,
+    kind,
+    entity_id,
+    last_count: 0,
+    total_count: 0,
+    closed: false,
+  }
+  let count = match event_current_count(state, event) {
+    Some(value) => value
+    None => {
+      fail_message(cmd, "the event entity is not available")
+      return
+    }
+  }
+  event.last_count = count
+  event.total_count = count
+  let id = state.alloc_id()
+  state.events.set(id, event)
+  cmd_set_out_i64(cmd, 0, id)
+  cmd_complete(cmd, RET_OK)
+}
+
+///|
+fn cmd_destroy_event(state : RmwState, cmd : Int64) -> Unit {
+  match state.events.get(cmd_arg(cmd, 0)) {
+    Some(event) => event.closed = true
+    None => ()
+  }
+  cmd_complete(cmd, RET_OK)
+}
+
+///|
+fn cmd_take_event(state : RmwState, cmd : Int64) -> Unit {
+  match state.events.get(cmd_arg(cmd, 0)) {
+    Some(event) =>
+      match event_current_count(state, event) {
+        Some(current) =>
+          if current != event.last_count {
+            let delta = current - event.last_count
+            let increase = if delta > 0 { delta } else { 0 }
+            event.total_count += increase
+            event.last_count = current
+            cmd_set_out_i64(cmd, 0, 1L)
+            cmd_set_out_i64(cmd, 1, current.to_int64())
+            cmd_set_out_i64(cmd, 2, delta.to_int64())
+            cmd_set_out_i64(cmd, 3, event.total_count.to_int64())
+            cmd_set_out_i64(cmd, 4, increase.to_int64())
+          } else {
+            cmd_set_out_i64(cmd, 0, 0L)
+          }
+        None => cmd_set_out_i64(cmd, 0, 0L)
+      }
+    None => {
+      fail_message(cmd, "unknown event")
+      return
+    }
+  }
+  cmd_complete(cmd, RET_OK)
+}
+
+///|
 fn cmd_create_guard(state : RmwState, cmd : Int64) -> Unit {
   let condition = @runtime.GuardCondition::new()
   let id = state.alloc_id()
@@ -625,6 +1004,78 @@ async fn cmd_shutdown_context(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
+fn fill_wait_none(cmd : Int64) -> Unit {
+  for i in 0..<cmd_wait_sub_count(cmd) {
+    cmd_wait_sub_ready(cmd, i, 0)
+  }
+  for i in 0..<cmd_wait_guard_count(cmd) {
+    cmd_wait_guard_ready(cmd, i, 0)
+  }
+  for i in 0..<cmd_wait_service_count(cmd) {
+    cmd_wait_service_ready(cmd, i, 0)
+  }
+  for i in 0..<cmd_wait_client_count(cmd) {
+    cmd_wait_client_ready(cmd, i, 0)
+  }
+  for i in 0..<cmd_wait_event_count(cmd) {
+    cmd_wait_event_ready(cmd, i, 0)
+  }
+}
+
+///|
+fn fill_wait_outputs(
+  cmd : Int64,
+  ready : @runtime.WaitSetResult,
+  sub_slots : Array[Int32],
+  guard_slots : Array[Int32],
+  service_slots : Array[Int32],
+  client_slots : Array[Int32],
+  event_ready : Array[Bool],
+) -> Bool {
+  let mut any = false
+  for i in 0..<sub_slots.length() {
+    let slot = sub_slots[i]
+    let is_ready = slot >= 0 && ready.subscription_ready(slot)
+    if is_ready {
+      any = true
+    }
+    cmd_wait_sub_ready(cmd, i, if is_ready { 1 } else { 0 })
+  }
+  for i in 0..<guard_slots.length() {
+    let slot = guard_slots[i]
+    let is_ready = slot >= 0 && ready.guard_condition_ready(slot)
+    if is_ready {
+      any = true
+    }
+    cmd_wait_guard_ready(cmd, i, if is_ready { 1 } else { 0 })
+  }
+  for i in 0..<service_slots.length() {
+    let slot = service_slots[i]
+    let is_ready = slot >= 0 && ready.service_ready(slot)
+    if is_ready {
+      any = true
+    }
+    cmd_wait_service_ready(cmd, i, if is_ready { 1 } else { 0 })
+  }
+  for i in 0..<client_slots.length() {
+    let slot = client_slots[i]
+    let is_ready = slot >= 0 && ready.client_ready(slot)
+    if is_ready {
+      any = true
+    }
+    cmd_wait_client_ready(cmd, i, if is_ready { 1 } else { 0 })
+  }
+  for i in 0..<event_ready.length() {
+    let is_ready = event_ready[i]
+    if is_ready {
+      any = true
+    }
+    cmd_wait_event_ready(cmd, i, if is_ready { 1 } else { 0 })
+  }
+  any
+}
+
+///|
 fn handle_wait(state : RmwState, group : @async.TaskGroup, cmd : Int64) -> Unit {
   let timeout_ms = @c_api.wait_timeout_ms(
     cmd_arg(cmd, 0).reinterpret_as_uint64(),
@@ -641,6 +1092,24 @@ fn handle_wait(state : RmwState, group : @async.TaskGroup, cmd : Int64) -> Unit 
       None => ()
     }
   }
+  let service_count = cmd_wait_service_count(cmd)
+  let service_slots = Array::make(service_count, -1)
+  for i in 0..<service_count {
+    let id = cmd_wait_service_id(cmd, i)
+    match state.services.get(id) {
+      Some(service) => service_slots[i] = waitset.add_service(service.handle)
+      None => ()
+    }
+  }
+  let client_count = cmd_wait_client_count(cmd)
+  let client_slots = Array::make(client_count, -1)
+  for i in 0..<client_count {
+    let id = cmd_wait_client_id(cmd, i)
+    match state.clients.get(id) {
+      Some(client) => client_slots[i] = waitset.add_client(client.handle)
+      None => ()
+    }
+  }
   let guard_count = cmd_wait_guard_count(cmd)
   let guard_slots = Array::make(guard_count, -1)
   for i in 0..<guard_count {
@@ -651,7 +1120,39 @@ fn handle_wait(state : RmwState, group : @async.TaskGroup, cmd : Int64) -> Unit 
       None => ()
     }
   }
-  if waitset.subscription_count() == 0 && waitset.guard_condition_count() == 0 {
+  let event_count = cmd_wait_event_count(cmd)
+  let event_ids = Array::make(event_count, 0L)
+  let internal_nodes : Array[Int64] = []
+  for i in 0..<event_count {
+    let id = cmd_wait_event_id(cmd, i)
+    event_ids[i] = id
+    match state.events.get(id) {
+      Some(event) => {
+        let mut known = false
+        for node_id in internal_nodes {
+          if node_id == event.node_id {
+            known = true
+          }
+        }
+        if !known {
+          match state.nodes.get(event.node_id) {
+            Some(node) => {
+              internal_nodes.push(event.node_id)
+              ignore(waitset.add_guard_condition(node.graph_guard))
+            }
+            None => ()
+          }
+        }
+      }
+      None => ()
+    }
+  }
+  let has_target = waitset.subscription_count() > 0 ||
+    waitset.service_count() > 0 ||
+    waitset.client_count() > 0 ||
+    waitset.guard_condition_count() > 0 ||
+    event_count > 0
+  if !has_target {
     if timeout_ms < 0 {
       cmd_complete(cmd, RET_OK)
     } else {
@@ -662,11 +1163,27 @@ fn handle_wait(state : RmwState, group : @async.TaskGroup, cmd : Int64) -> Unit 
     }
     return
   }
-  group.spawn_bg(no_wait=true) <| () => {
-    run_wait(cmd, waitset, sub_slots, guard_slots, timeout_ms) catch {
-      err => {
-        set_error(cmd, "RMW wait task failed: " + @debug.to_string(err))
-        cmd_complete(cmd, RET_ERROR)
+  if event_count == 0 {
+    group.spawn_bg(no_wait=true) <| () => {
+      run_wait(
+        cmd, waitset, sub_slots, guard_slots, service_slots, client_slots, timeout_ms,
+      ) catch {
+        err => {
+          set_error(cmd, "RMW wait task failed: " + @debug.to_string(err))
+          cmd_complete(cmd, RET_ERROR)
+        }
+      }
+    }
+  } else {
+    group.spawn_bg(no_wait=true) <| () => {
+      run_wait_with_events(
+        state, cmd, waitset, sub_slots, guard_slots, service_slots, client_slots,
+        event_ids, timeout_ms,
+      ) catch {
+        err => {
+          set_error(cmd, "RMW wait task failed: " + @debug.to_string(err))
+          cmd_complete(cmd, RET_ERROR)
+        }
       }
     }
   }
@@ -678,6 +1195,8 @@ async fn run_wait(
   waitset : @runtime.WaitSet,
   sub_slots : Array[Int32],
   guard_slots : Array[Int32],
+  service_slots : Array[Int32],
+  client_slots : Array[Int32],
   timeout_ms : Int32,
 ) -> Unit {
   let result = if timeout_ms < 0 {
@@ -687,23 +1206,15 @@ async fn run_wait(
   }
   match result {
     Ok(ready) => {
-      let mut any = false
-      for i in 0..<sub_slots.length() {
-        let slot = sub_slots[i]
-        let is_ready = slot >= 0 && ready.subscription_ready(slot)
-        if is_ready {
-          any = true
-        }
-        cmd_wait_sub_ready(cmd, i, if is_ready { 1 } else { 0 })
-      }
-      for i in 0..<guard_slots.length() {
-        let slot = guard_slots[i]
-        let is_ready = slot >= 0 && ready.guard_condition_ready(slot)
-        if is_ready {
-          any = true
-        }
-        cmd_wait_guard_ready(cmd, i, if is_ready { 1 } else { 0 })
-      }
+      let any = fill_wait_outputs(
+        cmd,
+        ready,
+        sub_slots,
+        guard_slots,
+        service_slots,
+        client_slots,
+        [],
+      )
       if any {
         cmd_complete(cmd, RET_OK)
       } else if ready.timed_out() {
@@ -714,9 +1225,106 @@ async fn run_wait(
     }
     Err(error) =>
       match error.kind() {
-        InvalidState => cmd_complete(cmd, RET_OK)
+        InvalidState => {
+          fill_wait_none(cmd)
+          cmd_complete(cmd, RET_OK)
+        }
         _ => fail_command(cmd, error)
       }
+  }
+}
+
+///|
+async fn run_wait_with_events(
+  state : RmwState,
+  cmd : Int64,
+  waitset : @runtime.WaitSet,
+  sub_slots : Array[Int32],
+  guard_slots : Array[Int32],
+  service_slots : Array[Int32],
+  client_slots : Array[Int32],
+  event_ids : Array[Int64],
+  timeout_ms : Int32,
+) -> Unit {
+  let deadline : Int64? = if timeout_ms < 0 {
+    None
+  } else {
+    Some(@async.now() + timeout_ms.to_int64())
+  }
+  while true {
+    let event_ready : Array[Bool] = []
+    for id in event_ids {
+      event_ready.push(event_is_ready(state, id))
+    }
+    let check = match waitset.wait(timeout_ms=0) {
+      Ok(result) => result
+      Err(error) =>
+        match error.kind() {
+          InvalidState => {
+            fill_wait_none(cmd)
+            for i in 0..<event_ready.length() {
+              cmd_wait_event_ready(cmd, i, if event_ready[i] { 1 } else { 0 })
+            }
+            cmd_complete(cmd, RET_OK)
+            return
+          }
+          _ => {
+            fail_command(cmd, error)
+            return
+          }
+        }
+    }
+    if fill_wait_outputs(
+        cmd, check, sub_slots, guard_slots, service_slots, client_slots, event_ready,
+      ) {
+      cmd_complete(cmd, RET_OK)
+      return
+    }
+    let wait_result = match deadline {
+      Some(value) => {
+        let left = value - @async.now()
+        if left <= 0L {
+          fill_wait_none(cmd)
+          cmd_complete(cmd, RET_TIMEOUT)
+          return
+        }
+        let wait_ms = if left > 2147483647L {
+          2147483647
+        } else {
+          left.to_int()
+        }
+        waitset.wait(timeout_ms=wait_ms)
+      }
+      None => waitset.wait()
+    }
+    match wait_result {
+      Ok(result) =>
+        if result.timed_out() {
+          let mut ready_now = false
+          for id in event_ids {
+            if event_is_ready(state, id) {
+              ready_now = true
+            }
+          }
+          if !ready_now {
+            fill_wait_none(cmd)
+            cmd_complete(cmd, RET_TIMEOUT)
+            return
+          }
+        }
+      Err(error) =>
+        match error.kind() {
+          InvalidState => {
+            fill_wait_none(cmd)
+            cmd_complete(cmd, RET_OK)
+            return
+          }
+          _ => {
+            fail_command(cmd, error)
+            return
+          }
+        }
+    }
   }
 }
 
@@ -752,6 +1360,18 @@ async fn handle_command(
     OP_TOPICS_BY_NODE => cmd_topics_by_node(state, cmd)
     OP_SERVICES_BY_NODE => cmd_services_by_node(state, cmd)
     OP_SHUTDOWN_CONTEXT => cmd_shutdown_context(state, cmd)
+    OP_CREATE_SERVICE => cmd_create_service(state, cmd)
+    OP_DESTROY_SERVICE => cmd_destroy_service(state, cmd)
+    OP_CREATE_CLIENT => cmd_create_client(state, cmd)
+    OP_DESTROY_CLIENT => cmd_destroy_client(state, cmd)
+    OP_SEND_REQUEST => cmd_send_request(state, cmd)
+    OP_TAKE_REQUEST => cmd_take_request(state, cmd)
+    OP_SEND_RESPONSE => cmd_send_response(state, cmd)
+    OP_TAKE_RESPONSE => cmd_take_response(state, cmd)
+    OP_CLIENT_MATCHED_COUNT => cmd_client_matched_count(state, cmd)
+    OP_CREATE_EVENT => cmd_create_event(state, cmd)
+    OP_DESTROY_EVENT => cmd_destroy_event(state, cmd)
+    OP_TAKE_EVENT => cmd_take_event(state, cmd)
     _ => fail_message(cmd, "unsupported RMW command")
   }
 }

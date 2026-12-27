@@ -756,6 +756,13 @@ pub fn ClientHandle::is_active(self : ClientHandle) -> Bool {
 }
 
 ///|
+/// Return the request sequence number encoded in an RMW request token, or
+/// `None` when the token is malformed.
+pub fn request_token_sequence_number(token : @rmw.RequestToken) -> Int64? {
+  @dds_core.request_token_sequence_number(token)
+}
+
+///|
 pub struct ServiceHandle {
   priv participant : DdsParticipant
   priv id : UInt64

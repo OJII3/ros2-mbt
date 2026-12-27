@@ -85,6 +85,11 @@ add_library(rmw_fastrtps_standalone_mbt SHARED
   ${RMW_SHIM_C_SOURCES}
   ${RMW_SHIM_CXX_SOURCES})
 
+# rmw_bridge.c defines the exported rmw_* entry points without per-function
+# attributes; the version script already hides every other symbol.
+set_source_files_properties("${MOONBIT_RMW_SHIM_DIR}/rmw_bridge.c" PROPERTIES
+  COMPILE_OPTIONS "-fvisibility=default")
+
 set_target_properties(rmw_fastrtps_standalone_mbt PROPERTIES
   OUTPUT_NAME rmw_fastrtps_standalone_mbt
   C_VISIBILITY_PRESET hidden

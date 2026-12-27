@@ -44,44 +44,10 @@ rmw_borrow_loaned_message(
 }
 
 RMW_SHIM_EXPORT rmw_ret_t
-rmw_client_request_publisher_get_actual_qos(
-  const rmw_client_t * client,
-  rmw_qos_profile_t * qos)
-{
-  return RMW_RET_UNSUPPORTED;
-}
-
-RMW_SHIM_EXPORT rmw_ret_t
-rmw_client_response_subscription_get_actual_qos(
-  const rmw_client_t * client,
-  rmw_qos_profile_t * qos)
-{
-  return RMW_RET_UNSUPPORTED;
-}
-
-RMW_SHIM_EXPORT rmw_ret_t
 rmw_client_set_on_new_response_callback(
   rmw_client_t * client,
   rmw_event_callback_t callback,
   const void * user_data)
-{
-  return RMW_RET_UNSUPPORTED;
-}
-
-RMW_SHIM_EXPORT rmw_client_t *
-rmw_create_client(
-  const rmw_node_t * node,
-  const rosidl_service_type_support_t * type_support,
-  const char * service_name,
-  const rmw_qos_profile_t * qos_policies)
-{
-  return NULL;
-}
-
-RMW_SHIM_EXPORT rmw_ret_t
-rmw_destroy_client(
-  rmw_node_t * node,
-  rmw_client_t * client)
 {
   return RMW_RET_UNSUPPORTED;
 }
@@ -99,8 +65,13 @@ RMW_SHIM_EXPORT bool
 rmw_event_type_is_supported(
   rmw_event_type_t rmw_event_type)
 {
-  (void)rmw_event_type;
-  return false;
+  switch (rmw_event_type) {
+    case RMW_EVENT_PUBLICATION_MATCHED:
+    case RMW_EVENT_SUBSCRIPTION_MATCHED:
+      return true;
+    default:
+      return false;
+  }
 }
 
 RMW_SHIM_EXPORT bool
@@ -121,14 +92,6 @@ rmw_fini_publisher_allocation(
 RMW_SHIM_EXPORT rmw_ret_t
 rmw_fini_subscription_allocation(
   rmw_subscription_allocation_t * allocation)
-{
-  return RMW_RET_UNSUPPORTED;
-}
-
-RMW_SHIM_EXPORT rmw_ret_t
-rmw_get_gid_for_client(
-  const rmw_client_t * client,
-  rmw_gid_t * gid)
 {
   return RMW_RET_UNSUPPORTED;
 }
@@ -277,15 +240,6 @@ rmw_publish_loaned_message(
 }
 
 RMW_SHIM_EXPORT rmw_ret_t
-rmw_publisher_event_init(
-  rmw_event_t * rmw_event,
-  const rmw_publisher_t * publisher,
-  rmw_event_type_t event_type)
-{
-  return RMW_RET_UNSUPPORTED;
-}
-
-RMW_SHIM_EXPORT rmw_ret_t
 rmw_publisher_get_network_flow_endpoints(
   const rmw_publisher_t * publisher,
   rcutils_allocator_t * allocator,
@@ -319,24 +273,6 @@ rmw_return_loaned_message_from_subscription(
 }
 
 RMW_SHIM_EXPORT rmw_ret_t
-rmw_send_request(
-  const rmw_client_t * client,
-  const void * ros_request,
-  int64_t * sequence_id)
-{
-  return RMW_RET_UNSUPPORTED;
-}
-
-RMW_SHIM_EXPORT rmw_ret_t
-rmw_send_response(
-  const rmw_service_t * service,
-  rmw_request_id_t * request_header,
-  void * ros_response)
-{
-  return RMW_RET_UNSUPPORTED;
-}
-
-RMW_SHIM_EXPORT rmw_ret_t
 rmw_serialization_support_init(
   const char * serialization_lib_name,
   rcutils_allocator_t * allocator,
@@ -346,28 +282,10 @@ rmw_serialization_support_init(
 }
 
 RMW_SHIM_EXPORT rmw_ret_t
-rmw_service_server_is_available(
-  const rmw_node_t * node,
-  const rmw_client_t * client,
-  bool * is_available)
-{
-  return RMW_RET_UNSUPPORTED;
-}
-
-RMW_SHIM_EXPORT rmw_ret_t
 rmw_service_set_on_new_request_callback(
   rmw_service_t * service,
   rmw_event_callback_t callback,
   const void * user_data)
-{
-  return RMW_RET_UNSUPPORTED;
-}
-
-RMW_SHIM_EXPORT rmw_ret_t
-rmw_subscription_event_init(
-  rmw_event_t * rmw_event,
-  const rmw_subscription_t * subscription,
-  rmw_event_type_t event_type)
 {
   return RMW_RET_UNSUPPORTED;
 }
@@ -429,15 +347,6 @@ rmw_take_dynamic_message_with_info(
 }
 
 RMW_SHIM_EXPORT rmw_ret_t
-rmw_take_event(
-  const rmw_event_t * event_handle,
-  void * event_info,
-  bool * taken)
-{
-  return RMW_RET_UNSUPPORTED;
-}
-
-RMW_SHIM_EXPORT rmw_ret_t
 rmw_take_loaned_message(
   const rmw_subscription_t * subscription,
   void ** loaned_message,
@@ -454,26 +363,6 @@ rmw_take_loaned_message_with_info(
   bool * taken,
   rmw_message_info_t * message_info,
   rmw_subscription_allocation_t * allocation)
-{
-  return RMW_RET_UNSUPPORTED;
-}
-
-RMW_SHIM_EXPORT rmw_ret_t
-rmw_take_request(
-  const rmw_service_t * service,
-  rmw_service_info_t * request_header,
-  void * ros_request,
-  bool * taken)
-{
-  return RMW_RET_UNSUPPORTED;
-}
-
-RMW_SHIM_EXPORT rmw_ret_t
-rmw_take_response(
-  const rmw_client_t * client,
-  rmw_service_info_t * request_header,
-  void * ros_response,
-  bool * taken)
 {
   return RMW_RET_UNSUPPORTED;
 }

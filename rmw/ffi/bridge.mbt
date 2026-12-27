@@ -74,6 +74,45 @@ extern "C" fn cmd_wait_guard_ready(
 ) -> Unit = "mbt_rmw_cmd_wait_guard_ready"
 
 ///|
+extern "C" fn cmd_wait_service_count(cmd : Int64) -> Int32 = "mbt_rmw_cmd_wait_service_count"
+
+///|
+extern "C" fn cmd_wait_service_id(cmd : Int64, index : Int32) -> Int64 = "mbt_rmw_cmd_wait_service_id"
+
+///|
+extern "C" fn cmd_wait_service_ready(
+  cmd : Int64,
+  index : Int32,
+  ready : Int32,
+) -> Unit = "mbt_rmw_cmd_wait_service_ready"
+
+///|
+extern "C" fn cmd_wait_client_count(cmd : Int64) -> Int32 = "mbt_rmw_cmd_wait_client_count"
+
+///|
+extern "C" fn cmd_wait_client_id(cmd : Int64, index : Int32) -> Int64 = "mbt_rmw_cmd_wait_client_id"
+
+///|
+extern "C" fn cmd_wait_client_ready(
+  cmd : Int64,
+  index : Int32,
+  ready : Int32,
+) -> Unit = "mbt_rmw_cmd_wait_client_ready"
+
+///|
+extern "C" fn cmd_wait_event_count(cmd : Int64) -> Int32 = "mbt_rmw_cmd_wait_event_count"
+
+///|
+extern "C" fn cmd_wait_event_id(cmd : Int64, index : Int32) -> Int64 = "mbt_rmw_cmd_wait_event_id"
+
+///|
+extern "C" fn cmd_wait_event_ready(
+  cmd : Int64,
+  index : Int32,
+  ready : Int32,
+) -> Unit = "mbt_rmw_cmd_wait_event_ready"
+
+///|
 extern "C" fn record_begin(cmd : Int64, kind : Int32) -> Unit = "mbt_rmw_record_begin"
 
 ///|

@@ -27,6 +27,8 @@ pub const DEFAULT_SPDP_ANNOUNCE_INTERVAL_MS : Int64 = 1000
 
 pub fn related_endpoint_guid(@discovery.SedpEndpointData) -> Result[@OJII3/ros2-mbt/rtps/core.Guid?, @errors.RosError]
 
+pub fn request_token_sequence_number(@rmw.RequestToken) -> Int64?
+
 pub fn rmw_graph_from_endpoints(Array[@rmw_dds_common.ParticipantEntitiesInfo], Array[@discovery.SedpEndpointData]) -> @rmw.Graph
 
 pub fn rmw_qos_from_sedp(@discovery.SedpQos) -> Result[@rmw.Qos, @errors.RosError]

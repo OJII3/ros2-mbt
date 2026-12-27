@@ -121,6 +121,9 @@ jobs:
       - name: Test ROS 2 parameter interoperability
         run: nix develop --command just interop-podman parameter
 
+      - name: Test RMW interoperability
+        run: nix develop --command just interop-podman rmw
+
       - name: Fix build cache ownership
         if: always()
         env:
@@ -193,6 +196,9 @@ jobs:
 
       - name: Test ROS 2 parameter interoperability
         run: nix develop --command just interop-podman parameter
+
+      - name: Test RMW interoperability
+        run: nix develop --command just interop-podman rmw
 
       - name: Fix build cache ownership
         if: always()

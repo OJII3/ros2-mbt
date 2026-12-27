@@ -288,6 +288,84 @@ void mbt_rmw_cmd_wait_guard_ready(int64_t cmd_id, int32_t index, int32_t ready)
   cmd->wait_guard_ready[index] = ready != 0 ? 1 : 0;
 }
 
+int32_t mbt_rmw_cmd_wait_service_count(int64_t cmd_id)
+{
+  mbt_rmw_cmd_t *cmd = (mbt_rmw_cmd_t *)(intptr_t)cmd_id;
+  return cmd == NULL ? 0 : (int32_t)cmd->wait_service_count;
+}
+
+int64_t mbt_rmw_cmd_wait_service_id(int64_t cmd_id, int32_t index)
+{
+  mbt_rmw_cmd_t *cmd = (mbt_rmw_cmd_t *)(intptr_t)cmd_id;
+  if (cmd == NULL || index < 0 || (size_t)index >= cmd->wait_service_count) {
+    return 0;
+  }
+  return cmd->wait_service_ids[index];
+}
+
+void mbt_rmw_cmd_wait_service_ready(int64_t cmd_id, int32_t index, int32_t ready)
+{
+  mbt_rmw_cmd_t *cmd = (mbt_rmw_cmd_t *)(intptr_t)cmd_id;
+  if (cmd == NULL || cmd->wait_service_ready == NULL || index < 0 ||
+    (size_t)index >= cmd->wait_service_count)
+  {
+    return;
+  }
+  cmd->wait_service_ready[index] = ready != 0 ? 1 : 0;
+}
+
+int32_t mbt_rmw_cmd_wait_client_count(int64_t cmd_id)
+{
+  mbt_rmw_cmd_t *cmd = (mbt_rmw_cmd_t *)(intptr_t)cmd_id;
+  return cmd == NULL ? 0 : (int32_t)cmd->wait_client_count;
+}
+
+int64_t mbt_rmw_cmd_wait_client_id(int64_t cmd_id, int32_t index)
+{
+  mbt_rmw_cmd_t *cmd = (mbt_rmw_cmd_t *)(intptr_t)cmd_id;
+  if (cmd == NULL || index < 0 || (size_t)index >= cmd->wait_client_count) {
+    return 0;
+  }
+  return cmd->wait_client_ids[index];
+}
+
+void mbt_rmw_cmd_wait_client_ready(int64_t cmd_id, int32_t index, int32_t ready)
+{
+  mbt_rmw_cmd_t *cmd = (mbt_rmw_cmd_t *)(intptr_t)cmd_id;
+  if (cmd == NULL || cmd->wait_client_ready == NULL || index < 0 ||
+    (size_t)index >= cmd->wait_client_count)
+  {
+    return;
+  }
+  cmd->wait_client_ready[index] = ready != 0 ? 1 : 0;
+}
+
+int32_t mbt_rmw_cmd_wait_event_count(int64_t cmd_id)
+{
+  mbt_rmw_cmd_t *cmd = (mbt_rmw_cmd_t *)(intptr_t)cmd_id;
+  return cmd == NULL ? 0 : (int32_t)cmd->wait_event_count;
+}
+
+int64_t mbt_rmw_cmd_wait_event_id(int64_t cmd_id, int32_t index)
+{
+  mbt_rmw_cmd_t *cmd = (mbt_rmw_cmd_t *)(intptr_t)cmd_id;
+  if (cmd == NULL || index < 0 || (size_t)index >= cmd->wait_event_count) {
+    return 0;
+  }
+  return cmd->wait_event_ids[index];
+}
+
+void mbt_rmw_cmd_wait_event_ready(int64_t cmd_id, int32_t index, int32_t ready)
+{
+  mbt_rmw_cmd_t *cmd = (mbt_rmw_cmd_t *)(intptr_t)cmd_id;
+  if (cmd == NULL || cmd->wait_event_ready == NULL || index < 0 ||
+    (size_t)index >= cmd->wait_event_count)
+  {
+    return;
+  }
+  cmd->wait_event_ready[index] = ready != 0 ? 1 : 0;
+}
+
 void mbt_rmw_record_begin(int64_t cmd_id, int32_t kind)
 {
   mbt_rmw_cmd_t *cmd = (mbt_rmw_cmd_t *)(intptr_t)cmd_id;
@@ -398,6 +476,12 @@ void mbt_rmw_cmd_free(mbt_rmw_cmd_t *cmd)
   free(cmd->wait_guard_ids);
   free(cmd->wait_sub_ready);
   free(cmd->wait_guard_ready);
+  free(cmd->wait_service_ids);
+  free(cmd->wait_service_ready);
+  free(cmd->wait_client_ids);
+  free(cmd->wait_client_ready);
+  free(cmd->wait_event_ids);
+  free(cmd->wait_event_ready);
   pthread_mutex_destroy(&cmd->mutex);
   pthread_cond_destroy(&cmd->cond);
   free(cmd);
@@ -425,4 +509,3 @@ int32_t mbt_rmw_cmd_run(mbt_rmw_cmd_t *cmd)
   pthread_mutex_unlock(&cmd->mutex);
   return cmd->ret;
 }
-

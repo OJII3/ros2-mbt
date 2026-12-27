@@ -9,6 +9,7 @@ import {
 }
 
 // Values
+pub fn request_token_sequence_number(@rmw.RequestToken) -> Int64?
 
 // Errors
 

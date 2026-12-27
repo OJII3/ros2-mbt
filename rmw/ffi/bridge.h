@@ -37,6 +37,18 @@ enum {
   MBT_OP_TOPICS_BY_NODE = 20,
   MBT_OP_SERVICES_BY_NODE = 21,
   MBT_OP_SHUTDOWN_CONTEXT = 22,
+  MBT_OP_CREATE_SERVICE = 23,
+  MBT_OP_DESTROY_SERVICE = 24,
+  MBT_OP_CREATE_CLIENT = 25,
+  MBT_OP_DESTROY_CLIENT = 26,
+  MBT_OP_SEND_REQUEST = 27,
+  MBT_OP_TAKE_REQUEST = 28,
+  MBT_OP_SEND_RESPONSE = 29,
+  MBT_OP_TAKE_RESPONSE = 30,
+  MBT_OP_CLIENT_MATCHED_COUNT = 31,
+  MBT_OP_CREATE_EVENT = 32,
+  MBT_OP_DESTROY_EVENT = 33,
+  MBT_OP_TAKE_EVENT = 34,
 };
 
 enum {
@@ -108,6 +120,15 @@ typedef struct mbt_rmw_cmd {
   size_t wait_guard_count;
   uint8_t *wait_sub_ready;
   uint8_t *wait_guard_ready;
+  int64_t *wait_service_ids;
+  size_t wait_service_count;
+  uint8_t *wait_service_ready;
+  int64_t *wait_client_ids;
+  size_t wait_client_count;
+  uint8_t *wait_client_ready;
+  int64_t *wait_event_ids;
+  size_t wait_event_count;
+  uint8_t *wait_event_ready;
   int32_t ret;
   bool done;
   pthread_mutex_t mutex;

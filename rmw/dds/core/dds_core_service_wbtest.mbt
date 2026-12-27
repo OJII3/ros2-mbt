@@ -458,6 +458,18 @@ test "DdsCore service options and unknown ids are validated" {
     Err(error) => assert_eq(error.kind(), Unsupported)
     Ok(_) => fail("a non-default service QoS must be rejected")
   }
+  let parameters_options = @rmw.ServiceOptions::new(
+    "/add_two_ints",
+    "example_interfaces/srv/AddTwoInts",
+    "",
+    "",
+    @rmw.Qos::new(Reliable, Volatile, KeepLast, 1000),
+  )
+  match peer.core.create_client(parameters_options, 0L) {
+    Ok(_) => ()
+    Err(error) =>
+      fail("the parameters QoS profile must be accepted: " + error.to_string())
+  }
   let bad_hash = @rmw.ServiceOptions::new(
     "/add_two_ints",
     "example_interfaces/srv/AddTwoInts",

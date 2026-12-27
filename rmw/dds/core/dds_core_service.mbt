@@ -133,6 +133,16 @@ fn core_service_token_decode(
 }
 
 ///|
+/// Return the request sequence number encoded in an RMW request token, or
+/// `None` when the token is malformed.
+pub fn request_token_sequence_number(token : @rmw.RequestToken) -> Int64? {
+  match core_service_token_decode(token.to_bytes()) {
+    Ok(data) => Some(data.sequence_number)
+    Err(_) => None
+  }
+}
+
+///|
 fn core_service_optional_type_hash(
   hash : String,
 ) -> Result[String?, @errors.RosError] {
@@ -165,10 +175,11 @@ fn core_resolve_service_options(
       ),
     )
   }
-  if qos != @rmw.Qos::services_default() {
+  let parameters_qos = @rmw.Qos::new(Reliable, Volatile, KeepLast, 1000)
+  if qos != @rmw.Qos::services_default() && qos != parameters_qos {
     return Err(
       @errors.RosError::unsupported(
-        "only the default service QoS profile is supported for services",
+        "only the service default and parameters QoS profiles are supported for services",
       ),
     )
   }

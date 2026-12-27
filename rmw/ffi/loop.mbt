@@ -80,6 +80,42 @@ const OP_SERVICES_BY_NODE : Int32 = 21
 const OP_SHUTDOWN_CONTEXT : Int32 = 22
 
 ///|
+const OP_CREATE_SERVICE : Int32 = 23
+
+///|
+const OP_DESTROY_SERVICE : Int32 = 24
+
+///|
+const OP_CREATE_CLIENT : Int32 = 25
+
+///|
+const OP_DESTROY_CLIENT : Int32 = 26
+
+///|
+const OP_SEND_REQUEST : Int32 = 27
+
+///|
+const OP_TAKE_REQUEST : Int32 = 28
+
+///|
+const OP_SEND_RESPONSE : Int32 = 29
+
+///|
+const OP_TAKE_RESPONSE : Int32 = 30
+
+///|
+const OP_CLIENT_MATCHED_COUNT : Int32 = 31
+
+///|
+const OP_CREATE_EVENT : Int32 = 32
+
+///|
+const OP_DESTROY_EVENT : Int32 = 33
+
+///|
+const OP_TAKE_EVENT : Int32 = 34
+
+///|
 const RECORD_NODE : Int32 = 1
 
 ///|
@@ -119,10 +155,35 @@ priv struct GuardState {
 }
 
 ///|
+priv struct ServiceState {
+  handle : @runtime.ServiceHandle
+  mut closed : Bool
+}
+
+///|
+priv struct ClientState {
+  handle : @runtime.ClientHandle
+  mut closed : Bool
+}
+
+///|
+priv struct EventState {
+  node_id : Int64
+  kind : Int32
+  entity_id : Int64
+  mut last_count : Int32
+  mut total_count : Int32
+  mut closed : Bool
+}
+
+///|
 priv struct RmwState {
   mut next_id : Int64
   nodes : @hashmap.HashMap[Int64, NodeState]
   publishers : @hashmap.HashMap[Int64, PublisherState]
   subscriptions : @hashmap.HashMap[Int64, SubscriptionState]
   guards : @hashmap.HashMap[Int64, GuardState]
+  services : @hashmap.HashMap[Int64, ServiceState]
+  clients : @hashmap.HashMap[Int64, ClientState]
+  events : @hashmap.HashMap[Int64, EventState]
 }

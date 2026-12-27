@@ -37,6 +37,8 @@
 
 #include <rmw/check_type_identifiers_match.h>
 #include <rmw/error_handling.h>
+#include <rmw/event.h>
+#include <rmw/events_statuses/matched.h>
 #include <rmw/names_and_types.h>
 #include <rmw/init.h>
 #include <rmw/init_options.h>
@@ -69,6 +71,12 @@ typedef struct mbt_guard_handle {
   mbt_guard_t data;
 } mbt_guard_handle_t;
 
+typedef struct mbt_event_slot {
+  rmw_event_t event;
+  int64_t id;
+  bool active;
+} mbt_event_slot_t;
+
 typedef struct mbt_node {
   rmw_node_t node;
   int64_t id;
@@ -90,6 +98,7 @@ typedef struct mbt_publisher {
   rmw_node_t *node;
   uint8_t gid[16];
   bool has_gid;
+  mbt_event_slot_t event_slot;
 } mbt_publisher_t;
 
 typedef struct mbt_subscription {
@@ -100,14 +109,52 @@ typedef struct mbt_subscription {
   bool has_type_support;
   rmw_qos_profile_t qos;
   rmw_node_t *node;
+  mbt_event_slot_t event_slot;
 } mbt_subscription_t;
+
+typedef struct mbt_pending_token {
+  uint8_t writer_guid[16];
+  int64_t sequence_number;
+  uint8_t *token;
+  size_t token_len;
+  struct mbt_pending_token *next;
+} mbt_pending_token_t;
 
 typedef struct mbt_service {
   rmw_service_t service;
+  int64_t id;
   char *service_name;
+  mbt_ts_service_t service_type_support;
+  bool has_service_type_support;
+  mbt_ts_message_t request_type_support;
+  bool has_request_type_support;
+  mbt_ts_message_t response_type_support;
+  bool has_response_type_support;
   rmw_qos_profile_t qos;
   rmw_node_t *node;
+  uint8_t gid[16];
+  bool has_gid;
+  pthread_mutex_t pending_mutex;
+  mbt_pending_token_t *pending;
 } mbt_service_t;
+
+typedef struct mbt_client {
+  rmw_client_t client;
+  int64_t id;
+  char *service_name;
+  mbt_ts_service_t service_type_support;
+  bool has_service_type_support;
+  mbt_ts_message_t request_type_support;
+  bool has_request_type_support;
+  mbt_ts_message_t response_type_support;
+  bool has_response_type_support;
+  rmw_qos_profile_t qos;
+  rmw_node_t *node;
+  uint8_t gid[16];
+  bool has_gid;
+  pthread_mutex_t pending_mutex;
+  mbt_pending_token_t *pending;
+} mbt_client_t;
 
 typedef struct mbt_wait_set {
   rmw_wait_set_t wait_set;
@@ -263,6 +310,185 @@ static void mbt_record_qos_to_profile(const mbt_record_t *record, rmw_qos_profil
 static bool mbt_identifier_matches(const char *identifier)
 {
   return identifier != NULL && strcmp(identifier, MBT_IDENTIFIER) == 0;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Message serialization helpers                                             */
+/* ------------------------------------------------------------------------- */
+
+static rmw_ret_t mbt_serialize_message(
+  const mbt_ts_message_t * type_support,
+  const void * ros_message,
+  uint8_t ** out_buffer,
+  size_t * out_length)
+{
+  uint32_t size = mbt_ts_get_serialized_size(type_support, ros_message);
+  if (size == 0) {
+    RMW_SET_ERROR_MSG("failed to compute serialized message size");
+    return RMW_RET_ERROR;
+  }
+  uint8_t *buffer = malloc(size);
+  if (buffer == NULL) {
+    RMW_SET_ERROR_MSG("failed to allocate serialized message buffer");
+    return RMW_RET_BAD_ALLOC;
+  }
+  size_t length = 0;
+  if (!mbt_ts_serialize(type_support, ros_message, buffer, size, &length)) {
+    free(buffer);
+    RMW_SET_ERROR_MSG("failed to serialize message");
+    return RMW_RET_ERROR;
+  }
+  *out_buffer = buffer;
+  *out_length = length;
+  return RMW_RET_OK;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Pending request token tables                                              */
+/* ------------------------------------------------------------------------- */
+
+static void mbt_pending_clear(mbt_pending_token_t ** list)
+{
+  mbt_pending_token_t * node = *list;
+  while (node != NULL) {
+    mbt_pending_token_t * next = node->next;
+    free(node->token);
+    free(node);
+    node = next;
+  }
+  *list = NULL;
+}
+
+static bool mbt_pending_add(
+  mbt_pending_token_t ** list,
+  const uint8_t * writer_guid,
+  size_t writer_guid_len,
+  int64_t sequence_number,
+  const uint8_t * token,
+  size_t token_len)
+{
+  mbt_pending_token_t * node = calloc(1, sizeof(mbt_pending_token_t));
+  if (node == NULL) {
+    return false;
+  }
+  node->token = malloc(token_len);
+  if (node->token == NULL) {
+    free(node);
+    return false;
+  }
+  memcpy(node->token, token, token_len);
+  node->token_len = token_len;
+  size_t copy = writer_guid_len < 16 ? writer_guid_len : 16;
+  memset(node->writer_guid, 0, sizeof(node->writer_guid));
+  if (copy > 0) {
+    memcpy(node->writer_guid, writer_guid, copy);
+  }
+  node->sequence_number = sequence_number;
+  node->next = *list;
+  *list = node;
+  return true;
+}
+
+static mbt_pending_token_t * mbt_pending_find(
+  mbt_pending_token_t * list,
+  const uint8_t * writer_guid,
+  size_t writer_guid_len,
+  int64_t sequence_number)
+{
+  size_t copy = writer_guid_len < 16 ? writer_guid_len : 16;
+  for (mbt_pending_token_t * node = list; node != NULL; node = node->next) {
+    if (node->sequence_number != sequence_number) {
+      continue;
+    }
+    if (copy > 0 && memcmp(node->writer_guid, writer_guid, copy) != 0) {
+      continue;
+    }
+    return node;
+  }
+  return NULL;
+}
+
+static void mbt_pending_remove(
+  mbt_pending_token_t ** list,
+  mbt_pending_token_t * target)
+{
+  mbt_pending_token_t ** cursor = list;
+  while (*cursor != NULL) {
+    if (*cursor == target) {
+      *cursor = target->next;
+      free(target->token);
+      free(target);
+      return;
+    }
+    cursor = &(*cursor)->next;
+  }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Event slots                                                               */
+/* ------------------------------------------------------------------------- */
+
+static void mbt_destroy_event_slot(mbt_event_slot_t * slot)
+{
+  if (!slot->active) {
+    return;
+  }
+  mbt_rmw_cmd_t * cmd = mbt_rmw_cmd_new(MBT_OP_DESTROY_EVENT);
+  if (cmd != NULL) {
+    cmd->args[0] = slot->id;
+    (void)mbt_rmw_cmd_run(cmd);
+    mbt_rmw_cmd_free(cmd);
+  }
+  slot->active = false;
+  slot->id = 0;
+  memset(&slot->event, 0, sizeof(slot->event));
+}
+
+static rmw_ret_t mbt_event_init_common(
+  rmw_event_t * rmw_event,
+  mbt_event_slot_t * slot,
+  const rmw_node_t * node,
+  int64_t entity_id,
+  int32_t kind,
+  rmw_event_type_t event_type,
+  rmw_event_type_t supported_type)
+{
+  RMW_CHECK_ARGUMENT_FOR_NULL(rmw_event, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(node, RMW_RET_INVALID_ARGUMENT);
+  if (event_type != supported_type) {
+    RMW_SET_ERROR_MSG("event type is not supported");
+    return RMW_RET_UNSUPPORTED;
+  }
+  mbt_node_t * node_wrapper = (mbt_node_t *)node->data;
+  if (node_wrapper == NULL) {
+    RMW_SET_ERROR_MSG("node is invalid");
+    return RMW_RET_ERROR;
+  }
+  mbt_destroy_event_slot(slot);
+  mbt_rmw_cmd_t * cmd = mbt_rmw_cmd_new(MBT_OP_CREATE_EVENT);
+  if (cmd == NULL) {
+    RMW_SET_ERROR_MSG("failed to allocate create event command");
+    return RMW_RET_BAD_ALLOC;
+  }
+  cmd->args[0] = node_wrapper->id;
+  cmd->args[1] = kind;
+  cmd->args[2] = entity_id;
+  cmd->args[3] = (int64_t)event_type;
+  int32_t ret = mbt_rmw_cmd_run(cmd);
+  if (ret != MBT_RET_OK) {
+    mbt_set_cmd_error(cmd);
+    mbt_rmw_cmd_free(cmd);
+    return (rmw_ret_t)ret;
+  }
+  int64_t event_id = cmd->out_i64[0];
+  mbt_rmw_cmd_free(cmd);
+  slot->id = event_id;
+  slot->active = true;
+  slot->event.implementation_identifier = MBT_IDENTIFIER;
+  slot->event.data = slot;
+  slot->event.event_type = event_type;
+  *rmw_event = slot->event;
+  return RMW_RET_OK;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -878,6 +1104,7 @@ rmw_ret_t rmw_destroy_publisher(rmw_node_t * node, rmw_publisher_t * publisher)
     }
     mbt_rmw_cmd_free(cmd);
   }
+  mbt_destroy_event_slot(&wrapper->event_slot);
   rcutils_allocator_t allocator = rcutils_get_default_allocator();
   allocator.deallocate(wrapper->topic_name, allocator.state);
   free(wrapper);
@@ -981,6 +1208,7 @@ rmw_ret_t rmw_destroy_subscription(
     }
     mbt_rmw_cmd_free(cmd);
   }
+  mbt_destroy_event_slot(&wrapper->event_slot);
   rcutils_allocator_t allocator = rcutils_get_default_allocator();
   allocator.deallocate(wrapper->topic_name, allocator.state);
   free(wrapper);
@@ -1578,7 +1806,7 @@ rmw_wait_set_t * rmw_create_wait_set(rmw_context_t * context, size_t max_conditi
     RMW_SET_ERROR_MSG("context implementation identifier does not match");
     return NULL;
   }
-  if (context->impl == NULL || context->impl->shutdown) {
+  if (context->impl == NULL) {
     RMW_SET_ERROR_MSG("context is not valid");
     return NULL;
   }
@@ -1619,12 +1847,27 @@ rmw_ret_t rmw_wait(
   size_t sub_count = subscriptions != NULL ? subscriptions->subscriber_count : 0;
   size_t guard_count = guard_conditions != NULL ?
     guard_conditions->guard_condition_count : 0;
+  size_t service_count = services != NULL ? services->service_count : 0;
+  size_t client_count = clients != NULL ? clients->client_count : 0;
+  size_t event_count = events != NULL ? events->event_count : 0;
   if (sub_count > 0 && subscriptions->subscribers == NULL) {
     RMW_SET_ERROR_MSG("subscriptions array is null");
     return RMW_RET_INVALID_ARGUMENT;
   }
   if (guard_count > 0 && guard_conditions->guard_conditions == NULL) {
     RMW_SET_ERROR_MSG("guard conditions array is null");
+    return RMW_RET_INVALID_ARGUMENT;
+  }
+  if (service_count > 0 && services->services == NULL) {
+    RMW_SET_ERROR_MSG("services array is null");
+    return RMW_RET_INVALID_ARGUMENT;
+  }
+  if (client_count > 0 && clients->clients == NULL) {
+    RMW_SET_ERROR_MSG("clients array is null");
+    return RMW_RET_INVALID_ARGUMENT;
+  }
+  if (event_count > 0 && events->events == NULL) {
+    RMW_SET_ERROR_MSG("events array is null");
     return RMW_RET_INVALID_ARGUMENT;
   }
   mbt_rmw_cmd_t *cmd = mbt_rmw_cmd_new(MBT_OP_WAIT);
@@ -1676,6 +1919,64 @@ rmw_ret_t rmw_wait(
       cmd->wait_guard_ids[i] = wrapper->id;
     }
   }
+  if (service_count > 0) {
+    cmd->wait_service_ids = calloc(service_count, sizeof(int64_t));
+    cmd->wait_service_ready = calloc(service_count, sizeof(uint8_t));
+    if (cmd->wait_service_ids == NULL || cmd->wait_service_ready == NULL) {
+      mbt_rmw_cmd_free(cmd);
+      return RMW_RET_BAD_ALLOC;
+    }
+    cmd->wait_service_count = service_count;
+    for (size_t i = 0; i < service_count; i++) {
+      void *entry = services->services[i];
+      if (entry == NULL) {
+        mbt_rmw_cmd_free(cmd);
+        RMW_SET_ERROR_MSG("service entry is null");
+        return RMW_RET_INVALID_ARGUMENT;
+      }
+      mbt_service_t *wrapper = (mbt_service_t *)entry;
+      cmd->wait_service_ids[i] = wrapper->id;
+    }
+  }
+  if (client_count > 0) {
+    cmd->wait_client_ids = calloc(client_count, sizeof(int64_t));
+    cmd->wait_client_ready = calloc(client_count, sizeof(uint8_t));
+    if (cmd->wait_client_ids == NULL || cmd->wait_client_ready == NULL) {
+      mbt_rmw_cmd_free(cmd);
+      return RMW_RET_BAD_ALLOC;
+    }
+    cmd->wait_client_count = client_count;
+    for (size_t i = 0; i < client_count; i++) {
+      void *entry = clients->clients[i];
+      if (entry == NULL) {
+        mbt_rmw_cmd_free(cmd);
+        RMW_SET_ERROR_MSG("client entry is null");
+        return RMW_RET_INVALID_ARGUMENT;
+      }
+      mbt_client_t *wrapper = (mbt_client_t *)entry;
+      cmd->wait_client_ids[i] = wrapper->id;
+    }
+  }
+  if (event_count > 0) {
+    cmd->wait_event_ids = calloc(event_count, sizeof(int64_t));
+    cmd->wait_event_ready = calloc(event_count, sizeof(uint8_t));
+    if (cmd->wait_event_ids == NULL || cmd->wait_event_ready == NULL) {
+      mbt_rmw_cmd_free(cmd);
+      return RMW_RET_BAD_ALLOC;
+    }
+    cmd->wait_event_count = event_count;
+    for (size_t i = 0; i < event_count; i++) {
+      void *entry = events->events[i];
+      if (entry == NULL) {
+        continue;
+      }
+      rmw_event_t *event = (rmw_event_t *)entry;
+      mbt_event_slot_t *slot = (mbt_event_slot_t *)event->data;
+      if (slot != NULL) {
+        cmd->wait_event_ids[i] = slot->id;
+      }
+    }
+  }
   int32_t ret = mbt_rmw_cmd_run(cmd);
   if (ret == MBT_RET_ERROR) {
     mbt_set_cmd_error(cmd);
@@ -1691,20 +1992,20 @@ rmw_ret_t rmw_wait(
         guard_conditions->guard_conditions[i] = NULL;
       }
     }
-  }
-  if (services != NULL && services->services != NULL) {
-    for (size_t i = 0; i < services->service_count; i++) {
-      services->services[i] = NULL;
+    for (size_t i = 0; i < service_count; i++) {
+      if (cmd->wait_service_ready[i] == 0) {
+        services->services[i] = NULL;
+      }
     }
-  }
-  if (clients != NULL && clients->clients != NULL) {
-    for (size_t i = 0; i < clients->client_count; i++) {
-      clients->clients[i] = NULL;
+    for (size_t i = 0; i < client_count; i++) {
+      if (cmd->wait_client_ready[i] == 0) {
+        clients->clients[i] = NULL;
+      }
     }
-  }
-  if (events != NULL && events->events != NULL) {
-    for (size_t i = 0; i < events->event_count; i++) {
-      events->events[i] = NULL;
+    for (size_t i = 0; i < event_count; i++) {
+      if (cmd->wait_event_ready[i] == 0) {
+        events->events[i] = NULL;
+      }
     }
   }
   mbt_rmw_cmd_free(cmd);
@@ -1712,8 +2013,26 @@ rmw_ret_t rmw_wait(
 }
 
 /* ------------------------------------------------------------------------- */
-/* Services (minimal handles so rclcpp nodes can be constructed)             */
+/* Services and clients                                                      */
 /* ------------------------------------------------------------------------- */
+
+static bool mbt_init_service_type_support(
+  const rosidl_service_type_support_t * type_support,
+  mbt_ts_service_t * service_ts,
+  mbt_ts_message_t * request_ts,
+  mbt_ts_message_t * response_ts)
+{
+  if (mbt_ts_service_init(type_support, service_ts) != 0) {
+    return false;
+  }
+  if (mbt_ts_service_request(service_ts, request_ts) != 0) {
+    return false;
+  }
+  if (mbt_ts_service_response(service_ts, response_ts) != 0) {
+    return false;
+  }
+  return true;
+}
 
 rmw_service_t * rmw_create_service(
   const rmw_node_t * node,
@@ -1722,14 +2041,19 @@ rmw_service_t * rmw_create_service(
   const rmw_qos_profile_t * qos_profile)
 {
   RMW_CHECK_ARGUMENT_FOR_NULL(node, NULL);
-  (void)type_support;
+  RMW_CHECK_ARGUMENT_FOR_NULL(type_support, NULL);
   RMW_CHECK_ARGUMENT_FOR_NULL(service_name, NULL);
   RMW_CHECK_ARGUMENT_FOR_NULL(qos_profile, NULL);
   if (!mbt_identifier_matches(node->implementation_identifier)) {
     RMW_SET_ERROR_MSG("node implementation identifier does not match");
     return NULL;
   }
-  mbt_service_t *service = calloc(1, sizeof(mbt_service_t));
+  mbt_node_t * node_wrapper = (mbt_node_t *)node->data;
+  if (node_wrapper == NULL) {
+    RMW_SET_ERROR_MSG("node is invalid");
+    return NULL;
+  }
+  mbt_service_t * service = calloc(1, sizeof(mbt_service_t));
   if (service == NULL) {
     RMW_SET_ERROR_MSG("failed to allocate service");
     return NULL;
@@ -1741,10 +2065,66 @@ rmw_service_t * rmw_create_service(
     RMW_SET_ERROR_MSG("failed to allocate service name");
     return NULL;
   }
-  mbt_qos_fields_t fields;
-  mbt_normalize_qos(qos_profile, &fields);
-  mbt_fields_to_profile(fields.fields, &service->qos);
+  if (!mbt_init_service_type_support(
+      type_support,
+      &service->service_type_support,
+      &service->request_type_support,
+      &service->response_type_support))
+  {
+    rcutils_allocator_t allocator = rcutils_get_default_allocator();
+    allocator.deallocate(service->service_name, allocator.state);
+    free(service);
+    return NULL;
+  }
+  service->has_service_type_support = true;
+  service->has_request_type_support = true;
+  service->has_response_type_support = true;
+  const char * type_name = mbt_ts_service_type_name(&service->service_type_support);
+  const char * request_hash =
+    mbt_ts_message_type_hash(&service->request_type_support);
+  const char * response_hash =
+    mbt_ts_message_type_hash(&service->response_type_support);
+  if (type_name == NULL) {
+    rcutils_allocator_t allocator = rcutils_get_default_allocator();
+    allocator.deallocate(service->service_name, allocator.state);
+    free(service);
+    RMW_SET_ERROR_MSG("failed to resolve service type name");
+    return NULL;
+  }
+  mbt_rmw_cmd_t * cmd = mbt_rmw_cmd_new(MBT_OP_CREATE_SERVICE);
+  if (cmd == NULL) {
+    rcutils_allocator_t allocator = rcutils_get_default_allocator();
+    allocator.deallocate(service->service_name, allocator.state);
+    free(service);
+    RMW_SET_ERROR_MSG("failed to allocate create service command");
+    return NULL;
+  }
+  rmw_qos_profile_t actual_qos;
+  cmd->args[0] = node_wrapper->id;
+  mbt_fill_qos_args(cmd, 1, qos_profile, &actual_qos);
+  cmd->in_str[0] = service_name;
+  cmd->in_str[1] = type_name;
+  cmd->in_str[2] = request_hash != NULL ? request_hash : "";
+  cmd->in_str[3] = response_hash != NULL ? response_hash : "";
+  int32_t ret = mbt_rmw_cmd_run(cmd);
+  if (ret != MBT_RET_OK) {
+    mbt_set_cmd_error(cmd);
+    mbt_rmw_cmd_free(cmd);
+    rcutils_allocator_t allocator = rcutils_get_default_allocator();
+    allocator.deallocate(service->service_name, allocator.state);
+    free(service);
+    return NULL;
+  }
+  service->id = cmd->out_i64[0];
+  if (cmd->out_bytes_len[0] == 16) {
+    memcpy(service->gid, cmd->out_bytes[0], 16);
+    service->has_gid = true;
+  }
+  mbt_rmw_cmd_free(cmd);
+  service->qos = actual_qos;
   service->node = (rmw_node_t *)node;
+  pthread_mutex_init(&service->pending_mutex, NULL);
+  service->pending = NULL;
   service->service.implementation_identifier = MBT_IDENTIFIER;
   service->service.data = service;
   service->service.service_name = service->service_name;
@@ -1758,10 +2138,23 @@ rmw_ret_t rmw_destroy_service(rmw_node_t * node, rmw_service_t * service)
   if (!mbt_identifier_matches(service->implementation_identifier)) {
     return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
   }
-  mbt_service_t *wrapper = (mbt_service_t *)service->data;
+  mbt_service_t * wrapper = (mbt_service_t *)service->data;
   if (wrapper == NULL) {
     return RMW_RET_ERROR;
   }
+  mbt_rmw_cmd_t * cmd = mbt_rmw_cmd_new(MBT_OP_DESTROY_SERVICE);
+  if (cmd != NULL) {
+    cmd->args[0] = wrapper->id;
+    int32_t ret = mbt_rmw_cmd_run(cmd);
+    if (ret != MBT_RET_OK) {
+      mbt_set_cmd_error(cmd);
+    }
+    mbt_rmw_cmd_free(cmd);
+  }
+  pthread_mutex_lock(&wrapper->pending_mutex);
+  mbt_pending_clear(&wrapper->pending);
+  pthread_mutex_unlock(&wrapper->pending_mutex);
+  pthread_mutex_destroy(&wrapper->pending_mutex);
   rcutils_allocator_t allocator = rcutils_get_default_allocator();
   allocator.deallocate(wrapper->service_name, allocator.state);
   free(wrapper);
@@ -1777,7 +2170,7 @@ rmw_ret_t rmw_service_request_subscription_get_actual_qos(
   if (!mbt_identifier_matches(service->implementation_identifier)) {
     return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
   }
-  mbt_service_t *wrapper = (mbt_service_t *)service->data;
+  mbt_service_t * wrapper = (mbt_service_t *)service->data;
   if (wrapper == NULL) {
     return RMW_RET_ERROR;
   }
@@ -1790,6 +2183,612 @@ rmw_ret_t rmw_service_response_publisher_get_actual_qos(
   rmw_qos_profile_t * qos)
 {
   return rmw_service_request_subscription_get_actual_qos(service, qos);
+}
+
+rmw_client_t * rmw_create_client(
+  const rmw_node_t * node,
+  const rosidl_service_type_support_t * type_support,
+  const char * service_name,
+  const rmw_qos_profile_t * qos_policies)
+{
+  RMW_CHECK_ARGUMENT_FOR_NULL(node, NULL);
+  RMW_CHECK_ARGUMENT_FOR_NULL(type_support, NULL);
+  RMW_CHECK_ARGUMENT_FOR_NULL(service_name, NULL);
+  RMW_CHECK_ARGUMENT_FOR_NULL(qos_policies, NULL);
+  if (!mbt_identifier_matches(node->implementation_identifier)) {
+    RMW_SET_ERROR_MSG("node implementation identifier does not match");
+    return NULL;
+  }
+  mbt_node_t * node_wrapper = (mbt_node_t *)node->data;
+  if (node_wrapper == NULL) {
+    RMW_SET_ERROR_MSG("node is invalid");
+    return NULL;
+  }
+  mbt_client_t * client = calloc(1, sizeof(mbt_client_t));
+  if (client == NULL) {
+    RMW_SET_ERROR_MSG("failed to allocate client");
+    return NULL;
+  }
+  client->service_name = rcutils_strdup(
+    service_name, rcutils_get_default_allocator());
+  if (client->service_name == NULL) {
+    free(client);
+    RMW_SET_ERROR_MSG("failed to allocate service name");
+    return NULL;
+  }
+  if (!mbt_init_service_type_support(
+      type_support,
+      &client->service_type_support,
+      &client->request_type_support,
+      &client->response_type_support))
+  {
+    rcutils_allocator_t allocator = rcutils_get_default_allocator();
+    allocator.deallocate(client->service_name, allocator.state);
+    free(client);
+    return NULL;
+  }
+  client->has_service_type_support = true;
+  client->has_request_type_support = true;
+  client->has_response_type_support = true;
+  const char * type_name = mbt_ts_service_type_name(&client->service_type_support);
+  const char * request_hash =
+    mbt_ts_message_type_hash(&client->request_type_support);
+  const char * response_hash =
+    mbt_ts_message_type_hash(&client->response_type_support);
+  if (type_name == NULL) {
+    rcutils_allocator_t allocator = rcutils_get_default_allocator();
+    allocator.deallocate(client->service_name, allocator.state);
+    free(client);
+    RMW_SET_ERROR_MSG("failed to resolve service type name");
+    return NULL;
+  }
+  mbt_rmw_cmd_t * cmd = mbt_rmw_cmd_new(MBT_OP_CREATE_CLIENT);
+  if (cmd == NULL) {
+    rcutils_allocator_t allocator = rcutils_get_default_allocator();
+    allocator.deallocate(client->service_name, allocator.state);
+    free(client);
+    RMW_SET_ERROR_MSG("failed to allocate create client command");
+    return NULL;
+  }
+  rmw_qos_profile_t actual_qos;
+  cmd->args[0] = node_wrapper->id;
+  mbt_fill_qos_args(cmd, 1, qos_policies, &actual_qos);
+  cmd->in_str[0] = service_name;
+  cmd->in_str[1] = type_name;
+  cmd->in_str[2] = request_hash != NULL ? request_hash : "";
+  cmd->in_str[3] = response_hash != NULL ? response_hash : "";
+  int32_t ret = mbt_rmw_cmd_run(cmd);
+  if (ret != MBT_RET_OK) {
+    mbt_set_cmd_error(cmd);
+    mbt_rmw_cmd_free(cmd);
+    rcutils_allocator_t allocator = rcutils_get_default_allocator();
+    allocator.deallocate(client->service_name, allocator.state);
+    free(client);
+    return NULL;
+  }
+  client->id = cmd->out_i64[0];
+  if (cmd->out_bytes_len[0] == 16) {
+    memcpy(client->gid, cmd->out_bytes[0], 16);
+    client->has_gid = true;
+  }
+  mbt_rmw_cmd_free(cmd);
+  client->qos = actual_qos;
+  client->node = (rmw_node_t *)node;
+  pthread_mutex_init(&client->pending_mutex, NULL);
+  client->pending = NULL;
+  client->client.implementation_identifier = MBT_IDENTIFIER;
+  client->client.data = client;
+  client->client.service_name = client->service_name;
+  return &client->client;
+}
+
+rmw_ret_t rmw_destroy_client(rmw_node_t * node, rmw_client_t * client)
+{
+  (void)node;
+  RMW_CHECK_ARGUMENT_FOR_NULL(client, RMW_RET_INVALID_ARGUMENT);
+  if (!mbt_identifier_matches(client->implementation_identifier)) {
+    return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
+  }
+  mbt_client_t * wrapper = (mbt_client_t *)client->data;
+  if (wrapper == NULL) {
+    return RMW_RET_ERROR;
+  }
+  mbt_rmw_cmd_t * cmd = mbt_rmw_cmd_new(MBT_OP_DESTROY_CLIENT);
+  if (cmd != NULL) {
+    cmd->args[0] = wrapper->id;
+    int32_t ret = mbt_rmw_cmd_run(cmd);
+    if (ret != MBT_RET_OK) {
+      mbt_set_cmd_error(cmd);
+    }
+    mbt_rmw_cmd_free(cmd);
+  }
+  pthread_mutex_lock(&wrapper->pending_mutex);
+  mbt_pending_clear(&wrapper->pending);
+  pthread_mutex_unlock(&wrapper->pending_mutex);
+  pthread_mutex_destroy(&wrapper->pending_mutex);
+  rcutils_allocator_t allocator = rcutils_get_default_allocator();
+  allocator.deallocate(wrapper->service_name, allocator.state);
+  free(wrapper);
+  return RMW_RET_OK;
+}
+
+rmw_ret_t rmw_client_request_publisher_get_actual_qos(
+  const rmw_client_t * client,
+  rmw_qos_profile_t * qos)
+{
+  RMW_CHECK_ARGUMENT_FOR_NULL(client, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(qos, RMW_RET_INVALID_ARGUMENT);
+  if (!mbt_identifier_matches(client->implementation_identifier)) {
+    return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
+  }
+  mbt_client_t * wrapper = (mbt_client_t *)client->data;
+  if (wrapper == NULL) {
+    return RMW_RET_ERROR;
+  }
+  *qos = wrapper->qos;
+  return RMW_RET_OK;
+}
+
+rmw_ret_t rmw_client_response_subscription_get_actual_qos(
+  const rmw_client_t * client,
+  rmw_qos_profile_t * qos)
+{
+  return rmw_client_request_publisher_get_actual_qos(client, qos);
+}
+
+rmw_ret_t rmw_get_gid_for_client(
+  const rmw_client_t * client,
+  rmw_gid_t * gid)
+{
+  RMW_CHECK_ARGUMENT_FOR_NULL(client, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(gid, RMW_RET_INVALID_ARGUMENT);
+  if (!mbt_identifier_matches(client->implementation_identifier)) {
+    return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
+  }
+  mbt_client_t * wrapper = (mbt_client_t *)client->data;
+  if (wrapper == NULL) {
+    return RMW_RET_ERROR;
+  }
+  gid->implementation_identifier = MBT_IDENTIFIER;
+  memset(gid->data, 0, RMW_GID_STORAGE_SIZE);
+  if (wrapper->has_gid) {
+    memcpy(gid->data, wrapper->gid, 16);
+  }
+  return RMW_RET_OK;
+}
+
+rmw_ret_t rmw_send_request(
+  const rmw_client_t * client,
+  const void * ros_request,
+  int64_t * sequence_id)
+{
+  RMW_CHECK_ARGUMENT_FOR_NULL(client, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(ros_request, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(sequence_id, RMW_RET_INVALID_ARGUMENT);
+  if (!mbt_identifier_matches(client->implementation_identifier)) {
+    return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
+  }
+  mbt_client_t * wrapper = (mbt_client_t *)client->data;
+  if (wrapper == NULL || !wrapper->has_request_type_support) {
+    RMW_SET_ERROR_MSG("client has no request type support");
+    return RMW_RET_ERROR;
+  }
+  uint8_t * buffer = NULL;
+  size_t length = 0;
+  rmw_ret_t ret = mbt_serialize_message(
+    &wrapper->request_type_support, ros_request, &buffer, &length);
+  if (ret != RMW_RET_OK) {
+    return ret;
+  }
+  mbt_rmw_cmd_t * cmd = mbt_rmw_cmd_new(MBT_OP_SEND_REQUEST);
+  if (cmd == NULL) {
+    free(buffer);
+    RMW_SET_ERROR_MSG("failed to allocate send request command");
+    return RMW_RET_BAD_ALLOC;
+  }
+  cmd->args[0] = wrapper->id;
+  cmd->in_buf[0] = buffer;
+  cmd->in_buf_len[0] = length;
+  int32_t cmd_ret = mbt_rmw_cmd_run(cmd);
+  if (cmd_ret != MBT_RET_OK) {
+    mbt_set_cmd_error(cmd);
+    mbt_rmw_cmd_free(cmd);
+    free(buffer);
+    return (rmw_ret_t)cmd_ret;
+  }
+  if (cmd->out_bytes_len[0] == 0) {
+    mbt_rmw_cmd_free(cmd);
+    free(buffer);
+    RMW_SET_ERROR_MSG("the service request token is missing");
+    return RMW_RET_ERROR;
+  }
+  int64_t sequence = cmd->out_i64[0];
+  pthread_mutex_lock(&wrapper->pending_mutex);
+  bool added = mbt_pending_add(
+    &wrapper->pending,
+    wrapper->gid,
+    sizeof(wrapper->gid),
+    sequence,
+    (const uint8_t *)cmd->out_bytes[0],
+    cmd->out_bytes_len[0]);
+  pthread_mutex_unlock(&wrapper->pending_mutex);
+  mbt_rmw_cmd_free(cmd);
+  free(buffer);
+  if (!added) {
+    RMW_SET_ERROR_MSG("failed to track the service request token");
+    return RMW_RET_BAD_ALLOC;
+  }
+  *sequence_id = sequence;
+  return RMW_RET_OK;
+}
+
+rmw_ret_t rmw_take_request(
+  const rmw_service_t * service,
+  rmw_service_info_t * request_header,
+  void * ros_request,
+  bool * taken)
+{
+  RMW_CHECK_ARGUMENT_FOR_NULL(service, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(request_header, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(ros_request, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(taken, RMW_RET_INVALID_ARGUMENT);
+  if (!mbt_identifier_matches(service->implementation_identifier)) {
+    return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
+  }
+  mbt_service_t * wrapper = (mbt_service_t *)service->data;
+  if (wrapper == NULL || !wrapper->has_request_type_support) {
+    RMW_SET_ERROR_MSG("service has no request type support");
+    return RMW_RET_ERROR;
+  }
+  *taken = false;
+  mbt_rmw_cmd_t * cmd = mbt_rmw_cmd_new(MBT_OP_TAKE_REQUEST);
+  if (cmd == NULL) {
+    return RMW_RET_BAD_ALLOC;
+  }
+  cmd->args[0] = wrapper->id;
+  int32_t ret = mbt_rmw_cmd_run(cmd);
+  if (ret != MBT_RET_OK) {
+    mbt_set_cmd_error(cmd);
+    mbt_rmw_cmd_free(cmd);
+    return (rmw_ret_t)ret;
+  }
+  if (cmd->out_i64[0] == 0) {
+    mbt_rmw_cmd_free(cmd);
+    return RMW_RET_OK;
+  }
+  const uint8_t * payload = (const uint8_t *)cmd->out_bytes[0];
+  size_t payload_len = cmd->out_bytes_len[0];
+  if (!mbt_ts_deserialize(
+      &wrapper->request_type_support, payload, payload_len, ros_request))
+  {
+    mbt_rmw_cmd_free(cmd);
+    RMW_SET_ERROR_MSG("failed to deserialize service request");
+    return RMW_RET_ERROR;
+  }
+  int64_t sequence = cmd->out_i64[1];
+  int64_t source_timestamp = cmd->out_i64[2];
+  int64_t received_timestamp = cmd->out_i64[3];
+  const uint8_t * writer_guid = (const uint8_t *)cmd->out_bytes[1];
+  size_t writer_guid_len = cmd->out_bytes_len[1];
+  const uint8_t * token = (const uint8_t *)cmd->out_bytes[2];
+  size_t token_len = cmd->out_bytes_len[2];
+  if (token_len == 0) {
+    mbt_rmw_cmd_free(cmd);
+    RMW_SET_ERROR_MSG("the service request token is missing");
+    return RMW_RET_ERROR;
+  }
+  pthread_mutex_lock(&wrapper->pending_mutex);
+  bool added = mbt_pending_add(
+    &wrapper->pending,
+    writer_guid,
+    writer_guid_len,
+    sequence,
+    token,
+    token_len);
+  pthread_mutex_unlock(&wrapper->pending_mutex);
+  memset(request_header, 0, sizeof(*request_header));
+  request_header->source_timestamp = (rmw_time_point_value_t)source_timestamp;
+  request_header->received_timestamp = (rmw_time_point_value_t)received_timestamp;
+  memset(request_header->request_id.writer_guid, 0, RMW_GID_STORAGE_SIZE);
+  size_t copy = writer_guid_len < RMW_GID_STORAGE_SIZE ?
+    writer_guid_len : RMW_GID_STORAGE_SIZE;
+  if (copy > 0 && writer_guid != NULL) {
+    memcpy(request_header->request_id.writer_guid, writer_guid, copy);
+  }
+  request_header->request_id.sequence_number = sequence;
+  mbt_rmw_cmd_free(cmd);
+  if (!added) {
+    RMW_SET_ERROR_MSG("failed to track the service request token");
+    return RMW_RET_BAD_ALLOC;
+  }
+  *taken = true;
+  return RMW_RET_OK;
+}
+
+rmw_ret_t rmw_send_response(
+  const rmw_service_t * service,
+  rmw_request_id_t * request_header,
+  void * ros_response)
+{
+  RMW_CHECK_ARGUMENT_FOR_NULL(service, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(request_header, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(ros_response, RMW_RET_INVALID_ARGUMENT);
+  if (!mbt_identifier_matches(service->implementation_identifier)) {
+    return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
+  }
+  mbt_service_t * wrapper = (mbt_service_t *)service->data;
+  if (wrapper == NULL || !wrapper->has_response_type_support) {
+    RMW_SET_ERROR_MSG("service has no response type support");
+    return RMW_RET_ERROR;
+  }
+  uint8_t * buffer = NULL;
+  size_t length = 0;
+  rmw_ret_t ret = mbt_serialize_message(
+    &wrapper->response_type_support, ros_response, &buffer, &length);
+  if (ret != RMW_RET_OK) {
+    return ret;
+  }
+  pthread_mutex_lock(&wrapper->pending_mutex);
+  mbt_pending_token_t * node = mbt_pending_find(
+    wrapper->pending,
+    request_header->writer_guid,
+    RMW_GID_STORAGE_SIZE,
+    request_header->sequence_number);
+  if (node == NULL) {
+    pthread_mutex_unlock(&wrapper->pending_mutex);
+    free(buffer);
+    RMW_SET_ERROR_MSG("unknown service request id");
+    return RMW_RET_ERROR;
+  }
+  mbt_rmw_cmd_t * cmd = mbt_rmw_cmd_new(MBT_OP_SEND_RESPONSE);
+  if (cmd == NULL) {
+    pthread_mutex_unlock(&wrapper->pending_mutex);
+    free(buffer);
+    return RMW_RET_BAD_ALLOC;
+  }
+  cmd->args[0] = wrapper->id;
+  cmd->in_buf[0] = node->token;
+  cmd->in_buf_len[0] = node->token_len;
+  cmd->in_buf[1] = buffer;
+  cmd->in_buf_len[1] = length;
+  int32_t cmd_ret = mbt_rmw_cmd_run(cmd);
+  if (cmd_ret == MBT_RET_OK) {
+    mbt_pending_remove(&wrapper->pending, node);
+  } else {
+    mbt_set_cmd_error(cmd);
+  }
+  pthread_mutex_unlock(&wrapper->pending_mutex);
+  mbt_rmw_cmd_free(cmd);
+  free(buffer);
+  return (rmw_ret_t)cmd_ret;
+}
+
+rmw_ret_t rmw_take_response(
+  const rmw_client_t * client,
+  rmw_service_info_t * request_header,
+  void * ros_response,
+  bool * taken)
+{
+  RMW_CHECK_ARGUMENT_FOR_NULL(client, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(request_header, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(ros_response, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(taken, RMW_RET_INVALID_ARGUMENT);
+  if (!mbt_identifier_matches(client->implementation_identifier)) {
+    return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
+  }
+  mbt_client_t * wrapper = (mbt_client_t *)client->data;
+  if (wrapper == NULL || !wrapper->has_response_type_support) {
+    RMW_SET_ERROR_MSG("client has no response type support");
+    return RMW_RET_ERROR;
+  }
+  *taken = false;
+  pthread_mutex_lock(&wrapper->pending_mutex);
+  mbt_pending_token_t ** cursor = &wrapper->pending;
+  while (*cursor != NULL) {
+    mbt_pending_token_t * node = *cursor;
+    mbt_rmw_cmd_t * cmd = mbt_rmw_cmd_new(MBT_OP_TAKE_RESPONSE);
+    if (cmd == NULL) {
+      pthread_mutex_unlock(&wrapper->pending_mutex);
+      return RMW_RET_BAD_ALLOC;
+    }
+    cmd->args[0] = wrapper->id;
+    cmd->in_buf[0] = node->token;
+    cmd->in_buf_len[0] = node->token_len;
+    int32_t ret = mbt_rmw_cmd_run(cmd);
+    if (ret != MBT_RET_OK) {
+      mbt_set_cmd_error(cmd);
+      mbt_rmw_cmd_free(cmd);
+      pthread_mutex_unlock(&wrapper->pending_mutex);
+      return (rmw_ret_t)ret;
+    }
+    int64_t status = cmd->out_i64[0];
+    if (status == 0) {
+      mbt_rmw_cmd_free(cmd);
+      cursor = &node->next;
+      continue;
+    }
+    if (status == 2) {
+      *cursor = node->next;
+      free(node->token);
+      free(node);
+      mbt_rmw_cmd_free(cmd);
+      continue;
+    }
+    const uint8_t * payload = (const uint8_t *)cmd->out_bytes[0];
+    size_t payload_len = cmd->out_bytes_len[0];
+    if (!mbt_ts_deserialize(
+        &wrapper->response_type_support, payload, payload_len, ros_response))
+    {
+      *cursor = node->next;
+      free(node->token);
+      free(node);
+      mbt_rmw_cmd_free(cmd);
+      pthread_mutex_unlock(&wrapper->pending_mutex);
+      RMW_SET_ERROR_MSG("failed to deserialize service response");
+      return RMW_RET_ERROR;
+    }
+    memset(request_header, 0, sizeof(*request_header));
+    request_header->source_timestamp =
+      (rmw_time_point_value_t)cmd->out_i64[1];
+    request_header->received_timestamp =
+      (rmw_time_point_value_t)cmd->out_i64[2];
+    request_header->request_id.sequence_number = cmd->out_i64[3];
+    memset(request_header->request_id.writer_guid, 0, RMW_GID_STORAGE_SIZE);
+    size_t guid_len = cmd->out_bytes_len[1];
+    size_t copy = guid_len < RMW_GID_STORAGE_SIZE ?
+      guid_len : RMW_GID_STORAGE_SIZE;
+    if (copy > 0 && cmd->out_bytes[1] != NULL) {
+      memcpy(request_header->request_id.writer_guid, cmd->out_bytes[1], copy);
+    }
+    *cursor = node->next;
+    free(node->token);
+    free(node);
+    mbt_rmw_cmd_free(cmd);
+    *taken = true;
+    pthread_mutex_unlock(&wrapper->pending_mutex);
+    return RMW_RET_OK;
+  }
+  pthread_mutex_unlock(&wrapper->pending_mutex);
+  return RMW_RET_OK;
+}
+
+rmw_ret_t rmw_service_server_is_available(
+  const rmw_node_t * node,
+  const rmw_client_t * client,
+  bool * is_available)
+{
+  RMW_CHECK_ARGUMENT_FOR_NULL(node, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(client, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(is_available, RMW_RET_INVALID_ARGUMENT);
+  if (!mbt_identifier_matches(node->implementation_identifier)) {
+    return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
+  }
+  if (!mbt_identifier_matches(client->implementation_identifier)) {
+    return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
+  }
+  mbt_client_t * wrapper = (mbt_client_t *)client->data;
+  if (wrapper == NULL) {
+    return RMW_RET_ERROR;
+  }
+  mbt_rmw_cmd_t * cmd = mbt_rmw_cmd_new(MBT_OP_CLIENT_MATCHED_COUNT);
+  if (cmd == NULL) {
+    return RMW_RET_BAD_ALLOC;
+  }
+  cmd->args[0] = wrapper->id;
+  int32_t ret = mbt_rmw_cmd_run(cmd);
+  if (ret != MBT_RET_OK) {
+    mbt_set_cmd_error(cmd);
+    mbt_rmw_cmd_free(cmd);
+    return (rmw_ret_t)ret;
+  }
+  *is_available = cmd->out_i64[0] > 0;
+  mbt_rmw_cmd_free(cmd);
+  return RMW_RET_OK;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Events                                                                    */
+/* ------------------------------------------------------------------------- */
+
+rmw_ret_t rmw_publisher_event_init(
+  rmw_event_t * rmw_event,
+  const rmw_publisher_t * publisher,
+  rmw_event_type_t event_type)
+{
+  RMW_CHECK_ARGUMENT_FOR_NULL(publisher, RMW_RET_INVALID_ARGUMENT);
+  if (!mbt_identifier_matches(publisher->implementation_identifier)) {
+    return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
+  }
+  mbt_publisher_t * wrapper = (mbt_publisher_t *)publisher->data;
+  if (wrapper == NULL) {
+    RMW_SET_ERROR_MSG("publisher is invalid");
+    return RMW_RET_ERROR;
+  }
+  return mbt_event_init_common(
+    rmw_event,
+    &wrapper->event_slot,
+    wrapper->node,
+    wrapper->id,
+    0,
+    event_type,
+    RMW_EVENT_PUBLICATION_MATCHED);
+}
+
+rmw_ret_t rmw_subscription_event_init(
+  rmw_event_t * rmw_event,
+  const rmw_subscription_t * subscription,
+  rmw_event_type_t event_type)
+{
+  RMW_CHECK_ARGUMENT_FOR_NULL(subscription, RMW_RET_INVALID_ARGUMENT);
+  if (!mbt_identifier_matches(subscription->implementation_identifier)) {
+    return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
+  }
+  mbt_subscription_t * wrapper = (mbt_subscription_t *)subscription->data;
+  if (wrapper == NULL) {
+    RMW_SET_ERROR_MSG("subscription is invalid");
+    return RMW_RET_ERROR;
+  }
+  return mbt_event_init_common(
+    rmw_event,
+    &wrapper->event_slot,
+    wrapper->node,
+    wrapper->id,
+    1,
+    event_type,
+    RMW_EVENT_SUBSCRIPTION_MATCHED);
+}
+
+rmw_ret_t rmw_take_event(
+  const rmw_event_t * event_handle,
+  void * event_info,
+  bool * taken)
+{
+  RMW_CHECK_ARGUMENT_FOR_NULL(event_handle, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(event_info, RMW_RET_INVALID_ARGUMENT);
+  RMW_CHECK_ARGUMENT_FOR_NULL(taken, RMW_RET_INVALID_ARGUMENT);
+  if (!mbt_identifier_matches(event_handle->implementation_identifier)) {
+    return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
+  }
+  mbt_event_slot_t * slot = (mbt_event_slot_t *)event_handle->data;
+  if (slot == NULL || !slot->active) {
+    *taken = false;
+    return RMW_RET_OK;
+  }
+  mbt_rmw_cmd_t * cmd = mbt_rmw_cmd_new(MBT_OP_TAKE_EVENT);
+  if (cmd == NULL) {
+    return RMW_RET_BAD_ALLOC;
+  }
+  cmd->args[0] = slot->id;
+  int32_t ret = mbt_rmw_cmd_run(cmd);
+  if (ret != MBT_RET_OK) {
+    mbt_set_cmd_error(cmd);
+    mbt_rmw_cmd_free(cmd);
+    return (rmw_ret_t)ret;
+  }
+  if (cmd->out_i64[0] == 0) {
+    *taken = false;
+    mbt_rmw_cmd_free(cmd);
+    return RMW_RET_OK;
+  }
+  switch (event_handle->event_type) {
+    case RMW_EVENT_PUBLICATION_MATCHED:
+    case RMW_EVENT_SUBSCRIPTION_MATCHED: {
+        rmw_matched_status_t * status = (rmw_matched_status_t *)event_info;
+        memset(status, 0, sizeof(*status));
+        status->current_count = (size_t)cmd->out_i64[1];
+        status->current_count_change = (int32_t)cmd->out_i64[2];
+        status->total_count = (size_t)cmd->out_i64[3];
+        status->total_count_change = (size_t)cmd->out_i64[4];
+        break;
+      }
+    default:
+      mbt_rmw_cmd_free(cmd);
+      RMW_SET_ERROR_MSG("event type is not supported");
+      return RMW_RET_UNSUPPORTED;
+  }
+  *taken = true;
+  mbt_rmw_cmd_free(cmd);
+  return RMW_RET_OK;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -2242,4 +3241,3 @@ rmw_ret_t rmw_set_log_severity(rmw_log_severity_t severity)
   (void)severity;
   return RMW_RET_OK;
 }
-
