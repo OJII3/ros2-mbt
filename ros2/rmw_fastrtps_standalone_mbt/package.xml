@@ -5,10 +5,7 @@
   <version>0.17.0</version>
   <description>
     Experimental ROS 2 middleware implementation backed by the MoonBit
-    ros2-mbt library. It implements node lifecycle, topics with volatile and
-    transient-local durability, services, clients, matched events, wait sets,
-    graph queries, and QoS conversion; unimplemented rmw APIs return
-    RMW_RET_UNSUPPORTED.
+    ros2-mbt library.
   </description>
   <maintainer email="ojii3@users.noreply.github.com">OJII3</maintainer>
   <license>MIT</license>
