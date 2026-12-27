@@ -1,11 +1,3 @@
-/*
- * C ABI stubs for the rmw_fastrtps_standalone_mbt shared library.
- *
- * Implemented entry points live in rmw_bridge.c. Functions left here are
- * either pure ABI helpers (init options, identifiers) or operations that
- * report RMW_RET_UNSUPPORTED.
- */
-
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -366,4 +358,3 @@ rmw_take_loaned_message_with_info(
 {
   return RMW_RET_UNSUPPORTED;
 }
-

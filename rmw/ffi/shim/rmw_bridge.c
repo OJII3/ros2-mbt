@@ -1,17 +1,3 @@
-/*
- * Runtime bridge for the rmw_fastrtps_standalone_mbt RMW implementation.
- *
- * Every rmw_* entry point in this file turns its operation into a command
- * structure, appends it to a process-wide FIFO, wakes the single MoonBit
- * event-loop thread through a pipe, and waits for that thread to complete the
- * command. The MoonBit side (rmw/ffi) owns all DDS/RTPS state and calls the
- * mbt_rmw_* helpers below to inspect commands and publish results.
- *
- * rmw_wait is the only asynchronous command: the loop spawns a task that
- * drives the MoonBit WaitSet and completes the command later, so other rmw
- * calls keep being serviced while a caller is blocked in rmw_wait.
- */
-
 #define _GNU_SOURCE
 
 #include <errno.h>
@@ -170,7 +156,6 @@ static void mbt_set_cmd_error(mbt_rmw_cmd_t *cmd)
   }
 }
 
-/* Release a MoonBit-side entity after the C wrapper failed to allocate. */
 static void mbt_cleanup_entity(int32_t op, int64_t id)
 {
   mbt_rmw_cmd_t *cmd = mbt_rmw_cmd_new(op);
@@ -180,10 +165,6 @@ static void mbt_cleanup_entity(int32_t op, int64_t id)
     mbt_rmw_cmd_free(cmd);
   }
 }
-
-/* ------------------------------------------------------------------------- */
-/* QoS normalization                                                         */
-/* ------------------------------------------------------------------------- */
 
 typedef struct mbt_qos_fields {
   int64_t fields[MBT_QOS_FIELD_COUNT];
@@ -196,6 +177,22 @@ static int64_t mbt_clamp_depth(size_t depth)
     return INT32_MAX;
   }
   return (int64_t)depth;
+}
+
+static void mbt_qos_lifespan_for_unenforced_backend(
+  const rmw_time_t *in, uint64_t *sec, uint64_t *nsec)
+{
+  const uint64_t infinite_sec = 9223372036ULL;
+  const uint64_t infinite_nsec = 854775807ULL;
+  bool unspecified = in->sec == 0 && in->nsec == 0;
+  bool infinite = in->sec == infinite_sec && in->nsec == infinite_nsec;
+  if (unspecified || infinite) {
+    *sec = in->sec;
+    *nsec = in->nsec;
+    return;
+  }
+  *sec = infinite_sec;
+  *nsec = infinite_nsec;
 }
 
 static void mbt_normalize_qos(const rmw_qos_profile_t *in, mbt_qos_fields_t *out)
@@ -267,16 +264,9 @@ static void mbt_normalize_qos(const rmw_qos_profile_t *in, mbt_qos_fields_t *out
   out->fields[MBT_QOS_DEPTH] = depth;
   out->fields[MBT_QOS_DEADLINE_SEC] = (int64_t)in->deadline.sec;
   out->fields[MBT_QOS_DEADLINE_NSEC] = (int64_t)in->deadline.nsec;
-  uint64_t lifespan_sec = in->lifespan.sec;
-  uint64_t lifespan_nsec = in->lifespan.nsec;
-  bool lifespan_unspecified = lifespan_sec == 0 && lifespan_nsec == 0;
-  bool lifespan_infinite = lifespan_sec == 9223372036ULL && lifespan_nsec == 854775807ULL;
-  if (!lifespan_unspecified && !lifespan_infinite) {
-    /* The DDS backend does not enforce lifespan; treat finite values as
-       infinite so endpoints using a finite lifespan still attach. */
-    lifespan_sec = 9223372036ULL;
-    lifespan_nsec = 854775807ULL;
-  }
+  uint64_t lifespan_sec;
+  uint64_t lifespan_nsec;
+  mbt_qos_lifespan_for_unenforced_backend(&in->lifespan, &lifespan_sec, &lifespan_nsec);
   out->fields[MBT_QOS_LIFESPAN_SEC] = (int64_t)lifespan_sec;
   out->fields[MBT_QOS_LIFESPAN_NSEC] = (int64_t)lifespan_nsec;
   out->fields[MBT_QOS_LIVELINESS] = liveliness;
@@ -312,18 +302,10 @@ static void mbt_record_qos_to_profile(const mbt_record_t *record, rmw_qos_profil
   mbt_fields_to_profile(fields, out);
 }
 
-/* ------------------------------------------------------------------------- */
-/* Identifier helpers                                                        */
-/* ------------------------------------------------------------------------- */
-
 static bool mbt_identifier_matches(const char *identifier)
 {
   return identifier != NULL && strcmp(identifier, MBT_IDENTIFIER) == 0;
 }
-
-/* ------------------------------------------------------------------------- */
-/* Message serialization helpers                                             */
-/* ------------------------------------------------------------------------- */
 
 static rmw_ret_t mbt_serialize_message(
   const mbt_ts_message_t * type_support,
@@ -351,10 +333,6 @@ static rmw_ret_t mbt_serialize_message(
   *out_length = length;
   return RMW_RET_OK;
 }
-
-/* ------------------------------------------------------------------------- */
-/* Pending request token tables                                              */
-/* ------------------------------------------------------------------------- */
 
 static void mbt_pending_clear(mbt_pending_token_t ** list)
 {
@@ -433,10 +411,6 @@ static void mbt_pending_remove(
   }
 }
 
-/* ------------------------------------------------------------------------- */
-/* Event slots                                                               */
-/* ------------------------------------------------------------------------- */
-
 static void mbt_destroy_event_slot(mbt_event_slot_t * slot)
 {
   if (!slot->active) {
@@ -499,10 +473,6 @@ static rmw_ret_t mbt_event_init_common(
   *rmw_event = slot->event;
   return RMW_RET_OK;
 }
-
-/* ------------------------------------------------------------------------- */
-/* Graph output builders                                                     */
-/* ------------------------------------------------------------------------- */
 
 static size_t mbt_count_records(const mbt_rmw_cmd_t *cmd, int32_t kind)
 {
@@ -775,10 +745,6 @@ fail:
   return ret;
 }
 
-/* ------------------------------------------------------------------------- */
-/* rmw_init / shutdown / context                                             */
-/* ------------------------------------------------------------------------- */
-
 static int64_t mbt_next_context_id = 1;
 
 static bool mbt_resolve_domain_id(size_t requested, size_t *out)
@@ -926,10 +892,6 @@ rmw_ret_t rmw_context_fini(rmw_context_t * context)
   return ret;
 }
 
-/* ------------------------------------------------------------------------- */
-/* Nodes                                                                     */
-/* ------------------------------------------------------------------------- */
-
 rmw_node_t * rmw_create_node(
   rmw_context_t * context,
   const char * name,
@@ -1038,10 +1000,6 @@ const rmw_guard_condition_t * rmw_node_get_graph_guard_condition(const rmw_node_
   mbt_node_t *wrapper = (mbt_node_t *)node->data;
   return wrapper == NULL ? NULL : &wrapper->graph_guard;
 }
-
-/* ------------------------------------------------------------------------- */
-/* Publishers and subscriptions                                              */
-/* ------------------------------------------------------------------------- */
 
 static bool mbt_fill_qos_args(
   mbt_rmw_cmd_t *cmd,
@@ -1492,10 +1450,6 @@ rmw_ret_t rmw_compare_gids_equal(
   return RMW_RET_OK;
 }
 
-/* ------------------------------------------------------------------------- */
-/* Taking messages                                                           */
-/* ------------------------------------------------------------------------- */
-
 static rmw_ret_t mbt_run_take_command(
   const rmw_subscription_t * subscription,
   mbt_rmw_cmd_t ** out_cmd)
@@ -1714,10 +1668,6 @@ rmw_ret_t rmw_take_sequence(
   return RMW_RET_OK;
 }
 
-/* ------------------------------------------------------------------------- */
-/* Serialization                                                             */
-/* ------------------------------------------------------------------------- */
-
 rmw_ret_t rmw_serialize(
   const void * ros_message,
   const rosidl_message_type_support_t * type_support,
@@ -1777,10 +1727,6 @@ rmw_ret_t rmw_deserialize(
   }
   return RMW_RET_OK;
 }
-
-/* ------------------------------------------------------------------------- */
-/* Guard conditions and wait sets                                            */
-/* ------------------------------------------------------------------------- */
 
 rmw_guard_condition_t * rmw_create_guard_condition(rmw_context_t * context)
 {
@@ -1984,7 +1930,8 @@ rmw_ret_t rmw_wait(
         RMW_SET_ERROR_MSG("guard condition entry is null");
         return RMW_RET_INVALID_ARGUMENT;
       }
-      /* rcl passes each guard condition's `data` field in the wait array. */
+      /* rcl passes each guard condition's `data` field in the wait array
+         (rcl/wait.c: rcl_wait_set_add_guard_condition). */
       mbt_guard_t *wrapper = (mbt_guard_t *)entry;
       cmd->wait_guard_ids[i] = wrapper->id;
     }
@@ -2083,10 +2030,6 @@ rmw_ret_t rmw_wait(
   mbt_rmw_cmd_free(cmd);
   return (rmw_ret_t)ret;
 }
-
-/* ------------------------------------------------------------------------- */
-/* Services and clients                                                      */
-/* ------------------------------------------------------------------------- */
 
 static bool mbt_init_service_type_support(
   const rosidl_service_type_support_t * type_support,
@@ -2758,10 +2701,6 @@ rmw_ret_t rmw_service_server_is_available(
   return RMW_RET_OK;
 }
 
-/* ------------------------------------------------------------------------- */
-/* Events                                                                    */
-/* ------------------------------------------------------------------------- */
-
 rmw_ret_t rmw_publisher_event_init(
   rmw_event_t * rmw_event,
   const rmw_publisher_t * publisher,
@@ -2862,10 +2801,6 @@ rmw_ret_t rmw_take_event(
   mbt_rmw_cmd_free(cmd);
   return RMW_RET_OK;
 }
-
-/* ------------------------------------------------------------------------- */
-/* Graph queries                                                             */
-/* ------------------------------------------------------------------------- */
 
 static rmw_ret_t mbt_graph_command(
   const rmw_node_t * node,
@@ -3189,10 +3124,6 @@ rmw_ret_t rmw_count_clients(
   return mbt_count_endpoints(node, service_name, 3, count);
 }
 
-/* ------------------------------------------------------------------------- */
-/* QoS compatibility                                                         */
-/* ------------------------------------------------------------------------- */
-
 static int32_t mbt_append_reason(
   char * reason,
   size_t reason_size,
@@ -3303,10 +3234,6 @@ rmw_ret_t rmw_qos_profile_check_compatible(
   }
   return RMW_RET_OK;
 }
-
-/* ------------------------------------------------------------------------- */
-/* Miscellaneous                                                             */
-/* ------------------------------------------------------------------------- */
 
 rmw_ret_t rmw_set_log_severity(rmw_log_severity_t severity)
 {

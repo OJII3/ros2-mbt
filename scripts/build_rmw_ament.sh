@@ -8,8 +8,6 @@ if [[ $# -gt 0 ]]; then
   shift
 fi
 
-# The default development shell does not carry the ROS 2 environment, so
-# re-enter the flake's ROS 2 shell when it is not already sourced.
 if [[ -z "${AMENT_PREFIX_PATH:-}" ]]; then
   if [[ "${RMW_SHIM_REEXEC:-0}" != "1" ]] &&
     command -v nix >/dev/null 2>&1 &&

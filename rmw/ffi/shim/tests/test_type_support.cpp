@@ -1,8 +1,3 @@
-// Unit tests for the FastCDR typesupport glue.
-//
-// Build and run with scripts/test_rmw_type_support.sh (enters the ros2 shell
-// when needed).
-
 #include "type_support.h"
 
 #include <cstdio>
@@ -79,7 +74,6 @@ void check_hash_prefix(const char * hash, const char * label)
   std::printf("ok: %s hash %s\n", label, hash);
 }
 
-// A generic handle that is not backed by any Fast RTPS typesupport.
 const rosidl_message_type_support_t * reject_message_typesupport(
   const rosidl_message_type_support_t *, const char *)
 {
@@ -127,7 +121,6 @@ void test_c_string()
     CHECK(std::strcmp(restored.data.data, "abc") == 0);
     std_msgs__msg__String__fini(&restored);
 
-    // A short buffer must fail without reporting a truncated length.
     size_t short_length = 1234;
     CHECK(!mbt_ts_serialize(&handle, &msg, buffer, 11, &short_length));
     CHECK(short_length == 1234);
@@ -356,7 +349,6 @@ void test_service()
   example_interfaces__srv__AddTwoInts_Response__fini(&restored_response);
   example_interfaces__srv__AddTwoInts_Response__fini(&response);
 
-  // The C++ generic service handle must resolve to the same type.
   const rosidl_service_type_support_t * cpp_ts =
     ROSIDL_TYPESUPPORT_INTERFACE__SERVICE_SYMBOL_NAME(
     rosidl_typesupport_cpp, example_interfaces, srv, AddTwoInts)();

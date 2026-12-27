@@ -13,8 +13,6 @@
 }:
 
 let
-  # Only the C ABI shim and the MoonBit rmw/ffi package take part in the ROS
-  # package build; keep the rest of the checkout out of the source tree.
   src = lib.cleanSourceWith {
     src = ../.;
     filter =
@@ -60,8 +58,6 @@ buildRosPackage {
   version = "0.17.0";
 
   inherit src;
-  # The ament package lives in ros2/rmw_fastrtps_standalone_mbt and resolves the
-  # shim and symbol map relative to the repository root.
   sourceRoot = "source/ros2/rmw_fastrtps_standalone_mbt";
 
   buildType = "ament_cmake";

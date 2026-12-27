@@ -1,10 +1,3 @@
-// C ABI tests for rmw_fastrtps_standalone_mbt.
-//
-// Exercises rmw_wait timeouts, guard-condition wakeups, non-ready entry
-// NULL-ing, matched events, QoS normalization, and QoS compatibility.
-// Build and run with scripts/test_rmw_c_api.sh (enters the ros2 shell when
-// needed).
-
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -100,7 +93,6 @@ void test_qos_normalization(
   CHECK(!actual.avoid_ros_namespace_conventions);
   CHECK_RMW(rmw_destroy_publisher(node, publisher));
 
-  // avoid_ros_namespace_conventions is not supported by the DDS backend.
   qos.avoid_ros_namespace_conventions = true;
   rmw_publisher_t * rejected = rmw_create_publisher(
     node, ts, "/qos_avoid_namespace", &qos, &publisher_options);
@@ -179,7 +171,8 @@ void test_wait_timeout_and_guard_wake(
     return;
   }
 
-  // rcl passes each entity's `data` field to rmw_wait.
+  // rcl passes each entity's `data` field to rmw_wait
+  // (rcl/wait.c: rcl_wait_set_add_subscription).
   void * sub_entries[1] = {subscription->data};
   rmw_subscriptions_t subscriptions{};
   subscriptions.subscriber_count = 1;
@@ -227,7 +220,6 @@ void test_wait_timeout_and_guard_wake(
     rcutils_reset_error();
   }
 
-  // The trigger is consumed by the wait that observed it.
   guard_entries[0] = guard->data;
   rmw_time_t zero_timeout{0, 0};
   ret = rmw_wait(
@@ -240,8 +232,6 @@ void test_wait_timeout_and_guard_wake(
   CHECK_RMW(rmw_destroy_guard_condition(guard));
   CHECK_RMW(rmw_destroy_subscription(node, subscription));
 
-  // An infinite wait must still wake on a guard-condition trigger. This is
-  // the pattern rclcpp's graph listener uses with a node graph guard.
   const rmw_guard_condition_t * node_guard =
     rmw_node_get_graph_guard_condition(node);
   CHECK(node_guard != nullptr);
@@ -312,7 +302,8 @@ void test_matched_event(
     return;
   }
 
-  // rcl passes the rmw event handle itself in the wait array.
+  // rcl passes the rmw event handle itself in the wait array
+  // (rcl/wait.c: rcl_wait_set_add_event).
   void * event_entries[1] = {&event};
   rmw_events_t events{};
   events.event_count = 1;
@@ -332,6 +323,63 @@ void test_matched_event(
   CHECK(status.current_count == 1);
   CHECK(status.total_count >= 1);
 
+  CHECK_RMW(rmw_event_fini(&event));
+  CHECK_RMW(rmw_destroy_subscription(other, subscription));
+  CHECK_RMW(rmw_destroy_node(other));
+  CHECK_RMW(rmw_destroy_publisher(node, publisher));
+}
+
+void test_finite_lifespan_attaches(
+  rmw_context_t * context,
+  rmw_node_t * node,
+  const rosidl_message_type_support_t * ts,
+  rmw_wait_set_t * wait_set)
+{
+  rmw_publisher_options_t publisher_options = rmw_get_default_publisher_options();
+  rmw_subscription_options_t subscription_options =
+    rmw_get_default_subscription_options();
+  rmw_qos_profile_t qos = explicit_qos();
+  qos.lifespan.sec = 3;
+  qos.lifespan.nsec = 0;
+  rmw_publisher_t * publisher = rmw_create_publisher(
+    node, ts, "/finite_lifespan_probe", &qos, &publisher_options);
+  CHECK(publisher != nullptr);
+  if (publisher == nullptr) {
+    rcutils_reset_error();
+    return;
+  }
+  rmw_event_t event = rmw_get_zero_initialized_event();
+  CHECK_RMW(
+    rmw_publisher_event_init(&event, publisher, RMW_EVENT_PUBLICATION_MATCHED));
+  rmw_node_t * other = rmw_create_node(context, "finite_lifespan_peer", "/test");
+  CHECK(other != nullptr);
+  if (other == nullptr) {
+    rcutils_reset_error();
+    CHECK_RMW(rmw_event_fini(&event));
+    CHECK_RMW(rmw_destroy_publisher(node, publisher));
+    return;
+  }
+  rmw_subscription_t * subscription = rmw_create_subscription(
+    other, ts, "/finite_lifespan_probe", &qos, &subscription_options);
+  CHECK(subscription != nullptr);
+  if (subscription == nullptr) {
+    rcutils_reset_error();
+    CHECK_RMW(rmw_event_fini(&event));
+    CHECK_RMW(rmw_destroy_node(other));
+    CHECK_RMW(rmw_destroy_publisher(node, publisher));
+    return;
+  }
+  void * event_entries[1] = {&event};
+  rmw_events_t events{};
+  events.event_count = 1;
+  events.events = event_entries;
+  rmw_time_t timeout{10, 0};
+  rmw_ret_t ret = rmw_wait(
+    nullptr, nullptr, nullptr, nullptr, &events, wait_set, &timeout);
+  CHECK(ret == RMW_RET_OK);
+  if (ret != RMW_RET_OK) {
+    rcutils_reset_error();
+  }
   CHECK_RMW(rmw_event_fini(&event));
   CHECK_RMW(rmw_destroy_subscription(other, subscription));
   CHECK_RMW(rmw_destroy_node(other));
@@ -424,6 +472,7 @@ int main()
   }
   test_wait_timeout_and_guard_wake(&context, node, ts, wait_set);
   test_matched_event(&context, node, ts, wait_set);
+  test_finite_lifespan_attaches(&context, node, ts, wait_set);
   test_entity_lifecycle(&context, node, ts);
   CHECK_RMW(rmw_destroy_wait_set(wait_set));
   CHECK_RMW(rmw_destroy_node(node));

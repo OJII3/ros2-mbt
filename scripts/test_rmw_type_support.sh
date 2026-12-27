@@ -5,8 +5,6 @@ script_path=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOU
 repo_root=$(cd "$(dirname "$script_path")/.." && pwd)
 out_dir=${1:-"$repo_root/build"}
 
-# The default development shell does not carry the ROS 2 environment, so
-# re-enter the flake's ROS 2 shell when it is not already sourced.
 if [[ -z "${AMENT_PREFIX_PATH:-}" ]]; then
   if [[ "${RMW_SHIM_REEXEC:-0}" != "1" ]] &&
     command -v nix >/dev/null 2>&1 &&

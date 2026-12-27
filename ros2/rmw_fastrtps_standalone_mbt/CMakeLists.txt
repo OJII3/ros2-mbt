@@ -19,8 +19,6 @@ find_package(rosidl_typesupport_fastrtps_cpp REQUIRED)
 find_package(fastcdr REQUIRED)
 find_package(Threads REQUIRED)
 
-# The MoonBit library, the C ABI shim, and the symbol map live in the ros2-mbt
-# source tree that contains this package.
 set(MOONBIT_RMW_SOURCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." CACHE PATH
   "Root of the ros2-mbt source tree containing rmw/ffi")
 get_filename_component(MOONBIT_RMW_SOURCE_ROOT "${MOONBIT_RMW_SOURCE_ROOT}" ABSOLUTE)
@@ -49,7 +47,6 @@ if(NOT MOONBIT_RMW_ARCHIVE)
       "${MOONBIT_RMW_SOURCE_ROOT}:\n${moon_output}\n${moon_error}")
   endif()
 
-  # Pick the archive path out of the JSON artifact messages moon prints.
   string(REPLACE "\n" ";" moon_lines "${moon_output}")
   foreach(line IN LISTS moon_lines)
     if(line MATCHES "\"package\":\"OJII3/ros2-mbt/rmw/ffi\"" AND
@@ -85,8 +82,6 @@ add_library(rmw_fastrtps_standalone_mbt SHARED
   ${RMW_SHIM_C_SOURCES}
   ${RMW_SHIM_CXX_SOURCES})
 
-# rmw_bridge.c defines the exported rmw_* entry points without per-function
-# attributes; the version script already hides every other symbol.
 set_source_files_properties("${MOONBIT_RMW_SHIM_DIR}/rmw_bridge.c" PROPERTIES
   COMPILE_OPTIONS "-fvisibility=default")
 
