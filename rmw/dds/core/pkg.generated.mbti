@@ -7,6 +7,7 @@ import {
   "OJII3/ros2-mbt/ros/endpoints",
   "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
   "OJII3/ros2-mbt/rtps/discovery",
+  "moonbitlang/core/debug",
 }
 
 // Values
@@ -25,6 +26,8 @@ pub const DEFAULT_HEARTBEAT_INTERVAL_MS : Int64 = 1000
 pub const DEFAULT_SPDP_ANNOUNCE_INTERVAL_MS : Int64 = 1000
 
 pub fn related_endpoint_guid(@discovery.SedpEndpointData) -> Result[@OJII3/ros2-mbt/rtps/core.Guid?, @errors.RosError]
+
+pub fn request_token_sequence_number(@rmw.RequestToken) -> Int64?
 
 pub fn rmw_graph_from_endpoints(Array[@rmw_dds_common.ParticipantEntitiesInfo], Array[@discovery.SedpEndpointData]) -> @rmw.Graph
 
@@ -54,6 +57,8 @@ pub struct DdsCore {
 pub fn DdsCore::cancel_request(Self, UInt64, @rmw.RequestToken) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::client_matched_server_count(Self, UInt64) -> Result[Int32, @errors.RosError]
 pub fn DdsCore::client_pending_response_count(Self, UInt64) -> Result[Int32, @errors.RosError]
+pub fn DdsCore::client_request_writer_gid(Self, UInt64) -> Result[@OJII3/ros2-mbt/rtps/core.Guid, @errors.RosError]
+pub fn DdsCore::client_response_reader_gid(Self, UInt64) -> Result[@OJII3/ros2-mbt/rtps/core.Guid, @errors.RosError]
 pub fn DdsCore::close(Self, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::close_client(Self, UInt64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::close_publisher(Self, UInt64) -> Result[Unit, @errors.RosError]
@@ -81,26 +86,34 @@ pub fn DdsCore::on_deadline(Self, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::participant_guid(Self) -> @OJII3/ros2-mbt/rtps/core.Guid
 pub fn DdsCore::publish(Self, UInt64, Bytes, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::publisher_count(Self) -> Int32
+pub fn DdsCore::publisher_gid(Self, UInt64) -> Result[@OJII3/ros2-mbt/rtps/core.Guid, @errors.RosError]
 pub fn DdsCore::publisher_history_length(Self, UInt64) -> Result[Int32, @errors.RosError]
 pub fn DdsCore::publisher_matched_subscription_count(Self, UInt64) -> Result[Int32, @errors.RosError]
 pub fn DdsCore::publisher_next_sequence_number(Self, UInt64) -> Result[Int64, @errors.RosError]
 pub fn DdsCore::request(Self, UInt64, Bytes, Int64, deadline_ms? : Int64) -> Result[@rmw.RequestToken, @errors.RosError]
+pub fn DdsCore::request_relaxed(Self, UInt64, Bytes, Int64, deadline_ms? : Int64) -> Result[@rmw.RequestToken, @errors.RosError]
 pub fn DdsCore::respond(Self, UInt64, @rmw.ServiceRequest, Bytes, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::ros_discovery_graph(Self) -> RosDiscoveryGraph
 pub fn DdsCore::ros_node_name(Self) -> String?
 pub fn DdsCore::ros_node_namespace(Self) -> String?
 pub fn DdsCore::service_matched_client_count(Self, UInt64) -> Result[Int32, @errors.RosError]
 pub fn DdsCore::service_pending_request_count(Self, UInt64) -> Result[Int32, @errors.RosError]
+pub fn DdsCore::service_request_reader_gid(Self, UInt64) -> Result[@OJII3/ros2-mbt/rtps/core.Guid, @errors.RosError]
+pub fn DdsCore::service_response_writer_gid(Self, UInt64) -> Result[@OJII3/ros2-mbt/rtps/core.Guid, @errors.RosError]
 pub fn DdsCore::set_node_identity(Self, String, String, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::start(Self, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::subscription_count(Self) -> Int32
+pub fn DdsCore::subscription_gid(Self, UInt64) -> Result[@OJII3/ros2-mbt/rtps/core.Guid, @errors.RosError]
 pub fn DdsCore::subscription_matched_publication_count(Self, UInt64) -> Result[Int32, @errors.RosError]
 pub fn DdsCore::subscription_queue_length(Self, UInt64) -> Result[Int32, @errors.RosError]
 pub fn DdsCore::take_effects(Self) -> Array[Effect]
 pub fn DdsCore::take_events(Self) -> Array[Event]
 pub fn DdsCore::take_now(Self, UInt64) -> Result[Bytes?, @errors.RosError]
+pub fn DdsCore::take_now_with_info(Self, UInt64) -> Result[SubscriptionSample?, @errors.RosError]
 pub fn DdsCore::take_request_now(Self, UInt64) -> Result[@rmw.ServiceRequest?, @errors.RosError]
+pub fn DdsCore::take_request_now_with_info(Self, UInt64) -> Result[ServiceRequestSample?, @errors.RosError]
 pub fn DdsCore::take_response_now(Self, UInt64, @rmw.RequestToken, Int64) -> Result[Bytes?, @errors.RosError]
+pub fn DdsCore::take_response_now_with_info(Self, UInt64, @rmw.RequestToken, Int64) -> Result[ServiceResponse?, @errors.RosError]
 pub fn DdsCore::vendor_id(Self) -> @OJII3/ros2-mbt/rtps/core.VendorId
 
 pub(all) struct DdsCoreConfig {
@@ -113,8 +126,8 @@ pub(all) struct DdsCoreConfig {
   spdp_announce_interval_ms : Int64
   heartbeat_interval_ms : Int64
 }
-pub fn DdsCoreConfig::new(participant~ : @discovery.SpdpParticipantData, discovery_destination~ : @OJII3/ros2-mbt/rtps/core.Locator, user_locator? : @OJII3/ros2-mbt/rtps/core.Locator) -> Result[Self, @errors.RosError]
-pub fn DdsCoreConfig::new_ddsi(@OJII3/ros2-mbt/rtps/core.GuidPrefix, @OJII3/ros2-mbt/rtps/core.VendorId, UInt32, UInt32, UInt32, Int32, discovery_destination? : @OJII3/ros2-mbt/rtps/core.Locator, user_locator? : @OJII3/ros2-mbt/rtps/core.Locator) -> Result[Self, @errors.RosError]
+pub fn DdsCoreConfig::new(participant~ : @discovery.SpdpParticipantData, discovery_destination~ : @OJII3/ros2-mbt/rtps/core.Locator, user_locator? : @OJII3/ros2-mbt/rtps/core.Locator, spdp_announce_interval_ms? : Int64, heartbeat_interval_ms? : Int64) -> Result[Self, @errors.RosError]
+pub fn DdsCoreConfig::new_ddsi(@OJII3/ros2-mbt/rtps/core.GuidPrefix, @OJII3/ros2-mbt/rtps/core.VendorId, UInt32, UInt32, UInt32, Int32, discovery_destination? : @OJII3/ros2-mbt/rtps/core.Locator, user_locator? : @OJII3/ros2-mbt/rtps/core.Locator, spdp_announce_interval_ms? : Int64, heartbeat_interval_ms? : Int64) -> Result[Self, @errors.RosError]
 
 pub(all) struct Effect {
   // private fields
@@ -132,10 +145,19 @@ pub(all) enum Event {
   ResponseAvailable(UInt64, @rmw.RequestToken)
   RequestExpired(UInt64, @rmw.RequestToken)
   LateResponseDropped(UInt64, @rmw.RequestToken)
+  Matched(UInt64, Int32)
   GraphChanged
   Closed
   EndpointError(UInt64, @errors.RosError)
 }
+
+#derive(Eq, @debug.Debug)
+pub struct RequestId {
+  // private fields
+}
+pub fn RequestId::new(@OJII3/ros2-mbt/rtps/core.Guid, Int64) -> Self
+pub fn RequestId::sequence_number(Self) -> Int64
+pub fn RequestId::writer_gid(Self) -> @OJII3/ros2-mbt/rtps/core.Guid
 
 pub struct RosDiscoveryGraph {
   // private fields
@@ -156,6 +178,39 @@ pub fn RosDiscoveryGraph::snapshot(Self) -> Self
 pub fn RosDiscoveryGraph::subscription_count(Self) -> Int32
 pub fn RosDiscoveryGraph::subscriptions(Self) -> Array[@discovery.SedpEndpointData]
 pub fn RosDiscoveryGraph::to_rmw_graph(Self) -> @rmw.Graph
+
+#derive(Eq, @debug.Debug)
+pub struct SampleInfo {
+  // private fields
+}
+pub fn SampleInfo::new(@OJII3/ros2-mbt/rtps/core.Guid, Int64, Int64, Int64) -> Self
+pub fn SampleInfo::reception_timestamp_ns(Self) -> Int64
+pub fn SampleInfo::sequence_number(Self) -> Int64
+pub fn SampleInfo::source_timestamp_ns(Self) -> Int64
+pub fn SampleInfo::writer_gid(Self) -> @OJII3/ros2-mbt/rtps/core.Guid
+
+#derive(Eq, @debug.Debug)
+pub struct ServiceRequestSample {
+  // private fields
+}
+pub fn ServiceRequestSample::info(Self) -> SampleInfo
+pub fn ServiceRequestSample::request(Self) -> @rmw.ServiceRequest
+pub fn ServiceRequestSample::request_id(Self) -> RequestId
+
+#derive(Eq, @debug.Debug)
+pub struct ServiceResponse {
+  // private fields
+}
+pub fn ServiceResponse::payload(Self) -> Bytes
+pub fn ServiceResponse::request_id(Self) -> RequestId
+pub fn ServiceResponse::sample_info(Self) -> SampleInfo
+
+#derive(Eq, @debug.Debug)
+pub struct SubscriptionSample {
+  // private fields
+}
+pub fn SubscriptionSample::info(Self) -> SampleInfo
+pub fn SubscriptionSample::payload(Self) -> Bytes
 
 // Type aliases
 

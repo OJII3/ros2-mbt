@@ -5,12 +5,19 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     ca-certificates \
+    cmake \
     curl \
     git \
     iproute2 \
     ros-jazzy-action-tutorials-interfaces \
     ros-jazzy-demo-nodes-cpp \
     ros-jazzy-example-interfaces \
+    ros-jazzy-fastcdr \
+    ros-jazzy-rcutils \
+    ros-jazzy-rmw \
+    ros-jazzy-rosidl-runtime-c \
+    ros-jazzy-rosidl-typesupport-fastrtps-c \
+    ros-jazzy-rosidl-typesupport-fastrtps-cpp \
   && rm -rf /var/lib/apt/lists/*
 
 # Keep this aligned with the MoonBit toolchain in flake.lock. The `latest`

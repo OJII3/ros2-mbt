@@ -46,12 +46,151 @@ pub(all) enum Event {
   /// A service response arrived for an expired or timed-out request token and
   /// was dropped.
   LateResponseDropped(UInt64, @rmw.RequestToken)
+  /// An endpoint identified by its core id now has the given number of matched
+  /// remote endpoints. Emitted for publishers, subscriptions, service clients,
+  /// and service servers when that count changes.
+  Matched(UInt64, Int32)
   /// The local or discovered discovery graph changed.
   GraphChanged
   Closed
   /// An endpoint-scoped operation failed without invalidating the core. The
   /// id is the publisher or subscription id, or 0 for core-level failures.
   EndpointError(UInt64, @errors.RosError)
+}
+
+///|
+/// `writer_gid` is the RTPS GUID of the writer that produced the sample and
+/// `sequence_number` is that writer's RTPS sequence number. Timestamps are
+/// nanoseconds since the Unix epoch. The source timestamp comes from the RTPS
+/// INFO_TS submessage that applies to the sample when one is present; otherwise
+/// it equals the reception timestamp.
+#derive(Eq, Debug)
+pub struct SampleInfo {
+  priv writer_gid : @rtps_core.Guid
+  priv sequence_number : Int64
+  priv source_timestamp_ns : Int64
+  priv reception_timestamp_ns : Int64
+}
+
+///|
+pub fn SampleInfo::new(
+  writer_gid : @rtps_core.Guid,
+  sequence_number : Int64,
+  source_timestamp_ns : Int64,
+  reception_timestamp_ns : Int64,
+) -> SampleInfo {
+  { writer_gid, sequence_number, source_timestamp_ns, reception_timestamp_ns, }
+}
+
+///|
+pub fn SampleInfo::writer_gid(self : SampleInfo) -> @rtps_core.Guid {
+  self.writer_gid
+}
+
+///|
+pub fn SampleInfo::sequence_number(self : SampleInfo) -> Int64 {
+  self.sequence_number
+}
+
+///|
+pub fn SampleInfo::source_timestamp_ns(self : SampleInfo) -> Int64 {
+  self.source_timestamp_ns
+}
+
+///|
+pub fn SampleInfo::reception_timestamp_ns(self : SampleInfo) -> Int64 {
+  self.reception_timestamp_ns
+}
+
+///|
+#derive(Eq, Debug)
+pub struct RequestId {
+  priv writer_gid : @rtps_core.Guid
+  priv sequence_number : Int64
+}
+
+///|
+pub fn RequestId::new(
+  writer_gid : @rtps_core.Guid,
+  sequence_number : Int64,
+) -> RequestId {
+  { writer_gid, sequence_number, }
+}
+
+///|
+pub fn RequestId::writer_gid(self : RequestId) -> @rtps_core.Guid {
+  self.writer_gid
+}
+
+///|
+pub fn RequestId::sequence_number(self : RequestId) -> Int64 {
+  self.sequence_number
+}
+
+///|
+#derive(Eq, Debug)
+pub struct SubscriptionSample {
+  priv payload : Bytes
+  priv info : SampleInfo
+}
+
+///|
+pub fn SubscriptionSample::payload(self : SubscriptionSample) -> Bytes {
+  self.payload
+}
+
+///|
+pub fn SubscriptionSample::info(self : SubscriptionSample) -> SampleInfo {
+  self.info
+}
+
+///|
+#derive(Eq, Debug)
+pub struct ServiceRequestSample {
+  priv request : @rmw.ServiceRequest
+  priv info : SampleInfo
+}
+
+///|
+pub fn ServiceRequestSample::request(
+  self : ServiceRequestSample,
+) -> @rmw.ServiceRequest {
+  self.request
+}
+
+///|
+pub fn ServiceRequestSample::info(self : ServiceRequestSample) -> SampleInfo {
+  self.info
+}
+
+///|
+pub fn ServiceRequestSample::request_id(
+  self : ServiceRequestSample,
+) -> RequestId {
+  RequestId::new(self.info.writer_gid, self.info.sequence_number)
+}
+
+///|
+#derive(Eq, Debug)
+pub struct ServiceResponse {
+  priv payload : Bytes
+  priv request_id : RequestId
+  priv sample_info : SampleInfo
+}
+
+///|
+pub fn ServiceResponse::payload(self : ServiceResponse) -> Bytes {
+  self.payload
+}
+
+///|
+pub fn ServiceResponse::request_id(self : ServiceResponse) -> RequestId {
+  self.request_id
+}
+
+///|
+pub fn ServiceResponse::sample_info(self : ServiceResponse) -> SampleInfo {
+  self.sample_info
 }
 
 ///|
@@ -81,6 +220,8 @@ pub fn DdsCoreConfig::new(
   participant~ : @rtps_discovery.SpdpParticipantData,
   discovery_destination~ : @rtps_core.Locator,
   user_locator? : @rtps_core.Locator,
+  spdp_announce_interval_ms~ : Int64 = DEFAULT_SPDP_ANNOUNCE_INTERVAL_MS,
+  heartbeat_interval_ms~ : Int64 = DEFAULT_HEARTBEAT_INTERVAL_MS,
 ) -> Result[DdsCoreConfig, @errors.RosError] {
   let reader_id = match
     @rtps_core.EntityId::new(
@@ -105,8 +246,8 @@ pub fn DdsCoreConfig::new(
     discovery_writer_id: writer_id,
     first_sequence_number: 1L,
     user_locator,
-    spdp_announce_interval_ms: DEFAULT_SPDP_ANNOUNCE_INTERVAL_MS,
-    heartbeat_interval_ms: DEFAULT_HEARTBEAT_INTERVAL_MS,
+    spdp_announce_interval_ms,
+    heartbeat_interval_ms,
   })
 }
 
@@ -123,6 +264,8 @@ pub fn DdsCoreConfig::new_ddsi(
   lease_seconds : Int32,
   discovery_destination? : @rtps_core.Locator,
   user_locator? : @rtps_core.Locator,
+  spdp_announce_interval_ms~ : Int64 = DEFAULT_SPDP_ANNOUNCE_INTERVAL_MS,
+  heartbeat_interval_ms~ : Int64 = DEFAULT_HEARTBEAT_INTERVAL_MS,
 ) -> Result[DdsCoreConfig, @errors.RosError] {
   let participant = match
     @rtps_discovery.new_ddsi_participant({
@@ -148,5 +291,7 @@ pub fn DdsCoreConfig::new_ddsi(
     participant~,
     discovery_destination=destination,
     user_locator?,
+    spdp_announce_interval_ms~,
+    heartbeat_interval_ms~,
   )
 }

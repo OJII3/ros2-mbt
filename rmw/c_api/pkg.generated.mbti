@@ -1,0 +1,36 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "OJII3/ros2-mbt/rmw/c_api"
+
+import {
+  "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/rmw",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn wait_timeout_ms(UInt64, UInt64) -> Int32
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct QosFields {
+  reliability : Int32
+  durability : Int32
+  history : Int32
+  depth : Int32
+  deadline_sec : UInt64
+  deadline_nsec : UInt64
+  lifespan_sec : UInt64
+  lifespan_nsec : UInt64
+  liveliness : Int32
+  lease_sec : UInt64
+  lease_nsec : UInt64
+  avoid : Bool
+}
+pub fn QosFields::from_qos(@rmw.Qos) -> Self
+pub fn QosFields::to_qos(Self) -> Result[@rmw.Qos, @errors.RosError]
+
+// Type aliases
+
+// Traits

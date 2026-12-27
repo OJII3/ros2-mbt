@@ -4,6 +4,7 @@
 pub struct PublisherHandle {
   priv participant : DdsParticipant
   priv id : UInt64
+  priv gid : @rtps_core.Guid
   priv topic_name : String
   priv type_name : String
   priv type_hash : String
@@ -89,6 +90,14 @@ pub fn PublisherHandle::type_hash(self : PublisherHandle) -> String {
 }
 
 ///|
+/// Return the publisher endpoint GUID. `Guid::to_bytes` is the 16-byte GID
+/// reported for this publisher in the ROS graph and by
+/// `rmw_get_gid_for_publisher`.
+pub fn PublisherHandle::gid(self : PublisherHandle) -> @rtps_core.Guid {
+  self.gid
+}
+
+///|
 pub fn PublisherHandle::qos(self : PublisherHandle) -> @rmw.Qos {
   self.qos
 }
@@ -118,6 +127,7 @@ pub fn PublisherHandle::is_active(self : PublisherHandle) -> Bool {
 pub struct SubscriptionHandle {
   priv participant : DdsParticipant
   priv id : UInt64
+  priv gid : @rtps_core.Guid
   priv topic_name : String
   priv type_name : String
   priv type_hash : String
@@ -131,6 +141,18 @@ pub struct SubscriptionHandle {
 pub fn SubscriptionHandle::try_take(
   self : SubscriptionHandle,
 ) -> Result[Bytes?, @errors.RosError] {
+  match self.try_take_with_info() {
+    Ok(Some(sample)) => Ok(Some(sample.payload()))
+    Ok(None) => Ok(None)
+    Err(message) => Err(message)
+  }
+}
+
+///|
+/// Errors match `try_take`.
+pub fn SubscriptionHandle::try_take_with_info(
+  self : SubscriptionHandle,
+) -> Result[@dds_core.SubscriptionSample?, @errors.RosError] {
   if self.closed {
     return Err(
       @errors.RosError::invalid_state("the subscription handle is closed"),
@@ -141,7 +163,7 @@ pub fn SubscriptionHandle::try_take(
       @errors.RosError::invalid_state("the DDS runtime participant is closed"),
     )
   }
-  let result = self.participant.shared.core.take_now(self.id)
+  let result = self.participant.shared.core.take_now_with_info(self.id)
   self.participant.shared.drain_core_locked()
   result
 }
@@ -190,6 +212,50 @@ pub async fn SubscriptionHandle::take(
 }
 
 ///|
+/// Returns an error when the handle or participant closes while waiting.
+pub async fn SubscriptionHandle::take_with_info(
+  self : SubscriptionHandle,
+) -> Result[@dds_core.SubscriptionSample?, @errors.RosError] {
+  while true {
+    if self.closed {
+      return Err(
+        @errors.RosError::invalid_state("the subscription handle is closed"),
+      )
+    }
+    if self.participant.is_closed() {
+      return Err(
+        @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+      )
+    }
+    let version = self.participant.change_version()
+    match self.try_take_with_info() {
+      Ok(Some(sample)) => return Ok(Some(sample))
+      Ok(None) => ()
+      Err(message) => return Err(message)
+    }
+    if self.closed {
+      return Err(
+        @errors.RosError::invalid_state("the subscription handle is closed"),
+      )
+    }
+    if self.participant.is_closed() {
+      return Err(
+        @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+      )
+    }
+    match self.participant.ensure_driver_ready() {
+      Ok(_) => ()
+      Err(message) => return Err(message)
+    }
+    self.participant.wait_for_change(version)
+  } nobreak {
+    Err(
+      @errors.RosError::invalid_state("the subscription take with info stopped"),
+    )
+  }
+}
+
+///|
 fn subscription_close_impl(
   self : SubscriptionHandle,
 ) -> Result[Unit, @errors.RosError] {
@@ -231,6 +297,11 @@ pub fn SubscriptionHandle::type_hash(self : SubscriptionHandle) -> String {
 }
 
 ///|
+pub fn SubscriptionHandle::gid(self : SubscriptionHandle) -> @rtps_core.Guid {
+  self.gid
+}
+
+///|
 pub fn SubscriptionHandle::qos(self : SubscriptionHandle) -> @rmw.Qos {
   self.qos
 }
@@ -258,6 +329,8 @@ pub fn SubscriptionHandle::is_active(self : SubscriptionHandle) -> Bool {
 pub struct ClientHandle {
   priv participant : DdsParticipant
   priv id : UInt64
+  priv request_writer_gid : @rtps_core.Guid
+  priv response_reader_gid : @rtps_core.Guid
   priv service_name : String
   priv type_name : String
   priv request_type_hash : String
@@ -271,6 +344,7 @@ fn client_request_impl(
   self : ClientHandle,
   payload : Bytes,
   deadline_ms? : Int64,
+  relaxed~ : Bool = false,
 ) -> Result[@rmw.RequestToken, @errors.RosError] {
   if self.closed {
     return Err(
@@ -282,12 +356,17 @@ fn client_request_impl(
       @errors.RosError::invalid_state("the DDS runtime participant is closed"),
     )
   }
-  let result = self.participant.shared.core.request(
-    self.id,
-    payload,
-    @async.now(),
-    deadline_ms?,
-  )
+  let now = @async.now()
+  let result = if relaxed {
+    self.participant.shared.core.request_relaxed(
+      self.id,
+      payload,
+      now,
+      deadline_ms?,
+    )
+  } else {
+    self.participant.shared.core.request(self.id, payload, now, deadline_ms?)
+  }
   match result {
     Ok(_) => self.participant.shared.drain_core_locked()
     Err(_) => self.participant.shared.drain_core_after_error()
@@ -329,6 +408,26 @@ pub fn ClientHandle::request_until(
 }
 
 ///|
+/// Succeeds without a matched server.
+pub fn ClientHandle::request_relaxed(
+  self : ClientHandle,
+  payload : Bytes,
+) -> Result[@rmw.RequestToken, @errors.RosError] {
+  client_request_impl(self, payload, relaxed=true)
+}
+
+///|
+/// Deadline validation and errors match `request_until`; the match requirement
+/// is relaxed as in `request_relaxed`.
+pub fn ClientHandle::request_relaxed_until(
+  self : ClientHandle,
+  payload : Bytes,
+  deadline_ms : Int64,
+) -> Result[@rmw.RequestToken, @errors.RosError] {
+  client_request_impl(self, payload, deadline_ms~, relaxed=true)
+}
+
+///|
 /// Cancel an outstanding request and discard any buffered response for it.
 /// Cancelling is idempotent.
 pub fn ClientHandle::cancel_request(
@@ -352,10 +451,23 @@ pub fn ClientHandle::cancel_request(
 }
 
 ///|
-fn client_try_receive_response_impl(
+pub fn ClientHandle::try_receive_response(
   self : ClientHandle,
   token : @rmw.RequestToken,
 ) -> Result[Bytes?, @errors.RosError] {
+  match self.try_receive_response_with_info(token) {
+    Ok(Some(response)) => Ok(Some(response.payload()))
+    Ok(None) => Ok(None)
+    Err(message) => Err(message)
+  }
+}
+
+///|
+/// Errors match `try_receive_response`.
+pub fn ClientHandle::try_receive_response_with_info(
+  self : ClientHandle,
+  token : @rmw.RequestToken,
+) -> Result[@dds_core.ServiceResponse?, @errors.RosError] {
   if self.closed {
     return Err(
       @errors.RosError::invalid_state("the service client handle is closed"),
@@ -366,23 +478,13 @@ fn client_try_receive_response_impl(
       @errors.RosError::invalid_state("the DDS runtime participant is closed"),
     )
   }
-  let result = self.participant.shared.core.take_response_now(
+  let result = self.participant.shared.core.take_response_now_with_info(
     self.id,
     token,
     @async.now(),
   )
   self.participant.shared.drain_core_locked()
   result
-}
-
-///|
-/// Take a matching response without blocking. Returns `Ok(None)` when the
-/// token is still outstanding.
-pub fn ClientHandle::try_receive_response(
-  self : ClientHandle,
-  token : @rmw.RequestToken,
-) -> Result[Bytes?, @errors.RosError] {
-  client_try_receive_response_impl(self, token)
 }
 
 ///|
@@ -596,6 +698,26 @@ pub fn ClientHandle::response_type_hash(self : ClientHandle) -> String {
 }
 
 ///|
+/// Return the request writer GUID of the client. `Guid::to_bytes` is the
+/// 16-byte GID reported for the client in the ROS graph and by
+/// `rmw_get_gid_for_client`.
+pub fn ClientHandle::gid(self : ClientHandle) -> @rtps_core.Guid {
+  self.request_writer_gid
+}
+
+///|
+pub fn ClientHandle::request_writer_gid(self : ClientHandle) -> @rtps_core.Guid {
+  self.request_writer_gid
+}
+
+///|
+pub fn ClientHandle::response_reader_gid(
+  self : ClientHandle,
+) -> @rtps_core.Guid {
+  self.response_reader_gid
+}
+
+///|
 pub fn ClientHandle::matched_server_count(
   self : ClientHandle,
 ) -> Result[Int32, @errors.RosError] {
@@ -615,9 +737,16 @@ pub fn ClientHandle::is_active(self : ClientHandle) -> Bool {
 }
 
 ///|
+pub fn request_token_sequence_number(token : @rmw.RequestToken) -> Int64? {
+  @dds_core.request_token_sequence_number(token)
+}
+
+///|
 pub struct ServiceHandle {
   priv participant : DdsParticipant
   priv id : UInt64
+  priv request_reader_gid : @rtps_core.Guid
+  priv response_writer_gid : @rtps_core.Guid
   priv service_name : String
   priv type_name : String
   priv request_type_hash : String
@@ -632,6 +761,18 @@ pub struct ServiceHandle {
 pub fn ServiceHandle::try_take_request(
   self : ServiceHandle,
 ) -> Result[@rmw.ServiceRequest?, @errors.RosError] {
+  match self.try_take_request_with_info() {
+    Ok(Some(sample)) => Ok(Some(sample.request()))
+    Ok(None) => Ok(None)
+    Err(message) => Err(message)
+  }
+}
+
+///|
+/// Errors match `try_take_request`.
+pub fn ServiceHandle::try_take_request_with_info(
+  self : ServiceHandle,
+) -> Result[@dds_core.ServiceRequestSample?, @errors.RosError] {
   if self.closed {
     return Err(
       @errors.RosError::invalid_state("the service server handle is closed"),
@@ -642,7 +783,7 @@ pub fn ServiceHandle::try_take_request(
       @errors.RosError::invalid_state("the DDS runtime participant is closed"),
     )
   }
-  let result = self.participant.shared.core.take_request_now(self.id)
+  let result = self.participant.shared.core.take_request_now_with_info(self.id)
   self.participant.shared.drain_core_locked()
   result
 }
@@ -787,6 +928,25 @@ pub fn ServiceHandle::type_name(self : ServiceHandle) -> String {
 }
 
 ///|
+pub fn ServiceHandle::gid(self : ServiceHandle) -> @rtps_core.Guid {
+  self.response_writer_gid
+}
+
+///|
+pub fn ServiceHandle::response_writer_gid(
+  self : ServiceHandle,
+) -> @rtps_core.Guid {
+  self.response_writer_gid
+}
+
+///|
+pub fn ServiceHandle::request_reader_gid(
+  self : ServiceHandle,
+) -> @rtps_core.Guid {
+  self.request_reader_gid
+}
+
+///|
 pub fn ServiceHandle::qos(self : ServiceHandle) -> @rmw.Qos {
   self.qos
 }
@@ -901,7 +1061,7 @@ pub impl @rmw.Client for ClientHandle with fn cancel_request(self, token) {
 
 ///|
 pub impl @rmw.Client for ClientHandle with fn try_receive_response(self, token) {
-  client_try_receive_response_impl(self, token)
+  self.try_receive_response(token)
 }
 
 ///|

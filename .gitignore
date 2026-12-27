@@ -2,4 +2,5 @@
 .envrc
 
 /_build/
+/build/
 /.mooncakes/

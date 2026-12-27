@@ -248,6 +248,7 @@ async fn RuntimeShared::shutdown(
     self.inbox.close(clear=true)
     self.close_sockets()
     self.change.close()
+    self.graph_change.close()
     while self.driver_state == Running {
       let version = self.driver_done.version
       self.driver_done.wait_after(version)

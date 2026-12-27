@@ -458,6 +458,18 @@ test "DdsCore service options and unknown ids are validated" {
     Err(error) => assert_eq(error.kind(), Unsupported)
     Ok(_) => fail("a non-default service QoS must be rejected")
   }
+  let parameters_options = @rmw.ServiceOptions::new(
+    "/add_two_ints",
+    "example_interfaces/srv/AddTwoInts",
+    "",
+    "",
+    @rmw.Qos::new(Reliable, Volatile, KeepLast, 1000),
+  )
+  match peer.core.create_client(parameters_options, 0L) {
+    Ok(_) => ()
+    Err(error) =>
+      fail("the parameters QoS profile must be accepted: " + error.to_string())
+  }
   let bad_hash = @rmw.ServiceOptions::new(
     "/add_two_ints",
     "example_interfaces/srv/AddTwoInts",
@@ -751,5 +763,157 @@ test "DdsCore service request rejects a deadline at or before now_ms" {
   match server.core.take_request_now(service_id).unwrap() {
     Some(request) => assert_eq(request.payload(), b"future")
     None => fail("a future deadline must still send the request")
+  }
+}
+
+///|
+test "DdsCore service request and response metadata carry request ids" {
+  let (client, server, client_id, service_id) = core_service_test_matched(
+    @rtps_core.VendorId::new(1, 15),
+  )
+  let client_request_writer = client.core
+    .client_request_writer_gid(client_id)
+    .unwrap()
+  let client_response_reader = client.core
+    .client_response_reader_gid(client_id)
+    .unwrap()
+  let service_request_reader = server.core
+    .service_request_reader_gid(service_id)
+    .unwrap()
+  let service_response_writer = server.core
+    .service_response_writer_gid(service_id)
+    .unwrap()
+  assert_true(client_request_writer != client_response_reader)
+  assert_true(service_request_reader != service_response_writer)
+  assert_true(
+    client.core
+    .local_endpoints()
+    .any(fn(endpoint) { endpoint.endpoint_guid() == client_request_writer }),
+  )
+  assert_true(
+    server.core
+    .local_endpoints()
+    .any(fn(endpoint) { endpoint.endpoint_guid() == service_response_writer }),
+  )
+  assert_true(core_test_has_matched(client.core.take_events(), client_id, 1))
+  assert_true(core_test_has_matched(server.core.take_events(), service_id, 1))
+  ignore(client.core.take_events())
+  ignore(server.core.take_events())
+  let token = client.core.request(client_id, b"request", 1000L).unwrap()
+  core_test_pump(client, server, 2000L)
+  let request_sample = match
+    server.core.take_request_now_with_info(service_id).unwrap() {
+    Some(value) => value
+    None => fail("expected a buffered service request")
+  }
+  assert_eq(request_sample.request().payload(), b"request")
+  let request_id = request_sample.request_id()
+  assert_eq(request_id.writer_gid(), client_request_writer)
+  assert_eq(request_id.sequence_number(), 1L)
+  let request_info = request_sample.info()
+  assert_eq(request_info.writer_gid(), client_request_writer)
+  assert_eq(request_info.sequence_number(), 1L)
+  assert_eq(request_info.source_timestamp_ns(), 2000L * 1_000_000L)
+  assert_eq(request_info.reception_timestamp_ns(), 2000L * 1_000_000L)
+  server.core
+  .respond(service_id, request_sample.request(), b"response", 3000L)
+  .unwrap()
+  core_test_pump(server, client, 4000L)
+  let response = match
+    client.core.take_response_now_with_info(client_id, token, 4000L).unwrap() {
+    Some(value) => value
+    None => fail("expected a buffered service response")
+  }
+  assert_eq(response.payload(), b"response")
+  assert_eq(response.request_id().writer_gid(), client_request_writer)
+  assert_eq(response.request_id().sequence_number(), 1L)
+  let response_info = response.sample_info()
+  assert_eq(response_info.writer_gid(), service_response_writer)
+  assert_eq(response_info.sequence_number(), 1L)
+  assert_eq(response_info.source_timestamp_ns(), 4000L * 1_000_000L)
+  assert_eq(response_info.reception_timestamp_ns(), 4000L * 1_000_000L)
+  match client.core.client_request_writer_gid(99UL) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("an unknown service client id must fail")
+  }
+  match server.core.service_response_writer_gid(99UL) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("an unknown service server id must fail")
+  }
+}
+
+///|
+test "DdsCore relaxed request accepts an unmatched request and later matches" {
+  let client = core_service_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  let server = core_service_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    core_test_discovery_locator(1U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  client.core.start(0L).unwrap()
+  server.core.start(0L).unwrap()
+  core_test_pump(client, server, 0L)
+  let options = core_service_test_options()
+  let client_id = client.core.create_client(options, 0L).unwrap()
+  assert_eq(client.core.client_matched_server_count(client_id).unwrap(), 0)
+  match client.core.request(client_id, b"strict", 0L) {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("the strict request must still require a matched server")
+  }
+  match
+    client.core.request_relaxed(client_id, b"past", 100L, deadline_ms=100L) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("a relaxed request must still validate its deadline")
+  }
+  let relaxed = client.core.request_relaxed(client_id, b"relaxed", 0L).unwrap()
+  assert_true(
+    client.core.take_response_now(client_id, relaxed, 0L).unwrap() is None,
+  )
+  let service_id = server.core.create_service(options, 0L).unwrap()
+  core_test_pump(client, server, 0L)
+  assert_eq(client.core.client_matched_server_count(client_id).unwrap(), 1)
+  assert_true(server.core.take_request_now(service_id).unwrap() is None)
+  let token = client.core.request(client_id, b"matched", 0L).unwrap()
+  core_test_pump(client, server, 0L)
+  let request = match server.core.take_request_now(service_id).unwrap() {
+    Some(value) => value
+    None => fail("expected the matched request to reach the service server")
+  }
+  assert_eq(request.payload(), b"matched")
+  server.core.respond(service_id, request, b"response", 0L).unwrap()
+  core_test_pump(server, client, 0L)
+  assert_eq(
+    client.core.take_response_now(client_id, token, 0L).unwrap(),
+    Some(b"response"),
+  )
+}
+
+///|
+test "DdsCore relaxed requests respect the issued request capacity" {
+  let client = core_service_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  client.core.start(0L).unwrap()
+  let client_id = client.core
+    .create_client(core_service_test_options(), 0L)
+    .unwrap()
+  for _ in 0..<DDS_CORE_SERVICE_ISSUED_REQUEST_CAPACITY {
+    ignore(client.core.request_relaxed(client_id, b"relaxed", 0L).unwrap())
+  }
+  match client.core.request_relaxed(client_id, b"overflow", 0L) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("the issued request table must stay bounded")
   }
 }

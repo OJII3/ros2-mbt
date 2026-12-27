@@ -120,6 +120,7 @@ run_all() {
   run_in_container 'bash /source/scripts/ros2_cli_interop.sh'
   run_in_container 'bash /source/scripts/ros2_action_interop.sh'
   run_in_container 'bash /source/scripts/ros2_parameter_interop.sh'
+  run_in_container 'bash /tmp/ros2-mbt/scripts/ros2_rmw_interop.sh'
 }
 
 case "$stage" in
@@ -141,11 +142,14 @@ case "$stage" in
   parameter)
     run_in_container 'bash /source/scripts/ros2_parameter_interop.sh'
     ;;
+  rmw)
+    run_in_container 'bash /tmp/ros2-mbt/scripts/ros2_rmw_interop.sh'
+    ;;
   stop)
     stop_container
     ;;
   *)
-    echo "Usage: $0 [all|start|update|cli|action|parameter|stop]" >&2
+    echo "Usage: $0 [all|start|update|cli|action|parameter|rmw|stop]" >&2
     exit 2
     ;;
 esac

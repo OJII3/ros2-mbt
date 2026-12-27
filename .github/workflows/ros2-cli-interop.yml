@@ -33,6 +33,12 @@ jobs:
       - name: Verify project
         run: nix develop --command just verify
 
+      - name: Test RMW typesupport glue
+        run: nix develop .#ros2 --command bash scripts/test_rmw_type_support.sh
+
+      - name: Test RMW C ABI
+        run: nix develop .#ros2 --command bash scripts/test_rmw_c_api.sh
+
   build-image:
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
@@ -121,6 +127,9 @@ jobs:
       - name: Test ROS 2 parameter interoperability
         run: nix develop --command just interop-podman parameter
 
+      - name: Test RMW interoperability
+        run: nix develop --command just interop-podman rmw
+
       - name: Fix build cache ownership
         if: always()
         env:
@@ -193,6 +202,9 @@ jobs:
 
       - name: Test ROS 2 parameter interoperability
         run: nix develop --command just interop-podman parameter
+
+      - name: Test RMW interoperability
+        run: nix develop --command just interop-podman rmw
 
       - name: Fix build cache ownership
         if: always()

@@ -86,6 +86,8 @@ pub async fn DdsParticipant::new_ddsi(
   guid_prefix? : @rtps_core.GuidPrefix,
   lease_seconds~ : Int32 = 60,
   first_sequence_number~ : Int64 = 1L,
+  spdp_announce_interval_ms~ : Int64 = @dds_core.DEFAULT_SPDP_ANNOUNCE_INTERVAL_MS,
+  heartbeat_interval_ms~ : Int64 = @dds_core.DEFAULT_HEARTBEAT_INTERVAL_MS,
   group? : @async.TaskGroup,
 ) -> Result[DdsParticipant, @errors.RosError] {
   let guid = match guid_prefix {
@@ -267,6 +269,8 @@ pub async fn DdsParticipant::new_ddsi(
       ip,
       lease_seconds,
       user_locator~,
+      spdp_announce_interval_ms~,
+      heartbeat_interval_ms~,
     ) {
     Ok(value) => value
     Err(message) => {
@@ -303,6 +307,7 @@ pub async fn DdsParticipant::new_ddsi(
     inbox: Queue(kind=Blocking(RUNTIME_INBOX_CAPACITY)),
     outbox: [],
     change: ChangeSignal::new(),
+    graph_change: ChangeSignal::new(),
     driver_done: ChangeSignal::new(),
     closed: false,
     shutdown_complete: false,
@@ -530,6 +535,22 @@ pub async fn DdsParticipant::wait_for_change(
 }
 
 ///|
+pub fn DdsParticipant::graph_change_version(self : DdsParticipant) -> UInt64 {
+  self.shared.graph_change.version
+}
+
+///|
+/// Wait until the participant graph changes, an endpoint match count changes,
+/// or the participant closes. Unlike `wait_for_change`, this does not wake on
+/// publish, receive, or driver progress.
+pub async fn DdsParticipant::wait_for_graph_change(
+  self : DdsParticipant,
+  version : UInt64,
+) -> Unit {
+  self.shared.graph_change.wait_after(version)
+}
+
+///|
 pub fn DdsParticipant::last_send_error(
   self : DdsParticipant,
 ) -> @errors.RosError? {
@@ -716,10 +737,15 @@ pub fn DdsParticipant::create_publisher(
       return Err(message)
     }
   }
+  let gid = match self.shared.core.publisher_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
+    gid,
     topic_name: options.topic_name(),
     type_name: options.type_name(),
     type_hash: options.type_hash(),
@@ -747,10 +773,15 @@ pub fn DdsParticipant::create_subscription(
       return Err(message)
     }
   }
+  let gid = match self.shared.core.subscription_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
+    gid,
     topic_name: options.topic_name(),
     type_name: options.type_name(),
     type_hash: options.type_hash(),
@@ -776,10 +807,22 @@ pub fn DdsParticipant::create_client(
       return Err(message)
     }
   }
+  let request_writer_gid = match
+    self.shared.core.client_request_writer_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response_reader_gid = match
+    self.shared.core.client_response_reader_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
+    request_writer_gid,
+    response_reader_gid,
     service_name: options.service_name(),
     type_name: options.type_name(),
     request_type_hash: options.request_type_hash(),
@@ -806,10 +849,22 @@ pub fn DdsParticipant::create_service(
       return Err(message)
     }
   }
+  let request_reader_gid = match
+    self.shared.core.service_request_reader_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response_writer_gid = match
+    self.shared.core.service_response_writer_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
+    request_reader_gid,
+    response_writer_gid,
     service_name: options.service_name(),
     type_name: options.type_name(),
     request_type_hash: options.request_type_hash(),
@@ -856,11 +911,6 @@ fn RuntimeShared::allocate_internal_entity_id(
 
 ///|
 /// Create an internal publisher with explicit DDS topic and type names.
-///
-/// Unlike `create_publisher`, internal endpoints may use transient-local
-/// durability. They are intended for runtime-owned ROS endpoints such as
-/// action status topics. The returned handle carries the supplied DDS names
-/// as its metadata.
 pub fn DdsParticipant::create_internal_publisher(
   self : DdsParticipant,
   dds_topic_name : String,
@@ -896,10 +946,15 @@ pub fn DdsParticipant::create_internal_publisher(
       return Err(message)
     }
   }
+  let gid = match self.shared.core.publisher_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
+    gid,
     topic_name: dds_topic_name,
     type_name: dds_type_name,
     type_hash,
@@ -910,11 +965,6 @@ pub fn DdsParticipant::create_internal_publisher(
 
 ///|
 /// Create an internal subscription with explicit DDS topic and type names.
-///
-/// Unlike `create_subscription`, internal endpoints may use transient-local
-/// durability. They are intended for runtime-owned ROS endpoints such as
-/// action status topics. The returned handle carries the supplied DDS names
-/// as its metadata.
 pub fn DdsParticipant::create_internal_subscription(
   self : DdsParticipant,
   dds_topic_name : String,
@@ -950,10 +1000,15 @@ pub fn DdsParticipant::create_internal_subscription(
       return Err(message)
     }
   }
+  let gid = match self.shared.core.subscription_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
+    gid,
     topic_name: dds_topic_name,
     type_name: dds_type_name,
     type_hash,
