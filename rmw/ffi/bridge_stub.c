@@ -1,13 +1,5 @@
 #define _GNU_SOURCE
 
-/*
- * MoonBit native stub for the RMW command bridge.
- *
- * This file is compiled into the rmw/ffi package (see moon.pkg native-stub)
- * so that MoonBit test builds can link. The C shim in rmw/ffi/shim links
- * against the same definitions.
- */
-
 #include <moonbit.h>
 
 #include <errno.h>
@@ -25,10 +17,6 @@
 extern void moonbit_init(void);
 extern int32_t mbt_rmw_boot(void);
 extern void mbt_rmw_loop_start(void);
-
-/* ------------------------------------------------------------------------- */
-/* Wakeup pipe, command queue, and the MoonBit loop thread                   */
-/* ------------------------------------------------------------------------- */
 
 static pthread_mutex_t mbt_queue_mutex = PTHREAD_MUTEX_INITIALIZER;
 static mbt_rmw_cmd_t *mbt_queue_head = NULL;
@@ -94,10 +82,6 @@ bool mbt_rmw_ensure_loop_started(void)
   pthread_mutex_unlock(&mbt_loop_mutex);
   return ok;
 }
-
-/* ------------------------------------------------------------------------- */
-/* Helpers called by MoonBit                                                 */
-/* ------------------------------------------------------------------------- */
 
 int32_t mbt_rmw_wake_fd(void)
 {
@@ -210,9 +194,6 @@ void mbt_rmw_cmd_complete(int64_t cmd_id, int32_t ret)
     return;
   }
   cmd->ret = ret;
-  /* The waiter cannot return from pthread_cond_wait until this function
-     unlocks cmd->mutex, and the waiter frees cmd only after that unlock, so
-     the completer touches neither the mutex nor the cond afterwards. */
   pthread_mutex_lock(&cmd->mutex);
   cmd->done = true;
   pthread_cond_broadcast(&cmd->cond);
@@ -459,10 +440,6 @@ void mbt_rmw_record_bytes(int64_t cmd_id, int32_t field, moonbit_bytes_t data)
   record->bytes_len[field] = (size_t)len;
 }
 
-/* ------------------------------------------------------------------------- */
-/* Command submission                                                        */
-/* ------------------------------------------------------------------------- */
-
 mbt_rmw_cmd_t *mbt_rmw_cmd_new(int32_t op)
 {
   mbt_rmw_cmd_t *cmd = calloc(1, sizeof(mbt_rmw_cmd_t));
@@ -505,6 +482,12 @@ void mbt_rmw_cmd_free(mbt_rmw_cmd_t *cmd)
   free(cmd);
 }
 
+static void mbt_signal_loop_wakeup(void)
+{
+  const char byte = 1;
+  while (write(mbt_wake_write_fd, &byte, 1) < 0 && errno == EINTR) {
+  }
+}
 
 int32_t mbt_rmw_cmd_run(mbt_rmw_cmd_t *cmd)
 {
@@ -514,7 +497,6 @@ int32_t mbt_rmw_cmd_run(mbt_rmw_cmd_t *cmd)
   if (loop_failed) {
     return MBT_RET_ERROR;
   }
-  char byte = 1;
   pthread_mutex_lock(&mbt_queue_mutex);
   cmd->next = NULL;
   if (mbt_queue_tail == NULL) {
@@ -524,14 +506,7 @@ int32_t mbt_rmw_cmd_run(mbt_rmw_cmd_t *cmd)
   }
   mbt_queue_tail = cmd;
   pthread_mutex_unlock(&mbt_queue_mutex);
-  /* The pipe is non-blocking: EAGAIN means a wake byte is already pending.
-     Retry EINTR so a signal cannot drop the wakeup. */
-  for (;;) {
-    ssize_t written = write(mbt_wake_write_fd, &byte, 1);
-    if (written >= 0 || errno != EINTR) {
-      break;
-    }
-  }
+  mbt_signal_loop_wakeup();
   pthread_mutex_lock(&cmd->mutex);
   while (!cmd->done) {
     struct timespec deadline;

@@ -1,11 +1,7 @@
 /*
- * FastCDR typesupport glue behind the C ABI shim.
- *
- * The generic rosidl handles given to rmw_create_publisher / rmw_create_service
- * are resolved to the Fast RTPS specific handles, whose `data` points at the
- * generated message/service callbacks. Serialization mirrors rmw_fastrtps:
- * XCDRv1 plain CDR with a 4-byte encapsulation header, and a single dummy byte
- * for empty plain messages.
+ * Serialization mirrors rmw_fastrtps (rmw_fastrtps_shared_cpp): XCDRv1 plain
+ * CDR with a 4-byte encapsulation header, and a single dummy byte for empty
+ * plain messages.
  */
 
 #include "type_support.h"
@@ -71,7 +67,6 @@ std::mutex & hash_cache_mutex()
   return mutex;
 }
 
-// Caches are process-lifetime and intentionally never destroyed.
 MessageCache & message_cache()
 {
   static MessageCache * cache = new MessageCache();

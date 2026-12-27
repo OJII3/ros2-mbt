@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Interoperability checks for the experimental rmw_fastrtps_standalone_mbt
-# implementation. Builds the ament package, installs it into a temporary
-# prefix, and exercises topics, services, graph queries, transient-local
-# durability, events, and actions against itself and rmw_fastrtps_cpp.
 set -eo pipefail
 
 script_path=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")
@@ -10,8 +6,6 @@ repo_root=$(cd "$(dirname "$script_path")/.." && pwd)
 implementation=rmw_fastrtps_standalone_mbt
 standard_implementation=rmw_fastrtps_cpp
 
-# The default development shell does not carry the ROS 2 environment, so
-# re-enter the flake's ROS 2 shell when it is not already sourced.
 if [[ -z "${AMENT_PREFIX_PATH:-}" ]]; then
   if [[ "${RMW_SHIM_REEXEC:-0}" != "1" ]] &&
     command -v nix >/dev/null 2>&1 &&
@@ -386,7 +380,6 @@ scenario_action_new_new() {
   stop_bg "$server_pid"
 }
 
-# 1. Package resources, exported symbols, and middleware identification.
 bash "$repo_root/scripts/build_rmw_ament.sh" "$tmp_prefix"
 
 install_dir="$tmp_prefix/install"
@@ -429,7 +422,6 @@ if ! grep -qE "middleware name[[:space:]]*:[[:space:]]*$implementation" <<<"$rep
 fi
 grep -E "middleware name[[:space:]]*:" <<<"$report"
 
-# 2-9. Behavioural scenarios, each on its own ROS domain.
 run_scenario new-new-topic scenario_new_new_talker_listener
 run_scenario standard-talker-new-listener scenario_standard_talker_new_listener
 run_scenario new-talker-standard-listener scenario_new_talker_standard_listener

@@ -1,18 +1,10 @@
 #!/usr/bin/env bash
-# C ABI tests for rmw_fastrtps_standalone_mbt.
-#
-# Builds the shared library with scripts/build_rmw_lib.sh and runs
-# rmw/ffi/shim/tests/test_rmw_c_api.cpp, which covers rmw_wait timeouts,
-# guard-condition wakeups, non-ready NULL-ing, matched events, QoS
-# normalization, QoS compatibility, and entity lifecycle churn.
 set -euo pipefail
 
 script_path=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")
 repo_root=$(cd "$(dirname "$script_path")/.." && pwd)
 out_dir=${1:-"$repo_root/build"}
 
-# The default development shell does not carry the ROS 2 environment, so
-# re-enter the flake's ROS 2 shell when it is not already sourced.
 if [[ -z "${AMENT_PREFIX_PATH:-}" ]]; then
   if [[ "${RMW_SHIM_REEXEC:-0}" != "1" ]] &&
     command -v nix >/dev/null 2>&1 &&

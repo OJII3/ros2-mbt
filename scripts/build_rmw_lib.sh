@@ -5,8 +5,6 @@ script_path=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOU
 repo_root=$(cd "$(dirname "$script_path")/.." && pwd)
 out_prefix=${1:-"$repo_root/build"}
 
-# The default development shell does not carry the ROS 2 environment, so
-# re-enter the flake's ROS 2 shell when it is not already sourced.
 if [[ -z "${AMENT_PREFIX_PATH:-}" ]]; then
   if [[ "${RMW_SHIM_REEXEC:-0}" != "1" ]] &&
     command -v nix >/dev/null 2>&1 &&
@@ -94,9 +92,7 @@ cc -fPIC -O2 -std=gnu11 -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter 
   -c "$repo_root/rmw/ffi/shim/rmw_shim.c" \
   -o "$shim_object"
 
-# The bridge defines the exported rmw_* symbols, so it keeps default
-# visibility; the version script still hides every non-rmw_* helper.
-cc -fPIC -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+cc -fPIC -O2 -std=gnu11 -fvisibility=default -Wall -Wextra -Wno-unused-parameter \
   "${include_flags[@]}" \
   -c "$repo_root/rmw/ffi/shim/rmw_bridge.c" \
   -o "$bridge_object"
