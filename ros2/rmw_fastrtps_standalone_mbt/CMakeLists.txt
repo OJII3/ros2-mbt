@@ -35,8 +35,17 @@ if(NOT MOONBIT_RMW_ARCHIVE)
       "-DMOONBIT_RMW_ARCHIVE=/path/to/libmoonbit_rmw.a.")
   endif()
 
+  set(MOON_CC_WRAPPER "${MOONBIT_RMW_SOURCE_ROOT}/scripts/moon-cc-fpic.sh")
+  if(NOT EXISTS "${MOON_CC_WRAPPER}")
+    message(FATAL_ERROR
+      "moon-cc-fpic.sh wrapper is missing under "
+      "MOONBIT_RMW_SOURCE_ROOT (${MOONBIT_RMW_SOURCE_ROOT}): ${MOON_CC_WRAPPER}")
+  endif()
+
   execute_process(
-    COMMAND "${MOON_EXECUTABLE}" build --release --target native --output-json rmw/ffi
+    COMMAND "${CMAKE_COMMAND}" -E env
+      "MOON_CC_WRAPPER=${MOON_CC_WRAPPER}"
+      "${MOON_EXECUTABLE}" build --release --target native --output-json rmw/ffi
     WORKING_DIRECTORY "${MOONBIT_RMW_SOURCE_ROOT}"
     RESULT_VARIABLE moon_result
     OUTPUT_VARIABLE moon_output
