@@ -82,20 +82,28 @@ fi
 tmp_dir=$(mktemp -d)
 trap 'rm -rf -- "$tmp_dir"' EXIT
 shim_object="$tmp_dir/rmw_shim.o"
+type_support_object="$tmp_dir/type_support.o"
 
 cc -fPIC -O2 -std=gnu11 -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter \
   "${include_flags[@]}" \
   -c "$repo_root/rmw/ffi/shim/rmw_shim.c" \
   -o "$shim_object"
 
+c++ -fPIC -O2 -std=c++17 -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter \
+  "${include_flags[@]}" \
+  -c "$repo_root/rmw/ffi/shim/type_support.cpp" \
+  -o "$type_support_object"
+
 mkdir -p "$out_prefix/lib"
 library="$out_prefix/lib/librmw_fastrtps_standalone_mbt.so"
-cc -shared -fPIC \
+c++ -shared -fPIC \
   -Wl,-soname,librmw_fastrtps_standalone_mbt.so \
   -Wl,--version-script="$repo_root/rmw/ffi/shim/rmw.map" \
   -Wl,--whole-archive "$moon_library" -Wl,--no-whole-archive \
-  "$shim_object" \
-  "${lib_flags[@]}" -lrmw -lrcutils \
+  "$shim_object" "$type_support_object" \
+  "${lib_flags[@]}" -lrmw -lrcutils -lrosidl_runtime_c \
+  -lrosidl_typesupport_fastrtps_c -lrosidl_typesupport_fastrtps_cpp \
+  -lfastcdr \
   -lpthread -lm -ldl \
   -o "$library"
 

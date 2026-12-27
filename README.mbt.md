@@ -50,7 +50,9 @@ An experimental loadable ROS 2 `rmw` C ABI implementation lives in `rmw/ffi`.
 `scripts/build_rmw_lib.sh` builds `librmw_fastrtps_standalone_mbt.so` for
 `RMW_IMPLEMENTATION=rmw_fastrtps_standalone_mbt`; it currently identifies
 itself and handles init options, while middleware initialization and all other
-operations are stubs.
+operations are stubs. `scripts/test_rmw_type_support.sh` (or
+`just test-typesupport`) builds and runs the FastCDR typesupport glue unit
+tests against the ROS 2 Jazzy environment.
 
 ## Quick start
 

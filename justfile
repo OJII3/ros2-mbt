@@ -25,6 +25,10 @@ test:
 bench:
     moon bench --target native --release
 
+# Run the FastCDR typesupport glue unit tests in the ROS 2 shell.
+test-typesupport:
+    nix develop .#ros2 --command bash scripts/test_rmw_type_support.sh
+
 # Prove contracts and loop invariants in proof-enabled packages.
 prove:
     moon prove
