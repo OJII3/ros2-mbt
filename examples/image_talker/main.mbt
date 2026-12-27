@@ -17,6 +17,16 @@ const IMAGE_PERIOD_MS : Int32 = 50
 const IMAGE_SUBSCRIBER_TIMEOUT_MS : Int64 = 30000L
 
 ///|
+/// Wait after graph discovery before the first publish so the remote reader has
+/// finished matching the reliable writer.
+const IMAGE_DISCOVERY_SETTLE_MS : Int64 = 150L
+
+///|
+/// Keep the participant alive after the last publish so HEARTBEAT/NACKFRAG
+/// recovery can deliver any fragments lost to the peer's UDP receive buffer.
+const IMAGE_LINGER_TIMEOUT_MS : Int64 = 3000L
+
+///|
 fn image_data() -> Array[Byte] {
   Array::makei(IMAGE_BYTE_LENGTH.to_int(), fn(index) { (index % 251).to_byte() })
 }
@@ -82,21 +92,49 @@ async fn main {
   let step = (IMAGE_WIDTH * 3).reinterpret_as_uint()
   let data = image_data()
   let started_ms = @async.now()
+  let mut settle_deadline_ms : Int64? = None
   let mut streaming = false
   let mut next_index : Int32 = 0
+  let mut linger_started_ms : Int64 = 0L
+  let done_message = "IMAGE_TALKER_DONE count=" +
+    IMAGE_COUNT.to_string() +
+    " bytes=" +
+    (IMAGE_BYTE_LENGTH * IMAGE_COUNT).to_string()
   match
     node.create_timer(IMAGE_PERIOD_MS, fn() {
+      let now = @async.now()
       if !streaming {
-        if publisher.subscriber_count() == 0 {
-          if @async.now() - started_ms >= IMAGE_SUBSCRIBER_TIMEOUT_MS {
-            eprintln("IMAGE_TALKER_TIMEOUT waiting for a subscriber")
-            executor.shutdown()
+        match settle_deadline_ms {
+          Some(deadline) => if now < deadline { return Ok(()) }
+          None => {
+            if publisher.subscriber_count() == 0 {
+              if now - started_ms >= IMAGE_SUBSCRIBER_TIMEOUT_MS {
+                eprintln("IMAGE_TALKER_TIMEOUT waiting for a subscriber")
+                executor.shutdown()
+              }
+              return Ok(())
+            }
+            settle_deadline_ms = Some(now + IMAGE_DISCOVERY_SETTLE_MS)
+            return Ok(())
           }
-          return Ok(())
         }
         streaming = true
       }
       if next_index >= IMAGE_COUNT {
+        if publisher.pending_sample_count() <= 0 {
+          eprintln(done_message)
+          executor.shutdown()
+          return Ok(())
+        }
+        if now - linger_started_ms >= IMAGE_LINGER_TIMEOUT_MS {
+          eprintln(
+            "IMAGE_TALKER_LINGER_TIMEOUT pending=" +
+            publisher.pending_sample_count().to_string(),
+          )
+          eprintln(done_message)
+          executor.shutdown()
+          return Ok(())
+        }
         return Ok(())
       }
       let index = next_index
@@ -122,13 +160,7 @@ async fn main {
       }
       next_index += 1
       if next_index == IMAGE_COUNT {
-        eprintln(
-          "IMAGE_TALKER_DONE count=" +
-          IMAGE_COUNT.to_string() +
-          " bytes=" +
-          (IMAGE_BYTE_LENGTH * IMAGE_COUNT).to_string(),
-        )
-        executor.shutdown()
+        linger_started_ms = now
       }
       Ok(())
     }) {
