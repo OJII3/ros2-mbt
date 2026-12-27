@@ -46,6 +46,12 @@ layers, never in the `rmw` contract or the pure core. These are MoonBit-native
 abstractions used by this library's DDS backend, not a loadable ROS 2 `rmw` C
 ABI implementation.
 
+An experimental loadable ROS 2 `rmw` C ABI implementation lives in `rmw/ffi`.
+`scripts/build_rmw_lib.sh` builds `librmw_fastrtps_standalone_mbt.so` for
+`RMW_IMPLEMENTATION=rmw_fastrtps_standalone_mbt`; it currently identifies
+itself and handles init options, while middleware initialization and all other
+operations are stubs.
+
 ## Quick start
 
 The examples require Nix and a ROS 2 Jazzy environment. Start a subscriber in
