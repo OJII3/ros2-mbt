@@ -47,11 +47,16 @@
             inherit moon2nix;
             moonRegistryIndex = inputs.moon-registry;
           };
+          ros2-rmw = rosPkgs.rosPackages.jazzy.callPackage ./nix/rmw-fastrtps-standalone-mbt.nix {
+            inherit moon2nix;
+            moonRegistryIndex = inputs.moon-registry;
+          };
         in
         {
           packages = {
             default = ros2-mbt;
             inherit ros2-mbt;
+            inherit ros2-rmw;
           };
 
           devShells = {
@@ -63,6 +68,7 @@
                 moonbit
                 pkgs.just
                 pkgs.z3
+                rosPkgs.colcon
                 rosPkgs.coreutils
                 (rosPkgs.rosPackages.jazzy.buildEnv {
                   underlay = true;
@@ -71,6 +77,7 @@
                     demo-nodes-cpp
                     example-interfaces
                     action-tutorials-interfaces
+                    ament-cmake-core
                   ];
                 })
               ];

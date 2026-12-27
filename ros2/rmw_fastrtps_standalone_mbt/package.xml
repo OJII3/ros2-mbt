@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>rmw_fastrtps_standalone_mbt</name>
+  <version>0.17.0</version>
+  <description>
+    Experimental ROS 2 middleware implementation backed by the MoonBit
+    ros2-mbt library. The middleware operations currently live behind a C ABI
+    shim and are mostly stubs.
+  </description>
+  <maintainer email="ojii3@users.noreply.github.com">OJII3</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rmw</depend>
+  <depend>rcutils</depend>
+  <depend>rosidl_runtime_c</depend>
+  <depend>rosidl_typesupport_fastrtps_c</depend>
+  <depend>rosidl_typesupport_fastrtps_cpp</depend>
+  <depend>fastcdr</depend>
+
+  <exec_depend>rosidl_typesupport_c</exec_depend>
+  <exec_depend>rosidl_typesupport_cpp</exec_depend>
+  <exec_depend>rosidl_typesupport_introspection_c</exec_depend>
+  <exec_depend>rosidl_typesupport_introspection_cpp</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

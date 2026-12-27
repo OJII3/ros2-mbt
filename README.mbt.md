@@ -54,6 +54,25 @@ operations are stubs. `scripts/test_rmw_type_support.sh` (or
 `just test-typesupport`) builds and runs the FastCDR typesupport glue unit
 tests against the ROS 2 Jazzy environment.
 
+The ament package in `ros2/rmw_fastrtps_standalone_mbt` wraps the same C ABI
+shim as a ROS 2 middleware package. In a ROS 2 Jazzy environment with the
+MoonBit toolchain on `PATH`, build and install it with
+`cmake -S ros2/rmw_fastrtps_standalone_mbt -B build/rmw -DCMAKE_INSTALL_PREFIX=<prefix>`
+followed by `cmake --build build/rmw --parallel` and
+`cmake --install build/rmw`, or with `colcon build --base-paths ros2`; the
+CMake project runs `moon build --release --target native rmw/ffi` itself unless
+a prebuilt archive is passed with
+`-DMOONBIT_RMW_ARCHIVE=/path/to/libmoonbit_rmw.a`. Then load it
+with `source <prefix>/share/rmw_fastrtps_standalone_mbt/local_setup.bash` and
+`export RMW_IMPLEMENTATION=rmw_fastrtps_standalone_mbt`, after which `ros2`
+tools report the middleware name as `rmw_fastrtps_standalone_mbt`.
+`just build-rmw` and `just interop-rmw` wrap the build and the load check.
+
+Under Nix, `nix build .#ros2-rmw` builds the MoonBit archive with moon2nix and
+installs the ament package, including the library, the ament index resources
+and the environment hooks; source the resulting
+`share/rmw_fastrtps_standalone_mbt/local_setup.bash` to use it.
+
 ## Quick start
 
 The examples require Nix and a ROS 2 Jazzy environment. Start a subscriber in

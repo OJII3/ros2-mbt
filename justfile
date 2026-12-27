@@ -29,6 +29,14 @@ bench:
 test-typesupport:
     nix develop .#ros2 --command bash scripts/test_rmw_type_support.sh
 
+# Build and install the rmw implementation as an ament package.
+build-rmw prefix="build/rmw-ament":
+    nix develop .#ros2 --command bash scripts/build_rmw_ament.sh "{{prefix}}"
+
+# Check that the rmw implementation loads through RMW_IMPLEMENTATION.
+interop-rmw:
+    nix develop .#ros2 --command bash scripts/ros2_rmw_interop.sh
+
 # Prove contracts and loop invariants in proof-enabled packages.
 prove:
     moon prove
