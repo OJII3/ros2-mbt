@@ -38,13 +38,6 @@ fn core_resolve_topic_options(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if sedp_qos.durability() != @rtps_discovery.DURABILITY_VOLATILE {
-    return Err(
-      @errors.RosError::unsupported(
-        "only volatile durability is supported for user topics",
-      ),
-    )
-  }
   if sedp_qos.history() != @rtps_discovery.HISTORY_KEEP_LAST &&
     sedp_qos.history() != @rtps_discovery.HISTORY_KEEP_ALL {
     return Err(
@@ -192,7 +185,9 @@ fn CoreSubscription::matches_publication(
 /// Register a local user-topic publisher and announce it through SEDP.
 ///
 /// The returned id identifies the publisher for `publish` and
-/// `close_publisher`. Only volatile durability is supported for user topics.
+/// `close_publisher`. Volatile and transient-local durability are supported;
+/// a transient-local publisher retains its most recent payload and republishes
+/// it to each remote subscription that matches after the payload was published.
 pub fn DdsCore::create_publisher(
   self : DdsCore,
   options : @rmw.PublisherOptions,
@@ -248,8 +243,9 @@ pub fn DdsCore::create_publisher(
 /// Register a local user-topic subscription and announce it through SEDP.
 ///
 /// The returned id identifies the subscription for `take_now` and
-/// `close_subscription`. KEEP_LAST queues drop the oldest sample on overflow;
-/// KEEP_ALL queues are bounded and report overflow through an event.
+/// `close_subscription`. Volatile and transient-local durability are supported.
+/// KEEP_LAST queues drop the oldest sample on overflow; KEEP_ALL queues are
+/// bounded and report overflow through an event.
 pub fn DdsCore::create_subscription(
   self : DdsCore,
   options : @rmw.SubscriptionOptions,
@@ -347,9 +343,9 @@ fn core_validate_internal_type_hash(
 /// Register an internal publisher with an explicit DDS topic/type identity,
 /// QoS, and entity id.
 ///
-/// Unlike `create_publisher`, this bypasses the user-topic volatile
-/// restriction and accepts transient-local durability. It is intended for
-/// internal endpoints such as `ros_discovery_info`.
+/// Unlike `create_publisher`, this takes DDS names and a preallocated entity id
+/// directly instead of ROS names and a type hash. It is intended for internal
+/// endpoints such as `ros_discovery_info`.
 pub fn DdsCore::create_internal_publisher(
   self : DdsCore,
   dds_topic_name : String,
@@ -401,8 +397,8 @@ pub fn DdsCore::create_internal_publisher(
 /// Register an internal subscription with an explicit DDS topic/type identity,
 /// QoS, and entity id.
 ///
-/// Unlike `create_subscription`, this bypasses the user-topic volatile
-/// restriction and accepts transient-local durability.
+/// Unlike `create_subscription`, this takes DDS names and a preallocated entity
+/// id directly instead of ROS names and a type hash.
 pub fn DdsCore::create_internal_subscription(
   self : DdsCore,
   dds_topic_name : String,
@@ -785,6 +781,7 @@ fn DdsCore::reconcile_publisher_at(
     publisher.dds_topic_name,
     publisher.dds_type_name,
   )
+  let previous_count = publisher.targets.length()
   let retained : Array[CoreWriterTarget] = []
   for target in publisher.targets {
     let mut matched : @rtps_discovery.SedpEndpointData? = None
@@ -834,6 +831,9 @@ fn DdsCore::reconcile_publisher_at(
     added_target = true
   }
   publisher.targets = retained
+  if retained.length() != previous_count || added_target {
+    self.events.push(Matched(publisher.id, retained.length()))
+  }
   Ok(added_target)
 }
 
@@ -851,6 +851,7 @@ fn DdsCore::reconcile_subscription_at(
     subscription.dds_topic_name,
     subscription.dds_type_name,
   )
+  let previous_count = subscription.targets.length()
   let retained : Array[CoreReaderTarget] = []
   for target in subscription.targets {
     let mut matched : @rtps_discovery.SedpEndpointData? = None
@@ -896,6 +897,9 @@ fn DdsCore::reconcile_subscription_at(
     added_target = true
   }
   subscription.targets = retained
+  if retained.length() != previous_count || added_target {
+    self.events.push(Matched(subscription.id, retained.length()))
+  }
   Ok(added_target)
 }
 
@@ -1176,6 +1180,23 @@ pub fn DdsCore::take_now(
   self : DdsCore,
   id : UInt64,
 ) -> Result[Bytes?, @errors.RosError] {
+  match self.take_now_with_info(id) {
+    Ok(Some(sample)) => Ok(Some(sample.payload))
+    Ok(None) => Ok(None)
+    Err(message) => Err(message)
+  }
+}
+
+///|
+/// Remove and return the oldest queued sample for a local subscription together
+/// with its metadata, or `None` when the queue is empty.
+///
+/// Errors match `take_now`: an unknown id is `NotFound` and a closed
+/// subscription or core is `InvalidState`.
+pub fn DdsCore::take_now_with_info(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[SubscriptionSample?, @errors.RosError] {
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -1193,7 +1214,8 @@ pub fn DdsCore::take_now(
   if subscription.queue.length() == 0 {
     Ok(None)
   } else {
-    Ok(Some(subscription.queue.remove(0)))
+    let sample = subscription.queue.remove(0)
+    Ok(Some({ payload: sample.payload, info: sample.info, }))
   }
 }
 
@@ -1271,6 +1293,133 @@ fn DdsCore::replay_pending_user_datagrams(
   match first_error {
     Some(error) => Err(error)
     None => Ok(())
+  }
+}
+
+///|
+const CORE_NTP_UNIX_EPOCH_OFFSET_SECONDS : Int64 = 2208988800L
+
+///|
+priv struct CoreSubmessageTimestamp {
+  writer_id : @rtps_core.EntityId
+  sequence_number : Int64
+  timestamp_ns : Int64
+}
+
+///|
+/// Convert an RTPS INFO_TS timestamp to nanoseconds since the Unix epoch.
+/// Invalid timestamps and timestamps before the Unix epoch yield `None`.
+fn core_ntp_timestamp_ns(seconds : Int32, fraction : UInt32) -> Int64? {
+  let unix_seconds = seconds
+    .reinterpret_as_uint()
+    .to_uint64()
+    .reinterpret_as_int64() -
+    CORE_NTP_UNIX_EPOCH_OFFSET_SECONDS
+  if unix_seconds < 0L {
+    None
+  } else {
+    let fraction_ns = (fraction.to_uint64() * 1_000_000_000UL) >> 32
+    Some(unix_seconds * 1_000_000_000L + fraction_ns.reinterpret_as_int64())
+  }
+}
+
+///|
+/// Collect the RTPS source timestamp that applies to each DATA or DATA_FRAG
+/// submessage in `message`. An INFO_TS submessage applies to the submessages
+/// that follow it until the next INFO_TS, matching RTPS receiver semantics.
+fn core_message_timestamps(
+  message : @rtps_core.Message,
+) -> Array[CoreSubmessageTimestamp] {
+  let result : Array[CoreSubmessageTimestamp] = []
+  let mut current : Int64? = None
+  let submessages = message.submessages_view()
+  for index in 0..<submessages.length() {
+    let submessage = submessages[index]
+    match submessage.id() {
+      InfoTimestamp =>
+        current = match
+          @rtps_core.InfoTimestampSubmessage::from_submessage(submessage) {
+          Ok(timestamp) =>
+            if timestamp.is_valid() {
+              core_ntp_timestamp_ns(timestamp.seconds(), timestamp.fraction())
+            } else {
+              None
+            }
+          Err(_) => None
+        }
+      Data =>
+        match @rtps_core.DataSubmessage::from_submessage(submessage) {
+          Ok(data) =>
+            match current {
+              Some(timestamp_ns) =>
+                result.push({
+                  writer_id: data.writer_id(),
+                  sequence_number: data.writer_sequence_number(),
+                  timestamp_ns,
+                })
+              None => ()
+            }
+          Err(_) => ()
+        }
+      DataFrag =>
+        match @rtps_core.DataFragSubmessage::from_submessage(submessage) {
+          Ok(fragment) =>
+            match current {
+              Some(timestamp_ns) =>
+                result.push({
+                  writer_id: fragment.writer_id(),
+                  sequence_number: fragment.writer_sequence_number(),
+                  timestamp_ns,
+                })
+              None => ()
+            }
+          Err(_) => ()
+        }
+      _ => ()
+    }
+  }
+  result
+}
+
+///|
+fn core_message_source_timestamp_ns(
+  timestamps : Array[CoreSubmessageTimestamp],
+  writer_id : @rtps_core.EntityId,
+  sequence_number : Int64,
+) -> Int64? {
+  for entry in timestamps {
+    if entry.writer_id == writer_id && entry.sequence_number == sequence_number {
+      return Some(entry.timestamp_ns)
+    }
+  }
+  None
+}
+
+///|
+/// Build the metadata for one received DATA submessage. The writer GUID and
+/// sequence number come from the sample identity; a malformed sample identity
+/// falls back to the matched writer target and the raw sequence number.
+fn core_sample_info(
+  data : @rtps_core.DataSubmessage,
+  target : CoreReaderTarget,
+  source_timestamp_ns : Int64,
+  reception_timestamp_ns : Int64,
+) -> SampleInfo {
+  match data.sample_identity(target.endpoint_guid.prefix()) {
+    Ok(identity) =>
+      SampleInfo::new(
+        identity.writer_guid(),
+        identity.sequence_number(),
+        source_timestamp_ns,
+        reception_timestamp_ns,
+      )
+    Err(_) =>
+      SampleInfo::new(
+        target.endpoint_guid,
+        data.writer_sequence_number(),
+        source_timestamp_ns,
+        reception_timestamp_ns,
+      )
   }
 }
 
@@ -1373,6 +1522,8 @@ fn DdsCore::dispatch_user_message(
 ) -> Result[Bool, @errors.RosError] {
   let mut matched = false
   let local_prefix = self.participant_guid().prefix()
+  let timestamps = core_message_timestamps(message)
+  let reception_timestamp_ns = now_ms * 1_000_000L
   for publisher in self.publishers {
     if publisher.closed {
       continue
@@ -1418,9 +1569,18 @@ fn DdsCore::dispatch_user_message(
             None => ()
           }
           for (data, _locator) in state.drain_pending_samples() {
+            let source_timestamp_ns = match
+              core_message_source_timestamp_ns(
+                timestamps,
+                data.writer_id(),
+                data.writer_sequence_number(),
+              ) {
+              Some(value) => value
+              None => reception_timestamp_ns
+            }
             match
               self.deliver_subscription_sample(
-                subscription, target, data, now_ms,
+                subscription, target, data, source_timestamp_ns, now_ms,
               ) {
               Ok(true) => added = true
               Ok(false) => ()
@@ -1430,15 +1590,25 @@ fn DdsCore::dispatch_user_message(
         }
         BestEffort(state) =>
           match state.handle_message(message) {
-            Ok(Some(data)) =>
+            Ok(Some(data)) => {
+              let source_timestamp_ns = match
+                core_message_source_timestamp_ns(
+                  timestamps,
+                  data.writer_id(),
+                  data.writer_sequence_number(),
+                ) {
+                Some(value) => value
+                None => reception_timestamp_ns
+              }
               match
                 self.deliver_subscription_sample(
-                  subscription, target, data, now_ms,
+                  subscription, target, data, source_timestamp_ns, now_ms,
                 ) {
                 Ok(true) => added = true
                 Ok(false) => ()
                 Err(error) => self.emit_endpoint_error(subscription.id, error)
               }
+            }
             Ok(None) => ()
             Err(error) => self.emit_endpoint_error(subscription.id, error)
           }
@@ -1476,6 +1646,7 @@ fn DdsCore::deliver_subscription_sample(
   subscription : CoreSubscription,
   target : CoreReaderTarget,
   data : @rtps_core.DataSubmessage,
+  source_timestamp_ns : Int64,
   now_ms : Int64,
 ) -> Result[Bool, @errors.RosError] {
   match self.graph_subscription_core_id {
@@ -1492,17 +1663,27 @@ fn DdsCore::deliver_subscription_sample(
   match
     self.find_service_client_index_by_response_subscription(subscription.id) {
     Some(index) => {
-      self.handle_service_client_response(index, target, data, now_ms)
+      self.handle_service_client_response(
+        index, target, data, source_timestamp_ns, now_ms,
+      )
       Ok(false)
     }
     None =>
       match
         self.find_service_server_index_by_request_subscription(subscription.id) {
         Some(index) => {
-          self.handle_service_server_request(index, target, data)
+          self.handle_service_server_request(
+            index, target, data, source_timestamp_ns, now_ms,
+          )
           Ok(false)
         }
-        None => self.enqueue_sample(subscription, data.serialized_payload())
+        None => {
+          let reception_timestamp_ns = now_ms * 1_000_000L
+          let info = core_sample_info(
+            data, target, source_timestamp_ns, reception_timestamp_ns,
+          )
+          self.enqueue_sample(subscription, data.serialized_payload(), info)
+        }
       }
   }
 }
@@ -1593,6 +1774,7 @@ fn DdsCore::enqueue_sample(
   self : DdsCore,
   subscription : CoreSubscription,
   payload : Bytes,
+  info : SampleInfo,
 ) -> Result[Bool, @errors.RosError] {
   ignore(self)
   if subscription.drop_oldest {
@@ -1606,6 +1788,6 @@ fn DdsCore::enqueue_sample(
       ),
     )
   }
-  subscription.queue.push(payload)
+  subscription.queue.push({ payload, info, })
   Ok(true)
 }

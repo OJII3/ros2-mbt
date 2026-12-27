@@ -81,6 +81,7 @@ fn DdsCore::handle_discovery_events(
   if graph_changed {
     self.emit_graph_changed()
   }
+  self.emit_service_match_changes()
   Ok(())
 }
 
