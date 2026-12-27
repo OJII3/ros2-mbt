@@ -45,6 +45,12 @@ priv enum CoreReader {
 }
 
 ///|
+priv struct CoreQueuedSample {
+  payload : Bytes
+  info : SampleInfo
+}
+
+///|
 priv struct CoreSubscription {
   id : UInt64
   endpoint_guid : @rtps_core.Guid
@@ -54,7 +60,7 @@ priv struct CoreSubscription {
   type_hash : String
   queue_capacity : Int32
   drop_oldest : Bool
-  mut queue : Array[Bytes]
+  mut queue : Array[CoreQueuedSample]
   mut targets : Array[CoreReaderTarget]
   mut closed : Bool
 }
@@ -85,12 +91,14 @@ priv struct CoreServiceIssuedRequest {
 priv struct CoreServicePendingRequest {
   payload : Bytes
   token : Bytes
+  info : SampleInfo
 }
 
 ///|
 priv struct CoreServicePendingResponse {
   token : Bytes
   payload : Bytes
+  info : SampleInfo
 }
 
 ///|
@@ -99,10 +107,12 @@ priv struct CoreServiceClient {
   request_publisher_id : UInt64
   response_subscription_id : UInt64
   payload_client_id : UInt64
+  request_writer_guid : @rtps_core.Guid
   response_reader_guid : @rtps_core.Guid
   mut issued : Array[CoreServiceIssuedRequest]
   mut consumed : Array[Bytes]
   mut responses : Array[CoreServicePendingResponse]
+  mut matched_count : Int32
   mut closed : Bool
 }
 
@@ -111,8 +121,11 @@ priv struct CoreServiceServer {
   id : UInt64
   request_subscription_id : UInt64
   response_publisher_id : UInt64
+  request_reader_guid : @rtps_core.Guid
+  response_writer_guid : @rtps_core.Guid
   mut pending_requests : Array[CoreServicePendingRequest]
   mut issued : Array[Bytes]
   mut responded : Array[Bytes]
+  mut matched_count : Int32
   mut closed : Bool
 }

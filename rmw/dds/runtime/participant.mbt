@@ -716,10 +716,15 @@ pub fn DdsParticipant::create_publisher(
       return Err(message)
     }
   }
+  let gid = match self.shared.core.publisher_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
+    gid,
     topic_name: options.topic_name(),
     type_name: options.type_name(),
     type_hash: options.type_hash(),
@@ -747,10 +752,15 @@ pub fn DdsParticipant::create_subscription(
       return Err(message)
     }
   }
+  let gid = match self.shared.core.subscription_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
+    gid,
     topic_name: options.topic_name(),
     type_name: options.type_name(),
     type_hash: options.type_hash(),
@@ -776,10 +786,22 @@ pub fn DdsParticipant::create_client(
       return Err(message)
     }
   }
+  let request_writer_gid = match
+    self.shared.core.client_request_writer_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response_reader_gid = match
+    self.shared.core.client_response_reader_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
+    request_writer_gid,
+    response_reader_gid,
     service_name: options.service_name(),
     type_name: options.type_name(),
     request_type_hash: options.request_type_hash(),
@@ -806,10 +828,22 @@ pub fn DdsParticipant::create_service(
       return Err(message)
     }
   }
+  let request_reader_gid = match
+    self.shared.core.service_request_reader_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response_writer_gid = match
+    self.shared.core.service_response_writer_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
+    request_reader_gid,
+    response_writer_gid,
     service_name: options.service_name(),
     type_name: options.type_name(),
     request_type_hash: options.request_type_hash(),
@@ -857,10 +891,10 @@ fn RuntimeShared::allocate_internal_entity_id(
 ///|
 /// Create an internal publisher with explicit DDS topic and type names.
 ///
-/// Unlike `create_publisher`, internal endpoints may use transient-local
-/// durability. They are intended for runtime-owned ROS endpoints such as
-/// action status topics. The returned handle carries the supplied DDS names
-/// as its metadata.
+/// Unlike `create_publisher`, internal endpoints take DDS names and a
+/// preallocated internal entity id directly. They are intended for
+/// runtime-owned ROS endpoints such as action status topics. The returned
+/// handle carries the supplied DDS names as its metadata.
 pub fn DdsParticipant::create_internal_publisher(
   self : DdsParticipant,
   dds_topic_name : String,
@@ -896,10 +930,15 @@ pub fn DdsParticipant::create_internal_publisher(
       return Err(message)
     }
   }
+  let gid = match self.shared.core.publisher_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
+    gid,
     topic_name: dds_topic_name,
     type_name: dds_type_name,
     type_hash,
@@ -911,10 +950,10 @@ pub fn DdsParticipant::create_internal_publisher(
 ///|
 /// Create an internal subscription with explicit DDS topic and type names.
 ///
-/// Unlike `create_subscription`, internal endpoints may use transient-local
-/// durability. They are intended for runtime-owned ROS endpoints such as
-/// action status topics. The returned handle carries the supplied DDS names
-/// as its metadata.
+/// Unlike `create_subscription`, internal endpoints take DDS names and a
+/// preallocated internal entity id directly. They are intended for
+/// runtime-owned ROS endpoints such as action status topics. The returned
+/// handle carries the supplied DDS names as its metadata.
 pub fn DdsParticipant::create_internal_subscription(
   self : DdsParticipant,
   dds_topic_name : String,
@@ -950,10 +989,15 @@ pub fn DdsParticipant::create_internal_subscription(
       return Err(message)
     }
   }
+  let gid = match self.shared.core.subscription_gid(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
+    gid,
     topic_name: dds_topic_name,
     type_name: dds_type_name,
     type_hash,

@@ -755,6 +755,7 @@ async test "runtime handle close stays closed and idempotent after a core close 
     let publisher = PublisherHandle::{
       participant,
       id: 0xFFFFUL,
+      gid: participant.participant_guid(),
       topic_name: "/runtime_handle_error_topic",
       type_name: "std_msgs/msg/String",
       type_hash: "",
@@ -770,6 +771,7 @@ async test "runtime handle close stays closed and idempotent after a core close 
     let subscription = SubscriptionHandle::{
       participant,
       id: 0xFFFFUL,
+      gid: participant.participant_guid(),
       topic_name: "/runtime_handle_error_topic",
       type_name: "std_msgs/msg/String",
       type_hash: "",
@@ -1095,6 +1097,396 @@ async test "runtime service request requires a match and raw wait timeout does n
       service.close().unwrap()
       client_participant.close().unwrap()
       server_participant.close().unwrap()
+    }
+  })
+}
+
+///|
+async test "runtime handle GIDs and subscription sample metadata match graph and wire identity" {
+  @async.with_timeout(15000, async fn() {
+    let publisher_participant = runtime_test_participant(
+      runtime_test_prefix(225),
+      "/runtime_meta",
+      "talker",
+      participant_id=100U,
+    ).unwrap()
+    let subscriber_participant = runtime_test_participant(
+      runtime_test_prefix(227),
+      "/runtime_meta",
+      "listener",
+      participant_id=101U,
+    ).unwrap()
+    @async.with_task_group() <| group => {
+      publisher_participant.spawn_driver(group)
+      subscriber_participant.spawn_driver(group)
+      let qos = @rmw.Qos::reliable(depth=4)
+      let publisher = publisher_participant
+        .create_publisher(
+          @rmw.PublisherOptions::new(
+            "/runtime_meta_topic", "std_msgs/msg/String", "", qos,
+          ),
+        )
+        .unwrap()
+      let subscription = subscriber_participant
+        .create_subscription(
+          @rmw.SubscriptionOptions::new(
+            "/runtime_meta_topic", "std_msgs/msg/String", "", qos,
+          ),
+        )
+        .unwrap()
+      assert_true(runtime_wait_for_pubsub_match(publisher, subscription, 5000))
+      assert_eq(publisher.gid().to_bytes().length(), 16)
+      assert_eq(subscription.gid().to_bytes().length(), 16)
+      assert_true(publisher.gid() != subscription.gid())
+      let mut found_publisher = false
+      let mut found_subscription = false
+      for endpoint in publisher_participant.graph().endpoints() {
+        if endpoint.name() == "/runtime_meta_topic" {
+          match endpoint.kind() {
+            Publisher =>
+              if endpoint.gid() == publisher.gid().to_bytes() {
+                found_publisher = true
+              }
+            Subscription =>
+              if endpoint.gid() == subscription.gid().to_bytes() {
+                found_subscription = true
+              }
+            _ => ()
+          }
+        }
+      }
+      assert_true(found_publisher)
+      assert_true(found_subscription)
+      publisher.publish(b"meta").unwrap()
+      let taken = match
+        @async.with_timeout(5000, async fn() { subscription.take_with_info() }) {
+        Ok(Some(value)) => value
+        Ok(None) => fail("expected a buffered runtime sample")
+        Err(error) =>
+          fail("subscription take with info failed: " + error.to_string())
+      }
+      assert_eq(taken.payload(), b"meta")
+      let info = taken.info()
+      assert_eq(info.writer_gid(), publisher.gid())
+      assert_eq(info.sequence_number(), 1L)
+      assert_eq(info.source_timestamp_ns(), info.reception_timestamp_ns())
+      assert_true(info.reception_timestamp_ns() > 0L)
+      assert_true(subscription.try_take_with_info().unwrap() is None)
+      subscription.close().unwrap()
+      publisher.close().unwrap()
+      subscriber_participant.close().unwrap()
+      publisher_participant.close().unwrap()
+    }
+  })
+}
+
+///|
+async test "runtime service GIDs and request and response metadata" {
+  @async.with_timeout(15000, async fn() {
+    let server_participant = runtime_test_participant(
+      runtime_test_prefix(229),
+      "/runtime_meta",
+      "server",
+      participant_id=102U,
+    ).unwrap()
+    let client_participant = runtime_test_participant(
+      runtime_test_prefix(231),
+      "/runtime_meta",
+      "client",
+      participant_id=103U,
+    ).unwrap()
+    @async.with_task_group() <| group => {
+      server_participant.spawn_driver(group)
+      client_participant.spawn_driver(group)
+      let options = @rmw.ServiceOptions::new(
+        "/runtime_meta_service",
+        "std_srvs/srv/Empty",
+        "",
+        "",
+        @rmw.Qos::services_default(),
+      )
+      let service = server_participant.create_service(options).unwrap()
+      let client = client_participant.create_client(options).unwrap()
+      assert_true(runtime_wait_for_service_match(client, service, 5000))
+      assert_eq(client.gid().to_bytes().length(), 16)
+      assert_eq(service.gid().to_bytes().length(), 16)
+      assert_true(client.gid() != service.gid())
+      let clients = client_participant
+        .graph()
+        .clients_info_by_service("/runtime_meta_service")
+      assert_eq(clients.length(), 1)
+      assert_eq(clients[0].writer_gid(), client.gid().to_bytes())
+      let services = server_participant
+        .graph()
+        .services_info_by_service("/runtime_meta_service")
+      assert_eq(services.length(), 1)
+      assert_eq(services[0].writer_gid(), service.gid().to_bytes())
+      let waitset = WaitSet::new()
+      assert_eq(waitset.add_service(service), 0)
+      assert_eq(waitset.add_client(client), 0)
+      let idle = waitset.wait(timeout_ms=20).unwrap()
+      assert_true(idle.timed_out())
+      assert_false(idle.service_ready(0))
+      assert_false(idle.client_ready(0))
+      let token = client.request(b"request").unwrap()
+      let request_ready = waitset.wait(timeout_ms=5000).unwrap()
+      assert_true(request_ready.service_ready(0))
+      assert_false(request_ready.client_ready(0))
+      let request_sample = match service.try_take_request_with_info().unwrap() {
+        Some(value) => value
+        None => fail("expected a buffered runtime service request")
+      }
+      assert_eq(request_sample.request().payload(), b"request")
+      assert_eq(request_sample.request_id().writer_gid(), client.gid())
+      assert_eq(request_sample.request_id().sequence_number(), 1L)
+      let request_info = request_sample.info()
+      assert_eq(request_info.writer_gid(), client.gid())
+      assert_eq(
+        request_info.source_timestamp_ns(),
+        request_info.reception_timestamp_ns(),
+      )
+      service.respond(request_sample.request(), b"response").unwrap()
+      let response_ready = waitset.wait(timeout_ms=5000).unwrap()
+      assert_true(response_ready.client_ready(0))
+      assert_false(response_ready.service_ready(0))
+      let response = match
+        client.try_receive_response_with_info(token).unwrap() {
+        Some(value) => value
+        None => fail("expected a buffered runtime service response")
+      }
+      assert_eq(response.payload(), b"response")
+      assert_eq(response.request_id().writer_gid(), client.gid())
+      assert_eq(response.request_id().sequence_number(), 1L)
+      let response_info = response.sample_info()
+      assert_eq(response_info.writer_gid(), service.gid())
+      assert_eq(response_info.sequence_number(), 1L)
+      assert_eq(
+        response_info.source_timestamp_ns(),
+        response_info.reception_timestamp_ns(),
+      )
+      service.close().unwrap()
+      client.close().unwrap()
+      server_participant.close().unwrap()
+      client_participant.close().unwrap()
+    }
+  })
+}
+
+///|
+async test "runtime relaxed request succeeds without a matched server" {
+  @async.with_timeout(15000, async fn() {
+    let client_participant = runtime_test_participant(
+      runtime_test_prefix(233),
+      "/runtime_relaxed",
+      "client",
+      participant_id=104U,
+    ).unwrap()
+    let server_participant = runtime_test_participant(
+      runtime_test_prefix(235),
+      "/runtime_relaxed",
+      "server",
+      participant_id=105U,
+    ).unwrap()
+    @async.with_task_group() <| group => {
+      client_participant.spawn_driver(group)
+      server_participant.spawn_driver(group)
+      let options = @rmw.ServiceOptions::new(
+        "/runtime_relaxed_service",
+        "std_srvs/srv/Empty",
+        "",
+        "",
+        @rmw.Qos::services_default(),
+      )
+      let client = client_participant.create_client(options).unwrap()
+      assert_eq(client.matched_server_count().unwrap(), 0)
+      match client.request(b"strict") {
+        Err(error) => assert_eq(error.kind(), InvalidState)
+        Ok(_) =>
+          fail("the strict runtime request must require a matched server")
+      }
+      let token = client.request_relaxed(b"relaxed").unwrap()
+      assert_true(client.try_receive_response(token).unwrap() is None)
+      let now = @async.now()
+      match client.request_relaxed_until(b"past", now - 1L) {
+        Err(error) => assert_eq(error.kind(), InvalidArgument)
+        Ok(_) => fail("a relaxed request must still reject a past deadline")
+      }
+      let token_until = client
+        .request_relaxed_until(b"relaxed until", now + 5000L)
+        .unwrap()
+      assert_true(client.try_receive_response(token_until).unwrap() is None)
+      let service = server_participant.create_service(options).unwrap()
+      assert_true(runtime_wait_for_service_match(client, service, 5000))
+      let matched_token = client.request(b"matched").unwrap()
+      let request = match
+        @async.with_timeout(5000, async fn() { service.take_request() }) {
+        Ok(Some(value)) => value
+        Ok(None) =>
+          fail("expected the matched request to reach the service server")
+        Err(error) => fail("service take request failed: " + error.to_string())
+      }
+      assert_eq(request.payload(), b"matched")
+      service.respond(request, b"matched response").unwrap()
+      let response = @async.with_timeout(5000, async fn() {
+        client.receive_response(matched_token)
+      }).unwrap()
+      assert_eq(response, b"matched response")
+      service.close().unwrap()
+      client.close().unwrap()
+      server_participant.close().unwrap()
+      client_participant.close().unwrap()
+    }
+  })
+}
+
+///|
+async test "runtime wait set waits on guard conditions and subscriptions" {
+  @async.with_timeout(15000, async fn() {
+    let guard_condition = GuardCondition::new()
+    let waitset = WaitSet::new()
+    assert_eq(waitset.add_guard_condition(guard_condition), 0)
+    let immediate = waitset.wait(timeout_ms=0).unwrap()
+    assert_true(immediate.timed_out())
+    assert_false(immediate.any_ready())
+    assert_false(immediate.guard_condition_ready(0))
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        @async.sleep(50)
+        guard_condition.trigger()
+      }
+      let woken = waitset.wait(timeout_ms=5000).unwrap()
+      assert_true(woken.guard_condition_ready(0))
+      assert_true(woken.any_ready())
+      assert_false(woken.timed_out())
+    }
+    let after = waitset.wait(timeout_ms=0).unwrap()
+    assert_true(after.timed_out())
+    assert_false(after.guard_condition_ready(0))
+    let started = @async.now()
+    let timed = waitset.wait(timeout_ms=30).unwrap()
+    assert_true(timed.timed_out())
+    assert_true(@async.now() - started >= 20L)
+    match waitset.wait(timeout_ms=-1) {
+      Err(error) => assert_eq(error.kind(), InvalidArgument)
+      Ok(_) => fail("a negative wait set timeout must be rejected")
+    }
+    guard_condition.close()
+    assert_true(guard_condition.is_closed())
+    guard_condition.trigger()
+    assert_false(guard_condition.is_triggered())
+    match waitset.wait(timeout_ms=0) {
+      Err(error) => assert_eq(error.kind(), InvalidState)
+      Ok(_) => fail("a wait set with only closed entries must fail")
+    }
+    let publisher_participant = runtime_test_participant(
+      runtime_test_prefix(237),
+      "/runtime_waitset",
+      "talker",
+      participant_id=106U,
+    ).unwrap()
+    let subscriber_participant = runtime_test_participant(
+      runtime_test_prefix(239),
+      "/runtime_waitset",
+      "listener",
+      participant_id=107U,
+    ).unwrap()
+    @async.with_task_group() <| group => {
+      publisher_participant.spawn_driver(group)
+      subscriber_participant.spawn_driver(group)
+      let qos = @rmw.Qos::reliable(depth=4)
+      let publisher = publisher_participant
+        .create_publisher(
+          @rmw.PublisherOptions::new(
+            "/runtime_waitset_topic", "std_msgs/msg/String", "", qos,
+          ),
+        )
+        .unwrap()
+      let subscription = subscriber_participant
+        .create_subscription(
+          @rmw.SubscriptionOptions::new(
+            "/runtime_waitset_topic", "std_msgs/msg/String", "", qos,
+          ),
+        )
+        .unwrap()
+      assert_true(runtime_wait_for_pubsub_match(publisher, subscription, 5000))
+      let set = WaitSet::new()
+      assert_eq(set.add_subscription(subscription), 0)
+      let condition = GuardCondition::new()
+      assert_eq(set.add_guard_condition(condition), 0)
+      let empty = set.wait(timeout_ms=20).unwrap()
+      assert_true(empty.timed_out())
+      assert_false(empty.subscription_ready(0))
+      group.spawn_bg(no_wait=true) <| () => {
+        @async.sleep(50)
+        publisher.publish(b"ready").unwrap()
+      }
+      let ready = set.wait(timeout_ms=5000).unwrap()
+      assert_true(ready.subscription_ready(0))
+      assert_false(ready.timed_out())
+      assert_eq(subscription.try_take().unwrap(), Some(b"ready"))
+      let drained = set.wait(timeout_ms=20).unwrap()
+      assert_true(drained.timed_out())
+      group.spawn_bg(no_wait=true) <| () => {
+        @async.sleep(20)
+        condition.trigger()
+      }
+      let triggered = set.wait(timeout_ms=5000).unwrap()
+      assert_true(triggered.guard_condition_ready(0))
+      assert_false(triggered.subscription_ready(0))
+      set.clear()
+      assert_eq(set.subscription_count(), 0)
+      assert_eq(set.guard_condition_count(), 0)
+      condition.close()
+      subscription.close().unwrap()
+      publisher.close().unwrap()
+      subscriber_participant.close().unwrap()
+      publisher_participant.close().unwrap()
+    }
+  })
+}
+
+///|
+async test "runtime transient-local user topics replay the last payload" {
+  @async.with_timeout(15000, async fn() {
+    let publisher_participant = runtime_test_participant(
+      runtime_test_prefix(241),
+      "/runtime_transient_local",
+      "talker",
+      participant_id=108U,
+    ).unwrap()
+    let subscriber_participant = runtime_test_participant(
+      runtime_test_prefix(243),
+      "/runtime_transient_local",
+      "listener",
+      participant_id=109U,
+    ).unwrap()
+    @async.with_task_group() <| group => {
+      publisher_participant.spawn_driver(group)
+      subscriber_participant.spawn_driver(group)
+      let qos = @rmw.Qos::transient_local(depth=1)
+      let publisher = publisher_participant
+        .create_publisher(
+          @rmw.PublisherOptions::new(
+            "/runtime_transient_local_topic", "std_msgs/msg/String", "", qos,
+          ),
+        )
+        .unwrap()
+      publisher.publish(b"retained").unwrap()
+      let subscription = subscriber_participant
+        .create_subscription(
+          @rmw.SubscriptionOptions::new(
+            "/runtime_transient_local_topic", "std_msgs/msg/String", "", qos,
+          ),
+        )
+        .unwrap()
+      let sample = @async.with_timeout(5000, async fn() { subscription.take() })
+        .unwrap()
+        .unwrap()
+      assert_eq(sample, b"retained")
+      subscription.close().unwrap()
+      publisher.close().unwrap()
+      subscriber_participant.close().unwrap()
+      publisher_participant.close().unwrap()
     }
   })
 }

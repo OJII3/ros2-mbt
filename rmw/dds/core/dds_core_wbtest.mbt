@@ -183,6 +183,24 @@ fn core_test_has_closed(events : Array[Event]) -> Bool {
 }
 
 ///|
+fn core_test_has_matched(
+  events : Array[Event],
+  id : UInt64,
+  count : Int32,
+) -> Bool {
+  for event in events {
+    match event {
+      Matched(value, matched) =>
+        if value == id && matched == count {
+          return true
+        }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
 test "DdsCore discovers a reliable publisher and subscriber and delivers a sample" {
   let (a, b, pub_id, sub_id) = core_test_matched(
     @rmw.Qos::reliable(depth=4),
@@ -479,8 +497,9 @@ test "DdsCore validates user topic options and unknown endpoint ids" {
     0L,
   )
   match transient {
-    Err(error) => assert_eq(error.kind(), Unsupported)
-    Ok(_) => fail("transient-local user topic must be rejected")
+    Ok(id) => peer.core.close_publisher(id).unwrap()
+    Err(error) =>
+      fail("transient-local user topic must be accepted: " + error.to_string())
   }
   let finite_lifespan = peer.core.create_publisher(
     @rmw.PublisherOptions::new(
@@ -676,4 +695,187 @@ test "DdsCore bounds pending unmatched user datagrams and drops the oldest" {
     )
   }
   assert_eq(core_test_take_now(b.core, sub_id), None)
+}
+
+///|
+test "DdsCore exposes publisher and subscription GIDs and sample metadata" {
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::best_effort(depth=4),
+    @rmw.Qos::best_effort(depth=4),
+    60,
+  )
+  let publisher_gid = a.core.publisher_gid(pub_id).unwrap()
+  let subscription_gid = b.core.subscription_gid(sub_id).unwrap()
+  assert_eq(publisher_gid.to_bytes().length(), 16)
+  assert_true(publisher_gid != subscription_gid)
+  assert_true(
+    b.core
+    .local_endpoints()
+    .any(fn(endpoint) { endpoint.endpoint_guid() == subscription_gid }),
+  )
+  a.core.publish(pub_id, b"first", 1000L).unwrap()
+  core_test_deliver(a, b, 2000L)
+  let sample = match b.core.take_now_with_info(sub_id).unwrap() {
+    Some(value) => value
+    None => fail("expected a buffered sample")
+  }
+  assert_eq(sample.payload(), b"first")
+  let info = sample.info()
+  assert_eq(info.writer_gid(), publisher_gid)
+  assert_eq(info.sequence_number(), 1L)
+  assert_eq(info.source_timestamp_ns(), 2000L * 1_000_000L)
+  assert_eq(info.reception_timestamp_ns(), 2000L * 1_000_000L)
+  assert_true(b.core.take_now_with_info(sub_id).unwrap() is None)
+  a.core.publish(pub_id, b"second", 3000L).unwrap()
+  core_test_deliver(a, b, 4000L)
+  let second = match b.core.take_now_with_info(sub_id).unwrap() {
+    Some(value) => value
+    None => fail("expected a second buffered sample")
+  }
+  assert_eq(second.info().sequence_number(), 2L)
+  match a.core.publisher_gid(99UL) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("an unknown publisher id must fail")
+  }
+  match b.core.subscription_gid(99UL) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("an unknown subscription id must fail")
+  }
+  a.core.close(5000L).unwrap()
+  b.core.close(5000L).unwrap()
+}
+
+///|
+test "DdsCore sample source timestamp comes from RTPS INFO_TS" {
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::best_effort(depth=4),
+    @rmw.Qos::best_effort(depth=4),
+    60,
+  )
+  let publisher_gid = a.core.publisher_gid(pub_id).unwrap()
+  let subscription_gid = b.core.subscription_gid(sub_id).unwrap()
+  let message = @rtps_core.Message::new(
+    @rtps_core.Header::new(
+      publisher_gid.prefix(),
+      @rtps_core.VendorId::new(1, 15),
+    ),
+  )
+  message.add(
+    @rtps_core.InfoTimestampSubmessage::new(-2085977496, 0x80000000U).to_submessage(),
+  )
+  let data = @rtps_core.DataSubmessage::new(
+    subscription_gid.entity_id(),
+    publisher_gid.entity_id(),
+    1L,
+    b"timestamped",
+  )
+  message.add(data.to_submessage())
+  b.core
+  .on_datagram(User, a.user_locator, message.to_bytes().unwrap(), 5000L)
+  .unwrap()
+  let sample = match b.core.take_now_with_info(sub_id).unwrap() {
+    Some(value) => value
+    None => fail("expected a buffered sample")
+  }
+  assert_eq(sample.payload(), b"timestamped")
+  let info = sample.info()
+  assert_eq(info.writer_gid(), publisher_gid)
+  assert_eq(info.sequence_number(), 1L)
+  assert_eq(info.source_timestamp_ns(), 1000L * 1_000_000_000L + 500_000_000L)
+  assert_eq(info.reception_timestamp_ns(), 5000L * 1_000_000L)
+  a.core.close(5000L).unwrap()
+  b.core.close(5000L).unwrap()
+}
+
+///|
+test "DdsCore transient-local user topics replay the last payload to a late subscriber" {
+  let a = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+  )
+  let b = core_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    core_test_discovery_locator(1U),
+    60,
+  )
+  a.core.start(0L).unwrap()
+  b.core.start(0L).unwrap()
+  core_test_pump(a, b, 0L)
+  let qos = @rmw.Qos::transient_local(depth=1)
+  let pub_id = a.core
+    .create_publisher(
+      @rmw.PublisherOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      0L,
+    )
+    .unwrap()
+  core_test_pump(a, b, 0L)
+  a.core.publish(pub_id, b"retained", 1000L).unwrap()
+  core_test_pump(a, b, 1000L)
+  let sub_id = b.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      1000L,
+    )
+    .unwrap()
+  core_test_pump(a, b, 1000L)
+  assert_eq(b.core.subscription_matched_publication_count(sub_id).unwrap(), 1)
+  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 1)
+  assert_eq(core_test_take_now(b.core, sub_id), Some(b"retained"))
+  a.core.close(2000L).unwrap()
+  b.core.close(2000L).unwrap()
+}
+
+///|
+test "DdsCore emits Matched events when endpoint match counts change" {
+  let a = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+  )
+  let b = core_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    core_test_discovery_locator(1U),
+    60,
+  )
+  a.core.start(0L).unwrap()
+  b.core.start(0L).unwrap()
+  core_test_pump(a, b, 0L)
+  let pub_id = a.core
+    .create_publisher(
+      @rmw.PublisherOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    .unwrap()
+  core_test_pump(a, b, 0L)
+  ignore(a.core.take_events())
+  ignore(b.core.take_events())
+  let sub_id = b.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    .unwrap()
+  core_test_pump(a, b, 0L)
+  assert_true(core_test_has_matched(a.core.take_events(), pub_id, 1))
+  assert_true(core_test_has_matched(b.core.take_events(), sub_id, 1))
+  b.core.close_subscription(sub_id).unwrap()
+  core_test_pump(a, b, 0L)
+  assert_true(core_test_has_matched(a.core.take_events(), pub_id, 0))
+  a.core.close(1000L).unwrap()
+  b.core.close(1000L).unwrap()
 }

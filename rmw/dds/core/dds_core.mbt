@@ -560,6 +560,38 @@ pub fn DdsCore::publisher_matched_subscription_count(
 }
 
 ///|
+/// Return the endpoint GUID of a local publisher. `Guid::to_bytes` is the
+/// 16-byte GID reported for the publisher in the ROS graph.
+pub fn DdsCore::publisher_gid(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[@rtps_core.Guid, @errors.RosError] {
+  let index = match self.find_publisher_index(id) {
+    Some(value) => value
+    None =>
+      return Err(@errors.RosError::not_found("the publisher is not registered"))
+  }
+  Ok(self.publishers[index].endpoint_guid)
+}
+
+///|
+/// Return the endpoint GUID of a local subscription. `Guid::to_bytes` is the
+/// 16-byte GID reported for the subscription in the ROS graph.
+pub fn DdsCore::subscription_gid(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[@rtps_core.Guid, @errors.RosError] {
+  let index = match self.find_subscription_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the subscription is not registered"),
+      )
+  }
+  Ok(self.subscriptions[index].endpoint_guid)
+}
+
+///|
 pub fn DdsCore::subscription_matched_publication_count(
   self : DdsCore,
   id : UInt64,

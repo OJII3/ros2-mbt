@@ -455,12 +455,15 @@ pub fn DdsCore::create_client(
     request_publisher_id,
     response_subscription_id,
     payload_client_id: core_service_payload_client_id(request_guid),
+    request_writer_guid: request_guid,
     response_reader_guid: response_guid,
     issued: [],
     consumed: [],
     responses: [],
+    matched_count: 0,
     closed: false,
   })
+  self.emit_service_match_changes()
   Ok(id)
 }
 
@@ -561,11 +564,15 @@ pub fn DdsCore::create_service(
     id,
     request_subscription_id,
     response_publisher_id,
+    request_reader_guid: request_guid,
+    response_writer_guid: response_guid,
     pending_requests: [],
     issued: [],
     responded: [],
+    matched_count: 0,
     closed: false,
   })
+  self.emit_service_match_changes()
   Ok(id)
 }
 
@@ -595,6 +602,42 @@ pub fn DdsCore::request(
   payload : Bytes,
   now_ms : Int64,
   deadline_ms? : Int64,
+) -> Result[@rmw.RequestToken, @errors.RosError] {
+  self.request_impl(client_id, payload, now_ms, deadline_ms?, true)
+}
+
+///|
+/// Send one service request without requiring a matched server, returning its
+/// opaque correlation token.
+///
+/// This is the relaxed counterpart of `request` for RMW callers, which accept a
+/// request even when no server is matched. The request publisher sequence
+/// number still advances and a token is still issued. When the request
+/// publisher has no matched remote target the payload is not transmitted; when
+/// the response subscription is unmatched no response can arrive for the
+/// token. When a bidirectionally matched server exists the request is sent
+/// exactly as with `request`.
+///
+/// Deadline rules, the `CapacityExceeded` limit on outstanding tokens, and all
+/// other errors are the same as `request`.
+pub fn DdsCore::request_relaxed(
+  self : DdsCore,
+  client_id : UInt64,
+  payload : Bytes,
+  now_ms : Int64,
+  deadline_ms? : Int64,
+) -> Result[@rmw.RequestToken, @errors.RosError] {
+  self.request_impl(client_id, payload, now_ms, deadline_ms?, false)
+}
+
+///|
+fn DdsCore::request_impl(
+  self : DdsCore,
+  client_id : UInt64,
+  payload : Bytes,
+  now_ms : Int64,
+  deadline_ms? : Int64,
+  require_match : Bool,
 ) -> Result[@rmw.RequestToken, @errors.RosError] {
   self.last_now_ms = now_ms
   if self.closed {
@@ -654,8 +697,11 @@ pub fn DdsCore::request(
       ),
     )
   }
-  if publisher.targets.length() == 0 ||
-    response_subscription.targets.length() == 0 {
+  if require_match &&
+    (
+      publisher.targets.length() == 0 ||
+      response_subscription.targets.length() == 0
+    ) {
     return Err(
       @errors.RosError::invalid_state(
         "the service request requires a matched server on both endpoints",
@@ -729,6 +775,27 @@ pub fn DdsCore::take_response_now(
   token : @rmw.RequestToken,
   now_ms : Int64,
 ) -> Result[Bytes?, @errors.RosError] {
+  match self.take_response_now_with_info(client_id, token, now_ms) {
+    Ok(Some(response)) => Ok(Some(response.payload))
+    Ok(None) => Ok(None)
+    Err(message) => Err(message)
+  }
+}
+
+///|
+/// Take a matching service response and its correlation metadata without
+/// blocking.
+///
+/// The returned `ServiceResponse` reports the response payload, the identity of
+/// the request it answers (`request_id`), and the response sample metadata.
+/// Error, expiry, and token-consumption behavior are the same as
+/// `take_response_now`.
+pub fn DdsCore::take_response_now_with_info(
+  self : DdsCore,
+  client_id : UInt64,
+  token : @rmw.RequestToken,
+  now_ms : Int64,
+) -> Result[ServiceResponse?, @errors.RosError] {
   self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
@@ -745,8 +812,8 @@ pub fn DdsCore::take_response_now(
     return Err(@errors.RosError::invalid_state("the service client is closed"))
   }
   let token_bytes = token.to_bytes()
-  match core_service_token_decode(token_bytes) {
-    Ok(_) => ()
+  let token_data = match core_service_token_decode(token_bytes) {
+    Ok(value) => value
     Err(message) => return Err(message)
   }
   if core_service_array_contains(client.consumed, token_bytes) {
@@ -771,7 +838,16 @@ pub fn DdsCore::take_response_now(
       let response = client.responses.remove(response_index)
       ignore(client.issued.remove(issued_index))
       core_service_record_tombstone(client.consumed, token_bytes)
-      Ok(Some(response.payload))
+      Ok(
+        Some({
+          payload: response.payload,
+          request_id: RequestId::new(
+            client.request_writer_guid,
+            token_data.sequence_number,
+          ),
+          sample_info: response.info,
+        }),
+      )
     }
     None => {
       let record = client.issued[issued_index]
@@ -844,6 +920,22 @@ pub fn DdsCore::take_request_now(
   self : DdsCore,
   service_id : UInt64,
 ) -> Result[@rmw.ServiceRequest?, @errors.RosError] {
+  match self.take_request_now_with_info(service_id) {
+    Ok(Some(sample)) => Ok(Some(sample.request))
+    Ok(None) => Ok(None)
+    Err(message) => Err(message)
+  }
+}
+
+///|
+/// Take one pending service request with its metadata without blocking.
+///
+/// The returned metadata reports the request writer GUID, the request sequence
+/// number, and the request timestamps. Errors match `take_request_now`.
+pub fn DdsCore::take_request_now_with_info(
+  self : DdsCore,
+  service_id : UInt64,
+) -> Result[ServiceRequestSample?, @errors.RosError] {
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -863,12 +955,13 @@ pub fn DdsCore::take_request_now(
   }
   let request = server.pending_requests.remove(0)
   Ok(
-    Some(
-      @rmw.ServiceRequest::new(
+    Some({
+      request: @rmw.ServiceRequest::new(
         request.payload,
         @rmw.RequestToken::new(request.token),
       ),
-    ),
+      info: request.info,
+    }),
   )
 }
 
@@ -1164,7 +1257,14 @@ pub fn DdsCore::client_matched_server_count(
         @errors.RosError::not_found("the service client is not registered"),
       )
   }
-  let client = self.service_clients[index]
+  Ok(self.client_matched_server_count_for(self.service_clients[index]))
+}
+
+///|
+fn DdsCore::client_matched_server_count_for(
+  self : DdsCore,
+  client : CoreServiceClient,
+) -> Int32 {
   let request_count = match
     self.find_publisher_index(client.request_publisher_id) {
     Some(publisher_index) => self.publishers[publisher_index].targets.length()
@@ -1176,7 +1276,7 @@ pub fn DdsCore::client_matched_server_count(
       self.subscriptions[subscription_index].targets.length()
     None => 0
   }
-  Ok(request_count.min(response_count))
+  request_count.min(response_count)
 }
 
 ///|
@@ -1191,7 +1291,14 @@ pub fn DdsCore::service_matched_client_count(
         @errors.RosError::not_found("the service server is not registered"),
       )
   }
-  let server = self.service_servers[index]
+  Ok(self.service_matched_client_count_for(self.service_servers[index]))
+}
+
+///|
+fn DdsCore::service_matched_client_count_for(
+  self : DdsCore,
+  server : CoreServiceServer,
+) -> Int32 {
   let request_count = match
     self.find_subscription_index(server.request_subscription_id) {
     Some(subscription_index) =>
@@ -1203,7 +1310,98 @@ pub fn DdsCore::service_matched_client_count(
     Some(publisher_index) => self.publishers[publisher_index].targets.length()
     None => 0
   }
-  Ok(request_count.min(response_count))
+  request_count.min(response_count)
+}
+
+///|
+/// Emit a `Matched` event for each open service client or server whose matched
+/// remote endpoint count changed since the last call.
+fn DdsCore::emit_service_match_changes(self : DdsCore) -> Unit {
+  for client in self.service_clients {
+    if client.closed {
+      continue
+    }
+    let count = self.client_matched_server_count_for(client)
+    if count != client.matched_count {
+      client.matched_count = count
+      self.events.push(Matched(client.id, count))
+    }
+  }
+  for server in self.service_servers {
+    if server.closed {
+      continue
+    }
+    let count = self.service_matched_client_count_for(server)
+    if count != server.matched_count {
+      server.matched_count = count
+      self.events.push(Matched(server.id, count))
+    }
+  }
+}
+
+///|
+/// Return the request writer GUID of a service client, which is the client GID
+/// reported by ROS graph discovery.
+pub fn DdsCore::client_request_writer_gid(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[@rtps_core.Guid, @errors.RosError] {
+  let index = match self.find_service_client_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service client is not registered"),
+      )
+  }
+  Ok(self.service_clients[index].request_writer_guid)
+}
+
+///|
+/// Return the response reader GUID of a service client.
+pub fn DdsCore::client_response_reader_gid(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[@rtps_core.Guid, @errors.RosError] {
+  let index = match self.find_service_client_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service client is not registered"),
+      )
+  }
+  Ok(self.service_clients[index].response_reader_guid)
+}
+
+///|
+/// Return the response writer GUID of a service server.
+pub fn DdsCore::service_response_writer_gid(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[@rtps_core.Guid, @errors.RosError] {
+  let index = match self.find_service_server_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service server is not registered"),
+      )
+  }
+  Ok(self.service_servers[index].response_writer_guid)
+}
+
+///|
+/// Return the request reader GUID of a service server.
+pub fn DdsCore::service_request_reader_gid(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[@rtps_core.Guid, @errors.RosError] {
+  let index = match self.find_service_server_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service server is not registered"),
+      )
+  }
+  Ok(self.service_servers[index].request_reader_guid)
 }
 
 ///|
@@ -1251,9 +1449,9 @@ fn DdsCore::handle_service_client_response(
   client_index : Int32,
   target : CoreReaderTarget,
   data : @rtps_core.DataSubmessage,
+  source_timestamp_ns : Int64,
   now_ms : Int64,
 ) -> Unit {
-  ignore(target)
   let client = self.service_clients[client_index]
   if client.closed {
     return
@@ -1311,7 +1509,13 @@ fn DdsCore::handle_service_client_response(
     )
     return
   }
-  client.responses.push({ token: token_bytes, payload, })
+  let info = core_sample_info(
+    data,
+    target,
+    source_timestamp_ns,
+    now_ms * 1_000_000L,
+  )
+  client.responses.push({ token: token_bytes, payload, info, })
   self.events.push(
     ResponseAvailable(client.id, @rmw.RequestToken::new(token_bytes)),
   )
@@ -1323,6 +1527,8 @@ fn DdsCore::handle_service_server_request(
   server_index : Int32,
   target : CoreReaderTarget,
   data : @rtps_core.DataSubmessage,
+  source_timestamp_ns : Int64,
+  now_ms : Int64,
 ) -> Unit {
   let server = self.service_servers[server_index]
   if server.closed {
@@ -1385,6 +1591,12 @@ fn DdsCore::handle_service_server_request(
     return
   }
   core_service_record_issued_token(server.issued, token)
-  server.pending_requests.push({ payload, token, })
+  let info = SampleInfo::new(
+    identity.writer_guid(),
+    sequence_number,
+    source_timestamp_ns,
+    now_ms * 1_000_000L,
+  )
+  server.pending_requests.push({ payload, token, info, })
   self.events.push(RequestAvailable(server.id))
 }
