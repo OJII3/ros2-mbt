@@ -74,7 +74,7 @@ fn publisher_close_impl(
   }
   let shared = self.participant.shared
   shared.with_core_locked(fn() {
-    let result = shared.core.close_publisher(self.id)
+    let result = shared.core.close_publisher(self.id, @async.now())
     shared.drain_core_locked()
     shared.notify()
     result
@@ -209,7 +209,7 @@ pub fn SubscriptionHandle::try_take_with_info(
   }
   let shared = self.participant.shared
   shared.with_core_locked(fn() {
-    let result = shared.core.take_now_with_info_at(self.id, @async.now())
+    let result = shared.core.take_now_with_info(self.id, @async.now())
     shared.drain_core_locked()
     result
   })
@@ -291,7 +291,7 @@ fn subscription_close_impl(
   }
   let shared = self.participant.shared
   shared.with_core_locked(fn() {
-    let result = shared.core.close_subscription(self.id)
+    let result = shared.core.close_subscription(self.id, @async.now())
     shared.drain_core_locked()
     shared.notify()
     result
@@ -361,7 +361,7 @@ pub fn SubscriptionHandle::queue_length(
   }
   let shared = self.participant.shared
   shared.with_core_locked(fn() {
-    shared.core.subscription_queue_length_at(self.id, @async.now())
+    shared.core.subscription_queue_length(self.id, @async.now())
   })
 }
 
@@ -697,7 +697,7 @@ fn client_close_impl(self : ClientHandle) -> Result[Unit, @errors.RosError] {
   }
   let shared = self.participant.shared
   shared.with_core_locked(fn() {
-    let result = shared.core.close_client(self.id)
+    let result = shared.core.close_client(self.id, @async.now())
     shared.drain_core_locked()
     shared.notify()
     result
@@ -787,7 +787,7 @@ pub fn ClientHandle::pending_response_count(
   }
   let shared = self.participant.shared
   shared.with_core_locked(fn() {
-    shared.core.client_pending_response_count_at(self.id, @async.now())
+    shared.core.client_pending_response_count(self.id, @async.now())
   })
 }
 
@@ -858,10 +858,7 @@ pub fn ServiceHandle::try_take_request_with_info(
   }
   let shared = self.participant.shared
   shared.with_core_locked(fn() {
-    let result = shared.core.take_request_now_with_info_at(
-      self.id,
-      @async.now(),
-    )
+    let result = shared.core.take_request_now_with_info(self.id, @async.now())
     shared.drain_core_locked()
     result
   })
@@ -960,7 +957,7 @@ fn service_close_impl(self : ServiceHandle) -> Result[Unit, @errors.RosError] {
   }
   let shared = self.participant.shared
   shared.with_core_locked(fn() {
-    let result = shared.core.close_service(self.id)
+    let result = shared.core.close_service(self.id, @async.now())
     shared.drain_core_locked()
     shared.notify()
     result
@@ -1049,7 +1046,7 @@ pub fn ServiceHandle::pending_request_count(
   }
   let shared = self.participant.shared
   shared.with_core_locked(fn() {
-    shared.core.service_pending_request_count_at(self.id, @async.now())
+    shared.core.service_pending_request_count(self.id, @async.now())
   })
 }
 

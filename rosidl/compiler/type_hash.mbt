@@ -404,27 +404,27 @@ fn rosidl_service_hash_definitions(
   let info_type_name = "service_msgs/msg/ServiceEventInfo"
   let time_type_name = "builtin_interfaces/msg/Time"
 
+  let time_source = match builtin_message_source("builtin_interfaces", "Time") {
+    Some(value) => value
+    None => return Err(@errors.RosError::invalid_state("missing Time source"))
+  }
   let time = match
-    MessageDefinition::new("builtin_interfaces", "msg", "Time", [
-      MessageField::new("int32", "sec"),
-      MessageField::new("uint32", "nanosec"),
-    ]) {
+    parse_message("builtin_interfaces", "msg", "Time", time_source) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  let info_source = match
+    builtin_message_source("service_msgs", "ServiceEventInfo") {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::invalid_state("missing ServiceEventInfo source"),
+      )
+  }
   let info = match
-    MessageDefinition::new(
-      "service_msgs",
-      "msg",
-      "ServiceEventInfo",
-      [
-        MessageField::new("uint8", "event_type"),
-        MessageField::new(time_type_name, "stamp"),
-        MessageField::new("char", "client_gid").with_collection(FixedArray(16)),
-        MessageField::new("int64", "sequence_number"),
-      ],
-      nested_types=[MessageTypeReference::new(time_type_name, "Time")],
-    ) {
+    parse_message("service_msgs", "msg", "ServiceEventInfo", info_source, nested_types=[
+      MessageTypeReference::new(time_type_name, moon_message_type_name("Time")),
+    ]) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

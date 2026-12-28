@@ -34,11 +34,11 @@ pub fn nackfrag_window_bits(
   proof_ensure: result => {
     result == nackfrag_window_bits_model(remaining) &&
     1 <= result &&
-    result <= 256
+    result <= RTPS_MAX_BITMAP_BITS
   },
 } {
-  if remaining > 256U {
-    256
+  if remaining > RTPS_MAX_BITMAP_BITS_U32 {
+    RTPS_MAX_BITMAP_BITS
   } else {
     proof_u32_to_i32(remaining)
   }

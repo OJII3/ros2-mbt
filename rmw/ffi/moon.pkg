@@ -17,12 +17,17 @@ import {
   "moonbitlang/core/hashmap",
 }
 
+import {
+  "moonbitlang/core/async/fs",
+} for "test"
+
 options(
   "allow-experimental-packages": [
     "moonbitlang/core/async",
     "moonbitlang/core/async/raw_fd",
     "moonbitlang/core/async/signal",
     "moonbitlang/core/async/types",
+    "moonbitlang/core/async/fs",
   ],
   "native-stub": [ "bridge_stub.c" ],
 )

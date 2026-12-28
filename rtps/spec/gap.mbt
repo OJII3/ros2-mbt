@@ -13,7 +13,7 @@ pub fn gap_layout_valid(
     false
   } else if gap_list_base < gap_start {
     false
-  } else if num_bits < 0U || num_bits > 256U {
+  } else if num_bits < 0U || num_bits > RTPS_MAX_BITMAP_BITS_U32 {
     false
   } else {
     word_count == (proof_u32_to_i32(num_bits) + 31) / 32

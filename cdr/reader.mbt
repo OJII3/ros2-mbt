@@ -2,14 +2,41 @@
 pub const CDR_BE : UInt16 = 0x0000
 
 ///|
+/// A cursor over one CDR payload, including its 4-byte encapsulation header.
+///
+/// The reader keeps the `BytesView` it was built from instead of copying the
+/// payload, so a large payload is never duplicated by the reader itself.
+///
+/// # Position contract
+///
+/// `offset` counts the bytes consumed from the start of the payload, so it is
+/// `ENCAPSULATION_LENGTH` right after construction. Every read method is
+/// transactional:
+///
+/// - On `Ok`, the position is just past the decoded value, including any
+///   alignment padding before it.
+/// - On `Err`, the position is exactly what it was before the call. A failed
+///   read consumes no bytes, so a caller can retry, skip the field, or resume
+///   from the reported `Reader::offset` with full knowledge of where the
+///   payload stopped making sense.
 pub struct Reader {
-  priv bytes : Bytes
+  priv bytes : BytesView
   priv mut offset : Int32
   priv little_endian : Bool
 }
 
 ///|
+/// Build a reader over a complete CDR payload. The payload must start with a
+/// 4-byte `CDR_BE` or `CDR_LE` encapsulation header.
 pub fn Reader::from_bytes(bytes : Bytes) -> Result[Reader, @errors.RosError] {
+  Reader::from_view(bytes.exact_view())
+}
+
+///|
+/// Like `Reader::from_bytes`, but over a view, so a payload that already lives
+/// in a larger buffer is not copied. The reader borrows the bytes behind
+/// `bytes` for as long as it is alive.
+pub fn Reader::from_view(bytes : BytesView) -> Result[Reader, @errors.RosError] {
   if bytes.length() < ENCAPSULATION_LENGTH {
     return Err(
       @errors.RosError::invalid_data(
@@ -30,9 +57,28 @@ pub fn Reader::from_bytes(bytes : Bytes) -> Result[Reader, @errors.RosError] {
 }
 
 ///|
+/// Bytes consumed from the start of the payload, including the encapsulation
+/// header. See the `Reader` position contract for how it moves on success and
+/// failure.
+pub fn Reader::offset(self : Reader) -> Int32 {
+  self.offset
+}
+
+///|
+/// Restore the position of a failed read and return the error unchanged.
+fn[T] Reader::fail(
+  self : Reader,
+  saved : Int32,
+  error : @errors.RosError,
+) -> Result[T, @errors.RosError] {
+  self.offset = saved
+  Err(error)
+}
+
+///|
 #inline
 fn cdr_reader_read_u16(
-  input : Bytes,
+  input : BytesView,
   offset : Int32,
   little_endian : Bool,
 ) -> UInt32 {
@@ -46,7 +92,7 @@ fn cdr_reader_read_u16(
 ///|
 #inline
 fn cdr_reader_read_u32(
-  input : Bytes,
+  input : BytesView,
   offset : Int32,
   little_endian : Bool,
 ) -> UInt32 {
@@ -60,7 +106,7 @@ fn cdr_reader_read_u32(
 ///|
 #inline
 fn cdr_reader_read_u64(
-  input : Bytes,
+  input : BytesView,
   offset : Int32,
   little_endian : Bool,
 ) -> UInt64 {
@@ -85,7 +131,7 @@ pub fn Reader::remaining_is_zero_padding(
   if alignment <= 0 || remaining >= alignment {
     return remaining == 0
   }
-  @padding.is_zero_filled(self.bytes, self.offset, self.offset + remaining)
+  @padding.is_zero_filled_view(self.bytes, self.offset, self.offset + remaining)
 }
 
 ///|
@@ -97,7 +143,7 @@ pub fn Reader::remaining_is_zero_filled(self : Reader) -> Bool {
   if remaining == 0 {
     return true
   }
-  @padding.is_zero_filled(self.bytes, self.offset, self.offset + remaining)
+  @padding.is_zero_filled_view(self.bytes, self.offset, self.offset + remaining)
 }
 
 ///|
@@ -130,15 +176,15 @@ pub fn Reader::read_i8(self : Reader) -> Result[Int32, @errors.RosError] {
 
 ///|
 pub fn Reader::read_bool(self : Reader) -> Result[Bool, @errors.RosError] {
-  let offset = self.offset
-  if offset >= self.bytes.length() {
+  let saved = self.offset
+  if saved >= self.bytes.length() {
     return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
-  self.offset = offset + 1
-  match self.bytes[offset] {
+  self.offset = saved + 1
+  match self.bytes[saved] {
     0 => Ok(false)
     1 => Ok(true)
-    _ => Err(@errors.RosError::invalid_data("invalid CDR boolean"))
+    _ => self.fail(saved, @errors.RosError::invalid_data("invalid CDR boolean"))
   }
 }
 
@@ -243,7 +289,7 @@ pub fn Reader::read_byte_array(
   }
   let start = self.offset
   self.offset = start + length
-  Ok(self.bytes[start:start + length].to_owned())
+  Ok(self.bytes.unsafe_view(start~, end=start + length).to_owned())
 }
 
 ///|
@@ -256,25 +302,30 @@ pub fn Reader::read_byte_array_to_array(
   }
   let start = self.offset
   self.offset = start + length
-  Ok(self.bytes[start:start + length].to_array())
+  Ok(self.bytes.unsafe_view(start~, end=start + length).to_array())
 }
 
 ///|
 pub fn Reader::read_byte_sequence(
   self : Reader,
 ) -> Result[Bytes, @errors.RosError] {
+  let saved = self.offset
   let start = self.aligned_offset(4)
   if start > self.bytes.length() - 4 {
     return Err(@errors.RosError::invalid_data("truncated CDR payload"))
   }
   self.offset = start + 4
   let length = cdr_reader_read_u32(self.bytes, start, self.little_endian).reinterpret_as_int()
-  self.read_byte_array(length)
+  match self.read_byte_array(length) {
+    Ok(value) => Ok(value)
+    Err(message) => self.fail(saved, message)
+  }
 }
 
 ///|
 /// Remove the terminating NUL byte.
 pub fn Reader::read_string(self : Reader) -> Result[String, @errors.RosError] {
+  let saved = self.offset
   let start = self.aligned_offset(4)
   if start > self.bytes.length() - 4 {
     return Err(@errors.RosError::invalid_data("truncated CDR payload"))
@@ -282,27 +333,44 @@ pub fn Reader::read_string(self : Reader) -> Result[String, @errors.RosError] {
   self.offset = start + 4
   let length = cdr_reader_read_u32(self.bytes, start, self.little_endian).reinterpret_as_int()
   if length <= 0 {
-    return Err(
+    return self.fail(
+      saved,
       @errors.RosError::invalid_data(
         "a CDR string length must include a terminating NUL",
       ),
     )
   }
   if length > self.bytes.length() - self.offset {
-    return Err(@errors.RosError::invalid_data("truncated CDR payload"))
+    return self.fail(
+      saved,
+      @errors.RosError::invalid_data("truncated CDR payload"),
+    )
   }
   let encoded_start = self.offset
   self.offset = encoded_start + length
   if self.bytes[encoded_start + length - 1] != 0 {
-    return Err(@errors.RosError::invalid_data("a CDR string must end with NUL"))
+    return self.fail(
+      saved,
+      @errors.RosError::invalid_data("a CDR string must end with NUL"),
+    )
   }
-  Ok(@utf8.decode(self.bytes[encoded_start:encoded_start + length - 1])) catch {
-    _ => Err(@errors.RosError::invalid_data("invalid UTF-8 in CDR string"))
+  let encoded = self.bytes.unsafe_view(
+    start=encoded_start,
+    end=encoded_start + length - 1,
+  )
+  let decoded = @utf8.decode(encoded) catch {
+    _ =>
+      return self.fail(
+        saved,
+        @errors.RosError::invalid_data("invalid UTF-8 in CDR string"),
+      )
   }
+  Ok(decoded)
 }
 
 ///|
-/// The bound counts UTF-8 characters.
+/// The bound counts UTF-8 characters. A string over the bound fails without
+/// consuming it, so the reader position is unchanged.
 pub fn Reader::read_bounded_string(
   self : Reader,
   maximum_length : Int32,
@@ -314,12 +382,14 @@ pub fn Reader::read_bounded_string(
       ),
     )
   }
+  let saved = self.offset
   let value = match self.read_string() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if value.char_length() > maximum_length {
-    return Err(
+    return self.fail(
+      saved,
       @errors.RosError::capacity_exceeded(
         "CDR string exceeds its character bound",
       ),
@@ -331,6 +401,7 @@ pub fn Reader::read_bounded_string(
 ///|
 /// ROS wide strings are UTF-16 code units widened to 32-bit CDR wchar.
 pub fn Reader::read_wstring(self : Reader) -> Result[String, @errors.RosError] {
+  let saved = self.offset
   let start = self.aligned_offset(4)
   if start > self.bytes.length() - 4 {
     return Err(@errors.RosError::invalid_data("truncated CDR payload"))
@@ -338,7 +409,10 @@ pub fn Reader::read_wstring(self : Reader) -> Result[String, @errors.RosError] {
   self.offset = start + 4
   let length = cdr_reader_read_u32(self.bytes, start, self.little_endian).reinterpret_as_int()
   if length < 0 || length > self.remaining() / 4 {
-    return Err(@errors.RosError::invalid_data("a CDR wide string is truncated"))
+    return self.fail(
+      saved,
+      @errors.RosError::invalid_data("a CDR wide string is truncated"),
+    )
   }
   let encoded : Array[Byte] = []
   encoded.reserve_capacity(length)
@@ -347,15 +421,17 @@ pub fn Reader::read_wstring(self : Reader) -> Result[String, @errors.RosError] {
     let first = match self.read_u32() {
       Ok(value) if value <= 0xFFFFU => value.reinterpret_as_int()
       Ok(_) =>
-        return Err(
+        return self.fail(
+          saved,
           @errors.RosError::invalid_data(
             "CDR wide string contains a non-UTF-16 code unit",
           ),
         )
-      Err(message) => return Err(message)
+      Err(message) => return self.fail(saved, message)
     }
     if first == 0 {
-      return Err(
+      return self.fail(
+        saved,
         @errors.RosError::invalid_argument(
           "CDR wide strings must not contain NUL",
         ),
@@ -363,7 +439,8 @@ pub fn Reader::read_wstring(self : Reader) -> Result[String, @errors.RosError] {
     }
     let codepoint = if first >= 0xD800 && first <= 0xDBFF {
       if index + 1 >= length {
-        return Err(
+        return self.fail(
+          saved,
           @errors.RosError::invalid_data(
             "CDR wide string contains an incomplete surrogate pair",
           ),
@@ -372,15 +449,17 @@ pub fn Reader::read_wstring(self : Reader) -> Result[String, @errors.RosError] {
       let second = match self.read_u32() {
         Ok(value) if value <= 0xFFFFU => value.reinterpret_as_int()
         Ok(_) =>
-          return Err(
+          return self.fail(
+            saved,
             @errors.RosError::invalid_data(
               "CDR wide string contains a non-UTF-16 code unit",
             ),
           )
-        Err(message) => return Err(message)
+        Err(message) => return self.fail(saved, message)
       }
       if second < 0xDC00 || second > 0xDFFF {
-        return Err(
+        return self.fail(
+          saved,
           @errors.RosError::invalid_data(
             "CDR wide string contains an invalid surrogate pair",
           ),
@@ -389,7 +468,8 @@ pub fn Reader::read_wstring(self : Reader) -> Result[String, @errors.RosError] {
       index += 1
       0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00)
     } else if first >= 0xDC00 && first <= 0xDFFF {
-      return Err(
+      return self.fail(
+        saved,
         @errors.RosError::invalid_data(
           "CDR wide string contains an unpaired low surrogate",
         ),
@@ -400,14 +480,19 @@ pub fn Reader::read_wstring(self : Reader) -> Result[String, @errors.RosError] {
     cdr_append_utf8_codepoint(encoded, codepoint)
     index += 1
   }
-  Ok(@utf8.decode(Bytes::from_array(encoded))) catch {
+  let decoded = @utf8.decode(Bytes::from_array(encoded)) catch {
     _ =>
-      Err(@errors.RosError::invalid_data("invalid UTF-16 in CDR wide string"))
+      return self.fail(
+        saved,
+        @errors.RosError::invalid_data("invalid UTF-16 in CDR wide string"),
+      )
   }
+  Ok(decoded)
 }
 
 ///|
-/// The bound counts UTF-16 code units.
+/// The bound counts UTF-16 code units. A wide string over the bound fails
+/// without consuming it, so the reader position is unchanged.
 pub fn Reader::read_bounded_wstring(
   self : Reader,
   maximum_length : Int32,
@@ -419,12 +504,14 @@ pub fn Reader::read_bounded_wstring(
       ),
     )
   }
+  let saved = self.offset
   let value = match self.read_wstring() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   if value.length() > maximum_length {
-    return Err(
+    return self.fail(
+      saved,
       @errors.RosError::capacity_exceeded(
         "CDR wide string exceeds its code-unit bound",
       ),

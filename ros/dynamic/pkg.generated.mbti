@@ -10,7 +10,7 @@ import {
 // Values
 pub fn decode(@introspection.MessageSchema, Bytes) -> Result[Value, @errors.RosError]
 
-pub fn to_yaml(Value) -> Result[String, @errors.RosError]
+pub fn to_yaml(Value, max_items? : Int32) -> Result[String, @errors.RosError]
 
 // Errors
 

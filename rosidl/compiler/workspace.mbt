@@ -335,7 +335,12 @@ fn MessageWorkspace::reference_for(
         ),
       )
     }
-    return Ok(MessageTypeReference::new(type_name, referenced_type))
+    return Ok(
+      MessageTypeReference::new(
+        type_name,
+        moon_message_type_name(referenced_type),
+      ),
+    )
   }
   let mapping = match self.import_for(resolved_package) {
     Some(value) => value
@@ -349,7 +354,7 @@ fn MessageWorkspace::reference_for(
   Ok(
     MessageTypeReference::new(
       type_name,
-      "@" + mapping.moon_alias + "." + referenced_type,
+      "@" + mapping.moon_alias + "." + moon_message_type_name(referenced_type),
     ),
   )
 }

@@ -1,6 +1,12 @@
 ///|
 /// Pure DDS/ROS state machine: discovery, matching, reliable/best-effort
 /// pub/sub, and bounded queues. The caller owns sockets, clocks, and tasks.
+///
+/// The core keeps no clock of its own. Every entry point that depends on time
+/// takes `now_ms` as a required argument and uses only the value of that call:
+/// the caller passes its current time in milliseconds, and the core expects the
+/// value to be monotonic across calls. The result of a call therefore depends
+/// only on its arguments and the current state, never on the calls before it.
 pub struct DdsCore {
   priv config : DdsCoreConfig
   priv engine : @rtps_discovery.DiscoveryEngine
@@ -14,6 +20,13 @@ pub struct DdsCore {
   priv mut events : Array[Event]
   priv mut replayed_sedp : Array[CoreReplayedSedp]
   priv mut next_effect_id : UInt64
+  /// Effects whose send result has not been reported yet, keyed by effect id.
+  priv pending_effects : Map[UInt64, CorePendingEffect]
+  /// Failed datagrams waiting for their retry deadline.
+  priv mut pending_retries : Array[CorePendingRetry]
+  priv mut next_control_plan_id : UInt64
+  priv mut failed_effect_count : UInt64
+  priv mut last_effect_error : @errors.RosError?
   priv mut next_id : UInt64
   priv mut next_entity_key : UInt32
   /// Core entity ids whose entity has been removed. A reused id is handed out
@@ -30,7 +43,6 @@ pub struct DdsCore {
   priv mut latest_graph_info : @rmw_dds_common.ParticipantEntitiesInfo?
   priv mut graph_publication_core_id : UInt64?
   priv mut graph_subscription_core_id : UInt64?
-  priv mut last_now_ms : Int64
   priv user_locators : Array[@rtps_core.Locator]
   priv mut pending_unmatched : Array[CorePendingUserDatagram]
 }
@@ -93,6 +105,11 @@ pub fn DdsCore::new(
     events: [],
     replayed_sedp: [],
     next_effect_id: 1UL,
+    pending_effects: Map([]),
+    pending_retries: [],
+    next_control_plan_id: 1UL,
+    failed_effect_count: 0UL,
+    last_effect_error: None,
     next_id: 1UL,
     next_entity_key: 1U,
     free_entity_ids: [],
@@ -105,7 +122,6 @@ pub fn DdsCore::new(
     latest_graph_info: None,
     graph_publication_core_id: None,
     graph_subscription_core_id: None,
-    last_now_ms: 0L,
     user_locators,
     pending_unmatched: [],
   })
@@ -160,12 +176,15 @@ pub fn DdsCore::discovered_participant_count(self : DdsCore) -> Int32 {
 
 ///|
 /// Announce the local participant through SPDP and schedule periodic
-/// re-announcements. Calling `start` more than once is a no-op.
+/// re-announcements from `now_ms` on. Calling `start` more than once is a
+/// no-op.
+///
+/// `now_ms` is the caller's current time in milliseconds; the core keeps no
+/// clock and requires the times passed to it to be monotonic.
 pub fn DdsCore::start(
   self : DdsCore,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -206,6 +225,9 @@ pub fn DdsCore::next_deadline_ms(self : DdsCore) -> Int64? {
       }
     }
   }
+  for retry in self.pending_retries {
+    deadline = core_min_deadline(deadline, retry.at_ms)
+  }
   for client in self.service_clients {
     for record in client.issued {
       if record.expired {
@@ -236,6 +258,10 @@ fn core_min_deadline(current : Int64?, candidate : Int64) -> Int64? {
 }
 
 ///|
+/// Receive one datagram at the caller's current time `now_ms`.
+///
+/// The core keeps no clock, so `now_ms` is used for this call only and must be
+/// monotonic with the times passed to other calls.
 pub fn DdsCore::on_datagram(
   self : DdsCore,
   socket : CoreSocket,
@@ -243,7 +269,6 @@ pub fn DdsCore::on_datagram(
   bytes : Bytes,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -270,11 +295,14 @@ pub fn DdsCore::on_datagram(
 }
 
 ///|
+/// Advance deadlines that are due at the caller's current time `now_ms`.
+///
+/// The core keeps no clock, so `now_ms` is used for this call only and must be
+/// monotonic with the times passed to other calls.
 pub fn DdsCore::on_deadline(
   self : DdsCore,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Ok(())
   }
@@ -313,6 +341,24 @@ pub fn DdsCore::on_deadline(
     }
     _ => ()
   }
+  let due_retries : Array[CorePendingRetry] = []
+  let waiting_retries : Array[CorePendingRetry] = []
+  for retry in self.pending_retries {
+    if retry.at_ms <= now_ms {
+      due_retries.push(retry)
+    } else {
+      waiting_retries.push(retry)
+    }
+  }
+  self.pending_retries = waiting_retries
+  for retry in due_retries {
+    self.push_send(
+      retry.socket,
+      retry.destination,
+      retry.bytes,
+      RetrySend(retry.remaining),
+    )
+  }
   for publisher in self.publishers {
     for target in publisher.targets {
       match target.writer {
@@ -327,7 +373,13 @@ pub fn DdsCore::on_deadline(
                 }
               }
               if messages.length() > 0 {
-                match self.push_writer_messages(User, target, messages) {
+                match
+                  self.push_writer_messages(
+                    User,
+                    publisher.id,
+                    target,
+                    messages,
+                  ) {
                   Ok(_) => state.commit_heartbeat()
                   Err(message) =>
                     self.emit_endpoint_error(publisher.id, message)
@@ -373,18 +425,22 @@ pub fn DdsCore::on_deadline(
 }
 
 ///|
+/// Close the core at the caller's current time `now_ms`.
+///
+/// Every local publisher and subscription is closed at `now_ms`, so the
+/// `ros_discovery_info` notification sent for each removal carries that time.
+/// The core keeps no clock and requires the times passed to it to be monotonic.
 pub fn DdsCore::close(
   self : DdsCore,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Ok(())
   }
   let publisher_ids = self.publishers.map(fn(publisher) { publisher.id })
   let mut first_error : @errors.RosError? = None
   for id in publisher_ids {
-    match self.close_publisher(id) {
+    match self.close_publisher(id, now_ms) {
       Ok(_) => ()
       Err(message) =>
         match first_error {
@@ -397,7 +453,7 @@ pub fn DdsCore::close(
     subscription.id
   })
   for id in subscription_ids {
-    match self.close_subscription(id) {
+    match self.close_subscription(id, now_ms) {
       Ok(_) => ()
       Err(message) =>
         match first_error {
@@ -438,6 +494,8 @@ pub fn DdsCore::close(
   }
   self.closed = true
   self.next_spdp_announce_ms = None
+  self.pending_effects.clear()
+  self.pending_retries = []
   self.latest_graph_info = None
   self.graph_publication_core_id = None
   self.graph_subscription_core_id = None
@@ -542,6 +600,208 @@ pub fn DdsCore::take_effects(self : DdsCore) -> Array[Effect] {
   let effects = self.effects
   self.effects = []
   effects
+}
+
+///|
+/// Report the outcome of one effect produced by the core.
+///
+/// The driver calls this once per effect after attempting the send: `Ok` when
+/// the datagram was handed to the socket, `Err` with the send error when it
+/// was not. `now_ms` is the caller's current time in milliseconds and is used
+/// only to schedule the recovery of a failure. The core keeps no clock, so the
+/// value is used for this call only.
+///
+/// A failure increments `failed_effect_count`, is kept by `last_effect_error`,
+/// and recovers according to what the effect was for:
+///
+/// - A discovery datagram is queued again verbatim and re-emitted by the
+///   `on_deadline` call at `now_ms + 100`, up to two retries per datagram. A
+///   retry that is not due yet is included in `next_deadline_ms`.
+/// - A user datagram for a reliable writer target re-arms that target's
+///   heartbeat deadline to `now_ms + 100` when it retains history, so the
+///   next `on_deadline` sends a HEARTBEAT and the reader NACKs the samples it
+///   still misses.
+/// - The control messages of a reliable reader plan are committed only when
+///   every effect of the plan was reported as sent. A failure drops the plan
+///   without advancing the reader's control counts or acknowledged bound, so
+///   the next HEARTBEAT plans the same response again.
+/// - A best-effort user datagram cannot be retransmitted by RTPS; only the
+///   failure is recorded.
+///
+/// An id the core does not know — never issued, already reported, or issued
+/// before the core was closed — is ignored, so reporting the result of an
+/// effect twice changes nothing.
+pub fn DdsCore::on_effect_result(
+  self : DdsCore,
+  effect_id : UInt64,
+  result : Result[Unit, @errors.RosError],
+  now_ms : Int64,
+) -> Unit {
+  let pending = match self.pending_effects.remove_and_get(effect_id) {
+    Some(value) => value
+    None => return
+  }
+  match result {
+    Ok(_) => self.complete_effect(pending.recovery)
+    Err(error) => {
+      self.failed_effect_count += 1UL
+      self.last_effect_error = Some(error)
+      self.recover_failed_effect(pending, now_ms)
+    }
+  }
+}
+
+///|
+/// Number of send failures reported through `on_effect_result` since the core
+/// was created. Results reported after the core was closed are ignored and not
+/// counted.
+pub fn DdsCore::failed_effect_count(self : DdsCore) -> UInt64 {
+  self.failed_effect_count
+}
+
+///|
+/// Error of the most recently reported send failure, or `None` when no send
+/// failure was reported.
+pub fn DdsCore::last_effect_error(self : DdsCore) -> @errors.RosError? {
+  self.last_effect_error
+}
+
+///|
+fn DdsCore::complete_effect(
+  self : DdsCore,
+  recovery : CoreEffectRecovery,
+) -> Unit {
+  match recovery {
+    ReaderControlPlan(subscription_id, endpoint_guid, plan_id) =>
+      self.resolve_reader_control_plan(
+        subscription_id, endpoint_guid, plan_id, true,
+      )
+    RetrySend(_) | WriterHeartbeat(_, _) | Record => ()
+  }
+}
+
+///|
+fn DdsCore::recover_failed_effect(
+  self : DdsCore,
+  pending : CorePendingEffect,
+  now_ms : Int64,
+) -> Unit {
+  match pending.recovery {
+    RetrySend(remaining) =>
+      if remaining > 0 {
+        self.pending_retries.push({
+          at_ms: now_ms + CORE_SEND_RETRY_DELAY_MS,
+          socket: pending.socket,
+          destination: pending.destination,
+          bytes: pending.bytes,
+          remaining: remaining - 1,
+        })
+      }
+    WriterHeartbeat(publisher_id, endpoint_guid) =>
+      match self.writer_target_for(publisher_id, endpoint_guid) {
+        Some(target) =>
+          match target.writer {
+            Reliable(state) =>
+              if state.history_length() > 0 {
+                let retry_at = now_ms + CORE_SEND_RETRY_DELAY_MS
+                match target.next_heartbeat_ms {
+                  Some(existing) =>
+                    target.next_heartbeat_ms = Some(existing.min(retry_at))
+                  None => target.next_heartbeat_ms = Some(retry_at)
+                }
+              }
+            BestEffort(_) => ()
+          }
+        None => ()
+      }
+    ReaderControlPlan(subscription_id, endpoint_guid, plan_id) =>
+      self.resolve_reader_control_plan(
+        subscription_id, endpoint_guid, plan_id, false,
+      )
+    Record => ()
+  }
+}
+
+///|
+fn DdsCore::writer_target_for(
+  self : DdsCore,
+  publisher_id : UInt64,
+  endpoint_guid : @rtps_core.Guid,
+) -> CoreWriterTarget? {
+  match self.find_publisher_index(publisher_id) {
+    Some(index) => {
+      for target in self.publishers[index].targets {
+        if target.endpoint_guid == endpoint_guid {
+          return Some(target)
+        }
+      }
+      None
+    }
+    None => None
+  }
+}
+
+///|
+fn DdsCore::reader_target_for(
+  self : DdsCore,
+  subscription_id : UInt64,
+  endpoint_guid : @rtps_core.Guid,
+) -> CoreReaderTarget? {
+  match self.find_subscription_index(subscription_id) {
+    Some(index) => {
+      for target in self.subscriptions[index].targets {
+        if target.endpoint_guid == endpoint_guid {
+          return Some(target)
+        }
+      }
+      None
+    }
+    None => None
+  }
+}
+
+///|
+/// Record the outcome of one effect of a reader control plan. The plan is
+/// committed when its last outstanding effect succeeds, and dropped without
+/// committing when any effect failed. A plan whose target was removed is
+/// dropped.
+fn DdsCore::resolve_reader_control_plan(
+  self : DdsCore,
+  subscription_id : UInt64,
+  endpoint_guid : @rtps_core.Guid,
+  plan_id : UInt64,
+  succeeded : Bool,
+) -> Unit {
+  let target = match self.reader_target_for(subscription_id, endpoint_guid) {
+    Some(value) => value
+    None => return
+  }
+  let state = match target.reader {
+    Reliable(state) => state
+    BestEffort(_) => return
+  }
+  let retained : Array[CoreReaderControlPlanState] = []
+  let mut completed : CoreReaderControlPlanState? = None
+  for entry in target.pending_control_plans {
+    if entry.plan_id != plan_id {
+      retained.push(entry)
+      continue
+    }
+    if !succeeded {
+      entry.failed = true
+    }
+    entry.outstanding -= 1
+    if entry.outstanding <= 0 {
+      completed = Some(entry)
+    } else {
+      retained.push(entry)
+    }
+  }
+  target.pending_control_plans = retained
+  match completed {
+    Some(entry) => if !entry.failed { state.commit_plan(entry.plan) }
+    None => ()
+  }
 }
 
 ///|
@@ -657,24 +917,18 @@ pub fn DdsCore::subscription_matched_publication_count(
 }
 
 ///|
-pub fn DdsCore::subscription_queue_length(
-  self : DdsCore,
-  id : UInt64,
-) -> Result[Int32, @errors.RosError] {
-  self.subscription_queue_length_at(id, self.last_now_ms)
-}
-
-///|
 /// Return the number of unexpired queued samples for a local subscription at
 /// `now_ms`, discarding samples whose lifespan elapsed at `now_ms`.
-/// Updates the core's last clock time to `now_ms`, which later calls that omit
-/// a time use. A closed or unknown subscription id fails with `NotFound`.
-pub fn DdsCore::subscription_queue_length_at(
+/// A closed or unknown subscription id fails with `NotFound`.
+///
+/// `now_ms` is the caller's current time in milliseconds. The core keeps no
+/// clock, so the value is used for this call only and must be monotonic with
+/// the times passed to other calls.
+pub fn DdsCore::subscription_queue_length(
   self : DdsCore,
   id : UInt64,
   now_ms : Int64,
 ) -> Result[Int32, @errors.RosError] {
-  self.last_now_ms = now_ms
   let index = match self.open_subscription_index(id) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -864,15 +1118,27 @@ fn DdsCore::release_entity_id(self : DdsCore, id : UInt64) -> Unit {
 }
 
 ///|
+/// Delay before a failed discovery datagram is sent again and before a failed
+/// reliable writer datagram re-arms the heartbeat of its target.
+const CORE_SEND_RETRY_DELAY_MS : Int64 = 100L
+
+///|
+/// How many times a failed discovery datagram is retried before the failure is
+/// only recorded.
+const CORE_SEND_RETRY_ATTEMPTS : Int32 = 2
+
+///|
 fn DdsCore::push_send(
   self : DdsCore,
   socket : CoreSocket,
   destination : @rtps_core.Locator,
   bytes : Bytes,
+  recovery : CoreEffectRecovery,
 ) -> Unit {
   let id = self.next_effect_id
   self.next_effect_id += 1UL
   self.effects.push({ id, kind: SendDatagram(socket, destination, bytes), })
+  self.pending_effects.set(id, { socket, destination, bytes, recovery, })
 }
 
 ///|
@@ -881,12 +1147,13 @@ fn DdsCore::push_message(
   socket : CoreSocket,
   destination : @rtps_core.Locator,
   message : @rtps_core.Message,
+  recovery : CoreEffectRecovery,
 ) -> Result[Unit, @errors.RosError] {
   let bytes = match message.to_bytes() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.push_send(socket, destination, bytes)
+  self.push_send(socket, destination, bytes, recovery)
   Ok(())
 }
 
@@ -896,7 +1163,13 @@ fn DdsCore::apply_discovery_outputs(
   outputs : Array[@rtps_discovery.DiscoveryOutput],
 ) -> Result[Unit, @errors.RosError] {
   for output in outputs {
-    match self.push_message(Discovery, output.destination, output.message) {
+    match
+      self.push_message(
+        Discovery,
+        output.destination,
+        output.message,
+        RetrySend(CORE_SEND_RETRY_ATTEMPTS),
+      ) {
       Ok(_) => ()
       Err(message) => return Err(message)
     }

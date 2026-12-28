@@ -13,6 +13,13 @@
 }:
 
 let
+  # The version is owned by moon.mod; packaging files read it from there so
+  # releasing only requires editing moon.mod.
+  version = lib.head (lib.head (builtins.filter (match: match != null) (
+    map (line: builtins.match "version = \"([^\"]+)\"" line)
+      (lib.splitString "\n" (builtins.readFile ../moon.mod))
+  )));
+
   src = lib.cleanSourceWith {
     src = ../.;
     filter =
@@ -29,12 +36,12 @@ let
 
   rmwArchive = moon2nix.buildMoonPackage {
     name = "ros2-mbt-rmw-ffi";
-    version = "0.18.0";
+    inherit version;
 
     inherit src moonRegistryIndex;
     moonMod = {
       name = "OJII3/ros2-mbt";
-      version = "0.18.0";
+      inherit version;
       preferred-target = "native";
     };
     moonFlags = [ "rmw/ffi" ];
@@ -58,9 +65,14 @@ let
 in
 buildRosPackage {
   pname = "ros-jazzy-rmw-fastrtps-standalone-mbt";
-  version = "0.18.0";
+  inherit version;
 
   inherit src;
+  # package.xml is committed with its own version for non-Nix builds; the
+  # packaged manifest always takes moon.mod's version.
+  postPatch = ''
+    sed -i -E 's#<version>[^<]*</version>#<version>${version}</version>#' package.xml
+  '';
   sourceRoot = "source/ros2/rmw_fastrtps_standalone_mbt";
 
   buildType = "ament_cmake";

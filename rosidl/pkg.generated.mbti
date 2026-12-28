@@ -11,6 +11,8 @@ pub const RIHS01_PREFIX : String = "RIHS01_"
 
 pub fn message_referenced_types(String) -> Result[Array[String], @errors.RosError]
 
+pub fn moon_message_type_name(String) -> String
+
 pub fn parse_action(String, String, String, nested_types? : Array[@compiler.MessageTypeReference]) -> Result[@compiler.ActionDefinition, @errors.RosError]
 
 pub fn parse_message(String, String, String, String, nested_types? : Array[@compiler.MessageTypeReference]) -> Result[@compiler.MessageDefinition, @errors.RosError]

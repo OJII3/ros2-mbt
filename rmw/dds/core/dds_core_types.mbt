@@ -12,15 +12,20 @@ pub(all) enum EffectKind {
 }
 
 ///|
-/// One side effect produced by the core. The id is monotonically increasing
-/// and unique for the lifetime of the core, so a driver can correlate an
-/// effect with a future send result.
+/// One side effect produced by the core. The id is unique for the lifetime of
+/// the core and increases with every effect. The driver passes the id back to
+/// `DdsCore::on_effect_result` once it attempted the send, so the core can
+/// commit the state that depends on the send and recover from a failure.
 pub(all) struct Effect {
   priv id : UInt64
   priv kind : EffectKind
 }
 
 ///|
+/// The id the driver reports to `DdsCore::on_effect_result` after the send
+/// attempt, whether it succeeded or failed. An id the core does not know —
+/// never issued, already reported, or issued before the core was closed — is
+/// ignored by that call.
 pub fn Effect::id(self : Effect) -> UInt64 {
   self.id
 }

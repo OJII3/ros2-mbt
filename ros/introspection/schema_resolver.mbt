@@ -1,16 +1,4 @@
 ///|
-fn schema_collection_from_rosidl(
-  collection : @rosidl.MessageFieldCollection,
-) -> SchemaCollection {
-  match collection {
-    Scalar => Scalar
-    FixedArray(length) => FixedArray(length)
-    Sequence => Sequence
-    BoundedSequence(length) => BoundedSequence(length)
-  }
-}
-
-///|
 fn schema_message_from_definition(
   definition : @rosidl.MessageDefinition,
 ) -> Result[SchemaMessage, @errors.RosError] {
@@ -23,16 +11,23 @@ fn schema_message_from_definition(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let fields : Array[SchemaField] = []
-  for field in definition.fields() {
-    fields.push({
-      name: field.name(),
-      type_name: field.type_name(),
-      collection: schema_collection_from_rosidl(field.collection()),
-      string_upper_bound: field.string_upper_bound(),
-    })
+  Ok({ identity, fields: definition.fields(), })
+}
+
+///|
+/// `parse_message` rejects non-primitive field types unless a matching nested
+/// type reference is supplied, and a reference always carries a MoonBit name
+/// that only code generation consumes. Schema resolution has no MoonBit naming
+/// to contribute, so the reference name is derived from the ROS type name
+/// instead of being invented by the schema layer.
+fn schema_type_reference(
+  reference : String,
+) -> Result[@rosidl.MessageTypeReference, @errors.RosError] {
+  let parsed = match @names.RosTypeReference::parse(reference) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
-  Ok({ identity, fields, })
+  Ok(@rosidl.MessageTypeReference::new(reference, parsed.type_name()))
 }
 
 ///|
@@ -51,9 +46,11 @@ pub fn resolve_message_schema(
     }
     let nested_types : Array[@rosidl.MessageTypeReference] = []
     for reference in references {
-      nested_types.push(
-        @rosidl.MessageTypeReference::new(reference, "NestedMessage"),
-      )
+      let nested_type = match schema_type_reference(reference) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      nested_types.push(nested_type)
     }
     let definition = match
       @rosidl.parse_message(

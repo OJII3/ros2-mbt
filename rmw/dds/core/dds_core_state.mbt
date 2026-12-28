@@ -49,6 +49,53 @@ priv struct CoreReaderTarget {
   endpoint_guid : @rtps_core.Guid
   mut destinations : Array[@rtps_core.Locator]
   reader : CoreReader
+  /// Control plans whose messages were queued but whose send result has not
+  /// been reported yet. A plan is committed only when every effect of the
+  /// plan was sent, and is dropped otherwise.
+  mut pending_control_plans : Array[CoreReaderControlPlanState]
+}
+
+///|
+priv struct CoreReaderControlPlanState {
+  plan_id : UInt64
+  plan : @rtps_core.ReliableReaderSessionPlan
+  mut outstanding : Int32
+  mut failed : Bool
+}
+
+///|
+/// What the core does when an effect's send result is reported as a failure.
+priv enum CoreEffectRecovery {
+  /// Retry the same datagram after `CORE_SEND_RETRY_DELAY_MS` while the given
+  /// number of retries remains.
+  RetrySend(Int32)
+  /// Re-arm the heartbeat deadline of the reliable writer target named by the
+  /// publisher id and remote endpoint guid.
+  WriterHeartbeat(UInt64, @rtps_core.Guid)
+  /// Commit the reader control plan named by the subscription id, remote
+  /// endpoint guid, and plan id once all of its effects were sent.
+  ReaderControlPlan(UInt64, @rtps_core.Guid, UInt64)
+  /// Record the failure only.
+  Record
+}
+
+///|
+/// An effect whose send result has not been reported yet.
+priv struct CorePendingEffect {
+  socket : CoreSocket
+  destination : @rtps_core.Locator
+  bytes : Bytes
+  recovery : CoreEffectRecovery
+}
+
+///|
+/// A failed datagram waiting to be sent again at `at_ms`.
+priv struct CorePendingRetry {
+  at_ms : Int64
+  socket : CoreSocket
+  destination : @rtps_core.Locator
+  bytes : Bytes
+  remaining : Int32
 }
 
 ///|

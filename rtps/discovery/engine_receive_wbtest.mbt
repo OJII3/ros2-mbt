@@ -176,7 +176,9 @@ test "completed SEDP fragments deliver exactly once and preserve endpoint order"
     qos_user_data(Bytes::from_array(Array::make(4000, 0x41))),
   )
   let data = engine_test_data(endpoint, 2L)
-  let fragments = data.fragment_data(DISCOVERY_FRAGMENT_SIZE).unwrap()
+  let fragments = data
+    .fragment_data(DiscoveryPolicy::default().fragment_size)
+    .unwrap()
   assert_true(fragments.length() > 1)
   for index in 0..<fragments.length() {
     let effects = engine_test_receive(
@@ -881,7 +883,7 @@ test "participant expiry and outgoing messages survive a rejected submessage" {
     .announce_sedp(engine_test_endpoint(engine.participant, 1), [], false)
     .unwrap(),
   )
-  for index in 2..<=(DISCOVERY_MAX_RECEIVE_WRITERS + 1) {
+  for index in 2..<=(DiscoveryPolicy::default().max_receive_writers + 1) {
     let filled = engine_test_receive(
       engine,
       engine_test_participant(index.to_byte(), 60),
@@ -890,7 +892,10 @@ test "participant expiry and outgoing messages survive a rejected submessage" {
     )
     assert_eq(filled.errors.length(), 0)
   }
-  assert_eq(engine.state.sedp_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS)
+  assert_eq(
+    engine.state.sedp_readers.length(),
+    DiscoveryPolicy::default().max_receive_writers,
+  )
   let kind = SedpEndpointKind::Publication
   let request = @core.AckNackSubmessage::new(
     kind.builtin_reader_id(),
@@ -923,7 +928,7 @@ test "participant expiry and outgoing messages survive a rejected submessage" {
 ///|
 test "a rejected submessage does not stop later submessages in the same datagram" {
   let engine = engine_test_new()
-  for index in 2..<=(DISCOVERY_MAX_RECEIVE_WRITERS + 1) {
+  for index in 2..<=(DiscoveryPolicy::default().max_receive_writers + 1) {
     let filled = engine_test_receive(
       engine,
       engine_test_participant(index.to_byte(), 60),
@@ -932,7 +937,10 @@ test "a rejected submessage does not stop later submessages in the same datagram
     )
     assert_eq(filled.errors.length(), 0)
   }
-  assert_eq(engine.state.sedp_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS)
+  assert_eq(
+    engine.state.sedp_readers.length(),
+    DiscoveryPolicy::default().max_receive_writers,
+  )
   let remote = engine_test_participant(2, 60)
   let source = @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7410).unwrap()
   let message = @core.Message::new(

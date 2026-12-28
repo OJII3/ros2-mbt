@@ -13,7 +13,28 @@ pub extend Header with Eq::{not_equal, equal}
 pub extend Header with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Create a standard message header.
+pub const Header_TYPE_HASH : String = "RIHS01_f49fb3ae2cf070f793645ff749683ac6b06203e41c891e17701b1cb597ce6a01"
+
+///|
+/// Return the ROS message identity and CDR codecs for this type.
+/// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, `OJII3/ros2-mbt/ros/message_type` as `@message_type`, and `moonbitlang/core/debug` for the derived `Debug` implementation.
+pub fn Header::type_support() -> Result[
+  @message_type.RosMessageType[Header],
+  @errors.RosError,
+] {
+  @message_type.RosMessageType::from_parts(
+    "std_msgs",
+    "msg",
+    "Header",
+    "RIHS01_f49fb3ae2cf070f793645ff749683ac6b06203e41c891e17701b1cb597ce6a01",
+    Header::to_cdr_bytes,
+    Header::from_cdr_bytes,
+    Header::write_cdr,
+    Header::read_cdr,
+  )
+}
+
+///|
 pub fn Header::new(
   stamp : @builtin_interfaces.Time,
   frame_id : String,
@@ -22,27 +43,23 @@ pub fn Header::new(
 }
 
 ///|
-/// Create an empty standard message header.
 pub fn Header::default() -> Header {
   let stamp : @builtin_interfaces.Time = @builtin_interfaces.Time::default()
   let frame_id : String = ""
-  Header::new(stamp, frame_id)
+  { stamp, frame_id, }
 }
 
 ///|
-/// Return the header timestamp.
 pub fn Header::stamp(self : Header) -> @builtin_interfaces.Time {
   self.stamp
 }
 
 ///|
-/// Return the header frame identifier.
 pub fn Header::frame_id(self : Header) -> String {
   self.frame_id
 }
 
 ///|
-/// Serialize the header as ROS 2 CDR.
 pub fn Header::write_cdr(
   self : Header,
   writer : @cdr.Writer,
@@ -55,7 +72,6 @@ pub fn Header::write_cdr(
 }
 
 ///|
-/// Parse a header from ROS 2 CDR.
 pub fn Header::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[Header, @errors.RosError] {
@@ -67,11 +83,10 @@ pub fn Header::read_cdr(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(Header::new(stamp, frame_id))
+  Ok({ stamp, frame_id, })
 }
 
 ///|
-/// Serialize the header as CDR bytes.
 pub fn Header::to_cdr_bytes(self : Header) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::with_capacity(20 + (5 + self.frame_id.length() * 3))
   if self.write_cdr(writer) is Err(message) {
@@ -81,7 +96,6 @@ pub fn Header::to_cdr_bytes(self : Header) -> Result[Bytes, @errors.RosError] {
 }
 
 ///|
-/// Parse a header from CDR bytes.
 pub fn Header::from_cdr_bytes(
   input : Bytes,
 ) -> Result[Header, @errors.RosError] {
@@ -102,7 +116,3 @@ pub fn Header::from_cdr_bytes(
   }
   Ok(value)
 }
-
-///|
-/// Type hash for `std_msgs/msg/Header`.
-pub const Header_TYPE_HASH : String = "RIHS01_f49fb3ae2cf070f793645ff749683ac6b06203e41c891e17701b1cb597ce6a01"

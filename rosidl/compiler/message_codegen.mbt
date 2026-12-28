@@ -68,7 +68,7 @@ fn ServiceDefinition::generate_code(
     response +
     "\n///|\n" +
     "pub const " +
-    self.service_name +
+    moon_message_type_name(self.service_name) +
     "_TYPE_HASH : String = \"" +
     service_type_hash +
     "\"\n",
@@ -95,6 +95,7 @@ fn MessageDefinition::generate_code(
   self : MessageDefinition,
   type_hash : String,
 ) -> Result[String, @errors.RosError] {
+  let moon_name = moon_message_type_name(self.type_name)
   let mut output = "///|\n" +
     "/// Generated from " +
     self.package_name +
@@ -103,8 +104,9 @@ fn MessageDefinition::generate_code(
     "/" +
     self.type_name +
     ".msg\n" +
+    "#derive(Eq, Debug)\n" +
     "pub struct " +
-    self.type_name +
+    moon_name +
     " {\n"
   for field in self.fields {
     let field_type = match rosidl_field_moon_type(field, self.nested_types) {
@@ -113,10 +115,16 @@ fn MessageDefinition::generate_code(
     }
     output += "  " + field.name + " : " + field_type + "\n"
   }
-  output += "} derive(Eq, Debug)\n\n"
+  output += "}\n\n"
+  output += "///|\n"
+  output += "pub extend " + moon_name + " with Eq::{not_equal, equal}\n\n"
+  output += "///|\n"
+  output += "pub extend " +
+    moon_name +
+    " with @moonbitlang/core/debug.Debug::{to_repr}\n\n"
   output += "///|\n"
   output += "pub const " +
-    self.type_name +
+    moon_name +
     "_TYPE_HASH : String = \"" +
     type_hash +
     "\"\n\n"
@@ -141,7 +149,7 @@ fn MessageDefinition::generate_code(
       "\n\n"
   }
   output += "///|\n"
-  output += "pub fn " + self.type_name + "::new(\n"
+  output += "pub fn " + moon_name + "::new(\n"
   for field in self.fields {
     let field_type = match rosidl_field_moon_type(field, self.nested_types) {
       Ok(value) => value
@@ -149,17 +157,13 @@ fn MessageDefinition::generate_code(
     }
     output += "  " + field.name + " : " + field_type + ",\n"
   }
-  output += ") -> " + self.type_name + " {\n  {\n"
+  output += ") -> " + moon_name + " {\n  {\n"
   for field in self.fields {
     output += "    " + rosidl_generated_field_initializer(field) + ",\n"
   }
   output += "  }\n}\n\n"
   output += "///|\n"
-  output += "pub fn " +
-    self.type_name +
-    "::default() -> " +
-    self.type_name +
-    " {\n"
+  output += "pub fn " + moon_name + "::default() -> " + moon_name + " {\n"
   for field in self.fields {
     let default_field = match
       rosidl_generate_default_field(field, self.nested_types) {
@@ -180,11 +184,11 @@ fn MessageDefinition::generate_code(
     }
     output += "///|\n"
     output += "pub fn " +
-      self.type_name +
+      moon_name +
       "::" +
       field.name +
       "(self : " +
-      self.type_name +
+      moon_name +
       ") -> " +
       field_type +
       " {\n"
@@ -192,29 +196,29 @@ fn MessageDefinition::generate_code(
     if rosidl_is_byte_array_field(field) {
       output += "///|\n"
       output += "pub fn " +
-        self.type_name +
+        moon_name +
         "::" +
         field.name +
         "_view(self : " +
-        self.type_name +
+        moon_name +
         ") -> ArrayView[Byte] {\n"
       output += "  self." + field.name + "\n}\n\n"
       output += "///|\n"
       output += "pub fn " +
-        self.type_name +
+        moon_name +
         "::" +
         field.name +
         "_length(self : " +
-        self.type_name +
+        moon_name +
         ") -> Int32 {\n"
       output += "  self." + field.name + ".length()\n}\n\n"
     }
   }
   output += "///|\n"
   output += "pub fn " +
-    self.type_name +
+    moon_name +
     "::write_cdr(self : " +
-    self.type_name +
+    moon_name +
     ", writer : @cdr.Writer) -> Result[Unit, @errors.RosError] {\n"
   for field in self.fields {
     output += rosidl_generate_writer(field)
@@ -222,9 +226,9 @@ fn MessageDefinition::generate_code(
   output += "  Ok(())\n}\n\n"
   output += "///|\n"
   output += "pub fn " +
-    self.type_name +
+    moon_name +
     "::read_cdr(reader : @cdr.Reader) -> Result[" +
-    self.type_name +
+    moon_name +
     ", @errors.RosError] {\n"
   for field in self.fields {
     let reader_code = match rosidl_generate_reader(field, self.nested_types) {
@@ -240,9 +244,9 @@ fn MessageDefinition::generate_code(
   output += "  })\n}\n\n"
   output += "///|\n"
   output += "pub fn " +
-    self.type_name +
+    moon_name +
     "::to_cdr_bytes(self : " +
-    self.type_name +
+    moon_name +
     ") -> Result[Bytes, @errors.RosError] {\n"
   output += "  let writer = " + rosidl_generated_writer_constructor(self) + "\n"
   output += "  if self.write_cdr(writer) is Err(message) {\n"
@@ -251,15 +255,15 @@ fn MessageDefinition::generate_code(
   output += "  Ok(writer.to_bytes())\n}\n\n"
   output += "///|\n"
   output += "pub fn " +
-    self.type_name +
+    moon_name +
     "::from_cdr_bytes(input : Bytes) -> Result[" +
-    self.type_name +
+    moon_name +
     ", @errors.RosError] {\n"
   output += "  let reader = match @cdr.Reader::from_bytes(input) {\n"
   output += "    Ok(value) => value\n"
   output += "    Err(message) => return Err(message)\n"
   output += "  }\n"
-  output += "  let value = match " + self.type_name + "::read_cdr(reader) {\n"
+  output += "  let value = match " + moon_name + "::read_cdr(reader) {\n"
   output += "    Ok(value) => value\n"
   output += "    Err(message) => return Err(message)\n"
   output += "  }\n"
@@ -275,13 +279,14 @@ fn MessageDefinition::generate_type_support(
   self : MessageDefinition,
   type_hash : String,
 ) -> String {
+  let moon_name = moon_message_type_name(self.type_name)
   "///|\n" +
   "/// Return the ROS message identity and CDR codecs for this type.\n" +
-  "/// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, and `OJII3/ros2-mbt/ros/message_type` as `@message_type`.\n" +
+  "/// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, `OJII3/ros2-mbt/ros/message_type` as `@message_type`, and `moonbitlang/core/debug` for the derived `Debug` implementation.\n" +
   "pub fn " +
-  self.type_name +
+  moon_name +
   "::type_support() -> Result[@message_type.RosMessageType[" +
-  self.type_name +
+  moon_name +
   "], @errors.RosError] {\n" +
   "  @message_type.RosMessageType::from_parts(\n" +
   "    \"" +
@@ -297,16 +302,16 @@ fn MessageDefinition::generate_type_support(
   type_hash +
   "\",\n" +
   "    " +
-  self.type_name +
+  moon_name +
   "::to_cdr_bytes,\n" +
   "    " +
-  self.type_name +
+  moon_name +
   "::from_cdr_bytes,\n" +
   "    " +
-  self.type_name +
+  moon_name +
   "::write_cdr,\n" +
   "    " +
-  self.type_name +
+  moon_name +
   "::read_cdr,\n" +
   "  )\n" +
   "}\n"

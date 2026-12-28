@@ -9,7 +9,11 @@ import {
 // Values
 pub const RIHS01_PREFIX : String = "RIHS01_"
 
+pub fn builtin_message_source(String, String) -> String?
+
 pub fn message_referenced_types(String) -> Result[Array[String], @errors.RosError]
+
+pub fn moon_message_type_name(String) -> String
 
 pub fn parse_action(String, String, String, nested_types? : Array[MessageTypeReference]) -> Result[ActionDefinition, @errors.RosError]
 

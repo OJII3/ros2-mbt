@@ -169,12 +169,15 @@ fn CoreSubscription::matches_publication(
 /// retains the most recent `depth` samples and KEEP_ALL retains all samples up
 /// to the writer history limits. A finite QoS lifespan removes samples from
 /// history and retransmission once it elapses.
+///
+/// `now_ms` is the caller's current time in milliseconds. The core keeps no
+/// clock, so the value is used for this call only and must be monotonic with
+/// the times passed to other calls.
 pub fn DdsCore::create_publisher(
   self : DdsCore,
   options : @rmw.PublisherOptions,
   now_ms : Int64,
 ) -> Result[UInt64, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -232,12 +235,15 @@ pub fn DdsCore::create_publisher(
 /// KEEP_LAST queues drop the oldest sample on overflow; KEEP_ALL queues are
 /// bounded and report overflow through an event. A finite QoS lifespan
 /// discards samples whose source timestamp plus lifespan has elapsed.
+///
+/// `now_ms` is the caller's current time in milliseconds. The core keeps no
+/// clock, so the value is used for this call only and must be monotonic with
+/// the times passed to other calls.
 pub fn DdsCore::create_subscription(
   self : DdsCore,
   options : @rmw.SubscriptionOptions,
   now_ms : Int64,
 ) -> Result[UInt64, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -309,6 +315,10 @@ fn core_validate_internal_type_hash(
 ///|
 /// Register an internal publisher with an explicit DDS topic/type identity,
 /// QoS, and entity id.
+///
+/// `now_ms` is the caller's current time in milliseconds. The core keeps no
+/// clock, so the value is used for this call only and must be monotonic with
+/// the times passed to other calls.
 pub fn DdsCore::create_internal_publisher(
   self : DdsCore,
   dds_topic_name : String,
@@ -318,7 +328,6 @@ pub fn DdsCore::create_internal_publisher(
   now_ms : Int64,
   type_hash? : String,
 ) -> Result[UInt64, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -359,6 +368,10 @@ pub fn DdsCore::create_internal_publisher(
 ///|
 /// Register an internal subscription with an explicit DDS topic/type identity,
 /// QoS, and entity id.
+///
+/// `now_ms` is the caller's current time in milliseconds. The core keeps no
+/// clock, so the value is used for this call only and must be monotonic with
+/// the times passed to other calls.
 pub fn DdsCore::create_internal_subscription(
   self : DdsCore,
   dds_topic_name : String,
@@ -368,7 +381,6 @@ pub fn DdsCore::create_internal_subscription(
   now_ms : Int64,
   type_hash? : String,
 ) -> Result[UInt64, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -626,9 +638,15 @@ fn DdsCore::announce_local_endpoint(
 /// Close a local publisher, dispose its SEDP endpoint, and remove it from the
 /// registry. Its core id and RTPS entity key are returned to the free lists,
 /// so closing it again, or any other call with this id, fails with `NotFound`.
+///
+/// `now_ms` is the caller's current time in milliseconds, used for the
+/// `ros_discovery_info` notification that reports the removal and for the
+/// source timestamp of that sample. The core keeps no clock, so a removal is
+/// always reported at the time of the call that removed it.
 pub fn DdsCore::close_publisher(
   self : DdsCore,
   id : UInt64,
+  now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
   let index = match self.find_publisher_index(id) {
     Some(value) => value
@@ -650,7 +668,7 @@ pub fn DdsCore::close_publisher(
         self.graph_publication_core_id = None
         self.latest_graph_info = None
       }
-      match self.refresh_ros_graph(self.last_now_ms) {
+      match self.refresh_ros_graph(now_ms) {
         Ok(_) => ()
         Err(message) =>
           match first_error {
@@ -675,9 +693,15 @@ pub fn DdsCore::close_publisher(
 /// from the registry and its core id and RTPS entity key are returned to the
 /// free lists, so closing it again, or any other call with this id, fails with
 /// `NotFound`.
+///
+/// `now_ms` is the caller's current time in milliseconds, used for the
+/// `ros_discovery_info` notification that reports the removal and for the
+/// source timestamp of that sample. The core keeps no clock, so a removal is
+/// always reported at the time of the call that removed it.
 pub fn DdsCore::close_subscription(
   self : DdsCore,
   id : UInt64,
+  now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
   let index = match self.find_subscription_index(id) {
     Some(value) => value
@@ -700,7 +724,7 @@ pub fn DdsCore::close_subscription(
       if self.graph_subscription_core_id == Some(id) {
         self.graph_subscription_core_id = None
       }
-      match self.refresh_ros_graph(self.last_now_ms) {
+      match self.refresh_ros_graph(now_ms) {
         Ok(_) => ()
         Err(message) =>
           match first_error {
@@ -1015,7 +1039,12 @@ fn DdsCore::create_reader_target(
       }),
     )
   }
-  Ok({ endpoint_guid: remote_guid, destinations, reader, })
+  Ok({
+    endpoint_guid: remote_guid,
+    destinations,
+    reader,
+    pending_control_plans: [],
+  })
 }
 
 ///|
@@ -1078,6 +1107,11 @@ fn core_publisher_history_retain(
 /// The shared publisher sequence number advances once per call even when no
 /// subscription matches. Reliable targets retain the sample for retransmission
 /// and schedule a HEARTBEAT deadline; best-effort targets emit DATA only.
+///
+/// `now_ms` is the caller's current time in milliseconds and becomes the
+/// source timestamp of the sample. The core keeps no clock, so the value is
+/// used for this call only and must be monotonic with the times passed to
+/// other calls.
 pub fn DdsCore::publish(
   self : DdsCore,
   id : UInt64,
@@ -1102,7 +1136,6 @@ fn DdsCore::publish_at(
   now_ms : Int64,
   related_sample_identity? : @rtps_core.SampleIdentity,
 ) -> Result[Int64, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -1226,7 +1259,13 @@ fn DdsCore::publish_at(
               Ok(value) => value
               Err(message) => return Err(message)
             }
-            match self.push_writer_messages(User, entry.target, messages) {
+            match
+              self.push_writer_messages(
+                User,
+                publisher.id,
+                entry.target,
+                messages,
+              ) {
               Ok(_) => ()
               Err(message) => return Err(message)
             }
@@ -1234,7 +1273,8 @@ fn DdsCore::publish_at(
           BestEffort(_) => ()
         }
       PreparedBestEffort(messages) =>
-        match self.push_writer_messages(User, entry.target, messages) {
+        match
+          self.push_writer_messages(User, publisher.id, entry.target, messages) {
           Ok(_) => ()
           Err(message) => return Err(message)
         }
@@ -1246,11 +1286,17 @@ fn DdsCore::publish_at(
 ///|
 /// Remove and return the oldest queued sample for a local subscription, or
 /// `None` when the queue is empty.
+///
+/// `now_ms` is the caller's current time in milliseconds, used to discard
+/// samples whose lifespan elapsed. The core keeps no clock, so the value is
+/// used for this call only and must be monotonic with the times passed to
+/// other calls.
 pub fn DdsCore::take_now(
   self : DdsCore,
   id : UInt64,
+  now_ms : Int64,
 ) -> Result[Bytes?, @errors.RosError] {
-  match self.take_now_with_info(id) {
+  match self.take_now_with_info(id, now_ms) {
     Ok(Some(sample)) => Ok(Some(sample.payload))
     Ok(None) => Ok(None)
     Err(message) => Err(message)
@@ -1258,26 +1304,17 @@ pub fn DdsCore::take_now(
 }
 
 ///|
-/// Errors match `take_now`: a closed or unknown subscription id is `NotFound`
-/// and a closed core is `InvalidState`.
-pub fn DdsCore::take_now_with_info(
-  self : DdsCore,
-  id : UInt64,
-) -> Result[SubscriptionSample?, @errors.RosError] {
-  self.take_now_with_info_at(id, self.last_now_ms)
-}
-
-///|
 /// Take the oldest unexpired sample for the local clock `now_ms`, discarding
 /// samples whose lifespan elapsed at `now_ms`. Errors match `take_now`.
-/// Updates the core's last clock time to `now_ms`, which later calls that omit
-/// a time use.
-pub fn DdsCore::take_now_with_info_at(
+///
+/// `now_ms` is the caller's current time in milliseconds. The core keeps no
+/// clock, so the value is used for this call only and must be monotonic with
+/// the times passed to other calls.
+pub fn DdsCore::take_now_with_info(
   self : DdsCore,
   id : UInt64,
   now_ms : Int64,
 ) -> Result[SubscriptionSample?, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -1302,13 +1339,18 @@ pub fn DdsCore::take_now_with_info_at(
 fn DdsCore::push_writer_messages(
   self : DdsCore,
   socket : CoreSocket,
+  publisher_id : UInt64,
   target : CoreWriterTarget,
   messages : Array[@rtps_core.Message],
 ) -> Result[Unit, @errors.RosError] {
   for message in messages {
     let message = message.with_destination_guid_prefix(target.remote_prefix)
+    let recovery = match target.writer {
+      Reliable(_) => WriterHeartbeat(publisher_id, target.endpoint_guid)
+      BestEffort(_) => Record
+    }
     for destination in target.destinations {
-      match self.push_message(socket, destination, message) {
+      match self.push_message(socket, destination, message, recovery) {
         Ok(_) => ()
         Err(error) => return Err(error)
       }
@@ -1318,18 +1360,67 @@ fn DdsCore::push_writer_messages(
 }
 
 ///|
-fn DdsCore::push_reader_control_messages(
+/// Queue the control messages of one reliable reader plan. The plan is
+/// committed only when every queued effect was reported as sent by
+/// `DdsCore::on_effect_result`, so a send failure leaves the reader free to
+/// plan the same response again. A plan without control messages is committed
+/// immediately because nothing has to be sent.
+fn DdsCore::push_reader_control_plan(
   self : DdsCore,
+  subscription_id : UInt64,
   target : CoreReaderTarget,
-  messages : Array[@rtps_core.Message],
+  plan : @rtps_core.ReliableReaderSessionPlan,
 ) -> Result[Unit, @errors.RosError] {
+  let state = match target.reader {
+    Reliable(state) => state
+    BestEffort(_) => return Ok(())
+  }
+  let messages = plan.control_messages()
+  if messages.length() == 0 {
+    state.commit_plan(plan)
+    return Ok(())
+  }
+  let plan_id = self.next_control_plan_id
+  self.next_control_plan_id += 1UL
+  let entry = CoreReaderControlPlanState::{
+    plan_id,
+    plan,
+    outstanding: 0,
+    failed: false,
+  }
+  target.pending_control_plans.push(entry)
   for message in messages {
     for destination in target.destinations {
-      match self.push_message(User, destination, message) {
-        Ok(_) => ()
-        Err(error) => return Err(error)
+      match
+        self.push_message(
+          User,
+          destination,
+          message,
+          ReaderControlPlan(subscription_id, target.endpoint_guid, plan_id),
+        ) {
+        Ok(_) => entry.outstanding += 1
+        Err(error) => {
+          let retained : Array[CoreReaderControlPlanState] = []
+          for kept in target.pending_control_plans {
+            if kept.plan_id != plan_id {
+              retained.push(kept)
+            }
+          }
+          target.pending_control_plans = retained
+          return Err(error)
+        }
       }
     }
+  }
+  if entry.outstanding == 0 {
+    let retained : Array[CoreReaderControlPlanState] = []
+    for kept in target.pending_control_plans {
+      if kept.plan_id != plan_id {
+        retained.push(kept)
+      }
+    }
+    target.pending_control_plans = retained
+    state.commit_plan(plan)
   }
   Ok(())
 }
@@ -1627,16 +1718,12 @@ fn DdsCore::dispatch_user_message(
       }
       match target.reader {
         Reliable(state) => {
-          let outcome = state.process_message(message, source)
-          match
-            self.push_reader_control_messages(
-              target,
-              outcome.control_messages(),
-            ) {
+          let plan = state.plan_message(message, source)
+          match self.push_reader_control_plan(subscription.id, target, plan) {
             Ok(_) => ()
             Err(error) => self.emit_endpoint_error(subscription.id, error)
           }
-          match outcome.error() {
+          match plan.error() {
             Some(error) => self.emit_endpoint_error(subscription.id, error)
             None => ()
           }
@@ -1812,7 +1899,13 @@ fn DdsCore::handle_writer_control(
           Err(message) => return Err(message)
         }
         if plan.handled() {
-          match self.push_writer_messages(User, target, plan.messages()) {
+          match
+            self.push_writer_messages(
+              User,
+              publisher.id,
+              target,
+              plan.messages(),
+            ) {
             Ok(_) => ()
             Err(message) => return Err(message)
           }
@@ -1841,7 +1934,13 @@ fn DdsCore::handle_writer_control(
           Err(message) => return Err(message)
         }
         if plan.handled() {
-          match self.push_writer_messages(User, target, plan.messages()) {
+          match
+            self.push_writer_messages(
+              User,
+              publisher.id,
+              target,
+              plan.messages(),
+            ) {
             Ok(_) => ()
             Err(message) => return Err(message)
           }

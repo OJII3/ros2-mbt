@@ -91,22 +91,17 @@ async fn RuntimeShared::flush_outbox(
         let effect = effects[index]
         match effect.kind() {
           SendDatagram(socket, destination, bytes) => {
-            let address = match @rtps_wire.udp_locator_to_addr(destination) {
-              Ok(value) => value
-              Err(error) => {
-                self.last_send_error = Some(error)
-                match first_error {
-                  None => first_error = Some(error)
-                  Some(_) => ()
+            let outcome = match @rtps_wire.udp_locator_to_addr(destination) {
+              Ok(address) => {
+                let target = match socket {
+                  Discovery => self.sockets.discovery_send
+                  User => self.sockets.user
                 }
-                continue
+                @rtps_wire.Udp::send_to(target, bytes, address)
               }
+              Err(error) => Err(error)
             }
-            let target = match socket {
-              Discovery => self.sockets.discovery_send
-              User => self.sockets.user
-            }
-            match @rtps_wire.Udp::send_to(target, bytes, address) {
+            match outcome {
               Ok(_) => ()
               Err(error) => {
                 self.last_send_error = Some(error)
@@ -116,6 +111,11 @@ async fn RuntimeShared::flush_outbox(
                 }
               }
             }
+            let now = @async.now()
+            self.with_core_locked(fn() {
+              self.core.on_effect_result(effect.id(), outcome, now)
+              self.drain_core_locked()
+            })
             sent_in_burst += 1
             if sent_in_burst >= RUNTIME_SEND_BURST_DATAGRAMS &&
               (

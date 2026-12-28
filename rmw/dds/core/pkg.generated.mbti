@@ -56,15 +56,14 @@ pub struct DdsCore {
 }
 pub fn DdsCore::cancel_request(Self, UInt64, @rmw.RequestToken) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::client_matched_server_count(Self, UInt64) -> Result[Int32, @errors.RosError]
-pub fn DdsCore::client_pending_response_count(Self, UInt64) -> Result[Int32, @errors.RosError]
-pub fn DdsCore::client_pending_response_count_at(Self, UInt64, Int64) -> Result[Int32, @errors.RosError]
+pub fn DdsCore::client_pending_response_count(Self, UInt64, Int64) -> Result[Int32, @errors.RosError]
 pub fn DdsCore::client_request_writer_gid(Self, UInt64) -> Result[@OJII3/ros2-mbt/rtps/core.Guid, @errors.RosError]
 pub fn DdsCore::client_response_reader_gid(Self, UInt64) -> Result[@OJII3/ros2-mbt/rtps/core.Guid, @errors.RosError]
 pub fn DdsCore::close(Self, Int64) -> Result[Unit, @errors.RosError]
-pub fn DdsCore::close_client(Self, UInt64) -> Result[Unit, @errors.RosError]
-pub fn DdsCore::close_publisher(Self, UInt64) -> Result[Unit, @errors.RosError]
-pub fn DdsCore::close_service(Self, UInt64) -> Result[Unit, @errors.RosError]
-pub fn DdsCore::close_subscription(Self, UInt64) -> Result[Unit, @errors.RosError]
+pub fn DdsCore::close_client(Self, UInt64, Int64) -> Result[Unit, @errors.RosError]
+pub fn DdsCore::close_publisher(Self, UInt64, Int64) -> Result[Unit, @errors.RosError]
+pub fn DdsCore::close_service(Self, UInt64, Int64) -> Result[Unit, @errors.RosError]
+pub fn DdsCore::close_subscription(Self, UInt64, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::create_client(Self, @rmw.ServiceOptions, Int64) -> Result[UInt64, @errors.RosError]
 pub fn DdsCore::create_internal_publisher(Self, String, String, @discovery.SedpQos, @OJII3/ros2-mbt/rtps/core.EntityId, Int64, type_hash? : String) -> Result[UInt64, @errors.RosError]
 pub fn DdsCore::create_internal_subscription(Self, String, String, @discovery.SedpQos, @OJII3/ros2-mbt/rtps/core.EntityId, Int64, type_hash? : String) -> Result[UInt64, @errors.RosError]
@@ -73,10 +72,12 @@ pub fn DdsCore::create_service(Self, @rmw.ServiceOptions, Int64) -> Result[UInt6
 pub fn DdsCore::create_subscription(Self, @rmw.SubscriptionOptions, Int64) -> Result[UInt64, @errors.RosError]
 pub fn DdsCore::discard_request(Self, UInt64, @rmw.ServiceRequest) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::discovered_participant_count(Self) -> Int32
+pub fn DdsCore::failed_effect_count(Self) -> UInt64
 pub fn DdsCore::graph(Self) -> @rmw.Graph
 pub fn DdsCore::graph_snapshot(Self) -> GraphSnapshot
 pub fn DdsCore::is_closed(Self) -> Bool
 pub fn DdsCore::is_started(Self) -> Bool
+pub fn DdsCore::last_effect_error(Self) -> @errors.RosError?
 pub fn DdsCore::latest_ros_discovery_info(Self) -> @rmw_dds_common.ParticipantEntitiesInfo?
 pub fn DdsCore::local_discovery_locator(Self) -> @OJII3/ros2-mbt/rtps/core.Locator?
 pub fn DdsCore::local_endpoints(Self) -> Array[@discovery.SedpEndpointData]
@@ -85,6 +86,7 @@ pub fn DdsCore::new(DdsCoreConfig) -> Result[Self, @errors.RosError]
 pub fn DdsCore::next_deadline_ms(Self) -> Int64?
 pub fn DdsCore::on_datagram(Self, CoreSocket, @OJII3/ros2-mbt/rtps/core.Locator, Bytes, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::on_deadline(Self, Int64) -> Result[Unit, @errors.RosError]
+pub fn DdsCore::on_effect_result(Self, UInt64, Result[Unit, @errors.RosError], Int64) -> Unit
 pub fn DdsCore::participant_guid(Self) -> @OJII3/ros2-mbt/rtps/core.Guid
 pub fn DdsCore::publish(Self, UInt64, Bytes, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::publisher_count(Self) -> Int32
@@ -99,8 +101,7 @@ pub fn DdsCore::ros_discovery_graph(Self) -> RosDiscoveryGraph
 pub fn DdsCore::ros_node_name(Self) -> String?
 pub fn DdsCore::ros_node_namespace(Self) -> String?
 pub fn DdsCore::service_matched_client_count(Self, UInt64) -> Result[Int32, @errors.RosError]
-pub fn DdsCore::service_pending_request_count(Self, UInt64) -> Result[Int32, @errors.RosError]
-pub fn DdsCore::service_pending_request_count_at(Self, UInt64, Int64) -> Result[Int32, @errors.RosError]
+pub fn DdsCore::service_pending_request_count(Self, UInt64, Int64) -> Result[Int32, @errors.RosError]
 pub fn DdsCore::service_request_reader_gid(Self, UInt64) -> Result[@OJII3/ros2-mbt/rtps/core.Guid, @errors.RosError]
 pub fn DdsCore::service_response_writer_gid(Self, UInt64) -> Result[@OJII3/ros2-mbt/rtps/core.Guid, @errors.RosError]
 pub fn DdsCore::set_node_identity(Self, String, String, Int64) -> Result[Unit, @errors.RosError]
@@ -108,16 +109,13 @@ pub fn DdsCore::start(Self, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::subscription_count(Self) -> Int32
 pub fn DdsCore::subscription_gid(Self, UInt64) -> Result[@OJII3/ros2-mbt/rtps/core.Guid, @errors.RosError]
 pub fn DdsCore::subscription_matched_publication_count(Self, UInt64) -> Result[Int32, @errors.RosError]
-pub fn DdsCore::subscription_queue_length(Self, UInt64) -> Result[Int32, @errors.RosError]
-pub fn DdsCore::subscription_queue_length_at(Self, UInt64, Int64) -> Result[Int32, @errors.RosError]
+pub fn DdsCore::subscription_queue_length(Self, UInt64, Int64) -> Result[Int32, @errors.RosError]
 pub fn DdsCore::take_effects(Self) -> Array[Effect]
 pub fn DdsCore::take_events(Self) -> Array[Event]
-pub fn DdsCore::take_now(Self, UInt64) -> Result[Bytes?, @errors.RosError]
-pub fn DdsCore::take_now_with_info(Self, UInt64) -> Result[SubscriptionSample?, @errors.RosError]
-pub fn DdsCore::take_now_with_info_at(Self, UInt64, Int64) -> Result[SubscriptionSample?, @errors.RosError]
-pub fn DdsCore::take_request_now(Self, UInt64) -> Result[@rmw.ServiceRequest?, @errors.RosError]
-pub fn DdsCore::take_request_now_with_info(Self, UInt64) -> Result[ServiceRequestSample?, @errors.RosError]
-pub fn DdsCore::take_request_now_with_info_at(Self, UInt64, Int64) -> Result[ServiceRequestSample?, @errors.RosError]
+pub fn DdsCore::take_now(Self, UInt64, Int64) -> Result[Bytes?, @errors.RosError]
+pub fn DdsCore::take_now_with_info(Self, UInt64, Int64) -> Result[SubscriptionSample?, @errors.RosError]
+pub fn DdsCore::take_request_now(Self, UInt64, Int64) -> Result[@rmw.ServiceRequest?, @errors.RosError]
+pub fn DdsCore::take_request_now_with_info(Self, UInt64, Int64) -> Result[ServiceRequestSample?, @errors.RosError]
 pub fn DdsCore::take_response_now(Self, UInt64, @rmw.RequestToken, Int64) -> Result[Bytes?, @errors.RosError]
 pub fn DdsCore::take_response_now_with_info(Self, UInt64, @rmw.RequestToken, Int64) -> Result[ServiceResponse?, @errors.RosError]
 pub fn DdsCore::vendor_id(Self) -> @OJII3/ros2-mbt/rtps/core.VendorId

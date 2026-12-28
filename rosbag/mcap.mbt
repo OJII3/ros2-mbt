@@ -1,19 +1,4 @@
 ///|
-priv struct SchemaInfo {
-  name : String
-  encoding : String
-  data : Bytes
-}
-
-///|
-priv struct ChannelRoute {
-  topic_name : String
-  schema_id : UInt16
-  message_encoding : String
-  metadata : Array[(String, String)]
-}
-
-///|
 pub struct BagTopic {
   priv name : String
   priv type_name : String
@@ -24,15 +9,16 @@ pub struct BagTopic {
 ///|
 pub struct BagCatalog {
   priv topics : Array[BagTopic]
-  priv route_by_id : Map[UInt16, ChannelRoute]
   priv first_log_time_ns : UInt64?
 }
 
 ///|
+/// One recorded message. The payload is a view of the bytes the MCAP reader
+/// produced, so reading a message does not copy its payload.
 pub struct BagMessage {
   priv topic_name : String
   priv log_time_ns : UInt64
-  priv payload : Bytes
+  priv payload : BytesView
 }
 
 ///|
@@ -70,15 +56,15 @@ pub fn BagTopicSelection::names(self : BagTopicSelection) -> Array[String] {
 }
 
 ///|
-/// This pass retains topic metadata only, not message payloads.
+/// Collect the ROS topics of one MCAP file. Channels are resolved through the
+/// reader's channel and schema tables, so this pass keeps no lookup maps of
+/// its own, and message payloads are only referenced, never copied.
 pub async fn scan_mcap_catalog(
   reader : @mcap.Reader,
 ) -> Result[BagCatalog, @errors.RosError] {
   if reader.profile() != "ros2" {
     return Err(@errors.RosError::unsupported("MCAP profile must be ros2"))
   }
-  let schemas : Map[UInt16, SchemaInfo] = Map([])
-  let route_by_id : Map[UInt16, ChannelRoute] = Map([])
   let topics : Array[BagTopic] = []
   let topic_indices : Map[String, Int32] = Map([])
   let mut first_log_time_ns : UInt64? = None
@@ -88,40 +74,19 @@ pub async fn scan_mcap_catalog(
       Err(message) => return Err(message)
     }
     match record {
-      None => return Ok({ topics, route_by_id, first_log_time_ns, })
-      Some(Schema(id, name, encoding, data)) => {
-        if id == 0U.to_uint16() {
-          continue
+      None | Some(DataEnd) => return Ok({ topics, first_log_time_ns, })
+      Some(Schema(_)) => ()
+      Some(Channel(channel)) => {
+        let schema = match reader.resolve_channel(channel.id) {
+          Ok((_, schema)) => schema
+          Err(message) => return Err(message)
         }
-        match schemas.get(id) {
-          Some(existing) if existing.name != name ||
-            existing.encoding != encoding ||
-            existing.data != data =>
-            return Err(
-              @errors.RosError::invalid_data(
-                "MCAP schema ID is reused with different contents",
-              ),
-            )
-          Some(_) => ()
-          None => schemas.set(id, { name, encoding, data, })
-        }
-      }
-      Some(Channel(id, schema_id, topic_name, message_encoding, metadata)) => {
-        if message_encoding != "cdr" {
+        if channel.message_encoding != "cdr" {
           return Err(
             @errors.RosError::unsupported(
-              "ROS 2 MCAP channel \{topic_name} uses unsupported encoding: \{message_encoding}",
+              "ROS 2 MCAP channel \{channel.topic} uses unsupported encoding: \{channel.message_encoding}",
             ),
           )
-        }
-        let schema = match schemas.get(schema_id) {
-          Some(value) => value
-          None =>
-            return Err(
-              @errors.RosError::not_found(
-                "MCAP channel references a missing schema",
-              ),
-            )
         }
         if schema.encoding != "ros2msg" && schema.encoding != "ros2idl" {
           return Err(
@@ -137,99 +102,73 @@ pub async fn scan_mcap_catalog(
             ),
           )
         }
-        match route_by_id.get(id) {
-          Some(route) if route.topic_name != topic_name ||
-            route.schema_id != schema_id ||
-            route.message_encoding != message_encoding ||
-            !metadata_equal(route.metadata, metadata) =>
-            return Err(
-              @errors.RosError::invalid_data(
-                "MCAP channel ID is reused with different contents",
-              ),
-            )
-          Some(_) => ()
+        let type_hash = metadata_value(channel.metadata, "topic_type_hash")
+        let qos_profile = metadata_value(
+          channel.metadata,
+          "offered_qos_profiles",
+        )
+        match topic_indices.get(channel.topic) {
+          Some(index) => {
+            if topics[index].type_name != schema.name {
+              return Err(
+                @errors.RosError::invalid_data(
+                  "ROS topic has more than one message type: " + channel.topic,
+                ),
+              )
+            }
+            if type_hash.length() > 0 {
+              let existing_hash = topics[index].type_hash
+              if existing_hash.length() > 0 && existing_hash != type_hash {
+                return Err(
+                  @errors.RosError::invalid_data(
+                    "ROS topic has conflicting type hashes: " + channel.topic,
+                  ),
+                )
+              }
+              if existing_hash.length() == 0 {
+                topics[index] = { ..topics[index], type_hash, }
+              }
+            }
+            if qos_profile.length() > 0 &&
+              !topics[index].qos_profiles.contains(qos_profile) {
+              let qos_profiles = topics[index].qos_profiles
+              qos_profiles.push(qos_profile)
+            }
+          }
           None => {
-            let route = ChannelRoute::{
-              topic_name,
-              schema_id,
-              message_encoding,
-              metadata,
+            let qos_profiles = if qos_profile.length() > 0 {
+              [qos_profile]
+            } else {
+              []
             }
-            route_by_id.set(id, route)
-            let type_hash = metadata_value(metadata, "topic_type_hash")
-            let qos_profile = metadata_value(metadata, "offered_qos_profiles")
-            match topic_indices.get(topic_name) {
-              Some(index) => {
-                if topics[index].type_name != schema.name {
-                  return Err(
-                    @errors.RosError::invalid_data(
-                      "ROS topic has more than one message type: " + topic_name,
-                    ),
-                  )
-                }
-                if type_hash.length() > 0 {
-                  let existing_hash = topics[index].type_hash
-                  if existing_hash.length() > 0 && existing_hash != type_hash {
-                    return Err(
-                      @errors.RosError::invalid_data(
-                        "ROS topic has conflicting type hashes: " + topic_name,
-                      ),
-                    )
-                  }
-                  if existing_hash.length() == 0 {
-                    topics[index] = { ..topics[index], type_hash, }
-                  }
-                }
-                if qos_profile.length() > 0 &&
-                  !contains_string(topics[index].qos_profiles, qos_profile) {
-                  let qos_profiles = topics[index].qos_profiles
-                  qos_profiles.push(qos_profile)
-                }
-              }
-              None => {
-                let qos_profiles = if qos_profile.length() > 0 {
-                  [qos_profile]
-                } else {
-                  []
-                }
-                topic_indices.set(topic_name, topics.length())
-                topics.push({
-                  name: topic_name,
-                  type_name: schema.name,
-                  type_hash,
-                  qos_profiles,
-                })
-              }
-            }
+            topic_indices.set(channel.topic, topics.length())
+            topics.push({
+              name: channel.topic,
+              type_name: schema.name,
+              type_hash,
+              qos_profiles,
+            })
           }
         }
       }
-      Some(Message(channel_id, _, log_time_ns, _, _)) => {
-        if route_by_id.get(channel_id) is None {
-          return Err(
-            @errors.RosError::not_found(
-              "MCAP message references an unknown channel",
-            ),
-          )
-        }
+      Some(Message(message)) =>
         if first_log_time_ns is None {
-          first_log_time_ns = Some(log_time_ns)
+          first_log_time_ns = Some(message.log_time_ns)
         }
-      }
-      Some(Metadata(name, metadata)) if name == "rosbag2" => {
-        let serialized_metadata = metadata_value(
-          metadata, "serialized_metadata",
-        )
-        if serialized_metadata.contains("compression_mode: MESSAGE") {
-          return Err(
-            @errors.RosError::unsupported(
-              "rosbag2 message-compressed MCAP files are not supported",
-            ),
-          )
+      Some(Metadata(metadata)) =>
+        if metadata.name == "rosbag2" {
+          match rosbag2_compression_mode(metadata.entries) {
+            Ok(mode) =>
+              if mode.length() > 0 {
+                return Err(
+                  @errors.RosError::unsupported(
+                    "rosbag2 message-compressed MCAP files are not supported",
+                  ),
+                )
+              }
+            Err(message) => return Err(message)
+          }
         }
-      }
-      Some(Metadata(_, _)) => ()
-      Some(DataEnd) => return Ok({ topics, route_by_id, first_log_time_ns, })
     }
   } nobreak {
     Err(
@@ -239,11 +178,29 @@ pub async fn scan_mcap_catalog(
 }
 
 ///|
-fn metadata_equal(
-  left : Array[(String, String)],
-  right : Array[(String, String)],
-) -> Bool {
-  left == right
+/// Read the compression mode recorded in the `rosbag2` metadata record. A
+/// missing key or record means the file declares no message compression.
+fn rosbag2_compression_mode(
+  entries : Array[(String, String)],
+) -> Result[String, @errors.RosError] {
+  let serialized = metadata_value(entries, "serialized_metadata")
+  if serialized.length() == 0 {
+    return Ok("")
+  }
+  let document = match parse_bag_metadata_document(serialized) {
+    Ok(value) => value
+    Err(message) =>
+      return Err(
+        message.with_context(
+          "could not parse the rosbag2 metadata stored in the MCAP file",
+        ),
+      )
+  }
+  match bag_metadata_scalar(document, "compression_mode") {
+    Ok(Some(mode)) => Ok(mode)
+    Ok(None) => Ok("")
+    Err(message) => Err(message)
+  }
 }
 
 ///|
@@ -262,11 +219,6 @@ fn metadata_value(metadata : Array[(String, String)], key : String) -> String {
 }
 
 ///|
-fn contains_string(values : Array[String], target : String) -> Bool {
-  values.contains(target)
-}
-
-///|
 fn valid_ros_message_type(type_name : String) -> Bool {
   match @names.RosTypeIdentity::parse(type_name) {
     Ok(identity) => identity.interface_namespace() == "msg"
@@ -275,18 +227,16 @@ fn valid_ros_message_type(type_name : String) -> Bool {
 }
 
 ///|
-/// A streaming message source for one MCAP file, bound to the catalog scanned
-/// from that same file and to a validated topic selection.
+/// A streaming message source for one MCAP file, bound to a validated topic
+/// selection.
 ///
 /// Sources are created only by `BagRecording::open_file_source` or
-/// `BagRecording::open_source`, which reopen the recorded path, verify its
-/// recorded size and modification time, and pair the fresh reader with that
-/// file's own catalog. The source owns the open file handle and closes it on
-/// EOF or `close`.
+/// `BagRecording::open_source`, which reopen the recorded path and verify its
+/// recorded size and modification time. The source owns the open file handle
+/// and closes it on EOF or `close`.
 pub struct McapMessageSource {
   priv handle : @fs.File
   priv reader : @mcap.Reader
-  priv catalog : BagCatalog
   priv selection : BagTopicSelection
   priv mut closed : Bool
   priv mut exhausted : Bool
@@ -296,13 +246,12 @@ pub struct McapMessageSource {
 fn McapMessageSource::new_owned(
   handle : @fs.File,
   reader : @mcap.Reader,
-  catalog : BagCatalog,
   selection : BagTopicSelection,
 ) -> Result[McapMessageSource, @errors.RosError] {
   if reader.profile() != "ros2" {
     return Err(@errors.RosError::unsupported("MCAP profile must be ros2"))
   }
-  Ok({ handle, reader, catalog, selection, closed: false, exhausted: false, })
+  Ok({ handle, reader, selection, closed: false, exhausted: false, })
 }
 
 ///|
@@ -344,8 +293,8 @@ pub async fn McapMessageSource::next(
         self.close()
         return Ok(None)
       }
-      Some(Message(channel_id, _, log_time_ns, _, payload)) => {
-        let route = match self.catalog.route_by_id.get(channel_id) {
+      Some(Message(message)) => {
+        let channel = match self.reader.channel(message.channel_id) {
           Some(value) => value
           None =>
             return Err(
@@ -354,13 +303,18 @@ pub async fn McapMessageSource::next(
               ),
             )
         }
-        if !self.selection.contains(route.topic_name) {
+        if !self.selection.contains(channel.topic) {
           continue
         }
-        return Ok(Some({ topic_name: route.topic_name, log_time_ns, payload, }))
+        return Ok(
+          Some({
+            topic_name: channel.topic,
+            log_time_ns: message.log_time_ns,
+            payload: message.data,
+          }),
+        )
       }
-      Some(Schema(_, _, _, _)) | Some(Channel(_, _, _, _, _)) => ()
-      Some(Metadata(_, _)) => ()
+      Some(Schema(_)) | Some(Channel(_)) | Some(Metadata(_)) => ()
     }
   } nobreak {
     Err(
@@ -416,7 +370,16 @@ pub fn BagMessage::log_time_ns(self : BagMessage) -> UInt64 {
 }
 
 ///|
-/// Raw serialized CDR payload.
+/// Raw serialized CDR payload. The payload is copied out of the recorded
+/// buffer; use `BagMessage::payload_view` to read it without copying.
 pub fn BagMessage::payload(self : BagMessage) -> Bytes {
+  self.payload.to_owned()
+}
+
+///|
+/// Raw serialized CDR payload without copying. The view keeps the recorded
+/// chunk it came from alive, so a long-lived view also keeps that chunk in
+/// memory.
+pub fn BagMessage::payload_view(self : BagMessage) -> BytesView {
   self.payload
 }

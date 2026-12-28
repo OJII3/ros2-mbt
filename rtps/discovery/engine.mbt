@@ -50,6 +50,7 @@ priv enum DiscoverySpdpAnnouncement {
 /// Callers supply nondecreasing milliseconds and decoded messages; no socket,
 /// clock, or async task is retained here.
 pub struct DiscoveryEngine {
+  priv policy : DiscoveryPolicy
   priv participant : SpdpParticipantData
   priv reader_id : @core.EntityId
   priv writer_id : @core.EntityId
@@ -58,20 +59,24 @@ pub struct DiscoveryEngine {
 }
 
 ///|
+/// `policy` overrides the discovery timings and capacities; omitting it uses
+/// `DiscoveryPolicy::default()`.
 pub fn DiscoveryEngine::new(
   config : DiscoveryEndpointConfig,
+  policy~ : DiscoveryPolicy = DiscoveryPolicy::default(),
 ) -> Result[DiscoveryEngine, @errors.RosError] {
-  let sender = match DiscoverySender::new(config) {
+  let sender = match DiscoverySender::new(config, policy~) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let participant = config.participant.copy()
   Ok({
+    policy,
     participant,
     reader_id: config.reader_id,
     writer_id: config.writer_id,
     sender,
-    state: DiscoveryEngineBookkeeping::new(SpdpState::new(participant)),
+    state: DiscoveryEngineBookkeeping::new(SpdpState::new(participant), policy),
   })
 }
 

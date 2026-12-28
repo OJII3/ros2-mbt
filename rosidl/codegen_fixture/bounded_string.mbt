@@ -12,11 +12,11 @@ pub extend BoundedString with Eq::{not_equal, equal}
 pub extend BoundedString with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Type hash for `demo/msg/BoundedString`.
 pub const BoundedString_TYPE_HASH : String = "RIHS01_8052629c483a2c158d8ae1d74f6e52ec8e9969320cd4fab8b6680a2d8882db92"
 
 ///|
 /// Return the ROS message identity and CDR codecs for this type.
+/// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, `OJII3/ros2-mbt/ros/message_type` as `@message_type`, and `moonbitlang/core/debug` for the derived `Debug` implementation.
 pub fn BoundedString::type_support() -> Result[
   @message_type.RosMessageType[BoundedString],
   @errors.RosError,
@@ -25,7 +25,7 @@ pub fn BoundedString::type_support() -> Result[
     "demo",
     "msg",
     "BoundedString",
-    BoundedString_TYPE_HASH,
+    "RIHS01_8052629c483a2c158d8ae1d74f6e52ec8e9969320cd4fab8b6680a2d8882db92",
     BoundedString::to_cdr_bytes,
     BoundedString::from_cdr_bytes,
     BoundedString::write_cdr,
@@ -34,19 +34,22 @@ pub fn BoundedString::type_support() -> Result[
 }
 
 ///|
-/// Create a bounded string message.
 pub fn BoundedString::new(name : String) -> BoundedString {
   { name, }
 }
 
 ///|
-/// Return the bounded string value.
+pub fn BoundedString::default() -> BoundedString {
+  let name : String = ""
+  { name, }
+}
+
+///|
 pub fn BoundedString::name(self : BoundedString) -> String {
   self.name
 }
 
 ///|
-/// Serialize the bounded string as ROS 2 CDR.
 pub fn BoundedString::write_cdr(
   self : BoundedString,
   writer : @cdr.Writer,
@@ -58,7 +61,6 @@ pub fn BoundedString::write_cdr(
 }
 
 ///|
-/// Parse a bounded string from ROS 2 CDR.
 pub fn BoundedString::read_cdr(
   reader : @cdr.Reader,
 ) -> Result[BoundedString, @errors.RosError] {
@@ -70,7 +72,6 @@ pub fn BoundedString::read_cdr(
 }
 
 ///|
-/// Serialize the bounded string as CDR bytes.
 pub fn BoundedString::to_cdr_bytes(
   self : BoundedString,
 ) -> Result[Bytes, @errors.RosError] {
@@ -82,7 +83,6 @@ pub fn BoundedString::to_cdr_bytes(
 }
 
 ///|
-/// Parse a bounded string from CDR bytes.
 pub fn BoundedString::from_cdr_bytes(
   input : Bytes,
 ) -> Result[BoundedString, @errors.RosError] {

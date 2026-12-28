@@ -164,7 +164,8 @@ fn DdsCore::replay_pending_publishers(
                 Ok(value) => value
                 Err(message) => return Err(message)
               }
-              match self.push_writer_messages(User, target, messages) {
+              match
+                self.push_writer_messages(User, publisher.id, target, messages) {
                 Ok(_) => ()
                 Err(message) => return Err(message)
               }
@@ -192,7 +193,8 @@ fn DdsCore::replay_pending_publishers(
                 Ok(_) => ()
                 Err(message) => return Err(message)
               }
-              match self.push_writer_messages(User, target, messages) {
+              match
+                self.push_writer_messages(User, publisher.id, target, messages) {
                 Ok(_) => ()
                 Err(message) => return Err(message)
               }
@@ -238,14 +240,15 @@ fn DdsCore::rollback_node_identity(
   self : DdsCore,
   publication_core_id : UInt64?,
   subscription_core_id : UInt64?,
+  now_ms : Int64,
 ) -> Unit {
   self.reset_node_identity()
   match publication_core_id {
-    Some(id) => ignore(self.close_publisher(id))
+    Some(id) => ignore(self.close_publisher(id, now_ms))
     None => ()
   }
   match subscription_core_id {
-    Some(id) => ignore(self.close_subscription(id))
+    Some(id) => ignore(self.close_subscription(id, now_ms))
     None => ()
   }
 }
@@ -256,13 +259,16 @@ fn DdsCore::rollback_node_identity(
 ///
 /// The core supports a single node per participant: calling this again after a
 /// successful configuration fails with `InvalidState`.
+///
+/// `now_ms` is the caller's current time in milliseconds. The core keeps no
+/// clock, so the value is used for this call only and must be monotonic with
+/// the times passed to other calls.
 pub fn DdsCore::set_node_identity(
   self : DdsCore,
   node_namespace : String,
   name : String,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -354,7 +360,7 @@ pub fn DdsCore::set_node_identity(
     ) {
     Ok(value) => value
     Err(message) => {
-      self.rollback_node_identity(Some(publication_core_id), None)
+      self.rollback_node_identity(Some(publication_core_id), None, now_ms)
       return Err(message)
     }
   }

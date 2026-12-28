@@ -1,82 +1,14 @@
 ///|
-#derive(Eq, Debug)
-pub(all) enum SchemaCollection {
-  Scalar
-  FixedArray(Int32)
-  Sequence
-  BoundedSequence(Int32)
-}
-
-///|
-pub extend SchemaCollection with Eq::{not_equal, equal}
-
-///|
-pub extend SchemaCollection with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub fn SchemaCollection::fixed_array_length(self : SchemaCollection) -> Int32? {
-  match self {
-    FixedArray(length) => Some(length)
-    _ => None
-  }
-}
-
-///|
-pub fn SchemaCollection::is_sequence(self : SchemaCollection) -> Bool {
-  match self {
-    Sequence | BoundedSequence(_) => true
-    _ => false
-  }
-}
-
-///|
-pub fn SchemaCollection::sequence_bound(self : SchemaCollection) -> Int32? {
-  match self {
-    BoundedSequence(length) => Some(length)
-    _ => None
-  }
-}
-
-///|
-#derive(Eq, Debug)
-pub struct SchemaField {
-  priv name : String
-  priv type_name : String
-  priv collection : SchemaCollection
-  priv string_upper_bound : Int32?
-}
-
-///|
-pub extend SchemaField with Eq::{not_equal, equal}
-
-///|
-pub extend SchemaField with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub fn SchemaField::name(self : SchemaField) -> String {
-  self.name
-}
-
-///|
-pub fn SchemaField::type_name(self : SchemaField) -> String {
-  self.type_name
-}
-
-///|
-pub fn SchemaField::collection(self : SchemaField) -> SchemaCollection {
-  self.collection
-}
-
-///|
-pub fn SchemaField::string_upper_bound(self : SchemaField) -> Int32? {
-  self.string_upper_bound
-}
-
-///|
+/// A resolved ROS message definition: its ROS type identity plus the fields in
+/// declaration order.
+///
+/// Fields are the shared `rosidl` message fields, so metadata that the
+/// code-generation model already carries (string bounds, sequence bounds, and
+/// default values) is available without a parallel schema copy.
 #derive(Eq, Debug)
 pub struct SchemaMessage {
   priv identity : @names.RosTypeIdentity
-  priv fields : Array[SchemaField]
+  priv fields : Array[@rosidl.MessageField]
 }
 
 ///|
@@ -106,18 +38,24 @@ pub fn SchemaMessage::type_name(self : SchemaMessage) -> String {
 }
 
 ///|
-pub fn SchemaMessage::fields(self : SchemaMessage) -> Array[SchemaField] {
+/// Returns a copy of the field list in declaration order.
+pub fn SchemaMessage::fields(
+  self : SchemaMessage,
+) -> Array[@rosidl.MessageField] {
   self.fields.copy()
 }
 
 ///|
+/// Borrows the field list in declaration order without copying it.
 pub fn SchemaMessage::fields_view(
   self : SchemaMessage,
-) -> ArrayView[SchemaField] {
+) -> ArrayView[@rosidl.MessageField] {
   self.fields
 }
 
 ///|
+/// A message and every message definition reachable from it, indexed by ROS
+/// type path so nested fields can be resolved by identity.
 pub struct MessageSchema {
   priv root : SchemaMessage
   priv definitions : Array[SchemaMessage]
@@ -135,6 +73,7 @@ pub fn MessageSchema::definitions(self : MessageSchema) -> Array[SchemaMessage] 
 }
 
 ///|
+/// Looks up a definition by its fully qualified ROS identity.
 pub fn MessageSchema::find(
   self : MessageSchema,
   identity : @names.RosTypeIdentity,

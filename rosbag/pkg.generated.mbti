@@ -34,6 +34,7 @@ pub struct BagMessage {
 }
 pub fn BagMessage::log_time_ns(Self) -> UInt64
 pub fn BagMessage::payload(Self) -> Bytes
+pub fn BagMessage::payload_view(Self) -> BytesView
 pub fn BagMessage::topic_name(Self) -> String
 
 pub struct BagMessageSource {

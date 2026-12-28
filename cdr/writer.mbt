@@ -13,17 +13,18 @@ const WRITER_INITIAL_CAPACITY : Int32 = 128
 ///|
 /// The writer starts with a CDR encapsulation header, so `to_bytes()` returns
 /// a complete ROS 2 serialized payload rather than only the serialized body.
+///
+/// # Buffering
+///
+/// Small fields accumulate in a buffer. A large payload handed over as `Bytes`
+/// (for example an image or a point cloud) is kept as a reference to those
+/// bytes instead of being copied, so the writer holds at most one copy of the
+/// payload until `to_bytes()` assembles the contiguous result.
 pub struct Writer {
   priv current : @buffer.Buffer
-  priv mut chunks : Array[WriterChunk]?
+  priv mut chunks : Array[Bytes]?
   priv mut prefix_length : Int32
   priv mut deferred_capacity : Int32
-}
-
-///|
-priv enum WriterChunk {
-  ArrayChunk(Array[Byte])
-  BufferChunk(@buffer.Buffer)
 }
 
 ///|
@@ -90,7 +91,12 @@ fn Writer::align(self : Writer, alignment : Int32) -> Unit {
 }
 
 ///|
-fn Writer::push_chunk(self : Writer, chunk : WriterChunk) -> Unit {
+/// Append one already-encoded run of bytes and account for its length.
+fn Writer::push_chunk(self : Writer, chunk : Bytes) -> Unit {
+  if chunk.length() == 0 {
+    return
+  }
+  self.prefix_length += chunk.length()
   match self.chunks {
     Some(chunks) => chunks.push(chunk)
     None => self.chunks = Some([chunk])
@@ -99,35 +105,37 @@ fn Writer::push_chunk(self : Writer, chunk : WriterChunk) -> Unit {
 
 ///|
 fn Writer::flush_current(self : Writer) -> Unit {
-  let length = self.current.length()
-  if length > 0 {
-    self.prefix_length += length
-    self.push_chunk(ArrayChunk(self.current.view().to_owned()))
+  if self.current.length() > 0 {
+    let chunk = self.current.to_bytes()
     self.current.reset()
+    self.push_chunk(chunk)
   }
 }
 
 ///|
+/// Assemble the payload into one `Bytes`. The writer stays usable, so the
+/// result is a copy of the buffered data; use `length` or the individual write
+/// methods when the payload must not be duplicated.
 pub fn Writer::to_bytes(self : Writer) -> Bytes {
   let total = self.length()
   if total == 0 {
     return b""
   }
-  let output : Array[Byte] = Array(capacity=total)
-  if self.chunks is Some(chunks) {
-    for chunk in chunks {
-      match chunk {
-        ArrayChunk(array) =>
-          array[:].blit_to(output, dst_offset=output.length())
-        BufferChunk(buffer) =>
-          buffer.view().blit_to(output, dst_offset=output.length())
-      }
-    }
+  let chunks = match self.chunks {
+    Some(chunks) => chunks
+    None => return self.current.to_bytes()
+  }
+  let output = FixedArray::make(total, b'\x00')
+  let mut offset = 0
+  for chunk in chunks {
+    output.blit_from_bytesview(offset, chunk.exact_view())
+    offset += chunk.length()
   }
   if self.current.length() > 0 {
-    self.current.view().blit_to(output, dst_offset=output.length())
+    let tail = self.current.to_bytes()
+    output.blit_from_bytesview(offset, tail.exact_view())
   }
-  Bytes::from_array(output)
+  Bytes::from_array(output.exact_view())
 }
 
 ///|
@@ -215,13 +223,9 @@ pub fn Writer::write_f64(self : Writer, value : Double) -> Unit {
 ///|
 pub fn Writer::write_byte_array(self : Writer, value : Bytes) -> Unit {
   if self.deferred_capacity > 0 && value.length() > 1024 {
-    let capacity = self.deferred_capacity
     self.deferred_capacity = 0
     self.flush_current()
-    let buffer = Buffer(capacity~)
-    buffer.write_bytesview(value)
-    self.push_chunk(BufferChunk(buffer))
-    self.prefix_length += value.length()
+    self.push_chunk(value)
   } else {
     self.current.write_bytesview(value)
   }
@@ -240,10 +244,9 @@ pub fn Writer::write_byte_array_view(
     self.write_array_view_bytes(value)
     return
   }
-  let owned = value.to_owned()
+  let owned = Bytes::from_array(value)
   self.flush_current()
-  self.push_chunk(ArrayChunk(owned))
-  self.prefix_length += length
+  self.push_chunk(owned)
 }
 
 ///|
@@ -298,11 +301,8 @@ fn Writer::write_encoded_string(self : Writer, encoded : Bytes) -> Unit {
   self.write_u32((encoded.length() + 1).reinterpret_as_uint())
   if encoded.length() > 1024 {
     self.flush_current()
-    let buffer = Buffer(capacity=encoded.length() + 1)
-    buffer.write_bytesview(encoded)
-    buffer.write_byte(0)
-    self.push_chunk(BufferChunk(buffer))
-    self.prefix_length += buffer.length()
+    self.push_chunk(encoded)
+    self.current.write_byte(0)
   } else {
     self.current.write_bytesview(encoded)
     self.write_u8(0)

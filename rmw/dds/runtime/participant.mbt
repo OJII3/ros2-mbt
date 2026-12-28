@@ -580,6 +580,12 @@ pub async fn DdsParticipant::wait_for_graph_change(
 }
 
 ///|
+
+///|
+/// Error of the most recent datagram the driver failed to send, or `None`
+/// while every send attempt succeeded. The driver also reports each result to
+/// the core, which schedules its own recovery; see
+/// `DdsCore::on_effect_result`.
 pub fn DdsParticipant::last_send_error(
   self : DdsParticipant,
 ) -> @errors.RosError? {

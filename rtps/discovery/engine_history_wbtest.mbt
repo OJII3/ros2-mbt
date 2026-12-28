@@ -156,7 +156,7 @@ test "repeated endpoint updates keep bounded history and endpoint admission is a
     ignore(sender.announce_sedp(endpoint, [], false).unwrap())
   }
   assert_eq(sender.writers[0].state.history_length(), 1)
-  for index in 1..<DISCOVERY_HISTORY_MAX_ENDPOINTS {
+  for index in 1..<DiscoveryPolicy::default().history_max_endpoints {
     let endpoint = SedpEndpointData::new(
       Publication,
       @core.Guid::new(
@@ -173,7 +173,7 @@ test "repeated endpoint updates keep bounded history and endpoint admission is a
   }
   assert_eq(
     sender.writers[0].state.history_length(),
-    DISCOVERY_HISTORY_MAX_ENDPOINTS,
+    DiscoveryPolicy::default().history_max_endpoints,
   )
   let extra = engine_test_endpoint(sender.participant, 3)
   let sequence = sender.next_sedp_sequence_number(Publication)
@@ -182,7 +182,7 @@ test "repeated endpoint updates keep bounded history and endpoint admission is a
   ignore(sender.announce_sedp(endpoint, [], true).unwrap())
   assert_eq(
     sender.writers[0].state.history_length(),
-    DISCOVERY_HISTORY_MAX_ENDPOINTS,
+    DiscoveryPolicy::default().history_max_endpoints,
   )
 }
 
@@ -211,7 +211,7 @@ test "SEDP history byte limit rejects a new write without changing sequences" {
   assert_true(rejected)
   assert_true(accepted > 0)
   let bytes = sender.writers[0].state.history_bytes()
-  assert_true(bytes <= DISCOVERY_HISTORY_MAX_BYTES)
+  assert_true(bytes <= DiscoveryPolicy::default().history_max_bytes)
   assert_eq(sender.writers[0].state.history_length(), accepted)
 }
 
@@ -249,7 +249,7 @@ test "sender bounds control peers and ignores empty or unwritten history request
   ).unwrap()
   ignore(sender.retransmit_acknack(prefix, empty, source).unwrap())
   assert_eq(sender_control_count(sender), 0)
-  for index in 0..<(DISCOVERY_MAX_READER_CONTROLS + 1) {
+  for index in 0..<(DiscoveryPolicy::default().max_reader_controls + 1) {
     let prefix = @core.GuidPrefix::from_array([
       index.to_byte(),
       (index >> 8).to_byte(),
@@ -264,7 +264,7 @@ test "sender bounds control peers and ignores empty or unwritten history request
       10,
       11,
     ]).unwrap()
-    if index < DISCOVERY_MAX_READER_CONTROLS {
+    if index < DiscoveryPolicy::default().max_reader_controls {
       let outputs = sender.retransmit_acknack(prefix, request, source).unwrap()
       assert_eq(outputs.length(), 1)
     } else {
@@ -274,11 +274,17 @@ test "sender bounds control peers and ignores empty or unwritten history request
       }
     }
   }
-  assert_eq(sender_control_count(sender), DISCOVERY_MAX_READER_CONTROLS)
+  assert_eq(
+    sender_control_count(sender),
+    DiscoveryPolicy::default().max_reader_controls,
+  )
   sender.forget_remote_participant(
     @core.GuidPrefix::from_array([0, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]).unwrap(),
   )
-  assert_eq(sender_control_count(sender), DISCOVERY_MAX_READER_CONTROLS - 1)
+  assert_eq(
+    sender_control_count(sender),
+    DiscoveryPolicy::default().max_reader_controls - 1,
+  )
 }
 
 ///|
@@ -342,15 +348,18 @@ test "last SEDP sequence is admitted once even though next sequence cannot advan
   let sender = engine_test_new().sender
   sender
   .writer(Publication)
-  .set_next_sequence_number(0x7FFFFFFFFFFFFFFFL)
+  .set_next_sequence_number(@spec.RTPS_MAX_SEQUENCE_NUMBER)
   .unwrap()
   let endpoint = engine_test_endpoint(sender.participant, 1)
   assert_true(sender.announce_sedp(endpoint, [], false) is Ok(_))
-  assert_eq(sender.next_sedp_sequence_number(Publication), 0x7FFFFFFFFFFFFFFFL)
+  assert_eq(
+    sender.next_sedp_sequence_number(Publication),
+    @spec.RTPS_MAX_SEQUENCE_NUMBER,
+  )
   assert_eq(sender.writers[0].state.history_length(), 1)
   assert_eq(
     sender.writers[0].state.history_sequence_numbers()[0],
-    0x7FFFFFFFFFFFFFFFL,
+    @spec.RTPS_MAX_SEQUENCE_NUMBER,
   )
   assert_true(sender.announce_sedp(endpoint, [], false) is Err(_))
   assert_eq(sender.writers[0].state.history_length(), 1)

@@ -5,8 +5,6 @@ pub using @introspection {
   validate_message_schema_type_hash,
   validate_message_type_hash,
   type MessageSchema,
-  type SchemaCollection,
-  type SchemaField,
   type SchemaMessage,
 }
 

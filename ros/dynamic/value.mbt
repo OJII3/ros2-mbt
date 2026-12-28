@@ -17,6 +17,14 @@ pub extend Value with Eq::{not_equal, equal}
 pub extend Value with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
+/// Decodes one CDR-encoded ROS message body into a `Value`.
+///
+/// The root schema must be an object; the decoded value mirrors the declared
+/// field order. The payload must be a complete message body with no non-zero
+/// trailing bytes. Nesting deeper than 128 message levels and sequences longer
+/// than 1,000,000 elements are rejected with `CapacityExceeded`; malformed or
+/// truncated CDR is rejected with `InvalidData`; nested types missing from the
+/// schema are rejected with `NotFound`.
 pub fn decode(
   schema : @introspection.MessageSchema,
   payload : Bytes,
@@ -25,7 +33,8 @@ pub fn decode(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let value = decode_schema_message(schema, schema.root(), reader, 0) catch {
+  let compiled = compile_message(schema, schema.root())
+  let value = decode_message(schema, compiled, reader, 0) catch {
     DecodeFailure(message) => return Err(message)
   }
   if !reader.remaining_is_zero_filled() {
@@ -173,42 +182,6 @@ fn compile_nested_target(
 }
 
 ///|
-fn resolve_nested_definition(
-  schema : @introspection.MessageSchema,
-  owner : @introspection.SchemaMessage,
-  type_name : String,
-) -> @introspection.SchemaMessage raise DecodeFailure {
-  let identity = match
-    @names.RosTypeIdentity::resolve_reference(
-      owner.package_name(),
-      owner.interface_namespace(),
-      type_name,
-    ) {
-    Ok(value) => value
-    Err(message) => raise DecodeFailure(message)
-  }
-  match schema.find(identity) {
-    Some(value) => value
-    None =>
-      raise DecodeFailure(
-        @errors.RosError::not_found(
-          "missing nested ROS message definition: " + type_name,
-        ),
-      )
-  }
-}
-
-///|
-fn resolve_nested_target(
-  target : DecodeNestedTarget,
-) -> @introspection.SchemaMessage raise DecodeFailure {
-  match target {
-    UnresolvedTarget(message) => raise DecodeFailure(message)
-    ResolvedTarget(definition, _) => definition
-  }
-}
-
-///|
 fn resolve_nested_message(
   schema : @introspection.MessageSchema,
   target : DecodeNestedTarget,
@@ -228,96 +201,6 @@ fn resolve_nested_message(
 }
 
 ///|
-fn decode_schema_message(
-  schema : @introspection.MessageSchema,
-  definition : @introspection.SchemaMessage,
-  reader : @cdr.Reader,
-  depth : Int32,
-) -> Value raise DecodeFailure {
-  if depth > 128 {
-    raise DecodeFailure(
-      @errors.RosError::capacity_exceeded(
-        "ROS message nesting exceeds 128 levels",
-      ),
-    )
-  }
-  let fields = definition.fields_view()
-  let values : Array[(String, Value)] = []
-  values.reserve_capacity(fields.length())
-  let mut index = 0
-  while index < fields.length() {
-    let field = fields[index]
-    let field_type = field_type_of(field.type_name())
-    values.push(
-      (
-        field.name(),
-        decode_schema_field(
-          schema, definition, field, field_type, reader, depth,
-        ),
-      ),
-    )
-    index += 1
-  }
-  ObjectValue(values)
-}
-
-///|
-fn decode_schema_field(
-  schema : @introspection.MessageSchema,
-  owner : @introspection.SchemaMessage,
-  field : @introspection.SchemaField,
-  field_type : FieldType,
-  reader : @cdr.Reader,
-  depth : Int32,
-) -> Value raise DecodeFailure {
-  let collection = field.collection()
-  match collection.fixed_array_length() {
-    Some(length) =>
-      decode_schema_array(
-        schema, owner, field, field_type, reader, length, depth,
-      )
-    None if collection.is_sequence() => {
-      let length = match reader.read_u32() {
-        Ok(value) => value.reinterpret_as_int()
-        Err(message) => raise DecodeFailure(message)
-      }
-      if length < 0 || length > 1_000_000 {
-        raise DecodeFailure(
-          @errors.RosError::capacity_exceeded(
-            "ROS sequence length is outside the supported range",
-          ),
-        )
-      }
-      match collection.sequence_bound() {
-        Some(bound) if length > bound =>
-          raise DecodeFailure(
-            @errors.RosError::capacity_exceeded(
-              "ROS sequence exceeds its declared bound",
-            ),
-          )
-        _ => ()
-      }
-      decode_schema_array(
-        schema, owner, field, field_type, reader, length, depth,
-      )
-    }
-    None =>
-      match field_type {
-        Scalar(scalar_type) =>
-          decode_primitive(scalar_type, field.string_upper_bound(), reader)
-        Nested => {
-          let nested = resolve_nested_definition(
-            schema,
-            owner,
-            field.type_name(),
-          )
-          decode_schema_message(schema, nested, reader, depth + 2)
-        }
-      }
-  }
-}
-
-///|
 const MAX_EAGER_ARRAY_RESERVE : Int32 = 256
 
 ///|
@@ -328,48 +211,6 @@ fn scalar_element_size(scalar_type : ScalarType) -> Int32? {
     Int32Scalar | UInt32Scalar | Float32Scalar => Some(4)
     Int64Scalar | UInt64Scalar | Float64Scalar => Some(8)
     StringScalar | WStringScalar => None
-  }
-}
-
-///|
-fn decode_schema_array(
-  schema : @introspection.MessageSchema,
-  owner : @introspection.SchemaMessage,
-  field : @introspection.SchemaField,
-  field_type : FieldType,
-  reader : @cdr.Reader,
-  length : Int32,
-  depth : Int32,
-) -> Value raise DecodeFailure {
-  if length <= 0 {
-    return ArrayValue([])
-  }
-  match field_type {
-    Scalar(scalar_type) =>
-      ArrayValue(
-        decode_primitive_array(
-          scalar_type,
-          field.string_upper_bound(),
-          reader,
-          length,
-        ),
-      )
-    Nested => {
-      let definition = resolve_nested_definition(
-        schema,
-        owner,
-        field.type_name(),
-      )
-      let nested = compile_message(schema, definition)
-      let values : Array[Value] = []
-      values.reserve_capacity(length.min(MAX_EAGER_ARRAY_RESERVE))
-      let mut index = 0
-      while index < length {
-        values.push(decode_message(schema, nested, reader, depth + 2))
-        index += 1
-      }
-      ArrayValue(values)
-    }
   }
 }
 
@@ -410,8 +251,8 @@ fn decode_field(
     SingleField(ScalarElement(scalar_type, string_bound)) =>
       decode_primitive(scalar_type, string_bound, reader)
     SingleField(NestedElement(target)) => {
-      let nested = resolve_nested_target(target)
-      decode_schema_message(schema, nested, reader, depth + 2)
+      let compiled = resolve_nested_message(schema, target)
+      decode_message(schema, compiled, reader, depth + 2)
     }
     FixedArrayField(length, element) =>
       decode_array(schema, element, reader, length, depth)
@@ -733,7 +574,26 @@ fn decode_primitive_array(
 }
 
 ///|
-pub fn to_yaml(value : Value) -> Result[String, @errors.RosError] {
+/// Renders a decoded ROS message as YAML text. The root value must be an
+/// object; any other value is rejected with `InvalidArgument`, as is a
+/// negative `max_items`.
+///
+/// Rendering is bounded: every array and sequence is cut to its first
+/// `max_items` elements. Truncation is marked in the output only, as a
+/// trailing `...` entry (`[1, 2, ...]` when rendered inline, `- ...` in block
+/// form), so callers that must know whether the output is complete have to
+/// compare `max_items` against the decoded array lengths.
+pub fn to_yaml(
+  value : Value,
+  max_items~ : Int32 = 128,
+) -> Result[String, @errors.RosError] {
+  if max_items < 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the to_yaml item limit must be non-negative",
+      ),
+    )
+  }
   match value {
     ObjectValue(fields) => {
       if fields.length() == 0 {
@@ -741,7 +601,7 @@ pub fn to_yaml(value : Value) -> Result[String, @errors.RosError] {
       }
       let lines : Array[String] = []
       for (name, field_value) in fields {
-        append_yaml_field(lines, name, field_value, "")
+        append_yaml_field(lines, name, field_value, "", max_items)
       }
       Ok(lines.join("\n") + "\n")
     }
@@ -760,6 +620,7 @@ fn append_yaml_field(
   name : String,
   value : Value,
   indent : String,
+  max_items : Int32,
 ) -> Unit {
   let prefix = indent + name + ":"
   match value {
@@ -771,17 +632,19 @@ fn append_yaml_field(
       lines.push(prefix)
       let child_indent = indent + "  "
       for (child_name, child_value) in fields {
-        append_yaml_field(lines, child_name, child_value, child_indent)
+        append_yaml_field(
+          lines, child_name, child_value, child_indent, max_items,
+        )
       }
     }
     ArrayValue(values) =>
       if values.length() == 0 {
         lines.push(prefix + " []")
       } else if dynamic_array_is_scalar(values) {
-        lines.push(prefix + " " + dynamic_yaml_array(values))
+        lines.push(prefix + " " + dynamic_yaml_array(values, max_items))
       } else {
         lines.push(prefix)
-        let count = if values.length() > 128 { 128 } else { values.length() }
+        let count = values.length().min(max_items)
         let item_indent = indent + "  "
         let field_indent = indent + "    "
         for index in 0..<count {
@@ -794,12 +657,12 @@ fn append_yaml_field(
                 let first_name = fields[0].0
                 let first_value = fields[0].1
                 append_yaml_sequence_object_first(
-                  lines, first_name, first_value, item_indent,
+                  lines, first_name, first_value, item_indent, max_items,
                 )
                 for field_index in 1..<fields.length() {
                   let (child_name, child_value) = fields[field_index]
                   append_yaml_field(
-                    lines, child_name, child_value, field_indent,
+                    lines, child_name, child_value, field_indent, max_items,
                   )
                 }
               }
@@ -820,17 +683,22 @@ fn append_yaml_sequence_object_first(
   name : String,
   value : Value,
   indent : String,
+  max_items : Int32,
 ) -> Unit {
   match value {
     ObjectValue(fields) => {
       lines.push(indent + "- " + name + ":")
       let child_indent = indent + "    "
       for (child_name, child_value) in fields {
-        append_yaml_field(lines, child_name, child_value, child_indent)
+        append_yaml_field(
+          lines, child_name, child_value, child_indent, max_items,
+        )
       }
     }
     ArrayValue(values) =>
-      lines.push(indent + "- " + name + ": " + dynamic_yaml_array(values))
+      lines.push(
+        indent + "- " + name + ": " + dynamic_yaml_array(values, max_items),
+      )
     _ => lines.push(indent + "- " + name + ": " + dynamic_yaml_scalar(value))
   }
 }
@@ -843,8 +711,8 @@ fn dynamic_array_is_scalar(values : Array[Value]) -> Bool {
 }
 
 ///|
-fn dynamic_yaml_array(values : Array[Value]) -> String {
-  let count = values.length().min(128)
+fn dynamic_yaml_array(values : Array[Value], max_items : Int32) -> String {
+  let count = values.length().min(max_items)
   let parts = values[:count].map(dynamic_yaml_scalar)
   if count < values.length() {
     parts.push("...")

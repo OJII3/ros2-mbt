@@ -34,10 +34,6 @@ pub fn SchemaLoader::new() -> Self
 // Type aliases
 pub using @introspection {type MessageSchema}
 
-pub using @introspection {type SchemaCollection}
-
-pub using @introspection {type SchemaField}
-
 pub using @introspection {type SchemaMessage}
 
 // Traits

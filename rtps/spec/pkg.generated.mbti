@@ -2,6 +2,12 @@
 package "OJII3/ros2-mbt/rtps/spec"
 
 // Values
+pub const RTPS_MAX_BITMAP_BITS : Int32 = 256
+
+pub const RTPS_MAX_BITMAP_BITS_U32 : UInt32 = 256
+
+pub const RTPS_MAX_SEQUENCE_NUMBER : Int64 = 0x7FFFFFFFFFFFFFFF
+
 pub fn data_frag_range_valid(Int64, Int64, Int64, Int64, Int64) -> Bool
 
 pub fn duration_is_infinite(Int32, UInt32) -> Bool

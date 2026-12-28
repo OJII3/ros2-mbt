@@ -193,6 +193,10 @@ async fn runtime_test_pump_datagrams(
           }
           target.shared.drain_core_locked()
         })
+        source.shared.with_core_locked(fn() {
+          source.shared.core.on_effect_result(effect.id(), Ok(()), @async.now())
+          source.shared.drain_core_locked()
+        })
         delivered += 1
       }
     }
@@ -2087,5 +2091,39 @@ async test "runtime interleaves handle operations with driver datagram processin
     publisher.close().unwrap()
     listener.close().unwrap()
     talker.close().unwrap()
+  })
+}
+
+///|
+/// The driver reports every send result to the core. With the sockets closed
+/// the queued SPDP announcement fails, so the core counts the failure and
+/// schedules the discovery retry.
+async test "runtime driver reports send failures to the core" {
+  @async.with_timeout(15000, async fn() {
+    let participant = runtime_test_participant(
+      runtime_test_prefix(41),
+      "/runtime_effect_result",
+      "sender",
+    ).unwrap()
+    let before = participant.shared.with_core_locked(fn() {
+      participant.shared.core.failed_effect_count()
+    })
+    participant.shared.close_sockets()
+    let flushed = participant.shared.flush_outbox()
+    assert_true(flushed is Err(_))
+    let after = participant.shared.with_core_locked(fn() {
+      participant.shared.core.failed_effect_count()
+    })
+    assert_true(after > before)
+    assert_true(participant.last_send_error() is Some(_))
+    let now = @async.now()
+    let deadline = participant.shared.with_core_locked(fn() {
+      participant.shared.core.next_deadline_ms()
+    })
+    match deadline {
+      Some(value) => assert_true(value <= now + 100L)
+      None => fail("the failed discovery send scheduled no retry")
+    }
+    ignore(participant.close())
   })
 }

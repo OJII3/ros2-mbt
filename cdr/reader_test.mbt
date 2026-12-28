@@ -214,3 +214,118 @@ test "CDR errors expose structured kinds" {
     Ok(_) => fail("expected negative string bound to fail")
   }
 }
+
+///|
+test "CDR reader reports its position and advances on success" {
+  let writer = @cdr.Writer::new()
+  writer.write_u32(7U)
+  writer.write_string("hi")
+  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  assert_eq(reader.offset(), 4)
+  assert_eq(reader.read_u32(), Ok(7U))
+  assert_eq(reader.offset(), 8)
+  assert_eq(reader.read_string(), Ok("hi"))
+  assert_eq(reader.offset(), 15)
+  assert_eq(reader.remaining(), 0)
+}
+
+///|
+test "CDR reader restores its position when a scalar read fails" {
+  let truncated = @cdr.Reader::from_bytes(b"\x00\x01\x00\x00\x01").unwrap()
+  assert_true(truncated.read_u32() is Err(_))
+  assert_eq(truncated.offset(), 4)
+  // The failed read consumed nothing, so the byte is still readable.
+  assert_eq(truncated.read_u8(), Ok(b'\x01'))
+  assert_eq(truncated.offset(), 5)
+
+  let invalid_bool = @cdr.Reader::from_bytes(b"\x00\x01\x00\x00\x02").unwrap()
+  assert_true(invalid_bool.read_bool() is Err(_))
+  assert_eq(invalid_bool.offset(), 4)
+  assert_eq(invalid_bool.read_u8(), Ok(b'\x02'))
+
+  let unaligned = @cdr.Reader::from_bytes(b"\x00\x01\x00\x00\x01").unwrap()
+  assert_eq(unaligned.read_u8(), Ok(b'\x01'))
+  assert_true(unaligned.read_u64() is Err(_))
+  assert_eq(unaligned.offset(), 5)
+}
+
+///|
+test "CDR reader restores its position when a string read fails" {
+  let zero_length = @cdr.Reader::from_bytes(b"\x00\x01\x00\x00\x00\x00\x00\x00").unwrap()
+  assert_true(zero_length.read_string() is Err(_))
+  assert_eq(zero_length.offset(), 4)
+
+  let truncated = @cdr.Reader::from_bytes(b"\x00\x01\x00\x00\x05\x00\x00\x00ab").unwrap()
+  assert_true(truncated.read_string() is Err(_))
+  assert_eq(truncated.offset(), 4)
+
+  let missing_nul = @cdr.Reader::from_bytes(
+    b"\x00\x01\x00\x00\x02\x00\x00\x00ab",
+  ).unwrap()
+  assert_true(missing_nul.read_string() is Err(_))
+  assert_eq(missing_nul.offset(), 4)
+
+  let invalid_utf8 = @cdr.Reader::from_bytes(
+    b"\x00\x01\x00\x00\x02\x00\x00\x00\xFF\x00",
+  ).unwrap()
+  assert_true(invalid_utf8.read_string() is Err(_))
+  assert_eq(invalid_utf8.offset(), 4)
+
+  let writer = @cdr.Writer::new()
+  writer.write_string("猫犬")
+  let over_bound = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  assert_true(over_bound.read_bounded_string(1) is Err(_))
+  assert_eq(over_bound.offset(), 4)
+  // The bounded read can be retried with a bound that accepts the string.
+  assert_eq(over_bound.read_bounded_string(2), Ok("猫犬"))
+  assert_eq(over_bound.remaining(), 0)
+}
+
+///|
+test "CDR reader restores its position when a sequence or wide string fails" {
+  let truncated_sequence = @cdr.Reader::from_bytes(
+    b"\x00\x01\x00\x00\x0A\x00\x00\x00\x01\x02",
+  ).unwrap()
+  assert_true(truncated_sequence.read_byte_sequence() is Err(_))
+  assert_eq(truncated_sequence.offset(), 4)
+  assert_true(truncated_sequence.read_u32_sequence() is Err(_))
+  assert_eq(truncated_sequence.offset(), 4)
+
+  let truncated_wide = @cdr.Reader::from_bytes(
+    b"\x00\x01\x00\x00\x02\x00\x00\x00\x41\x00\x00\x00",
+  ).unwrap()
+  assert_true(truncated_wide.read_wstring() is Err(_))
+  assert_eq(truncated_wide.offset(), 4)
+
+  let unpaired_wide = @cdr.Reader::from_bytes(
+    b"\x00\x01\x00\x00\x01\x00\x00\x00\x00\xD8\x00\x00",
+  ).unwrap()
+  assert_true(unpaired_wide.read_wstring() is Err(_))
+  assert_eq(unpaired_wide.offset(), 4)
+
+  let writer = @cdr.Writer::new()
+  writer.write_wstring("🙂").unwrap()
+  let over_bound = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  assert_true(over_bound.read_bounded_wstring(1) is Err(_))
+  assert_eq(over_bound.offset(), 4)
+  assert_eq(over_bound.read_bounded_wstring(2), Ok("🙂"))
+}
+
+///|
+test "CDR reader reads a payload that is a view into a larger buffer" {
+  let buffer = @cdr.Writer::new()
+  buffer.write_u32(1U)
+  let prefix = buffer.to_bytes()
+  let payload = @cdr.Writer::new()
+  payload.write_u32(42U)
+  let encoded = payload.to_bytes()
+  let combined = Buffer()
+  combined.write_bytesview(prefix.exact_view())
+  combined.write_bytesview(encoded.exact_view())
+  let all = combined.to_bytes()
+  let view = all.exact_view(start=prefix.length(), end=all.length())
+  let reader = @cdr.Reader::from_view(view).unwrap()
+  assert_eq(reader.offset(), 4)
+  assert_eq(reader.read_u32(), Ok(42U))
+  assert_eq(reader.remaining(), 0)
+}

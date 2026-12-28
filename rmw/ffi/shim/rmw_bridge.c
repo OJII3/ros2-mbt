@@ -34,6 +34,21 @@
 #include "type_support.h"
 #include "../bridge.h"
 
+/* The MoonBit loop completes commands with MBT_RET_* and the shim hands those
+ * numbers back to ROS as rmw_ret_t, so the two must agree. Checked at compile
+ * time so a change in rmw/ret_types.h cannot silently desynchronise them. */
+_Static_assert(MBT_RET_OK == RMW_RET_OK, "MBT_RET_OK must equal RMW_RET_OK");
+_Static_assert(MBT_RET_ERROR == RMW_RET_ERROR,
+  "MBT_RET_ERROR must equal RMW_RET_ERROR");
+_Static_assert(MBT_RET_TIMEOUT == RMW_RET_TIMEOUT,
+  "MBT_RET_TIMEOUT must equal RMW_RET_TIMEOUT");
+_Static_assert(MBT_RET_UNSUPPORTED == RMW_RET_UNSUPPORTED,
+  "MBT_RET_UNSUPPORTED must equal RMW_RET_UNSUPPORTED");
+_Static_assert(MBT_RET_BAD_ALLOC == RMW_RET_BAD_ALLOC,
+  "MBT_RET_BAD_ALLOC must equal RMW_RET_BAD_ALLOC");
+_Static_assert(MBT_RET_INVALID_ARGUMENT == RMW_RET_INVALID_ARGUMENT,
+  "MBT_RET_INVALID_ARGUMENT must equal RMW_RET_INVALID_ARGUMENT");
+
 #define MBT_IDENTIFIER rmw_mbt_implementation_identifier
 #define MBT_SERIALIZATION_FORMAT "cdr"
 

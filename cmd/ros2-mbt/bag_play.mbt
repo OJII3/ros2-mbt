@@ -27,9 +27,7 @@ fn parse_rate_milli(value : String) -> Result[UInt32, @errors.RosError] {
     @string.parse_int(whole_text) catch {
       err =>
         return Err(
-          @errors.RosError::wrap(
-            @errors.RosError::new(InvalidArgument, Error::to_string(err)),
-            InvalidArgument,
+          @errors.RosError::from_error(InvalidArgument, err).with_context(
             "option --rate must be a positive decimal number",
           ),
         )
@@ -48,9 +46,7 @@ fn parse_rate_milli(value : String) -> Result[UInt32, @errors.RosError] {
     @string.parse_int(fractional_text) catch {
       err =>
         return Err(
-          @errors.RosError::wrap(
-            @errors.RosError::new(InvalidArgument, Error::to_string(err)),
-            InvalidArgument,
+          @errors.RosError::from_error(InvalidArgument, err).with_context(
             "option --rate must be a positive decimal number",
           ),
         )
@@ -273,9 +269,7 @@ async fn play_bag_with_node(
     BagExecutorFailure(message) => playback_result = Err(message)
     err =>
       playback_result = Err(
-        @errors.RosError::wrap(
-          @errors.RosError::new(InvalidState, Error::to_string(err)),
-          InvalidState,
+        @errors.RosError::from_error(InvalidState, err).with_context(
           "ROS executor failed while playing the bag",
         ),
       )

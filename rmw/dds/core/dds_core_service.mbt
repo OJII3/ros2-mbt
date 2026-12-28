@@ -432,12 +432,15 @@ fn DdsCore::service_wire_format_for_reader_target(
 /// Register a local service client: a request publisher paired with a response
 /// subscription. Both endpoints are announced through SEDP with
 /// PID_RELATED_ENTITY_GUID links.
+///
+/// `now_ms` is the caller's current time in milliseconds. The core keeps no
+/// clock, so the value is used for this call only and must be monotonic with
+/// the times passed to other calls.
 pub fn DdsCore::create_client(
   self : DdsCore,
   options : @rmw.ServiceOptions,
   now_ms : Int64,
 ) -> Result[UInt64, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -530,7 +533,7 @@ pub fn DdsCore::create_client(
     ) {
     Ok(value) => value
     Err(message) => {
-      match self.close_publisher(request_publisher_id) {
+      match self.close_publisher(request_publisher_id, now_ms) {
         Ok(_) => ()
         Err(_) => ()
       }
@@ -558,12 +561,15 @@ pub fn DdsCore::create_client(
 /// Register a local service server: a request subscription paired with a
 /// response publisher. Both endpoints are announced through SEDP with
 /// PID_RELATED_ENTITY_GUID links.
+///
+/// `now_ms` is the caller's current time in milliseconds. The core keeps no
+/// clock, so the value is used for this call only and must be monotonic with
+/// the times passed to other calls.
 pub fn DdsCore::create_service(
   self : DdsCore,
   options : @rmw.ServiceOptions,
   now_ms : Int64,
 ) -> Result[UInt64, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -656,7 +662,7 @@ pub fn DdsCore::create_service(
     ) {
     Ok(value) => value
     Err(message) => {
-      match self.close_subscription(request_subscription_id) {
+      match self.close_subscription(request_subscription_id, now_ms) {
         Ok(_) => ()
         Err(_) => ()
       }
@@ -699,6 +705,10 @@ pub fn DdsCore::create_service(
 /// At most `DDS_CORE_SERVICE_ISSUED_REQUEST_CAPACITY` requests may be
 /// outstanding at once. When the table is full the request is rejected with
 /// `CapacityExceeded` instead of silently evicting an older token.
+///
+/// `now_ms` is the caller's current time in milliseconds. The core keeps no
+/// clock, so the value is used for this call only and must be monotonic with
+/// the times passed to other calls.
 pub fn DdsCore::request(
   self : DdsCore,
   client_id : UInt64,
@@ -742,7 +752,6 @@ fn DdsCore::request_impl(
   deadline_ms? : Int64,
   require_match : Bool,
 ) -> Result[@rmw.RequestToken, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -857,6 +866,10 @@ fn DdsCore::request_impl(
 /// `now_ms` reached its deadline, the token is removed and `Timeout` is
 /// returned. Once `Timeout` has been returned, the expired token is released;
 /// later calls with that token fail with `InvalidArgument`.
+///
+/// `now_ms` is the caller's current time in milliseconds. The core keeps no
+/// clock, so the value is used for this call only and must be monotonic with
+/// the times passed to other calls.
 pub fn DdsCore::take_response_now(
   self : DdsCore,
   client_id : UInt64,
@@ -879,7 +892,6 @@ pub fn DdsCore::take_response_now_with_info(
   token : @rmw.RequestToken,
   now_ms : Int64,
 ) -> Result[ServiceResponse?, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -994,11 +1006,17 @@ pub fn DdsCore::cancel_request(
 
 ///|
 /// Take one pending service request without blocking.
+///
+/// `now_ms` is the caller's current time in milliseconds, used to discard
+/// requests whose lifespan elapsed. The core keeps no clock, so the value is
+/// used for this call only and must be monotonic with the times passed to
+/// other calls.
 pub fn DdsCore::take_request_now(
   self : DdsCore,
   service_id : UInt64,
+  now_ms : Int64,
 ) -> Result[@rmw.ServiceRequest?, @errors.RosError] {
-  match self.take_request_now_with_info(service_id) {
+  match self.take_request_now_with_info(service_id, now_ms) {
     Ok(Some(sample)) => Ok(Some(sample.request))
     Ok(None) => Ok(None)
     Err(message) => Err(message)
@@ -1006,26 +1024,19 @@ pub fn DdsCore::take_request_now(
 }
 
 ///|
-/// Errors match `take_request_now`.
-pub fn DdsCore::take_request_now_with_info(
-  self : DdsCore,
-  service_id : UInt64,
-) -> Result[ServiceRequestSample?, @errors.RosError] {
-  self.take_request_now_with_info_at(service_id, self.last_now_ms)
-}
-
-///|
 /// Take the oldest unexpired pending request at `now_ms`.
 ///
 /// Errors match `take_request_now`; requests whose lifespan elapsed at
-/// `now_ms` are discarded. Updates the core's last clock time to `now_ms`,
-/// which later calls that omit a time use.
-pub fn DdsCore::take_request_now_with_info_at(
+/// `now_ms` are discarded.
+///
+/// `now_ms` is the caller's current time in milliseconds. The core keeps no
+/// clock, so the value is used for this call only and must be monotonic with
+/// the times passed to other calls.
+pub fn DdsCore::take_request_now_with_info(
   self : DdsCore,
   service_id : UInt64,
   now_ms : Int64,
 ) -> Result[ServiceRequestSample?, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -1103,6 +1114,11 @@ pub fn DdsCore::discard_request(
 /// `InvalidState`, as does responding while the server has no bidirectionally
 /// matched client; a token that was never issued by this server fails with
 /// `InvalidArgument`.
+///
+/// `now_ms` is the caller's current time in milliseconds and becomes the
+/// source timestamp of the response sample. The core keeps no clock, so the
+/// value is used for this call only and must be monotonic with the times
+/// passed to other calls.
 pub fn DdsCore::respond(
   self : DdsCore,
   service_id : UInt64,
@@ -1110,7 +1126,6 @@ pub fn DdsCore::respond(
   payload : Bytes,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -1204,9 +1219,14 @@ pub fn DdsCore::respond(
 ///
 /// The client is then removed and its id returned to the free list, so closing
 /// it again, or any other call with this id, fails with `NotFound`.
+///
+/// `now_ms` is the caller's current time in milliseconds, used for the
+/// `ros_discovery_info` notifications of the endpoint removals. The core keeps
+/// no clock, so a removal is always reported at the time of the closing call.
 pub fn DdsCore::close_client(
   self : DdsCore,
   id : UInt64,
+  now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
   let index = match self.find_service_client_index(id) {
     Some(value) => value
@@ -1217,7 +1237,7 @@ pub fn DdsCore::close_client(
   }
   let client = self.service_clients[index]
   let mut first_error : @errors.RosError? = None
-  match self.close_publisher(client.request_publisher_id) {
+  match self.close_publisher(client.request_publisher_id, now_ms) {
     Ok(_) => ()
     Err(message) =>
       match first_error {
@@ -1225,7 +1245,7 @@ pub fn DdsCore::close_client(
         Some(_) => ()
       }
   }
-  match self.close_subscription(client.response_subscription_id) {
+  match self.close_subscription(client.response_subscription_id, now_ms) {
     Ok(_) => ()
     Err(message) =>
       match first_error {
@@ -1245,9 +1265,14 @@ pub fn DdsCore::close_client(
 ///
 /// The server is then removed and its id returned to the free list, so closing
 /// it again, or any other call with this id, fails with `NotFound`.
+///
+/// `now_ms` is the caller's current time in milliseconds, used for the
+/// `ros_discovery_info` notifications of the endpoint removals. The core keeps
+/// no clock, so a removal is always reported at the time of the closing call.
 pub fn DdsCore::close_service(
   self : DdsCore,
   id : UInt64,
+  now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
   let index = match self.find_service_server_index(id) {
     Some(value) => value
@@ -1258,7 +1283,7 @@ pub fn DdsCore::close_service(
   }
   let server = self.service_servers[index]
   let mut first_error : @errors.RosError? = None
-  match self.close_subscription(server.request_subscription_id) {
+  match self.close_subscription(server.request_subscription_id, now_ms) {
     Ok(_) => ()
     Err(message) =>
       match first_error {
@@ -1266,7 +1291,7 @@ pub fn DdsCore::close_service(
         Some(_) => ()
       }
   }
-  match self.close_publisher(server.response_publisher_id) {
+  match self.close_publisher(server.response_publisher_id, now_ms) {
     Ok(_) => ()
     Err(message) =>
       match first_error {
@@ -1308,23 +1333,17 @@ fn DdsCore::discard_service_server(self : DdsCore, id : UInt64) -> Unit {
 }
 
 ///|
-pub fn DdsCore::service_pending_request_count(
-  self : DdsCore,
-  id : UInt64,
-) -> Result[Int32, @errors.RosError] {
-  self.service_pending_request_count_at(id, self.last_now_ms)
-}
-
-///|
 /// Return the number of unexpired pending requests at `now_ms`.
-/// Updates the core's last clock time to `now_ms`, which later calls that omit
-/// a time use. A closed or unknown service server id fails with `NotFound`.
-pub fn DdsCore::service_pending_request_count_at(
+/// A closed or unknown service server id fails with `NotFound`.
+///
+/// `now_ms` is the caller's current time in milliseconds. The core keeps no
+/// clock, so the value is used for this call only and must be monotonic with
+/// the times passed to other calls.
+pub fn DdsCore::service_pending_request_count(
   self : DdsCore,
   id : UInt64,
   now_ms : Int64,
 ) -> Result[Int32, @errors.RosError] {
-  self.last_now_ms = now_ms
   let index = match self.open_service_server_index(id) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -1335,23 +1354,17 @@ pub fn DdsCore::service_pending_request_count_at(
 }
 
 ///|
-pub fn DdsCore::client_pending_response_count(
-  self : DdsCore,
-  id : UInt64,
-) -> Result[Int32, @errors.RosError] {
-  self.client_pending_response_count_at(id, self.last_now_ms)
-}
-
-///|
 /// Return the number of unexpired pending responses at `now_ms`.
-/// Updates the core's last clock time to `now_ms`, which later calls that omit
-/// a time use. A closed or unknown service client id fails with `NotFound`.
-pub fn DdsCore::client_pending_response_count_at(
+/// A closed or unknown service client id fails with `NotFound`.
+///
+/// `now_ms` is the caller's current time in milliseconds. The core keeps no
+/// clock, so the value is used for this call only and must be monotonic with
+/// the times passed to other calls.
+pub fn DdsCore::client_pending_response_count(
   self : DdsCore,
   id : UInt64,
   now_ms : Int64,
 ) -> Result[Int32, @errors.RosError] {
-  self.last_now_ms = now_ms
   let index = match self.open_service_client_index(id) {
     Ok(value) => value
     Err(message) => return Err(message)

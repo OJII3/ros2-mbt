@@ -221,7 +221,7 @@ fn NackFragSubmessage::new_owned(
       ),
     )
   }
-  if num_bits > 256U {
+  if num_bits > @spec.RTPS_MAX_BITMAP_BITS_U32 {
     return Err(
       @errors.RosError::capacity_exceeded(
         "an RTPS NACK_FRAG bitmap cannot exceed 256 bits",
@@ -363,7 +363,7 @@ pub fn NackFragSubmessage::from_submessage(
     little_endian,
   )
   let num_bits = read_u32_with_endianness(submessage.payload, 20, little_endian)
-  if num_bits > 256U {
+  if num_bits > @spec.RTPS_MAX_BITMAP_BITS_U32 {
     return Err(
       @errors.RosError::capacity_exceeded(
         "an RTPS NACK_FRAG bitmap cannot exceed 256 bits",

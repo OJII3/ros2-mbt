@@ -2,6 +2,8 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>rmw_fastrtps_standalone_mbt</name>
+  <!-- moon.mod owns the version. The Nix package rewrites this line from
+       moon.mod; keep it in sync here for non-Nix (colcon) builds. -->
   <version>0.18.0</version>
   <description>
     Experimental ROS 2 middleware implementation backed by the MoonBit

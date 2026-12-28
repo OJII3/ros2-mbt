@@ -13,15 +13,26 @@ pub const RELIABLE_READER_MAX_FRAGMENTED_BYTES : Int32 = 64 * 1024 * 1024
 pub const RELIABLE_READER_MAX_FRAGMENTS_PER_SAMPLE : Int32 = 65536
 
 ///|
+/// Best-effort reassembly serves SPDP discovery, which never retransmits:
+/// incomplete samples are evicted oldest-first instead of being NACKed, so the
+/// budget is deliberately tighter than the reliable limits above, and a single
+/// sample may not exceed the whole budget. The discovery engine caps samples
+/// far below this.
+pub const BEST_EFFORT_READER_MAX_FRAGMENTED_SAMPLES : Int32 = 4
+
+///|
+pub const BEST_EFFORT_READER_MAX_FRAGMENTED_BYTES : Int32 = 16 * 1024 * 1024
+
+///|
 /// Number of recently received sequence numbers retained above the current
 /// highest sequence for duplicate detection (the RTPS ACKNACK window width).
-pub const RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW : Int32 = 256
+pub const RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW : Int32 = @spec.RTPS_MAX_BITMAP_BITS
 
 ///|
-pub const RELIABLE_READER_MAX_GAP_RANGES : Int32 = 256
+pub const RELIABLE_READER_MAX_GAP_RANGES : Int32 = @spec.RTPS_MAX_BITMAP_BITS
 
 ///|
-const RELIABLE_READER_MAX_RETIRED_RECEIVED_RANGES : Int32 = 256
+const RELIABLE_READER_MAX_RETIRED_RECEIVED_RANGES : Int32 = @spec.RTPS_MAX_BITMAP_BITS
 
 ///|
 #derive(Eq, Debug)
@@ -948,10 +959,11 @@ fn ReliableDataReader::plan_nackfrags_for_heartbeat_frag_with_count(
     }
     result.push(nackfrag)
     count += 1U
-    if (limit > 0 && result.length() >= limit) || remaining <= 256U {
+    if (limit > 0 && result.length() >= limit) ||
+      remaining <= @spec.RTPS_MAX_BITMAP_BITS_U32 {
       break
     }
-    bitmap_base += 256U
+    bitmap_base += @spec.RTPS_MAX_BITMAP_BITS_U32
   }
   Ok({
     acknacks: [],
@@ -1137,9 +1149,16 @@ fn ReliableDataReader::acknack_response(
   let (bitmap_base, range) = match first_missing {
     Some(value) => {
       let remaining = last_sequence_number - value
-      (value, if remaining >= 255L { 256 } else { remaining.to_int() + 1 })
+      (
+        value,
+        if remaining >= (@spec.RTPS_MAX_BITMAP_BITS - 1).to_int64() {
+          @spec.RTPS_MAX_BITMAP_BITS
+        } else {
+          remaining.to_int() + 1
+        },
+      )
     }
-    None if last_sequence_number == 0x7FFFFFFFFFFFFFFFL =>
+    None if last_sequence_number == @spec.RTPS_MAX_SEQUENCE_NUMBER =>
       (last_sequence_number, 1)
     None => (last_sequence_number + 1L, 0)
   }
@@ -1297,7 +1316,8 @@ pub fn ReliableDataReader::accept_best_effort_fragment(
     fragment.writer_id() != self.writer_id ||
     self.has_received_sequence(sequence) ||
     self.abandoned_fragments.contains(sequence) ||
-    fragment.sample_size() > 16U * 1024U * 1024U {
+    fragment.sample_size() >
+    BEST_EFFORT_READER_MAX_FRAGMENTED_BYTES.reinterpret_as_uint() {
     return Ok(None)
   }
   let existing_index = self.fragment_index_of(sequence)
@@ -1312,7 +1332,8 @@ pub fn ReliableDataReader::accept_best_effort_fragment(
           oldest_index = index
         }
       }
-      if self.fragments.length() < 4 && payload_bytes <= 16 * 1024 * 1024 {
+      if self.fragments.length() < BEST_EFFORT_READER_MAX_FRAGMENTED_SAMPLES &&
+        payload_bytes <= BEST_EFFORT_READER_MAX_FRAGMENTED_BYTES {
         break
       }
       let oldest = self.fragments[oldest_index]

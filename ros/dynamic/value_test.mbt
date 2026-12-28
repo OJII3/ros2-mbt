@@ -304,3 +304,108 @@ async test "dynamic decode reads nested message arrays with mixed field shapes" 
     "items:\n  - pair: [1.5, -2.25]\n    counts: [3, 4]\n    name: \"ok\"\n",
   )
 }
+
+///|
+fn sequence_schema(
+  type_name : String,
+  field_type : String,
+) -> @introspection.MessageSchema {
+  let root = @names.RosTypeIdentity::new("test_msgs", "msg", type_name).unwrap()
+  @schema.resolve_message_schema(root, [
+    @rosidl.MessageSource::new(
+      "test_msgs",
+      "msg",
+      type_name,
+      field_type + " values",
+    ).unwrap(),
+  ]).unwrap()
+}
+
+///|
+async test "dynamic to_yaml truncates scalar arrays at the explicit item limit" {
+  let schema = sequence_schema("ScalarSequence", "int32[]")
+  let writer = @cdr.Writer::new()
+  writer.write_u32(4U)
+  writer.write_i32_array([1, 2, 3, 4])
+  let value = @dynamic.decode(schema, writer.to_bytes()).unwrap()
+  assert_eq(
+    @dynamic.to_yaml(value, max_items=2).unwrap(),
+    "values: [1, 2, ...]\n",
+  )
+  assert_eq(
+    @dynamic.to_yaml(value, max_items=4).unwrap(),
+    "values: [1, 2, 3, 4]\n",
+  )
+  assert_eq(@dynamic.to_yaml(value, max_items=0).unwrap(), "values: [...]\n")
+  assert_eq(@dynamic.to_yaml(value).unwrap(), "values: [1, 2, 3, 4]\n")
+}
+
+///|
+async test "dynamic to_yaml truncates block sequences at the explicit item limit" {
+  let root = @names.RosTypeIdentity::new("test_msgs", "msg", "Outer").unwrap()
+  let schema = @schema.resolve_message_schema(root, [
+    @rosidl.MessageSource::new("test_msgs", "msg", "Outer", "Inner[] items").unwrap(),
+    @rosidl.MessageSource::new("test_msgs", "msg", "Inner", "int32 x").unwrap(),
+  ]).unwrap()
+  let writer = @cdr.Writer::new()
+  writer.write_u32(3U)
+  writer.write_i32_array([1, 2, 3])
+  let value = @dynamic.decode(schema, writer.to_bytes()).unwrap()
+  assert_eq(
+    @dynamic.to_yaml(value, max_items=2).unwrap(),
+    "items:\n  - x: 1\n  - x: 2\n  - ...\n",
+  )
+  assert_eq(@dynamic.to_yaml(value, max_items=0).unwrap(), "items:\n  - ...\n")
+}
+
+///|
+async test "dynamic to_yaml rejects a negative item limit" {
+  let schema = sequence_schema("SmallSequence", "int32[]")
+  let writer = @cdr.Writer::new()
+  writer.write_u32(1U)
+  writer.write_i32_array([1])
+  let value = @dynamic.decode(schema, writer.to_bytes()).unwrap()
+  match @dynamic.to_yaml(value, max_items=-1) {
+    Err(error) => {
+      assert_eq(error.kind(), InvalidArgument)
+      assert_true(error.message().contains("non-negative"))
+    }
+    Ok(_) => fail("expected a negative item limit to fail")
+  }
+}
+
+///|
+async test "dynamic decode rejects nesting deeper than 128 message levels" {
+  let depth = 70
+  let sources : Array[@rosidl.MessageSource] = []
+  for index in 0..<depth {
+    let source = "Level" + (index + 1).to_string() + " next"
+    sources.push(
+      @rosidl.MessageSource::new(
+        "test_msgs",
+        "msg",
+        "Level" + index.to_string(),
+        source,
+      ).unwrap(),
+    )
+  }
+  sources.push(
+    @rosidl.MessageSource::new(
+      "test_msgs",
+      "msg",
+      "Level" + depth.to_string(),
+      "int32 value",
+    ).unwrap(),
+  )
+  let root = @names.RosTypeIdentity::new("test_msgs", "msg", "Level0").unwrap()
+  let schema = @schema.resolve_message_schema(root, sources).unwrap()
+  let writer = @cdr.Writer::new()
+  writer.write_i32(1)
+  match @dynamic.decode(schema, writer.to_bytes()) {
+    Ok(_) => fail("expected a nesting depth error")
+    Err(error) => {
+      assert_eq(error.kind(), CapacityExceeded)
+      assert_true(error.message().contains("nesting"))
+    }
+  }
+}
