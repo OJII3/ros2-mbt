@@ -1018,7 +1018,8 @@ pub fn DdsCore::discard_request(
 /// Send one service response for a previously taken request.
 ///
 /// The same request can be responded to once. A duplicate response fails with
-/// `InvalidState`; a token that was never issued by this server fails with
+/// `InvalidState`, as does responding while the server has no bidirectionally
+/// matched client; a token that was never issued by this server fails with
 /// `InvalidArgument`.
 pub fn DdsCore::respond(
   self : DdsCore,
@@ -1077,10 +1078,10 @@ pub fn DdsCore::respond(
       ),
     )
   }
-  if response_publisher.targets.length() == 0 {
+  if self.service_matched_client_count_for(server) == 0 {
     return Err(
       @errors.RosError::invalid_state(
-        "the service response publisher has no matched service clients",
+        "the service response requires a matched client on both endpoints",
       ),
     )
   }
