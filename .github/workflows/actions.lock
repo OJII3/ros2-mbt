@@ -7,6 +7,9 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'cachix/install-nix-action@31.11.3'
     '.github/workflows/ros2-cli-interop.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'cachix/install-nix-action@31.11.3'
+    '.github/workflows/ros2-podman-interop.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'cachix/install-nix-action@31.11.3'

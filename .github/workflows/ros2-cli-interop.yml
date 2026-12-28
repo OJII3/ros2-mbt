@@ -3,8 +3,22 @@ name: ROS 2 CLI interoperability
 on:
   push:
     branches: [main]
+    paths:
+      - '**'
+      - '!AGENTS.md'
+      - '!LICENSE'
+      - '!.gitignore'
   pull_request:
+    paths:
+      - '**'
+      - '!AGENTS.md'
+      - '!LICENSE'
+      - '!.gitignore'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -14,8 +28,9 @@ env:
   ROS_AUTOMATIC_DISCOVERY_RANGE: SUBNET
 
 jobs:
-  verify:
+  moonbit-verify:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -26,12 +41,29 @@ jobs:
         uses: cachix/install-nix-action@31.11.3
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Update MoonBit dependencies
-        run: nix develop --command moon update
+          extra_nix_config: |
+            extra-substituters = https://ros.cachix.org https://attic.iid.ciirc.cvut.cz/ros
+            extra-trusted-public-keys = ros.cachix.org-1:dSyZxI8geDCJrwgvCOHDoAfOm5sV1wCPjBkKL+38Rvo= ros:JR95vUYsShSqfA1VTYoFt1Nz6uXasm5QrcOsGry9f6Q=
 
       - name: Verify project
         run: nix develop --command just verify
+
+  rmw-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@31.11.3
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: |
+            extra-substituters = https://ros.cachix.org https://attic.iid.ciirc.cvut.cz/ros
+            extra-trusted-public-keys = ros.cachix.org-1:dSyZxI8geDCJrwgvCOHDoAfOm5sV1wCPjBkKL+38Rvo= ros:JR95vUYsShSqfA1VTYoFt1Nz6uXasm5QrcOsGry9f6Q=
 
       - name: Test RMW typesupport glue
         run: nix develop .#ros2 --command bash scripts/test_rmw_type_support.sh
@@ -42,6 +74,7 @@ jobs:
   build-image:
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -74,155 +107,27 @@ jobs:
   test-published-image:
     needs: build-image
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
-    runs-on: ubuntu-24.04
-    env:
-      ROS2_MBT_PODMAN_IMAGE: localhost/ros2-mbt-jazzy:${{ github.sha }}
-      ROS2_MBT_PODMAN_BUILD: "0"
     permissions:
       contents: read
       packages: read
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7.0.1
-
-      - name: Install Nix
-        uses: cachix/install-nix-action@31.11.3
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Log in to GitHub Container Registry
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GHCR_TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-
-      - name: Pull candidate image
-        run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          local_image="localhost/ros2-mbt-jazzy:${GITHUB_SHA}"
-          podman pull "$image:$GITHUB_SHA"
-          podman tag "$image:$GITHUB_SHA" "$local_image"
-
-      - name: Cache container build
-        uses: actions/cache@v6.1.0
-        with:
-          path: ${{ runner.temp }}/ros2-mbt-build
-          key: ros2-mbt-build-${{ runner.os }}-${{ hashFiles('moon.mod', 'moon.pkg', '**/moon.pkg', '**/*.mbt', 'flake.lock', 'podman/ros2-jazzy/Containerfile') }}
-          restore-keys: |
-            ros2-mbt-build-${{ runner.os }}-
-
-      - name: Prepare Podman environment
-        env:
-          ROS2_MBT_PODMAN_BUILD_CACHE: ${{ runner.temp }}/ros2-mbt-build
-        run: nix develop --command just interop-podman start
-
-      - name: Update MoonBit dependencies
-        run: nix develop --command just interop-podman update
-
-      - name: Test ROS 2 CLI interoperability
-        run: nix develop --command just interop-podman cli
-
-      - name: Test ROS 2 action interoperability
-        run: nix develop --command just interop-podman action
-
-      - name: Test ROS 2 parameter interoperability
-        run: nix develop --command just interop-podman parameter
-
-      - name: Test RMW interoperability
-        run: nix develop --command just interop-podman rmw
-
-      - name: Fix build cache ownership
-        if: always()
-        env:
-          ROS2_MBT_PODMAN_BUILD_CACHE: ${{ runner.temp }}/ros2-mbt-build
-        run: |
-          if [[ -d "$ROS2_MBT_PODMAN_BUILD_CACHE" ]]; then
-            sudo chown -R "$(id -u):$(id -g)" "$ROS2_MBT_PODMAN_BUILD_CACHE"
-          fi
-
-      - name: Stop Podman environment
-        if: always()
-        run: nix develop --command just interop-podman stop
+    uses: ./.github/workflows/ros2-podman-interop.yml
+    with:
+      image_source: published
 
   test-pull-request:
     if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
-    runs-on: ubuntu-24.04
-    env:
-      ROS2_MBT_PODMAN_IMAGE: localhost/ros2-mbt-jazzy:${{ github.sha }}
-      ROS2_MBT_PODMAN_BUILD: "0"
     permissions:
       contents: read
       packages: read
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7.0.1
-
-      - name: Install Nix
-        uses: cachix/install-nix-action@31.11.3
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Log in to GitHub Container Registry
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GHCR_TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-
-      - name: Build candidate image with registry cache
-        run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          cache="${image}-buildcache"
-          local_image="localhost/ros2-mbt-jazzy:${GITHUB_SHA}"
-          podman build \
-            --layers \
-            --cache-from "$cache" \
-            --file podman/ros2-jazzy/Containerfile \
-            --tag "$local_image" \
-            podman/ros2-jazzy
-
-      - name: Cache container build
-        uses: actions/cache@v6.1.0
-        with:
-          path: ${{ runner.temp }}/ros2-mbt-build
-          key: ros2-mbt-build-${{ runner.os }}-${{ hashFiles('moon.mod', 'moon.pkg', '**/moon.pkg', '**/*.mbt', 'flake.lock', 'podman/ros2-jazzy/Containerfile') }}
-          restore-keys: |
-            ros2-mbt-build-${{ runner.os }}-
-
-      - name: Prepare Podman environment
-        env:
-          ROS2_MBT_PODMAN_BUILD_CACHE: ${{ runner.temp }}/ros2-mbt-build
-        run: nix develop --command just interop-podman start
-
-      - name: Update MoonBit dependencies
-        run: nix develop --command just interop-podman update
-
-      - name: Test ROS 2 CLI interoperability
-        run: nix develop --command just interop-podman cli
-
-      - name: Test ROS 2 action interoperability
-        run: nix develop --command just interop-podman action
-
-      - name: Test ROS 2 parameter interoperability
-        run: nix develop --command just interop-podman parameter
-
-      - name: Test RMW interoperability
-        run: nix develop --command just interop-podman rmw
-
-      - name: Fix build cache ownership
-        if: always()
-        env:
-          ROS2_MBT_PODMAN_BUILD_CACHE: ${{ runner.temp }}/ros2-mbt-build
-        run: |
-          if [[ -d "$ROS2_MBT_PODMAN_BUILD_CACHE" ]]; then
-            sudo chown -R "$(id -u):$(id -g)" "$ROS2_MBT_PODMAN_BUILD_CACHE"
-          fi
-
-      - name: Stop Podman environment
-        if: always()
-        run: nix develop --command just interop-podman stop
+    uses: ./.github/workflows/ros2-podman-interop.yml
+    with:
+      image_source: build
 
   promote-main-image:
-    needs: [verify, test-published-image]
+    needs: [moonbit-verify, rmw-tests, test-published-image]
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       packages: write
     steps:

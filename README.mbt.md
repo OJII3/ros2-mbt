@@ -321,7 +321,6 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 
 ```sh
 nix develop
-moon update
 ```
 
 Run formatting, type checking, and native tests:
