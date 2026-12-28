@@ -426,6 +426,104 @@ test "SEDP endpoint type hash ignores unrelated non-UTF-8 user data" {
 }
 
 ///|
+test "SEDP endpoint service type hash parses independent USER_DATA entries" {
+  let endpoint_guid = sedp_test_guid(0xC2).unwrap()
+  let endpoint = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  assert_eq(endpoint.service_type_hash(), Ok(None))
+  endpoint.add_parameter(
+    @discovery.qos_user_data(
+      b"typehash=RIHS01_endpoint;sertypehash=RIHS01_service;",
+    ),
+  )
+  assert_eq(endpoint.type_hash(), Ok(Some("RIHS01_endpoint")))
+  assert_eq(endpoint.service_type_hash(), Ok(Some("RIHS01_service")))
+}
+
+///|
+test "SEDP endpoint service type hash validates malformed entries independently" {
+  let endpoint_guid = sedp_test_guid(0xC2).unwrap()
+  let missing_value = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  missing_value.add_parameter(@discovery.qos_user_data(b"sertypehash="))
+  assert_true(missing_value.service_type_hash() is Err(_))
+  assert_eq(missing_value.type_hash(), Ok(None))
+
+  let non_utf8_value = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  non_utf8_value.add_parameter(@discovery.qos_user_data(b"sertypehash=\xFF;"))
+  assert_true(non_utf8_value.service_type_hash() is Err(_))
+
+  let extra_equals = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  extra_equals.add_parameter(
+    @discovery.qos_user_data(b"sertypehash=RIHS01_a=b;"),
+  )
+  assert_true(extra_equals.service_type_hash() is Err(_))
+
+  let malformed_typehash = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  malformed_typehash.add_parameter(@discovery.qos_user_data(b"typehash="))
+  assert_eq(malformed_typehash.service_type_hash(), Ok(None))
+  assert_true(malformed_typehash.type_hash() is Err(_))
+}
+
+///|
+test "SEDP endpoint service type hash ignores unrelated non-UTF-8 user data" {
+  let endpoint_guid = sedp_test_guid(0xC2).unwrap()
+  let unrelated = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  unrelated.add_parameter(@discovery.qos_user_data(Bytes::from_array([0xFF])))
+  assert_eq(unrelated.service_type_hash(), Ok(None))
+
+  let mixed = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  mixed.add_parameter(
+    @discovery.qos_user_data(b"foo=\xFF;sertypehash=RIHS01_abc;"),
+  )
+  assert_eq(mixed.service_type_hash(), Ok(Some("RIHS01_abc")))
+
+  let similar_key = @discovery.SedpEndpointData::new(
+    Publication,
+    endpoint_guid,
+    "rt/chatter",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  similar_key.add_parameter(
+    @discovery.qos_user_data(b"sertypehashx=RIHS01_abc;"),
+  )
+  assert_eq(similar_key.service_type_hash(), Ok(None))
+}
+
+///|
 test "SEDP parser rejects missing required fields" {
   let parameters = @core.ParameterList::new()
   parameters.add(

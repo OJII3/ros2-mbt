@@ -113,7 +113,7 @@ test "ROS workspace service hash includes nested request and response types" {
   assert_eq(
     workspace.service_type_hash(service),
     Ok(
-      "RIHS01_fccf83d6b43e472bd0d662b34e95bf20785b6aad52cb6a0f030cd5935766cd5b",
+      "RIHS01_1f13faa835c4a20f0217b7aad9c2e340ac9f440ef8e0d894f3e9927ee3b426b9",
     ),
   )
 }
@@ -214,7 +214,7 @@ test "ROS workspace service generation preserves primitive type hashes" {
   assert_eq(generated.split("pub const AddTwoInts_TYPE_HASH").count(), 2)
   assert_true(
     generated.contains(
-      "pub const AddTwoInts_TYPE_HASH : String = \"RIHS01_baab5d12c15b0dbfdde3e778fa22481c0ef1c02268debebacff3ef350edce27e\"",
+      "pub const AddTwoInts_TYPE_HASH : String = \"RIHS01_e118de6bf5eeb66a2491b5bda11202e7b68f198d6f67922cf30364858239c81a\"",
     ),
   )
 }

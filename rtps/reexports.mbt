@@ -162,6 +162,7 @@ pub using @discovery {
   qos_resource_limits,
   qos_type_max_size_serialized,
   qos_user_data,
+  qos_user_data_type_hashes,
   qos_user_data_type_hash,
   sender_control_count,
   sender_control_counts,

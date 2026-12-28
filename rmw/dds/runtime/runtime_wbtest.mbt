@@ -1169,7 +1169,8 @@ async test "runtime handle GIDs and subscription sample metadata match graph and
       let info = taken.info()
       assert_eq(info.writer_gid(), publisher.gid())
       assert_eq(info.sequence_number(), 1L)
-      assert_eq(info.source_timestamp_ns(), info.reception_timestamp_ns())
+      assert_true(info.source_timestamp_ns() > 0L)
+      assert_true(info.source_timestamp_ns() <= info.reception_timestamp_ns())
       assert_true(info.reception_timestamp_ns() > 0L)
       assert_true(subscription.try_take_with_info().unwrap() is None)
       subscription.close().unwrap()
@@ -1241,8 +1242,9 @@ async test "runtime service GIDs and request and response metadata" {
       assert_eq(request_sample.request_id().sequence_number(), 1L)
       let request_info = request_sample.info()
       assert_eq(request_info.writer_gid(), client.gid())
-      assert_eq(
-        request_info.source_timestamp_ns(),
+      assert_true(request_info.source_timestamp_ns() > 0L)
+      assert_true(
+        request_info.source_timestamp_ns() <=
         request_info.reception_timestamp_ns(),
       )
       service.respond(request_sample.request(), b"response").unwrap()
@@ -1260,8 +1262,9 @@ async test "runtime service GIDs and request and response metadata" {
       let response_info = response.sample_info()
       assert_eq(response_info.writer_gid(), service.gid())
       assert_eq(response_info.sequence_number(), 1L)
-      assert_eq(
-        response_info.source_timestamp_ns(),
+      assert_true(response_info.source_timestamp_ns() > 0L)
+      assert_true(
+        response_info.source_timestamp_ns() <=
         response_info.reception_timestamp_ns(),
       )
       service.close().unwrap()

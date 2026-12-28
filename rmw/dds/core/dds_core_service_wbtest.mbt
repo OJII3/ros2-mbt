@@ -583,6 +583,67 @@ test "DdsCore service options and unknown ids are validated" {
 }
 
 ///|
+test "DdsCore service options validate the service type hash and expose it in the graph" {
+  let peer = core_service_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  let bad_service_hash = @rmw.ServiceOptions::new(
+    "/add_two_ints",
+    "example_interfaces/srv/AddTwoInts",
+    "",
+    "",
+    @rmw.Qos::services_default(),
+    service_type_hash="not-a-rihs01-hash",
+  )
+  match peer.core.create_client(bad_service_hash, 0L) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("an invalid service type hash must be rejected")
+  }
+  match peer.core.create_service(bad_service_hash, 0L) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("an invalid service type hash must be rejected")
+  }
+  let service_hash = "RIHS01_e118de6bf5eeb66a2491b5bda11202e7b68f198d6f67922cf30364858239c81a"
+  let client_options = @rmw.ServiceOptions::new(
+    "/add_two_ints",
+    "example_interfaces/srv/AddTwoInts",
+    "",
+    "",
+    @rmw.Qos::services_default(),
+    service_type_hash=service_hash,
+  )
+  let service_options = @rmw.ServiceOptions::new(
+    "/add_two_ints",
+    "example_interfaces/srv/AddTwoInts",
+    "",
+    "",
+    @rmw.Qos::services_default(),
+    service_type_hash=service_hash,
+  )
+  let client_id = peer.core.create_client(client_options, 0L).unwrap()
+  let service_id = peer.core.create_service(service_options, 0L).unwrap()
+  let local_endpoints = peer.core.local_endpoints()
+  assert_eq(local_endpoints.length(), 4)
+  for endpoint in local_endpoints {
+    assert_eq(endpoint.service_type_hash(), Ok(Some(service_hash)))
+  }
+  let graph = peer.core.graph()
+  let clients = graph.clients_info_by_service("/add_two_ints")
+  assert_eq(clients.length(), 1)
+  assert_eq(clients[0].type_hash(), service_hash)
+  let services = graph.services_info_by_service("/add_two_ints")
+  assert_eq(services.length(), 1)
+  assert_eq(services[0].type_hash(), service_hash)
+  peer.core.close_client(client_id).unwrap()
+  peer.core.close_service(service_id).unwrap()
+  peer.core.close(1000L).unwrap()
+}
+
+///|
 test "DdsCore service request deadline expiry emits an event and drops late responses" {
   let (client, server, client_id, service_id) = core_service_test_matched(
     @rtps_core.VendorId::new(1, 15),
@@ -855,7 +916,7 @@ test "DdsCore service request and response metadata carry request ids" {
   let request_info = request_sample.info()
   assert_eq(request_info.writer_gid(), client_request_writer)
   assert_eq(request_info.sequence_number(), 1L)
-  assert_eq(request_info.source_timestamp_ns(), 2000L * 1_000_000L)
+  assert_eq(request_info.source_timestamp_ns(), 1000L * 1_000_000L)
   assert_eq(request_info.reception_timestamp_ns(), 2000L * 1_000_000L)
   server.core
   .respond(service_id, request_sample.request(), b"response", 3000L)
@@ -872,7 +933,7 @@ test "DdsCore service request and response metadata carry request ids" {
   let response_info = response.sample_info()
   assert_eq(response_info.writer_gid(), service_response_writer)
   assert_eq(response_info.sequence_number(), 1L)
-  assert_eq(response_info.source_timestamp_ns(), 4000L * 1_000_000L)
+  assert_eq(response_info.source_timestamp_ns(), 3000L * 1_000_000L)
   assert_eq(response_info.reception_timestamp_ns(), 4000L * 1_000_000L)
   match client.core.client_request_writer_gid(99UL) {
     Err(error) => assert_eq(error.kind(), NotFound)
@@ -958,4 +1019,199 @@ test "DdsCore relaxed requests respect the issued request capacity" {
     Err(error) => assert_eq(error.kind(), CapacityExceeded)
     Ok(_) => fail("the issued request table must stay bounded")
   }
+}
+
+///|
+test "DdsCore service endpoints accept finite lifespan and keep profile limits" {
+  let client = core_service_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  let server = core_service_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    core_test_discovery_locator(1U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  client.core.start(0L).unwrap()
+  server.core.start(0L).unwrap()
+  core_test_pump(client, server, 0L)
+  let qos = @rmw.Qos::services_default().with_lifespan(
+    @rmw.Duration::from_seconds(1),
+  )
+  let options = @rmw.ServiceOptions::new(
+    "/finite_lifespan_service", "example_interfaces/srv/AddTwoInts", "", "", qos,
+  )
+  let client_id = client.core.create_client(options, 0L).unwrap()
+  let service_id = server.core.create_service(options, 0L).unwrap()
+  core_test_pump(client, server, 0L)
+  assert_eq(client.core.client_matched_server_count(client_id).unwrap(), 1)
+  assert_eq(server.core.service_matched_client_count(service_id).unwrap(), 1)
+  let request_gid = client.core.client_request_writer_gid(client_id).unwrap()
+  let mut found_finite = false
+  for endpoint in client.core.local_endpoints() {
+    if endpoint.endpoint_guid() == request_gid {
+      assert_eq(endpoint.qos().unwrap().lifespan_seconds(), 1)
+      found_finite = true
+    }
+  }
+  assert_true(found_finite)
+  let bad_options = @rmw.ServiceOptions::new(
+    "/finite_lifespan_service",
+    "example_interfaces/srv/AddTwoInts",
+    "",
+    "",
+    @rmw.Qos::services_default().with_depth(11),
+  )
+  match server.core.create_service(bad_options, 0L) {
+    Err(error) => assert_eq(error.kind(), Unsupported)
+    Ok(_) => fail("a non-default service QoS profile must still fail")
+  }
+  client.core.close(1000L).unwrap()
+  server.core.close(1000L).unwrap()
+}
+
+///|
+test "DdsCore service finite lifespan drops expired requests and responses" {
+  let client = core_service_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  let server = core_service_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    core_test_discovery_locator(1U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  client.core.start(0L).unwrap()
+  server.core.start(0L).unwrap()
+  core_test_pump(client, server, 0L)
+  let qos = @rmw.Qos::services_default().with_lifespan(
+    @rmw.Duration::from_seconds(1),
+  )
+  let options = @rmw.ServiceOptions::new(
+    "/finite_lifespan_service", "example_interfaces/srv/AddTwoInts", "", "", qos,
+  )
+  let client_id = client.core.create_client(options, 0L).unwrap()
+  let service_id = server.core.create_service(options, 0L).unwrap()
+  core_test_pump(client, server, 0L)
+  ignore(client.core.take_events())
+  ignore(server.core.take_events())
+  let _stale_token = client.core
+    .request(client_id, b"stale request", 1000L)
+    .unwrap()
+  core_test_pump(client, server, 2500L)
+  assert_eq(
+    server.core.service_pending_request_count_at(service_id, 2500L).unwrap(),
+    0,
+  )
+  assert_true(
+    server.core.take_request_now_with_info_at(service_id, 2500L).unwrap()
+    is None,
+  )
+  let token = client.core.request(client_id, b"fresh request", 3000L).unwrap()
+  core_test_pump(client, server, 3000L)
+  let request = match
+    server.core.take_request_now_with_info_at(service_id, 3000L).unwrap() {
+    Some(value) => value
+    None => fail("expected the fresh request to reach the service server")
+  }
+  assert_eq(request.request().payload(), b"fresh request")
+  server.core
+  .respond(service_id, request.request(), b"stale response", 3000L)
+  .unwrap()
+  core_test_pump(server, client, 4500L)
+  assert_eq(
+    client.core.client_pending_response_count_at(client_id, 4500L).unwrap(),
+    0,
+  )
+  assert_true(
+    client.core.take_response_now(client_id, token, 4500L).unwrap() is None,
+  )
+  client.core.close(5000L).unwrap()
+  server.core.close(5000L).unwrap()
+}
+
+///|
+test "DdsCore service lifespan prunes queues at query time and schedules deadline" {
+  let client = core_service_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  let server = core_service_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    core_test_discovery_locator(1U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  client.core.start(0L).unwrap()
+  server.core.start(0L).unwrap()
+  core_test_pump(client, server, 0L)
+  let qos = @rmw.Qos::services_default().with_lifespan(
+    @rmw.Duration::new(0UL, 500_000_000UL),
+  )
+  let options = @rmw.ServiceOptions::new(
+    "/finite_lifespan_service", "example_interfaces/srv/AddTwoInts", "", "", qos,
+  )
+  let client_id = client.core.create_client(options, 0L).unwrap()
+  let service_id = server.core.create_service(options, 0L).unwrap()
+  core_test_pump(client, server, 0L)
+  client.core.on_deadline(1000L).unwrap()
+  server.core.on_deadline(1000L).unwrap()
+  let _first_token = client.core
+    .request(client_id, b"first request", 1100L)
+    .unwrap()
+  core_test_pump(client, server, 1100L)
+  assert_eq(server.core.next_deadline_ms().unwrap(), 1600L)
+  assert_eq(
+    server.core.service_pending_request_count_at(service_id, 1599L).unwrap(),
+    1,
+  )
+  assert_true(
+    server.core.take_request_now_with_info_at(service_id, 1600L).unwrap()
+    is None,
+  )
+  assert_eq(
+    server.core.service_pending_request_count_at(service_id, 1600L).unwrap(),
+    0,
+  )
+  let token = client.core.request(client_id, b"second request", 2000L).unwrap()
+  core_test_pump(client, server, 2000L)
+  let request = match
+    server.core.take_request_now_with_info_at(service_id, 2000L).unwrap() {
+    Some(value) => value
+    None => fail("expected the second request to reach the service server")
+  }
+  server.core
+  .respond(service_id, request.request(), b"response", 2000L)
+  .unwrap()
+  core_test_pump(server, client, 2000L)
+  client.core.on_deadline(2000L).unwrap()
+  client.core.on_deadline(2100L).unwrap()
+  assert_eq(client.core.next_deadline_ms().unwrap(), 2500L)
+  assert_eq(
+    client.core.client_pending_response_count_at(client_id, 2499L).unwrap(),
+    1,
+  )
+  assert_eq(
+    client.core.client_pending_response_count_at(client_id, 2500L).unwrap(),
+    0,
+  )
+  assert_true(
+    client.core.take_response_now(client_id, token, 2500L).unwrap() is None,
+  )
+  client.core.close(3000L).unwrap()
+  server.core.close(3000L).unwrap()
 }

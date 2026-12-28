@@ -179,22 +179,6 @@ static int64_t mbt_clamp_depth(size_t depth)
   return (int64_t)depth;
 }
 
-static void mbt_qos_lifespan_for_unenforced_backend(
-  const rmw_time_t *in, uint64_t *sec, uint64_t *nsec)
-{
-  const uint64_t infinite_sec = 9223372036ULL;
-  const uint64_t infinite_nsec = 854775807ULL;
-  bool unspecified = in->sec == 0 && in->nsec == 0;
-  bool infinite = in->sec == infinite_sec && in->nsec == infinite_nsec;
-  if (unspecified || infinite) {
-    *sec = in->sec;
-    *nsec = in->nsec;
-    return;
-  }
-  *sec = infinite_sec;
-  *nsec = infinite_nsec;
-}
-
 static void mbt_normalize_qos(const rmw_qos_profile_t *in, mbt_qos_fields_t *out)
 {
   memset(out, 0, sizeof(*out));
@@ -264,11 +248,8 @@ static void mbt_normalize_qos(const rmw_qos_profile_t *in, mbt_qos_fields_t *out
   out->fields[MBT_QOS_DEPTH] = depth;
   out->fields[MBT_QOS_DEADLINE_SEC] = (int64_t)in->deadline.sec;
   out->fields[MBT_QOS_DEADLINE_NSEC] = (int64_t)in->deadline.nsec;
-  uint64_t lifespan_sec;
-  uint64_t lifespan_nsec;
-  mbt_qos_lifespan_for_unenforced_backend(&in->lifespan, &lifespan_sec, &lifespan_nsec);
-  out->fields[MBT_QOS_LIFESPAN_SEC] = (int64_t)lifespan_sec;
-  out->fields[MBT_QOS_LIFESPAN_NSEC] = (int64_t)lifespan_nsec;
+  out->fields[MBT_QOS_LIFESPAN_SEC] = (int64_t)in->lifespan.sec;
+  out->fields[MBT_QOS_LIFESPAN_NSEC] = (int64_t)in->lifespan.nsec;
   out->fields[MBT_QOS_LIVELINESS] = liveliness;
   out->fields[MBT_QOS_LEASE_SEC] = (int64_t)in->liveliness_lease_duration.sec;
   out->fields[MBT_QOS_LEASE_NSEC] = (int64_t)in->liveliness_lease_duration.nsec;
@@ -2099,6 +2080,8 @@ rmw_service_t * rmw_create_service(
     mbt_ts_message_type_hash(&service->request_type_support);
   const char * response_hash =
     mbt_ts_message_type_hash(&service->response_type_support);
+  const char * service_hash =
+    mbt_ts_service_type_hash(&service->service_type_support);
   if (type_name == NULL) {
     rcutils_allocator_t allocator = rcutils_get_default_allocator();
     allocator.deallocate(service->service_name, allocator.state);
@@ -2121,6 +2104,7 @@ rmw_service_t * rmw_create_service(
   cmd->in_str[1] = type_name;
   cmd->in_str[2] = request_hash != NULL ? request_hash : "";
   cmd->in_str[3] = response_hash != NULL ? response_hash : "";
+  cmd->in_str[4] = service_hash != NULL ? service_hash : "";
   int32_t ret = mbt_rmw_cmd_run(cmd);
   if (ret != MBT_RET_OK) {
     mbt_set_cmd_error(cmd);
@@ -2250,6 +2234,8 @@ rmw_client_t * rmw_create_client(
     mbt_ts_message_type_hash(&client->request_type_support);
   const char * response_hash =
     mbt_ts_message_type_hash(&client->response_type_support);
+  const char * service_hash =
+    mbt_ts_service_type_hash(&client->service_type_support);
   if (type_name == NULL) {
     rcutils_allocator_t allocator = rcutils_get_default_allocator();
     allocator.deallocate(client->service_name, allocator.state);
@@ -2272,6 +2258,7 @@ rmw_client_t * rmw_create_client(
   cmd->in_str[1] = type_name;
   cmd->in_str[2] = request_hash != NULL ? request_hash : "";
   cmd->in_str[3] = response_hash != NULL ? response_hash : "";
+  cmd->in_str[4] = service_hash != NULL ? service_hash : "";
   int32_t ret = mbt_rmw_cmd_run(cmd);
   if (ret != MBT_RET_OK) {
     mbt_set_cmd_error(cmd);

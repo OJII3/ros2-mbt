@@ -274,6 +274,13 @@ void test_service()
     std::strcmp(mbt_ts_service_type_name(&service), "example_interfaces/srv/AddTwoInts") == 0);
   const char * service_hash = mbt_ts_service_type_hash(&service);
   check_hash_prefix(service_hash, "example_interfaces/srv/AddTwoInts");
+  CHECK(service_hash != nullptr);
+  if (service_hash != nullptr) {
+    CHECK(
+      std::strcmp(
+        service_hash,
+        "RIHS01_e118de6bf5eeb66a2491b5bda11202e7b68f198d6f67922cf30364858239c81a") == 0);
+  }
 
   mbt_ts_message_t request_handle{};
   mbt_ts_message_t response_handle{};

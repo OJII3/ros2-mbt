@@ -75,7 +75,9 @@ struct TestAddTwoIntsResponse {
 }
 
 ///|
-fn test_add_two_ints_service_type() -> @ros_endpoints.RosServiceType[
+fn test_add_two_ints_service_type(
+  service_type_hash~ : String = "",
+) -> @ros_endpoints.RosServiceType[
   TestAddTwoIntsRequest,
   TestAddTwoIntsResponse,
 ] {
@@ -160,6 +162,11 @@ fn test_add_two_ints_service_type() -> @ros_endpoints.RosServiceType[
     fn(reader : @cdr.Reader) { reader.read_i64().map(fn(sum) { { sum, } }) },
   ).unwrap()
   @ros_endpoints.RosServiceType::from_name(
-    "/add_two_ints", "example_interfaces", "AddTwoInts", request_type, response_type,
+    "/add_two_ints",
+    "example_interfaces",
+    "AddTwoInts",
+    request_type,
+    response_type,
+    service_type_hash~,
   ).unwrap()
 }

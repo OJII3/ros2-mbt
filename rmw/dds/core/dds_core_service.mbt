@@ -163,20 +163,20 @@ fn core_service_optional_type_hash(
 fn core_resolve_service_options(
   options : @rmw.ServiceOptions,
 ) -> Result[
-  (@ros_endpoints.RosService, @rtps_discovery.SedpQos, String?, String?),
+  (
+    @ros_endpoints.RosService,
+    @rtps_discovery.SedpQos,
+    String?,
+    String?,
+    String?,
+  ),
   @errors.RosError,
 ] {
   let qos = options.qos()
-  let lifespan = qos.lifespan()
-  if !lifespan.is_unspecified() && !lifespan.is_infinite() {
-    return Err(
-      @errors.RosError::unsupported(
-        "finite lifespan is unsupported for services: the DDS backend does not enforce lifespan",
-      ),
-    )
-  }
   let parameters_qos = @rmw.Qos::new(Reliable, Volatile, KeepLast, 1000)
-  if qos != @rmw.Qos::services_default() && qos != parameters_qos {
+  let qos_without_lifespan = qos.with_lifespan(@rmw.Duration::unspecified())
+  if qos_without_lifespan != @rmw.Qos::services_default() &&
+    qos_without_lifespan != parameters_qos {
     return Err(
       @errors.RosError::unsupported(
         "only the service default and parameters QoS profiles are supported for services",
@@ -215,7 +215,12 @@ fn core_resolve_service_options(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok((service, sedp_qos, request_hash, response_hash))
+  let service_hash = match
+    core_service_optional_type_hash(options.service_type_hash()) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok((service, sedp_qos, request_hash, response_hash, service_hash))
 }
 
 ///|
@@ -226,6 +231,7 @@ fn core_build_service_local_endpoint(
   endpoint_guid : @rtps_core.Guid,
   sedp_qos : @rtps_discovery.SedpQos,
   type_hash : String?,
+  service_type_hash : String?,
   related_guid : @rtps_core.Guid,
   participant_guid : @rtps_core.Guid,
   locators : Array[@rtps_core.Locator],
@@ -239,6 +245,7 @@ fn core_build_service_local_endpoint(
           endpoint_guid,
           qos=sedp_qos,
           type_hash?,
+          service_type_hash?,
           related_endpoint=related_guid,
         ) {
         Ok(value) => value
@@ -252,6 +259,7 @@ fn core_build_service_local_endpoint(
           endpoint_guid,
           qos=sedp_qos,
           type_hash?,
+          service_type_hash?,
           related_endpoint=related_guid,
         ) {
         Ok(value) => value
@@ -268,6 +276,20 @@ fn core_build_service_local_endpoint(
 ///|
 fn DdsCore::find_service_client_index(self : DdsCore, id : UInt64) -> Int32? {
   self.service_clients.search_by(fn(client) { client.id == id })
+}
+
+///|
+fn DdsCore::subscription_lifespan_ns(
+  self : DdsCore,
+  subscription_id : UInt64,
+) -> Int64? {
+  match
+    self.subscriptions.search_by(fn(subscription) {
+      subscription.id == subscription_id
+    }) {
+    Some(index) => self.subscriptions[index].lifespan_ns
+    None => None
+  }
 }
 
 ///|
@@ -381,7 +403,7 @@ pub fn DdsCore::create_client(
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
-  let (service, sedp_qos, request_hash, response_hash) = match
+  let (service, sedp_qos, request_hash, response_hash, service_hash) = match
     core_resolve_service_options(options) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -405,6 +427,7 @@ pub fn DdsCore::create_client(
       request_guid,
       sedp_qos,
       request_hash,
+      service_hash,
       response_guid,
       self.participant_guid(),
       self.user_locators,
@@ -420,6 +443,7 @@ pub fn DdsCore::create_client(
       response_guid,
       sedp_qos,
       response_hash,
+      service_hash,
       request_guid,
       self.participant_guid(),
       self.user_locators,
@@ -491,7 +515,7 @@ pub fn DdsCore::create_service(
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
-  let (service, sedp_qos, request_hash, response_hash) = match
+  let (service, sedp_qos, request_hash, response_hash, service_hash) = match
     core_resolve_service_options(options) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -515,6 +539,7 @@ pub fn DdsCore::create_service(
       request_guid,
       sedp_qos,
       request_hash,
+      service_hash,
       response_guid,
       self.participant_guid(),
       self.user_locators,
@@ -530,6 +555,7 @@ pub fn DdsCore::create_service(
       response_guid,
       sedp_qos,
       response_hash,
+      service_hash,
       request_guid,
       self.participant_guid(),
       self.user_locators,
@@ -817,6 +843,7 @@ pub fn DdsCore::take_response_now_with_info(
   if client.closed {
     return Err(@errors.RosError::invalid_state("the service client is closed"))
   }
+  ignore(core_prune_client_responses(client, now_ms))
   let token_bytes = token.to_bytes()
   let token_data = match core_service_token_decode(token_bytes) {
     Ok(value) => value
@@ -939,6 +966,21 @@ pub fn DdsCore::take_request_now_with_info(
   self : DdsCore,
   service_id : UInt64,
 ) -> Result[ServiceRequestSample?, @errors.RosError] {
+  self.take_request_now_with_info_at(service_id, self.last_now_ms)
+}
+
+///|
+/// Take the oldest unexpired pending request at `now_ms`.
+///
+/// Errors match `take_request_now`; requests whose lifespan elapsed at
+/// `now_ms` are discarded. Updates the core's last clock time to `now_ms`,
+/// which later calls that omit a time use.
+pub fn DdsCore::take_request_now_with_info_at(
+  self : DdsCore,
+  service_id : UInt64,
+  now_ms : Int64,
+) -> Result[ServiceRequestSample?, @errors.RosError] {
+  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -953,6 +995,7 @@ pub fn DdsCore::take_request_now_with_info(
   if server.closed {
     return Err(@errors.RosError::invalid_state("the service server is closed"))
   }
+  ignore(core_prune_server_requests(server, now_ms))
   if server.pending_requests.length() == 0 {
     return Ok(None)
   }
@@ -1224,6 +1267,19 @@ pub fn DdsCore::service_pending_request_count(
   self : DdsCore,
   id : UInt64,
 ) -> Result[Int32, @errors.RosError] {
+  self.service_pending_request_count_at(id, self.last_now_ms)
+}
+
+///|
+/// Return the number of unexpired pending requests at `now_ms`.
+/// Updates the core's last clock time to `now_ms`, which later calls that omit
+/// a time use.
+pub fn DdsCore::service_pending_request_count_at(
+  self : DdsCore,
+  id : UInt64,
+  now_ms : Int64,
+) -> Result[Int32, @errors.RosError] {
+  self.last_now_ms = now_ms
   let index = match self.find_service_server_index(id) {
     Some(value) => value
     None =>
@@ -1231,7 +1287,9 @@ pub fn DdsCore::service_pending_request_count(
         @errors.RosError::not_found("the service server is not registered"),
       )
   }
-  Ok(self.service_servers[index].pending_requests.length())
+  let server = self.service_servers[index]
+  ignore(core_prune_server_requests(server, now_ms))
+  Ok(server.pending_requests.length())
 }
 
 ///|
@@ -1239,6 +1297,19 @@ pub fn DdsCore::client_pending_response_count(
   self : DdsCore,
   id : UInt64,
 ) -> Result[Int32, @errors.RosError] {
+  self.client_pending_response_count_at(id, self.last_now_ms)
+}
+
+///|
+/// Return the number of unexpired pending responses at `now_ms`.
+/// Updates the core's last clock time to `now_ms`, which later calls that omit
+/// a time use.
+pub fn DdsCore::client_pending_response_count_at(
+  self : DdsCore,
+  id : UInt64,
+  now_ms : Int64,
+) -> Result[Int32, @errors.RosError] {
+  self.last_now_ms = now_ms
   let index = match self.find_service_client_index(id) {
     Some(value) => value
     None =>
@@ -1246,7 +1317,9 @@ pub fn DdsCore::client_pending_response_count(
         @errors.RosError::not_found("the service client is not registered"),
       )
   }
-  Ok(self.service_clients[index].responses.length())
+  let client = self.service_clients[index]
+  ignore(core_prune_client_responses(client, now_ms))
+  Ok(client.responses.length())
 }
 
 ///|
@@ -1454,6 +1527,14 @@ fn DdsCore::handle_service_client_response(
   if client.closed {
     return
   }
+  let expires_at_ns = core_source_expires_at_ns(
+    source_timestamp_ns,
+    self.subscription_lifespan_ns(client.response_subscription_id),
+  )
+  if core_expired_at(expires_at_ns, now_ms) {
+    return
+  }
+  ignore(core_prune_client_responses(client, now_ms))
   let mut matched_token : Bytes? = None
   let mut matched_payload : Bytes? = None
   for index in 0..<client.issued.length() {
@@ -1513,7 +1594,7 @@ fn DdsCore::handle_service_client_response(
     source_timestamp_ns,
     now_ms * 1_000_000L,
   )
-  client.responses.push({ token: token_bytes, payload, info, })
+  client.responses.push({ token: token_bytes, payload, info, expires_at_ns, })
   self.events.push(
     ResponseAvailable(client.id, @rmw.RequestToken::new(token_bytes)),
   )
@@ -1532,6 +1613,14 @@ fn DdsCore::handle_service_server_request(
   if server.closed {
     return
   }
+  let expires_at_ns = core_source_expires_at_ns(
+    source_timestamp_ns,
+    self.subscription_lifespan_ns(server.request_subscription_id),
+  )
+  if core_expired_at(expires_at_ns, now_ms) {
+    return
+  }
+  ignore(core_prune_server_requests(server, now_ms))
   let wire_format = self.service_wire_format_for_reader_target(target)
   let identity = match data.sample_identity(target.endpoint_guid.prefix()) {
     Ok(value) => value
@@ -1595,6 +1684,6 @@ fn DdsCore::handle_service_server_request(
     source_timestamp_ns,
     now_ms * 1_000_000L,
   )
-  server.pending_requests.push({ payload, token, info, })
+  server.pending_requests.push({ payload, token, info, expires_at_ns, })
   self.events.push(RequestAvailable(server.id))
 }

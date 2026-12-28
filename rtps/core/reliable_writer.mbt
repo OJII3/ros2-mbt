@@ -75,6 +75,7 @@ pub struct ReliablePreparedWrite {
   priv fragment_count : Int32
   priv key : Guid?
   priv bytes : Int32
+  priv timestamp_ns : Int64?
 }
 
 ///|
@@ -144,6 +145,7 @@ priv struct ReliableWriterHistoryEntry {
   fragment_count : Int32
   key : Guid?
   bytes : Int32
+  timestamp_ns : Int64?
 }
 
 ///|
@@ -494,6 +496,7 @@ fn ReliableDataWriterState::prepare_data_internal(
   self : ReliableDataWriterState,
   data : DataSubmessage,
   key : Guid?,
+  timestamp_ns : Int64?,
 ) -> Result[ReliablePreparedWrite, @errors.RosError] {
   if self.sequence_exhausted {
     return Err(
@@ -575,28 +578,43 @@ fn ReliableDataWriterState::prepare_data_internal(
     fragment_count,
     key,
     bytes,
+    timestamp_ns,
   })
 }
 
 ///|
+/// Prepare a write without advancing the sequence number or mutating history.
+///
+/// `timestamp_ns` is an optional Unix epoch source timestamp in nanoseconds.
+/// When present, generated messages carry the same original write time,
+/// including retransmissions and fragments.
 pub fn ReliableDataWriterState::prepare_write(
   self : ReliableDataWriterState,
   serialized_payload : Bytes,
   related_sample_identity? : SampleIdentity,
+  timestamp_ns? : Int64,
 ) -> Result[ReliablePreparedWrite, @errors.RosError] {
   self.prepare_write_at(
     self.next_sequence_number,
     serialized_payload,
     related_sample_identity?,
+    timestamp_ns?,
   )
 }
 
 ///|
+/// Prepare a write with an explicit sequence number and optional Unix epoch
+/// source timestamp in nanoseconds.
+///
+/// Passing `timestamp_ns` attaches an INFO_TS with that original write time to
+/// DATA and DATA_FRAG messages, including retransmissions. Errors and history
+/// checks match `prepare_data`.
 pub fn ReliableDataWriterState::prepare_write_at(
   self : ReliableDataWriterState,
   sequence_number : Int64,
   serialized_payload : Bytes,
   related_sample_identity? : SampleIdentity,
+  timestamp_ns? : Int64,
 ) -> Result[ReliablePreparedWrite, @errors.RosError] {
   if sequence_number < 1L {
     return Err(
@@ -615,21 +633,27 @@ pub fn ReliableDataWriterState::prepare_write_at(
     Some(identity) => data.with_related_sample_identity(identity)
     None => data
   }
-  self.prepare_data_internal(data, None)
+  self.prepare_data_internal(data, None, timestamp_ns)
 }
 
 ///|
-/// The optional key replaces any previously retained sample with the same key.
+/// Prepare a DATA write from an explicit submessage.
+///
+/// The optional key replaces any previously retained sample with the same key,
+/// and `timestamp_ns` is an optional Unix epoch source timestamp in nanoseconds
+/// attached to generated DATA and DATA_FRAG messages. Capacity failures return
+/// `CapacityExceeded` without mutating history or the sequence number.
 pub fn ReliableDataWriterState::prepare_data(
   self : ReliableDataWriterState,
   data : DataSubmessage,
   key? : Guid,
+  timestamp_ns? : Int64,
 ) -> Result[ReliablePreparedWrite, @errors.RosError] {
   let key = match key {
     Some(value) => Some(value)
     None => None
   }
-  self.prepare_data_internal(data, key)
+  self.prepare_data_internal(data, key, timestamp_ns)
 }
 
 ///|
@@ -768,6 +792,7 @@ pub fn ReliableDataWriterState::commit_write(
     fragment_count: prepared.fragment_count,
     key: prepared.key,
     bytes,
+    timestamp_ns: prepared.timestamp_ns,
   })
   self.history_total_bytes += bytes
   match prepared.key {
@@ -825,7 +850,13 @@ fn ReliableDataWriterState::fragment_message_for_entry(
   } else {
     fragment
   }
-  Ok(fragment.to_message(self.guid_prefix, self.vendor_id))
+  let message = fragment.to_message(self.guid_prefix, self.vendor_id)
+  Ok(
+    match entry.timestamp_ns {
+      Some(timestamp_ns) => message_with_info_timestamp(message, timestamp_ns)
+      None => message
+    },
+  )
 }
 
 ///|
@@ -835,7 +866,13 @@ fn ReliableDataWriterState::entry_messages(
 ) -> Result[Array[Message], @errors.RosError] {
   let messages : Array[Message] = []
   if !entry.fragmented {
-    messages.push(entry.data.to_message(self.guid_prefix, self.vendor_id))
+    let message = entry.data.to_message(self.guid_prefix, self.vendor_id)
+    messages.push(
+      match entry.timestamp_ns {
+        Some(timestamp_ns) => message_with_info_timestamp(message, timestamp_ns)
+        None => message
+      },
+    )
     return Ok(messages)
   }
   for fragment_number in 1..<=entry.fragment_count {
@@ -861,7 +898,74 @@ pub fn ReliableDataWriterState::messages_for_prepared(
     fragment_count: prepared.fragment_count,
     key: prepared.key,
     bytes: prepared.bytes,
+    timestamp_ns: prepared.timestamp_ns,
   })
+}
+
+///|
+/// Remove retained history entries written at or before `cutoff_ns`.
+///
+/// Entries without a source timestamp are kept. Byte accounting and keyed
+/// history sizes are updated, committed sequence bounds are unchanged, and
+/// later ACKNACK requests for removed sequences produce GAP messages. Returns
+/// the number of removed entries.
+pub fn ReliableDataWriterState::expire_history_before(
+  self : ReliableDataWriterState,
+  cutoff_ns : Int64,
+) -> Int32 {
+  let history = self.history
+  let len = history.length()
+  let mut write = 0
+  let mut removed = 0
+  let mut removed_bytes = 0
+  for read in 0..<len {
+    let entry = history[read]
+    let expired = match entry.timestamp_ns {
+      Some(timestamp_ns) => timestamp_ns <= cutoff_ns
+      None => false
+    }
+    if expired {
+      removed += 1
+      removed_bytes += entry.bytes
+      match entry.key {
+        Some(key) => self.keyed_history_bytes.remove(key)
+        None => ()
+      }
+    } else {
+      if write != read {
+        history[write] = entry
+      }
+      write += 1
+    }
+  }
+  if removed > 0 {
+    self.compact_history(write)
+    self.history_total_bytes -= removed_bytes
+  }
+  removed
+}
+
+///|
+/// Return the earliest retained source timestamp in nanoseconds, or `None`
+/// when no retained entry carries one.
+pub fn ReliableDataWriterState::earliest_history_timestamp_ns(
+  self : ReliableDataWriterState,
+) -> Int64? {
+  let mut earliest : Int64? = None
+  for entry in self.history {
+    match entry.timestamp_ns {
+      Some(timestamp_ns) =>
+        match earliest {
+          Some(current) =>
+            if timestamp_ns < current {
+              earliest = Some(timestamp_ns)
+            }
+          None => earliest = Some(timestamp_ns)
+        }
+      None => ()
+    }
+  }
+  earliest
 }
 
 ///|

@@ -282,3 +282,74 @@ test "reliable writer history lookups handle boundaries and gaps" {
     .unwrap()
   assert_eq(retained_plan.messages().length(), 0)
 }
+
+///|
+test "reliable writer timestamps retransmissions and expires history" {
+  let (reader_id, writer_id) = writer_test_ids()
+  let config = {
+    ..writer_test_config(reader_id, writer_id),
+    history_policy: KeepAll,
+    max_history_samples: 8,
+    max_history_bytes: 4096,
+  }
+  let writer = @core.ReliableDataWriterState::new(config).unwrap()
+  let first_timestamp_ns = 1_000L * 1_000_000_000L
+  let second_timestamp_ns = first_timestamp_ns + 500_000_000L
+  let first = writer
+    .prepare_write(b"one", timestamp_ns=first_timestamp_ns)
+    .unwrap()
+  writer.commit_write(first).unwrap()
+  let second = writer
+    .prepare_write(b"two", timestamp_ns=second_timestamp_ns)
+    .unwrap()
+  writer.commit_write(second).unwrap()
+  let history_messages = writer.history_messages().unwrap()
+  assert_eq(history_messages.length(), 2)
+  let first_submessages = history_messages[0].submessages()
+  assert_eq(first_submessages[0].id(), InfoTimestamp)
+  assert_eq(
+    @core.InfoTimestampSubmessage::from_submessage(first_submessages[0]).unwrap(),
+    @core.InfoTimestampSubmessage::from_unix_ns(first_timestamp_ns).unwrap(),
+  )
+  let ack = @core.AckNackSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    2U,
+    [0xC0000000U],
+    1U,
+  ).unwrap()
+  let before_expiry = writer.plan_acknack(None, ack).unwrap()
+  assert_eq(before_expiry.messages().length(), 2)
+  let retransmitted = before_expiry.messages()[1].submessages()
+  assert_eq(retransmitted[0].id(), InfoTimestamp)
+  assert_eq(
+    @core.InfoTimestampSubmessage::from_submessage(retransmitted[0]).unwrap(),
+    @core.InfoTimestampSubmessage::from_unix_ns(second_timestamp_ns).unwrap(),
+  )
+  assert_eq(writer.expire_history_before(first_timestamp_ns + 100_000_000L), 1)
+  assert_eq(writer.history_sequence_numbers(), [2L])
+  assert_eq(writer.history_bytes(), 20 + 3)
+  let after_partial_expiry = writer
+    .plan_acknack(None, ack, track_control=false)
+    .unwrap()
+  assert_eq(after_partial_expiry.messages().length(), 2)
+  assert_eq(
+    @core.GapSubmessage::from_submessage(
+      after_partial_expiry.messages()[0].submessages()[0],
+    )
+    .unwrap()
+    .contains_sequence(1L),
+    true,
+  )
+  assert_eq(writer.expire_history_before(second_timestamp_ns), 1)
+  assert_eq(writer.history_length(), 0)
+  assert_eq(writer.history_bytes(), 0)
+  let after_expiry = writer
+    .plan_acknack(None, ack, track_control=false)
+    .unwrap()
+  for message in after_expiry.messages() {
+    let submessage = message.submessages()[0]
+    assert_true(@core.GapSubmessage::from_submessage(submessage) is Ok(_))
+  }
+}

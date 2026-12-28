@@ -26,14 +26,6 @@ fn core_resolve_topic_options(
   (@ros_endpoints.RosTopic, @rtps_discovery.SedpQos, String?),
   @errors.RosError,
 ] {
-  let lifespan = qos.lifespan()
-  if !lifespan.is_unspecified() && !lifespan.is_infinite() {
-    return Err(
-      @errors.RosError::unsupported(
-        "finite lifespan is unsupported for user topics: the DDS backend does not enforce lifespan",
-      ),
-    )
-  }
   let sedp_qos = match sedp_qos_from_rmw(qos) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -186,8 +178,11 @@ fn CoreSubscription::matches_publication(
 ///
 /// The returned id identifies the publisher for `publish` and
 /// `close_publisher`. Volatile and transient-local durability are supported;
-/// a transient-local publisher retains its most recent payload and republishes
-/// it to each remote subscription that matches after the payload was published.
+/// a transient-local publisher retains its history and replays it to each
+/// remote subscription that matches after the samples were published. KEEP_LAST
+/// retains the most recent `depth` samples and KEEP_ALL retains all samples up
+/// to the writer history limits. A finite QoS lifespan removes samples from
+/// history and retransmission once it elapses.
 pub fn DdsCore::create_publisher(
   self : DdsCore,
   options : @rmw.PublisherOptions,
@@ -245,7 +240,8 @@ pub fn DdsCore::create_publisher(
 /// The returned id identifies the subscription for `take_now` and
 /// `close_subscription`. Volatile and transient-local durability are supported.
 /// KEEP_LAST queues drop the oldest sample on overflow; KEEP_ALL queues are
-/// bounded and report overflow through an event.
+/// bounded and report overflow through an event. A finite QoS lifespan
+/// discards samples whose source timestamp plus lifespan has elapsed.
 pub fn DdsCore::create_subscription(
   self : DdsCore,
   options : @rmw.SubscriptionOptions,
@@ -480,9 +476,9 @@ fn DdsCore::register_publisher(
     history_policy,
     max_history_samples,
     max_history_bytes,
+    lifespan_ns: core_sedp_lifespan_ns(sedp_qos),
     next_sequence_number: 1L,
-    last_payload: None,
-    last_payload_sequence: None,
+    history: [],
     targets: [],
     closed: false,
   }
@@ -490,7 +486,7 @@ fn DdsCore::register_publisher(
   self.publishers.push(publisher)
   let publisher_index = self.publishers.length() - 1
   let mut new_targets = false
-  match self.reconcile_publisher_at(publisher_index) {
+  match self.reconcile_publisher_at(publisher_index, now_ms) {
     Ok(added) => new_targets = added
     Err(message) => {
       self.publishers[publisher_index].closed = true
@@ -554,6 +550,7 @@ fn DdsCore::register_subscription(
     },
     queue_capacity,
     drop_oldest,
+    lifespan_ns: core_sedp_lifespan_ns(sedp_qos),
     queue: [],
     targets: [],
     closed: false,
@@ -637,6 +634,7 @@ pub fn DdsCore::close_publisher(
   if !publisher.closed {
     publisher.closed = true
     publisher.targets = []
+    publisher.history = []
   }
   let endpoint_guid = publisher.endpoint_guid
   match self.find_local_endpoint_index(endpoint_guid) {
@@ -731,7 +729,7 @@ fn DdsCore::reconcile_publishers(
   let mut added_target = false
   for index in 0..<self.publishers.length() {
     if !self.publishers[index].closed {
-      match self.reconcile_publisher_at(index) {
+      match self.reconcile_publisher_at(index, now_ms) {
         Ok(added) => if added { added_target = true }
         Err(message) => return Err(message)
       }
@@ -764,12 +762,14 @@ fn DdsCore::reconcile_subscriptions(
 fn DdsCore::reconcile_publisher_at(
   self : DdsCore,
   index : Int32,
+  now_ms : Int64,
 ) -> Result[Bool, @errors.RosError] {
   let publisher = self.publishers[index]
   if publisher.closed {
     publisher.targets = []
     return Ok(false)
   }
+  self.expire_publisher_lifespan(publisher, now_ms)
   let discovered = self.discovery_graph.find_subscriptions(
     publisher.dds_topic_name,
     publisher.dds_type_name,
@@ -813,8 +813,9 @@ fn DdsCore::reconcile_publisher_at(
       continue
     }
     let replay_sequence = if publisher.sedp_qos.durability() ==
-      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
-      publisher.last_payload_sequence
+      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL &&
+      publisher.history.length() > 0 {
+      Some(publisher.history[0].sequence_number)
     } else {
       None
     }
@@ -1032,6 +1033,60 @@ fn DdsCore::create_reader_target(
 }
 
 ///|
+fn core_publisher_history_check(
+  publisher : CorePublisher,
+  sample_bytes : Int32,
+) -> Result[Unit, @errors.RosError] {
+  if publisher.sedp_qos.durability() !=
+    @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
+    return Ok(())
+  }
+  if sample_bytes > publisher.max_history_bytes {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the publisher history byte limit is exceeded",
+      ),
+    )
+  }
+  match publisher.history_policy {
+    KeepAll =>
+      if publisher.history.length() + 1 > publisher.max_history_samples ||
+        core_publisher_history_bytes(publisher) + sample_bytes >
+        publisher.max_history_bytes {
+        return Err(
+          @errors.RosError::capacity_exceeded(
+            "the publisher history limit is exceeded",
+          ),
+        )
+      }
+    KeepLast => ()
+  }
+  Ok(())
+}
+
+///|
+fn core_publisher_history_retain(
+  publisher : CorePublisher,
+  sample : CorePublisherSample,
+) -> Unit {
+  if publisher.sedp_qos.durability() !=
+    @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
+    return
+  }
+  if publisher.history_policy is KeepLast {
+    while publisher.history.length() > 0 &&
+          (
+            publisher.history.length() + 1 > publisher.max_history_samples ||
+            core_publisher_history_bytes(publisher) + sample.bytes >
+            publisher.max_history_bytes
+          ) {
+      ignore(publisher.history.remove(0))
+    }
+  }
+  publisher.history.push(sample)
+}
+
+///|
 /// Publish one serialized payload through every matched remote subscription.
 ///
 /// The shared publisher sequence number advances once per call even when no
@@ -1074,6 +1129,10 @@ fn DdsCore::publish_at(
   if publisher.closed {
     return Err(@errors.RosError::invalid_state("the publisher is closed"))
   }
+  self.expire_publisher_lifespan(publisher, now_ms)
+  let sample_bytes = core_publisher_sample_bytes(
+    publisher, payload, related_sample_identity,
+  )
   let sequence_number = publisher.next_sequence_number
   if publisher.targets.length() == 0 {
     if sequence_number == 0x7FFFFFFFFFFFFFFFL {
@@ -1083,14 +1142,25 @@ fn DdsCore::publish_at(
         ),
       )
     }
-    publisher.next_sequence_number = sequence_number + 1L
-    if publisher.sedp_qos.durability() ==
-      @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
-      publisher.last_payload = Some(payload)
-      publisher.last_payload_sequence = Some(sequence_number)
+    match core_publisher_history_check(publisher, sample_bytes) {
+      Ok(_) => ()
+      Err(message) => return Err(message)
     }
+    publisher.next_sequence_number = sequence_number + 1L
+    core_publisher_history_retain(publisher, {
+      sequence_number,
+      payload,
+      write_time_ms: now_ms,
+      bytes: sample_bytes,
+      related_sample_identity,
+    })
     return Ok(sequence_number)
   }
+  match core_publisher_history_check(publisher, sample_bytes) {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let timestamp_ns = core_ms_to_ns(now_ms)
   let prepared : Array[CorePreparedEntry] = []
   for target in publisher.targets {
     let entry = match target.writer {
@@ -1100,6 +1170,7 @@ fn DdsCore::publish_at(
             sequence_number,
             payload,
             related_sample_identity?,
+            timestamp_ns~,
           ) {
           Ok(value) => value
           Err(message) => return Err(message)
@@ -1108,7 +1179,7 @@ fn DdsCore::publish_at(
       }
       BestEffort(state) => {
         let messages = match
-          state.messages_for_write_at(sequence_number, payload) {
+          state.messages_for_write_at(sequence_number, payload, timestamp_ns~) {
           Ok(value) => value
           Err(message) => return Err(message)
         }
@@ -1137,11 +1208,13 @@ fn DdsCore::publish_at(
   } else {
     publisher.next_sequence_number = sequence_number + 1L
   }
-  if publisher.sedp_qos.durability() ==
-    @rtps_discovery.DURABILITY_TRANSIENT_LOCAL {
-    publisher.last_payload = Some(payload)
-    publisher.last_payload_sequence = Some(sequence_number)
-  }
+  core_publisher_history_retain(publisher, {
+    sequence_number,
+    payload,
+    write_time_ms: now_ms,
+    bytes: sample_bytes,
+    related_sample_identity,
+  })
   for entry in prepared {
     match entry.prepared {
       PreparedReliable(_) =>
@@ -1208,6 +1281,20 @@ pub fn DdsCore::take_now_with_info(
   self : DdsCore,
   id : UInt64,
 ) -> Result[SubscriptionSample?, @errors.RosError] {
+  self.take_now_with_info_at(id, self.last_now_ms)
+}
+
+///|
+/// Take the oldest unexpired sample for the local clock `now_ms`, discarding
+/// samples whose lifespan elapsed at `now_ms`. Errors match `take_now`.
+/// Updates the core's last clock time to `now_ms`, which later calls that omit
+/// a time use.
+pub fn DdsCore::take_now_with_info_at(
+  self : DdsCore,
+  id : UInt64,
+  now_ms : Int64,
+) -> Result[SubscriptionSample?, @errors.RosError] {
+  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -1222,6 +1309,7 @@ pub fn DdsCore::take_now_with_info(
   if subscription.closed {
     return Err(@errors.RosError::invalid_state("the subscription is closed"))
   }
+  ignore(core_prune_subscription_queue(subscription, now_ms))
   if subscription.queue.length() == 0 {
     Ok(None)
   } else {
@@ -1530,6 +1618,7 @@ fn DdsCore::dispatch_user_message(
   now_ms : Int64,
 ) -> Result[Bool, @errors.RosError] {
   let mut matched = false
+  self.expire_lifespan(now_ms)
   let local_prefix = self.participant_guid().prefix()
   let timestamps = core_message_timestamps(message)
   let reception_timestamp_ns = now_ms * 1_000_000L
@@ -1691,7 +1780,20 @@ fn DdsCore::deliver_subscription_sample(
           let info = core_sample_info(
             data, target, source_timestamp_ns, reception_timestamp_ns,
           )
-          self.enqueue_sample(subscription, data.serialized_payload(), info)
+          let expires_at_ns = core_source_expires_at_ns(
+            source_timestamp_ns,
+            subscription.lifespan_ns,
+          )
+          if core_expired_at(expires_at_ns, now_ms) {
+            Ok(false)
+          } else {
+            self.enqueue_sample(
+              subscription,
+              data.serialized_payload(),
+              info,
+              expires_at_ns,
+            )
+          }
         }
       }
   }
@@ -1744,6 +1846,9 @@ fn DdsCore::handle_writer_control(
             Ok(_) => ()
             Err(message) => return Err(message)
           }
+          if state.history_length() == 0 {
+            target.next_heartbeat_ms = None
+          }
         }
       }
       NackFrag => {
@@ -1770,6 +1875,9 @@ fn DdsCore::handle_writer_control(
             Ok(_) => ()
             Err(message) => return Err(message)
           }
+          if state.history_length() == 0 {
+            target.next_heartbeat_ms = None
+          }
         }
       }
       _ => ()
@@ -1784,6 +1892,7 @@ fn DdsCore::enqueue_sample(
   subscription : CoreSubscription,
   payload : Bytes,
   info : SampleInfo,
+  expires_at_ns : Int64?,
 ) -> Result[Bool, @errors.RosError] {
   ignore(self)
   if subscription.drop_oldest {
@@ -1797,6 +1906,6 @@ fn DdsCore::enqueue_sample(
       ),
     )
   }
-  subscription.queue.push({ payload, info, })
+  subscription.queue.push({ payload, info, expires_at_ns, })
   Ok(true)
 }

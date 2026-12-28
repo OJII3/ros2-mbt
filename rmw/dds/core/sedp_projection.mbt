@@ -150,6 +150,7 @@ pub fn ros_service_request_to_sedp(
   qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),
   type_hash? : String,
   related_endpoint? : @rtps_core.Guid,
+  service_type_hash? : String,
 ) -> Result[@rtps_discovery.SedpEndpointData, @errors.RosError] {
   ros_service_endpoint_to_sedp(
     kind,
@@ -158,6 +159,7 @@ pub fn ros_service_request_to_sedp(
     service.dds_request_type_name(),
     qos,
     type_hash,
+    service_type_hash,
     related_endpoint,
   )
 }
@@ -171,6 +173,7 @@ pub fn ros_service_response_to_sedp(
   qos~ : @rtps_discovery.SedpQos = @rtps_discovery.SedpQos::reliable(),
   type_hash? : String,
   related_endpoint? : @rtps_core.Guid,
+  service_type_hash? : String,
 ) -> Result[@rtps_discovery.SedpEndpointData, @errors.RosError] {
   ros_service_endpoint_to_sedp(
     kind,
@@ -179,6 +182,7 @@ pub fn ros_service_response_to_sedp(
     service.dds_response_type_name(),
     qos,
     type_hash,
+    service_type_hash,
     related_endpoint,
   )
 }
@@ -191,6 +195,7 @@ fn ros_service_endpoint_to_sedp(
   type_name : String,
   qos : @rtps_discovery.SedpQos,
   type_hash : String?,
+  service_type_hash : String?,
   related_endpoint_guid : @rtps_core.Guid?,
 ) -> Result[@rtps_discovery.SedpEndpointData, @errors.RosError] {
   if qos.reliability() != @rtps_discovery.RELIABILITY_RELIABLE {
@@ -244,10 +249,12 @@ fn ros_service_endpoint_to_sedp(
         )
       None => ()
     }
-    match type_hash {
-      Some(hash) if hash != "" =>
-        endpoint.add_parameter(@rtps_discovery.qos_user_data_type_hash(hash))
-      _ => ()
+    let type_hash = type_hash.unwrap_or("")
+    let service_type_hash = service_type_hash.unwrap_or("")
+    if type_hash != "" || service_type_hash != "" {
+      endpoint.add_parameter(
+        @rtps_discovery.qos_user_data_type_hashes(type_hash, service_type_hash),
+      )
     }
     endpoint
   })

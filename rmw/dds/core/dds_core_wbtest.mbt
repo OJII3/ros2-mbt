@@ -511,8 +511,8 @@ test "DdsCore validates user topic options and unknown endpoint ids" {
     0L,
   )
   match finite_lifespan {
-    Err(error) => assert_eq(error.kind(), Unsupported)
-    Ok(_) => fail("finite lifespan must be rejected")
+    Ok(id) => peer.core.close_publisher(id).unwrap()
+    Err(error) => fail("finite lifespan must be accepted: " + error.to_string())
   }
   let invalid_hash = peer.core.create_publisher(
     @rmw.PublisherOptions::new(
@@ -723,7 +723,7 @@ test "DdsCore exposes publisher and subscription GIDs and sample metadata" {
   let info = sample.info()
   assert_eq(info.writer_gid(), publisher_gid)
   assert_eq(info.sequence_number(), 1L)
-  assert_eq(info.source_timestamp_ns(), 2000L * 1_000_000L)
+  assert_eq(info.source_timestamp_ns(), 1000L * 1_000_000L)
   assert_eq(info.reception_timestamp_ns(), 2000L * 1_000_000L)
   assert_true(b.core.take_now_with_info(sub_id).unwrap() is None)
   a.core.publish(pub_id, b"second", 3000L).unwrap()
@@ -1055,4 +1055,439 @@ test "DdsCore transient-local replay reaches only late-joining subscribers" {
   publisher_peer.core.close(3000L).unwrap()
   existing_peer.core.close(3000L).unwrap()
   late_peer.core.close(3000L).unwrap()
+}
+
+///|
+test "DdsCore transient-local KEEP_LAST replay preserves original sequences" {
+  let multicast = @rtps_core.ddsi_default_spdp_multicast_locator(0U).unwrap()
+  let publisher_peer = transient_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    multicast,
+  )
+  let late_peer = transient_test_peer(
+    @rtps_core.GuidPrefix::from_array([
+      31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42,
+    ]).unwrap(),
+    2U,
+    multicast,
+  )
+  let peers = [publisher_peer, late_peer]
+  for peer in peers {
+    peer.core.start(0L).unwrap()
+  }
+  transient_test_pump(peers, 0L)
+  let publisher_qos = @rmw.Qos::transient_local(depth=2)
+  let pub_id = publisher_peer.core
+    .create_publisher(
+      @rmw.PublisherOptions::new(
+        "/chatter", "std_msgs/msg/String", "", publisher_qos,
+      ),
+      0L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 0L)
+  for (payload, time) in [(b"one", 1000L), (b"two", 1001L), (b"three", 1002L)] {
+    publisher_peer.core.publish(pub_id, payload, time).unwrap()
+  }
+  let sub_id = late_peer.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/chatter", "std_msgs/msg/String", "", publisher_qos,
+      ),
+      2000L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 2000L)
+  assert_eq(
+    publisher_peer.core.publisher_matched_subscription_count(pub_id).unwrap(),
+    1,
+  )
+  assert_eq(late_peer.core.subscription_queue_length(sub_id).unwrap(), 2)
+  let first = late_peer.core.take_now_with_info(sub_id).unwrap().unwrap()
+  assert_eq(first.payload(), b"two")
+  assert_eq(first.info().sequence_number(), 2L)
+  let second = late_peer.core.take_now_with_info(sub_id).unwrap().unwrap()
+  assert_eq(second.payload(), b"three")
+  assert_eq(second.info().sequence_number(), 3L)
+  assert_true(late_peer.core.take_now(sub_id).unwrap() is None)
+  publisher_peer.core.close(3000L).unwrap()
+  late_peer.core.close(3000L).unwrap()
+}
+
+///|
+test "DdsCore transient-local KEEP_ALL replay returns every retained sample" {
+  let multicast = @rtps_core.ddsi_default_spdp_multicast_locator(0U).unwrap()
+  let publisher_peer = transient_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    multicast,
+  )
+  let late_peer = transient_test_peer(
+    @rtps_core.GuidPrefix::from_array([
+      41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52,
+    ]).unwrap(),
+    2U,
+    multicast,
+  )
+  let peers = [publisher_peer, late_peer]
+  for peer in peers {
+    peer.core.start(0L).unwrap()
+  }
+  transient_test_pump(peers, 0L)
+  let qos = @rmw.Qos::new(Reliable, TransientLocal, KeepAll, 0)
+  let pub_id = publisher_peer.core
+    .create_publisher(
+      @rmw.PublisherOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      0L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 0L)
+  let payloads = [b"one", b"two", b"three", b"four", b"five"]
+  for payload in payloads {
+    publisher_peer.core.publish(pub_id, payload, 1000L).unwrap()
+  }
+  let sub_id = late_peer.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      2000L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 2000L)
+  assert_eq(late_peer.core.subscription_queue_length(sub_id).unwrap(), 5)
+  for index in 0..<payloads.length() {
+    let sample = late_peer.core.take_now_with_info(sub_id).unwrap().unwrap()
+    assert_eq(sample.payload(), payloads[index])
+    assert_eq(sample.info().sequence_number(), index.to_int64() + 1L)
+  }
+  publisher_peer.core.close(3000L).unwrap()
+  late_peer.core.close(3000L).unwrap()
+}
+
+///|
+test "DdsCore transient-local best-effort replay returns every retained sample" {
+  let multicast = @rtps_core.ddsi_default_spdp_multicast_locator(0U).unwrap()
+  let publisher_peer = transient_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    multicast,
+  )
+  let late_peer = transient_test_peer(
+    @rtps_core.GuidPrefix::from_array([
+      51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62,
+    ]).unwrap(),
+    2U,
+    multicast,
+  )
+  let peers = [publisher_peer, late_peer]
+  for peer in peers {
+    peer.core.start(0L).unwrap()
+  }
+  transient_test_pump(peers, 0L)
+  let qos = @rmw.Qos::new(BestEffort, TransientLocal, KeepLast, 2)
+  let pub_id = publisher_peer.core
+    .create_publisher(
+      @rmw.PublisherOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      0L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 0L)
+  for payload in [b"first", b"second", b"third"] {
+    publisher_peer.core.publish(pub_id, payload, 1000L).unwrap()
+  }
+  let sub_id = late_peer.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      2000L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 2000L)
+  assert_eq(late_peer.core.subscription_queue_length(sub_id).unwrap(), 2)
+  let first = late_peer.core.take_now_with_info(sub_id).unwrap().unwrap()
+  assert_eq(first.payload(), b"second")
+  assert_eq(first.info().sequence_number(), 2L)
+  let second = late_peer.core.take_now_with_info(sub_id).unwrap().unwrap()
+  assert_eq(second.payload(), b"third")
+  assert_eq(second.info().sequence_number(), 3L)
+  publisher_peer.core.close(3000L).unwrap()
+  late_peer.core.close(3000L).unwrap()
+}
+
+///|
+test "DdsCore volatile publishers do not replay history to late subscribers" {
+  let multicast = @rtps_core.ddsi_default_spdp_multicast_locator(0U).unwrap()
+  let publisher_peer = transient_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    multicast,
+  )
+  let late_peer = transient_test_peer(
+    @rtps_core.GuidPrefix::from_array([
+      61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72,
+    ]).unwrap(),
+    2U,
+    multicast,
+  )
+  let peers = [publisher_peer, late_peer]
+  for peer in peers {
+    peer.core.start(0L).unwrap()
+  }
+  transient_test_pump(peers, 0L)
+  let qos = @rmw.Qos::reliable(depth=4)
+  let pub_id = publisher_peer.core
+    .create_publisher(
+      @rmw.PublisherOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      0L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 0L)
+  publisher_peer.core.publish(pub_id, b"volatile", 1000L).unwrap()
+  let sub_id = late_peer.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      2000L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 2000L)
+  assert_eq(
+    publisher_peer.core.publisher_matched_subscription_count(pub_id).unwrap(),
+    1,
+  )
+  assert_eq(late_peer.core.subscription_queue_length(sub_id).unwrap(), 0)
+  publisher_peer.core.close(3000L).unwrap()
+  late_peer.core.close(3000L).unwrap()
+}
+
+///|
+test "DdsCore transient-local KEEP_ALL overflow rejects without advancing sequence" {
+  let peer = transient_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+  )
+  let qos = @rmw.Qos::new(Reliable, TransientLocal, KeepAll, 0)
+  let pub_id = peer.core
+    .create_publisher(
+      @rmw.PublisherOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      0L,
+    )
+    .unwrap()
+  let limit = @rtps_core.RELIABLE_WRITER_DEFAULT_MAX_HISTORY_SAMPLES
+  for _ in 0..<limit {
+    peer.core.publish(pub_id, b"sample", 0L).unwrap()
+  }
+  assert_eq(
+    peer.core.publisher_next_sequence_number(pub_id).unwrap(),
+    limit.to_int64() + 1L,
+  )
+  match peer.core.publish(pub_id, b"overflow", 0L) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("KEEP_ALL overflow must fail")
+  }
+  assert_eq(
+    peer.core.publisher_next_sequence_number(pub_id).unwrap(),
+    limit.to_int64() + 1L,
+  )
+  peer.core.close_publisher(pub_id).unwrap()
+}
+
+///|
+test "DdsCore finite publisher lifespan expires retained samples without clearing reader queue" {
+  let pub_qos = @rmw.Qos::reliable(depth=4).with_lifespan(
+    @rmw.Duration::from_seconds(1),
+  )
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    pub_qos,
+    @rmw.Qos::reliable(depth=4),
+    60,
+  )
+  a.core.publish(pub_id, b"fresh", 1000L).unwrap()
+  core_test_deliver(a, b, 1500L)
+  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 1)
+  assert_eq(core_test_take_now(b.core, sub_id), Some(b"fresh"))
+  a.core.publish(pub_id, b"stale", 2000L).unwrap()
+  core_test_deliver(a, b, 2000L)
+  b.core.on_deadline(3000L).unwrap()
+  a.core.on_deadline(3000L).unwrap()
+  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 1)
+  assert_eq(core_test_take_now(b.core, sub_id), Some(b"stale"))
+  assert_eq(a.core.publisher_history_length(pub_id).unwrap(), 0)
+  a.core.close(4000L).unwrap()
+  b.core.close(4000L).unwrap()
+}
+
+///|
+test "DdsCore finite subscription lifespan drops samples by source timestamp" {
+  let sub_qos = @rmw.Qos::reliable(depth=4).with_lifespan(
+    @rmw.Duration::from_seconds(1),
+  )
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::reliable(depth=4),
+    sub_qos,
+    60,
+  )
+  a.core.publish(pub_id, b"gone", 1000L).unwrap()
+  core_test_deliver(a, b, 2500L)
+  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 0)
+  a.core.publish(pub_id, b"fresh", 3000L).unwrap()
+  core_test_deliver(a, b, 3500L)
+  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 1)
+  b.core.on_deadline(3999L).unwrap()
+  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 1)
+  assert_eq(core_test_take_now(b.core, sub_id), Some(b"fresh"))
+  a.core.publish(pub_id, b"expiring", 5000L).unwrap()
+  core_test_deliver(a, b, 5100L)
+  b.core.on_deadline(6000L).unwrap()
+  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 0)
+  assert_true(b.core.take_now(sub_id).unwrap() is None)
+  a.core.close(7000L).unwrap()
+  b.core.close(7000L).unwrap()
+}
+
+///|
+test "DdsCore finite subscription lifespan drops late-arriving samples" {
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::reliable(depth=4),
+    @rmw.Qos::reliable(depth=4).with_lifespan(@rmw.Duration::from_seconds(1)),
+    60,
+  )
+  a.core.publish(pub_id, b"expired", 1000L).unwrap()
+  core_test_deliver(a, b, 2500L)
+  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 0)
+  a.core.close(3000L).unwrap()
+  b.core.close(3000L).unwrap()
+}
+
+///|
+test "DdsCore remote finite publisher lifespan does not expire subscription cache" {
+  let pub_qos = @rmw.Qos::reliable(depth=4).with_lifespan(
+    @rmw.Duration::from_seconds(1),
+  )
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    pub_qos,
+    @rmw.Qos::reliable(depth=4),
+    60,
+  )
+  a.core.publish(pub_id, b"late", 1000L).unwrap()
+  core_test_deliver(a, b, 2500L)
+  assert_eq(b.core.subscription_queue_length_at(sub_id, 2500L).unwrap(), 1)
+  assert_eq(core_test_take_now(b.core, sub_id), Some(b"late"))
+  a.core.close(3000L).unwrap()
+  b.core.close(3000L).unwrap()
+}
+
+///|
+test "DdsCore expired transient-local samples are not replayed to late subscribers" {
+  let multicast = @rtps_core.ddsi_default_spdp_multicast_locator(0U).unwrap()
+  let publisher_peer = transient_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    multicast,
+  )
+  let late_peer = transient_test_peer(
+    @rtps_core.GuidPrefix::from_array([
+      71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82,
+    ]).unwrap(),
+    2U,
+    multicast,
+  )
+  let peers = [publisher_peer, late_peer]
+  for peer in peers {
+    peer.core.start(0L).unwrap()
+  }
+  transient_test_pump(peers, 0L)
+  let publisher_qos = @rmw.Qos::transient_local(depth=2).with_lifespan(
+    @rmw.Duration::from_seconds(1),
+  )
+  let pub_id = publisher_peer.core
+    .create_publisher(
+      @rmw.PublisherOptions::new(
+        "/chatter", "std_msgs/msg/String", "", publisher_qos,
+      ),
+      0L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 0L)
+  publisher_peer.core.publish(pub_id, b"stale", 1000L).unwrap()
+  let sub_id = late_peer.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::transient_local(depth=2),
+      ),
+      2000L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 2000L)
+  assert_eq(
+    publisher_peer.core.publisher_matched_subscription_count(pub_id).unwrap(),
+    1,
+  )
+  assert_eq(late_peer.core.subscription_queue_length(sub_id).unwrap(), 0)
+  publisher_peer.core.publish(pub_id, b"fresh", 3000L).unwrap()
+  transient_test_pump(peers, 3000L)
+  assert_eq(late_peer.core.subscription_queue_length(sub_id).unwrap(), 1)
+  assert_eq(core_test_take_now(late_peer.core, sub_id), Some(b"fresh"))
+  publisher_peer.core.close(4000L).unwrap()
+  late_peer.core.close(4000L).unwrap()
+}
+
+///|
+test "DdsCore expired reliable history is not retransmitted on ACKNACK" {
+  let qos = @rmw.Qos::reliable(depth=4).with_lifespan(
+    @rmw.Duration::from_seconds(1),
+  )
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    qos,
+    @rmw.Qos::reliable(depth=4),
+    60,
+  )
+  a.core.publish(pub_id, b"expired", 1000L).unwrap()
+  core_test_deliver(a, b, 1000L)
+  ignore(b.core.take_now(sub_id))
+  ignore(a.core.take_effects())
+  a.core.on_deadline(3000L).unwrap()
+  assert_eq(a.core.publisher_history_length(pub_id).unwrap(), 0)
+  let pub_gid = a.core.publisher_gid(pub_id).unwrap()
+  let sub_gid = b.core.subscription_gid(sub_id).unwrap()
+  let ack = @rtps_core.AckNackSubmessage::new(
+    sub_gid.entity_id(),
+    pub_gid.entity_id(),
+    1L,
+    1U,
+    [0x80000000U],
+    1U,
+  ).unwrap()
+  let message = ack.to_message(
+    sub_gid.prefix(),
+    @rtps_core.VendorId::new(1, 15),
+  )
+  a.core
+  .on_datagram(User, b.user_locator, message.to_bytes().unwrap(), 3000L)
+  .unwrap()
+  let mut found_gap = false
+  let mut found_data = false
+  for effect in a.core.take_effects() {
+    match effect.kind() {
+      SendDatagram(User, _, bytes) => {
+        let reply = @rtps_core.Message::from_bytes(bytes).unwrap()
+        for submessage in reply.submessages() {
+          if @rtps_core.GapSubmessage::from_submessage(submessage) is Ok(_) {
+            found_gap = true
+          }
+          if @rtps_core.DataSubmessage::from_submessage(submessage) is Ok(_) ||
+            @rtps_core.DataFragSubmessage::from_submessage(submessage) is Ok(_) {
+            found_data = true
+          }
+        }
+      }
+      _ => ()
+    }
+  }
+  assert_true(found_gap)
+  assert_false(found_data)
+  a.core.close(4000L).unwrap()
+  b.core.close(4000L).unwrap()
 }

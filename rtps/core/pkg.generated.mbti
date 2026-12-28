@@ -344,10 +344,11 @@ pub struct DataWriterState {
 }
 pub fn DataWriterState::commit_write(Self) -> Unit
 pub fn DataWriterState::commit_write_at(Self, Int64) -> Result[Unit, @errors.RosError]
-pub fn DataWriterState::messages_for_write(Self, Bytes) -> Result[Array[Message], @errors.RosError]
-pub fn DataWriterState::messages_for_write_at(Self, Int64, Bytes) -> Result[Array[Message], @errors.RosError]
+pub fn DataWriterState::messages_for_write(Self, Bytes, timestamp_ns? : Int64) -> Result[Array[Message], @errors.RosError]
+pub fn DataWriterState::messages_for_write_at(Self, Int64, Bytes, timestamp_ns? : Int64) -> Result[Array[Message], @errors.RosError]
 pub fn DataWriterState::new(RtpsWriterStateConfig) -> Result[Self, @errors.RosError]
 pub fn DataWriterState::next_sequence_number(Self) -> Int64
+pub fn DataWriterState::set_next_sequence_number(Self, Int64) -> Result[Unit, @errors.RosError]
 pub fn DataWriterState::with_reader_prefix(Self, GuidPrefix) -> Self
 
 #derive(Eq, @debug.Debug)
@@ -510,6 +511,7 @@ pub fn InfoTimestampSubmessage::equal(Self, Self) -> Bool
 pub fn InfoTimestampSubmessage::flags(Self) -> Byte
 pub fn InfoTimestampSubmessage::fraction(Self) -> UInt32
 pub fn InfoTimestampSubmessage::from_submessage(Submessage) -> Result[Self, @errors.RosError]
+pub fn InfoTimestampSubmessage::from_unix_ns(Int64) -> Self?
 pub fn InfoTimestampSubmessage::invalid() -> Self
 pub fn InfoTimestampSubmessage::is_valid(Self) -> Bool
 pub fn InfoTimestampSubmessage::new(Int32, UInt32) -> Self
@@ -655,6 +657,8 @@ pub struct ReliableDataWriterState {
 pub fn ReliableDataWriterState::commit_control_plan(Self, ReliableWriterControlPlan) -> Result[Unit, @errors.RosError]
 pub fn ReliableDataWriterState::commit_heartbeat(Self) -> Unit
 pub fn ReliableDataWriterState::commit_write(Self, ReliablePreparedWrite) -> Result[Unit, @errors.RosError]
+pub fn ReliableDataWriterState::earliest_history_timestamp_ns(Self) -> Int64?
+pub fn ReliableDataWriterState::expire_history_before(Self, Int64) -> Int32
 pub fn ReliableDataWriterState::forget_reader_prefix(Self, GuidPrefix) -> Unit
 pub fn ReliableDataWriterState::guid_prefix(Self) -> GuidPrefix
 pub fn ReliableDataWriterState::heartbeat_messages(Self) -> Result[Array[Message], @errors.RosError]
@@ -668,9 +672,9 @@ pub fn ReliableDataWriterState::next_heartbeat_count(Self) -> UInt32
 pub fn ReliableDataWriterState::next_sequence_number(Self) -> Int64
 pub fn ReliableDataWriterState::plan_acknack(Self, GuidPrefix?, AckNackSubmessage, track_control? : Bool) -> Result[ReliableWriterControlPlan, @errors.RosError]
 pub fn ReliableDataWriterState::plan_nackfrag(Self, GuidPrefix?, NackFragSubmessage, track_control? : Bool) -> Result[ReliableWriterControlPlan, @errors.RosError]
-pub fn ReliableDataWriterState::prepare_data(Self, DataSubmessage, key? : Guid) -> Result[ReliablePreparedWrite, @errors.RosError]
-pub fn ReliableDataWriterState::prepare_write(Self, Bytes, related_sample_identity? : SampleIdentity) -> Result[ReliablePreparedWrite, @errors.RosError]
-pub fn ReliableDataWriterState::prepare_write_at(Self, Int64, Bytes, related_sample_identity? : SampleIdentity) -> Result[ReliablePreparedWrite, @errors.RosError]
+pub fn ReliableDataWriterState::prepare_data(Self, DataSubmessage, key? : Guid, timestamp_ns? : Int64) -> Result[ReliablePreparedWrite, @errors.RosError]
+pub fn ReliableDataWriterState::prepare_write(Self, Bytes, related_sample_identity? : SampleIdentity, timestamp_ns? : Int64) -> Result[ReliablePreparedWrite, @errors.RosError]
+pub fn ReliableDataWriterState::prepare_write_at(Self, Int64, Bytes, related_sample_identity? : SampleIdentity, timestamp_ns? : Int64) -> Result[ReliablePreparedWrite, @errors.RosError]
 pub fn ReliableDataWriterState::reader_control_count(Self) -> Int32
 pub fn ReliableDataWriterState::reader_control_counts(Self, GuidPrefix?) -> (UInt32?, UInt32?)?
 pub fn ReliableDataWriterState::reader_id(Self) -> EntityId

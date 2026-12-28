@@ -163,7 +163,10 @@ pub fn SubscriptionHandle::try_take_with_info(
       @errors.RosError::invalid_state("the DDS runtime participant is closed"),
     )
   }
-  let result = self.participant.shared.core.take_now_with_info(self.id)
+  let result = self.participant.shared.core.take_now_with_info_at(
+    self.id,
+    @async.now(),
+  )
   self.participant.shared.drain_core_locked()
   result
 }
@@ -317,7 +320,10 @@ pub fn SubscriptionHandle::matched_publication_count(
 pub fn SubscriptionHandle::queue_length(
   self : SubscriptionHandle,
 ) -> Result[Int32, @errors.RosError] {
-  self.participant.shared.core.subscription_queue_length(self.id)
+  self.participant.shared.core.subscription_queue_length_at(
+    self.id,
+    @async.now(),
+  )
 }
 
 ///|
@@ -728,7 +734,10 @@ pub fn ClientHandle::matched_server_count(
 pub fn ClientHandle::pending_response_count(
   self : ClientHandle,
 ) -> Result[Int32, @errors.RosError] {
-  self.participant.shared.core.client_pending_response_count(self.id)
+  self.participant.shared.core.client_pending_response_count_at(
+    self.id,
+    @async.now(),
+  )
 }
 
 ///|
@@ -783,7 +792,10 @@ pub fn ServiceHandle::try_take_request_with_info(
       @errors.RosError::invalid_state("the DDS runtime participant is closed"),
     )
   }
-  let result = self.participant.shared.core.take_request_now_with_info(self.id)
+  let result = self.participant.shared.core.take_request_now_with_info_at(
+    self.id,
+    @async.now(),
+  )
   self.participant.shared.drain_core_locked()
   result
 }
@@ -972,7 +984,10 @@ pub fn ServiceHandle::matched_client_count(
 pub fn ServiceHandle::pending_request_count(
   self : ServiceHandle,
 ) -> Result[Int32, @errors.RosError] {
-  self.participant.shared.core.service_pending_request_count(self.id)
+  self.participant.shared.core.service_pending_request_count_at(
+    self.id,
+    @async.now(),
+  )
 }
 
 ///|

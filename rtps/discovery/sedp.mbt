@@ -519,6 +519,29 @@ pub fn SedpEndpointData::extra_parameters(
 pub fn SedpEndpointData::type_hash(
   self : SedpEndpointData,
 ) -> Result[String?, @errors.RosError] {
+  sedp_endpoint_user_data_entry(self, b"typehash", "typehash")
+}
+
+///|
+/// Return the service-level type hash advertised in USER_DATA, if any.
+///
+/// A missing USER_DATA or `sertypehash` key is represented as `None`; peers
+/// such as ROS 2 Jazzy advertise only the per-endpoint `typehash=` entry.
+/// Unrelated non-UTF-8 USER_DATA entries are ignored, as for `type_hash`. Only
+/// a `sertypehash` entry with a missing, non-UTF-8, or otherwise malformed
+/// value is an error.
+pub fn SedpEndpointData::service_type_hash(
+  self : SedpEndpointData,
+) -> Result[String?, @errors.RosError] {
+  sedp_endpoint_user_data_entry(self, b"sertypehash", "sertypehash")
+}
+
+///|
+fn sedp_endpoint_user_data_entry(
+  self : SedpEndpointData,
+  key : Bytes,
+  label : String,
+) -> Result[String?, @errors.RosError] {
   for parameter in self.extra_parameters {
     if parameter.id() != @core.PID_USER_DATA {
       continue
@@ -534,11 +557,11 @@ pub fn SedpEndpointData::type_hash(
       while equals_index < entry_end && value[equals_index] != b'=' {
         equals_index += 1
       }
-      if value[entry_start:equals_index] == b"typehash" {
+      if value[entry_start:equals_index] == key {
         if equals_index == entry_end {
           return Err(
             @errors.RosError::protocol(
-              "SEDP USER_DATA contains an invalid typehash value",
+              "SEDP USER_DATA contains an invalid " + label + " value",
             ),
           )
         }
@@ -546,7 +569,7 @@ pub fn SedpEndpointData::type_hash(
         if raw_value.length() == 0 {
           return Err(
             @errors.RosError::protocol(
-              "SEDP USER_DATA contains an invalid typehash value",
+              "SEDP USER_DATA contains an invalid " + label + " value",
             ),
           )
         }
@@ -559,7 +582,7 @@ pub fn SedpEndpointData::type_hash(
         if has_extra_equals {
           return Err(
             @errors.RosError::protocol(
-              "SEDP USER_DATA contains an invalid typehash value",
+              "SEDP USER_DATA contains an invalid " + label + " value",
             ),
           )
         }
@@ -567,7 +590,7 @@ pub fn SedpEndpointData::type_hash(
           _ =>
             return Err(
               @errors.RosError::protocol(
-                "SEDP USER_DATA typehash value is not valid UTF-8",
+                "SEDP USER_DATA " + label + " value is not valid UTF-8",
               ),
             )
         }
