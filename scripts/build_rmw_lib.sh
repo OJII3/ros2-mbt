@@ -63,7 +63,7 @@ moon_output=$(
       moon build --release --target native --output-json rmw/ffi
 )
 moon_library=$(
-  printf '%s\n' "$moon_output" | python3 -c '
+  python3 -c '
 import json
 import sys
 
@@ -83,7 +83,7 @@ for line in sys.stdin:
     ):
         print(message["path"])
         break
-'
+' <<<"$moon_output"
 )
 if [[ -z "$moon_library" ]]; then
   echo "moon build did not report the rmw/ffi foreign library archive" >&2

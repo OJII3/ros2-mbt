@@ -409,8 +409,22 @@ echo "Exported rmw_* symbols: $(printf '%s\n' "$exported_symbols" | wc -l)"
 
 source "$install_dir/share/$implementation/local_setup.bash"
 
-if ! ros2 pkg list 2>/dev/null | grep -qx "$implementation"; then
+if [[ ":$AMENT_PREFIX_PATH:" != *":$install_dir:"* ]]; then
+  echo "AMENT_PREFIX_PATH does not include $install_dir after sourcing local_setup.bash" >&2
+  echo "AMENT_PREFIX_PATH=$AMENT_PREFIX_PATH" >&2
+  exit 1
+fi
+
+pkg_list_err="$tmp_dir/pkg-list.err"
+if ! pkg_list=$(ros2 pkg list 2>"$pkg_list_err"); then
+  echo "ros2 pkg list failed" >&2
+  cat "$pkg_list_err" >&2
+  exit 1
+fi
+if ! grep -qx "$implementation" <<<"$pkg_list"; then
   echo "ros2 pkg list does not contain $implementation" >&2
+  echo "ros2 pkg list output (first 20 lines):" >&2
+  head -20 <<<"$pkg_list" >&2
   exit 1
 fi
 
