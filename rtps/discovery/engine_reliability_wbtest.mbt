@@ -1,7 +1,7 @@
 ///|
 test "NACK_FRAG heartbeat limit admits the maximum fragment and rejects overflow" {
   let kind = SedpEndpointKind::Publication
-  let max_fragments = DISCOVERY_MAX_FRAGMENTS.reinterpret_as_uint()
+  let max_fragments = DiscoveryPolicy::default().max_fragments.reinterpret_as_uint()
   let at_limit = @core.HeartbeatFragSubmessage::new(
     kind.builtin_reader_id(),
     kind.builtin_writer_id(),
@@ -9,7 +9,12 @@ test "NACK_FRAG heartbeat limit admits the maximum fragment and rejects overflow
     max_fragments,
     1U,
   ).unwrap()
-  assert_true(discovery_heartbeat_frag_within_limit(at_limit))
+  assert_true(
+    discovery_heartbeat_frag_within_limit(
+      at_limit,
+      DiscoveryPolicy::default().max_fragments,
+    ),
+  )
   let over_limit = @core.HeartbeatFragSubmessage::new(
     kind.builtin_reader_id(),
     kind.builtin_writer_id(),
@@ -17,7 +22,12 @@ test "NACK_FRAG heartbeat limit admits the maximum fragment and rejects overflow
     max_fragments + 1U,
     1U,
   ).unwrap()
-  assert_false(discovery_heartbeat_frag_within_limit(over_limit))
+  assert_false(
+    discovery_heartbeat_frag_within_limit(
+      over_limit,
+      DiscoveryPolicy::default().max_fragments,
+    ),
+  )
 
   let engine = engine_test_new()
   let remote = engine_test_participant(1, 60)

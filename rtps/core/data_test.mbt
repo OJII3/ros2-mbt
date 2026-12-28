@@ -391,6 +391,26 @@ test "RTPS DATA_FRAG fragmentation validates sizes and partitions the payload" {
 }
 
 ///|
+test "RTPS DATA fragmentation rejects more fragments than fragment numbers can address" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let data = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    Bytes::make(65536, 0x41),
+  )
+  match data.fragment_data(1) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("expected a payload needing 65536 fragments to be rejected")
+  }
+  let fragments = data.fragment_data(65535).unwrap()
+  assert_eq(fragments.length(), 2)
+  assert_eq(fragments[0].serialized_payload().length(), 65535)
+  assert_eq(fragments[1].serialized_payload().length(), 1)
+}
+
+///|
 test "RTPS DATA payload serialization preserves inline QoS and sequence number" {
   let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()

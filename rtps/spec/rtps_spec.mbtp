@@ -35,7 +35,7 @@ predicate bitmap_layout_ok(
   word_count : Int32,
 ) {
   0U <= num_bits &&
-  num_bits <= 256U &&
+  num_bits <= RTPS_MAX_BITMAP_BITS_U32 &&
   word_count == (uint32_to_int32_model(num_bits) + 31) / 32
 }
 
@@ -148,8 +148,8 @@ predicate valid_heartbeat_range(first : Int64, last : Int64) {
 
 ///|
 fn nackfrag_window_bits_model(remaining : UInt32) -> Int32 {
-  if remaining > 256U {
-    256
+  if remaining > RTPS_MAX_BITMAP_BITS_U32 {
+    RTPS_MAX_BITMAP_BITS
   } else {
     uint32_to_int32_model(remaining)
   }

@@ -27,6 +27,7 @@ priv struct CorePublisherSample {
 priv struct CorePublisher {
   id : UInt64
   endpoint_guid : @rtps_core.Guid
+  owns_entity_key : Bool
   dds_topic_name : String
   dds_type_name : String
   sedp_qos : @rtps_discovery.SedpQos
@@ -38,7 +39,6 @@ priv struct CorePublisher {
   mut next_sequence_number : Int64
   mut history : Array[CorePublisherSample]
   mut targets : Array[CoreWriterTarget]
-  mut closed : Bool
 }
 
 ///|
@@ -46,6 +46,40 @@ priv struct CoreReaderTarget {
   endpoint_guid : @rtps_core.Guid
   mut destinations : Array[@rtps_core.Locator]
   reader : CoreReader
+  mut pending_control_plans : Array[CoreReaderControlPlanState]
+}
+
+///|
+priv struct CoreReaderControlPlanState {
+  plan_id : UInt64
+  plan : @rtps_core.ReliableReaderSessionPlan
+  mut outstanding : Int32
+  mut failed : Bool
+}
+
+///|
+priv enum CoreEffectRecovery {
+  RetrySend(Int32)
+  WriterHeartbeat(UInt64, @rtps_core.Guid)
+  ReaderControlPlan(UInt64, @rtps_core.Guid, UInt64)
+  Record
+}
+
+///|
+priv struct CorePendingEffect {
+  socket : CoreSocket
+  destination : @rtps_core.Locator
+  bytes : Bytes
+  recovery : CoreEffectRecovery
+}
+
+///|
+priv struct CorePendingRetry {
+  at_ms : Int64
+  socket : CoreSocket
+  destination : @rtps_core.Locator
+  bytes : Bytes
+  remaining : Int32
 }
 
 ///|
@@ -62,9 +96,18 @@ priv struct CoreQueuedSample {
 }
 
 ///|
+priv enum CoreSubscriptionRole {
+  UserTopic
+  Graph
+  ClientResponse
+  ServerRequest
+}
+
+///|
 priv struct CoreSubscription {
   id : UInt64
   endpoint_guid : @rtps_core.Guid
+  owns_entity_key : Bool
   dds_topic_name : String
   dds_type_name : String
   sedp_qos : @rtps_discovery.SedpQos
@@ -72,9 +115,9 @@ priv struct CoreSubscription {
   queue_capacity : Int32
   drop_oldest : Bool
   lifespan_ns : Int64?
-  mut queue : Array[CoreQueuedSample]
+  role : CoreSubscriptionRole
+  queue : Array[CoreQueuedSample]
   mut targets : Array[CoreReaderTarget]
-  mut closed : Bool
 }
 
 ///|
@@ -123,11 +166,10 @@ priv struct CoreServiceClient {
   payload_client_id : UInt64
   request_writer_guid : @rtps_core.Guid
   response_reader_guid : @rtps_core.Guid
-  mut issued : Array[CoreServiceIssuedRequest]
-  mut consumed : Array[Bytes]
-  mut responses : Array[CoreServicePendingResponse]
+  issued : Array[CoreServiceIssuedRequest]
+  consumed : Array[Bytes]
+  responses : Array[CoreServicePendingResponse]
   mut matched_count : Int32
-  mut closed : Bool
 }
 
 ///|
@@ -137,9 +179,8 @@ priv struct CoreServiceServer {
   response_publisher_id : UInt64
   request_reader_guid : @rtps_core.Guid
   response_writer_guid : @rtps_core.Guid
-  mut pending_requests : Array[CoreServicePendingRequest]
-  mut issued : Array[Bytes]
-  mut responded : Array[Bytes]
+  pending_requests : Array[CoreServicePendingRequest]
+  issued : Array[Bytes]
+  responded : Array[Bytes]
   mut matched_count : Int32
-  mut closed : Bool
 }

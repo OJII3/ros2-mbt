@@ -4,15 +4,21 @@
   moonRegistryIndex,
 }:
 
+let
+  version = lib.head (lib.head (builtins.filter (match: match != null) (
+    map (line: builtins.match "version = \"([^\"]+)\"" line)
+      (lib.splitString "\n" (builtins.readFile ../moon.mod))
+  )));
+in
 moon2nix.buildMoonPackage {
   name = "ros2-mbt";
-  version = "0.18.0";
+  inherit version;
 
   src = lib.cleanSource ../.;
 
   moonMod = {
     name = "OJII3/ros2-mbt";
-    version = "0.18.0";
+    inherit version;
     preferred-target = "native";
   };
   inherit moonRegistryIndex;

@@ -1076,3 +1076,350 @@ async test "executor spin fails when an open node's participant is closed" {
     ignore(node.close())
   })
 }
+
+///|
+async test "cancelled subscription leaves the executor scan and the rest keeps working" {
+  @async.with_timeout(10000, async fn() {
+    let talker = test_node(63U, "/executor_cancel_scan", "talker")
+    let listener = test_node(63U, "/executor_cancel_scan", "listener")
+    let topic = @ros_endpoints.RosTopic::from_name(
+      "/cancel_scan_chatter", "std_msgs", "msg", "String",
+    ).unwrap()
+    let publisher = talker
+      .create_publisher(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let mut cancelled_runs = 0
+    let mut live_runs = 0
+    let cancelled = listener
+      .create_subscription(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        fn(_payload : Bytes) {
+          cancelled_runs += 1
+          Ok(())
+        },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let live = listener
+      .create_subscription(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        fn(_payload : Bytes) {
+          live_runs += 1
+          Ok(())
+        },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let executor = Executor::new()
+    executor.add_node(talker).unwrap()
+    executor.add_node(listener).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      assert_true(
+        test_wait_until(fn() {
+          publisher.subscriber_count() >= 2 &&
+          test_subscription_matched(cancelled) &&
+          test_subscription_matched(live)
+        }),
+      )
+      assert_eq(listener.subscriptions.length(), 2)
+      publisher.publish(b"first").unwrap()
+      assert_true(
+        test_wait_until(fn() { cancelled_runs >= 1 && live_runs >= 1 }),
+      )
+      assert_eq(cancelled.cancel(), Ok(()))
+      assert_eq(listener.subscriptions.length(), 1)
+      publisher.publish(b"second").unwrap()
+      assert_true(test_wait_until(fn() { live_runs >= 2 }))
+      assert_eq(cancelled_runs, 1)
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    assert_eq(listener.subscriptions.length(), 1)
+    ignore(talker.close())
+    ignore(listener.close())
+  })
+}
+
+///|
+async test "executor reset allows reuse after shutdown" {
+  @async.with_timeout(15000, async fn() {
+    let node = test_node(64U, "/executor_reset_reuse", "node")
+    let executor = Executor::new()
+    let mut ticks = 0
+    let timer = node
+      .create_timer(10, fn() {
+        ticks += 1
+        Ok(())
+      })
+      .unwrap()
+    executor.add_node(node).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      assert_true(test_wait_until(fn() { ticks >= 1 }))
+      match executor.reset() {
+        Err(error) => assert_eq(error.kind(), InvalidState)
+        Ok(_) => fail("reset while spinning must fail")
+      }
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+      assert_eq(spin_result, Ok(()))
+      match executor.add_node(node) {
+        Err(error) => assert_eq(error.kind(), InvalidState)
+        Ok(_) => fail("add_node after shutdown must fail before reset")
+      }
+      assert_eq(executor.reset(), Ok(()))
+      executor.add_node(node).unwrap()
+      let ticks_before = ticks
+      spin_done = false
+      spin_result = Ok(())
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      assert_true(test_wait_until(fn() { ticks > ticks_before }))
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+      assert_eq(spin_result, Ok(()))
+      assert_eq(executor.reset(), Ok(()))
+    }
+    assert_eq(spin_result, Ok(()))
+    assert_true(ticks >= 2)
+    ignore(timer.cancel())
+    ignore(node.close())
+  })
+}
+
+///|
+async test "executor reset releases nodes attached without a shutdown" {
+  @async.with_timeout(10000, async fn() {
+    let node = test_node(65U, "/executor_reset_detach", "node")
+    let executor = Executor::new()
+    executor.add_node(node).unwrap()
+    match executor.add_node(node) {
+      Err(error) => assert_eq(error.kind(), InvalidState)
+      Ok(_) => fail("the node must already be attached")
+    }
+    assert_eq(executor.reset(), Ok(()))
+    executor.add_node(node).unwrap()
+    assert_eq(executor.reset(), Ok(()))
+    ignore(node.close())
+  })
+}
+
+///|
+test "executor handler registration rejects spinning, shutdown, and empty names" {
+  let executor = Executor::new()
+  let handler = RosExecutorHandler::new("test-handler", fn() { Ok(false) })
+  assert_eq(handler.name(), "test-handler")
+  match executor.add_handler(RosExecutorHandler::new("", fn() { Ok(false) })) {
+    Ok(_) => fail("an empty handler name must be rejected")
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+  }
+  assert_eq(executor.add_handler(handler), Ok(()))
+  executor.shutdown()
+  match
+    executor.add_handler(RosExecutorHandler::new("late", fn() { Ok(false) })) {
+    Ok(_) => fail("a handler must not be added after shutdown")
+    Err(error) => assert_eq(error.kind(), InvalidState)
+  }
+  assert_eq(executor.reset(), Ok(()))
+  assert_eq(
+    executor.add_handler(RosExecutorHandler::new("late", fn() { Ok(false) })),
+    Ok(()),
+  )
+}
+
+///|
+async test "executor polls a registered handler and records its error" {
+  @async.with_timeout(10000, async fn() {
+    let node = test_node(70U, "/executor_handler", "node")
+    let executor = Executor::new()
+    executor.add_node(node).unwrap()
+    let mut runs = 0
+    executor
+    .add_handler(
+      RosExecutorHandler::new("test-handler", fn() {
+        runs += 1
+        if runs == 1 {
+          Ok(true)
+        } else if runs == 2 {
+          Err(@errors.RosError::io("handler failure"))
+        } else {
+          Ok(false)
+        }
+      }),
+    )
+    .unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      let deadline = @async.now() + 5000L
+      let mut errors : Array[CallbackError] = []
+      while @async.now() < deadline && errors.length() == 0 {
+        errors = executor.take_callback_errors()
+        if errors.length() == 0 {
+          @async.sleep(1)
+        }
+      }
+      assert_eq(errors.length(), 1)
+      assert_eq(errors[0].source(), Handler("test-handler"))
+      assert_eq(errors[0].node_namespace(), "")
+      assert_eq(errors[0].node_name(), "")
+      assert_eq(errors[0].error().kind(), Io)
+      assert_eq(errors[0].error().message(), "handler failure")
+      assert_eq(runs, 2)
+      assert_true(executor.is_running())
+      assert_true(!spin_done)
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    ignore(node.close())
+  })
+}
+
+///|
+async test "executor service handler serves a request" {
+  @async.with_timeout(10000, async fn() {
+    let server_node = test_node(71U, "/executor_service_handler", "server")
+    let client_node = test_node(71U, "/executor_service_handler", "client")
+    let service_type = test_add_two_ints_service_type()
+    let executor = Executor::new()
+    executor.add_node(server_node).unwrap()
+    executor.add_node(client_node).unwrap()
+    let server = server_node.create_service_server_for(service_type).unwrap()
+    executor
+    .add_service_handler(server, service_type, fn(request) {
+      Ok({ sum: request.a + request.b, })
+    })
+    .unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    let mut response_result : Result[TestAddTwoIntsResponse, @errors.RosError] = Err(
+      @errors.RosError::invalid_state("the service call did not run"),
+    )
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      let client = client_node.create_service_client_for(service_type).unwrap()
+      response_result = client.call(service_type, { a: 2L, b: 3L, })
+      assert_eq(client.close(), Ok(()))
+      assert_eq(server.close(), Ok(()))
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    assert_eq(response_result, Ok({ sum: 5L, }))
+    assert_eq(executor.take_callback_errors().length(), 0)
+    ignore(server_node.close())
+    ignore(client_node.close())
+  })
+}
+
+///|
+async test "executor service handler errors reach callback errors" {
+  @async.with_timeout(10000, async fn() {
+    let server_node = test_node(
+      72U, "/executor_service_handler_error", "server",
+    )
+    let client_node = test_node(
+      72U, "/executor_service_handler_error", "client",
+    )
+    let service_type = test_add_two_ints_service_type()
+    let executor = Executor::new()
+    executor.add_node(server_node).unwrap()
+    executor.add_node(client_node).unwrap()
+    let server = server_node.create_service_server_for(service_type).unwrap()
+    executor
+    .add_service_handler(server, service_type, fn(_request) {
+      Err(@errors.RosError::io("service handler failure"))
+    })
+    .unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    let mut response_result : Result[TestAddTwoIntsResponse, @errors.RosError] = Err(
+      @errors.RosError::invalid_state("the service call did not run"),
+    )
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      let client = client_node
+        .create_service_client_for(service_type, timeout_ms=300)
+        .unwrap()
+      response_result = client.call(service_type, { a: 2L, b: 3L, })
+      let deadline = @async.now() + 5000L
+      let mut errors : Array[CallbackError] = []
+      while @async.now() < deadline && errors.length() == 0 {
+        errors = executor.take_callback_errors()
+        if errors.length() == 0 {
+          @async.sleep(1)
+        }
+      }
+      assert_eq(errors.length(), 1)
+      assert_eq(errors[0].source(), Service("/add_two_ints"))
+      assert_eq(errors[0].node_namespace(), "/executor_service_handler_error")
+      assert_eq(errors[0].node_name(), "server")
+      assert_eq(errors[0].error().kind(), Io)
+      assert_eq(errors[0].error().message(), "service handler failure")
+      assert_true(executor.is_running())
+      assert_eq(client.close(), Ok(()))
+      assert_eq(server.close(), Ok(()))
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    match response_result {
+      Ok(_) => fail("the discarded request must not be answered")
+      Err(error) => assert_eq(error.kind(), Timeout)
+    }
+    ignore(server_node.close())
+    ignore(client_node.close())
+  })
+}

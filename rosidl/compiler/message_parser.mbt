@@ -342,8 +342,26 @@ fn rosidl_positive_int(value : String) -> Result[Int32, @errors.RosError] {
 
 ///|
 fn rosidl_without_comment(line : String) -> String {
-  let parts = line.split("#").collect()
-  parts[0].to_owned()
+  let bytes = @utf8.encode(line)
+  let mut quote = 0
+  let mut escaped = false
+  for index in 0..<bytes.length() {
+    let byte = bytes[index]
+    if quote != 0 {
+      if escaped {
+        escaped = false
+      } else if byte == b'\\' {
+        escaped = true
+      } else if byte.to_int() == quote {
+        quote = 0
+      }
+    } else if byte == b'"' || byte == b'\'' {
+      quote = byte.to_int()
+    } else if byte == b'#' {
+      return @utf8.decode(bytes[:index]) catch { _ => "" }
+    }
+  }
+  line
 }
 
 ///|

@@ -63,7 +63,7 @@ fn DdsCore::refresh_ros_graph(
     None => return Ok(())
   }
   match self.find_publisher_index(publication_id) {
-    Some(index) => if self.publishers[index].closed { return Ok(()) }
+    Some(_) => ()
     None => return Ok(())
   }
   self.publish_ros_graph_info(info, now_ms)
@@ -81,7 +81,7 @@ fn DdsCore::publish_ros_graph_info(
     None => return Ok(())
   }
   match self.find_publisher_index(publication_id) {
-    Some(index) => if self.publishers[index].closed { return Ok(()) }
+    Some(_) => ()
     None => return Ok(())
   }
   let payload = match info.to_cdr_bytes() {
@@ -118,9 +118,6 @@ fn DdsCore::replay_pending_publishers(
 ) -> Result[Unit, @errors.RosError] {
   for index in 0..<self.publishers.length() {
     let publisher = self.publishers[index]
-    if publisher.closed {
-      continue
-    }
     self.expire_publisher_lifespan(publisher, now_ms)
     let mut has_pending = false
     for target in publisher.targets {
@@ -167,7 +164,8 @@ fn DdsCore::replay_pending_publishers(
                 Ok(value) => value
                 Err(message) => return Err(message)
               }
-              match self.push_writer_messages(User, target, messages) {
+              match
+                self.push_writer_messages(User, publisher.id, target, messages) {
                 Ok(_) => ()
                 Err(message) => return Err(message)
               }
@@ -195,7 +193,8 @@ fn DdsCore::replay_pending_publishers(
                 Ok(_) => ()
                 Err(message) => return Err(message)
               }
-              match self.push_writer_messages(User, target, messages) {
+              match
+                self.push_writer_messages(User, publisher.id, target, messages) {
                 Ok(_) => ()
                 Err(message) => return Err(message)
               }
@@ -241,14 +240,15 @@ fn DdsCore::rollback_node_identity(
   self : DdsCore,
   publication_core_id : UInt64?,
   subscription_core_id : UInt64?,
+  now_ms : Int64,
 ) -> Unit {
   self.reset_node_identity()
   match publication_core_id {
-    Some(id) => ignore(self.close_publisher(id))
+    Some(id) => ignore(self.close_publisher(id, now_ms))
     None => ()
   }
   match subscription_core_id {
-    Some(id) => ignore(self.close_subscription(id))
+    Some(id) => ignore(self.close_subscription(id, now_ms))
     None => ()
   }
 }
@@ -265,7 +265,6 @@ pub fn DdsCore::set_node_identity(
   name : String,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -333,6 +332,7 @@ pub fn DdsCore::set_node_identity(
       publication_qos,
       Some(@ros_discovery.ROS_DISCOVERY_INFO_TYPE_HASH),
       publication_guid,
+      false,
       publication,
       now_ms,
     ) {
@@ -350,12 +350,14 @@ pub fn DdsCore::set_node_identity(
       subscription_qos,
       Some(@ros_discovery.ROS_DISCOVERY_INFO_TYPE_HASH),
       subscription_guid,
+      false,
+      Graph,
       subscription,
       now_ms,
     ) {
     Ok(value) => value
     Err(message) => {
-      self.rollback_node_identity(Some(publication_core_id), None)
+      self.rollback_node_identity(Some(publication_core_id), None, now_ms)
       return Err(message)
     }
   }

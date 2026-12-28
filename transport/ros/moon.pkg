@@ -1,6 +1,7 @@
 import {
   "moonbitlang/core/debug",
   "moonbitlang/core/async",
+  "moonbitlang/core/env",
   "OJII3/ros2-mbt/cdr",
   "OJII3/ros2-mbt/ros/endpoints" @ros_endpoints,
   "OJII3/ros2-mbt/ros/messages/action_msgs",

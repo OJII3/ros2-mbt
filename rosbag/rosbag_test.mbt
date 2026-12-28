@@ -325,3 +325,51 @@ async test "bag playback paces messages and propagates sleep and publish errors"
   assert_eq(failed_sleep, Err(sleep_error))
   assert_eq(published_before_sleep, ["/first"])
 }
+
+///|
+async test "bag playback reads only the payloads of selected topics" {
+  let directory = @fs.tmpdir(prefix="ros2-mbt-bag-public")
+  defer pub_cleanup(directory, ["single.mcap"])
+  let path = pub_join(directory, "single.mcap")
+  let buffer = Buffer()
+  for _ in 0..<64 {
+    buffer.write_byte(b's')
+  }
+  let big_payload = buffer.to_bytes()
+  pub_write_mcap(path, [
+    ("/first", 1_000_000_000UL, b"a1"),
+    ("/second", 1_500_000_000UL, big_payload),
+    ("/first", 2_000_000_000UL, b"a2"),
+  ])
+  let recording = @rosbag.scan_bag(path).unwrap()
+  let selected = recording
+    .open_file_source(0, recording.select_topics(["/first"]).unwrap())
+    .unwrap()
+  defer selected.close()
+  assert_eq(selected.payload_bytes_read(), 0UL)
+  let payloads : Array[Bytes] = []
+  while true {
+    match selected.next().unwrap() {
+      None => break
+      Some(message) => payloads.push(message.payload())
+    }
+  }
+  assert_eq(payloads, [b"a1", b"a2"])
+  assert_eq(selected.payload_bytes_read(), 4UL)
+  let all = recording
+    .open_file_source(0, recording.select_topics([]).unwrap())
+    .unwrap()
+  defer all.close()
+  let all_payloads : Array[Bytes] = []
+  while true {
+    match all.next().unwrap() {
+      None => break
+      Some(message) => all_payloads.push(message.payload())
+    }
+  }
+  assert_eq(all_payloads.length(), 3)
+  assert_eq(all.payload_bytes_read(), 68UL)
+  assert_true(
+    all.payload_bytes_read() < @fs.file_size(path).reinterpret_as_uint64(),
+  )
+}

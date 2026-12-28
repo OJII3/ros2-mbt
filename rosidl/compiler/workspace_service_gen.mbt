@@ -2,6 +2,8 @@
 /// Generate request and response codecs for one service definition.
 /// Nested message types are resolved from the workspace and their package
 /// imports and RIHS01 hashes are emitted with the generated codecs.
+/// The result is `Err` when a hash cannot be resolved, for example when a
+/// nested message source is missing from the workspace.
 pub fn MessageWorkspace::generate_service_moonbit(
   self : MessageWorkspace,
   package_name : String,
@@ -68,43 +70,37 @@ pub fn MessageWorkspace::generate_service_moonbit(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let generated = match service.generate_moonbit() {
+  let request_type_hash = match
+    self.type_hash_for_definition(service.request()) {
+    Ok(value) => value
+    Err(message) =>
+      return Err(rosidl_type_hash_error(service.request(), message))
+  }
+  let response_type_hash = match
+    self.type_hash_for_definition(service.response()) {
+    Ok(value) => value
+    Err(message) =>
+      return Err(rosidl_type_hash_error(service.response(), message))
+  }
+  let service_type_hash = match self.service_type_hash(service) {
+    Ok(value) => value
+    Err(message) =>
+      return Err(
+        message.with_context(
+          "cannot generate the ROS service " +
+          service.package_name() +
+          "/srv/" +
+          service.service_name() +
+          " without its type hash",
+        ),
+      )
+  }
+  let generated = match
+    service.generate_code(
+      request_type_hash, response_type_hash, service_type_hash,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let mut output = rosidl_workspace_import_block(imports) + generated
-  for definition in [service.request(), service.response()] {
-    match definition.type_hash() {
-      Ok(_) => ()
-      Err(_) => {
-        let type_hash = match self.type_hash_for_definition(definition) {
-          Ok(value) => value
-          Err(message) => return Err(message)
-        }
-        output += "\n///|\n"
-        output += "pub const " +
-          definition.type_name() +
-          "_TYPE_HASH : String = \"" +
-          type_hash +
-          "\"\n" +
-          definition.generate_type_support(type_hash)
-      }
-    }
-  }
-  match service.type_hash() {
-    Ok(_) => ()
-    Err(_) => {
-      let type_hash = match self.service_type_hash(service) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      output += "\n///|\n"
-      output += "pub const " +
-        service.service_name() +
-        "_TYPE_HASH : String = \"" +
-        type_hash +
-        "\"\n"
-    }
-  }
-  Ok(output)
+  Ok(rosidl_workspace_import_block(imports) + generated)
 }

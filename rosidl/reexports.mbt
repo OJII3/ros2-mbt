@@ -2,6 +2,7 @@
 pub using @compiler {
   RIHS01_PREFIX,
   message_referenced_types,
+  moon_message_type_name,
   parse_action,
   parse_message,
   parse_service,

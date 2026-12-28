@@ -100,17 +100,11 @@ async fn[T] with_cli_session(
 
 ///|
 fn normalize_ros_topic_name(name : String) -> Result[String, @errors.RosError] {
-  if name.length() == 0 {
-    return Err(
-      @errors.RosError::invalid_argument("topic name must not be empty"),
-    )
-  }
-  let normalized = if name.has_prefix("/") { name } else { "/" + name }
-  let _ = match @ros.ros_topic_to_dds(normalized) {
+  let ros_name = match @ros.RosName::new(name) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(normalized)
+  Ok(ros_name.normalize().value())
 }
 
 ///|

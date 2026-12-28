@@ -191,3 +191,48 @@ test "transport facade names callback and endpoint signature types" {
   }
   ignore(node_constructor)
 }
+
+///|
+test "transport facade re-exports name and type conversions with their types" {
+  assert_eq(@transport.ros_name_to_dds("chatter", Topic).unwrap(), "rt/chatter")
+  assert_eq(@transport.ros_topic_to_dds("/chatter").unwrap(), "rt/chatter")
+  assert_eq(
+    @transport.ros_service_request_to_dds("/add").unwrap(),
+    "rq/addRequest",
+  )
+  assert_eq(
+    @transport.ros_service_response_to_dds("/add").unwrap(),
+    "rr/addReply",
+  )
+  let name = @transport.dds_topic_to_ros_name("rt/chatter").unwrap()
+  assert_eq(name.value(), "/chatter")
+  let identity = @transport.dds_type_to_ros_type("std_msgs::msg::dds_::String_").unwrap()
+  assert_eq(identity.to_type_path(), "std_msgs/msg/String")
+  assert_eq(
+    @transport.ros_type_path_to_dds("std_msgs/msg/String").unwrap(),
+    "std_msgs::msg::dds_::String_",
+  )
+  assert_eq(
+    @transport.ros_type_to_dds("std_msgs", "msg", "String").unwrap(),
+    "std_msgs::msg::dds_::String_",
+  )
+  let support = @transport.RosParameterDescriptor::type_support().unwrap()
+  assert_true(@transport.ros_type_hash_is_valid(support.type_hash()))
+  assert_eq(@transport.TYPE_HASH_HEX_LENGTH, 64)
+  assert_true(support.type_hash().has_prefix(@transport.RIHS01_PREFIX))
+  let reference = @transport.RosTypeReference::parse("std_msgs/msg/String").unwrap()
+  assert_eq(reference.type_name(), "String")
+}
+
+///|
+test "transport facade re-exports executor handlers and action goal tables" {
+  let executor = @transport.Executor::new()
+  let handler = @transport.RosExecutorHandler::new("h", fn() { Ok(false) })
+  assert_eq(handler.name(), "h")
+  assert_eq(executor.add_handler(handler), Ok(()))
+  let table : @transport.RosActionGoalTable = @transport.RosActionGoalTable::new()
+  assert_eq(table.length(), 0)
+  let goal_id = @transport.generate_action_goal_id().unwrap()
+  assert_eq(goal_id.length(), 16)
+  let _goal : @transport.RosActionGoalHandle? = None
+}

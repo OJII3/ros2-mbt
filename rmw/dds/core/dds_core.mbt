@@ -1,6 +1,12 @@
 ///|
 /// Pure DDS/ROS state machine: discovery, matching, reliable/best-effort
 /// pub/sub, and bounded queues. The caller owns sockets, clocks, and tasks.
+///
+/// The core keeps no clock of its own. Every entry point that depends on time
+/// takes `now_ms` as a required argument and uses only the value of that call:
+/// the caller passes its current time in milliseconds, and the core expects the
+/// value to be monotonic across calls. The result of a call therefore depends
+/// only on its arguments and the current state, never on the calls before it.
 pub struct DdsCore {
   priv config : DdsCoreConfig
   priv engine : @rtps_discovery.DiscoveryEngine
@@ -14,8 +20,15 @@ pub struct DdsCore {
   priv mut events : Array[Event]
   priv mut replayed_sedp : Array[CoreReplayedSedp]
   priv mut next_effect_id : UInt64
+  priv pending_effects : Map[UInt64, CorePendingEffect]
+  priv mut pending_retries : Array[CorePendingRetry]
+  priv mut next_control_plan_id : UInt64
+  priv mut failed_effect_count : UInt64
+  priv mut last_effect_error : @errors.RosError?
   priv mut next_id : UInt64
   priv mut next_entity_key : UInt32
+  priv free_entity_ids : Array[UInt64]
+  priv free_entity_keys : Array[UInt32]
   priv mut next_spdp_announce_ms : Int64?
   priv mut started : Bool
   priv mut closed : Bool
@@ -24,7 +37,6 @@ pub struct DdsCore {
   priv mut latest_graph_info : @rmw_dds_common.ParticipantEntitiesInfo?
   priv mut graph_publication_core_id : UInt64?
   priv mut graph_subscription_core_id : UInt64?
-  priv mut last_now_ms : Int64
   priv user_locators : Array[@rtps_core.Locator]
   priv mut pending_unmatched : Array[CorePendingUserDatagram]
 }
@@ -55,14 +67,21 @@ pub fn DdsCore::new(
     )
   }
   let participant = config.participant.copy()
+  let policy : @rtps_discovery.DiscoveryPolicy = {
+    ..@rtps_discovery.DiscoveryPolicy::default(),
+    heartbeat_interval_ms: config.heartbeat_interval_ms,
+  }
   let engine = match
-    @rtps_discovery.DiscoveryEngine::new({
-      participant: participant.copy(),
-      reader_id: config.discovery_reader_id,
-      writer_id: config.discovery_writer_id,
-      destination: config.discovery_destination,
-      first_sequence_number: config.first_sequence_number,
-    }) {
+    @rtps_discovery.DiscoveryEngine::new(
+      {
+        participant: participant.copy(),
+        reader_id: config.discovery_reader_id,
+        writer_id: config.discovery_writer_id,
+        destination: config.discovery_destination,
+        first_sequence_number: config.first_sequence_number,
+      },
+      policy~,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -87,8 +106,15 @@ pub fn DdsCore::new(
     events: [],
     replayed_sedp: [],
     next_effect_id: 1UL,
+    pending_effects: Map([]),
+    pending_retries: [],
+    next_control_plan_id: 1UL,
+    failed_effect_count: 0UL,
+    last_effect_error: None,
     next_id: 1UL,
     next_entity_key: 1U,
+    free_entity_ids: [],
+    free_entity_keys: [],
     next_spdp_announce_ms: None,
     started: false,
     closed: false,
@@ -97,7 +123,6 @@ pub fn DdsCore::new(
     latest_graph_info: None,
     graph_publication_core_id: None,
     graph_subscription_core_id: None,
-    last_now_ms: 0L,
     user_locators,
     pending_unmatched: [],
   })
@@ -157,7 +182,6 @@ pub fn DdsCore::start(
   self : DdsCore,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -191,9 +215,6 @@ pub fn DdsCore::next_deadline_ms(self : DdsCore) -> Int64? {
     None => ()
   }
   for publisher in self.publishers {
-    if publisher.closed {
-      continue
-    }
     for target in publisher.targets {
       match target.next_heartbeat_ms {
         Some(value) => deadline = core_min_deadline(deadline, value)
@@ -201,10 +222,10 @@ pub fn DdsCore::next_deadline_ms(self : DdsCore) -> Int64? {
       }
     }
   }
+  for retry in self.pending_retries {
+    deadline = core_min_deadline(deadline, retry.at_ms)
+  }
   for client in self.service_clients {
-    if client.closed {
-      continue
-    }
     for record in client.issued {
       if record.expired {
         continue
@@ -241,7 +262,6 @@ pub fn DdsCore::on_datagram(
   bytes : Bytes,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -252,11 +272,16 @@ pub fn DdsCore::on_datagram(
   }
   match socket {
     Discovery => {
-      let effects = match self.engine.receive(message, source, now_ms) {
-        Ok(value) => value
+      let effects = self.engine.receive(message, source, now_ms)
+      let rejected = effects.errors
+      match self.apply_discovery_effects(effects, now_ms) {
+        Ok(_) => ()
         Err(message) => return Err(message)
       }
-      self.apply_discovery_effects(effects, now_ms)
+      if rejected.length() > 0 {
+        return Err(rejected[0])
+      }
+      Ok(())
     }
     User => self.handle_user_message(message, source, now_ms)
   }
@@ -267,7 +292,6 @@ pub fn DdsCore::on_deadline(
   self : DdsCore,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Ok(())
   }
@@ -306,10 +330,25 @@ pub fn DdsCore::on_deadline(
     }
     _ => ()
   }
-  for publisher in self.publishers {
-    if publisher.closed {
-      continue
+  let due_retries : Array[CorePendingRetry] = []
+  let waiting_retries : Array[CorePendingRetry] = []
+  for retry in self.pending_retries {
+    if retry.at_ms <= now_ms {
+      due_retries.push(retry)
+    } else {
+      waiting_retries.push(retry)
     }
+  }
+  self.pending_retries = waiting_retries
+  for retry in due_retries {
+    self.push_send(
+      retry.socket,
+      retry.destination,
+      retry.bytes,
+      RetrySend(retry.remaining),
+    )
+  }
+  for publisher in self.publishers {
     for target in publisher.targets {
       match target.writer {
         Reliable(state) =>
@@ -323,7 +362,13 @@ pub fn DdsCore::on_deadline(
                 }
               }
               if messages.length() > 0 {
-                match self.push_writer_messages(User, target, messages) {
+                match
+                  self.push_writer_messages(
+                    User,
+                    publisher.id,
+                    target,
+                    messages,
+                  ) {
                   Ok(_) => state.commit_heartbeat()
                   Err(message) =>
                     self.emit_endpoint_error(publisher.id, message)
@@ -344,9 +389,6 @@ pub fn DdsCore::on_deadline(
     }
   }
   for client in self.service_clients {
-    if client.closed {
-      continue
-    }
     for record in client.issued {
       if record.expired {
         continue
@@ -372,18 +414,19 @@ pub fn DdsCore::on_deadline(
 }
 
 ///|
+/// Every local publisher and subscription is closed at `now_ms`, so the
+/// `ros_discovery_info` notification sent for each removal carries that time.
 pub fn DdsCore::close(
   self : DdsCore,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Ok(())
   }
   let publisher_ids = self.publishers.map(fn(publisher) { publisher.id })
   let mut first_error : @errors.RosError? = None
   for id in publisher_ids {
-    match self.close_publisher(id) {
+    match self.close_publisher(id, now_ms) {
       Ok(_) => ()
       Err(message) =>
         match first_error {
@@ -396,7 +439,7 @@ pub fn DdsCore::close(
     subscription.id
   })
   for id in subscription_ids {
-    match self.close_subscription(id) {
+    match self.close_subscription(id, now_ms) {
       Ok(_) => ()
       Err(message) =>
         match first_error {
@@ -405,21 +448,13 @@ pub fn DdsCore::close(
         }
     }
   }
-  for client in self.service_clients {
-    if !client.closed {
-      client.closed = true
-      client.issued = []
-      client.consumed = []
-      client.responses = []
-    }
+  let client_ids = self.service_clients.map(fn(client) { client.id })
+  for id in client_ids {
+    self.discard_service_client(id)
   }
-  for server in self.service_servers {
-    if !server.closed {
-      server.closed = true
-      server.pending_requests = []
-      server.issued = []
-      server.responded = []
-    }
+  let server_ids = self.service_servers.map(fn(server) { server.id })
+  for id in server_ids {
+    self.discard_service_server(id)
   }
   let outputs = match self.engine.announce_spdp(true) {
     Ok(value) => Some(value)
@@ -445,6 +480,8 @@ pub fn DdsCore::close(
   }
   self.closed = true
   self.next_spdp_announce_ms = None
+  self.pending_effects.clear()
+  self.pending_retries = []
   self.latest_graph_info = None
   self.graph_publication_core_id = None
   self.graph_subscription_core_id = None
@@ -462,14 +499,23 @@ pub fn DdsCore::close(
 ///
 /// When the local node identity is configured, a local
 /// `ParticipantEntitiesInfo` sample is synthesized so local endpoints map to
-/// the local node. Local graph-discovery endpoints are excluded.
+/// the local node. Local graph-discovery endpoints are excluded. The
+/// conversion is lossy; use `graph_snapshot` to inspect what was skipped.
 pub fn DdsCore::graph(self : DdsCore) -> @rmw.Graph {
+  self.graph_snapshot().graph()
+}
+
+///|
+/// The graph matches `graph`. A failure to synthesize the local
+/// `ParticipantEntitiesInfo` sample is counted as `LocalEntities`.
+pub fn DdsCore::graph_snapshot(self : DdsCore) -> GraphSnapshot {
+  let diagnostics = GraphDiagnostics::new()
   let participants = self.discovery_graph.ros_participants()
   match (self.ros_node_namespace, self.ros_node_name) {
     (Some(_), Some(_)) =>
       match self.local_participant_entities_info() {
         Ok(info) => participants.push(info)
-        Err(_) => ()
+        Err(_) => diagnostics.record(LocalEntities)
       }
     _ => ()
   }
@@ -493,7 +539,8 @@ pub fn DdsCore::graph(self : DdsCore) -> @rmw.Graph {
       endpoints.push(endpoint.copy())
     }
   }
-  rmw_graph_from_endpoints(participants, endpoints)
+  let graph = rmw_graph_build(participants, endpoints, diagnostics)
+  { graph, diagnostics, }
 }
 
 ///|
@@ -529,7 +576,6 @@ pub fn DdsCore::local_endpoints(
 }
 
 ///|
-/// Take all pending effects, clearing the queue.
 pub fn DdsCore::take_effects(self : DdsCore) -> Array[Effect] {
   let effects = self.effects
   self.effects = []
@@ -537,7 +583,183 @@ pub fn DdsCore::take_effects(self : DdsCore) -> Array[Effect] {
 }
 
 ///|
-/// Take all pending events, clearing the queue.
+/// The driver calls this once per effect after attempting the send: `Ok` when
+/// the datagram was handed to the socket, `Err` with the send error when it
+/// was not. `now_ms` is the caller's current time in milliseconds and is used
+/// only to schedule the recovery of a failure.
+///
+/// An id the core does not know — never issued, already reported, or issued
+/// before the core was closed — is ignored, so reporting the result of an
+/// effect twice changes nothing.
+pub fn DdsCore::on_effect_result(
+  self : DdsCore,
+  effect_id : UInt64,
+  result : Result[Unit, @errors.RosError],
+  now_ms : Int64,
+) -> Unit {
+  let pending = match self.pending_effects.remove_and_get(effect_id) {
+    Some(value) => value
+    None => return
+  }
+  match result {
+    Ok(_) => self.complete_effect(pending.recovery)
+    Err(error) => {
+      self.failed_effect_count += 1UL
+      self.last_effect_error = Some(error)
+      self.recover_failed_effect(pending, now_ms)
+    }
+  }
+}
+
+///|
+/// Number of send failures reported through `on_effect_result` since the core
+/// was created.
+pub fn DdsCore::failed_effect_count(self : DdsCore) -> UInt64 {
+  self.failed_effect_count
+}
+
+///|
+/// Error of the most recently reported send failure, or `None` when no send
+/// failure was reported.
+pub fn DdsCore::last_effect_error(self : DdsCore) -> @errors.RosError? {
+  self.last_effect_error
+}
+
+///|
+fn DdsCore::complete_effect(
+  self : DdsCore,
+  recovery : CoreEffectRecovery,
+) -> Unit {
+  match recovery {
+    ReaderControlPlan(subscription_id, endpoint_guid, plan_id) =>
+      self.resolve_reader_control_plan(
+        subscription_id, endpoint_guid, plan_id, true,
+      )
+    RetrySend(_) | WriterHeartbeat(_, _) | Record => ()
+  }
+}
+
+///|
+fn DdsCore::recover_failed_effect(
+  self : DdsCore,
+  pending : CorePendingEffect,
+  now_ms : Int64,
+) -> Unit {
+  match pending.recovery {
+    RetrySend(remaining) =>
+      if remaining > 0 {
+        self.pending_retries.push({
+          at_ms: now_ms + CORE_SEND_RETRY_DELAY_MS,
+          socket: pending.socket,
+          destination: pending.destination,
+          bytes: pending.bytes,
+          remaining: remaining - 1,
+        })
+      }
+    WriterHeartbeat(publisher_id, endpoint_guid) =>
+      match self.writer_target_for(publisher_id, endpoint_guid) {
+        Some(target) =>
+          match target.writer {
+            Reliable(state) =>
+              if state.history_length() > 0 {
+                let retry_at = now_ms + CORE_SEND_RETRY_DELAY_MS
+                match target.next_heartbeat_ms {
+                  Some(existing) =>
+                    target.next_heartbeat_ms = Some(existing.min(retry_at))
+                  None => target.next_heartbeat_ms = Some(retry_at)
+                }
+              }
+            BestEffort(_) => ()
+          }
+        None => ()
+      }
+    ReaderControlPlan(subscription_id, endpoint_guid, plan_id) =>
+      self.resolve_reader_control_plan(
+        subscription_id, endpoint_guid, plan_id, false,
+      )
+    Record => ()
+  }
+}
+
+///|
+fn DdsCore::writer_target_for(
+  self : DdsCore,
+  publisher_id : UInt64,
+  endpoint_guid : @rtps_core.Guid,
+) -> CoreWriterTarget? {
+  match self.find_publisher_index(publisher_id) {
+    Some(index) => {
+      for target in self.publishers[index].targets {
+        if target.endpoint_guid == endpoint_guid {
+          return Some(target)
+        }
+      }
+      None
+    }
+    None => None
+  }
+}
+
+///|
+fn DdsCore::reader_target_for(
+  self : DdsCore,
+  subscription_id : UInt64,
+  endpoint_guid : @rtps_core.Guid,
+) -> CoreReaderTarget? {
+  match self.find_subscription_index(subscription_id) {
+    Some(index) => {
+      for target in self.subscriptions[index].targets {
+        if target.endpoint_guid == endpoint_guid {
+          return Some(target)
+        }
+      }
+      None
+    }
+    None => None
+  }
+}
+
+///|
+fn DdsCore::resolve_reader_control_plan(
+  self : DdsCore,
+  subscription_id : UInt64,
+  endpoint_guid : @rtps_core.Guid,
+  plan_id : UInt64,
+  succeeded : Bool,
+) -> Unit {
+  let target = match self.reader_target_for(subscription_id, endpoint_guid) {
+    Some(value) => value
+    None => return
+  }
+  let state = match target.reader {
+    Reliable(state) => state
+    BestEffort(_) => return
+  }
+  let retained : Array[CoreReaderControlPlanState] = []
+  let mut completed : CoreReaderControlPlanState? = None
+  for entry in target.pending_control_plans {
+    if entry.plan_id != plan_id {
+      retained.push(entry)
+      continue
+    }
+    if !succeeded {
+      entry.failed = true
+    }
+    entry.outstanding -= 1
+    if entry.outstanding <= 0 {
+      completed = Some(entry)
+    } else {
+      retained.push(entry)
+    }
+  }
+  target.pending_control_plans = retained
+  match completed {
+    Some(entry) => if !entry.failed { state.commit_plan(entry.plan) }
+    None => ()
+  }
+}
+
+///|
 pub fn DdsCore::take_events(self : DdsCore) -> Array[Event] {
   let events = self.events
   self.events = []
@@ -545,19 +767,17 @@ pub fn DdsCore::take_events(self : DdsCore) -> Array[Event] {
 }
 
 ///|
-/// Return the number of active local publishers.
 pub fn DdsCore::publisher_count(self : DdsCore) -> Int32 {
-  self.publishers.filter(fn(publisher) { !publisher.closed }).length()
+  self.publishers.length()
 }
 
 ///|
-/// Return the number of active local subscriptions.
 pub fn DdsCore::subscription_count(self : DdsCore) -> Int32 {
-  self.subscriptions.filter(fn(subscription) { !subscription.closed }).length()
+  self.subscriptions.length()
 }
 
 ///|
-pub fn DdsCore::publisher_matched_subscription_count(
+fn DdsCore::open_publisher_index(
   self : DdsCore,
   id : UInt64,
 ) -> Result[Int32, @errors.RosError] {
@@ -565,78 +785,89 @@ pub fn DdsCore::publisher_matched_subscription_count(
     Some(value) => value
     None =>
       return Err(@errors.RosError::not_found("the publisher is not registered"))
+  }
+  Ok(index)
+}
+
+///|
+fn DdsCore::open_subscription_index(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[Int32, @errors.RosError] {
+  let index = match self.find_subscription_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the subscription is not registered"),
+      )
+  }
+  Ok(index)
+}
+
+///|
+/// A closed or unknown publisher id fails with `NotFound`.
+pub fn DdsCore::publisher_matched_subscription_count(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[Int32, @errors.RosError] {
+  let index = match self.open_publisher_index(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   Ok(self.publishers[index].targets.length())
 }
 
 ///|
+/// A closed or unknown publisher id fails with `NotFound`.
 pub fn DdsCore::publisher_gid(
   self : DdsCore,
   id : UInt64,
 ) -> Result[@rtps_core.Guid, @errors.RosError] {
-  let index = match self.find_publisher_index(id) {
-    Some(value) => value
-    None =>
-      return Err(@errors.RosError::not_found("the publisher is not registered"))
+  let index = match self.open_publisher_index(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   Ok(self.publishers[index].endpoint_guid)
 }
 
 ///|
+/// A closed or unknown subscription id fails with `NotFound`.
 pub fn DdsCore::subscription_gid(
   self : DdsCore,
   id : UInt64,
 ) -> Result[@rtps_core.Guid, @errors.RosError] {
-  let index = match self.find_subscription_index(id) {
-    Some(value) => value
-    None =>
-      return Err(
-        @errors.RosError::not_found("the subscription is not registered"),
-      )
+  let index = match self.open_subscription_index(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   Ok(self.subscriptions[index].endpoint_guid)
 }
 
 ///|
+/// A closed or unknown subscription id fails with `NotFound`.
 pub fn DdsCore::subscription_matched_publication_count(
   self : DdsCore,
   id : UInt64,
 ) -> Result[Int32, @errors.RosError] {
-  let index = match self.find_subscription_index(id) {
-    Some(value) => value
-    None =>
-      return Err(
-        @errors.RosError::not_found("the subscription is not registered"),
-      )
+  let index = match self.open_subscription_index(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   Ok(self.subscriptions[index].targets.length())
 }
 
 ///|
-pub fn DdsCore::subscription_queue_length(
-  self : DdsCore,
-  id : UInt64,
-) -> Result[Int32, @errors.RosError] {
-  self.subscription_queue_length_at(id, self.last_now_ms)
-}
-
-///|
 /// Return the number of unexpired queued samples for a local subscription at
 /// `now_ms`, discarding samples whose lifespan elapsed at `now_ms`.
-/// Updates the core's last clock time to `now_ms`, which later calls that omit
-/// a time use.
-pub fn DdsCore::subscription_queue_length_at(
+/// A closed or unknown subscription id fails with `NotFound`.
+pub fn DdsCore::subscription_queue_length(
   self : DdsCore,
   id : UInt64,
   now_ms : Int64,
 ) -> Result[Int32, @errors.RosError] {
-  self.last_now_ms = now_ms
-  let index = match self.find_subscription_index(id) {
-    Some(value) => value
-    None =>
-      return Err(
-        @errors.RosError::not_found("the subscription is not registered"),
-      )
+  let index = match self.open_subscription_index(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   let subscription = self.subscriptions[index]
   ignore(core_prune_subscription_queue(subscription, now_ms))
@@ -645,15 +876,15 @@ pub fn DdsCore::subscription_queue_length_at(
 
 ///|
 /// Return the maximum retained reliable history length across a publisher's
-/// matched remote subscriptions.
+/// matched remote subscriptions. A closed or unknown publisher id fails with
+/// `NotFound`.
 pub fn DdsCore::publisher_history_length(
   self : DdsCore,
   id : UInt64,
 ) -> Result[Int32, @errors.RosError] {
-  let index = match self.find_publisher_index(id) {
-    Some(value) => value
-    None =>
-      return Err(@errors.RosError::not_found("the publisher is not registered"))
+  let index = match self.open_publisher_index(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   let publisher = self.publishers[index]
   Ok(
@@ -667,14 +898,14 @@ pub fn DdsCore::publisher_history_length(
 }
 
 ///|
+/// A closed or unknown publisher id fails with `NotFound`.
 pub fn DdsCore::publisher_next_sequence_number(
   self : DdsCore,
   id : UInt64,
 ) -> Result[Int64, @errors.RosError] {
-  let index = match self.find_publisher_index(id) {
-    Some(value) => value
-    None =>
-      return Err(@errors.RosError::not_found("the publisher is not registered"))
+  let index = match self.open_publisher_index(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   Ok(self.publishers[index].next_sequence_number)
 }
@@ -700,22 +931,64 @@ fn DdsCore::find_local_endpoint_index(
 }
 
 ///|
+fn core_entity_key_uint(key : Bytes) -> UInt32 {
+  (key[0].to_uint() << 16) | (key[1].to_uint() << 8) | key[2].to_uint()
+}
+
+///|
+
+///|
+const ROS_GRAPH_ENTITY_KEY : UInt32 = 0x677068U
+
+///|
+fn DdsCore::allocate_entity_key(
+  self : DdsCore,
+) -> Result[UInt32, @errors.RosError] {
+  match self.free_entity_keys.pop() {
+    Some(key) => Ok(key)
+    None => {
+      if self.next_entity_key > 0xFFFFFFU {
+        return Err(
+          @errors.RosError::capacity_exceeded(
+            "the DDS participant exhausted its RTPS endpoint identifiers",
+          ),
+        )
+      }
+      if self.next_entity_key == ROS_GRAPH_ENTITY_KEY {
+        self.next_entity_key += 1U
+      }
+      let key = self.next_entity_key
+      self.next_entity_key += 1U
+      Ok(key)
+    }
+  }
+}
+
+///|
+fn DdsCore::release_endpoint_key(
+  self : DdsCore,
+  endpoint_guid : @rtps_core.Guid,
+) -> Unit {
+  self.release_entity_key(endpoint_guid.entity_id())
+}
+
+///|
+fn DdsCore::release_entity_key(
+  self : DdsCore,
+  endpoint_id : @rtps_core.EntityId,
+) -> Unit {
+  self.free_entity_keys.push(core_entity_key_uint(endpoint_id.key()))
+}
+
+///|
 fn DdsCore::allocate_endpoint_id(
   self : DdsCore,
   kind : Byte,
 ) -> Result[@rtps_core.EntityId, @errors.RosError] {
-  if self.next_entity_key > 0xFFFFFFU {
-    return Err(
-      @errors.RosError::capacity_exceeded(
-        "the DDS participant exhausted its RTPS endpoint identifiers",
-      ),
-    )
+  let key = match self.allocate_entity_key() {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
-  if self.next_entity_key == 0x677068U {
-    self.next_entity_key += 1U
-  }
-  let key = self.next_entity_key
-  self.next_entity_key += 1U
   @rtps_core.EntityId::new(
     Bytes::from_array([
       (key >> 16).to_byte(),
@@ -727,15 +1000,68 @@ fn DdsCore::allocate_endpoint_id(
 }
 
 ///|
+fn core_event_references_id(event : Event, id : UInt64) -> Bool {
+  match event {
+    SampleAvailable(value)
+    | RequestAvailable(value)
+    | Matched(value, _)
+    | ResponseAvailable(value, _)
+    | RequestExpired(value, _)
+    | LateResponseDropped(value, _)
+    | EndpointError(value, _) => value == id
+    GraphChanged | Closed => false
+  }
+}
+
+///|
+fn DdsCore::purge_events_for_id(self : DdsCore, id : UInt64) -> Unit {
+  let retained : Array[Event] = []
+  for event in self.events {
+    if !core_event_references_id(event, id) {
+      retained.push(event)
+    }
+  }
+  self.events = retained
+}
+
+///|
+fn DdsCore::allocate_entity_id(self : DdsCore) -> UInt64 {
+  match self.free_entity_ids.pop() {
+    Some(id) => {
+      self.purge_events_for_id(id)
+      id
+    }
+    None => {
+      let id = self.next_id
+      self.next_id += 1UL
+      id
+    }
+  }
+}
+
+///|
+fn DdsCore::release_entity_id(self : DdsCore, id : UInt64) -> Unit {
+  self.free_entity_ids.push(id)
+}
+
+///|
+const CORE_SEND_RETRY_DELAY_MS : Int64 = 100L
+
+///|
+const CORE_SEND_RETRY_ATTEMPTS : Int32 = 2
+
+///|
 fn DdsCore::push_send(
   self : DdsCore,
   socket : CoreSocket,
   destination : @rtps_core.Locator,
   bytes : Bytes,
+  recovery : CoreEffectRecovery,
 ) -> Unit {
   let id = self.next_effect_id
   self.next_effect_id += 1UL
   self.effects.push({ id, kind: SendDatagram(socket, destination, bytes), })
+  self.pending_effects.set(id, { socket, destination, bytes, recovery, })
 }
 
 ///|
@@ -744,12 +1070,13 @@ fn DdsCore::push_message(
   socket : CoreSocket,
   destination : @rtps_core.Locator,
   message : @rtps_core.Message,
+  recovery : CoreEffectRecovery,
 ) -> Result[Unit, @errors.RosError] {
   let bytes = match message.to_bytes() {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.push_send(socket, destination, bytes)
+  self.push_send(socket, destination, bytes, recovery)
   Ok(())
 }
 
@@ -759,7 +1086,13 @@ fn DdsCore::apply_discovery_outputs(
   outputs : Array[@rtps_discovery.DiscoveryOutput],
 ) -> Result[Unit, @errors.RosError] {
   for output in outputs {
-    match self.push_message(Discovery, output.destination, output.message) {
+    match
+      self.push_message(
+        Discovery,
+        output.destination,
+        output.message,
+        RetrySend(CORE_SEND_RETRY_ATTEMPTS),
+      ) {
       Ok(_) => ()
       Err(message) => return Err(message)
     }

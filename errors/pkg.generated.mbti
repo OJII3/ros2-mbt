@@ -30,15 +30,18 @@ pub struct RosError {
 pub fn RosError::capacity_exceeded(String) -> Self
 pub fn RosError::cause(Self) -> Self?
 pub fn RosError::context(Self) -> String?
+pub fn RosError::from_error(ErrorKind, Error) -> Self
 pub fn RosError::invalid_argument(String) -> Self
 pub fn RosError::invalid_data(String) -> Self
 pub fn RosError::invalid_state(String) -> Self
 pub fn RosError::io(String) -> Self
+pub fn RosError::io_error(Error) -> Self
 pub fn RosError::kind(Self) -> ErrorKind
 pub fn RosError::message(Self) -> String
 pub fn RosError::new(ErrorKind, String) -> Self
 pub fn RosError::not_found(String) -> Self
 pub fn RosError::protocol(String) -> Self
+pub fn RosError::source_error(Self) -> Error?
 pub fn RosError::timeout(String) -> Self
 pub fn RosError::to_string(Self) -> String
 pub fn RosError::unsupported(String) -> Self

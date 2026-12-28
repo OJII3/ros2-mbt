@@ -1,19 +1,4 @@
 ///|
-const DISCOVERY_FRAGMENT_SIZE : Int32 = 1200
-
-///|
-const DISCOVERY_HISTORY_MAX_ENDPOINTS : Int32 = 1024
-
-///|
-const DISCOVERY_HISTORY_MAX_BYTES : Int32 = 16 * 1024 * 1024
-
-///|
-const DISCOVERY_MAX_READER_CONTROLS : Int32 = 256
-
-///|
-const DISCOVERY_DATA_DATAGRAM_FIT_OVERHEAD : Int32 = 40
-
-///|
 struct DiscoveryWriter {
   kind : SedpEndpointKind
   state : @core.ReliableDataWriterState
@@ -25,6 +10,7 @@ struct DiscoveryWriter {
 /// SEDP history is transient-local: acknowledgements from one remote reader
 /// never discard samples needed by other readers or late joiners.
 pub struct DiscoverySender {
+  priv policy : DiscoveryPolicy
   priv participant : SpdpParticipantData
   priv reader_id : @core.EntityId
   priv writer_id : @core.EntityId
@@ -46,6 +32,7 @@ pub(all) struct DiscoveryEndpointConfig {
 ///|
 pub fn DiscoverySender::new(
   config : DiscoveryEndpointConfig,
+  policy~ : DiscoveryPolicy = DiscoveryPolicy::default(),
 ) -> Result[DiscoverySender, @errors.RosError] {
   if config.first_sequence_number < 1L {
     return Err(
@@ -55,16 +42,17 @@ pub fn DiscoverySender::new(
     )
   }
   let publication = match
-    DiscoveryWriter::new(Publication, config.participant) {
+    DiscoveryWriter::new(Publication, config.participant, policy) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let subscription = match
-    DiscoveryWriter::new(Subscription, config.participant) {
+    DiscoveryWriter::new(Subscription, config.participant, policy) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   Ok({
+    policy,
     participant: config.participant.copy(),
     reader_id: config.reader_id,
     writer_id: config.writer_id,
@@ -85,6 +73,7 @@ pub fn DiscoverySender::next_sequence_number(self : DiscoverySender) -> Int64 {
 fn DiscoveryWriter::new(
   kind : SedpEndpointKind,
   participant : SpdpParticipantData,
+  policy : DiscoveryPolicy,
 ) -> Result[DiscoveryWriter, @errors.RosError] {
   let base = @core.ReliableDataWriterStateConfig::new(
     participant.participant_guid().prefix(),
@@ -96,16 +85,16 @@ fn DiscoveryWriter::new(
   let state = match
     @core.ReliableDataWriterState::new({
       ..base,
-      fragment_size: DISCOVERY_FRAGMENT_SIZE,
-      datagram_fit_overhead: DISCOVERY_DATA_DATAGRAM_FIT_OVERHEAD,
+      fragment_size: policy.fragment_size,
+      datagram_fit_overhead: policy.data_datagram_fit_overhead,
       history_policy: KeepAll,
-      max_history_samples: DISCOVERY_HISTORY_MAX_ENDPOINTS,
-      max_history_bytes: DISCOVERY_HISTORY_MAX_BYTES,
+      max_history_samples: policy.history_max_endpoints,
+      max_history_bytes: policy.history_max_bytes,
       discard_acknowledged_history: false,
       allow_multiple_reader_prefixes: true,
       allow_unknown_reader_id: true,
       track_empty_controls: false,
-      max_reader_controls: DISCOVERY_MAX_READER_CONTROLS,
+      max_reader_controls: policy.max_reader_controls,
     }) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -215,8 +204,9 @@ pub fn DiscoverySender::announce_spdp(
       self.next_sequence,
     )
   }
-  let messages : Array[@core.Message] = if data.to_payload_length() + 40 <=
-    DISCOVERY_FRAGMENT_SIZE {
+  let messages : Array[@core.Message] = if data.to_payload_length() +
+    self.policy.data_datagram_fit_overhead <=
+    self.policy.fragment_size {
     [
       data.to_message(
         self.participant.participant_guid().prefix(),
@@ -224,7 +214,7 @@ pub fn DiscoverySender::announce_spdp(
       ),
     ]
   } else {
-    let fragments = match data.fragment_data(DISCOVERY_FRAGMENT_SIZE) {
+    let fragments = match data.fragment_data(self.policy.fragment_size) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -235,7 +225,7 @@ pub fn DiscoverySender::announce_spdp(
       )
     })
   }
-  if self.next_sequence == 0x7FFFFFFFFFFFFFFFL {
+  if self.next_sequence == @spec.RTPS_MAX_SEQUENCE_NUMBER {
     self.sequence_exhausted = true
   } else {
     self.next_sequence += 1L

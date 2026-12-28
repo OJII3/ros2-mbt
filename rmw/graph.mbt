@@ -323,11 +323,6 @@ pub fn ServiceEndpointInfo::qos_profiles(
 }
 
 ///|
-fn node_info_equal(left : NodeInfo, right : NodeInfo) -> Bool {
-  left.name == right.name && left.node_namespace == right.node_namespace
-}
-
-///|
 fn sort_unique_strings(values : Array[String]) -> Array[String] {
   let unique : Array[String] = []
   for value in values {
@@ -520,21 +515,6 @@ fn validate_graph_gid(gid : Bytes) -> Result[Unit, @errors.RosError] {
 }
 
 ///|
-fn service_endpoint_gids_overlap(
-  left : ServiceEndpointInfo,
-  right : ServiceEndpointInfo,
-) -> Bool {
-  for left_gid in left.endpoint_gids {
-    for right_gid in right.endpoint_gids {
-      if left_gid == right_gid {
-        return true
-      }
-    }
-  }
-  false
-}
-
-///|
 fn service_endpoint_has_gid(
   endpoint : ServiceEndpointInfo,
   gid : Bytes,
@@ -567,27 +547,16 @@ pub fn Graph::new() -> Graph {
 }
 
 ///|
+/// Return a new graph with the node inserted or replaced.
+///
+/// A node with the same name and namespace is replaced.
 pub fn Graph::add_node(
   self : Graph,
   node : NodeInfo,
 ) -> Result[Graph, @errors.RosError] {
-  let nodes = self.nodes.copy()
-  for index in 0..<nodes.length() {
-    if node_info_equal(nodes[index], node) {
-      nodes[index] = node
-      return Ok({
-        nodes,
-        endpoints: self.endpoints,
-        service_endpoints: self.service_endpoints,
-      })
-    }
-  }
-  nodes.push(node)
-  Ok({
-    nodes,
-    endpoints: self.endpoints,
-    service_endpoints: self.service_endpoints,
-  })
+  let builder = GraphBuilder::from_graph(self)
+  builder.add_node(node)
+  Ok(builder.build())
 }
 
 ///|
@@ -621,27 +590,11 @@ pub fn Graph::add_endpoint(
   self : Graph,
   endpoint : EndpointInfo,
 ) -> Result[Graph, @errors.RosError] {
-  match validate_topic_endpoint(endpoint) {
-    Ok(_) => ()
-    Err(message) => return Err(message)
+  let builder = GraphBuilder::from_graph(self)
+  match builder.add_endpoint(endpoint) {
+    Ok(_) => Ok(builder.build())
+    Err(message) => Err(message)
   }
-  let endpoints = self.endpoints.copy()
-  for index in 0..<endpoints.length() {
-    if endpoints[index].gid == endpoint.gid {
-      endpoints[index] = endpoint
-      return Ok({
-        nodes: self.nodes,
-        endpoints,
-        service_endpoints: self.service_endpoints,
-      })
-    }
-  }
-  endpoints.push(endpoint)
-  Ok({
-    nodes: self.nodes,
-    endpoints,
-    service_endpoints: self.service_endpoints,
-  })
 }
 
 ///|
@@ -655,15 +608,11 @@ pub fn Graph::add_service_endpoint(
   self : Graph,
   endpoint : ServiceEndpointInfo,
 ) -> Result[Graph, @errors.RosError] {
-  match validate_service_endpoint(endpoint) {
-    Ok(_) => ()
-    Err(message) => return Err(message)
+  let builder = GraphBuilder::from_graph(self)
+  match builder.add_service_endpoint(endpoint) {
+    Ok(_) => Ok(builder.build())
+    Err(message) => Err(message)
   }
-  let service_endpoints = self.service_endpoints.filter(fn(existing) {
-    !service_endpoint_gids_overlap(existing, endpoint)
-  })
-  service_endpoints.push(endpoint)
-  Ok({ nodes: self.nodes, endpoints: self.endpoints, service_endpoints, })
 }
 
 ///|
@@ -713,6 +662,21 @@ pub struct GraphBuilder {
   priv endpoint_slots : @moonbitlang/core/hashmap.HashMap[Bytes, Int32]
   priv service_endpoints : Array[ServiceEndpointInfo?]
   priv service_slots : @moonbitlang/core/hashmap.HashMap[Bytes, Int32]
+}
+
+///|
+fn GraphBuilder::from_graph(graph : Graph) -> GraphBuilder {
+  let builder = GraphBuilder::new()
+  for node in graph.nodes {
+    builder.add_node(node)
+  }
+  for endpoint in graph.endpoints {
+    ignore(builder.add_endpoint(endpoint))
+  }
+  for endpoint in graph.service_endpoints {
+    ignore(builder.add_service_endpoint(endpoint))
+  }
+  builder
 }
 
 ///|

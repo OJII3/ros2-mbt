@@ -128,6 +128,22 @@ pub fn RosName::is_hidden(self : RosName) -> Bool {
 }
 
 ///|
+/// Normalization only adds the leading `/`; the tokens validated by `new` are
+/// kept unchanged.
+pub fn RosName::normalize(self : RosName) -> RosName {
+  if self.is_absolute() {
+    self
+  } else {
+    { value: "/" + self.value, }
+  }
+}
+
+///|
+/// The name is normalized to its absolute form before the prefix is applied, so
+/// `chatter` and `/chatter` both map to `rt/chatter`. `dds_topic_to_ros_name`
+/// inverts the `Topic` form and returns the normalized absolute name, so
+/// `dds_topic_to_ros_name(name.to_dds_topic_name(Topic)) == Ok(name.normalize())`
+/// for every valid `RosName`.
 pub fn RosName::to_dds_topic_name(
   self : RosName,
   kind : DdsTopicKind,
@@ -137,11 +153,8 @@ pub fn RosName::to_dds_topic_name(
     ServiceRequest => "rq/"
     ServiceResponse => "rr/"
   }
-  if self.value.has_prefix("/") {
-    prefix + self.value[1:].to_owned()
-  } else {
-    prefix + self.value
-  }
+  let normalized = self.normalize()
+  prefix + normalized.value()[1:].to_owned()
 }
 
 ///|
@@ -324,12 +337,30 @@ pub fn RosTypeReference::parse(
 }
 
 ///|
-/// Unqualified references use the owner; `package/Type` follows the ROS
-/// convention of referring to a `msg` interface.
-pub fn RosTypeReference::resolve(
+/// Resolve this reference to a concrete identity within the owner's package and
+/// interface namespace.
+///
+/// The namespace rules are:
+///
+/// - `package/namespace/Type` keeps its explicit namespace.
+/// - `package/Type` refers to `package/msg/Type`.
+/// - An unqualified `Type` stays in the owner's package:
+///   - from a `msg` owner it resolves to `msg/Type`;
+///   - from a `srv` owner it resolves to `msg/Type`, because ROS interfaces
+///     reference messages without a namespace inside a service definition;
+///   - from an `action` owner it resolves to `action/Type` when
+///     `action_type_exists` reports that the action-scoped type exists, and to
+///     `msg/Type` otherwise. Generated action protocol messages refer to their
+///     own goal, result, and feedback types this way.
+///
+/// `action_type_exists` receives the unqualified type name and is only consulted
+/// for unqualified references inside an `action` owner. Callers without
+/// action-scoped types can pass a predicate that always returns `false`.
+pub fn RosTypeReference::resolve_in_scope(
   self : RosTypeReference,
   owner_package_name : String,
   owner_interface_namespace : String,
+  action_type_exists : (String) -> Bool,
 ) -> Result[RosTypeIdentity, @errors.RosError] {
   let package_name = match self.package_name {
     Some(value) => value
@@ -337,12 +368,36 @@ pub fn RosTypeReference::resolve(
   }
   let interface_namespace = match
     (self.package_name, self.interface_namespace) {
-    (None, None) => owner_interface_namespace
-    (Some(_), None) => "msg"
     (Some(_), Some(value)) => value
-    (None, Some(_)) => owner_interface_namespace
+    (Some(_), None) => "msg"
+    (None, _) =>
+      if owner_interface_namespace == "action" &&
+        action_type_exists(self.type_name) {
+        "action"
+      } else if owner_interface_namespace == "srv" ||
+        owner_interface_namespace == "action" {
+        "msg"
+      } else {
+        owner_interface_namespace
+      }
   }
   RosTypeIdentity::new(package_name, interface_namespace, self.type_name)
+}
+
+///|
+/// Resolve this reference when the owner defines no action-scoped types.
+///
+/// Equivalent to `resolve_in_scope` with a predicate that always returns
+/// `false`. Callers that resolve fields of an `action` definition should use
+/// `resolve_in_scope` instead.
+pub fn RosTypeReference::resolve(
+  self : RosTypeReference,
+  owner_package_name : String,
+  owner_interface_namespace : String,
+) -> Result[RosTypeIdentity, @errors.RosError] {
+  self.resolve_in_scope(owner_package_name, owner_interface_namespace, fn(_) {
+    false
+  })
 }
 
 ///|
@@ -424,6 +479,8 @@ pub fn RosTypeHash::value(self : RosTypeHash) -> String {
 }
 
 ///|
+/// The name is validated and normalized to its absolute form, so `chatter` and
+/// `/chatter` map to the same DDS name. Invalid names return `InvalidArgument`.
 pub fn ros_name_to_dds(
   name : String,
   kind : DdsTopicKind,
@@ -455,6 +512,12 @@ pub fn ros_service_response_to_dds(
 }
 
 ///|
+/// Convert an `rt/`-prefixed DDS topic name back to a ROS name.
+///
+/// The returned name is always absolute and equals the normalized form of the
+/// ROS name that produced `dds_name` through `to_dds_topic_name(Topic)`, so the
+/// conversion round-trips. A name without the `rt/` prefix, an empty topic part,
+/// or an invalid identifier is rejected with `InvalidArgument`.
 pub fn dds_topic_to_ros_name(
   dds_name : String,
 ) -> Result[RosName, @errors.RosError] {

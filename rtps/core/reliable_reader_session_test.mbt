@@ -59,7 +59,9 @@ test "reliable reader session state queues accepted DATA with its source" {
   assert_eq(outcome.accepted_heartbeats().length(), 0)
   assert_true(outcome.error() is None)
   assert_eq(state.pending_sample_count(), 1)
-  let (sample, sample_source) = state.take_pending_sample().unwrap()
+  let pending = state.drain_pending_samples()
+  assert_eq(pending.length(), 1)
+  let (sample, sample_source) = pending[0]
   assert_eq(sample.serialized_payload(), b"payload")
   assert_eq(sample_source, source)
   assert_eq(state.pending_sample_count(), 0)
@@ -106,10 +108,6 @@ test "reliable reader session state generates ACKNACK for HEARTBEAT" {
   assert_eq(accepted.length(), 1)
   assert_eq(accepted[0].0.last_sequence_number(), 1L)
   assert_eq(accepted[0].1, source)
-  state.push_pending_heartbeat(accepted[0].0, accepted[0].1)
-  let (pending, pending_source) = state.take_pending_heartbeat().unwrap()
-  assert_eq(pending.last_sequence_number(), 1L)
-  assert_eq(pending_source, source)
 }
 
 ///|
@@ -171,7 +169,7 @@ test "reliable reader session state emits NACK_FRAG windows for HEARTBEAT_FRAG" 
 }
 
 ///|
-test "reliable reader session state drains DATA synchronously without controls" {
+test "reliable reader session state queues DATA in order and ignores HEARTBEAT data" {
   let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
   let state = session_test_state(reader_id, writer_id)
@@ -190,17 +188,19 @@ test "reliable reader session state drains DATA synchronously without controls" 
     .unwrap()
     .to_submessage(),
   )
-  let samples = state.handle_data_message_sync(message, source)
+  let outcome = state.process_message(message, source)
+  assert_true(outcome.error() is None)
+  assert_eq(outcome.control_messages().length(), 1)
+  let samples = state.drain_pending_samples()
   assert_eq(samples.length(), 2)
   assert_eq(samples[0].0.serialized_payload(), b"first")
   assert_eq(samples[1].0.serialized_payload(), b"second")
   assert_eq(samples[0].1, source)
   assert_eq(state.pending_sample_count(), 0)
-  assert_true(state.take_pending_heartbeat() is None)
 }
 
 ///|
-test "reliable reader session state counts pending and incoming samples" {
+test "reliable reader session state counts pending samples across messages" {
   let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
   let state = session_test_state(reader_id, writer_id)
@@ -212,17 +212,20 @@ test "reliable reader session state counts pending and incoming samples" {
       source,
     ),
   )
+  assert_eq(state.pending_sample_count(), 1)
   let second = @core.DataSubmessage::new(reader_id, writer_id, 2L, b"second")
   let second_message = second.to_message(
     session_test_prefix(),
     @core.VendorId::new(1, 15),
   )
-  assert_eq(state.incoming_sample_upper_bound(second_message), 2)
+  ignore(state.process_message(second_message, source))
+  assert_eq(state.pending_sample_count(), 2)
   let wrong_prefix = second.to_message(
     session_test_other_prefix(),
     @core.VendorId::new(1, 15),
   )
-  assert_eq(state.incoming_sample_upper_bound(wrong_prefix), 1)
+  ignore(state.process_message(wrong_prefix, source))
+  assert_eq(state.pending_sample_count(), 2)
 }
 
 ///|
@@ -307,7 +310,275 @@ test "reliable reader session state reassembles DATA_FRAG" {
     pending = state.pending_sample_count()
   }
   assert_eq(pending, 1)
-  let (data, _) = state.take_pending_sample().unwrap()
+  let drained = state.drain_pending_samples()
+  assert_eq(drained.length(), 1)
+  let (data, _) = drained[0]
   assert_eq(data.writer_sequence_number(), 4L)
   assert_eq(data.serialized_payload(), b"abcdefghij")
+}
+
+///|
+test "reliable reader session accepts only addressed DATA and DATA_FRAG" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let other_reader_id = @core.EntityId::new(b"oth", 0xC7).unwrap()
+  let other_writer_id = @core.EntityId::new(b"oth", 0xC2).unwrap()
+  let prefix = session_test_prefix()
+  let vendor = @core.VendorId::new(1, 15)
+  let state = session_test_state(reader_id, writer_id)
+  let source = session_test_locator(0x7F000001U, 12345U)
+  let mixed = @core.Message::new(@core.Header::new(prefix, vendor))
+  mixed.add(
+    @core.DataSubmessage::new(other_reader_id, writer_id, 1L, b"x").to_submessage(),
+  )
+  mixed.add(
+    @core.DataSubmessage::new(reader_id, other_writer_id, 2L, b"x").to_submessage(),
+  )
+  mixed.add(
+    @core.DataFragSubmessage::new(
+      other_reader_id,
+      writer_id,
+      3L,
+      1U,
+      1U.to_uint16(),
+      4U.to_uint16(),
+      4U,
+      b"abcd",
+    )
+    .unwrap()
+    .to_submessage(),
+  )
+  mixed.add(
+    @core.DataFragSubmessage::new(
+      reader_id,
+      other_writer_id,
+      4L,
+      1U,
+      1U.to_uint16(),
+      4U.to_uint16(),
+      4U,
+      b"abcd",
+    )
+    .unwrap()
+    .to_submessage(),
+  )
+  mixed.add(
+    @core.HeartbeatSubmessage::new(other_reader_id, writer_id, 1L, 5L, 1U)
+    .unwrap()
+    .to_submessage(),
+  )
+  mixed.add(
+    @core.HeartbeatFragSubmessage::new(reader_id, other_writer_id, 6L, 10U, 1U)
+    .unwrap()
+    .to_submessage(),
+  )
+  mixed.add(@core.Submessage::new(Data, 0x01, b"short"))
+  let outcome = state.process_message(mixed, source)
+  assert_true(outcome.error() is None)
+  assert_eq(outcome.control_messages().length(), 0)
+  assert_eq(outcome.accepted_heartbeats().length(), 0)
+  assert_eq(state.pending_sample_count(), 0)
+  assert_eq(state.sample_count(), 0)
+  let wrong_prefix = @core.Message::new(
+    @core.Header::new(session_test_other_prefix(), vendor),
+  )
+  wrong_prefix.add(
+    @core.DataSubmessage::new(reader_id, writer_id, 7L, b"payload").to_submessage(),
+  )
+  wrong_prefix.add(
+    @core.HeartbeatSubmessage::new(reader_id, writer_id, 1L, 7L, 1U)
+    .unwrap()
+    .to_submessage(),
+  )
+  let wrong_outcome = state.process_message(wrong_prefix, source)
+  assert_true(wrong_outcome.error() is None)
+  assert_eq(wrong_outcome.control_messages().length(), 0)
+  assert_eq(wrong_outcome.accepted_heartbeats().length(), 0)
+  assert_eq(state.pending_sample_count(), 0)
+  let foreign_destination = @core.Message::new(
+    @core.Header::new(prefix, vendor),
+  )
+  foreign_destination.add(
+    @core.InfoDestinationSubmessage::new(session_test_other_prefix()).to_submessage(),
+  )
+  foreign_destination.add(
+    @core.DataSubmessage::new(reader_id, writer_id, 8L, b"payload").to_submessage(),
+  )
+  ignore(state.process_message(foreign_destination, source))
+  assert_eq(state.pending_sample_count(), 0)
+  let multicast = @core.Message::new(@core.Header::new(prefix, vendor))
+  multicast.add(
+    @core.DataSubmessage::new(
+      @core.EntityId::unknown(),
+      writer_id,
+      9L,
+      b"payload",
+    ).to_submessage(),
+  )
+  ignore(state.process_message(multicast, source))
+  assert_eq(state.pending_sample_count(), 1)
+  let sync = @core.Message::new(@core.Header::new(prefix, vendor))
+  sync.add(
+    @core.DataSubmessage::new(reader_id, writer_id, 10L, b"payload").to_submessage(),
+  )
+  ignore(state.process_message(sync, source))
+  assert_eq(state.pending_sample_count(), 2)
+  let samples = state.drain_pending_samples()
+  assert_eq(samples.length(), 2)
+  assert_eq(samples[1].0.writer_sequence_number(), 10L)
+}
+
+///|
+fn session_test_acknack_counts(
+  plan : @core.ReliableReaderSessionPlan,
+) -> Array[UInt32] {
+  plan
+  .control_messages()
+  .map(fn(control) {
+    @core.AckNackSubmessage::from_submessage(control.submessages()[1])
+    .unwrap()
+    .count()
+  })
+}
+
+///|
+test "reliable reader session plan leaves the reader state uncommitted" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let state = session_test_state(reader_id, writer_id)
+  let source = session_test_locator(0x7F000001U, 12345U)
+  let heartbeat = @core.HeartbeatSubmessage::new(
+    reader_id, writer_id, 1L, 1L, 1U,
+  ).unwrap()
+  let message = heartbeat.to_message(
+    session_test_prefix(),
+    @core.VendorId::new(1, 15),
+  )
+  let plan = state.plan_message(message, source)
+  assert_true(plan.error() is None)
+  assert_eq(plan.control_messages().length(), 1)
+  assert_eq(plan.accepted_heartbeats().length(), 1)
+  assert_eq(session_test_acknack_counts(plan), [1U])
+  let retry = state.plan_message(message, source)
+  assert_eq(session_test_acknack_counts(retry), [1U])
+  assert_eq(
+    @core.AckNackSubmessage::from_submessage(
+      retry.control_messages()[0].submessages()[1],
+    )
+    .unwrap()
+    .bitmap(),
+    @core.AckNackSubmessage::from_submessage(
+      plan.control_messages()[0].submessages()[1],
+    )
+    .unwrap()
+    .bitmap(),
+  )
+  state.commit_plan(plan)
+  let next = state.plan_message(message, source)
+  assert_eq(session_test_acknack_counts(next), [2U])
+  state.commit_plan(plan)
+  let after = state.plan_message(message, source)
+  assert_eq(session_test_acknack_counts(after), [2U])
+  state.commit_plan(next)
+  let following = state.plan_message(message, source)
+  assert_eq(session_test_acknack_counts(following), [3U])
+}
+
+///|
+test "reliable reader session plans increasing counts for HEARTBEATs in one message" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let state = session_test_state(reader_id, writer_id)
+  let committed = session_test_state(reader_id, writer_id)
+  let source = session_test_locator(0x7F000001U, 12345U)
+  let message = @core.Message::new(
+    @core.Header::new(session_test_prefix(), @core.VendorId::new(1, 15)),
+  )
+  message.add(
+    @core.HeartbeatSubmessage::new(reader_id, writer_id, 1L, 3L, 1U)
+    .unwrap()
+    .to_submessage(),
+  )
+  message.add(
+    @core.HeartbeatSubmessage::new(reader_id, writer_id, 1L, 3L, 2U)
+    .unwrap()
+    .to_submessage(),
+  )
+  let plan = state.plan_message(message, source)
+  assert_true(plan.error() is None)
+  assert_eq(plan.accepted_heartbeats().length(), 2)
+  assert_eq(session_test_acknack_counts(plan), [1U, 2U])
+  let retry = state.plan_message(message, source)
+  assert_eq(session_test_acknack_counts(retry), [1U, 2U])
+  let outcome = committed.process_message(message, source)
+  assert_eq(
+    outcome
+    .control_messages()
+    .map(fn(control) {
+      @core.AckNackSubmessage::from_submessage(control.submessages()[1])
+      .unwrap()
+      .count()
+    }),
+    [1U, 2U],
+  )
+  state.commit_plan(plan)
+  let next = state.plan_message(message, source)
+  assert_eq(session_test_acknack_counts(next), [3U, 4U])
+  let committed_next = committed.process_message(message, source)
+  assert_eq(
+    committed_next
+    .control_messages()
+    .map(fn(control) {
+      @core.AckNackSubmessage::from_submessage(control.submessages()[1])
+      .unwrap()
+      .count()
+    }),
+    [3U, 4U],
+  )
+}
+
+///|
+test "reliable reader session plans NACK_FRAG windows without committing" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let state = session_test_state(reader_id, writer_id)
+  let source = session_test_locator(0x7F000001U, 12345U)
+  let message = @core.HeartbeatFragSubmessage::new(
+      reader_id, writer_id, 10L, 300U, 1U,
+    )
+    .unwrap()
+    .to_message(session_test_prefix(), @core.VendorId::new(1, 15))
+  let plan = state.plan_message(message, source)
+  assert_eq(plan.control_messages().length(), 2)
+  let counts = plan
+    .control_messages()
+    .map(fn(control) {
+      @core.NackFragSubmessage::from_submessage(control.submessages()[1])
+      .unwrap()
+      .count()
+    })
+  assert_eq(counts, [1U, 2U])
+  let retry = state.plan_message(message, source)
+  assert_eq(
+    retry
+    .control_messages()
+    .map(fn(control) {
+      @core.NackFragSubmessage::from_submessage(control.submessages()[1])
+      .unwrap()
+      .count()
+    }),
+    [1U, 2U],
+  )
+  state.commit_plan(plan)
+  let next = state.plan_message(message, source)
+  assert_eq(
+    next
+    .control_messages()
+    .map(fn(control) {
+      @core.NackFragSubmessage::from_submessage(control.submessages()[1])
+      .unwrap()
+      .count()
+    }),
+    [3U, 4U],
+  )
 }

@@ -228,13 +228,13 @@ test "DdsCore set_node_identity registers graph endpoints and rejects a second i
     after_subscribe.node_entities_info_seq()[0].reader_gid_seq().length(),
     1,
   )
-  peer.core.close_publisher(pub_id).unwrap()
+  peer.core.close_publisher(pub_id, 0L).unwrap()
   let after_close_pub = peer.core.latest_ros_discovery_info().unwrap()
   assert_eq(
     after_close_pub.node_entities_info_seq()[0].writer_gid_seq().length(),
     0,
   )
-  peer.core.close_subscription(sub_id).unwrap()
+  peer.core.close_subscription(sub_id, 0L).unwrap()
   let after_close_sub = peer.core.latest_ros_discovery_info().unwrap()
   assert_eq(
     after_close_sub.node_entities_info_seq()[0].reader_gid_seq().length(),
@@ -372,8 +372,8 @@ test "DdsCore graph publication replays latest info to a late graph subscription
     .publishers_info_by_topic("/after_match")
   assert_eq(late_publications.length(), 1)
   assert_eq(late_publications[0].node_name(), "talker")
-  a.core.close_publisher(pub_id).unwrap()
-  a.core.close_publisher(late).unwrap()
+  a.core.close_publisher(pub_id, 0L).unwrap()
+  a.core.close_publisher(late, 0L).unwrap()
   a.core.close(0L).unwrap()
   b.core.close(0L).unwrap()
 }
@@ -419,7 +419,7 @@ test "DdsCore reflects endpoint additions, removals, and close in the remote gra
   let info = b.core.ros_discovery_graph().ros_participants()[0]
   assert_eq(info.node_entities_info_seq()[0].writer_gid_seq().length(), 1)
   assert_eq(info.node_entities_info_seq()[0].reader_gid_seq().length(), 1)
-  a.core.close_publisher(pub_id).unwrap()
+  a.core.close_publisher(pub_id, 0L).unwrap()
   core_test_pump(a, b, 0L)
   assert_eq(b.core.graph().count_publishers("/added"), 0)
   assert_eq(b.core.graph().count_subscribers("/added"), 1)
@@ -432,7 +432,7 @@ test "DdsCore reflects endpoint additions, removals, and close in the remote gra
     info_after_pub.node_entities_info_seq()[0].reader_gid_seq().length(),
     1,
   )
-  a.core.close_subscription(sub_id).unwrap()
+  a.core.close_subscription(sub_id, 0L).unwrap()
   core_test_pump(a, b, 0L)
   assert_eq(b.core.graph().count_subscribers("/added"), 0)
   let info_after_sub = b.core.ros_discovery_graph().ros_participants()[0]
@@ -528,8 +528,8 @@ test "DdsCore internal endpoints accept transient-local with explicit DDS identi
     Err(error) => assert_eq(error.kind(), InvalidArgument)
     Ok(_) => fail("an invalid internal type hash must be rejected")
   }
-  peer.core.close_publisher(pub_id).unwrap()
-  peer.core.close_subscription(sub_id).unwrap()
+  peer.core.close_publisher(pub_id, 0L).unwrap()
+  peer.core.close_subscription(sub_id, 0L).unwrap()
   peer.core.close(0L).unwrap()
   match
     peer.core.create_internal_publisher(
@@ -539,4 +539,102 @@ test "DdsCore internal endpoints accept transient-local with explicit DDS identi
     Err(error) => assert_eq(error.kind(), InvalidState)
     Ok(_) => fail("creating an internal endpoint on a closed core must fail")
   }
+}
+
+///|
+fn graph_test_first_info_timestamp(
+  effects : Array[Effect],
+) -> @rtps_core.InfoTimestampSubmessage? {
+  for effect in effects {
+    match effect.kind() {
+      SendDatagram(User, _, bytes) => {
+        let message = @rtps_core.Message::from_bytes(bytes).unwrap()
+        for submessage in message.submessages() {
+          match
+            @rtps_core.InfoTimestampSubmessage::from_submessage(submessage) {
+            Ok(timestamp) => return Some(timestamp)
+            Err(_) => ()
+          }
+        }
+      }
+      _ => ()
+    }
+  }
+  None
+}
+
+///|
+test "DdsCore close publisher stamps the graph removal with the close time" {
+  let (a, b) = graph_test_peers()
+  a.core.start(0L).unwrap()
+  b.core.start(0L).unwrap()
+  a.core.set_node_identity("/demo", "talker", 0L).unwrap()
+  b.core.set_node_identity("/demo", "listener", 0L).unwrap()
+  core_test_pump(a, b, 0L)
+  let pub_id = a.core
+    .create_publisher(
+      @rmw.PublisherOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    .unwrap()
+  core_test_pump(a, b, 0L)
+  assert_eq(b.core.graph().count_publishers("/chatter"), 1)
+  ignore(a.core.take_effects())
+  a.core.close_publisher(pub_id, 9000L).unwrap()
+  let effects = a.core.take_effects()
+  match graph_test_first_info_timestamp(effects) {
+    Some(timestamp) =>
+      assert_eq(
+        timestamp,
+        @rtps_core.InfoTimestampSubmessage::from_unix_ns(9000L * 1_000_000L).unwrap(),
+      )
+    None => fail("closing a publisher must publish a graph removal")
+  }
+  core_test_deliver_effects(a, b, effects, 9000L)
+  assert_eq(b.core.graph().count_publishers("/chatter"), 0)
+  a.core.close(9000L).unwrap()
+  b.core.close(9000L).unwrap()
+}
+
+///|
+test "DdsCore close subscription stamps the graph removal with the close time" {
+  let (a, b) = graph_test_peers()
+  a.core.start(0L).unwrap()
+  b.core.start(0L).unwrap()
+  a.core.set_node_identity("/demo", "talker", 0L).unwrap()
+  b.core.set_node_identity("/demo", "listener", 0L).unwrap()
+  core_test_pump(a, b, 0L)
+  let sub_id = a.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    .unwrap()
+  core_test_pump(a, b, 0L)
+  assert_eq(b.core.graph().count_subscribers("/chatter"), 1)
+  ignore(a.core.take_effects())
+  a.core.close_subscription(sub_id, 9000L).unwrap()
+  let effects = a.core.take_effects()
+  match graph_test_first_info_timestamp(effects) {
+    Some(timestamp) =>
+      assert_eq(
+        timestamp,
+        @rtps_core.InfoTimestampSubmessage::from_unix_ns(9000L * 1_000_000L).unwrap(),
+      )
+    None => fail("closing a subscription must publish a graph removal")
+  }
+  core_test_deliver_effects(a, b, effects, 9000L)
+  assert_eq(b.core.graph().count_subscribers("/chatter"), 0)
+  a.core.close(9000L).unwrap()
+  b.core.close(9000L).unwrap()
 }

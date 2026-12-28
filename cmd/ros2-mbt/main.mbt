@@ -23,9 +23,7 @@ fn positive_option(
   let parsed = @string.parse_int(value) catch {
     err =>
       return Err(
-        @errors.RosError::wrap(
-          @errors.RosError::new(InvalidArgument, Error::to_string(err)),
-          InvalidArgument,
+        @errors.RosError::from_error(InvalidArgument, err).with_context(
           "option --" + name + " must be a positive integer",
         ),
       )
@@ -345,16 +343,30 @@ async fn main {
     None => Err(@errors.RosError::invalid_argument("a subcommand is required"))
   }
   match result {
-    Err(message) => println("error: " + message.to_string())
+    Err(message) => eprintln(error_report(message))
     Ok(_) => ()
   }
   @env.exit(exit_code_for_result(result))
 }
 
 ///|
+fn error_report(error : @errors.RosError) -> String {
+  "error: " + error.to_string()
+}
+
+///|
+fn exit_code_for_error(error : @errors.RosError) -> Int32 {
+  match error.kind() {
+    InvalidArgument => 2
+    NotFound => 3
+    _ => 1
+  }
+}
+
+///|
 fn exit_code_for_result(result : Result[Unit, @errors.RosError]) -> Int32 {
   match result {
     Ok(_) => 0
-    Err(_) => 1
+    Err(error) => exit_code_for_error(error)
   }
 }

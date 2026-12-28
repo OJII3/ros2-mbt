@@ -1,23 +1,37 @@
 ///|
-priv struct ChangeSignal {
-  mut version : UInt64
-  changed : @async.Cond
-  mut closed : Bool
+/// A change signal: a monotonically increasing version together with the
+/// waiters woken whenever it advances.
+///
+/// The waiting contract is: read `version()`, inspect the state guarded by the
+/// signal, then `wait_after(version)`. `notify` bumps the version and wakes
+/// every waiter, so a change made between the inspection and the wait is never
+/// missed. `wait_after` returns as soon as the version differs from the given
+/// one or the signal is closed. `close` is idempotent and makes every later
+/// wait return immediately.
+pub struct ChangeSignal {
+  priv mut version : UInt64
+  priv changed : @async.Cond
+  priv mut closed : Bool
 }
 
 ///|
-fn ChangeSignal::new() -> ChangeSignal {
+pub fn ChangeSignal::new() -> ChangeSignal {
   { version: 0UL, changed: Cond(), closed: false, }
 }
 
 ///|
-fn ChangeSignal::notify(self : ChangeSignal) -> Unit {
+pub fn ChangeSignal::version(self : ChangeSignal) -> UInt64 {
+  self.version
+}
+
+///|
+pub fn ChangeSignal::notify(self : ChangeSignal) -> Unit {
   self.version += 1UL
   self.changed.broadcast()
 }
 
 ///|
-fn ChangeSignal::close(self : ChangeSignal) -> Unit {
+pub fn ChangeSignal::close(self : ChangeSignal) -> Unit {
   if !self.closed {
     self.closed = true
     self.notify()
@@ -25,7 +39,7 @@ fn ChangeSignal::close(self : ChangeSignal) -> Unit {
 }
 
 ///|
-async fn ChangeSignal::wait_after(
+pub async fn ChangeSignal::wait_after(
   self : ChangeSignal,
   version : UInt64,
 ) -> Unit {
@@ -110,17 +124,64 @@ const RUNTIME_ENDPOINT_ERROR_CAPACITY : Int32 = 64
 const RUNTIME_EVENT_CAPACITY : Int32 = 1024
 
 ///|
+#derive(Eq, Debug)
+pub(all) enum EventKind {
+  SampleAvailable
+  RequestAvailable
+  ResponseAvailable
+  RequestExpired
+  LateResponseDropped
+  Matched
+  GraphChanged
+  Closed
+  EndpointError
+}
+
+///|
+priv enum EventTreatment {
+  Buffered(EventKind)
+  AffectsGraph(EventKind)
+  RecordsEndpointError(UInt64, @errors.RosError)
+}
+
+///|
+fn event_treatment(event : @dds_core.Event) -> EventTreatment {
+  match event {
+    SampleAvailable(_) => Buffered(SampleAvailable)
+    RequestAvailable(_) => Buffered(RequestAvailable)
+    ResponseAvailable(_, _) => Buffered(ResponseAvailable)
+    RequestExpired(_, _) => Buffered(RequestExpired)
+    LateResponseDropped(_, _) => Buffered(LateResponseDropped)
+    Matched(_, _) => AffectsGraph(Matched)
+    GraphChanged => AffectsGraph(GraphChanged)
+    Closed => Buffered(Closed)
+    EndpointError(entity_id, error) => RecordsEndpointError(entity_id, error)
+  }
+}
+
+///|
+fn event_kind(event : @dds_core.Event) -> EventKind {
+  match event_treatment(event) {
+    Buffered(kind) | AffectsGraph(kind) => kind
+    RecordsEndpointError(_, _) => EndpointError
+  }
+}
+
+///|
+fn event_affects_graph(event : @dds_core.Event) -> Bool {
+  match event_treatment(event) {
+    AffectsGraph(_) => true
+    Buffered(_) | RecordsEndpointError(_, _) => false
+  }
+}
+
+///|
 /// Shared state between the participant handle, its endpoint handles, and the
 /// driver task.
-///
-/// MoonBit async is cooperative and single-threaded. Core state is only
-/// mutated inside synchronous sections that contain no await points, so those
-/// sections are atomic with respect to other tasks. `core_gate` serializes the
-/// async driver/close entry points around those sections; synchronous handle
-/// operations rely on the same cooperative atomicity.
 priv struct RuntimeShared {
   core : @dds_core.DdsCore
   core_gate : @async.Mutex
+  mut core_locked : Bool
   send_lock : @async.Mutex
   close_lock : @async.Mutex
   sockets : RuntimeSockets
@@ -140,6 +201,33 @@ priv struct RuntimeShared {
   mut events : Array[@dds_core.Event]
   mut dropped_endpoint_errors : UInt64
   mut dropped_events : UInt64
+  dropped_events_by_kind : Array[(EventKind, UInt64)]
+}
+
+///|
+fn[T] RuntimeShared::with_core_locked(
+  self : RuntimeShared,
+  body : () -> T,
+) -> T {
+  if self.core_locked {
+    abort(
+      "the DDS runtime core critical section is not reentrant: a handle operation must not be called from inside with_core_locked",
+    )
+  }
+  self.core_locked = true
+  let result = body()
+  self.core_locked = false
+  result
+}
+
+///|
+async fn[T] RuntimeShared::with_core_gate(
+  self : RuntimeShared,
+  body : () -> T,
+) -> T {
+  self.core_gate.acquire()
+  defer self.core_gate.release()
+  self.with_core_locked(body)
 }
 
 ///|
@@ -157,23 +245,42 @@ fn RuntimeShared::record_endpoint_error(
 }
 
 ///|
+/// Must be called from inside a `with_core_locked` section.
 fn RuntimeShared::push_event(
   self : RuntimeShared,
   event : @dds_core.Event,
 ) -> Unit {
+  let treatment = event_treatment(event)
   if self.events.length() >= RUNTIME_EVENT_CAPACITY {
-    ignore(self.events.remove(0))
+    let dropped = self.events.remove(0)
     self.dropped_events += 1UL
+    self.record_dropped_event(event_kind(dropped))
   }
   self.events.push(event)
-  match event {
-    EndpointError(entity_id, error) =>
+  match treatment {
+    Buffered(_) | AffectsGraph(_) => ()
+    RecordsEndpointError(entity_id, error) =>
       self.record_endpoint_error(entity_id, error)
-    _ => ()
   }
 }
 
 ///|
+fn RuntimeShared::record_dropped_event(
+  self : RuntimeShared,
+  kind : EventKind,
+) -> Unit {
+  for index in 0..<self.dropped_events_by_kind.length() {
+    if self.dropped_events_by_kind[index].0 == kind {
+      let (_, count) = self.dropped_events_by_kind[index]
+      self.dropped_events_by_kind[index] = (kind, count + 1UL)
+      return
+    }
+  }
+  self.dropped_events_by_kind.push((kind, 1UL))
+}
+
+///|
+/// Must be called from inside a `with_core_locked` section.
 fn RuntimeShared::record_participant_error(
   self : RuntimeShared,
   error : @errors.RosError,
@@ -183,6 +290,7 @@ fn RuntimeShared::record_participant_error(
 }
 
 ///|
+/// Must be called from inside a `with_core_locked` section.
 fn RuntimeShared::drain_core_locked(self : RuntimeShared) -> Unit {
   let mut changed = false
   let mut graph_changed = false
@@ -197,9 +305,8 @@ fn RuntimeShared::drain_core_locked(self : RuntimeShared) -> Unit {
   if events.length() > 0 {
     changed = true
     for event in events {
-      match event {
-        GraphChanged | Matched(_, _) => graph_changed = true
-        _ => ()
+      if event_affects_graph(event) {
+        graph_changed = true
       }
       self.push_event(event)
     }
@@ -213,6 +320,7 @@ fn RuntimeShared::drain_core_locked(self : RuntimeShared) -> Unit {
 }
 
 ///|
+/// Must be called from inside a `with_core_locked` section.
 fn RuntimeShared::drain_core_after_error(self : RuntimeShared) -> Unit {
   let effects = self.core.take_effects()
   if effects.length() > 0 {
@@ -225,9 +333,8 @@ fn RuntimeShared::drain_core_after_error(self : RuntimeShared) -> Unit {
   if events.length() > 0 {
     let mut graph_changed = false
     for event in events {
-      match event {
-        GraphChanged | Matched(_, _) => graph_changed = true
-        _ => ()
+      if event_affects_graph(event) {
+        graph_changed = true
       }
       self.push_event(event)
     }

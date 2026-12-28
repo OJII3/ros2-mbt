@@ -88,6 +88,11 @@ Known limits of the RMW C ABI implementation:
   retransmission latency, at the cost of more metatraffic.
 - Only `PUBLICATION_MATCHED` and `SUBSCRIPTION_MATCHED` events are supported
   (`rmw_event_type_is_supported`).
+- `rmw_set_log_severity` returns `RMW_RET_UNSUPPORTED`; the backend does not
+  expose log severity control.
+- `rmw_publisher_assert_liveliness` succeeds for automatic liveliness, which the
+  middleware asserts itself, and returns `RMW_RET_UNSUPPORTED` for manual
+  liveliness.
 - Loaned messages, dynamic message types, content-filtered topics, event
   callbacks, network flow endpoints, and the remaining unimplemented `rmw`
   entry points return `RMW_RET_UNSUPPORTED`.
@@ -173,6 +178,11 @@ ROS 2 MCAP profile with `cdr` channels and uncompressed chunks; chunk and
 message compression are unsupported, and topics with transient-local durability
 cannot be replayed.
 
+The CLI reports failures on standard error as `error: <kind>: <message>`, where
+`<kind>` is the lowercase error kind label (for example
+`error: invalid argument: ...`), and exits with `0` on success, `2` for invalid
+arguments, `3` for a missing resource, and `1` for every other failure.
+
 ## Library usage
 
 `transport.RosNode` groups publishers, subscriptions, and timers.
@@ -227,17 +237,21 @@ import {
 ```
 
 `Executor::spin` starts each node's runtime driver and then runs subscription
-and timer callbacks sequentially. A node can belong to only one executor at a
-time. Applications that do not use an executor can start the driver directly
-with `@transport_ros.spawn_node_driver(node, group)`. Callback errors are
-recorded by default and can be retrieved with
-`Executor::take_callback_errors()`; `Executor::set_callback_error_policy(Stop)`
-restores stop-on-error behavior. Shutdown cancels a running callback unless it
-opts out with `@async.protect_from_cancel`. Publishers, subscriptions, and
-timers expose `is_active()` and idempotent `cancel()`, and closing a node
-deactivates its endpoints and wakes blocked waits. Timer deadlines are anchored
-to the previous deadline and missed ticks are skipped, so drift does not
-accumulate.
+and timer callbacks sequentially, along with the handlers registered through
+`Executor::add_handler` and `Executor::add_service_handler`. A service server
+can therefore be served by the executor, but service clients and action
+clients and servers are not driven by it and must be awaited from a task of
+their own. A node can belong to only one executor at a time. Applications that
+do not use an executor can start the driver directly with
+`@transport_ros.spawn_node_driver(node, group)`. Callback errors are recorded
+by default and can be retrieved with `Executor::take_callback_errors()`;
+`Executor::set_callback_error_policy(Stop)` restores stop-on-error behavior.
+Shutdown cancels a running callback unless it opts out with
+`@async.protect_from_cancel`.
+
+Publishers, subscriptions, and timers expose `is_active()` and idempotent
+`cancel()`. Timer deadlines are anchored to the previous deadline and missed
+ticks are skipped, so drift does not accumulate.
 
 ### QoS and matching
 

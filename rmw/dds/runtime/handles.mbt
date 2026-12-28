@@ -13,9 +13,8 @@ pub struct PublisherHandle {
 }
 
 ///|
-fn publisher_publish_impl(
+fn PublisherHandle::ensure_active(
   self : PublisherHandle,
-  payload : Bytes,
 ) -> Result[Unit, @errors.RosError] {
   if self.closed {
     return Err(
@@ -27,16 +26,27 @@ fn publisher_publish_impl(
       @errors.RosError::invalid_state("the DDS runtime participant is closed"),
     )
   }
-  let result = self.participant.shared.core.publish(
-    self.id,
-    payload,
-    @async.now(),
-  )
-  match result {
-    Ok(_) => self.participant.shared.drain_core_locked()
-    Err(_) => self.participant.shared.drain_core_after_error()
+  Ok(())
+}
+
+///|
+fn publisher_publish_impl(
+  self : PublisherHandle,
+  payload : Bytes,
+) -> Result[Unit, @errors.RosError] {
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
   }
-  result
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    let result = shared.core.publish(self.id, payload, @async.now())
+    match result {
+      Ok(_) => shared.drain_core_locked()
+      Err(_) => shared.drain_core_after_error()
+    }
+    result
+  })
 }
 
 ///|
@@ -60,10 +70,13 @@ fn publisher_close_impl(
   if self.participant.is_closed() {
     return Ok(())
   }
-  let result = self.participant.shared.core.close_publisher(self.id)
-  self.participant.shared.drain_core_locked()
-  self.participant.shared.notify()
-  result
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    let result = shared.core.close_publisher(self.id, @async.now())
+    shared.drain_core_locked()
+    shared.notify()
+    result
+  })
 }
 
 ///|
@@ -103,19 +116,35 @@ pub fn PublisherHandle::qos(self : PublisherHandle) -> @rmw.Qos {
 }
 
 ///|
+/// Return the number of matched remote subscriptions. Returns `InvalidState`
+/// when the handle or its participant is closed, and `NotFound` when the core
+/// does not know the publisher.
 pub fn PublisherHandle::subscriber_count(
   self : PublisherHandle,
 ) -> Result[Int32, @errors.RosError] {
-  self.participant.shared.core.publisher_matched_subscription_count(self.id)
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    shared.core.publisher_matched_subscription_count(self.id)
+  })
 }
 
 ///|
 /// Return the maximum retained reliable history length across matched
-/// remote subscriptions.
+/// remote subscriptions. Returns `InvalidState` when the handle or its
+/// participant is closed.
 pub fn PublisherHandle::history_length(
   self : PublisherHandle,
 ) -> Result[Int32, @errors.RosError] {
-  self.participant.shared.core.publisher_history_length(self.id)
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() { shared.core.publisher_history_length(self.id) })
 }
 
 ///|
@@ -136,6 +165,23 @@ pub struct SubscriptionHandle {
 }
 
 ///|
+fn SubscriptionHandle::ensure_active(
+  self : SubscriptionHandle,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Err(
+      @errors.RosError::invalid_state("the subscription handle is closed"),
+    )
+  }
+  if self.participant.is_closed() {
+    return Err(
+      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+    )
+  }
+  Ok(())
+}
+
+///|
 /// Take one buffered sample without blocking. Returns `Ok(None)` when the
 /// queue is empty.
 pub fn SubscriptionHandle::try_take(
@@ -153,22 +199,16 @@ pub fn SubscriptionHandle::try_take(
 pub fn SubscriptionHandle::try_take_with_info(
   self : SubscriptionHandle,
 ) -> Result[@dds_core.SubscriptionSample?, @errors.RosError] {
-  if self.closed {
-    return Err(
-      @errors.RosError::invalid_state("the subscription handle is closed"),
-    )
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
   }
-  if self.participant.is_closed() {
-    return Err(
-      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
-    )
-  }
-  let result = self.participant.shared.core.take_now_with_info_at(
-    self.id,
-    @async.now(),
-  )
-  self.participant.shared.drain_core_locked()
-  result
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    let result = shared.core.take_now_with_info(self.id, @async.now())
+    shared.drain_core_locked()
+    result
+  })
 }
 
 ///|
@@ -178,15 +218,9 @@ pub async fn SubscriptionHandle::take(
   self : SubscriptionHandle,
 ) -> Result[Bytes?, @errors.RosError] {
   while true {
-    if self.closed {
-      return Err(
-        @errors.RosError::invalid_state("the subscription handle is closed"),
-      )
-    }
-    if self.participant.is_closed() {
-      return Err(
-        @errors.RosError::invalid_state("the DDS runtime participant is closed"),
-      )
+    match self.ensure_active() {
+      Ok(_) => ()
+      Err(message) => return Err(message)
     }
     let version = self.participant.change_version()
     match self.try_take() {
@@ -194,15 +228,9 @@ pub async fn SubscriptionHandle::take(
       Ok(None) => ()
       Err(message) => return Err(message)
     }
-    if self.closed {
-      return Err(
-        @errors.RosError::invalid_state("the subscription handle is closed"),
-      )
-    }
-    if self.participant.is_closed() {
-      return Err(
-        @errors.RosError::invalid_state("the DDS runtime participant is closed"),
-      )
+    match self.ensure_active() {
+      Ok(_) => ()
+      Err(message) => return Err(message)
     }
     match self.participant.ensure_driver_ready() {
       Ok(_) => ()
@@ -220,15 +248,9 @@ pub async fn SubscriptionHandle::take_with_info(
   self : SubscriptionHandle,
 ) -> Result[@dds_core.SubscriptionSample?, @errors.RosError] {
   while true {
-    if self.closed {
-      return Err(
-        @errors.RosError::invalid_state("the subscription handle is closed"),
-      )
-    }
-    if self.participant.is_closed() {
-      return Err(
-        @errors.RosError::invalid_state("the DDS runtime participant is closed"),
-      )
+    match self.ensure_active() {
+      Ok(_) => ()
+      Err(message) => return Err(message)
     }
     let version = self.participant.change_version()
     match self.try_take_with_info() {
@@ -236,15 +258,9 @@ pub async fn SubscriptionHandle::take_with_info(
       Ok(None) => ()
       Err(message) => return Err(message)
     }
-    if self.closed {
-      return Err(
-        @errors.RosError::invalid_state("the subscription handle is closed"),
-      )
-    }
-    if self.participant.is_closed() {
-      return Err(
-        @errors.RosError::invalid_state("the DDS runtime participant is closed"),
-      )
+    match self.ensure_active() {
+      Ok(_) => ()
+      Err(message) => return Err(message)
     }
     match self.participant.ensure_driver_ready() {
       Ok(_) => ()
@@ -269,10 +285,13 @@ fn subscription_close_impl(
   if self.participant.is_closed() {
     return Ok(())
   }
-  let result = self.participant.shared.core.close_subscription(self.id)
-  self.participant.shared.drain_core_locked()
-  self.participant.shared.notify()
-  result
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    let result = shared.core.close_subscription(self.id, @async.now())
+    shared.drain_core_locked()
+    shared.notify()
+    result
+  })
 }
 
 ///|
@@ -310,20 +329,36 @@ pub fn SubscriptionHandle::qos(self : SubscriptionHandle) -> @rmw.Qos {
 }
 
 ///|
+/// Return the number of matched remote publications. Returns `InvalidState`
+/// when the handle or its participant is closed, and `NotFound` when the core
+/// does not know the subscription.
 pub fn SubscriptionHandle::matched_publication_count(
   self : SubscriptionHandle,
 ) -> Result[Int32, @errors.RosError] {
-  self.participant.shared.core.subscription_matched_publication_count(self.id)
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    shared.core.subscription_matched_publication_count(self.id)
+  })
 }
 
 ///|
+/// Return the number of unexpired buffered samples. Returns `InvalidState`
+/// when the handle or its participant is closed.
 pub fn SubscriptionHandle::queue_length(
   self : SubscriptionHandle,
 ) -> Result[Int32, @errors.RosError] {
-  self.participant.shared.core.subscription_queue_length_at(
-    self.id,
-    @async.now(),
-  )
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    shared.core.subscription_queue_length(self.id, @async.now())
+  })
 }
 
 ///|
@@ -346,12 +381,11 @@ pub struct ClientHandle {
 }
 
 ///|
-fn client_request_impl(
+/// Return `InvalidState` when the service client handle or its participant is
+/// closed.
+fn ClientHandle::ensure_active(
   self : ClientHandle,
-  payload : Bytes,
-  deadline_ms? : Int64,
-  relaxed~ : Bool = false,
-) -> Result[@rmw.RequestToken, @errors.RosError] {
+) -> Result[Unit, @errors.RosError] {
   if self.closed {
     return Err(
       @errors.RosError::invalid_state("the service client handle is closed"),
@@ -362,22 +396,34 @@ fn client_request_impl(
       @errors.RosError::invalid_state("the DDS runtime participant is closed"),
     )
   }
+  Ok(())
+}
+
+///|
+fn client_request_impl(
+  self : ClientHandle,
+  payload : Bytes,
+  deadline_ms? : Int64,
+  relaxed~ : Bool = false,
+) -> Result[@rmw.RequestToken, @errors.RosError] {
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
   let now = @async.now()
-  let result = if relaxed {
-    self.participant.shared.core.request_relaxed(
-      self.id,
-      payload,
-      now,
-      deadline_ms?,
-    )
-  } else {
-    self.participant.shared.core.request(self.id, payload, now, deadline_ms?)
-  }
-  match result {
-    Ok(_) => self.participant.shared.drain_core_locked()
-    Err(_) => self.participant.shared.drain_core_after_error()
-  }
-  result
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    let result = if relaxed {
+      shared.core.request_relaxed(self.id, payload, now, deadline_ms?)
+    } else {
+      shared.core.request(self.id, payload, now, deadline_ms?)
+    }
+    match result {
+      Ok(_) => shared.drain_core_locked()
+      Err(_) => shared.drain_core_after_error()
+    }
+    result
+  })
 }
 
 ///|
@@ -440,20 +486,17 @@ pub fn ClientHandle::cancel_request(
   self : ClientHandle,
   token : @rmw.RequestToken,
 ) -> Result[Unit, @errors.RosError] {
-  if self.closed {
-    return Err(
-      @errors.RosError::invalid_state("the service client handle is closed"),
-    )
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
   }
-  if self.participant.is_closed() {
-    return Err(
-      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
-    )
-  }
-  let result = self.participant.shared.core.cancel_request(self.id, token)
-  self.participant.shared.drain_core_locked()
-  self.participant.shared.notify()
-  result
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    let result = shared.core.cancel_request(self.id, token)
+    shared.drain_core_locked()
+    shared.notify()
+    result
+  })
 }
 
 ///|
@@ -474,23 +517,20 @@ pub fn ClientHandle::try_receive_response_with_info(
   self : ClientHandle,
   token : @rmw.RequestToken,
 ) -> Result[@dds_core.ServiceResponse?, @errors.RosError] {
-  if self.closed {
-    return Err(
-      @errors.RosError::invalid_state("the service client handle is closed"),
-    )
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
   }
-  if self.participant.is_closed() {
-    return Err(
-      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    let result = shared.core.take_response_now_with_info(
+      self.id,
+      token,
+      @async.now(),
     )
-  }
-  let result = self.participant.shared.core.take_response_now_with_info(
-    self.id,
-    token,
-    @async.now(),
-  )
-  self.participant.shared.drain_core_locked()
-  result
+    shared.drain_core_locked()
+    result
+  })
 }
 
 ///|
@@ -529,15 +569,9 @@ pub async fn ClientHandle::receive_response(
     None => None
   }
   while true {
-    if self.closed {
-      return Err(
-        @errors.RosError::invalid_state("the service client handle is closed"),
-      )
-    }
-    if self.participant.is_closed() {
-      return Err(
-        @errors.RosError::invalid_state("the DDS runtime participant is closed"),
-      )
+    match self.ensure_active() {
+      Ok(_) => ()
+      Err(message) => return Err(message)
     }
     let version = self.participant.change_version()
     match self.try_receive_response(token) {
@@ -545,15 +579,9 @@ pub async fn ClientHandle::receive_response(
       Ok(None) => ()
       Err(message) => return Err(message)
     }
-    if self.closed {
-      return Err(
-        @errors.RosError::invalid_state("the service client handle is closed"),
-      )
-    }
-    if self.participant.is_closed() {
-      return Err(
-        @errors.RosError::invalid_state("the DDS runtime participant is closed"),
-      )
+    match self.ensure_active() {
+      Ok(_) => ()
+      Err(message) => return Err(message)
     }
     match self.participant.ensure_driver_ready() {
       Ok(_) => ()
@@ -663,10 +691,13 @@ fn client_close_impl(self : ClientHandle) -> Result[Unit, @errors.RosError] {
   if self.participant.is_closed() {
     return Ok(())
   }
-  let result = self.participant.shared.core.close_client(self.id)
-  self.participant.shared.drain_core_locked()
-  self.participant.shared.notify()
-  result
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    let result = shared.core.close_client(self.id, @async.now())
+    shared.drain_core_locked()
+    shared.notify()
+    result
+  })
 }
 
 ///|
@@ -724,20 +755,36 @@ pub fn ClientHandle::response_reader_gid(
 }
 
 ///|
+/// Return the number of matched remote service servers. Returns `InvalidState`
+/// when the handle or its participant is closed, and `NotFound` when the core
+/// does not know the client.
 pub fn ClientHandle::matched_server_count(
   self : ClientHandle,
 ) -> Result[Int32, @errors.RosError] {
-  self.participant.shared.core.client_matched_server_count(self.id)
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    shared.core.client_matched_server_count(self.id)
+  })
 }
 
 ///|
+/// Return the number of unexpired pending responses. Returns `InvalidState`
+/// when the handle or its participant is closed.
 pub fn ClientHandle::pending_response_count(
   self : ClientHandle,
 ) -> Result[Int32, @errors.RosError] {
-  self.participant.shared.core.client_pending_response_count_at(
-    self.id,
-    @async.now(),
-  )
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    shared.core.client_pending_response_count(self.id, @async.now())
+  })
 }
 
 ///|
@@ -765,6 +812,25 @@ pub struct ServiceHandle {
 }
 
 ///|
+/// Return `InvalidState` when the service server handle or its participant is
+/// closed.
+fn ServiceHandle::ensure_active(
+  self : ServiceHandle,
+) -> Result[Unit, @errors.RosError] {
+  if self.closed {
+    return Err(
+      @errors.RosError::invalid_state("the service server handle is closed"),
+    )
+  }
+  if self.participant.is_closed() {
+    return Err(
+      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
+    )
+  }
+  Ok(())
+}
+
+///|
 /// Take one pending request without blocking. Returns `Ok(None)` when no
 /// request is buffered.
 pub fn ServiceHandle::try_take_request(
@@ -782,22 +848,16 @@ pub fn ServiceHandle::try_take_request(
 pub fn ServiceHandle::try_take_request_with_info(
   self : ServiceHandle,
 ) -> Result[@dds_core.ServiceRequestSample?, @errors.RosError] {
-  if self.closed {
-    return Err(
-      @errors.RosError::invalid_state("the service server handle is closed"),
-    )
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
   }
-  if self.participant.is_closed() {
-    return Err(
-      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
-    )
-  }
-  let result = self.participant.shared.core.take_request_now_with_info_at(
-    self.id,
-    @async.now(),
-  )
-  self.participant.shared.drain_core_locked()
-  result
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    let result = shared.core.take_request_now_with_info(self.id, @async.now())
+    shared.drain_core_locked()
+    result
+  })
 }
 
 ///|
@@ -807,15 +867,9 @@ pub async fn ServiceHandle::take_request(
   self : ServiceHandle,
 ) -> Result[@rmw.ServiceRequest?, @errors.RosError] {
   while true {
-    if self.closed {
-      return Err(
-        @errors.RosError::invalid_state("the service server handle is closed"),
-      )
-    }
-    if self.participant.is_closed() {
-      return Err(
-        @errors.RosError::invalid_state("the DDS runtime participant is closed"),
-      )
+    match self.ensure_active() {
+      Ok(_) => ()
+      Err(message) => return Err(message)
     }
     let version = self.participant.change_version()
     match self.try_take_request() {
@@ -823,15 +877,9 @@ pub async fn ServiceHandle::take_request(
       Ok(None) => ()
       Err(message) => return Err(message)
     }
-    if self.closed {
-      return Err(
-        @errors.RosError::invalid_state("the service server handle is closed"),
-      )
-    }
-    if self.participant.is_closed() {
-      return Err(
-        @errors.RosError::invalid_state("the DDS runtime participant is closed"),
-      )
+    match self.ensure_active() {
+      Ok(_) => ()
+      Err(message) => return Err(message)
     }
     match self.participant.ensure_driver_ready() {
       Ok(_) => ()
@@ -849,27 +897,19 @@ fn service_respond_impl(
   request : @rmw.ServiceRequest,
   payload : Bytes,
 ) -> Result[Unit, @errors.RosError] {
-  if self.closed {
-    return Err(
-      @errors.RosError::invalid_state("the service server handle is closed"),
-    )
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
   }
-  if self.participant.is_closed() {
-    return Err(
-      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
-    )
-  }
-  let result = self.participant.shared.core.respond(
-    self.id,
-    request,
-    payload,
-    @async.now(),
-  )
-  match result {
-    Ok(_) => self.participant.shared.drain_core_locked()
-    Err(_) => self.participant.shared.drain_core_after_error()
-  }
-  result
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    let result = shared.core.respond(self.id, request, payload, @async.now())
+    match result {
+      Ok(_) => shared.drain_core_locked()
+      Err(_) => shared.drain_core_after_error()
+    }
+    result
+  })
 }
 
 ///|
@@ -890,19 +930,16 @@ pub fn ServiceHandle::discard_request(
   self : ServiceHandle,
   request : @rmw.ServiceRequest,
 ) -> Result[Unit, @errors.RosError] {
-  if self.closed {
-    return Err(
-      @errors.RosError::invalid_state("the service server handle is closed"),
-    )
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
   }
-  if self.participant.is_closed() {
-    return Err(
-      @errors.RosError::invalid_state("the DDS runtime participant is closed"),
-    )
-  }
-  let result = self.participant.shared.core.discard_request(self.id, request)
-  self.participant.shared.drain_core_locked()
-  result
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    let result = shared.core.discard_request(self.id, request)
+    shared.drain_core_locked()
+    result
+  })
 }
 
 ///|
@@ -914,10 +951,13 @@ fn service_close_impl(self : ServiceHandle) -> Result[Unit, @errors.RosError] {
   if self.participant.is_closed() {
     return Ok(())
   }
-  let result = self.participant.shared.core.close_service(self.id)
-  self.participant.shared.drain_core_locked()
-  self.participant.shared.notify()
-  result
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    let result = shared.core.close_service(self.id, @async.now())
+    shared.drain_core_locked()
+    shared.notify()
+    result
+  })
 }
 
 ///|
@@ -974,20 +1014,36 @@ pub fn ServiceHandle::response_type_hash(self : ServiceHandle) -> String {
 }
 
 ///|
+/// Return the number of matched remote service clients. Returns `InvalidState`
+/// when the handle or its participant is closed, and `NotFound` when the core
+/// does not know the service server.
 pub fn ServiceHandle::matched_client_count(
   self : ServiceHandle,
 ) -> Result[Int32, @errors.RosError] {
-  self.participant.shared.core.service_matched_client_count(self.id)
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    shared.core.service_matched_client_count(self.id)
+  })
 }
 
 ///|
+/// Return the number of unexpired pending requests. Returns `InvalidState`
+/// when the handle or its participant is closed.
 pub fn ServiceHandle::pending_request_count(
   self : ServiceHandle,
 ) -> Result[Int32, @errors.RosError] {
-  self.participant.shared.core.service_pending_request_count_at(
-    self.id,
-    @async.now(),
-  )
+  match self.ensure_active() {
+    Ok(_) => ()
+    Err(message) => return Err(message)
+  }
+  let shared = self.participant.shared
+  shared.with_core_locked(fn() {
+    shared.core.service_pending_request_count(self.id, @async.now())
+  })
 }
 
 ///|

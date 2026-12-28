@@ -25,6 +25,8 @@ pub const DURATION_UNSPECIFIED_NANOSECONDS : UInt64 = 0
 
 pub const DURATION_UNSPECIFIED_SECONDS : UInt64 = 0
 
+pub const RIHS01_PREFIX : String = "RIHS01_"
+
 pub const ROS_ACTION_GOAL_STATUS_ABORTED : Int32 = 6
 
 pub const ROS_ACTION_GOAL_STATUS_ACCEPTED : Int32 = 1
@@ -58,6 +60,28 @@ pub const ROS_PARAMETER_TYPE_NOT_SET : Int32 = 0
 pub const ROS_PARAMETER_TYPE_STRING : Int32 = 4
 
 pub const ROS_PARAMETER_TYPE_STRING_ARRAY : Int32 = 9
+
+pub const TYPE_HASH_HEX_LENGTH : Int32 = 64
+
+pub fn dds_topic_to_ros_name(String) -> Result[@names.RosName, @errors.RosError]
+
+pub fn dds_type_to_ros_type(String) -> Result[@names.RosTypeIdentity, @errors.RosError]
+
+pub fn generate_action_goal_id() -> Result[Bytes, @errors.RosError]
+
+pub fn ros_name_to_dds(String, @names.DdsTopicKind) -> Result[String, @errors.RosError]
+
+pub fn ros_service_request_to_dds(String) -> Result[String, @errors.RosError]
+
+pub fn ros_service_response_to_dds(String) -> Result[String, @errors.RosError]
+
+pub fn ros_topic_to_dds(String) -> Result[String, @errors.RosError]
+
+pub fn ros_type_hash_is_valid(String) -> Bool
+
+pub fn ros_type_path_to_dds(String) -> Result[String, @errors.RosError]
+
+pub fn ros_type_to_dds(String, String, String) -> Result[String, @errors.RosError]
 
 // Errors
 
@@ -112,6 +136,8 @@ pub using @action_msgs {type RosActionGoalInfo}
 
 pub using @action_msgs {type RosActionGoalStatus}
 
+pub using @ros {type RosActionGoalTable}
+
 pub using @ros {type RosActionResult}
 
 pub using @ros {type RosActionSendGoalPayload}
@@ -129,6 +155,8 @@ pub using @action_msgs {type RosCancelGoalRequest}
 pub using @action_msgs {type RosCancelGoalResponse}
 
 pub using @errors {type RosError}
+
+pub using @ros {type RosExecutorHandler}
 
 pub using @message_type {type RosMessageType}
 
@@ -171,6 +199,8 @@ pub using @endpoints {type RosTopicType}
 pub using @names {type RosTypeHash}
 
 pub using @names {type RosTypeIdentity}
+
+pub using @names {type RosTypeReference}
 
 pub using @rmw {type ServiceEndpointInfo}
 

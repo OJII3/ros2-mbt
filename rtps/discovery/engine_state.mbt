@@ -1,5 +1,6 @@
 ///|
 priv struct DiscoveryEngineBookkeeping {
+  policy : DiscoveryPolicy
   spdp : SpdpState
   sedp_readers : Array[DiscoveryRemoteDataReader]
   spdp_fragment_readers : Array[DiscoveryRemoteDataReader]
@@ -11,8 +12,10 @@ priv struct DiscoveryEngineBookkeeping {
 ///|
 fn DiscoveryEngineBookkeeping::new(
   spdp : SpdpState,
+  policy : DiscoveryPolicy,
 ) -> DiscoveryEngineBookkeeping {
   {
+    policy,
     spdp,
     sedp_readers: [],
     spdp_fragment_readers: [],
@@ -102,7 +105,10 @@ fn DiscoveryEngineBookkeeping::advance(
   }
   let heartbeat_due = match next.heartbeat_deadline {
     Some(deadline) if now_ms >= deadline => {
-      next = { ..next, heartbeat_deadline: Some(now_ms + 1000L), }
+      next = {
+        ..next,
+        heartbeat_deadline: Some(now_ms + next.policy.heartbeat_interval_ms),
+      }
       true
     }
     _ => false
@@ -157,7 +163,7 @@ fn DiscoveryEngineBookkeeping::sedp_reader_index(
   let expires_at = if known_participant {
     None
   } else {
-    Some(next.current_time_ms + DISCOVERY_UNKNOWN_WRITER_FIXED_LIFETIME_MS)
+    Some(next.current_time_ms + next.policy.unknown_writer_lifetime_ms)
   }
   let readers = next.sedp_readers.copy()
   let index = readers.length()
@@ -198,7 +204,7 @@ fn DiscoveryEngineBookkeeping::spdp_fragment_reader_index(
     writer_id,
     reader: @core.ReliableDataReader::new(reader_id, writer_id),
     endpoint_sequences: [],
-    expires_at: Some(now_ms + DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS),
+    expires_at: Some(now_ms + self.policy.spdp_fragment_lifetime_ms),
   })
   Ok(({ ..self, spdp_fragment_readers: readers, }, index))
 }
@@ -291,7 +297,7 @@ fn DiscoveryEngineBookkeeping::record_spdp_writer_sequence(
     }
   }
   let sequences = self.spdp_writer_sequences.copy()
-  if sequences.length() >= DISCOVERY_MAX_SPDP_WRITER_SEQUENCES {
+  if sequences.length() >= self.policy.max_spdp_writer_sequences {
     ignore(sequences.remove(0))
   }
   sequences.push({ writer_prefix, sequence_number, })
@@ -405,7 +411,7 @@ fn DiscoveryEngineBookkeeping::advance_endpoint_sequence(
     }
   }
   let updated_sequences = sequences.copy()
-  if updated_sequences.length() >= DISCOVERY_MAX_ENDPOINT_SEQUENCES {
+  if updated_sequences.length() >= state.policy.max_endpoint_sequences {
     ignore(updated_sequences.remove(0))
   }
   updated_sequences.push({

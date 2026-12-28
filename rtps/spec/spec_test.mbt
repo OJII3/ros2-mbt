@@ -23,3 +23,15 @@ test "RTPS proof helper boundaries" {
   assert_eq(@spec.duration_milliseconds(2, 500_000_000U), 2500L)
   assert_eq(@spec.duration_milliseconds(60, 999_999_999U), 61_000L)
 }
+
+///|
+test "RTPS spec limits" {
+  assert_eq(
+    @spec.RTPS_MAX_BITMAP_BITS_U32.reinterpret_as_int(),
+    @spec.RTPS_MAX_BITMAP_BITS,
+  )
+  assert_eq(@spec.RTPS_MAX_BITMAP_BITS, 256)
+  assert_eq(@spec.RTPS_MAX_BITMAP_BITS / 32, 8)
+  assert_eq(@spec.RTPS_MAX_SEQUENCE_NUMBER, 0x7FFFFFFFFFFFFFFFL)
+  assert_true(@spec.RTPS_MAX_SEQUENCE_NUMBER > 0L)
+}

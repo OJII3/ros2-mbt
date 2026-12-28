@@ -213,3 +213,45 @@ test "CDR writer rejects lone UTF-16 surrogates" {
   }
   assert_eq(writer.to_bytes(), b"\x00\x01\x00\x00")
 }
+
+///|
+test "CDR writer keeps large byte payloads without copying them" {
+  let payload = Bytes::make(4096, b'\x2A')
+  let writer = @cdr.Writer::with_capacity(8192)
+  writer.write_u32(7U)
+  writer.write_byte_array(payload)
+  writer.write_u32(8U)
+  let encoded = writer.to_bytes()
+  assert_eq(encoded.length(), 4 + 4 + 4096 + 4)
+  assert_eq(encoded[4:8], b"\x07\x00\x00\x00")
+  assert_eq(encoded[8:8 + 4096], payload)
+  assert_eq(encoded[8 + 4096:], b"\x08\x00\x00\x00")
+  writer.write_u32(9U)
+  assert_eq(writer.length(), 4 + 4 + 4096 + 4 + 4)
+  assert_eq(writer.to_bytes()[8 + 4096:], b"\x08\x00\x00\x00\x09\x00\x00\x00")
+}
+
+///|
+test "CDR writer keeps large strings and views across chunks" {
+  let text = "a".repeat(2048)
+  let writer = @cdr.Writer::new()
+  writer.write_u32(1U)
+  writer.write_string(text)
+  writer.write_u32(2U)
+  let bytes = writer.to_bytes()
+  let expected = @cdr.Writer::new()
+  expected.write_u32(1U)
+  expected.write_string(text)
+  expected.write_u32(2U)
+  assert_eq(bytes, expected.to_bytes())
+
+  let values : Array[Byte] = Array::make(2048, b'\x11')
+  let writer = @cdr.Writer::new()
+  writer.write_u32(1U)
+  writer.write_byte_sequence_view(values)
+  writer.write_u32(2U)
+  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  assert_eq(reader.read_u32(), Ok(1U))
+  assert_eq(reader.read_byte_sequence(), Ok(Bytes::make(2048, b'\x11')))
+  assert_eq(reader.read_u32(), Ok(2U))
+}

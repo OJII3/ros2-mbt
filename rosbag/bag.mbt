@@ -8,8 +8,8 @@ pub struct BagRecording {
 ///|
 priv struct BagRecordingFile {
   path : String
-  catalog : BagCatalog
   identity : BagFileIdentity
+  catalog : BagCatalog
 }
 
 ///|
@@ -28,11 +28,7 @@ priv struct BagMetadata {
 
 ///|
 fn bag_io_error(context : String, err : Error) -> @errors.RosError {
-  @errors.RosError::wrap(
-    @errors.RosError::new(Io, Error::to_string(err)),
-    Io,
-    context,
-  )
+  @errors.RosError::wrap(@errors.RosError::from_error(Io, err), Io, context)
 }
 
 ///|
@@ -54,11 +50,12 @@ pub async fn scan_bag(path : String) -> Result[BagRecording, @errors.RosError] {
     if first_log_time_ns is None {
       first_log_time_ns = catalog.first_log_time_ns
     }
-    match merge_bag_topics(topics, catalog.topics) {
+    match
+      merge_bag_topics(topics, catalog.topics.map(fn(topic) { topic.copy() })) {
       Ok(_) => ()
       Err(message) => return Err(message)
     }
-    files.push({ path: file_path, catalog, identity, })
+    files.push({ path: file_path, identity, catalog, })
   }
   Ok({ files, topics, first_log_time_ns, })
 }
@@ -158,11 +155,25 @@ fn join_bag_path(directory : String, relative : String) -> String {
 }
 
 ///|
-fn parse_bag_metadata(text : String) -> Result[BagMetadata, @errors.RosError] {
-  let mut storage_identifier = ""
-  let mut compression_mode = ""
-  let relative_file_paths : Array[String] = []
-  let mut list_indent = -1
+priv enum BagMetadataValue {
+  Scalar(String)
+  List(Array[String])
+  Nested
+}
+
+///|
+/// Parse the `rosbag2_bagfile_information` mapping of a rosbag2 metadata
+/// document, either metadata.yaml or the YAML stored in the MCAP `rosbag2`
+/// metadata record.
+fn parse_bag_metadata_document(
+  text : String,
+) -> Result[Map[String, BagMetadataValue], @errors.RosError] {
+  let entries : Map[String, BagMetadataValue] = Map([])
+  let mut saw_root = false
+  let mut key_indent = -1
+  let mut pending_key : String? = None
+  let mut pending_items : Array[String] = []
+  let mut pending_nested = false
   for raw_line in text.split("\n") {
     let line = raw_line.to_owned()
     let trimmed = line.trim(chars=" \t\r")
@@ -170,46 +181,160 @@ fn parse_bag_metadata(text : String) -> Result[BagMetadata, @errors.RosError] {
       continue
     }
     let indent = leading_space_count(line)
-    if list_indent >= 0 {
-      if indent > list_indent && trimmed.has_prefix("-") {
-        let item = trimmed.after("-").unwrap().trim(chars=" \t\r")
-        let path = decode_yaml_scalar(item)
-        if path.length() == 0 {
-          return Err(
-            @errors.RosError::invalid_data(
-              "metadata.yaml contains an empty file path",
-            ),
-          )
-        }
-        relative_file_paths.push(path)
-        continue
+    if !saw_root {
+      if indent == 0 && trimmed == "rosbag2_bagfile_information:" {
+        saw_root = true
       }
-      if indent <= list_indent {
-        list_indent = -1
+      continue
+    }
+    if indent == 0 {
+      finish_bag_metadata_entry(
+        entries, pending_key, pending_items, pending_nested,
+      )
+      pending_key = None
+      pending_items = []
+      pending_nested = false
+      continue
+    }
+    if key_indent < 0 {
+      key_indent = indent
+    }
+    if indent == key_indent && !trimmed.has_prefix("-") {
+      finish_bag_metadata_entry(
+        entries, pending_key, pending_items, pending_nested,
+      )
+      pending_key = None
+      pending_items = []
+      pending_nested = false
+      let (key, value) = match split_bag_metadata_entry(trimmed) {
+        Ok(entry) => entry
+        Err(message) => return Err(message)
+      }
+      match value {
+        Some(value) => entries.set(key, Scalar(value))
+        None => pending_key = Some(key)
+      }
+    } else {
+      match pending_key {
+        None => ()
+        Some(_) =>
+          if trimmed.has_prefix("-") {
+            let item = trimmed.after("-").unwrap().trim(chars=" \t\r")
+            pending_items.push(decode_yaml_scalar(item))
+          } else {
+            pending_nested = true
+          }
       }
     }
-    if trimmed.has_prefix("storage_identifier:") {
-      storage_identifier = decode_yaml_scalar(
-        trimmed.after("storage_identifier:").unwrap(),
-      )
-    } else if trimmed.has_prefix("compression_mode:") {
-      compression_mode = decode_yaml_scalar(
-        trimmed.after("compression_mode:").unwrap(),
-      )
-    } else if trimmed.has_prefix("relative_file_paths:") {
-      let inline = trimmed
-        .after("relative_file_paths:")
-        .unwrap()
-        .trim(chars=" \t\r")
-      if inline.length() > 0 {
-        return Err(
-          @errors.RosError::invalid_data(
-            "metadata.yaml relative_file_paths must use a block sequence",
-          ),
-        )
+  }
+  finish_bag_metadata_entry(entries, pending_key, pending_items, pending_nested)
+  if !saw_root {
+    return Err(
+      @errors.RosError::invalid_data(
+        "rosbag2 metadata does not declare rosbag2_bagfile_information",
+      ),
+    )
+  }
+  Ok(entries)
+}
+
+///|
+fn finish_bag_metadata_entry(
+  entries : Map[String, BagMetadataValue],
+  pending_key : String?,
+  items : Array[String],
+  nested : Bool,
+) -> Unit {
+  match pending_key {
+    None => ()
+    Some(key) =>
+      if items.length() > 0 {
+        entries.set(key, List(items))
+      } else if nested {
+        entries.set(key, Nested)
+      } else {
+        entries.set(key, List([]))
       }
-      list_indent = indent
-    }
+  }
+}
+
+///|
+fn split_bag_metadata_entry(
+  line : StringView,
+) -> Result[(String, String?), @errors.RosError] {
+  let colon = match line.find(":") {
+    Some(index) => index
+    None =>
+      return Err(
+        @errors.RosError::invalid_data(
+          "rosbag2 metadata line is not a key: value entry: " + line.to_owned(),
+        ),
+      )
+  }
+  let key = line.exact_view(start=0, end=colon).trim(chars=" \t\r").to_owned()
+  if key.length() == 0 {
+    return Err(
+      @errors.RosError::invalid_data("rosbag2 metadata contains an empty key"),
+    )
+  }
+  let raw = line
+    .exact_view(start=colon + 1, end=line.length())
+    .trim(chars=" \t\r")
+  Ok(
+    (key, if raw.length() == 0 { None } else { Some(decode_yaml_scalar(raw)) }),
+  )
+}
+
+///|
+fn bag_metadata_scalar(
+  entries : Map[String, BagMetadataValue],
+  key : String,
+) -> Result[String?, @errors.RosError] {
+  match entries.get(key) {
+    None => Ok(None)
+    Some(Scalar(value)) => Ok(Some(value))
+    Some(_) =>
+      Err(
+        @errors.RosError::invalid_data(
+          "rosbag2 metadata key " + key + " must be a scalar",
+        ),
+      )
+  }
+}
+
+///|
+fn bag_metadata_list(
+  entries : Map[String, BagMetadataValue],
+  key : String,
+) -> Result[Array[String]?, @errors.RosError] {
+  match entries.get(key) {
+    None => Ok(None)
+    Some(List(items)) => Ok(Some(items))
+    Some(_) =>
+      Err(
+        @errors.RosError::invalid_data(
+          "rosbag2 metadata key " + key + " must be a list",
+        ),
+      )
+  }
+}
+
+///|
+fn parse_bag_metadata(text : String) -> Result[BagMetadata, @errors.RosError] {
+  let entries = match parse_bag_metadata_document(text) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let storage_identifier = match
+    bag_metadata_scalar(entries, "storage_identifier") {
+    Ok(Some(value)) => value
+    Ok(None) =>
+      return Err(
+        @errors.RosError::invalid_data(
+          "metadata.yaml does not declare storage_identifier",
+        ),
+      )
+    Err(message) => return Err(message)
   }
   if storage_identifier.length() == 0 {
     return Err(
@@ -217,6 +342,27 @@ fn parse_bag_metadata(text : String) -> Result[BagMetadata, @errors.RosError] {
         "metadata.yaml does not declare storage_identifier",
       ),
     )
+  }
+  let compression_mode = match
+    bag_metadata_scalar(entries, "compression_mode") {
+    Ok(Some(value)) => value
+    Ok(None) => ""
+    Err(message) => return Err(message)
+  }
+  let relative_file_paths = match
+    bag_metadata_list(entries, "relative_file_paths") {
+    Ok(Some(items)) => items
+    Ok(None) => []
+    Err(message) => return Err(message)
+  }
+  for path in relative_file_paths {
+    if path.length() == 0 {
+      return Err(
+        @errors.RosError::invalid_data(
+          "metadata.yaml contains an empty file path",
+        ),
+      )
+    }
   }
   Ok({ storage_identifier, compression_mode, relative_file_paths, })
 }
@@ -457,15 +603,7 @@ async fn open_mcap_file_source(
       ),
     )
   }
-  let reader = match @mcap.Reader::new(handle) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let source = match
-    McapMessageSource::new_owned(handle, reader, file.catalog, selection) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
+  let source = McapMessageSource::new(handle, file.catalog, selection)
   keep_open = true
   Ok(source)
 }

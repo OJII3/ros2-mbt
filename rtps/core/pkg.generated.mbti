@@ -11,6 +11,10 @@ pub const ACKNACK_FLAG_FINAL : Byte = 0x02
 
 pub const ACKNACK_FLAG_LITTLE_ENDIAN : Byte = 0x01
 
+pub const BEST_EFFORT_READER_MAX_FRAGMENTED_BYTES : Int32 = 16777216
+
+pub const BEST_EFFORT_READER_MAX_FRAGMENTED_SAMPLES : Int32 = 4
+
 pub const DATA_FIXED_BODY_LENGTH : Int32 = 20
 
 pub const DATA_FLAG_DATA : Byte = 0x04
@@ -634,6 +638,7 @@ pub fn ReliableDataReader::accept_gap(Self, GapSubmessage) -> Result[Unit, @erro
 pub fn ReliableDataReader::acknack_for_heartbeat(Self, HeartbeatSubmessage) -> Result[AckNackSubmessage, @errors.RosError]
 pub fn ReliableDataReader::acknacks_for_heartbeat(Self, HeartbeatSubmessage) -> Result[Array[AckNackSubmessage], @errors.RosError]
 pub fn ReliableDataReader::acknowledged_through(Self) -> Int64
+pub fn ReliableDataReader::commit_control_plan(Self, ReliableReaderControlPlan) -> Unit
 pub fn ReliableDataReader::fragment_receive_usage(Self) -> (Int32, Int32)
 pub fn ReliableDataReader::has_incomplete_fragment(Self, Int64) -> Bool
 pub fn ReliableDataReader::has_received_sequence(Self, Int64) -> Bool
@@ -644,6 +649,8 @@ pub fn ReliableDataReader::nackfrags_for_heartbeat_frag(Self, HeartbeatFragSubme
 pub fn ReliableDataReader::new(EntityId, EntityId) -> Self
 pub fn ReliableDataReader::next_acknack_count(Self) -> UInt32
 pub fn ReliableDataReader::next_nackfrag_count(Self) -> UInt32
+pub fn ReliableDataReader::plan_acknacks_for_heartbeat(Self, HeartbeatSubmessage) -> Result[ReliableReaderControlPlan, @errors.RosError]
+pub fn ReliableDataReader::plan_nackfrags_for_heartbeat_frag(Self, HeartbeatFragSubmessage) -> Result[ReliableReaderControlPlan, @errors.RosError]
 pub fn ReliableDataReader::prune_best_effort_receive_state(Self, Int64) -> Unit
 pub fn ReliableDataReader::reader_id(Self) -> EntityId
 pub fn ReliableDataReader::retained_gap_count(Self) -> Int32
@@ -720,6 +727,13 @@ pub fn ReliablePreparedWrite::fragmented(Self) -> Bool
 pub fn ReliablePreparedWrite::sample_identity(Self, GuidPrefix) -> Result[SampleIdentity, @errors.RosError]
 pub fn ReliablePreparedWrite::sequence_number(Self) -> Int64
 
+pub struct ReliableReaderControlPlan {
+  // private fields
+}
+pub fn ReliableReaderControlPlan::acknacks(Self) -> Array[AckNackSubmessage]
+pub fn ReliableReaderControlPlan::is_empty(Self) -> Bool
+pub fn ReliableReaderControlPlan::nackfrags(Self) -> Array[NackFragSubmessage]
+
 pub struct ReliableReaderSessionOutcome {
   // private fields
 }
@@ -727,22 +741,26 @@ pub fn ReliableReaderSessionOutcome::accepted_heartbeats(Self) -> Array[(Heartbe
 pub fn ReliableReaderSessionOutcome::control_messages(Self) -> Array[Message]
 pub fn ReliableReaderSessionOutcome::error(Self) -> @errors.RosError?
 
+pub struct ReliableReaderSessionPlan {
+  // private fields
+}
+pub fn ReliableReaderSessionPlan::accepted_heartbeats(Self) -> Array[(HeartbeatSubmessage, Locator)]
+pub fn ReliableReaderSessionPlan::control_messages(Self) -> Array[Message]
+pub fn ReliableReaderSessionPlan::error(Self) -> @errors.RosError?
+
 pub struct ReliableReaderSessionState {
   // private fields
 }
+pub fn ReliableReaderSessionState::commit_plan(Self, ReliableReaderSessionPlan) -> Unit
 pub fn ReliableReaderSessionState::destinations(Self) -> Array[Locator]
 pub fn ReliableReaderSessionState::drain_pending_samples(Self) -> Array[(DataSubmessage, Locator)]
 pub fn ReliableReaderSessionState::guid_prefix(Self) -> GuidPrefix
-pub fn ReliableReaderSessionState::handle_data_message_sync(Self, Message, Locator) -> Array[(DataSubmessage, Locator)]
-pub fn ReliableReaderSessionState::incoming_sample_upper_bound(Self, Message) -> Int32
 pub fn ReliableReaderSessionState::new(ReliableReaderSessionStateConfig) -> Result[Self, @errors.RosError]
 pub fn ReliableReaderSessionState::pending_sample_count(Self) -> Int32
+pub fn ReliableReaderSessionState::plan_message(Self, Message, Locator) -> ReliableReaderSessionPlan
 pub fn ReliableReaderSessionState::process_message(Self, Message, Locator) -> ReliableReaderSessionOutcome
-pub fn ReliableReaderSessionState::push_pending_heartbeat(Self, HeartbeatSubmessage, Locator) -> Unit
 pub fn ReliableReaderSessionState::retained_sample_count(Self) -> Int32
 pub fn ReliableReaderSessionState::sample_count(Self) -> Int32
-pub fn ReliableReaderSessionState::take_pending_heartbeat(Self) -> (HeartbeatSubmessage, Locator)?
-pub fn ReliableReaderSessionState::take_pending_sample(Self) -> (DataSubmessage, Locator)?
 pub fn ReliableReaderSessionState::vendor_id(Self) -> VendorId
 pub fn ReliableReaderSessionState::writer_prefix(Self) -> GuidPrefix
 

@@ -263,7 +263,7 @@ test "retire_received_range merges at the maximum sequence number" {
   let reader_id = EntityId::unknown()
   let writer_id = EntityId::new(b"abc", 0xC2).unwrap()
   let reader = ReliableDataReader::new(reader_id, writer_id)
-  let max_sequence = 0x7FFFFFFFFFFFFFFFL
+  let max_sequence = @spec.RTPS_MAX_SEQUENCE_NUMBER
   reader.retire_received_range(max_sequence - 1L, max_sequence - 1L)
   reader.retire_received_range(max_sequence, max_sequence)
   assert_eq(reader.retired_received, [(max_sequence - 1L, max_sequence)])

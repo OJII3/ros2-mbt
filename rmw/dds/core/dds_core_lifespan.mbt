@@ -226,19 +226,15 @@ fn DdsCore::expire_publisher_lifespan(
 /// sample expiry work.
 fn core_has_finite_lifespan(self : DdsCore) -> Bool {
   for publisher in self.publishers {
-    if !publisher.closed {
-      match publisher.lifespan_ns {
-        Some(_) => return true
-        None => ()
-      }
+    match publisher.lifespan_ns {
+      Some(_) => return true
+      None => ()
     }
   }
   for subscription in self.subscriptions {
-    if !subscription.closed {
-      match subscription.lifespan_ns {
-        Some(_) => return true
-        None => ()
-      }
+    match subscription.lifespan_ns {
+      Some(_) => return true
+      None => ()
     }
   }
   false
@@ -252,27 +248,19 @@ fn DdsCore::expire_lifespan(self : DdsCore, now_ms : Int64) -> Unit {
     return
   }
   for publisher in self.publishers {
-    if !publisher.closed {
-      self.expire_publisher_lifespan(publisher, now_ms)
-    }
+    self.expire_publisher_lifespan(publisher, now_ms)
   }
   for subscription in self.subscriptions {
-    if !subscription.closed {
-      match subscription.lifespan_ns {
-        Some(_) => ignore(core_prune_subscription_queue(subscription, now_ms))
-        None => ()
-      }
+    match subscription.lifespan_ns {
+      Some(_) => ignore(core_prune_subscription_queue(subscription, now_ms))
+      None => ()
     }
   }
   for client in self.service_clients {
-    if !client.closed {
-      ignore(core_prune_client_responses(client, now_ms))
-    }
+    ignore(core_prune_client_responses(client, now_ms))
   }
   for server in self.service_servers {
-    if !server.closed {
-      ignore(core_prune_server_requests(server, now_ms))
-    }
+    ignore(core_prune_server_requests(server, now_ms))
   }
 }
 
@@ -283,9 +271,6 @@ fn lifespan_next_deadline_ms(self : DdsCore) -> Int64? {
   }
   let mut deadline : Int64? = None
   for publisher in self.publishers {
-    if publisher.closed {
-      continue
-    }
     match publisher.lifespan_ns {
       Some(lifespan_ns) => {
         for sample in publisher.history {
@@ -317,9 +302,6 @@ fn lifespan_next_deadline_ms(self : DdsCore) -> Int64? {
     }
   }
   for subscription in self.subscriptions {
-    if subscription.closed {
-      continue
-    }
     match subscription.lifespan_ns {
       None => continue
       Some(_) => ()
@@ -336,9 +318,6 @@ fn lifespan_next_deadline_ms(self : DdsCore) -> Int64? {
     }
   }
   for client in self.service_clients {
-    if client.closed {
-      continue
-    }
     if client.responses.length() == 0 {
       continue
     }
@@ -354,9 +333,6 @@ fn lifespan_next_deadline_ms(self : DdsCore) -> Int64? {
     }
   }
   for server in self.service_servers {
-    if server.closed {
-      continue
-    }
     if server.pending_requests.length() == 0 {
       continue
     }

@@ -11,23 +11,88 @@ const MCAP_MAX_STRING_BYTES : Int32 = 1_048_576
 const MCAP_PEEK_RECORD_MAX_BYTES : Int32 = 64 * 1024
 
 ///|
+/// An MCAP Schema record: the message definition that a channel refers to.
+pub struct Schema {
+  /// Unique within the file. A Schema record with ID 0 is invalid and ignored
+  /// by the reader.
+  id : UInt16
+  /// Schema name, for ROS 2 recordings a type such as `std_msgs/msg/String`.
+  name : String
+  /// Schema encoding such as `ros2msg` or `ros2idl`.
+  encoding : String
+  data : Bytes
+}
+
+///|
+/// An MCAP Channel record: one encoded stream of messages on a topic.
+pub struct Channel {
+  id : UInt16
+  /// ID of the schema that message payloads on this channel follow. Zero
+  /// means the channel has no schema.
+  schema_id : UInt16
+  /// Topic name, for ROS 2 recordings a name such as `/chatter`.
+  topic : String
+  /// Message encoding, `cdr` for ROS 2 recordings.
+  message_encoding : String
+  metadata : Array[(String, String)]
+}
+
+///|
+/// An MCAP Message record.
+pub struct Message {
+  channel_id : UInt16
+  /// Publisher sequence number, or zero when the recorder does not track one.
+  sequence : UInt32
+  /// Time at which the message was recorded, in nanoseconds.
+  log_time_ns : UInt64
+  /// Time at which the message was published, in nanoseconds.
+  publish_time_ns : UInt64
+  /// Serialized message payload. The view keeps its backing bytes alive, so it
+  /// stays valid after the next `Reader::next_record` call.
+  data : BytesView
+  /// Byte offset of `data` in the reader's source. Reading `data.length()`
+  /// bytes at this offset returns the same bytes. The reader only expands
+  /// uncompressed chunks, whose bytes appear in the source unchanged.
+  data_offset : Int64
+}
+
+///|
+/// An MCAP Metadata record: arbitrary key/value pairs under a name.
+pub struct Metadata {
+  /// Name of the metadata record, `rosbag2` for rosbag2 recording metadata.
+  name : String
+  entries : Array[(String, String)]
+}
+
+///|
+/// One MCAP record. Unknown record types are skipped by the reader.
 pub enum Record {
-  Schema(UInt16, String, String, Bytes)
-  Channel(UInt16, UInt16, String, String, Array[(String, String)])
-  Message(UInt16, UInt32, UInt64, UInt64, Bytes)
-  Metadata(String, Array[(String, String)])
+  Schema(Schema)
+  Channel(Channel)
+  Message(Message)
+  Metadata(Metadata)
   DataEnd
 }
 
 ///|
 /// Chunk records with no compression are expanded into the same record stream
 /// as unchunked files.
+///
+/// # Record tables
+///
+/// A Schema or Channel ID that reappears with different contents is an error,
+/// and a Channel must refer to a schema and a Message to a channel that were
+/// already read.
 pub struct Reader {
   priv source : &@io.BinaryReader
   priv profile : String
   priv mut chunk : BytesView?
   priv mut chunk_offset : Int32
+  priv mut chunk_data_offset : Int64
+  priv mut position : Int64
   priv mut ended : Bool
+  priv schemas : Map[UInt16, Schema]
+  priv channels : Map[UInt16, Channel]
 }
 
 ///|
@@ -132,7 +197,7 @@ fn Cursor::read_string(self : Cursor) -> Result[String, @errors.RosError] {
     err =>
       return Err(
         @errors.RosError::wrap(
-          @errors.RosError::new(InvalidData, Error::to_string(err)),
+          @errors.RosError::from_error(InvalidData, err),
           InvalidData,
           "MCAP string is not valid UTF-8",
         ),
@@ -169,7 +234,7 @@ async fn read_exactly(
     err =>
       return Err(
         @errors.RosError::wrap(
-          @errors.RosError::new(Io, Error::to_string(err)),
+          @errors.RosError::from_error(Io, err),
           Io,
           "failed to read MCAP " + context,
         ),
@@ -194,7 +259,7 @@ async fn read_raw_record(
     err =>
       return Err(
         @errors.RosError::wrap(
-          @errors.RosError::new(Io, Error::to_string(err)),
+          @errors.RosError::from_error(Io, err),
           Io,
           "failed to peek MCAP record header",
         ),
@@ -214,7 +279,7 @@ async fn read_raw_record(
     err =>
       return Err(
         @errors.RosError::wrap(
-          @errors.RosError::new(Io, Error::to_string(err)),
+          @errors.RosError::from_error(Io, err),
           Io,
           "failed to read MCAP record header",
         ),
@@ -237,7 +302,7 @@ async fn read_raw_record(
 ///|
 async fn read_required_header(
   source : &@io.BinaryReader,
-) -> Result[String, @errors.RosError] {
+) -> Result[(String, Int64), @errors.RosError] {
   let magic = match read_exactly(source, MCAP_MAGIC.length(), "header magic") {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -258,6 +323,9 @@ async fn read_required_header(
       ),
     )
   }
+  let consumed = MCAP_MAGIC.length().to_int64() +
+    9L +
+    payload.length().to_int64()
   let cursor = Cursor::new(payload)
   let profile = match cursor.read_string() {
     Ok(value) => value
@@ -267,7 +335,7 @@ async fn read_required_header(
     return Err(message)
   }
   match cursor.finish() {
-    Ok(_) => Ok(profile)
+    Ok(_) => Ok((profile, consumed))
     Err(message) => Err(message)
   }
 }
@@ -276,11 +344,21 @@ async fn read_required_header(
 pub async fn Reader::new(
   source : &@io.BinaryReader,
 ) -> Result[Reader, @errors.RosError] {
-  let profile = match read_required_header(source) {
+  let (profile, position) = match read_required_header(source) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok({ source, profile, chunk: None, chunk_offset: 0, ended: false, })
+  Ok({
+    source,
+    profile,
+    chunk: None,
+    chunk_offset: 0,
+    chunk_data_offset: 0L,
+    position,
+    ended: false,
+    schemas: Map([]),
+    channels: Map([]),
+  })
 }
 
 ///|
@@ -289,9 +367,103 @@ pub fn Reader::profile(self : Reader) -> String {
 }
 
 ///|
-fn parse_record(
+/// Returns `None` until a Schema record with this ID has been read.
+pub fn Reader::schema(self : Reader, id : UInt16) -> Schema? {
+  self.schemas.get(id)
+}
+
+///|
+/// Returns `None` until a Channel record with this ID has been read.
+pub fn Reader::channel(self : Reader, id : UInt16) -> Channel? {
+  self.channels.get(id)
+}
+
+///|
+/// Fails with `NotFound` when the channel has not been read or the channel
+/// declares no schema.
+pub fn Reader::resolve_channel(
+  self : Reader,
+  channel_id : UInt16,
+) -> Result[(Channel, Schema), @errors.RosError] {
+  let channel = match self.channels.get(channel_id) {
+    Some(channel) => channel
+    None =>
+      return Err(
+        @errors.RosError::not_found(
+          "MCAP message references an unknown channel",
+        ),
+      )
+  }
+  let schema = match self.schemas.get(channel.schema_id) {
+    Some(schema) => schema
+    None =>
+      return Err(
+        @errors.RosError::not_found("MCAP channel references a missing schema"),
+      )
+  }
+  Ok((channel, schema))
+}
+
+///|
+fn Reader::observe_schema(
+  self : Reader,
+  schema : Schema,
+) -> Result[Unit, @errors.RosError] {
+  if schema.id == 0U.to_uint16() {
+    return Ok(())
+  }
+  match self.schemas.get(schema.id) {
+    Some(existing) if existing.name != schema.name ||
+      existing.encoding != schema.encoding ||
+      existing.data != schema.data =>
+      Err(
+        @errors.RosError::invalid_data(
+          "MCAP schema ID is reused with different contents",
+        ),
+      )
+    Some(_) => Ok(())
+    None => {
+      self.schemas.set(schema.id, schema)
+      Ok(())
+    }
+  }
+}
+
+///|
+fn Reader::observe_channel(
+  self : Reader,
+  channel : Channel,
+) -> Result[Unit, @errors.RosError] {
+  if channel.schema_id != 0U.to_uint16() &&
+    self.schemas.get(channel.schema_id) is None {
+    return Err(
+      @errors.RosError::not_found("MCAP channel references a missing schema"),
+    )
+  }
+  match self.channels.get(channel.id) {
+    Some(existing) if existing.schema_id != channel.schema_id ||
+      existing.topic != channel.topic ||
+      existing.message_encoding != channel.message_encoding ||
+      existing.metadata != channel.metadata =>
+      Err(
+        @errors.RosError::invalid_data(
+          "MCAP channel ID is reused with different contents",
+        ),
+      )
+    Some(_) => Ok(())
+    None => {
+      self.channels.set(channel.id, channel)
+      Ok(())
+    }
+  }
+}
+
+///|
+fn Reader::parse_record(
+  self : Reader,
   opcode : Byte,
   payload : BytesView,
+  payload_offset : Int64,
 ) -> Result[Record?, @errors.RosError] {
   let cursor = Cursor::new(payload)
   match opcode {
@@ -316,10 +488,14 @@ fn parse_record(
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      match cursor.finish() {
-        Ok(_) => Ok(Some(Schema(id, name, encoding, data)))
-        Err(message) => Err(message)
+      if cursor.finish() is Err(message) {
+        return Err(message)
       }
+      let schema = Schema::{ id, name, encoding, data, }
+      if self.observe_schema(schema) is Err(message) {
+        return Err(message)
+      }
+      Ok(Some(Schema(schema)))
     }
     0x04 => {
       let id = match cursor.read_u16() {
@@ -350,20 +526,21 @@ fn parse_record(
       if cursor.finish() is Err(message) {
         return Err(message)
       }
-      let metadata_cursor = Cursor::new(metadata_bytes)
-      let metadata : Array[(String, String)] = []
-      while metadata_cursor.remaining() > 0 {
-        let key = match metadata_cursor.read_string() {
-          Ok(value) => value
-          Err(message) => return Err(message)
-        }
-        let value = match metadata_cursor.read_string() {
-          Ok(value) => value
-          Err(message) => return Err(message)
-        }
-        metadata.push((key, value))
+      let metadata = match parse_string_map(metadata_bytes) {
+        Ok(value) => value
+        Err(message) => return Err(message)
       }
-      Ok(Some(Channel(id, schema_id, topic, message_encoding, metadata)))
+      let channel = Channel::{
+        id,
+        schema_id,
+        topic,
+        message_encoding,
+        metadata,
+      }
+      if self.observe_channel(channel) is Err(message) {
+        return Err(message)
+      }
+      Ok(Some(Channel(channel)))
     }
     0x05 => {
       let channel_id = match cursor.read_u16() {
@@ -374,19 +551,38 @@ fn parse_record(
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      let log_time = match cursor.read_u64() {
+      let log_time_ns = match cursor.read_u64() {
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      let publish_time = match cursor.read_u64() {
+      let publish_time_ns = match cursor.read_u64() {
         Ok(value) => value
         Err(message) => return Err(message)
       }
+      if self.channels.get(channel_id) is None {
+        return Err(
+          @errors.RosError::not_found(
+            "MCAP message references an unknown channel",
+          ),
+        )
+      }
+      let data_offset = payload_offset + cursor.offset.to_int64()
       let data = match cursor.take_view(cursor.remaining()) {
-        Ok(value) => value.to_owned()
+        Ok(value) => value
         Err(message) => return Err(message)
       }
-      Ok(Some(Message(channel_id, sequence, log_time, publish_time, data)))
+      Ok(
+        Some(
+          Message({
+            channel_id,
+            sequence,
+            log_time_ns,
+            publish_time_ns,
+            data,
+            data_offset,
+          }),
+        ),
+      )
     }
     0x0C => {
       let name = match cursor.read_string() {
@@ -405,20 +601,11 @@ fn parse_record(
       if cursor.finish() is Err(message) {
         return Err(message)
       }
-      let metadata_cursor = Cursor::new(metadata_bytes)
-      let metadata : Array[(String, String)] = []
-      while metadata_cursor.remaining() > 0 {
-        let key = match metadata_cursor.read_string() {
-          Ok(value) => value
-          Err(message) => return Err(message)
-        }
-        let value = match metadata_cursor.read_string() {
-          Ok(value) => value
-          Err(message) => return Err(message)
-        }
-        metadata.push((key, value))
+      let entries = match parse_string_map(metadata_bytes) {
+        Ok(value) => value
+        Err(message) => return Err(message)
       }
-      Ok(Some(Metadata(name, metadata)))
+      Ok(Some(Metadata({ name, entries, })))
     }
     0x0F => {
       if cursor.take_view(4) is Err(message) {
@@ -431,6 +618,26 @@ fn parse_record(
     }
     _ => Ok(None)
   }
+}
+
+///|
+fn parse_string_map(
+  bytes : BytesView,
+) -> Result[Array[(String, String)], @errors.RosError] {
+  let cursor = Cursor::new(bytes)
+  let entries : Array[(String, String)] = []
+  while cursor.remaining() > 0 {
+    let key = match cursor.read_string() {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    let value = match cursor.read_string() {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    entries.push((key, value))
+  }
+  Ok(entries)
 }
 
 ///|
@@ -450,7 +657,7 @@ async fn drop_record_bytes(
     err =>
       return Err(
         @errors.RosError::wrap(
-          @errors.RosError::new(Io, Error::to_string(err)),
+          @errors.RosError::from_error(Io, err),
           Io,
           "failed to read MCAP record",
         ),
@@ -460,7 +667,13 @@ async fn drop_record_bytes(
 }
 
 ///|
-fn parse_chunk(payload : BytesView) -> Result[Bytes, @errors.RosError] {
+priv struct ChunkBody {
+  records : BytesView
+  records_offset : Int64
+}
+
+///|
+fn parse_chunk(payload : BytesView) -> Result[ChunkBody, @errors.RosError] {
   let cursor = Cursor::new(payload)
   for _ in 0..<2 {
     if cursor.read_u64() is Err(message) {
@@ -504,6 +717,7 @@ fn parse_chunk(payload : BytesView) -> Result[Bytes, @errors.RosError] {
       ),
     )
   }
+  let records_offset = cursor.offset.to_int64()
   let records = match cursor.take_view(compressed_size.to_int()) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -514,7 +728,7 @@ fn parse_chunk(payload : BytesView) -> Result[Bytes, @errors.RosError] {
   if expected_crc != 0 && crc32(records) != expected_crc {
     return Err(@errors.RosError::invalid_data("MCAP chunk CRC32 mismatch"))
   }
-  Ok(records.to_owned())
+  Ok({ records, records_offset, })
 }
 
 ///|
@@ -599,7 +813,11 @@ fn next_record_in_chunk(
 }
 
 ///|
-/// Unknown MCAP records are skipped.
+/// Read the next record. Unknown MCAP records are skipped.
+///
+/// A `Record::Message` payload is a view of the bytes read from the file. The
+/// view keeps its backing bytes alive, so it stays valid after later calls;
+/// reading a message never copies its payload.
 pub async fn Reader::next_record(
   self : Reader,
 ) -> Result[Record?, @errors.RosError] {
@@ -609,13 +827,16 @@ pub async fn Reader::next_record(
   while true {
     match self.chunk {
       Some(bytes) if self.chunk_offset < bytes.length() => {
+        let payload_offset = self.chunk_data_offset +
+          self.chunk_offset.to_int64() +
+          9L
         let (opcode, payload, next_offset) = match
           next_record_in_chunk(bytes, self.chunk_offset) {
           Ok(value) => value
           Err(message) => return Err(message)
         }
         self.chunk_offset = next_offset
-        match parse_record(opcode, payload) {
+        match self.parse_record(opcode, payload, payload_offset) {
           Ok(Some(DataEnd)) => {
             self.ended = true
             self.chunk = None
@@ -637,7 +858,7 @@ pub async fn Reader::next_record(
           err =>
             return Err(
               @errors.RosError::wrap(
-                @errors.RosError::new(Io, Error::to_string(err)),
+                @errors.RosError::from_error(Io, err),
                 Io,
                 "failed to peek MCAP record header",
               ),
@@ -658,7 +879,7 @@ pub async fn Reader::next_record(
                   err =>
                     return Err(
                       @errors.RosError::wrap(
-                        @errors.RosError::new(Io, Error::to_string(err)),
+                        @errors.RosError::from_error(Io, err),
                         Io,
                         "failed to peek MCAP record",
                       ),
@@ -669,24 +890,45 @@ pub async fn Reader::next_record(
                 match record_opt {
                   Some(record_view) => {
                     let payload = record_view.unsafe_view(start=9, end=total)
+                    let payload_offset = self.position + 9L
                     if opcode == 0x06 {
-                      let parsed_chunk = parse_chunk(payload)
+                      // `peek_exactly` returns a view that the next read
+                      // invalidates, so the chunk is copied once and its
+                      // records are views.
+                      let owned = payload.to_owned()
+                      let parsed_chunk = parse_chunk(owned.exact_view())
                       if drop_record_bytes(self.source, total) is Err(message) {
                         return Err(message)
                       }
+                      self.position += total.to_int64()
                       match parsed_chunk {
-                        Ok(bytes) => {
-                          self.chunk = Some(bytes.exact_view())
+                        Ok(chunk) => {
+                          self.chunk = Some(chunk.records)
+                          self.chunk_data_offset = payload_offset +
+                            chunk.records_offset
                           self.chunk_offset = 0
                           continue
                         }
                         Err(message) => return Err(message)
                       }
                     }
-                    let parsed = parse_record(opcode, payload)
+                    // `peek_exactly` returns a view that the next read
+                    // invalidates, so a message payload is copied before it is
+                    // parsed.
+                    let parsed = if opcode == 0x05 {
+                      let owned = payload.to_owned()
+                      self.parse_record(
+                        opcode,
+                        owned.exact_view(),
+                        payload_offset,
+                      )
+                    } else {
+                      self.parse_record(opcode, payload, payload_offset)
+                    }
                     if drop_record_bytes(self.source, total) is Err(message) {
                       return Err(message)
                     }
+                    self.position += total.to_int64()
                     match parsed {
                       Ok(Some(DataEnd)) => {
                         self.ended = true
@@ -704,19 +946,23 @@ pub async fn Reader::next_record(
           }
           None => ()
         }
+        let payload_offset = self.position + 9L
         let (opcode, payload) = match read_raw_record(self.source) {
           Ok(value) => value
           Err(message) => return Err(message)
         }
+        self.position += 9L + payload.length().to_int64()
         if opcode == 0x06 {
-          self.chunk = match parse_chunk(payload.exact_view()) {
-            Ok(value) => Some(value.exact_view())
+          let chunk = match parse_chunk(payload.exact_view()) {
+            Ok(value) => value
             Err(message) => return Err(message)
           }
+          self.chunk = Some(chunk.records)
+          self.chunk_data_offset = payload_offset + chunk.records_offset
           self.chunk_offset = 0
           continue
         }
-        match parse_record(opcode, payload.exact_view()) {
+        match self.parse_record(opcode, payload.exact_view(), payload_offset) {
           Ok(Some(DataEnd)) => {
             self.ended = true
             return Ok(Some(DataEnd))

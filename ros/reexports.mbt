@@ -5,6 +5,9 @@
 /// schema loading and dynamic decoding live in `ros/schema` and `ros/dynamic`.
 
 ///|
+pub using @errors {type ErrorKind, type RosError}
+
+///|
 pub using @names {
   RIHS01_PREFIX,
   TYPE_HASH_HEX_LENGTH,

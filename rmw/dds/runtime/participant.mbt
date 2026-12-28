@@ -47,8 +47,10 @@ fn runtime_max_ddsi_participant_id(
 /// The participant owns its DDSI sockets and a runtime state machine. Start
 /// the driver with `run()` (for example from a task group) or pass a task
 /// group to `new_ddsi` so the driver is spawned immediately. Every handle
-/// operation is synchronous and records outgoing datagrams in a FIFO outbox;
-/// the driver sends them in order.
+/// operation is synchronous and runs as a single critical section over the
+/// core state that contains no await point, so it never interleaves with the
+/// driver's datagram processing. Handle operations record outgoing datagrams
+/// in a FIFO outbox; the driver sends them in order.
 pub struct DdsParticipant {
   priv shared : RuntimeShared
   priv guid : @rtps_core.Guid
@@ -301,6 +303,7 @@ pub async fn DdsParticipant::new_ddsi(
   let shared = RuntimeShared::{
     core,
     core_gate: Mutex(),
+    core_locked: false,
     send_lock: Mutex(),
     close_lock: Mutex(),
     sockets,
@@ -320,6 +323,7 @@ pub async fn DdsParticipant::new_ddsi(
     events: [],
     dropped_endpoint_errors: 0UL,
     dropped_events: 0UL,
+    dropped_events_by_kind: [],
   }
   let participant_guid = core.participant_guid()
   let participant = DdsParticipant::{
@@ -331,15 +335,31 @@ pub async fn DdsParticipant::new_ddsi(
     node_name,
   }
   let now = @async.now()
-  match shared.core.start(now) {
-    Ok(_) => shared.drain_core_locked()
+  match
+    shared.with_core_locked(fn() {
+      let result = shared.core.start(now)
+      match result {
+        Ok(_) => shared.drain_core_locked()
+        Err(_) => ()
+      }
+      result
+    }) {
+    Ok(_) => ()
     Err(message) => {
       shared.close_sockets()
       return Err(message)
     }
   }
-  match shared.core.set_node_identity(node_namespace, node_name, now) {
-    Ok(_) => shared.drain_core_locked()
+  match
+    shared.with_core_locked(fn() {
+      let result = shared.core.set_node_identity(node_namespace, node_name, now)
+      match result {
+        Ok(_) => shared.drain_core_locked()
+        Err(_) => ()
+      }
+      result
+    }) {
+    Ok(_) => ()
     Err(message) => {
       shared.close_sockets()
       return Err(message)
@@ -471,14 +491,21 @@ pub async fn DdsParticipant::ensure_driver_ready(
 
 ///|
 pub fn DdsParticipant::graph(self : DdsParticipant) -> @rmw.Graph {
-  self.shared.core.graph()
+  self.shared.with_core_locked(fn() { self.shared.core.graph() })
+}
+
+///|
+pub fn DdsParticipant::graph_snapshot(
+  self : DdsParticipant,
+) -> @dds_core.GraphSnapshot {
+  self.shared.with_core_locked(fn() { self.shared.core.graph_snapshot() })
 }
 
 ///|
 pub fn DdsParticipant::ros_discovery_graph(
   self : DdsParticipant,
 ) -> @dds_core.RosDiscoveryGraph {
-  self.shared.core.ros_discovery_graph()
+  self.shared.with_core_locked(fn() { self.shared.core.ros_discovery_graph() })
 }
 
 ///|
@@ -504,7 +531,7 @@ pub fn DdsParticipant::user_locator(
 pub fn DdsParticipant::local_user_locator(
   self : DdsParticipant,
 ) -> @rtps_core.Locator? {
-  self.shared.core.local_user_locator()
+  self.shared.with_core_locked(fn() { self.shared.core.local_user_locator() })
 }
 
 ///|
@@ -551,6 +578,8 @@ pub async fn DdsParticipant::wait_for_graph_change(
 }
 
 ///|
+/// Error of the most recent datagram the driver failed to send, or `None`
+/// while every send attempt succeeded.
 pub fn DdsParticipant::last_send_error(
   self : DdsParticipant,
 ) -> @errors.RosError? {
@@ -561,7 +590,7 @@ pub fn DdsParticipant::last_send_error(
 pub fn DdsParticipant::last_endpoint_error(
   self : DdsParticipant,
 ) -> @errors.RosError? {
-  self.shared.last_endpoint_error
+  self.shared.with_core_locked(fn() { self.shared.last_endpoint_error })
 }
 
 ///|
@@ -570,9 +599,11 @@ pub fn DdsParticipant::last_endpoint_error(
 pub fn DdsParticipant::take_endpoint_errors(
   self : DdsParticipant,
 ) -> Array[EndpointErrorInfo] {
-  let errors = self.shared.endpoint_errors
-  self.shared.endpoint_errors = []
-  errors
+  self.shared.with_core_locked(fn() {
+    let errors = self.shared.endpoint_errors
+    self.shared.endpoint_errors = []
+    errors
+  })
 }
 
 ///|
@@ -581,21 +612,43 @@ pub fn DdsParticipant::take_endpoint_errors(
 pub fn DdsParticipant::take_events(
   self : DdsParticipant,
 ) -> Array[@dds_core.Event] {
-  let events = self.shared.events
-  self.shared.events = []
-  events
+  self.shared.with_core_locked(fn() {
+    let events = self.shared.events
+    self.shared.events = []
+    events
+  })
 }
 
 ///|
 pub fn DdsParticipant::dropped_endpoint_error_count(
   self : DdsParticipant,
 ) -> UInt64 {
-  self.shared.dropped_endpoint_errors
+  self.shared.with_core_locked(fn() { self.shared.dropped_endpoint_errors })
 }
 
 ///|
+/// Return the total number of buffered events dropped because the event queue
+/// reached its capacity.
 pub fn DdsParticipant::dropped_event_count(self : DdsParticipant) -> UInt64 {
-  self.shared.dropped_events
+  self.shared.with_core_locked(fn() { self.shared.dropped_events })
+}
+
+///|
+/// Return how many buffered events of `kind` were dropped because the event
+/// queue reached its capacity. The counts of every kind add up to
+/// `dropped_event_count`.
+pub fn DdsParticipant::dropped_event_count_by_kind(
+  self : DdsParticipant,
+  kind : EventKind,
+) -> UInt64 {
+  self.shared.with_core_locked(fn() {
+    for entry in self.shared.dropped_events_by_kind {
+      if entry.0 == kind {
+        return entry.1
+      }
+    }
+    0UL
+  })
 }
 
 ///|
@@ -730,18 +783,26 @@ pub fn DdsParticipant::create_publisher(
       @errors.RosError::invalid_state("the DDS runtime participant is closed"),
     )
   }
-  let id = match self.shared.core.create_publisher(options, @async.now()) {
-    Ok(value) => value
-    Err(message) => {
-      self.shared.drain_core_after_error()
-      return Err(message)
+  let shared = self.shared
+  let created = shared.with_core_locked(fn() {
+    let id = match shared.core.create_publisher(options, @async.now()) {
+      Ok(value) => value
+      Err(message) => {
+        shared.drain_core_after_error()
+        return Err(message)
+      }
     }
-  }
-  let gid = match self.shared.core.publisher_gid(id) {
+    let gid = match shared.core.publisher_gid(id) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    shared.drain_core_locked()
+    Ok((id, gid))
+  })
+  let (id, gid) = match created {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
@@ -766,18 +827,26 @@ pub fn DdsParticipant::create_subscription(
       @errors.RosError::invalid_state("the DDS runtime participant is closed"),
     )
   }
-  let id = match self.shared.core.create_subscription(options, @async.now()) {
-    Ok(value) => value
-    Err(message) => {
-      self.shared.drain_core_after_error()
-      return Err(message)
+  let shared = self.shared
+  let created = shared.with_core_locked(fn() {
+    let id = match shared.core.create_subscription(options, @async.now()) {
+      Ok(value) => value
+      Err(message) => {
+        shared.drain_core_after_error()
+        return Err(message)
+      }
     }
-  }
-  let gid = match self.shared.core.subscription_gid(id) {
+    let gid = match shared.core.subscription_gid(id) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    shared.drain_core_locked()
+    Ok((id, gid))
+  })
+  let (id, gid) = match created {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
@@ -800,24 +869,30 @@ pub fn DdsParticipant::create_client(
       @errors.RosError::invalid_state("the DDS runtime participant is closed"),
     )
   }
-  let id = match self.shared.core.create_client(options, @async.now()) {
-    Ok(value) => value
-    Err(message) => {
-      self.shared.drain_core_after_error()
-      return Err(message)
+  let shared = self.shared
+  let created = shared.with_core_locked(fn() {
+    let id = match shared.core.create_client(options, @async.now()) {
+      Ok(value) => value
+      Err(message) => {
+        shared.drain_core_after_error()
+        return Err(message)
+      }
     }
-  }
-  let request_writer_gid = match
-    self.shared.core.client_request_writer_gid(id) {
+    let request_writer_gid = match shared.core.client_request_writer_gid(id) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    let response_reader_gid = match shared.core.client_response_reader_gid(id) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    shared.drain_core_locked()
+    Ok((id, request_writer_gid, response_reader_gid))
+  })
+  let (id, request_writer_gid, response_reader_gid) = match created {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let response_reader_gid = match
-    self.shared.core.client_response_reader_gid(id) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
@@ -842,24 +917,31 @@ pub fn DdsParticipant::create_service(
       @errors.RosError::invalid_state("the DDS runtime participant is closed"),
     )
   }
-  let id = match self.shared.core.create_service(options, @async.now()) {
-    Ok(value) => value
-    Err(message) => {
-      self.shared.drain_core_after_error()
-      return Err(message)
+  let shared = self.shared
+  let created = shared.with_core_locked(fn() {
+    let id = match shared.core.create_service(options, @async.now()) {
+      Ok(value) => value
+      Err(message) => {
+        shared.drain_core_after_error()
+        return Err(message)
+      }
     }
-  }
-  let request_reader_gid = match
-    self.shared.core.service_request_reader_gid(id) {
+    let request_reader_gid = match shared.core.service_request_reader_gid(id) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    let response_writer_gid = match
+      shared.core.service_response_writer_gid(id) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    shared.drain_core_locked()
+    Ok((id, request_reader_gid, response_writer_gid))
+  })
+  let (id, request_reader_gid, response_writer_gid) = match created {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let response_writer_gid = match
-    self.shared.core.service_response_writer_gid(id) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
@@ -875,6 +957,7 @@ pub fn DdsParticipant::create_service(
 }
 
 ///|
+/// Must be called from inside a `with_core_locked` section.
 fn RuntimeShared::allocate_internal_entity_id(
   self : RuntimeShared,
   kind : Byte,
@@ -927,30 +1010,38 @@ pub fn DdsParticipant::create_internal_publisher(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let entity_id = match self.shared.allocate_internal_entity_id(0x03) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let id = match
-    self.shared.core.create_internal_publisher(
-      dds_topic_name,
-      dds_type_name,
-      sedp_qos,
-      entity_id,
-      @async.now(),
-      type_hash~,
-    ) {
-    Ok(value) => value
-    Err(message) => {
-      self.shared.drain_core_after_error()
-      return Err(message)
+  let shared = self.shared
+  let created = shared.with_core_locked(fn() {
+    let entity_id = match shared.allocate_internal_entity_id(0x03) {
+      Ok(value) => value
+      Err(message) => return Err(message)
     }
-  }
-  let gid = match self.shared.core.publisher_gid(id) {
+    let id = match
+      shared.core.create_internal_publisher(
+        dds_topic_name,
+        dds_type_name,
+        sedp_qos,
+        entity_id,
+        @async.now(),
+        type_hash~,
+      ) {
+      Ok(value) => value
+      Err(message) => {
+        shared.drain_core_after_error()
+        return Err(message)
+      }
+    }
+    let gid = match shared.core.publisher_gid(id) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    shared.drain_core_locked()
+    Ok((id, gid))
+  })
+  let (id, gid) = match created {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,
@@ -981,30 +1072,38 @@ pub fn DdsParticipant::create_internal_subscription(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let entity_id = match self.shared.allocate_internal_entity_id(0x04) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let id = match
-    self.shared.core.create_internal_subscription(
-      dds_topic_name,
-      dds_type_name,
-      sedp_qos,
-      entity_id,
-      @async.now(),
-      type_hash~,
-    ) {
-    Ok(value) => value
-    Err(message) => {
-      self.shared.drain_core_after_error()
-      return Err(message)
+  let shared = self.shared
+  let created = shared.with_core_locked(fn() {
+    let entity_id = match shared.allocate_internal_entity_id(0x04) {
+      Ok(value) => value
+      Err(message) => return Err(message)
     }
-  }
-  let gid = match self.shared.core.subscription_gid(id) {
+    let id = match
+      shared.core.create_internal_subscription(
+        dds_topic_name,
+        dds_type_name,
+        sedp_qos,
+        entity_id,
+        @async.now(),
+        type_hash~,
+      ) {
+      Ok(value) => value
+      Err(message) => {
+        shared.drain_core_after_error()
+        return Err(message)
+      }
+    }
+    let gid = match shared.core.subscription_gid(id) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    shared.drain_core_locked()
+    Ok((id, gid))
+  })
+  let (id, gid) = match created {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.shared.drain_core_locked()
   Ok({
     participant: self,
     id,

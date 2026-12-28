@@ -52,3 +52,28 @@ async test "schema loader validates hashes before reusing cached schemas" {
   assert_eq(loader.schema_cache.length(), 1)
   assert_eq(loader.source_cache.length(), 1)
 }
+
+///|
+async test "schema loader keeps the I/O error of a failed message read" {
+  let directory = @fs.tmpdir(prefix="ros2-mbt-schema")
+  defer cleanup_schema_test_dir(directory)
+  let msg_dir = directory + "/share/demo_msgs/msg"
+  @fs.mkdir(msg_dir, recursive=true)
+  @fs.mkdir(msg_dir + "/Value.msg")
+  let loader = SchemaLoader::from_prefixes([directory])
+  match loader.load_message_schema("demo_msgs/msg/Value") {
+    Ok(_) => fail("expected reading a message definition directory to fail")
+    Err(error) => {
+      assert_eq(error.kind(), Io)
+      assert_eq(
+        error.message(),
+        "could not read ROS message definition: " + msg_dir + "/Value.msg",
+      )
+      assert_true(error.source_error() is Some(_))
+      match error.cause() {
+        Some(cause) => assert_eq(cause.kind(), Io)
+        None => fail("a failed message read keeps the error it wrapped")
+      }
+    }
+  }
+}

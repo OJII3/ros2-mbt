@@ -1,4 +1,9 @@
 ///|
+fn dds_fraction_to_ns(fraction : UInt32) -> UInt64 {
+  (fraction.to_uint64() * 1_000_000_000UL) >> 32
+}
+
+///|
 /// The DDS infinite sentinel `(0x7FFFFFFF, 0xFFFFFFFF)` maps to
 /// `rmw::Duration::infinite()`. A DDS `(0, 0)` duration is read back as
 /// `rmw::Duration::unspecified()`.
@@ -17,7 +22,7 @@ fn dds_duration_to_rmw(
   if seconds == 0 && fraction == 0U {
     return Ok(@rmw.Duration::unspecified())
   }
-  let nanoseconds = (fraction.to_uint64() * 1_000_000_000UL) >> 32
+  let nanoseconds = dds_fraction_to_ns(fraction)
   Ok(@rmw.Duration::new(seconds.to_uint64(), nanoseconds))
 }
 
@@ -77,11 +82,11 @@ fn rmw_liveliness_to_dds(kind : @rmw.Liveliness) -> UInt32 {
 /// A missing PID_LIFESPAN parameter is read as the DDS infinite default, so an
 /// endpoint that omits it maps to `rmw::Duration::infinite()`.
 ///
-/// The DDS backend supports only XCDR1 data representation. A non-empty SEDP
-/// data-representation set that contains XCDR1 (for example
-/// `[XCDR1, XCDR2]`) is accepted and normalized to `[XCDR1]`; a non-empty set
-/// without XCDR1 is rejected as unsupported, and an empty set is rejected as
-/// invalid.
+/// The DDS backend implements only XCDR1 data representation. A non-empty SEDP
+/// data-representation set that contains a supported representation (for
+/// example `[XCDR1, XCDR2]`) is accepted and normalized to `[XCDR1]`; a
+/// non-empty set without a supported representation is rejected as unsupported,
+/// and an empty set is rejected as invalid.
 pub fn rmw_qos_from_sedp(
   qos : @rtps_discovery.SedpQos,
 ) -> Result[@rmw.Qos, @errors.RosError] {
@@ -153,13 +158,9 @@ pub fn rmw_qos_from_sedp(
       ),
     )
   }
-  let mut has_xcdr1 = false
-  for representation in representations {
-    if representation == @rtps_discovery.DATA_REPRESENTATION_XCDR1 {
-      has_xcdr1 = true
-    }
-  }
-  if !has_xcdr1 {
+  if !@rmw_spec.contains_supported_data_representation(
+      FixedArray::from_array(representations),
+    ) {
     return Err(
       @errors.RosError::unsupported(
         "the DDS backend supports only XCDR1 data representation",
@@ -182,12 +183,12 @@ pub fn rmw_qos_from_sedp(
 ///|
 /// Convert a ROS 2 RMW QoS model into an SEDP QoS value.
 ///
-/// The conversion validates the profile, requires XCDR1 data representation
-/// (the only representation supported by the current DDS backend; any entry
-/// other than XCDR1 is rejected as unsupported), maps infinite/unspecified
-/// deadline, lifespan, and liveliness lease durations to the DDS infinite
-/// sentinel (the DDS default), and converts nanosecond durations to DDS 2^-32
-/// second fractions. An unspecified deadline or liveliness lease also carries
+/// The conversion validates the profile with the shared QoS rule, which rejects
+/// every data representation this library cannot serialize (only XCDR1 is
+/// implemented). It maps infinite/unspecified deadline, lifespan, and
+/// liveliness lease durations to the DDS infinite sentinel (the DDS default),
+/// and converts nanosecond durations to DDS 2^-32 second fractions. An
+/// unspecified deadline or liveliness lease also carries
 /// an explicit unspecified state so local matching preserves the ROS
 /// three-state rule; the wire value stays the infinite sentinel. A finite
 /// lifespan maps to seconds and a 2^-32 second fraction.
@@ -199,15 +200,6 @@ pub fn sedp_qos_from_rmw(
   match qos.validate() {
     Ok(_) => ()
     Err(message) => return Err(message)
-  }
-  for representation in qos.data_representation() {
-    if representation != @rtps_discovery.DATA_REPRESENTATION_XCDR1 {
-      return Err(
-        @errors.RosError::unsupported(
-          "the DDS backend supports only XCDR1 data representation",
-        ),
-      )
-    }
   }
   if qos.avoid_ros_namespace_conventions() {
     return Err(
@@ -389,22 +381,108 @@ fn rmw_service_type_from_dds(
 }
 
 ///|
+#derive(Eq, Debug)
+pub(all) enum GraphSkipReason {
+  /// The DDS topic or service name could not be converted to a ROS name.
+  Name
+  /// The DDS type name could not be converted to a ROS type.
+  Type
+  /// The DDS endpoint QoS could not be converted to the ROS QoS model.
+  Qos
+  /// A service request endpoint had no usable paired response endpoint.
+  ServicePairing
+  /// `rmw::Graph` rejected the converted endpoint.
+  Rejected
+  /// The local participant's entity information could not be produced.
+  LocalEntities
+}
+
+///|
+pub struct GraphDiagnostics {
+  priv skipped : Array[(GraphSkipReason, Int32)]
+}
+
+///|
+fn GraphDiagnostics::new() -> GraphDiagnostics {
+  { skipped: [], }
+}
+
+///|
+fn GraphDiagnostics::record(
+  self : GraphDiagnostics,
+  reason : GraphSkipReason,
+) -> Unit {
+  for index in 0..<self.skipped.length() {
+    if self.skipped[index].0 == reason {
+      let (_, count) = self.skipped[index]
+      self.skipped[index] = (reason, count + 1)
+      return
+    }
+  }
+  self.skipped.push((reason, 1))
+}
+
+///|
+pub fn GraphDiagnostics::skipped(self : GraphDiagnostics) -> Int32 {
+  let mut total = 0
+  for entry in self.skipped {
+    total += entry.1
+  }
+  total
+}
+
+///|
+pub fn GraphDiagnostics::count(
+  self : GraphDiagnostics,
+  reason : GraphSkipReason,
+) -> Int32 {
+  for entry in self.skipped {
+    if entry.0 == reason {
+      return entry.1
+    }
+  }
+  0
+}
+
+///|
+/// Return the reasons with a non-zero count, in the order they were first
+/// recorded.
+pub fn GraphDiagnostics::reasons(
+  self : GraphDiagnostics,
+) -> Array[(GraphSkipReason, Int32)] {
+  self.skipped.copy()
+}
+
+///|
+pub struct GraphSnapshot {
+  priv graph : @rmw.Graph
+  priv diagnostics : GraphDiagnostics
+}
+
+///|
+/// The value is shared, not copied; graph queries never mutate it.
+pub fn GraphSnapshot::graph(self : GraphSnapshot) -> @rmw.Graph {
+  self.graph
+}
+
+///|
+pub fn GraphSnapshot::diagnostics(self : GraphSnapshot) -> GraphDiagnostics {
+  self.diagnostics
+}
+
+///|
 fn rmw_topic_endpoint_info_from_sedp(
   endpoint : @rtps_discovery.SedpEndpointData,
   participants : Array[@rmw_dds_common.ParticipantEntitiesInfo],
   is_writer : Bool,
-) -> @rmw.EndpointInfo? {
-  let dds_name = endpoint.topic_name()
-  if !dds_name.has_prefix("rt/") {
-    return None
-  }
-  let ros_name = match @names.dds_topic_to_ros_name(dds_name) {
+) -> Result[@rmw.EndpointInfo, GraphSkipReason] {
+  let ros_name = match @names.dds_topic_to_ros_name(endpoint.topic_name()) {
     Ok(value) => value
-    Err(_) => return None
+    Err(_) => return Err(Name)
   }
   let identity = match @names.dds_type_to_ros_type(endpoint.type_name()) {
     Ok(value) => value
-    Err(_) => return None
+    Err(_) => return Err(Type)
   }
   let kind : @rmw.EndpointKind = if is_writer {
     Publisher
@@ -413,11 +491,11 @@ fn rmw_topic_endpoint_info_from_sedp(
   }
   let sedp_qos = match endpoint.qos() {
     Ok(value) => value
-    Err(_) => return None
+    Err(_) => return Err(Qos)
   }
   let qos = match rmw_qos_from_sedp(sedp_qos) {
     Ok(value) => value
-    Err(_) => return None
+    Err(_) => return Err(Qos)
   }
   let type_hash = match endpoint.type_hash() {
     Ok(Some(value)) => value
@@ -427,7 +505,7 @@ fn rmw_topic_endpoint_info_from_sedp(
   let (node_name, node_namespace) = rmw_graph_node_info(
     participants, gid, is_writer,
   )
-  Some(
+  Ok(
     @rmw.EndpointInfo::new(
       node_name,
       node_namespace,
@@ -486,14 +564,14 @@ fn rmw_endpoint_is_writer(endpoint : @rtps_discovery.SedpEndpointData) -> Bool {
 ///|
 fn rmw_service_request_identity(
   endpoint : @rtps_discovery.SedpEndpointData,
-) -> Result[(String, String), @errors.RosError] {
+) -> Result[(String, String), GraphSkipReason] {
   let (name, _) = match rmw_service_name_from_dds(endpoint.topic_name()) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(_) => return Err(Name)
   }
   let type_name = match rmw_service_type_from_dds(endpoint.type_name(), true) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(_) => return Err(Type)
   }
   Ok((name, type_name))
 }
@@ -501,14 +579,14 @@ fn rmw_service_request_identity(
 ///|
 fn rmw_service_response_identity(
   endpoint : @rtps_discovery.SedpEndpointData,
-) -> Result[(String, String), @errors.RosError] {
+) -> Result[(String, String), GraphSkipReason] {
   let (name, _) = match rmw_service_name_from_dds(endpoint.topic_name()) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(_) => return Err(Name)
   }
   let type_name = match rmw_service_type_from_dds(endpoint.type_name(), false) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(_) => return Err(Type)
   }
   Ok((name, type_name))
 }
@@ -688,9 +766,27 @@ fn rmw_service_endpoint_type_hash(
 ///   produce an empty service type hash.
 /// - Entries rejected by `rmw::Graph` insertion are skipped rather than
 ///   failing the snapshot.
+///
+/// Every skipped entry is counted in the returned `GraphSnapshot`'s
+/// diagnostics, so a lossy snapshot is still diagnosable. DDS endpoints that
+/// are neither ROS topic endpoints (`rt/`) nor service endpoints
+/// (`rq/*Request`, `rr/*Reply`) are ignored and not counted.
+///
+/// `LocalEntities` is only recorded by `DdsCore::graph_snapshot`.
 pub fn rmw_graph_from_endpoints(
   participants : Array[@rmw_dds_common.ParticipantEntitiesInfo],
   endpoints : Array[@rtps_discovery.SedpEndpointData],
+) -> GraphSnapshot {
+  let diagnostics = GraphDiagnostics::new()
+  let graph = rmw_graph_build(participants, endpoints, diagnostics)
+  { graph, diagnostics, }
+}
+
+///|
+fn rmw_graph_build(
+  participants : Array[@rmw_dds_common.ParticipantEntitiesInfo],
+  endpoints : Array[@rtps_discovery.SedpEndpointData],
+  diagnostics : GraphDiagnostics,
 ) -> @rmw.Graph {
   let builder = @rmw.GraphBuilder::new()
   for info in participants {
@@ -702,18 +798,21 @@ pub fn rmw_graph_from_endpoints(
   }
   let sorted = rmw_sort_endpoints_by_gid(endpoints)
   for endpoint in sorted {
+    if !endpoint.topic_name().has_prefix("rt/") {
+      continue
+    }
     match
       rmw_topic_endpoint_info_from_sedp(
         endpoint,
         participants,
         rmw_endpoint_is_writer(endpoint),
       ) {
-      Some(info) =>
+      Ok(info) =>
         match builder.add_endpoint(info) {
           Ok(_) => ()
-          Err(_) => ()
+          Err(_) => diagnostics.record(Rejected)
         }
-      None => ()
+      Err(reason) => diagnostics.record(reason)
     }
   }
   let requests = sorted.filter(fn(endpoint) {
@@ -726,29 +825,47 @@ pub fn rmw_graph_from_endpoints(
   })
   let used : Array[Bytes] = []
   for request in requests {
-    let response = match rmw_find_service_response(request, responses, used) {
-      Some(value) => value
-      None => continue
-    }
     let (name, type_name) = match rmw_service_request_identity(request) {
       Ok(value) => value
-      Err(_) => continue
+      Err(reason) => {
+        diagnostics.record(reason)
+        continue
+      }
+    }
+    let response = match rmw_find_service_response(request, responses, used) {
+      Some(value) => value
+      None => {
+        diagnostics.record(ServicePairing)
+        continue
+      }
     }
     let request_sedp_qos = match request.qos() {
       Ok(value) => value
-      Err(_) => continue
+      Err(_) => {
+        diagnostics.record(Qos)
+        continue
+      }
     }
     let request_qos = match rmw_qos_from_sedp(request_sedp_qos) {
       Ok(value) => value
-      Err(_) => continue
+      Err(_) => {
+        diagnostics.record(Qos)
+        continue
+      }
     }
     let response_sedp_qos = match response.qos() {
       Ok(value) => value
-      Err(_) => continue
+      Err(_) => {
+        diagnostics.record(Qos)
+        continue
+      }
     }
     let response_qos = match rmw_qos_from_sedp(response_sedp_qos) {
       Ok(value) => value
-      Err(_) => continue
+      Err(_) => {
+        diagnostics.record(Qos)
+        continue
+      }
     }
     let request_writer = rmw_endpoint_is_writer(request)
     let request_gid = request.endpoint_guid()
@@ -780,7 +897,7 @@ pub fn rmw_graph_from_endpoints(
         ),
       ) {
       Ok(_) => ()
-      Err(_) => ()
+      Err(_) => diagnostics.record(Rejected)
     }
     used.push(response_gid.to_bytes())
   }

@@ -121,6 +121,7 @@ pub(all) struct DdsiParticipantConfig {
 pub(all) struct DiscoveryEffects {
   outgoing : Array[DiscoveryOutput]
   events : Array[DiscoveryEvent]
+  errors : Array[@errors.RosError]
 }
 
 pub(all) struct DiscoveryEndpointConfig {
@@ -137,12 +138,12 @@ pub struct DiscoveryEngine {
 pub fn DiscoveryEngine::advance(Self, Int64) -> DiscoveryEffects
 pub fn DiscoveryEngine::announce_sedp(Self, SedpEndpointData, Array[SpdpParticipantData], Bool) -> Result[Array[DiscoveryOutput], @errors.RosError]
 pub fn DiscoveryEngine::announce_spdp(Self, Bool) -> Result[Array[DiscoveryOutput], @errors.RosError]
-pub fn DiscoveryEngine::new(DiscoveryEndpointConfig) -> Result[Self, @errors.RosError]
+pub fn DiscoveryEngine::new(DiscoveryEndpointConfig, policy? : DiscoveryPolicy) -> Result[Self, @errors.RosError]
 pub fn DiscoveryEngine::next_deadline(Self) -> Int64?
 pub fn DiscoveryEngine::next_sedp_sequence_number(Self, SedpEndpointKind) -> Int64
 pub fn DiscoveryEngine::next_sequence_number(Self) -> Int64
 pub fn DiscoveryEngine::participants(Self) -> Array[SpdpParticipantData]
-pub fn DiscoveryEngine::receive(Self, @core.Message, @core.Locator, Int64) -> Result[DiscoveryEffects, @errors.RosError]
+pub fn DiscoveryEngine::receive(Self, @core.Message, @core.Locator, Int64) -> DiscoveryEffects
 pub fn DiscoveryEngine::replay_sedp(Self, SpdpParticipantData) -> Result[Array[DiscoveryOutput], @errors.RosError]
 
 pub(all) enum DiscoveryEvent {
@@ -174,6 +175,25 @@ pub(all) struct DiscoveryOutput {
   destination : @core.Locator
 }
 
+pub(all) struct DiscoveryPolicy {
+  heartbeat_interval_ms : Int64
+  unknown_writer_lifetime_ms : Int64
+  spdp_fragment_lifetime_ms : Int64
+  max_receive_writers : Int32
+  max_sample_bytes : UInt32
+  max_fragments : Int32
+  max_incomplete_samples : Int32
+  max_fragment_bytes : Int32
+  max_endpoint_sequences : Int32
+  max_spdp_writer_sequences : Int32
+  fragment_size : Int32
+  history_max_endpoints : Int32
+  history_max_bytes : Int32
+  max_reader_controls : Int32
+  data_datagram_fit_overhead : Int32
+}
+pub fn DiscoveryPolicy::default() -> Self
+
 pub struct DiscoverySender {
   // private fields
 }
@@ -181,7 +201,7 @@ pub fn DiscoverySender::announce_sedp(Self, SedpEndpointData, Array[SpdpParticip
 pub fn DiscoverySender::announce_spdp(Self, Bool) -> Result[Array[DiscoveryOutput], @errors.RosError]
 pub fn DiscoverySender::forget_remote_participant(Self, @core.GuidPrefix) -> Unit
 pub fn DiscoverySender::heartbeats(Self, Array[SpdpParticipantData]) -> Array[DiscoveryOutput]
-pub fn DiscoverySender::new(DiscoveryEndpointConfig) -> Result[Self, @errors.RosError]
+pub fn DiscoverySender::new(DiscoveryEndpointConfig, policy? : DiscoveryPolicy) -> Result[Self, @errors.RosError]
 pub fn DiscoverySender::next_sedp_sequence_number(Self, SedpEndpointKind) -> Int64
 pub fn DiscoverySender::next_sequence_number(Self) -> Int64
 pub fn DiscoverySender::replay_sedp(Self, SpdpParticipantData) -> Result[Array[DiscoveryOutput], @errors.RosError]

@@ -11,19 +11,51 @@ import {
 // Errors
 
 // Types and methods
+pub struct Channel {
+  id : UInt16
+  schema_id : UInt16
+  topic : String
+  message_encoding : String
+  metadata : Array[(String, String)]
+}
+
+pub struct Message {
+  channel_id : UInt16
+  sequence : UInt32
+  log_time_ns : UInt64
+  publish_time_ns : UInt64
+  data : BytesView
+  data_offset : Int64
+}
+
+pub struct Metadata {
+  name : String
+  entries : Array[(String, String)]
+}
+
 pub struct Reader {
   // private fields
 }
+pub fn Reader::channel(Self, UInt16) -> Channel?
 pub async fn Reader::new(&@io.BinaryReader) -> Result[Self, @errors.RosError]
 pub async fn Reader::next_record(Self) -> Result[Record?, @errors.RosError]
 pub fn Reader::profile(Self) -> String
+pub fn Reader::resolve_channel(Self, UInt16) -> Result[(Channel, Schema), @errors.RosError]
+pub fn Reader::schema(Self, UInt16) -> Schema?
 
 pub enum Record {
-  Schema(UInt16, String, String, Bytes)
-  Channel(UInt16, UInt16, String, String, Array[(String, String)])
-  Message(UInt16, UInt32, UInt64, UInt64, Bytes)
-  Metadata(String, Array[(String, String)])
+  Schema(Schema)
+  Channel(Channel)
+  Message(Message)
+  Metadata(Metadata)
   DataEnd
+}
+
+pub struct Schema {
+  id : UInt16
+  name : String
+  encoding : String
+  data : Bytes
 }
 
 // Type aliases

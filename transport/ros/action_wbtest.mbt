@@ -342,6 +342,14 @@ async test "action status transient-local replays to a late action client" {
       server
       .publish_goal_status(
         goal_id,
+        @action_msgs.ROS_ACTION_GOAL_STATUS_ACCEPTED,
+        0,
+        0U,
+      )
+      .unwrap()
+      server
+      .publish_goal_status(
+        goal_id,
         @action_msgs.ROS_ACTION_GOAL_STATUS_EXECUTING,
         0,
         0U,
@@ -365,5 +373,112 @@ async test "action status transient-local replays to a late action client" {
     )
     ignore(server_node.close())
     ignore(client_node.close())
+  })
+}
+
+///|
+async test "action server rejects goal status transitions out of order" {
+  @async.with_timeout(10000, async fn() {
+    let node = test_node(36U, "/action_goal_table", "server")
+    let action_type = test_action_type()
+    let hashes = test_action_hashes()
+    let goal_id = Bytes::from_array([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+    ])
+    let executor = Executor::new()
+    executor.add_node(node).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      let server = node.create_action_server_for(action_type, hashes).unwrap()
+      assert_eq(server.goal_status(goal_id), None)
+      match
+        server.publish_goal_status(
+          goal_id,
+          @action_msgs.ROS_ACTION_GOAL_STATUS_EXECUTING,
+          0,
+          0U,
+        ) {
+        Ok(_) => fail("an unknown goal must not jump to executing")
+        Err(error) => assert_eq(error.kind(), InvalidState)
+      }
+      assert_eq(server.goal_status(goal_id), None)
+      server
+      .publish_goal_status(
+        goal_id,
+        @action_msgs.ROS_ACTION_GOAL_STATUS_ACCEPTED,
+        0,
+        0U,
+      )
+      .unwrap()
+      assert_eq(
+        server.goal_status(goal_id),
+        Some(@action_msgs.ROS_ACTION_GOAL_STATUS_ACCEPTED),
+      )
+      server
+      .publish_goal_status(
+        goal_id,
+        @action_msgs.ROS_ACTION_GOAL_STATUS_EXECUTING,
+        0,
+        0U,
+      )
+      .unwrap()
+      server
+      .publish_goal_status(
+        goal_id,
+        @action_msgs.ROS_ACTION_GOAL_STATUS_CANCELING,
+        0,
+        0U,
+      )
+      .unwrap()
+      server
+      .publish_goal_status(
+        goal_id,
+        @action_msgs.ROS_ACTION_GOAL_STATUS_CANCELED,
+        0,
+        0U,
+      )
+      .unwrap()
+      assert_eq(
+        server.goal_status(goal_id),
+        Some(@action_msgs.ROS_ACTION_GOAL_STATUS_CANCELED),
+      )
+      match
+        server.publish_goal_status(
+          goal_id,
+          @action_msgs.ROS_ACTION_GOAL_STATUS_EXECUTING,
+          0,
+          0U,
+        ) {
+        Ok(_) => fail("a canceled goal must not execute again")
+        Err(error) => assert_eq(error.kind(), InvalidState)
+      }
+      match server.publish_goal_status(goal_id, 99, 0, 0U) {
+        Ok(_) => fail("an unknown status code must be rejected")
+        Err(error) => assert_eq(error.kind(), InvalidArgument)
+      }
+      match
+        server.publish_goal_status(
+          Bytes::from_array([1, 2, 3]),
+          @action_msgs.ROS_ACTION_GOAL_STATUS_ACCEPTED,
+          0,
+          0U,
+        ) {
+        Ok(_) => fail("a short goal ID must be rejected")
+        Err(error) => assert_eq(error.kind(), InvalidArgument)
+      }
+      ignore(server.close())
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    ignore(node.close())
   })
 }

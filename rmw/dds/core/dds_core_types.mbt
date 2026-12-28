@@ -12,9 +12,10 @@ pub(all) enum EffectKind {
 }
 
 ///|
-/// One side effect produced by the core. The id is monotonically increasing
-/// and unique for the lifetime of the core, so a driver can correlate an
-/// effect with a future send result.
+/// One side effect produced by the core. The id is unique for the lifetime of
+/// the core and increases with every effect. The driver passes the id back to
+/// `DdsCore::on_effect_result` once it attempted the send, so the core can
+/// commit the state that depends on the send and recover from a failure.
 pub(all) struct Effect {
   priv id : UInt64
   priv kind : EffectKind
@@ -204,6 +205,11 @@ pub const DEFAULT_HEARTBEAT_INTERVAL_MS : Int64 = 1000L
 /// announcements. `user_locator` is the locator advertised in local SEDP
 /// endpoints; when absent the participant's first default unicast locator is
 /// used.
+///
+/// `spdp_announce_interval_ms` is the period between SPDP announcements and
+/// must be positive. `heartbeat_interval_ms` is the period between HEARTBEAT
+/// submessages for reliable user writers and for the discovery engine's SEDP
+/// heartbeats; it must be positive.
 pub(all) struct DdsCoreConfig {
   participant : @rtps_discovery.SpdpParticipantData
   discovery_destination : @rtps_core.Locator

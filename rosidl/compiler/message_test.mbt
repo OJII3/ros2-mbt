@@ -185,6 +185,38 @@ test "ROS string field defaults preserve assignment characters" {
 }
 
 ///|
+test "ROS message parser keeps # inside quoted defaults and constants" {
+  let definition = @compiler.parse_message(
+    "demo", "msg", "Hashes", "string label \"a#b\" # trailing comment\nstring TAG=\"c#d\" # trailing comment\nstring[] tags [\"x#y\", \"z\"]\nint32 count 7",
+  ).unwrap()
+  assert_eq(definition.fields().length(), 3)
+  assert_eq(definition.fields()[0].name(), "label")
+  assert_eq(definition.fields()[0].default_value(), Some("\"a#b\""))
+  assert_eq(definition.fields()[1].name(), "tags")
+  assert_eq(definition.fields()[1].default_value(), Some("[\"x#y\", \"z\"]"))
+  assert_eq(definition.fields()[2].default_value(), Some("7"))
+  assert_eq(definition.constants().length(), 1)
+  assert_eq(definition.constants()[0].name(), "TAG")
+  assert_eq(definition.constants()[0].value(), "\"c#d\"")
+  let generated = definition.generate_moonbit().unwrap()
+  assert_true(generated.contains("let label : String = \"a#b\""))
+  assert_true(generated.contains("let tags : Array[String] = [\"x#y\", \"z\"]"))
+  assert_true(generated.contains("pub const TAG : String = \"c#d\""))
+}
+
+///|
+test "ROS message dependency extraction follows the parser's constant rule" {
+  let references = @compiler.message_referenced_types(
+    "int32 LIMIT=4\nstring label \"a=b\"\nVector3 position\nVector3[] history\n",
+  ).unwrap()
+  assert_eq(references, ["Vector3"])
+  let defaulted = @compiler.message_referenced_types(
+    "geometry_msgs/Vector3 position \"a=b\"\n",
+  ).unwrap()
+  assert_eq(defaulted, ["geometry_msgs/Vector3"])
+}
+
+///|
 test "ROS message parser generates CDR codecs for wide strings" {
   let definition = @compiler.parse_message(
     "demo", "msg", "WideStrings", "wstring LABEL=\"猫\"\nwstring data\nwstring<=4 label\nwstring<=2 bounded \"🙂\"\nwstring[] values [\"猫\", \"🙂\"]",
@@ -678,6 +710,13 @@ test "ROS message workspace generates qualified external imports" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
+  let vector = match
+    @compiler.MessageSource::new(
+      "geometry_msgs", "msg", "Vector3", "float64 x\nfloat64 y\nfloat64 z",
+    ) {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
   let pose = match
     @compiler.MessageSource::new(
       "demo_msgs", "msg", "Pose", "geometry_msgs/Vector3 position\n",
@@ -687,6 +726,10 @@ test "ROS message workspace generates qualified external imports" {
   }
   let workspace = @compiler.MessageWorkspace::new()
   match workspace.add_import(mapping) {
+    Ok(_) => ()
+    Err(message) => fail(message.to_string())
+  }
+  match workspace.add_source(vector) {
     Ok(_) => ()
     Err(message) => fail(message.to_string())
   }
@@ -702,6 +745,50 @@ test "ROS message workspace generates qualified external imports" {
   assert_true(generated.contains("\"vendor/geometry_msgs/msg\" @geometry"))
   assert_true(generated.contains("position : @geometry.Vector3"))
   assert_true(generated.contains("@geometry.Vector3::read_cdr(reader)"))
+  assert_true(
+    generated.contains("pub const Pose_TYPE_HASH : String = \"RIHS01_"),
+  )
+  assert_true(generated.contains("pub fn Pose::type_support()"))
+}
+
+///|
+test "ROS message generation reports an unresolvable type hash" {
+  let pose = @compiler.MessageSource::new(
+    "demo_msgs", "msg", "Pose", "geometry_msgs/Vector3 position\n",
+  ).unwrap()
+  let workspace = @compiler.MessageWorkspace::new()
+  workspace
+  .add_import(
+    @compiler.MessageImport::new(
+      "geometry_msgs", "vendor/geometry_msgs/msg", "geometry",
+    ).unwrap(),
+  )
+  .unwrap()
+  workspace.add_source(pose).unwrap()
+  let error = match
+    workspace.generate_message_moonbit("demo_msgs", "msg", "Pose") {
+    Ok(_) => fail("generating a message without its nested source must fail")
+    Err(message) => message
+  }
+  assert_eq(error.kind(), NotFound)
+  assert_true(
+    error.to_string().contains("demo_msgs/msg/Pose") &&
+    error.to_string().contains("geometry_msgs/Vector3"),
+  )
+
+  let definition = @compiler.parse_message(
+    "demo_msgs",
+    "msg",
+    "Pose",
+    "Vector3 position",
+    nested_types=[@compiler.MessageTypeReference::new("Vector3", "Vector3")],
+  ).unwrap()
+  let standalone_error = match definition.generate_moonbit() {
+    Ok(_) => fail("generating a nested message without a workspace must fail")
+    Err(message) => message
+  }
+  assert_eq(standalone_error.kind(), InvalidState)
+  assert_true(standalone_error.to_string().contains("demo_msgs/msg/Pose"))
 }
 
 ///|

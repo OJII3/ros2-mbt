@@ -102,6 +102,74 @@ test "reliable writer retains one authoritative fragmented payload representatio
 }
 
 ///|
+test "reliable writer and eager fragmentation agree on fragment counts and slices" {
+  let (reader_id, writer_id) = writer_test_ids()
+  let config = {
+    ..writer_test_config(reader_id, writer_id),
+    fragment_size: 16,
+    datagram_fit_overhead: 0,
+    max_history_bytes: 65536,
+  }
+  let writer = @core.ReliableDataWriterState::new(config).unwrap()
+  for payload_length in [17, 32, 33, 100] {
+    let payload = Bytes::make(payload_length, 0x5A)
+    let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, payload)
+    let eager = data.fragment_data(16).unwrap()
+    let prepared = writer.prepare_write_at(1L, payload).unwrap()
+    assert_true(prepared.fragmented())
+    assert_eq(prepared.fragment_count(), eager.length())
+    let messages = writer.messages_for_prepared(prepared).unwrap()
+    assert_eq(messages.length(), eager.length())
+    for index, message in messages {
+      let deferred = @core.DataFragSubmessage::from_submessage(
+        message.submessages()[0],
+      ).unwrap()
+      assert_eq(
+        deferred.fragment_starting_number(),
+        eager[index].fragment_starting_number(),
+      )
+      assert_eq(deferred.fragment_size(), eager[index].fragment_size())
+      assert_eq(deferred.sample_size(), eager[index].sample_size())
+      assert_eq(deferred.flags(), eager[index].flags())
+      assert_eq(
+        deferred.serialized_payload(),
+        eager[index].serialized_payload(),
+      )
+    }
+  }
+}
+
+///|
+test "keyed fragments carry the DATA_FRAG key flag on both fragmentation paths" {
+  let (reader_id, writer_id) = writer_test_ids()
+  let config = {
+    ..writer_test_config(reader_id, writer_id),
+    fragment_size: 16,
+    datagram_fit_overhead: 0,
+    max_history_bytes: 4096,
+  }
+  let writer = @core.ReliableDataWriterState::new(config).unwrap()
+  let key = Bytes::make(40, 0x11)
+  let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, key).with_key(
+    key,
+  )
+  let eager = data.fragment_data(16).unwrap()
+  assert_eq(eager.length(), 3)
+  for fragment in eager {
+    assert_true((fragment.flags() & @core.DATA_FRAG_FLAG_KEY) != 0)
+  }
+  let prepared = writer.prepare_data(data).unwrap()
+  let messages = writer.messages_for_prepared(prepared).unwrap()
+  assert_eq(messages.length(), 3)
+  for message in messages {
+    let deferred = @core.DataFragSubmessage::from_submessage(
+      message.submessages()[0],
+    ).unwrap()
+    assert_true((deferred.flags() & @core.DATA_FRAG_FLAG_KEY) != 0)
+  }
+}
+
+///|
 test "reliable writer ignores stale counts and spoofed reader prefixes" {
   let (reader_id, writer_id) = writer_test_ids()
   let prefix = writer_test_prefix()

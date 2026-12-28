@@ -1,24 +1,9 @@
 ///|
-const DISCOVERY_MAX_RECEIVE_WRITERS : Int32 = 128
-
-///|
-const DISCOVERY_MAX_SAMPLE_BYTES : UInt32 = 1024U * 1024U
-
-///|
-const DISCOVERY_MAX_FRAGMENTS : Int32 = 4096
-
-///|
-const DISCOVERY_MAX_INCOMPLETE_SAMPLES : Int32 = 16
-
-///|
-const DISCOVERY_MAX_FRAGMENT_BYTES : Int32 = 4 * 1024 * 1024
-
-///|
 fn DiscoveryEngineBookkeeping::can_add_discovery_reader(
   self : DiscoveryEngineBookkeeping,
 ) -> Bool {
   self.sedp_readers.length() + self.spdp_fragment_readers.length() <
-  DISCOVERY_MAX_RECEIVE_WRITERS
+  self.policy.max_receive_writers
 }
 
 ///|
@@ -43,13 +28,13 @@ fn DiscoveryEngineBookkeeping::can_receive_discovery_fragment(
   prefix : @core.GuidPrefix,
   fragment : @core.DataFragSubmessage,
 ) -> Bool {
-  if fragment.sample_size() > DISCOVERY_MAX_SAMPLE_BYTES {
+  if fragment.sample_size() > self.policy.max_sample_bytes {
     return false
   }
   let size = fragment.sample_size().reinterpret_as_int()
   let fragment_size = fragment.fragment_size().to_int()
   let fragments = (size + fragment_size - 1) / fragment_size
-  if fragments > DISCOVERY_MAX_FRAGMENTS {
+  if fragments > self.policy.max_fragments {
     return false
   }
   for readers in [self.sedp_readers, self.spdp_fragment_readers] {
@@ -68,18 +53,6 @@ fn DiscoveryEngineBookkeeping::can_receive_discovery_fragment(
     }
   }
   let (count, bytes) = self.fragment_receive_usage()
-  count < DISCOVERY_MAX_INCOMPLETE_SAMPLES &&
-  bytes + size + fragments * 8 <= DISCOVERY_MAX_FRAGMENT_BYTES
+  count < self.policy.max_incomplete_samples &&
+  bytes + size + fragments * 8 <= self.policy.max_fragment_bytes
 }
-
-///|
-const DISCOVERY_SPDP_FRAGMENT_FIXED_LIFETIME_MS : Int64 = 5000L
-
-///|
-const DISCOVERY_UNKNOWN_WRITER_FIXED_LIFETIME_MS : Int64 = 5000L
-
-///|
-const DISCOVERY_MAX_ENDPOINT_SEQUENCES : Int32 = 4096
-
-///|
-const DISCOVERY_MAX_SPDP_WRITER_SEQUENCES : Int32 = 1024

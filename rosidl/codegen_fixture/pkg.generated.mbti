@@ -21,7 +21,11 @@ pub const Defaulted_TYPE_HASH : String = "RIHS01_8c05e4b03f35bfc30cddde6bcdae494
 
 pub const ESCAPED : String = "say \"hi\""
 
+pub const FloatConstants_TYPE_HASH : String = "RIHS01_e5ac9507e3551d45f170b1d75b549fd841ebf60ab29bfefb40333639692cab11"
+
 pub const GROUPED : Double = 1000.5e+2
+
+pub const IntegerConstants_TYPE_HASH : String = "RIHS01_6c45fd022ab7348d2e02156b94b09284f96f6cafe32aef56e454c213d435ddb6"
 
 pub const LARGE : Double = -2.0e+9
 
@@ -36,6 +40,8 @@ pub const RAW : String = "unquoted value"
 pub const SINGLE : String = "single quoted"
 
 pub const SMALL : Float = 1.25e-3
+
+pub const StringConstants_TYPE_HASH : String = "RIHS01_1e0984ddf633296f1413092bb69cd557b8a57325b83f649e6ac3abf37b461ce5"
 
 pub const TRAILING : Double = 1.0
 
@@ -56,6 +62,7 @@ pub const WideStrings_TYPE_HASH : String = "RIHS01_50e40758e6627308224cb9408d673
 pub struct Bounded {
   values : Array[Int32]
 }
+pub fn Bounded::default() -> Self
 pub fn Bounded::equal(Self, Self) -> Bool
 pub fn Bounded::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn Bounded::new(Array[Int32]) -> Self
@@ -71,6 +78,7 @@ pub fn Bounded::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 pub struct BoundedString {
   name : String
 }
+pub fn BoundedString::default() -> Self
 pub fn BoundedString::equal(Self, Self) -> Bool
 pub fn BoundedString::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn BoundedString::name(Self) -> String
@@ -109,11 +117,61 @@ pub fn Defaulted::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 pub fn Defaulted::zeros(Self) -> Array[Int32]
 
 #derive(Eq, @debug.Debug)
+pub struct FloatConstants {
+  present : Bool
+}
+pub fn FloatConstants::default() -> Self
+pub fn FloatConstants::equal(Self, Self) -> Bool
+pub fn FloatConstants::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
+pub fn FloatConstants::new(Bool) -> Self
+pub fn FloatConstants::not_equal(Self, Self) -> Bool
+pub fn FloatConstants::present(Self) -> Bool
+pub fn FloatConstants::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn FloatConstants::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
+pub fn FloatConstants::to_repr(Self) -> @debug.Repr
+pub fn FloatConstants::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn FloatConstants::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
+
+#derive(Eq, @debug.Debug)
+pub struct IntegerConstants {
+  present : Bool
+}
+pub fn IntegerConstants::default() -> Self
+pub fn IntegerConstants::equal(Self, Self) -> Bool
+pub fn IntegerConstants::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
+pub fn IntegerConstants::new(Bool) -> Self
+pub fn IntegerConstants::not_equal(Self, Self) -> Bool
+pub fn IntegerConstants::present(Self) -> Bool
+pub fn IntegerConstants::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn IntegerConstants::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
+pub fn IntegerConstants::to_repr(Self) -> @debug.Repr
+pub fn IntegerConstants::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn IntegerConstants::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
+
+#derive(Eq, @debug.Debug)
+pub struct StringConstants {
+  present : Bool
+}
+pub fn StringConstants::default() -> Self
+pub fn StringConstants::equal(Self, Self) -> Bool
+pub fn StringConstants::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
+pub fn StringConstants::new(Bool) -> Self
+pub fn StringConstants::not_equal(Self, Self) -> Bool
+pub fn StringConstants::present(Self) -> Bool
+pub fn StringConstants::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
+pub fn StringConstants::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
+pub fn StringConstants::to_repr(Self) -> @debug.Repr
+pub fn StringConstants::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn StringConstants::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
+
+#derive(Eq, @debug.Debug)
 pub struct WideStrings {
   data : String
   bounded : String
   values : Array[String]
 }
+pub fn WideStrings::bounded(Self) -> String
+pub fn WideStrings::data(Self) -> String
 pub fn WideStrings::default() -> Self
 pub fn WideStrings::equal(Self, Self) -> Bool
 pub fn WideStrings::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
@@ -123,6 +181,7 @@ pub fn WideStrings::read_cdr(@cdr.Reader) -> Result[Self, @errors.RosError]
 pub fn WideStrings::to_cdr_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn WideStrings::to_repr(Self) -> @debug.Repr
 pub fn WideStrings::type_support() -> Result[@message_type.RosMessageType[Self], @errors.RosError]
+pub fn WideStrings::values(Self) -> Array[String]
 pub fn WideStrings::write_cdr(Self, @cdr.Writer) -> Result[Unit, @errors.RosError]
 
 // Type aliases

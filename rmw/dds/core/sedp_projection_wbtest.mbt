@@ -329,3 +329,65 @@ test "ROS topic and service projections emit the lifespan parameter" {
   assert_eq(response_qos.lifespan_seconds(), 7)
   assert_eq(response_qos.lifespan_fraction(), 0x80000000U)
 }
+
+///|
+test "ROS topic projection shares the backend durability capability" {
+  let topic = @ros_endpoints.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
+  let guid = sedp_test_guid(0xC2)
+  let transient_local = @rtps_discovery.SedpQos::new(
+    @rtps_discovery.RELIABILITY_RELIABLE,
+    @rtps_discovery.DURABILITY_TRANSIENT_LOCAL,
+    @rtps_discovery.HISTORY_KEEP_LAST,
+    10,
+  )
+  assert_true(
+    ros_topic_to_sedp(topic, Publication, guid, qos=transient_local) is Ok(_),
+  )
+  for
+    durability in [
+      @rtps_discovery.DURABILITY_TRANSIENT,
+      @rtps_discovery.DURABILITY_PERSISTENT,
+    ] {
+    let qos = @rtps_discovery.SedpQos::new(
+      @rtps_discovery.RELIABILITY_RELIABLE,
+      durability,
+      @rtps_discovery.HISTORY_KEEP_LAST,
+      10,
+    )
+    match ros_topic_to_sedp(topic, Publication, guid, qos~) {
+      Err(error) => assert_eq(error.kind(), Unsupported)
+      Ok(_) =>
+        fail("durability " + durability.to_string() + " must be unsupported")
+    }
+  }
+}
+
+///|
+test "ROS topic projection rejects XCDR2 like rmw QoS validation" {
+  let topic = @ros_endpoints.RosTopic::from_name(
+    "/chatter", "std_msgs", "msg", "String",
+  ).unwrap()
+  let guid = sedp_test_guid(0xC2)
+  let base = @rtps_discovery.SedpQos::reliable()
+  let xcdr2 = base.with_data_representation([
+    @rtps_discovery.DATA_REPRESENTATION_XCDR2,
+  ])
+  match ros_topic_to_sedp(topic, Publication, guid, qos=xcdr2) {
+    Err(error) => assert_eq(error.kind(), Unsupported)
+    Ok(_) => fail("XCDR2 must be rejected by the shared QoS rule")
+  }
+  let mixed = base.with_data_representation([
+    @rtps_discovery.DATA_REPRESENTATION_XCDR1,
+    @rtps_discovery.DATA_REPRESENTATION_XCDR2,
+  ])
+  match ros_topic_to_sedp(topic, Publication, guid, qos=mixed) {
+    Err(error) => assert_eq(error.kind(), Unsupported)
+    Ok(_) => fail("a set advertising XCDR2 must be rejected")
+  }
+  let xcdr1 = base.with_data_representation([
+    @rtps_discovery.DATA_REPRESENTATION_XCDR1,
+  ])
+  assert_true(ros_topic_to_sedp(topic, Publication, guid, qos=xcdr1) is Ok(_))
+}

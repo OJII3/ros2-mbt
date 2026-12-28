@@ -32,53 +32,28 @@ pub fn DataReaderState::incoming_sample_upper_bound(
   self : DataReaderState,
   message : Message,
 ) -> Int32 {
-  let submessages = message.submessages_view()
-  let destinations = match destination_contexts(message) {
-    Ok(value) => value
-    Err(_) => return 0
-  }
-  for index in 0..<submessages.length() {
-    let submessage = submessages[index]
-    if destinations.length() > 0 &&
-      !destination_matches(destinations[index], self.participant_prefix) {
-      continue
-    }
-    let prefix_matches = match self.writer_prefix {
-      Some(prefix) => message.header().guid_prefix() == prefix
-      None => true
-    }
-    if !prefix_matches {
-      continue
-    }
-    match submessage.id() {
-      Data =>
-        match DataSubmessage::from_submessage(submessage) {
-          Ok(data) =>
-            if (
-                data.reader_id() == self.reader_id ||
-                data.reader_id() == EntityId::unknown()
-              ) &&
-              data.writer_id() == self.writer_id {
-              return 1
-            }
-          Err(_) => ()
+  let mut found = false
+  dispatch_reader_submessages(
+    message,
+    self.participant_prefix,
+    self.writer_prefix,
+    self.reader_id,
+    self.writer_id,
+    fn(decoded) {
+      match decoded {
+        DecodedData(_) | DecodedDataFrag(_) => {
+          found = true
+          Stop
         }
-      DataFrag =>
-        match DataFragSubmessage::from_submessage(submessage) {
-          Ok(fragment) =>
-            if (
-                fragment.reader_id() == self.reader_id ||
-                fragment.reader_id() == EntityId::unknown()
-              ) &&
-              fragment.writer_id() == self.writer_id {
-              return 1
-            }
-          Err(_) => ()
-        }
-      _ => ()
-    }
+        _ => Continue
+      }
+    },
+  )
+  if found {
+    1
+  } else {
+    0
   }
-  0
 }
 
 ///|
@@ -86,69 +61,37 @@ pub fn DataReaderState::handle_message(
   self : DataReaderState,
   message : Message,
 ) -> Result[DataSubmessage?, @errors.RosError] {
-  let submessages = message.submessages_view()
-  let destinations = match destination_contexts(message) {
-    Ok(value) => value
-    Err(_) => return Ok(None)
-  }
-  for index in 0..<submessages.length() {
-    let submessage = submessages[index]
-    if destinations.length() > 0 &&
-      !destination_matches(destinations[index], self.participant_prefix) {
-      continue
-    }
-    match submessage.id() {
-      Data => {
-        let data = match DataSubmessage::from_submessage(submessage) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        let prefix_matches = match self.writer_prefix {
-          Some(prefix) => message.header().guid_prefix() == prefix
-          None => true
-        }
-        if (
-            data.reader_id() != self.reader_id &&
-            data.reader_id() != EntityId::unknown()
-          ) ||
-          data.writer_id() != self.writer_id ||
-          !prefix_matches {
-          continue
-        }
-        match self.state.accept_data(data) {
-          Ok(Accepted) => {
-            self.state.prune_best_effort_receive_state(
-              data.writer_sequence_number(),
-            )
-            return Ok(Some(data))
+  let delivered : Array[DataSubmessage] = []
+  dispatch_reader_submessages(
+    message,
+    self.participant_prefix,
+    self.writer_prefix,
+    self.reader_id,
+    self.writer_id,
+    fn(decoded) {
+      match decoded {
+        DecodedData(data) =>
+          match self.state.accept_data(data) {
+            Ok(Accepted) => {
+              self.state.prune_best_effort_receive_state(
+                data.writer_sequence_number(),
+              )
+              delivered.push(data)
+              Stop
+            }
+            Ok(_) | Err(_) => Continue
           }
-          Ok(_) => continue
-          Err(_) => continue
-        }
+        DecodedDataFrag(fragment) =>
+          match self.state.accept_best_effort_fragment(fragment) {
+            Ok(Some(value)) => {
+              delivered.push(value)
+              Stop
+            }
+            Ok(_) | Err(_) => Continue
+          }
+        _ => Continue
       }
-      DataFrag => {
-        let fragment = match DataFragSubmessage::from_submessage(submessage) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        let prefix_matches = match self.writer_prefix {
-          Some(prefix) => message.header().guid_prefix() == prefix
-          None => true
-        }
-        if !prefix_matches {
-          continue
-        }
-        let data = match self.state.accept_best_effort_fragment(fragment) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        match data {
-          Some(value) => return Ok(Some(value))
-          None => continue
-        }
-      }
-      _ => continue
-    }
-  }
-  Ok(None)
+    },
+  )
+  Ok(if delivered.length() > 0 { Some(delivered[0]) } else { None })
 }

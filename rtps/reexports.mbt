@@ -1,4 +1,5 @@
 ///|
+pub using @errors {type ErrorKind, type RosError}
 
 ///|
 pub using @core {

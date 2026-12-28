@@ -78,7 +78,13 @@ pub fn RosNode::create_service_server(
         self.participant,
       )
     },
-    fn(node, endpoint) { node.service_servers.push(endpoint) },
+    fn(node, endpoint) {
+      endpoint.attach_node_identity(
+        node.participant.node_namespace(),
+        node.participant.node_name(),
+      )
+      node.service_servers.push(endpoint)
+    },
     fn(endpoint) { endpoint.close() },
   )
 }

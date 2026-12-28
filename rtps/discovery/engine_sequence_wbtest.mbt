@@ -86,7 +86,7 @@ test "SPDP sequence classification distinguishes new, retransmitted, and restart
 test "SPDP writer sequence transitions bound entries and preserve input state" {
   let engine = engine_test_new()
   let mut state = engine.state
-  for index in 0..<DISCOVERY_MAX_SPDP_WRITER_SEQUENCES {
+  for index in 0..<DiscoveryPolicy::default().max_spdp_writer_sequences {
     let (next, announcement) = state.record_spdp_writer_sequence(
       sequence_test_prefix(index),
       1L,
@@ -96,7 +96,7 @@ test "SPDP writer sequence transitions bound entries and preserve input state" {
   }
   assert_eq(
     state.spdp_writer_sequences.length(),
-    DISCOVERY_MAX_SPDP_WRITER_SEQUENCES,
+    DiscoveryPolicy::default().max_spdp_writer_sequences,
   )
   let snapshot = state
   let new_prefix = sequence_test_prefix(4096)
@@ -106,11 +106,11 @@ test "SPDP writer sequence transitions bound entries and preserve input state" {
   assert_true(announcement is New)
   assert_eq(
     next.spdp_writer_sequences.length(),
-    DISCOVERY_MAX_SPDP_WRITER_SEQUENCES,
+    DiscoveryPolicy::default().max_spdp_writer_sequences,
   )
   assert_eq(
     snapshot.spdp_writer_sequences.length(),
-    DISCOVERY_MAX_SPDP_WRITER_SEQUENCES,
+    DiscoveryPolicy::default().max_spdp_writer_sequences,
   )
   assert_eq(
     snapshot.spdp_writer_sequences[0].writer_prefix,
@@ -121,7 +121,8 @@ test "SPDP writer sequence transitions bound entries and preserve input state" {
     sequence_test_prefix(1),
   )
   assert_eq(
-    next.spdp_writer_sequences[DISCOVERY_MAX_SPDP_WRITER_SEQUENCES - 1].writer_prefix,
+    next.spdp_writer_sequences[DiscoveryPolicy::default().max_spdp_writer_sequences -
+    1].writer_prefix,
     new_prefix,
   )
 }
@@ -329,7 +330,7 @@ test "reader lookup clears expiry and allocation from the same state is repeatab
   assert_eq(allocated.sedp_readers[0].writer_prefix, prefix)
   match allocated.sedp_readers[0].expires_at {
     Some(deadline) =>
-      assert_eq(deadline, DISCOVERY_UNKNOWN_WRITER_FIXED_LIFETIME_MS)
+      assert_eq(deadline, DiscoveryPolicy::default().unknown_writer_lifetime_ms)
     None => fail("expected an expiry for an unknown writer")
   }
 
@@ -372,14 +373,17 @@ test "reader capacity failure and eviction leave input state unchanged" {
   )
   assert_eq(participant_events.length(), 1)
   let mut state = { ..engine.state, spdp, }
-  for index in 0..<DISCOVERY_MAX_RECEIVE_WRITERS {
+  for index in 0..<DiscoveryPolicy::default().max_receive_writers {
     let (next, reader_index) = state
       .sedp_reader_index(sequence_test_prefix(index), writer_id)
       .unwrap()
     assert_eq(reader_index, state.sedp_readers.length())
     state = next
   }
-  assert_eq(state.sedp_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS)
+  assert_eq(
+    state.sedp_readers.length(),
+    DiscoveryPolicy::default().max_receive_writers,
+  )
   let snapshot = state
   let snapshot_readers = snapshot.sedp_readers
   let snapshot_fragments = snapshot.spdp_fragment_readers
@@ -399,28 +403,44 @@ test "reader capacity failure and eviction leave input state unchanged" {
     Err(error) => assert_eq(error.kind(), CapacityExceeded)
     Ok(_) => fail("expected capacity failure for a new fragment writer")
   }
-  assert_eq(snapshot_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS)
+  assert_eq(
+    snapshot_readers.length(),
+    DiscoveryPolicy::default().max_receive_writers,
+  )
   assert_eq(snapshot_readers[0].writer_prefix, sequence_test_prefix(0))
   assert_eq(snapshot_fragments.length(), 0)
-  assert_eq(snapshot.sedp_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS)
+  assert_eq(
+    snapshot.sedp_readers.length(),
+    DiscoveryPolicy::default().max_receive_writers,
+  )
   assert_eq(snapshot.spdp_fragment_readers.length(), 0)
 
   let (evicted, evicted_index) = snapshot
     .sedp_reader_index(known_prefix, writer_id)
     .unwrap()
-  assert_eq(evicted_index, DISCOVERY_MAX_RECEIVE_WRITERS - 1)
-  assert_eq(evicted.sedp_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS)
+  assert_eq(evicted_index, DiscoveryPolicy::default().max_receive_writers - 1)
+  assert_eq(
+    evicted.sedp_readers.length(),
+    DiscoveryPolicy::default().max_receive_writers,
+  )
   assert_eq(evicted.sedp_readers[0].writer_prefix, sequence_test_prefix(1))
   assert_eq(
-    evicted.sedp_readers[DISCOVERY_MAX_RECEIVE_WRITERS - 1].writer_prefix,
+    evicted.sedp_readers[DiscoveryPolicy::default().max_receive_writers - 1].writer_prefix,
     known_prefix,
   )
   assert_true(
-    evicted.sedp_readers[DISCOVERY_MAX_RECEIVE_WRITERS - 1].expires_at is None,
+    evicted.sedp_readers[DiscoveryPolicy::default().max_receive_writers - 1].expires_at
+    is None,
   )
-  assert_eq(snapshot_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS)
+  assert_eq(
+    snapshot_readers.length(),
+    DiscoveryPolicy::default().max_receive_writers,
+  )
   assert_eq(snapshot_readers[0].writer_prefix, sequence_test_prefix(0))
-  assert_eq(snapshot.sedp_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS)
+  assert_eq(
+    snapshot.sedp_readers.length(),
+    DiscoveryPolicy::default().max_receive_writers,
+  )
   assert_eq(snapshot.spdp_fragment_readers.length(), 0)
 }
 
@@ -471,7 +491,7 @@ test "pure advance expires readers and participants and leaves source state unch
   assert_true(snapshot.sedp_readers[0].expires_at is None)
   match snapshot.sedp_readers[1].expires_at {
     Some(deadline) =>
-      assert_eq(deadline, DISCOVERY_UNKNOWN_WRITER_FIXED_LIFETIME_MS)
+      assert_eq(deadline, DiscoveryPolicy::default().unknown_writer_lifetime_ms)
     None => fail("expected an expiry for an unknown writer")
   }
 

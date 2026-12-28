@@ -279,6 +279,21 @@ fn DdsCore::find_service_client_index(self : DdsCore, id : UInt64) -> Int32? {
 }
 
 ///|
+fn DdsCore::open_service_client_index(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[Int32, @errors.RosError] {
+  let index = match self.find_service_client_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service client is not registered"),
+      )
+  }
+  Ok(index)
+}
+
+///|
 fn DdsCore::subscription_lifespan_ns(
   self : DdsCore,
   subscription_id : UInt64,
@@ -295,6 +310,21 @@ fn DdsCore::subscription_lifespan_ns(
 ///|
 fn DdsCore::find_service_server_index(self : DdsCore, id : UInt64) -> Int32? {
   self.service_servers.search_by(fn(server) { server.id == id })
+}
+
+///|
+fn DdsCore::open_service_server_index(
+  self : DdsCore,
+  id : UInt64,
+) -> Result[Int32, @errors.RosError] {
+  let index = match self.find_service_server_index(id) {
+    Some(value) => value
+    None =>
+      return Err(
+        @errors.RosError::not_found("the service server is not registered"),
+      )
+  }
+  Ok(index)
 }
 
 ///|
@@ -399,7 +429,6 @@ pub fn DdsCore::create_client(
   options : @rmw.ServiceOptions,
   now_ms : Int64,
 ) -> Result[UInt64, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -414,7 +443,10 @@ pub fn DdsCore::create_client(
   }
   let response_endpoint_id = match self.allocate_endpoint_id(0x04) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      self.release_entity_key(request_endpoint_id)
+      return Err(message)
+    }
   }
   let prefix = self.participant_guid().prefix()
   let request_guid = @rtps_core.Guid::new(prefix, request_endpoint_id)
@@ -433,7 +465,11 @@ pub fn DdsCore::create_client(
       self.user_locators,
     ) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      self.release_entity_key(request_endpoint_id)
+      self.release_entity_key(response_endpoint_id)
+      return Err(message)
+    }
   }
   let response_endpoint = match
     core_build_service_local_endpoint(
@@ -449,7 +485,11 @@ pub fn DdsCore::create_client(
       self.user_locators,
     ) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      self.release_entity_key(request_endpoint_id)
+      self.release_entity_key(response_endpoint_id)
+      return Err(message)
+    }
   }
   let request_publisher_id = match
     self.register_publisher(
@@ -458,11 +498,15 @@ pub fn DdsCore::create_client(
       sedp_qos,
       request_hash,
       request_guid,
+      true,
       request_endpoint,
       now_ms,
     ) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      self.release_entity_key(response_endpoint_id)
+      return Err(message)
+    }
   }
   let response_subscription_id = match
     self.register_subscription(
@@ -471,20 +515,21 @@ pub fn DdsCore::create_client(
       sedp_qos,
       response_hash,
       response_guid,
+      true,
+      ClientResponse,
       response_endpoint,
       now_ms,
     ) {
     Ok(value) => value
     Err(message) => {
-      match self.close_publisher(request_publisher_id) {
+      match self.close_publisher(request_publisher_id, now_ms) {
         Ok(_) => ()
         Err(_) => ()
       }
       return Err(message)
     }
   }
-  let id = self.next_id
-  self.next_id += 1UL
+  let id = self.allocate_entity_id()
   self.service_clients.push({
     id,
     request_publisher_id,
@@ -496,7 +541,6 @@ pub fn DdsCore::create_client(
     consumed: [],
     responses: [],
     matched_count: 0,
-    closed: false,
   })
   self.emit_service_match_changes()
   Ok(id)
@@ -511,7 +555,6 @@ pub fn DdsCore::create_service(
   options : @rmw.ServiceOptions,
   now_ms : Int64,
 ) -> Result[UInt64, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -526,7 +569,10 @@ pub fn DdsCore::create_service(
   }
   let response_endpoint_id = match self.allocate_endpoint_id(0x03) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      self.release_entity_key(request_endpoint_id)
+      return Err(message)
+    }
   }
   let prefix = self.participant_guid().prefix()
   let request_guid = @rtps_core.Guid::new(prefix, request_endpoint_id)
@@ -545,7 +591,11 @@ pub fn DdsCore::create_service(
       self.user_locators,
     ) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      self.release_entity_key(request_endpoint_id)
+      self.release_entity_key(response_endpoint_id)
+      return Err(message)
+    }
   }
   let response_endpoint = match
     core_build_service_local_endpoint(
@@ -561,7 +611,11 @@ pub fn DdsCore::create_service(
       self.user_locators,
     ) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      self.release_entity_key(request_endpoint_id)
+      self.release_entity_key(response_endpoint_id)
+      return Err(message)
+    }
   }
   let request_subscription_id = match
     self.register_subscription(
@@ -570,11 +624,16 @@ pub fn DdsCore::create_service(
       sedp_qos,
       request_hash,
       request_guid,
+      true,
+      ServerRequest,
       request_endpoint,
       now_ms,
     ) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => {
+      self.release_entity_key(response_endpoint_id)
+      return Err(message)
+    }
   }
   let response_publisher_id = match
     self.register_publisher(
@@ -583,20 +642,20 @@ pub fn DdsCore::create_service(
       sedp_qos,
       response_hash,
       response_guid,
+      true,
       response_endpoint,
       now_ms,
     ) {
     Ok(value) => value
     Err(message) => {
-      match self.close_subscription(request_subscription_id) {
+      match self.close_subscription(request_subscription_id, now_ms) {
         Ok(_) => ()
         Err(_) => ()
       }
       return Err(message)
     }
   }
-  let id = self.next_id
-  self.next_id += 1UL
+  let id = self.allocate_entity_id()
   self.service_servers.push({
     id,
     request_subscription_id,
@@ -607,7 +666,6 @@ pub fn DdsCore::create_service(
     issued: [],
     responded: [],
     matched_count: 0,
-    closed: false,
   })
   self.emit_service_match_changes()
   Ok(id)
@@ -676,7 +734,6 @@ fn DdsCore::request_impl(
   deadline_ms? : Int64,
   require_match : Bool,
 ) -> Result[@rmw.RequestToken, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -688,9 +745,6 @@ fn DdsCore::request_impl(
       )
   }
   let client = self.service_clients[index]
-  if client.closed {
-    return Err(@errors.RosError::invalid_state("the service client is closed"))
-  }
   let publisher_index = match
     self.find_publisher_index(client.request_publisher_id) {
     Some(value) => value
@@ -702,11 +756,6 @@ fn DdsCore::request_impl(
       )
   }
   let publisher = self.publishers[publisher_index]
-  if publisher.closed {
-    return Err(
-      @errors.RosError::invalid_state("the service request publisher is closed"),
-    )
-  }
   match deadline_ms {
     Some(deadline) if deadline <= now_ms =>
       return Err(
@@ -727,13 +776,6 @@ fn DdsCore::request_impl(
       )
   }
   let response_subscription = self.subscriptions[response_subscription_index]
-  if response_subscription.closed {
-    return Err(
-      @errors.RosError::invalid_state(
-        "the service response subscription is closed",
-      ),
-    )
-  }
   if require_match &&
     (
       publisher.targets.length() == 0 ||
@@ -828,7 +870,6 @@ pub fn DdsCore::take_response_now_with_info(
   token : @rmw.RequestToken,
   now_ms : Int64,
 ) -> Result[ServiceResponse?, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -840,9 +881,6 @@ pub fn DdsCore::take_response_now_with_info(
       )
   }
   let client = self.service_clients[index]
-  if client.closed {
-    return Err(@errors.RosError::invalid_state("the service client is closed"))
-  }
   ignore(core_prune_client_responses(client, now_ms))
   let token_bytes = token.to_bytes()
   let token_data = match core_service_token_decode(token_bytes) {
@@ -928,9 +966,6 @@ pub fn DdsCore::cancel_request(
       )
   }
   let client = self.service_clients[index]
-  if client.closed {
-    return Err(@errors.RosError::invalid_state("the service client is closed"))
-  }
   let token_bytes = token.to_bytes()
   match core_service_token_decode(token_bytes) {
     Ok(_) => ()
@@ -949,11 +984,14 @@ pub fn DdsCore::cancel_request(
 
 ///|
 /// Take one pending service request without blocking.
+///
+/// `now_ms` is used to discard requests whose lifespan elapsed.
 pub fn DdsCore::take_request_now(
   self : DdsCore,
   service_id : UInt64,
+  now_ms : Int64,
 ) -> Result[@rmw.ServiceRequest?, @errors.RosError] {
-  match self.take_request_now_with_info(service_id) {
+  match self.take_request_now_with_info(service_id, now_ms) {
     Ok(Some(sample)) => Ok(Some(sample.request))
     Ok(None) => Ok(None)
     Err(message) => Err(message)
@@ -961,26 +999,15 @@ pub fn DdsCore::take_request_now(
 }
 
 ///|
-/// Errors match `take_request_now`.
-pub fn DdsCore::take_request_now_with_info(
-  self : DdsCore,
-  service_id : UInt64,
-) -> Result[ServiceRequestSample?, @errors.RosError] {
-  self.take_request_now_with_info_at(service_id, self.last_now_ms)
-}
-
-///|
 /// Take the oldest unexpired pending request at `now_ms`.
 ///
 /// Errors match `take_request_now`; requests whose lifespan elapsed at
-/// `now_ms` are discarded. Updates the core's last clock time to `now_ms`,
-/// which later calls that omit a time use.
-pub fn DdsCore::take_request_now_with_info_at(
+/// `now_ms` are discarded.
+pub fn DdsCore::take_request_now_with_info(
   self : DdsCore,
   service_id : UInt64,
   now_ms : Int64,
 ) -> Result[ServiceRequestSample?, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -992,9 +1019,6 @@ pub fn DdsCore::take_request_now_with_info_at(
       )
   }
   let server = self.service_servers[index]
-  if server.closed {
-    return Err(@errors.RosError::invalid_state("the service server is closed"))
-  }
   ignore(core_prune_server_requests(server, now_ms))
   if server.pending_requests.length() == 0 {
     return Ok(None)
@@ -1034,9 +1058,6 @@ pub fn DdsCore::discard_request(
       )
   }
   let server = self.service_servers[index]
-  if server.closed {
-    return Err(@errors.RosError::invalid_state("the service server is closed"))
-  }
   let token_bytes = request.token().to_bytes()
   match core_service_token_decode(token_bytes) {
     Ok(_) => ()
@@ -1064,6 +1085,8 @@ pub fn DdsCore::discard_request(
 /// `InvalidState`, as does responding while the server has no bidirectionally
 /// matched client; a token that was never issued by this server fails with
 /// `InvalidArgument`.
+///
+/// `now_ms` becomes the source timestamp of the response sample.
 pub fn DdsCore::respond(
   self : DdsCore,
   service_id : UInt64,
@@ -1071,7 +1094,6 @@ pub fn DdsCore::respond(
   payload : Bytes,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
-  self.last_now_ms = now_ms
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
@@ -1083,9 +1105,6 @@ pub fn DdsCore::respond(
       )
   }
   let server = self.service_servers[index]
-  if server.closed {
-    return Err(@errors.RosError::invalid_state("the service server is closed"))
-  }
   let token_bytes = request.token().to_bytes()
   if core_service_array_contains(server.responded, token_bytes) {
     return Err(
@@ -1103,23 +1122,14 @@ pub fn DdsCore::respond(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let response_publisher_index = match
-    self.find_publisher_index(server.response_publisher_id) {
-    Some(value) => value
+  match self.find_publisher_index(server.response_publisher_id) {
+    Some(_) => ()
     None =>
       return Err(
         @errors.RosError::not_found(
           "the service response publisher is not registered",
         ),
       )
-  }
-  let response_publisher = self.publishers[response_publisher_index]
-  if response_publisher.closed {
-    return Err(
-      @errors.RosError::invalid_state(
-        "the service response publisher is closed",
-      ),
-    )
   }
   if self.service_matched_client_count_for(server) == 0 {
     return Err(
@@ -1175,10 +1185,15 @@ pub fn DdsCore::respond(
 ///|
 /// Close a service client and dispose its request/response endpoints.
 ///
-/// Closing is idempotent. Unknown ids fail with `NotFound`.
+/// The client is then removed and its id returned to the free list, so closing
+/// it again, or any other call with this id, fails with `NotFound`.
+///
+/// `now_ms` is used for the `ros_discovery_info` notifications of the endpoint
+/// removals.
 pub fn DdsCore::close_client(
   self : DdsCore,
   id : UInt64,
+  now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
   let index = match self.find_service_client_index(id) {
     Some(value) => value
@@ -1188,14 +1203,8 @@ pub fn DdsCore::close_client(
       )
   }
   let client = self.service_clients[index]
-  if !client.closed {
-    client.closed = true
-    client.issued = []
-    client.consumed = []
-    client.responses = []
-  }
   let mut first_error : @errors.RosError? = None
-  match self.close_publisher(client.request_publisher_id) {
+  match self.close_publisher(client.request_publisher_id, now_ms) {
     Ok(_) => ()
     Err(message) =>
       match first_error {
@@ -1203,7 +1212,7 @@ pub fn DdsCore::close_client(
         Some(_) => ()
       }
   }
-  match self.close_subscription(client.response_subscription_id) {
+  match self.close_subscription(client.response_subscription_id, now_ms) {
     Ok(_) => ()
     Err(message) =>
       match first_error {
@@ -1211,6 +1220,7 @@ pub fn DdsCore::close_client(
         Some(_) => ()
       }
   }
+  self.discard_service_client(id)
   match first_error {
     Some(message) => Err(message)
     None => Ok(())
@@ -1220,10 +1230,15 @@ pub fn DdsCore::close_client(
 ///|
 /// Close a service server and dispose its request/response endpoints.
 ///
-/// Closing is idempotent. Unknown ids fail with `NotFound`.
+/// The server is then removed and its id returned to the free list, so closing
+/// it again, or any other call with this id, fails with `NotFound`.
+///
+/// `now_ms` is used for the `ros_discovery_info` notifications of the endpoint
+/// removals.
 pub fn DdsCore::close_service(
   self : DdsCore,
   id : UInt64,
+  now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
   let index = match self.find_service_server_index(id) {
     Some(value) => value
@@ -1233,14 +1248,8 @@ pub fn DdsCore::close_service(
       )
   }
   let server = self.service_servers[index]
-  if !server.closed {
-    server.closed = true
-    server.pending_requests = []
-    server.issued = []
-    server.responded = []
-  }
   let mut first_error : @errors.RosError? = None
-  match self.close_subscription(server.request_subscription_id) {
+  match self.close_subscription(server.request_subscription_id, now_ms) {
     Ok(_) => ()
     Err(message) =>
       match first_error {
@@ -1248,7 +1257,7 @@ pub fn DdsCore::close_service(
         Some(_) => ()
       }
   }
-  match self.close_publisher(server.response_publisher_id) {
+  match self.close_publisher(server.response_publisher_id, now_ms) {
     Ok(_) => ()
     Err(message) =>
       match first_error {
@@ -1256,6 +1265,7 @@ pub fn DdsCore::close_service(
         Some(_) => ()
       }
   }
+  self.discard_service_server(id)
   match first_error {
     Some(message) => Err(message)
     None => Ok(())
@@ -1263,29 +1273,38 @@ pub fn DdsCore::close_service(
 }
 
 ///|
-pub fn DdsCore::service_pending_request_count(
-  self : DdsCore,
-  id : UInt64,
-) -> Result[Int32, @errors.RosError] {
-  self.service_pending_request_count_at(id, self.last_now_ms)
+fn DdsCore::discard_service_client(self : DdsCore, id : UInt64) -> Unit {
+  match self.find_service_client_index(id) {
+    Some(index) => {
+      let client = self.service_clients.remove(index)
+      self.release_entity_id(client.id)
+    }
+    None => ()
+  }
+}
+
+///|
+fn DdsCore::discard_service_server(self : DdsCore, id : UInt64) -> Unit {
+  match self.find_service_server_index(id) {
+    Some(index) => {
+      let server = self.service_servers.remove(index)
+      self.release_entity_id(server.id)
+    }
+    None => ()
+  }
 }
 
 ///|
 /// Return the number of unexpired pending requests at `now_ms`.
-/// Updates the core's last clock time to `now_ms`, which later calls that omit
-/// a time use.
-pub fn DdsCore::service_pending_request_count_at(
+/// A closed or unknown service server id fails with `NotFound`.
+pub fn DdsCore::service_pending_request_count(
   self : DdsCore,
   id : UInt64,
   now_ms : Int64,
 ) -> Result[Int32, @errors.RosError] {
-  self.last_now_ms = now_ms
-  let index = match self.find_service_server_index(id) {
-    Some(value) => value
-    None =>
-      return Err(
-        @errors.RosError::not_found("the service server is not registered"),
-      )
+  let index = match self.open_service_server_index(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   let server = self.service_servers[index]
   ignore(core_prune_server_requests(server, now_ms))
@@ -1293,29 +1312,16 @@ pub fn DdsCore::service_pending_request_count_at(
 }
 
 ///|
-pub fn DdsCore::client_pending_response_count(
-  self : DdsCore,
-  id : UInt64,
-) -> Result[Int32, @errors.RosError] {
-  self.client_pending_response_count_at(id, self.last_now_ms)
-}
-
-///|
 /// Return the number of unexpired pending responses at `now_ms`.
-/// Updates the core's last clock time to `now_ms`, which later calls that omit
-/// a time use.
-pub fn DdsCore::client_pending_response_count_at(
+/// A closed or unknown service client id fails with `NotFound`.
+pub fn DdsCore::client_pending_response_count(
   self : DdsCore,
   id : UInt64,
   now_ms : Int64,
 ) -> Result[Int32, @errors.RosError] {
-  self.last_now_ms = now_ms
-  let index = match self.find_service_client_index(id) {
-    Some(value) => value
-    None =>
-      return Err(
-        @errors.RosError::not_found("the service client is not registered"),
-      )
+  let index = match self.open_service_client_index(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   let client = self.service_clients[index]
   ignore(core_prune_client_responses(client, now_ms))
@@ -1323,16 +1329,15 @@ pub fn DdsCore::client_pending_response_count_at(
 }
 
 ///|
+/// Return the number of matched remote service servers. A closed or unknown
+/// service client id fails with `NotFound`.
 pub fn DdsCore::client_matched_server_count(
   self : DdsCore,
   id : UInt64,
 ) -> Result[Int32, @errors.RosError] {
-  let index = match self.find_service_client_index(id) {
-    Some(value) => value
-    None =>
-      return Err(
-        @errors.RosError::not_found("the service client is not registered"),
-      )
+  let index = match self.open_service_client_index(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   Ok(self.client_matched_server_count_for(self.service_clients[index]))
 }
@@ -1357,16 +1362,17 @@ fn DdsCore::client_matched_server_count_for(
 }
 
 ///|
+
+///|
+/// Return the number of matched remote service clients. A closed or unknown
+/// service server id fails with `NotFound`.
 pub fn DdsCore::service_matched_client_count(
   self : DdsCore,
   id : UInt64,
 ) -> Result[Int32, @errors.RosError] {
-  let index = match self.find_service_server_index(id) {
-    Some(value) => value
-    None =>
-      return Err(
-        @errors.RosError::not_found("the service server is not registered"),
-      )
+  let index = match self.open_service_server_index(id) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   Ok(self.service_matched_client_count_for(self.service_servers[index]))
 }
@@ -1393,9 +1399,6 @@ fn DdsCore::service_matched_client_count_for(
 ///|
 fn DdsCore::emit_service_match_changes(self : DdsCore) -> Unit {
   for client in self.service_clients {
-    if client.closed {
-      continue
-    }
     let count = self.client_matched_server_count_for(client)
     if count != client.matched_count {
       client.matched_count = count
@@ -1403,9 +1406,6 @@ fn DdsCore::emit_service_match_changes(self : DdsCore) -> Unit {
     }
   }
   for server in self.service_servers {
-    if server.closed {
-      continue
-    }
     let count = self.service_matched_client_count_for(server)
     if count != server.matched_count {
       server.matched_count = count
@@ -1524,9 +1524,6 @@ fn DdsCore::handle_service_client_response(
   now_ms : Int64,
 ) -> Unit {
   let client = self.service_clients[client_index]
-  if client.closed {
-    return
-  }
   let expires_at_ns = core_source_expires_at_ns(
     source_timestamp_ns,
     self.subscription_lifespan_ns(client.response_subscription_id),
@@ -1610,9 +1607,6 @@ fn DdsCore::handle_service_server_request(
   now_ms : Int64,
 ) -> Unit {
   let server = self.service_servers[server_index]
-  if server.closed {
-    return
-  }
   let expires_at_ns = core_source_expires_at_ns(
     source_timestamp_ns,
     self.subscription_lifespan_ns(server.request_subscription_id),

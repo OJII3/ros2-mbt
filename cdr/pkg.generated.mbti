@@ -19,6 +19,8 @@ pub struct Reader {
   // private fields
 }
 pub fn Reader::from_bytes(Bytes) -> Result[Self, @errors.RosError]
+pub fn Reader::from_view(BytesView) -> Result[Self, @errors.RosError]
+pub fn Reader::offset(Self) -> Int32
 pub fn Reader::read_bool(Self) -> Result[Bool, @errors.RosError]
 pub fn Reader::read_bounded_string(Self, Int32) -> Result[String, @errors.RosError]
 pub fn Reader::read_bounded_wstring(Self, Int32) -> Result[String, @errors.RosError]

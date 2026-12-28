@@ -146,7 +146,7 @@ test "DdsCore service client and server exchange request and response with DdsRp
   assert_eq(server.core.graph().count_services("/add_two_ints"), 1)
   ignore(client.core.take_events())
   ignore(server.core.take_events())
-  assert_true(server.core.take_request_now(service_id).unwrap() is None)
+  assert_true(server.core.take_request_now(service_id, 0L).unwrap() is None)
   let request_payload = b"request body"
   let token = client.core.request(client_id, request_payload, 0L).unwrap()
   assert_true(
@@ -157,13 +157,16 @@ test "DdsCore service client and server exchange request and response with DdsRp
   assert_true(
     core_service_test_has_request_available(server_events, service_id),
   )
-  assert_eq(server.core.service_pending_request_count(service_id).unwrap(), 1)
-  let request = match server.core.take_request_now(service_id).unwrap() {
+  assert_eq(
+    server.core.service_pending_request_count(service_id, 0L).unwrap(),
+    1,
+  )
+  let request = match server.core.take_request_now(service_id, 0L).unwrap() {
     Some(value) => value
     None => fail("expected a buffered service request")
   }
   assert_eq(request.payload(), request_payload)
-  assert_true(server.core.take_request_now(service_id).unwrap() is None)
+  assert_true(server.core.take_request_now(service_id, 0L).unwrap() is None)
   let response_payload = b"response body"
   server.core.respond(service_id, request, response_payload, 0L).unwrap()
   match server.core.respond(service_id, request, response_payload, 0L) {
@@ -175,7 +178,10 @@ test "DdsCore service client and server exchange request and response with DdsRp
   assert_true(
     core_service_test_has_response_available(client_events, client_id, token),
   )
-  assert_eq(client.core.client_pending_response_count(client_id).unwrap(), 1)
+  assert_eq(
+    client.core.client_pending_response_count(client_id, 0L).unwrap(),
+    1,
+  )
   assert_eq(
     client.core.take_response_now(client_id, token, 0L).unwrap(),
     Some(response_payload),
@@ -201,7 +207,7 @@ test "DdsCore service client and server exchange request and response with Cyclo
   let request_payload = b"\x00\x01\x00\x00request"
   let token = client.core.request(client_id, request_payload, 0L).unwrap()
   core_test_pump(client, server, 0L)
-  let request = match server.core.take_request_now(service_id).unwrap() {
+  let request = match server.core.take_request_now(service_id, 0L).unwrap() {
     Some(value) => value
     None => fail("expected a buffered service request")
   }
@@ -246,10 +252,10 @@ test "DdsCore service requests fail immediately when no server is matched" {
   core_test_pump(client, server, 0L)
   assert_eq(server.core.service_matched_client_count(service_id).unwrap(), 1)
   assert_eq(client.core.client_matched_server_count(client_id).unwrap(), 1)
-  assert_true(server.core.take_request_now(service_id).unwrap() is None)
+  assert_true(server.core.take_request_now(service_id, 0L).unwrap() is None)
   let token = client.core.request(client_id, b"matched request", 0L).unwrap()
   core_test_pump(client, server, 0L)
-  let request = match server.core.take_request_now(service_id).unwrap() {
+  let request = match server.core.take_request_now(service_id, 0L).unwrap() {
     Some(value) => value
     None => fail("expected the matched request to reach the service server")
   }
@@ -318,10 +324,11 @@ test "DdsCore service matched counts require both request and response endpoints
       fail("a request with only the request side matched must be rejected")
   }
   core_test_pump(client_core, peer, 0L)
-  assert_true(peer.core.take_now(request_sub_id).unwrap() is None)
+  assert_true(peer.core.take_now(request_sub_id, 0L).unwrap() is None)
   peer.core.publish(request_pub_id, b"request2", 0L).unwrap()
   core_test_pump(peer, client_core, 0L)
-  let request = match client_core.core.take_request_now(service_id).unwrap() {
+  let request = match
+    client_core.core.take_request_now(service_id, 0L).unwrap() {
     Some(value) => value
     None => fail("expected the one-sided request to reach the service server")
   }
@@ -346,16 +353,16 @@ test "DdsCore service matched counts require both request and response endpoints
   )
   client_core.core.respond(service_id, request, b"response", 0L).unwrap()
   core_test_pump(client_core, peer, 0L)
-  assert_eq(peer.core.take_now(response_sub_id).unwrap(), Some(b"response"))
+  assert_eq(peer.core.take_now(response_sub_id, 0L).unwrap(), Some(b"response"))
   peer.core.publish(request_pub_id, b"request3", 0L).unwrap()
   core_test_pump(peer, client_core, 0L)
   let pending_request = match
-    client_core.core.take_request_now(service_id).unwrap() {
+    client_core.core.take_request_now(service_id, 0L).unwrap() {
     Some(value) => value
     None => fail("expected a request before closing the request publisher")
   }
   assert_eq(pending_request.payload(), b"request3")
-  peer.core.close_publisher(request_pub_id).unwrap()
+  peer.core.close_publisher(request_pub_id, 0L).unwrap()
   core_test_pump(peer, client_core, 0L)
   assert_eq(
     client_core.core.service_matched_client_count(service_id).unwrap(),
@@ -388,7 +395,10 @@ test "DdsCore service matched counts require both request and response endpoints
   .respond(service_id, pending_request, b"response3", 0L)
   .unwrap()
   core_test_pump(client_core, peer, 0L)
-  assert_eq(peer.core.take_now(response_sub_id).unwrap(), Some(b"response3"))
+  assert_eq(
+    peer.core.take_now(response_sub_id, 0L).unwrap(),
+    Some(b"response3"),
+  )
 }
 
 ///|
@@ -399,11 +409,11 @@ test "DdsCore service responses match only their request token" {
   let token_one = client.core.request(client_id, b"one", 0L).unwrap()
   let token_two = client.core.request(client_id, b"two", 0L).unwrap()
   core_test_pump(client, server, 0L)
-  let first = match server.core.take_request_now(service_id).unwrap() {
+  let first = match server.core.take_request_now(service_id, 0L).unwrap() {
     Some(value) => value
     None => fail("expected the first service request")
   }
-  let second = match server.core.take_request_now(service_id).unwrap() {
+  let second = match server.core.take_request_now(service_id, 0L).unwrap() {
     Some(value) => value
     None => fail("expected the second service request")
   }
@@ -431,13 +441,13 @@ test "DdsCore service close disposes endpoints and rejects later operations" {
   let (client, server, client_id, service_id) = core_service_test_matched(
     @rtps_core.VendorId::new(1, 15),
   )
-  client.core.close_client(client_id).unwrap()
+  client.core.close_client(client_id, 0L).unwrap()
   core_test_pump(client, server, 0L)
   assert_eq(client.core.local_endpoints().length(), 0)
   assert_eq(server.core.service_matched_client_count(service_id).unwrap(), 0)
   assert_eq(server.core.graph().count_clients("/add_two_ints"), 0)
   match client.core.request(client_id, b"late", 0L) {
-    Err(error) => assert_eq(error.kind(), InvalidState)
+    Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("requesting from a closed service client must fail")
   }
   match
@@ -446,14 +456,20 @@ test "DdsCore service close disposes endpoints and rejects later operations" {
       @rmw.RequestToken::new(b"short"),
       0L,
     ) {
-    Err(error) => assert_eq(error.kind(), InvalidState)
+    Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("taking from a closed service client must fail")
   }
-  client.core.close_client(client_id).unwrap()
-  server.core.close_service(service_id).unwrap()
+  match client.core.close_client(client_id, 0L) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("closing a closed service client must report NotFound")
+  }
+  server.core.close_service(service_id, 0L).unwrap()
   core_test_pump(client, server, 0L)
   assert_eq(server.core.local_endpoints().length(), 0)
-  assert_eq(client.core.client_matched_server_count(client_id).unwrap(), 0)
+  match client.core.client_matched_server_count(client_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed service client must fail")
+  }
   assert_eq(client.core.graph().count_services("/add_two_ints"), 0)
   match
     server.core.respond(
@@ -462,19 +478,42 @@ test "DdsCore service close disposes endpoints and rejects later operations" {
       b"response",
       0L,
     ) {
-    Err(error) => assert_eq(error.kind(), InvalidState)
+    Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("responding from a closed service server must fail")
   }
-  match server.core.take_request_now(service_id) {
-    Err(error) => assert_eq(error.kind(), InvalidState)
+  match server.core.take_request_now(service_id, 0L) {
+    Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("taking from a closed service server must fail")
   }
-  server.core.close_service(service_id).unwrap()
-  match client.core.close_client(99UL) {
+  match server.core.close_service(service_id, 0L) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("closing a closed service server must report NotFound")
+  }
+  match server.core.service_matched_client_count(service_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed service server must fail")
+  }
+  match server.core.service_pending_request_count(service_id, 0L) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed service server must fail")
+  }
+  match client.core.client_pending_response_count(client_id, 0L) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed service client must fail")
+  }
+  match client.core.client_matched_server_count(99UL) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying an unknown service client must fail")
+  }
+  match server.core.service_matched_client_count(99UL) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying an unknown service server must fail")
+  }
+  match client.core.close_client(99UL, 0L) {
     Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("closing an unknown service client must fail")
   }
-  match server.core.close_service(99UL) {
+  match server.core.close_service(99UL, 0L) {
     Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("closing an unknown service server must fail")
   }
@@ -552,7 +591,7 @@ test "DdsCore service options and unknown ids are validated" {
     Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("requesting through an unknown client must fail")
   }
-  match peer.core.take_request_now(99UL) {
+  match peer.core.take_request_now(99UL, 0L) {
     Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("taking from an unknown server must fail")
   }
@@ -638,8 +677,8 @@ test "DdsCore service options validate the service type hash and expose it in th
   let services = graph.services_info_by_service("/add_two_ints")
   assert_eq(services.length(), 1)
   assert_eq(services[0].type_hash(), service_hash)
-  peer.core.close_client(client_id).unwrap()
-  peer.core.close_service(service_id).unwrap()
+  peer.core.close_client(client_id, 0L).unwrap()
+  peer.core.close_service(service_id, 0L).unwrap()
   peer.core.close(1000L).unwrap()
 }
 
@@ -663,7 +702,7 @@ test "DdsCore service request deadline expiry emits an event and drops late resp
     core_service_test_has_request_expired(client_events, client_id, token),
   )
   core_test_pump(client, server, 100L)
-  let request = match server.core.take_request_now(service_id).unwrap() {
+  let request = match server.core.take_request_now(service_id, 100L).unwrap() {
     Some(value) => value
     None => fail("expected the request to reach the service server")
   }
@@ -673,7 +712,10 @@ test "DdsCore service request deadline expiry emits an event and drops late resp
   assert_true(
     core_service_test_has_late_response_dropped(late_events, client_id, token),
   )
-  assert_eq(client.core.client_pending_response_count(client_id).unwrap(), 0)
+  assert_eq(
+    client.core.client_pending_response_count(client_id, 150L).unwrap(),
+    0,
+  )
   match client.core.take_response_now(client_id, token, 150L) {
     Err(error) => assert_eq(error.kind(), Timeout)
     Ok(_) => fail("an expired service request must report a timeout")
@@ -695,13 +737,16 @@ test "DdsCore service response before the deadline survives expiry" {
     .request(client_id, b"request", 0L, deadline_ms=100L)
     .unwrap()
   core_test_pump(client, server, 0L)
-  let request = match server.core.take_request_now(service_id).unwrap() {
+  let request = match server.core.take_request_now(service_id, 0L).unwrap() {
     Some(value) => value
     None => fail("expected the request to reach the service server")
   }
   server.core.respond(service_id, request, b"early response", 50L).unwrap()
   core_test_pump(server, client, 50L)
-  assert_eq(client.core.client_pending_response_count(client_id).unwrap(), 1)
+  assert_eq(
+    client.core.client_pending_response_count(client_id, 50L).unwrap(),
+    1,
+  )
   client.core.on_deadline(200L).unwrap()
   let events = client.core.take_events()
   assert_true(!core_service_test_has_request_expired(events, client_id, token))
@@ -718,16 +763,22 @@ test "DdsCore service cancel is idempotent and discards buffered responses" {
   )
   let token = client.core.request(client_id, b"request", 0L).unwrap()
   core_test_pump(client, server, 0L)
-  let request = match server.core.take_request_now(service_id).unwrap() {
+  let request = match server.core.take_request_now(service_id, 0L).unwrap() {
     Some(value) => value
     None => fail("expected the request to reach the service server")
   }
   server.core.respond(service_id, request, b"response", 0L).unwrap()
   core_test_pump(server, client, 0L)
-  assert_eq(client.core.client_pending_response_count(client_id).unwrap(), 1)
+  assert_eq(
+    client.core.client_pending_response_count(client_id, 0L).unwrap(),
+    1,
+  )
   client.core.cancel_request(client_id, token).unwrap()
   client.core.cancel_request(client_id, token).unwrap()
-  assert_eq(client.core.client_pending_response_count(client_id).unwrap(), 0)
+  assert_eq(
+    client.core.client_pending_response_count(client_id, 0L).unwrap(),
+    0,
+  )
   match client.core.take_response_now(client_id, token, 0L) {
     Err(error) => assert_eq(error.kind(), InvalidArgument)
     Ok(_) => fail("a cancelled token must not deliver a response")
@@ -775,7 +826,7 @@ test "DdsCore service server rejects issued-table overflow with an endpoint erro
     ignore(index)
     let _token = client.core.request(client_id, b"request", 0L).unwrap()
     core_test_pump(client, server, 0L)
-    match server.core.take_request_now(service_id).unwrap() {
+    match server.core.take_request_now(service_id, 0L).unwrap() {
       Some(_) => ()
       None => fail("expected the request to reach the service server")
     }
@@ -800,7 +851,10 @@ test "DdsCore service server rejects issued-table overflow with an endpoint erro
     }
   }
   assert_true(capacity_error)
-  assert_eq(server.core.service_pending_request_count(service_id).unwrap(), 0)
+  assert_eq(
+    server.core.service_pending_request_count(service_id, 0L).unwrap(),
+    0,
+  )
 }
 
 ///|
@@ -810,7 +864,7 @@ test "DdsCore service server discard_request releases the issued token" {
   )
   let _token = client.core.request(client_id, b"request", 0L).unwrap()
   core_test_pump(client, server, 0L)
-  let request = match server.core.take_request_now(service_id).unwrap() {
+  let request = match server.core.take_request_now(service_id, 0L).unwrap() {
     Some(value) => value
     None => fail("expected the request to reach the service server")
   }
@@ -858,12 +912,12 @@ test "DdsCore service request rejects a deadline at or before now_ms" {
     Ok(_) => fail("a past deadline must be rejected")
   }
   core_test_pump(client, server, 100L)
-  assert_true(server.core.take_request_now(service_id).unwrap() is None)
+  assert_true(server.core.take_request_now(service_id, 100L).unwrap() is None)
   let _token = client.core
     .request(client_id, b"future", 100L, deadline_ms=200L)
     .unwrap()
   core_test_pump(client, server, 100L)
-  match server.core.take_request_now(service_id).unwrap() {
+  match server.core.take_request_now(service_id, 100L).unwrap() {
     Some(request) => assert_eq(request.payload(), b"future")
     None => fail("a future deadline must still send the request")
   }
@@ -905,7 +959,7 @@ test "DdsCore service request and response metadata carry request ids" {
   let token = client.core.request(client_id, b"request", 1000L).unwrap()
   core_test_pump(client, server, 2000L)
   let request_sample = match
-    server.core.take_request_now_with_info(service_id).unwrap() {
+    server.core.take_request_now_with_info(service_id, 2000L).unwrap() {
     Some(value) => value
     None => fail("expected a buffered service request")
   }
@@ -983,10 +1037,10 @@ test "DdsCore relaxed request accepts an unmatched request and later matches" {
   let service_id = server.core.create_service(options, 0L).unwrap()
   core_test_pump(client, server, 0L)
   assert_eq(client.core.client_matched_server_count(client_id).unwrap(), 1)
-  assert_true(server.core.take_request_now(service_id).unwrap() is None)
+  assert_true(server.core.take_request_now(service_id, 0L).unwrap() is None)
   let token = client.core.request(client_id, b"matched", 0L).unwrap()
   core_test_pump(client, server, 0L)
-  let request = match server.core.take_request_now(service_id).unwrap() {
+  let request = match server.core.take_request_now(service_id, 0L).unwrap() {
     Some(value) => value
     None => fail("expected the matched request to reach the service server")
   }
@@ -1110,17 +1164,16 @@ test "DdsCore service finite lifespan drops expired requests and responses" {
     .unwrap()
   core_test_pump(client, server, 2500L)
   assert_eq(
-    server.core.service_pending_request_count_at(service_id, 2500L).unwrap(),
+    server.core.service_pending_request_count(service_id, 2500L).unwrap(),
     0,
   )
   assert_true(
-    server.core.take_request_now_with_info_at(service_id, 2500L).unwrap()
-    is None,
+    server.core.take_request_now_with_info(service_id, 2500L).unwrap() is None,
   )
   let token = client.core.request(client_id, b"fresh request", 3000L).unwrap()
   core_test_pump(client, server, 3000L)
   let request = match
-    server.core.take_request_now_with_info_at(service_id, 3000L).unwrap() {
+    server.core.take_request_now_with_info(service_id, 3000L).unwrap() {
     Some(value) => value
     None => fail("expected the fresh request to reach the service server")
   }
@@ -1130,7 +1183,7 @@ test "DdsCore service finite lifespan drops expired requests and responses" {
   .unwrap()
   core_test_pump(server, client, 4500L)
   assert_eq(
-    client.core.client_pending_response_count_at(client_id, 4500L).unwrap(),
+    client.core.client_pending_response_count(client_id, 4500L).unwrap(),
     0,
   )
   assert_true(
@@ -1176,21 +1229,20 @@ test "DdsCore service lifespan prunes queues at query time and schedules deadlin
   core_test_pump(client, server, 1100L)
   assert_eq(server.core.next_deadline_ms().unwrap(), 1600L)
   assert_eq(
-    server.core.service_pending_request_count_at(service_id, 1599L).unwrap(),
+    server.core.service_pending_request_count(service_id, 1599L).unwrap(),
     1,
   )
   assert_true(
-    server.core.take_request_now_with_info_at(service_id, 1600L).unwrap()
-    is None,
+    server.core.take_request_now_with_info(service_id, 1600L).unwrap() is None,
   )
   assert_eq(
-    server.core.service_pending_request_count_at(service_id, 1600L).unwrap(),
+    server.core.service_pending_request_count(service_id, 1600L).unwrap(),
     0,
   )
   let token = client.core.request(client_id, b"second request", 2000L).unwrap()
   core_test_pump(client, server, 2000L)
   let request = match
-    server.core.take_request_now_with_info_at(service_id, 2000L).unwrap() {
+    server.core.take_request_now_with_info(service_id, 2000L).unwrap() {
     Some(value) => value
     None => fail("expected the second request to reach the service server")
   }
@@ -1202,11 +1254,11 @@ test "DdsCore service lifespan prunes queues at query time and schedules deadlin
   client.core.on_deadline(2100L).unwrap()
   assert_eq(client.core.next_deadline_ms().unwrap(), 2500L)
   assert_eq(
-    client.core.client_pending_response_count_at(client_id, 2499L).unwrap(),
+    client.core.client_pending_response_count(client_id, 2499L).unwrap(),
     1,
   )
   assert_eq(
-    client.core.client_pending_response_count_at(client_id, 2500L).unwrap(),
+    client.core.client_pending_response_count(client_id, 2500L).unwrap(),
     0,
   )
   assert_true(
@@ -1214,4 +1266,55 @@ test "DdsCore service lifespan prunes queues at query time and schedules deadlin
   )
   client.core.close(3000L).unwrap()
   server.core.close(3000L).unwrap()
+}
+
+///|
+test "DdsCore recycles service client and server ids and entity keys" {
+  let peer = core_service_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  let options = core_service_test_options()
+  let first_client_id = peer.core.create_client(options, 0L).unwrap()
+  let keys_after_first_client = peer.core.next_entity_key
+  let ids_after_first_client = peer.core.next_id
+  peer.core.close_client(first_client_id, 0L).unwrap()
+  assert_eq(peer.core.service_clients.length(), 0)
+  assert_eq(peer.core.publishers.length(), 0)
+  assert_eq(peer.core.subscriptions.length(), 0)
+  assert_eq(peer.core.local_endpoints().length(), 0)
+  for _ in 0..<50 {
+    let client_id = peer.core.create_client(options, 0L).unwrap()
+    assert_eq(peer.core.service_clients.length(), 1)
+    assert_eq(peer.core.publishers.length(), 1)
+    assert_eq(peer.core.subscriptions.length(), 1)
+    peer.core.close_client(client_id, 0L).unwrap()
+    assert_eq(peer.core.service_clients.length(), 0)
+    assert_eq(peer.core.publishers.length(), 0)
+    assert_eq(peer.core.subscriptions.length(), 0)
+  }
+  assert_eq(peer.core.next_entity_key, keys_after_first_client)
+  assert_eq(peer.core.next_id, ids_after_first_client)
+  let service_id = peer.core.create_service(options, 0L).unwrap()
+  let keys_after_first_service = peer.core.next_entity_key
+  let ids_after_first_service = peer.core.next_id
+  peer.core.close_service(service_id, 0L).unwrap()
+  assert_eq(peer.core.service_servers.length(), 0)
+  assert_eq(peer.core.publishers.length(), 0)
+  assert_eq(peer.core.subscriptions.length(), 0)
+  for _ in 0..<50 {
+    let service_id = peer.core.create_service(options, 0L).unwrap()
+    assert_eq(peer.core.service_servers.length(), 1)
+    assert_eq(peer.core.publishers.length(), 1)
+    assert_eq(peer.core.subscriptions.length(), 1)
+    peer.core.close_service(service_id, 0L).unwrap()
+    assert_eq(peer.core.service_servers.length(), 0)
+    assert_eq(peer.core.publishers.length(), 0)
+    assert_eq(peer.core.subscriptions.length(), 0)
+  }
+  assert_eq(peer.core.next_entity_key, keys_after_first_service)
+  assert_eq(peer.core.next_id, ids_after_first_service)
 }

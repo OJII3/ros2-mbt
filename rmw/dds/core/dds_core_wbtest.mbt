@@ -58,17 +58,17 @@ fn core_test_deliver_effects(
   now_ms : Int64,
 ) -> Unit raise {
   for effect in effects {
-    if receiver.core.is_closed() {
-      continue
-    }
     match effect.kind() {
       SendDatagram(socket, destination, bytes) => {
-        let (source, expected) = match socket {
-          Discovery => (sender.discovery_locator, receiver.discovery_locator)
-          User => (sender.user_locator, receiver.user_locator)
+        if !receiver.core.is_closed() {
+          let (source, expected) = match socket {
+            Discovery => (sender.discovery_locator, receiver.discovery_locator)
+            User => (sender.user_locator, receiver.user_locator)
+          }
+          assert_eq(destination, expected)
+          receiver.core.on_datagram(socket, source, bytes, now_ms).unwrap()
         }
-        assert_eq(destination, expected)
-        receiver.core.on_datagram(socket, source, bytes, now_ms).unwrap()
+        sender.core.on_effect_result(effect.id(), Ok(()), now_ms)
       }
     }
   }
@@ -145,8 +145,8 @@ fn core_test_matched(
 }
 
 ///|
-fn core_test_take_now(core : DdsCore, id : UInt64) -> Bytes? {
-  core.take_now(id).unwrap()
+fn core_test_take_now(core : DdsCore, id : UInt64, now_ms : Int64) -> Bytes? {
+  core.take_now(id, now_ms).unwrap()
 }
 
 ///|
@@ -238,8 +238,8 @@ test "DdsCore discovers a reliable publisher and subscriber and delivers a sampl
   core_test_deliver_effects(a, b, effects, 0L)
   let events = b.core.take_events()
   assert_true(core_test_has_sample_available(events, sub_id))
-  assert_eq(core_test_take_now(b.core, sub_id), Some(payload))
-  assert_true(b.core.take_now(sub_id).unwrap() is None)
+  assert_eq(core_test_take_now(b.core, sub_id, 0L), Some(payload))
+  assert_true(b.core.take_now(sub_id, 0L).unwrap() is None)
 }
 
 ///|
@@ -256,7 +256,7 @@ test "DdsCore retransmits a reliable sample after heartbeat and ACKNACK" {
   assert_true(a.core.next_deadline_ms() is Some(_))
   a.core.on_deadline(1000L).unwrap()
   core_test_pump(a, b, 1000L)
-  assert_eq(core_test_take_now(b.core, sub_id), Some(payload))
+  assert_eq(core_test_take_now(b.core, sub_id, 1000L), Some(payload))
 }
 
 ///|
@@ -275,7 +275,7 @@ test "DdsCore continuous publishes do not postpone the heartbeat deadline" {
   assert_eq(a.core.next_deadline_ms().unwrap(), 2000L)
   core_test_pump(a, b, 1000L)
   for payload in payloads {
-    assert_eq(core_test_take_now(b.core, sub_id), Some(payload))
+    assert_eq(core_test_take_now(b.core, sub_id, 1000L), Some(payload))
   }
 }
 
@@ -323,7 +323,7 @@ test "DdsCore matches a publisher registered after the subscription is discovere
   let payload = b"late publisher"
   a.core.publish(pub_id, payload, 0L).unwrap()
   core_test_deliver(a, b, 0L)
-  assert_eq(core_test_take_now(b.core, sub_id), Some(payload))
+  assert_eq(core_test_take_now(b.core, sub_id, 0L), Some(payload))
 }
 
 ///|
@@ -372,10 +372,10 @@ test "DdsCore KEEP_LAST subscription drops the oldest queued sample" {
     a.core.publish(pub_id, payload, 0L).unwrap()
     core_test_deliver(a, b, 0L)
   }
-  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 2)
-  assert_eq(core_test_take_now(b.core, sub_id), Some(second))
-  assert_eq(core_test_take_now(b.core, sub_id), Some(third))
-  assert_true(b.core.take_now(sub_id).unwrap() is None)
+  assert_eq(b.core.subscription_queue_length(sub_id, 0L).unwrap(), 2)
+  assert_eq(core_test_take_now(b.core, sub_id, 0L), Some(second))
+  assert_eq(core_test_take_now(b.core, sub_id, 0L), Some(third))
+  assert_true(b.core.take_now(sub_id, 0L).unwrap() is None)
 }
 
 ///|
@@ -389,15 +389,15 @@ test "DdsCore KEEP_ALL subscription reports overflow without dropping" {
     core_test_deliver(a, b, 0L)
   }
   assert_eq(
-    b.core.subscription_queue_length(sub_id).unwrap(),
+    b.core.subscription_queue_length(sub_id, 0L).unwrap(),
     DDS_CORE_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY,
   )
   let events = b.core.take_events()
   assert_true(core_test_has_endpoint_error(events, sub_id))
   for _ in 0..<DDS_CORE_KEEP_ALL_SUBSCRIPTION_QUEUE_CAPACITY {
-    assert_eq(core_test_take_now(b.core, sub_id), Some(payload))
+    assert_eq(core_test_take_now(b.core, sub_id, 0L), Some(payload))
   }
-  assert_true(b.core.take_now(sub_id).unwrap() is None)
+  assert_true(b.core.take_now(sub_id, 0L).unwrap() is None)
 }
 
 ///|
@@ -412,7 +412,7 @@ test "DdsCore best-effort publisher matches a best-effort subscription" {
   let payload = b"best effort"
   a.core.publish(pub_id, payload, 0L).unwrap()
   core_test_deliver(a, b, 0L)
-  assert_eq(core_test_take_now(b.core, sub_id), Some(payload))
+  assert_eq(core_test_take_now(b.core, sub_id, 0L), Some(payload))
 }
 
 ///|
@@ -433,15 +433,18 @@ test "DdsCore close disposes endpoints and the participant" {
     @rmw.Qos::reliable(depth=4),
     60,
   )
-  a.core.close_publisher(pub_id).unwrap()
+  a.core.close_publisher(pub_id, 0L).unwrap()
   core_test_pump(a, b, 0L)
   assert_eq(a.core.local_endpoints().length(), 0)
   assert_eq(b.core.subscription_matched_publication_count(sub_id).unwrap(), 0)
   assert_eq(b.core.graph().count_publishers("/chatter"), 0)
-  b.core.close_subscription(sub_id).unwrap()
+  b.core.close_subscription(sub_id, 0L).unwrap()
   core_test_pump(a, b, 0L)
   assert_eq(b.core.local_endpoints().length(), 0)
-  assert_eq(a.core.publisher_matched_subscription_count(pub_id).unwrap(), 0)
+  match a.core.publisher_matched_subscription_count(pub_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("a closed publisher must report NotFound")
+  }
   assert_eq(a.core.graph().count_subscribers("/chatter"), 0)
   a.core.close(1000L).unwrap()
   core_test_pump(a, b, 1000L)
@@ -497,7 +500,7 @@ test "DdsCore validates user topic options and unknown endpoint ids" {
     0L,
   )
   match transient {
-    Ok(id) => peer.core.close_publisher(id).unwrap()
+    Ok(id) => peer.core.close_publisher(id, 0L).unwrap()
     Err(error) =>
       fail("transient-local user topic must be accepted: " + error.to_string())
   }
@@ -511,7 +514,7 @@ test "DdsCore validates user topic options and unknown endpoint ids" {
     0L,
   )
   match finite_lifespan {
-    Ok(id) => peer.core.close_publisher(id).unwrap()
+    Ok(id) => peer.core.close_publisher(id, 0L).unwrap()
     Err(error) => fail("finite lifespan must be accepted: " + error.to_string())
   }
   let invalid_hash = peer.core.create_publisher(
@@ -531,11 +534,11 @@ test "DdsCore validates user topic options and unknown endpoint ids" {
     Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("publishing an unknown publisher must fail")
   }
-  match peer.core.take_now(99UL) {
+  match peer.core.take_now(99UL, 0L) {
     Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("taking from an unknown subscription must fail")
   }
-  match peer.core.close_publisher(99UL) {
+  match peer.core.close_publisher(99UL, 0L) {
     Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("closing an unknown publisher must fail")
   }
@@ -550,10 +553,58 @@ test "DdsCore validates user topic options and unknown endpoint ids" {
       0L,
     )
     .unwrap()
-  peer.core.close_publisher(pub_id).unwrap()
+  peer.core.close_publisher(pub_id, 0L).unwrap()
   match peer.core.publish(pub_id, b"payload", 0L) {
-    Err(error) => assert_eq(error.kind(), InvalidState)
+    Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("publishing a closed publisher must fail")
+  }
+  match peer.core.publisher_matched_subscription_count(pub_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed publisher must fail")
+  }
+  match peer.core.publisher_history_length(pub_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed publisher must fail")
+  }
+  match peer.core.publisher_next_sequence_number(pub_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed publisher must fail")
+  }
+  match peer.core.publisher_gid(pub_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed publisher must fail")
+  }
+  match peer.core.publisher_matched_subscription_count(99UL) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying an unknown publisher must fail")
+  }
+  let sub_id = peer.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    .unwrap()
+  peer.core.close_subscription(sub_id, 0L).unwrap()
+  match peer.core.subscription_matched_publication_count(sub_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed subscription must fail")
+  }
+  match peer.core.subscription_queue_length(sub_id, 0L) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed subscription must fail")
+  }
+  match peer.core.subscription_gid(sub_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed subscription must fail")
+  }
+  match peer.core.subscription_matched_publication_count(99UL) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying an unknown subscription must fail")
   }
 }
 
@@ -624,12 +675,12 @@ test "DdsCore replays user data that arrives before the remote publication is di
   let payload = b"first sample before publication discovery"
   a.core.publish(pub_id, payload, 0L).unwrap()
   core_test_deliver_effects(a, b, a.core.take_effects(), 0L)
-  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 0)
+  assert_eq(b.core.subscription_queue_length(sub_id, 0L).unwrap(), 0)
   assert_eq(b.core.pending_unmatched.length(), 1)
   core_test_deliver_effects(a, b, held_discovery, 0L)
   assert_eq(b.core.subscription_matched_publication_count(sub_id).unwrap(), 1)
   assert_eq(b.core.pending_unmatched.length(), 0)
-  assert_eq(core_test_take_now(b.core, sub_id), Some(payload))
+  assert_eq(core_test_take_now(b.core, sub_id, 0L), Some(payload))
 }
 
 ///|
@@ -684,17 +735,20 @@ test "DdsCore bounds pending unmatched user datagrams and drops the oldest" {
   )
   core_test_deliver_effects(a, b, held_discovery, 0L)
   assert_eq(
-    b.core.subscription_queue_length(sub_id).unwrap(),
+    b.core.subscription_queue_length(sub_id, 0L).unwrap(),
     DDS_CORE_PENDING_UNMATCHED_CAPACITY,
   )
-  assert_eq(core_test_take_now(b.core, sub_id), Some(Bytes::from_array([2])))
+  assert_eq(
+    core_test_take_now(b.core, sub_id, 0L),
+    Some(Bytes::from_array([2])),
+  )
   for sequence in 3..<=65 {
     assert_eq(
-      core_test_take_now(b.core, sub_id),
+      core_test_take_now(b.core, sub_id, 0L),
       Some(Bytes::from_array([sequence.to_byte()])),
     )
   }
-  assert_eq(core_test_take_now(b.core, sub_id), None)
+  assert_eq(core_test_take_now(b.core, sub_id, 0L), None)
 }
 
 ///|
@@ -715,7 +769,7 @@ test "DdsCore exposes publisher and subscription GIDs and sample metadata" {
   )
   a.core.publish(pub_id, b"first", 1000L).unwrap()
   core_test_deliver(a, b, 2000L)
-  let sample = match b.core.take_now_with_info(sub_id).unwrap() {
+  let sample = match b.core.take_now_with_info(sub_id, 2000L).unwrap() {
     Some(value) => value
     None => fail("expected a buffered sample")
   }
@@ -725,10 +779,10 @@ test "DdsCore exposes publisher and subscription GIDs and sample metadata" {
   assert_eq(info.sequence_number(), 1L)
   assert_eq(info.source_timestamp_ns(), 1000L * 1_000_000L)
   assert_eq(info.reception_timestamp_ns(), 2000L * 1_000_000L)
-  assert_true(b.core.take_now_with_info(sub_id).unwrap() is None)
+  assert_true(b.core.take_now_with_info(sub_id, 2000L).unwrap() is None)
   a.core.publish(pub_id, b"second", 3000L).unwrap()
   core_test_deliver(a, b, 4000L)
-  let second = match b.core.take_now_with_info(sub_id).unwrap() {
+  let second = match b.core.take_now_with_info(sub_id, 4000L).unwrap() {
     Some(value) => value
     None => fail("expected a second buffered sample")
   }
@@ -795,7 +849,7 @@ test "DdsCore sample source timestamp comes from RTPS INFO_TS" {
   b.core
   .on_datagram(User, a.user_locator, message.to_bytes().unwrap(), 5000L)
   .unwrap()
-  let sample = match b.core.take_now_with_info(sub_id).unwrap() {
+  let sample = match b.core.take_now_with_info(sub_id, 5000L).unwrap() {
     Some(value) => value
     None => fail("expected a buffered sample")
   }
@@ -844,8 +898,8 @@ test "DdsCore transient-local user topics replay the last payload to a late subs
     .unwrap()
   core_test_pump(a, b, 1000L)
   assert_eq(b.core.subscription_matched_publication_count(sub_id).unwrap(), 1)
-  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 1)
-  assert_eq(core_test_take_now(b.core, sub_id), Some(b"retained"))
+  assert_eq(b.core.subscription_queue_length(sub_id, 1000L).unwrap(), 1)
+  assert_eq(core_test_take_now(b.core, sub_id, 1000L), Some(b"retained"))
   a.core.close(2000L).unwrap()
   b.core.close(2000L).unwrap()
 }
@@ -895,7 +949,7 @@ test "DdsCore emits Matched events when endpoint match counts change" {
   core_test_pump(a, b, 0L)
   assert_true(core_test_has_matched(a.core.take_events(), pub_id, 1))
   assert_true(core_test_has_matched(b.core.take_events(), sub_id, 1))
-  b.core.close_subscription(sub_id).unwrap()
+  b.core.close_subscription(sub_id, 0L).unwrap()
   core_test_pump(a, b, 0L)
   assert_true(core_test_has_matched(a.core.take_events(), pub_id, 0))
   a.core.close(1000L).unwrap()
@@ -966,6 +1020,7 @@ fn transient_test_pump(peers : Array[CoreTestPeer], now_ms : Int64) -> Unit {
               }
             }
         }
+        sender.core.on_effect_result(effect.id(), Ok(()), now_ms)
       }
     }
     if !any {
@@ -1019,11 +1074,11 @@ test "DdsCore transient-local replay reaches only late-joining subscribers" {
   publisher_peer.core.publish(pub_id, b"retained", 1000L).unwrap()
   transient_test_pump(peers, 1000L)
   assert_eq(
-    existing_peer.core.subscription_queue_length(existing_id).unwrap(),
+    existing_peer.core.subscription_queue_length(existing_id, 1000L).unwrap(),
     1,
   )
   assert_eq(
-    core_test_take_now(existing_peer.core, existing_id),
+    core_test_take_now(existing_peer.core, existing_id, 1000L),
     Some(b"retained"),
   )
   let late_id = late_peer.core
@@ -1037,21 +1092,33 @@ test "DdsCore transient-local replay reaches only late-joining subscribers" {
     publisher_peer.core.publisher_matched_subscription_count(pub_id).unwrap(),
     2,
   )
-  assert_eq(late_peer.core.subscription_queue_length(late_id).unwrap(), 1)
-  assert_eq(core_test_take_now(late_peer.core, late_id), Some(b"retained"))
   assert_eq(
-    existing_peer.core.subscription_queue_length(existing_id).unwrap(),
+    late_peer.core.subscription_queue_length(late_id, 1000L).unwrap(),
+    1,
+  )
+  assert_eq(
+    core_test_take_now(late_peer.core, late_id, 1000L),
+    Some(b"retained"),
+  )
+  assert_eq(
+    existing_peer.core.subscription_queue_length(existing_id, 1000L).unwrap(),
     0,
   )
   publisher_peer.core.publish(pub_id, b"next", 2000L).unwrap()
   transient_test_pump(peers, 2000L)
   assert_eq(
-    existing_peer.core.subscription_queue_length(existing_id).unwrap(),
+    existing_peer.core.subscription_queue_length(existing_id, 2000L).unwrap(),
     1,
   )
-  assert_eq(core_test_take_now(existing_peer.core, existing_id), Some(b"next"))
-  assert_eq(late_peer.core.subscription_queue_length(late_id).unwrap(), 1)
-  assert_eq(core_test_take_now(late_peer.core, late_id), Some(b"next"))
+  assert_eq(
+    core_test_take_now(existing_peer.core, existing_id, 2000L),
+    Some(b"next"),
+  )
+  assert_eq(
+    late_peer.core.subscription_queue_length(late_id, 2000L).unwrap(),
+    1,
+  )
+  assert_eq(core_test_take_now(late_peer.core, late_id, 2000L), Some(b"next"))
   publisher_peer.core.close(3000L).unwrap()
   existing_peer.core.close(3000L).unwrap()
   late_peer.core.close(3000L).unwrap()
@@ -1103,14 +1170,17 @@ test "DdsCore transient-local KEEP_LAST replay preserves original sequences" {
     publisher_peer.core.publisher_matched_subscription_count(pub_id).unwrap(),
     1,
   )
-  assert_eq(late_peer.core.subscription_queue_length(sub_id).unwrap(), 2)
-  let first = late_peer.core.take_now_with_info(sub_id).unwrap().unwrap()
+  assert_eq(late_peer.core.subscription_queue_length(sub_id, 2000L).unwrap(), 2)
+  let first = late_peer.core.take_now_with_info(sub_id, 2000L).unwrap().unwrap()
   assert_eq(first.payload(), b"two")
   assert_eq(first.info().sequence_number(), 2L)
-  let second = late_peer.core.take_now_with_info(sub_id).unwrap().unwrap()
+  let second = late_peer.core
+    .take_now_with_info(sub_id, 2000L)
+    .unwrap()
+    .unwrap()
   assert_eq(second.payload(), b"three")
   assert_eq(second.info().sequence_number(), 3L)
-  assert_true(late_peer.core.take_now(sub_id).unwrap() is None)
+  assert_true(late_peer.core.take_now(sub_id, 2000L).unwrap() is None)
   publisher_peer.core.close(3000L).unwrap()
   late_peer.core.close(3000L).unwrap()
 }
@@ -1154,9 +1224,12 @@ test "DdsCore transient-local KEEP_ALL replay returns every retained sample" {
     )
     .unwrap()
   transient_test_pump(peers, 2000L)
-  assert_eq(late_peer.core.subscription_queue_length(sub_id).unwrap(), 5)
+  assert_eq(late_peer.core.subscription_queue_length(sub_id, 2000L).unwrap(), 5)
   for index in 0..<payloads.length() {
-    let sample = late_peer.core.take_now_with_info(sub_id).unwrap().unwrap()
+    let sample = late_peer.core
+      .take_now_with_info(sub_id, 2000L)
+      .unwrap()
+      .unwrap()
     assert_eq(sample.payload(), payloads[index])
     assert_eq(sample.info().sequence_number(), index.to_int64() + 1L)
   }
@@ -1202,11 +1275,14 @@ test "DdsCore transient-local best-effort replay returns every retained sample" 
     )
     .unwrap()
   transient_test_pump(peers, 2000L)
-  assert_eq(late_peer.core.subscription_queue_length(sub_id).unwrap(), 2)
-  let first = late_peer.core.take_now_with_info(sub_id).unwrap().unwrap()
+  assert_eq(late_peer.core.subscription_queue_length(sub_id, 2000L).unwrap(), 2)
+  let first = late_peer.core.take_now_with_info(sub_id, 2000L).unwrap().unwrap()
   assert_eq(first.payload(), b"second")
   assert_eq(first.info().sequence_number(), 2L)
-  let second = late_peer.core.take_now_with_info(sub_id).unwrap().unwrap()
+  let second = late_peer.core
+    .take_now_with_info(sub_id, 2000L)
+    .unwrap()
+    .unwrap()
   assert_eq(second.payload(), b"third")
   assert_eq(second.info().sequence_number(), 3L)
   publisher_peer.core.close(3000L).unwrap()
@@ -1253,7 +1329,7 @@ test "DdsCore volatile publishers do not replay history to late subscribers" {
     publisher_peer.core.publisher_matched_subscription_count(pub_id).unwrap(),
     1,
   )
-  assert_eq(late_peer.core.subscription_queue_length(sub_id).unwrap(), 0)
+  assert_eq(late_peer.core.subscription_queue_length(sub_id, 2000L).unwrap(), 0)
   publisher_peer.core.close(3000L).unwrap()
   late_peer.core.close(3000L).unwrap()
 }
@@ -1288,7 +1364,7 @@ test "DdsCore transient-local KEEP_ALL overflow rejects without advancing sequen
     peer.core.publisher_next_sequence_number(pub_id).unwrap(),
     limit.to_int64() + 1L,
   )
-  peer.core.close_publisher(pub_id).unwrap()
+  peer.core.close_publisher(pub_id, 0L).unwrap()
 }
 
 ///|
@@ -1303,14 +1379,14 @@ test "DdsCore finite publisher lifespan expires retained samples without clearin
   )
   a.core.publish(pub_id, b"fresh", 1000L).unwrap()
   core_test_deliver(a, b, 1500L)
-  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 1)
-  assert_eq(core_test_take_now(b.core, sub_id), Some(b"fresh"))
+  assert_eq(b.core.subscription_queue_length(sub_id, 1500L).unwrap(), 1)
+  assert_eq(core_test_take_now(b.core, sub_id, 1500L), Some(b"fresh"))
   a.core.publish(pub_id, b"stale", 2000L).unwrap()
   core_test_deliver(a, b, 2000L)
   b.core.on_deadline(3000L).unwrap()
   a.core.on_deadline(3000L).unwrap()
-  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 1)
-  assert_eq(core_test_take_now(b.core, sub_id), Some(b"stale"))
+  assert_eq(b.core.subscription_queue_length(sub_id, 3000L).unwrap(), 1)
+  assert_eq(core_test_take_now(b.core, sub_id, 3000L), Some(b"stale"))
   assert_eq(a.core.publisher_history_length(pub_id).unwrap(), 0)
   a.core.close(4000L).unwrap()
   b.core.close(4000L).unwrap()
@@ -1328,18 +1404,18 @@ test "DdsCore finite subscription lifespan drops samples by source timestamp" {
   )
   a.core.publish(pub_id, b"gone", 1000L).unwrap()
   core_test_deliver(a, b, 2500L)
-  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 0)
+  assert_eq(b.core.subscription_queue_length(sub_id, 2500L).unwrap(), 0)
   a.core.publish(pub_id, b"fresh", 3000L).unwrap()
   core_test_deliver(a, b, 3500L)
-  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 1)
+  assert_eq(b.core.subscription_queue_length(sub_id, 3500L).unwrap(), 1)
   b.core.on_deadline(3999L).unwrap()
-  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 1)
-  assert_eq(core_test_take_now(b.core, sub_id), Some(b"fresh"))
+  assert_eq(b.core.subscription_queue_length(sub_id, 3999L).unwrap(), 1)
+  assert_eq(core_test_take_now(b.core, sub_id, 3999L), Some(b"fresh"))
   a.core.publish(pub_id, b"expiring", 5000L).unwrap()
   core_test_deliver(a, b, 5100L)
   b.core.on_deadline(6000L).unwrap()
-  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 0)
-  assert_true(b.core.take_now(sub_id).unwrap() is None)
+  assert_eq(b.core.subscription_queue_length(sub_id, 6000L).unwrap(), 0)
+  assert_true(b.core.take_now(sub_id, 6000L).unwrap() is None)
   a.core.close(7000L).unwrap()
   b.core.close(7000L).unwrap()
 }
@@ -1353,7 +1429,7 @@ test "DdsCore finite subscription lifespan drops late-arriving samples" {
   )
   a.core.publish(pub_id, b"expired", 1000L).unwrap()
   core_test_deliver(a, b, 2500L)
-  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 0)
+  assert_eq(b.core.subscription_queue_length(sub_id, 2500L).unwrap(), 0)
   a.core.close(3000L).unwrap()
   b.core.close(3000L).unwrap()
 }
@@ -1370,8 +1446,8 @@ test "DdsCore remote finite publisher lifespan does not expire subscription cach
   )
   a.core.publish(pub_id, b"late", 1000L).unwrap()
   core_test_deliver(a, b, 2500L)
-  assert_eq(b.core.subscription_queue_length_at(sub_id, 2500L).unwrap(), 1)
-  assert_eq(core_test_take_now(b.core, sub_id), Some(b"late"))
+  assert_eq(b.core.subscription_queue_length(sub_id, 2500L).unwrap(), 1)
+  assert_eq(core_test_take_now(b.core, sub_id, 2500L), Some(b"late"))
   a.core.close(3000L).unwrap()
   b.core.close(3000L).unwrap()
 }
@@ -1425,11 +1501,11 @@ test "DdsCore expired transient-local samples are not replayed to late subscribe
     publisher_peer.core.publisher_matched_subscription_count(pub_id).unwrap(),
     1,
   )
-  assert_eq(late_peer.core.subscription_queue_length(sub_id).unwrap(), 0)
+  assert_eq(late_peer.core.subscription_queue_length(sub_id, 2000L).unwrap(), 0)
   publisher_peer.core.publish(pub_id, b"fresh", 3000L).unwrap()
   transient_test_pump(peers, 3000L)
-  assert_eq(late_peer.core.subscription_queue_length(sub_id).unwrap(), 1)
-  assert_eq(core_test_take_now(late_peer.core, sub_id), Some(b"fresh"))
+  assert_eq(late_peer.core.subscription_queue_length(sub_id, 3000L).unwrap(), 1)
+  assert_eq(core_test_take_now(late_peer.core, sub_id, 3000L), Some(b"fresh"))
   publisher_peer.core.close(4000L).unwrap()
   late_peer.core.close(4000L).unwrap()
 }
@@ -1446,7 +1522,7 @@ test "DdsCore expired reliable history is not retransmitted on ACKNACK" {
   )
   a.core.publish(pub_id, b"expired", 1000L).unwrap()
   core_test_deliver(a, b, 1000L)
-  ignore(b.core.take_now(sub_id))
+  ignore(b.core.take_now(sub_id, 1000L))
   ignore(a.core.take_effects())
   a.core.on_deadline(3000L).unwrap()
   assert_eq(a.core.publisher_history_length(pub_id).unwrap(), 0)
@@ -1490,4 +1566,492 @@ test "DdsCore expired reliable history is not retransmitted on ACKNACK" {
   assert_false(found_data)
   a.core.close(4000L).unwrap()
   b.core.close(4000L).unwrap()
+}
+
+///|
+test "DdsCore recycles publisher ids and entity keys across create and close" {
+  let peer = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+  )
+  let options = @rmw.PublisherOptions::new(
+    "/chatter",
+    "std_msgs/msg/String",
+    "",
+    @rmw.Qos::reliable(depth=4),
+  )
+  let first_id = peer.core.create_publisher(options, 0L).unwrap()
+  let first_gid = peer.core.publisher_gid(first_id).unwrap()
+  assert_eq(peer.core.publishers.length(), 1)
+  assert_eq(peer.core.local_endpoints().length(), 1)
+  peer.core.close_publisher(first_id, 0L).unwrap()
+  assert_eq(peer.core.publishers.length(), 0)
+  assert_eq(peer.core.local_endpoints().length(), 0)
+  assert_eq(peer.core.free_entity_ids.length(), 1)
+  assert_eq(peer.core.free_entity_keys.length(), 1)
+  let keys_after_first = peer.core.next_entity_key
+  for _ in 0..<200 {
+    let id = peer.core.create_publisher(options, 0L).unwrap()
+    assert_eq(id, first_id)
+    assert_eq(peer.core.publisher_gid(id).unwrap(), first_gid)
+    assert_eq(peer.core.publishers.length(), 1)
+    assert_eq(peer.core.local_endpoints().length(), 1)
+    assert_eq(peer.core.free_entity_ids.length(), 0)
+    assert_eq(peer.core.free_entity_keys.length(), 0)
+    peer.core.close_publisher(id, 0L).unwrap()
+    assert_eq(peer.core.publishers.length(), 0)
+    assert_eq(peer.core.local_endpoints().length(), 0)
+  }
+  assert_eq(peer.core.next_entity_key, keys_after_first)
+  assert_eq(peer.core.free_entity_ids.length(), 1)
+  assert_eq(peer.core.free_entity_keys.length(), 1)
+}
+
+///|
+test "DdsCore reuses a released entity key after identifier exhaustion" {
+  let peer = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+  )
+  let options = @rmw.PublisherOptions::new(
+    "/chatter",
+    "std_msgs/msg/String",
+    "",
+    @rmw.Qos::reliable(depth=4),
+  )
+  peer.core.next_entity_key = 0xFFFFFFU
+  let first_id = peer.core.create_publisher(options, 0L).unwrap()
+  let first_gid = peer.core.publisher_gid(first_id).unwrap()
+  match peer.core.create_publisher(options, 0L) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("an exhausted entity key space must reject a new endpoint")
+  }
+  peer.core.close_publisher(first_id, 0L).unwrap()
+  let second_id = peer.core.create_publisher(options, 0L).unwrap()
+  assert_eq(second_id, first_id)
+  assert_eq(peer.core.publisher_gid(second_id).unwrap(), first_gid)
+}
+
+///|
+test "DdsCore drops pending events when an entity id is reused" {
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::reliable(depth=4),
+    @rmw.Qos::reliable(depth=4),
+    60,
+  )
+  a.core.publish(pub_id, b"stale", 0L).unwrap()
+  core_test_pump(a, b, 0L)
+  assert_true(core_test_has_sample_available(b.core.events, sub_id))
+  let old_gid = b.core.subscription_gid(sub_id).unwrap()
+  b.core.close_subscription(sub_id, 0L).unwrap()
+  assert_true(core_test_has_sample_available(b.core.events, sub_id))
+  let new_sub_id = b.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    .unwrap()
+  assert_eq(new_sub_id, sub_id)
+  assert_eq(b.core.subscription_gid(new_sub_id).unwrap(), old_gid)
+  assert_false(core_test_has_sample_available(b.core.events, new_sub_id))
+}
+
+///|
+test "DdsCore endpoint creation agrees with rmw QoS validation" {
+  let peer = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+  )
+  let profiles : Array[(@rmw.Qos, String)] = [
+    (@rmw.Qos::default(), "default"),
+    (@rmw.Qos::new(Reliable, Volatile, KeepAll, 0), "keep all"),
+    (@rmw.Qos::new(Reliable, Volatile, KeepLast, 0), "keep last zero depth"),
+    (
+      @rmw.Qos::reliable().with_data_representation([
+        @rmw.DATA_REPRESENTATION_XCDR2,
+      ]),
+      "xcdr2",
+    ),
+    (
+      @rmw.Qos::reliable().with_data_representation([
+        @rmw.DATA_REPRESENTATION_XCDR1,
+        @rmw.DATA_REPRESENTATION_XCDR2,
+      ]),
+      "mixed representations",
+    ),
+    (
+      @rmw.Qos::reliable().with_data_representation([99]),
+      "unknown representation",
+    ),
+    (@rmw.Qos::reliable().with_data_representation([]), "empty representation"),
+    (
+      @rmw.Qos::reliable().with_deadline(
+        @rmw.Duration::new(1UL, 1_000_000_000UL),
+      ),
+      "malformed deadline",
+    ),
+  ]
+  for qos_and_label in profiles {
+    let (qos, label) = qos_and_label
+    let validated = qos.validate()
+    let publisher = peer.core.create_publisher(
+      @rmw.PublisherOptions::new(
+        "/qos_agreement", "std_msgs/msg/String", "", qos,
+      ),
+      0L,
+    )
+    let subscription = peer.core.create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/qos_agreement", "std_msgs/msg/String", "", qos,
+      ),
+      0L,
+    )
+    match (validated, publisher, subscription) {
+      (Ok(_), Ok(publisher_id), Ok(subscription_id)) => {
+        peer.core.close_publisher(publisher_id, 0L).unwrap()
+        peer.core.close_subscription(subscription_id, 0L).unwrap()
+      }
+      (Err(_), Err(_), Err(_)) => ()
+      _ => fail("QoS validation and endpoint creation disagree for " + label)
+    }
+  }
+}
+
+///|
+test "DdsCore prunes a subscription queue at the time of the query" {
+  let sub_qos = @rmw.Qos::reliable(depth=4).with_lifespan(
+    @rmw.Duration::from_seconds(1),
+  )
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::reliable(depth=4),
+    sub_qos,
+    60,
+  )
+  a.core.publish(pub_id, b"stale", 1000L).unwrap()
+  core_test_deliver(a, b, 1000L)
+  assert_eq(b.core.subscription_queue_length(sub_id, 1000L).unwrap(), 1)
+  assert_eq(b.core.subscription_queue_length(sub_id, 2500L).unwrap(), 0)
+  assert_true(b.core.take_now(sub_id, 2500L).unwrap() is None)
+  a.core.close(3000L).unwrap()
+  b.core.close(3000L).unwrap()
+}
+
+///|
+fn core_test_acknack_counts(effects : Array[Effect]) -> Array[UInt32] {
+  let counts : Array[UInt32] = []
+  for effect in effects {
+    match effect.kind() {
+      SendDatagram(User, _, bytes) =>
+        match @rtps_core.Message::from_bytes(bytes) {
+          Ok(message) =>
+            for submessage in message.submessages() {
+              match @rtps_core.AckNackSubmessage::from_submessage(submessage) {
+                Ok(acknack) => counts.push(acknack.count())
+                Err(_) => ()
+              }
+            }
+          Err(_) => ()
+        }
+      _ => ()
+    }
+  }
+  counts
+}
+
+///|
+test "DdsCore retries a failed discovery datagram within its retry budget" {
+  let peer = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+  )
+  peer.core.start(0L).unwrap()
+  let effects = peer.core.take_effects()
+  assert_true(effects.length() > 0)
+  let (destination, bytes) = match effects[0].kind() {
+    SendDatagram(Discovery, destination, bytes) => (destination, bytes)
+    _ => fail("the SPDP announcement is a discovery datagram")
+  }
+  peer.core.on_effect_result(
+    effects[0].id(),
+    Err(@errors.RosError::io("send failed")),
+    10L,
+  )
+  assert_eq(peer.core.failed_effect_count(), 1UL)
+  assert_true(peer.core.last_effect_error() is Some(_))
+  assert_eq(peer.core.take_effects().length(), 0)
+  assert_eq(peer.core.next_deadline_ms().unwrap(), 110L)
+  peer.core.on_deadline(110L).unwrap()
+  let retried = peer.core.take_effects()
+  assert_eq(retried.length(), 1)
+  match retried[0].kind() {
+    SendDatagram(Discovery, retry_destination, retry_bytes) => {
+      assert_eq(retry_destination, destination)
+      assert_eq(retry_bytes, bytes)
+    }
+    _ => fail("the retry keeps the discovery socket")
+  }
+  peer.core.on_effect_result(
+    retried[0].id(),
+    Err(@errors.RosError::io("send failed")),
+    120L,
+  )
+  peer.core.on_deadline(220L).unwrap()
+  let last_retry = peer.core.take_effects()
+  assert_eq(last_retry.length(), 1)
+  peer.core.on_effect_result(
+    last_retry[0].id(),
+    Err(@errors.RosError::io("send failed")),
+    230L,
+  )
+  assert_eq(peer.core.failed_effect_count(), 3UL)
+  peer.core.on_deadline(330L).unwrap()
+  assert_eq(peer.core.take_effects().length(), 0)
+  assert_eq(peer.core.next_deadline_ms().unwrap(), 1000L)
+  peer.core.on_effect_result(9999UL, Err(@errors.RosError::io("unknown")), 0L)
+  assert_eq(peer.core.failed_effect_count(), 3UL)
+  peer.core.close(4000L).unwrap()
+}
+
+///|
+test "DdsCore re-arms a reliable writer heartbeat when its send fails" {
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::reliable(depth=4),
+    @rmw.Qos::reliable(depth=4),
+    60,
+  )
+  a.core.on_deadline(0L).unwrap()
+  core_test_pump(a, b, 0L)
+  a.core.publish(pub_id, b"failed send", 0L).unwrap()
+  let effects = a.core.take_effects()
+  assert_true(effects.length() > 0)
+  assert_eq(a.core.next_deadline_ms().unwrap(), 1000L)
+  a.core.on_effect_result(
+    effects[0].id(),
+    Err(@errors.RosError::io("send failed")),
+    50L,
+  )
+  assert_eq(a.core.failed_effect_count(), 1UL)
+  assert_eq(a.core.next_deadline_ms().unwrap(), 150L)
+  a.core.on_deadline(150L).unwrap()
+  core_test_pump(a, b, 150L)
+  assert_eq(core_test_take_now(b.core, sub_id, 150L), Some(b"failed send"))
+  a.core.close(2000L).unwrap()
+  b.core.close(2000L).unwrap()
+}
+
+///|
+test "DdsCore records a failed best-effort send without retrying it" {
+  let (a, b, pub_id, _sub_id) = core_test_matched(
+    @rmw.Qos::best_effort(depth=4),
+    @rmw.Qos::best_effort(depth=4),
+    60,
+  )
+  a.core.publish(pub_id, b"best effort", 0L).unwrap()
+  let effects = a.core.take_effects()
+  assert_true(effects.length() > 0)
+  a.core.on_effect_result(
+    effects[0].id(),
+    Err(@errors.RosError::io("send failed")),
+    0L,
+  )
+  assert_eq(a.core.failed_effect_count(), 1UL)
+  a.core.on_deadline(100L).unwrap()
+  let mut retried_user_datagram = false
+  for effect in a.core.take_effects() {
+    match effect.kind() {
+      SendDatagram(User, _, _) => retried_user_datagram = true
+      _ => ()
+    }
+  }
+  assert_false(retried_user_datagram)
+  a.core.close(2000L).unwrap()
+  b.core.close(2000L).unwrap()
+}
+
+///|
+test "DdsCore keeps a reader control plan uncommitted when its ACKNACK send fails" {
+  let (a, b, pub_id, _sub_id) = core_test_matched(
+    @rmw.Qos::reliable(depth=4),
+    @rmw.Qos::reliable(depth=4),
+    60,
+  )
+  a.core.publish(pub_id, b"lost", 0L).unwrap()
+  ignore(a.core.take_effects())
+  ignore(b.core.take_effects())
+  a.core.on_deadline(1000L).unwrap()
+  core_test_deliver(a, b, 1000L)
+  let first = b.core.take_effects()
+  let first_counts = core_test_acknack_counts(first)
+  assert_eq(first_counts.length(), 1)
+  for effect in first {
+    match effect.kind() {
+      SendDatagram(User, _, _) =>
+        b.core.on_effect_result(
+          effect.id(),
+          Err(@errors.RosError::io("send failed")),
+          1000L,
+        )
+      _ => b.core.on_effect_result(effect.id(), Ok(()), 1000L)
+    }
+  }
+  assert_eq(b.core.failed_effect_count(), 1UL)
+  a.core.on_deadline(2000L).unwrap()
+  core_test_deliver(a, b, 2000L)
+  let second_counts = core_test_acknack_counts(b.core.take_effects())
+  assert_eq(second_counts.length(), 1)
+  assert_eq(second_counts[0], first_counts[0])
+  a.core.close(3000L).unwrap()
+  b.core.close(3000L).unwrap()
+}
+
+///|
+test "DdsCore commits a reader control plan after its ACKNACK was sent" {
+  let (a, b, pub_id, _sub_id) = core_test_matched(
+    @rmw.Qos::reliable(depth=4),
+    @rmw.Qos::reliable(depth=4),
+    60,
+  )
+  a.core.publish(pub_id, b"lost", 0L).unwrap()
+  ignore(a.core.take_effects())
+  ignore(b.core.take_effects())
+  a.core.on_deadline(1000L).unwrap()
+  core_test_deliver(a, b, 1000L)
+  let first = b.core.take_effects()
+  let first_counts = core_test_acknack_counts(first)
+  assert_eq(first_counts.length(), 1)
+  for effect in first {
+    b.core.on_effect_result(effect.id(), Ok(()), 1000L)
+  }
+  a.core.on_deadline(2000L).unwrap()
+  core_test_deliver(a, b, 2000L)
+  let second_counts = core_test_acknack_counts(b.core.take_effects())
+  assert_eq(second_counts.length(), 1)
+  assert_eq(second_counts[0], first_counts[0] + 1U)
+  a.core.close(3000L).unwrap()
+  b.core.close(3000L).unwrap()
+}
+
+///|
+test "DdsCore fixes the subscription routing role at registration" {
+  let peer = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+  )
+  let user_id = peer.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/role_topic",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(),
+      ),
+      0L,
+    )
+    .unwrap()
+  let internal_id = peer.core
+    .create_internal_subscription(
+      "internal/role_topic",
+      "internal::msg::dds_::Thing_",
+      @rtps_discovery.SedpQos::new(
+        @rtps_discovery.RELIABILITY_RELIABLE,
+        @rtps_discovery.DURABILITY_TRANSIENT_LOCAL,
+        @rtps_discovery.HISTORY_KEEP_ALL,
+        0,
+      ),
+      @rtps_core.EntityId::new(b"rol", 0x04).unwrap(),
+      0L,
+    )
+    .unwrap()
+  let options = @rmw.ServiceOptions::new(
+    "/role_add",
+    "example_interfaces/srv/AddTwoInts",
+    "",
+    "",
+    @rmw.Qos::services_default(),
+  )
+  let client_id = peer.core.create_client(options, 0L).unwrap()
+  let server_id = peer.core.create_service(options, 0L).unwrap()
+  peer.core.set_node_identity("/role", "node", 0L).unwrap()
+  let graph_id = match peer.core.graph_subscription_core_id {
+    Some(id) => id
+    None => fail("set_node_identity must register a graph subscription")
+  }
+  let mut response_id = 0UL
+  for client in peer.core.service_clients {
+    if client.id == client_id {
+      response_id = client.response_subscription_id
+    }
+  }
+  let mut request_id = 0UL
+  for server in peer.core.service_servers {
+    if server.id == server_id {
+      request_id = server.request_subscription_id
+    }
+  }
+  assert_true(response_id != 0UL)
+  assert_true(request_id != 0UL)
+  let role_of = fn(id : UInt64) -> CoreSubscriptionRole {
+    match peer.core.find_subscription_index(id) {
+      Some(index) => peer.core.subscriptions[index].role
+      None => abort("the subscription must be registered")
+    }
+  }
+  assert_true(role_of(user_id) is UserTopic)
+  assert_true(role_of(internal_id) is UserTopic)
+  assert_true(role_of(response_id) is ClientResponse)
+  assert_true(role_of(request_id) is ServerRequest)
+  assert_true(role_of(graph_id) is Graph)
+}
+
+///|
+test "DdsCore applies its heartbeat interval to the discovery engine" {
+  let participant = @rtps_discovery.new_ddsi_participant({
+    guid_prefix: core_test_publisher_prefix(),
+    vendor_id: @rtps_core.VendorId::new(1, 15),
+    domain_id: 0U,
+    participant_id: 1U,
+    ip: 0x7F000001U,
+    lease_seconds: 60,
+  }).unwrap()
+  let config = DdsCoreConfig::new(
+    participant~,
+    discovery_destination=core_test_discovery_locator(2U),
+    heartbeat_interval_ms=250L,
+  ).unwrap()
+  let core = DdsCore::new(config).unwrap()
+  core.start(0L).unwrap()
+  ignore(core.take_effects())
+  let publisher_id = core
+    .create_publisher(
+      @rmw.PublisherOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    .unwrap()
+  assert_true(publisher_id != 0UL)
+  ignore(core.take_effects())
+  assert_eq(core.next_deadline_ms(), Some(0L))
+  core.on_deadline(0L).unwrap()
+  ignore(core.take_effects())
+  assert_eq(core.next_deadline_ms(), Some(250L))
+  core.close(1000L).unwrap()
 }

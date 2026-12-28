@@ -50,6 +50,7 @@ pub fn RosName::equal(Self, Self) -> Bool
 pub fn RosName::is_absolute(Self) -> Bool
 pub fn RosName::is_hidden(Self) -> Bool
 pub fn RosName::new(String) -> Result[Self, @errors.RosError]
+pub fn RosName::normalize(Self) -> Self
 pub fn RosName::not_equal(Self, Self) -> Bool
 pub fn RosName::to_dds_service_request_name(Self) -> String
 pub fn RosName::to_dds_service_response_name(Self) -> String
@@ -95,6 +96,7 @@ pub fn RosTypeReference::not_equal(Self, Self) -> Bool
 pub fn RosTypeReference::package_name(Self) -> String?
 pub fn RosTypeReference::parse(String) -> Result[Self, @errors.RosError]
 pub fn RosTypeReference::resolve(Self, String, String) -> Result[RosTypeIdentity, @errors.RosError]
+pub fn RosTypeReference::resolve_in_scope(Self, String, String, (String) -> Bool) -> Result[RosTypeIdentity, @errors.RosError]
 pub fn RosTypeReference::to_repr(Self) -> @debug.Repr
 pub fn RosTypeReference::type_name(Self) -> String
 

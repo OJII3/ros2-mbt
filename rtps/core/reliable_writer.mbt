@@ -19,6 +19,12 @@ pub(all) enum ReliableWriterHistoryPolicy {
 }
 
 ///|
+priv enum ReliableWriterControlKind {
+  AckNack
+  NackFrag
+}
+
+///|
 pub(all) struct ReliableDataWriterStateConfig {
   guid_prefix : GuidPrefix
   vendor_id : VendorId
@@ -115,7 +121,7 @@ pub fn ReliablePreparedWrite::fragment_count(
 ///|
 pub struct ReliableWriterControlPlan {
   priv handled : Bool
-  priv kind : Int32
+  priv kind : ReliableWriterControlKind
   priv control_prefix : GuidPrefix?
   priv control_reader_id : EntityId
   priv control_count : UInt32
@@ -408,12 +414,31 @@ pub fn ReliableDataWriterState::reader_control_count(
 }
 
 ///|
+fn ReliableDataWriterState::control_binds_to_single_prefix(
+  self : ReliableDataWriterState,
+  control_prefix : GuidPrefix?,
+) -> Bool {
+  !self.allow_multiple_reader_prefixes && control_prefix is None
+}
+
+///|
+fn ReliableDataWriterState::control_matches_prefix(
+  self : ReliableDataWriterState,
+  control_prefix : GuidPrefix?,
+  prefix : GuidPrefix?,
+) -> Bool {
+  control_prefix == prefix ||
+  (self.control_binds_to_single_prefix(control_prefix) && prefix is Some(_))
+}
+
+///|
+/// Return the ACKNACK and NACK_FRAG counts recorded for `prefix`.
 pub fn ReliableDataWriterState::reader_control_counts(
   self : ReliableDataWriterState,
   prefix : GuidPrefix?,
 ) -> (UInt32?, UInt32?)? {
   for control in self.controls {
-    if control.prefix == prefix {
+    if self.control_matches_prefix(control.prefix, prefix) {
       return Some((control.acknack_count, control.nackfrag_count))
     }
   }
@@ -531,23 +556,14 @@ fn ReliableDataWriterState::prepare_data_internal(
     self.datagram_fit_overhead,
   )
   let fragment_count = if fragmented {
-    let payload_length = data.serialized_payload().length()
-    if payload_length <= 0 {
-      return Err(
-        @errors.RosError::invalid_argument(
-          "cannot fragment an empty RTPS DATA payload",
-        ),
-      )
+    match
+      validated_fragment_count(
+        data.serialized_payload().length(),
+        self.fragment_size,
+      ) {
+      Ok(value) => value
+      Err(message) => return Err(message)
     }
-    let count = (payload_length + self.fragment_size - 1) / self.fragment_size
-    if count > 65535 {
-      return Err(
-        @errors.RosError::capacity_exceeded(
-          "an RTPS DATA sample has too many fragments",
-        ),
-      )
-    }
-    count
   } else {
     0
   }
@@ -800,7 +816,7 @@ pub fn ReliableDataWriterState::commit_write(
     None => ()
   }
   self.max_committed_sequence = sequence_number
-  if sequence_number == 0x7FFFFFFFFFFFFFFFL {
+  if sequence_number == @spec.RTPS_MAX_SEQUENCE_NUMBER {
     self.sequence_exhausted = true
   } else {
     self.next_sequence_number = sequence_number + 1L
@@ -816,16 +832,17 @@ fn ReliableDataWriterState::fragment_message_for_entry(
 ) -> Result[Message, @errors.RosError] {
   let data = entry.data
   let payload = data.serialized_payload()
-  let offset = (fragment_number - 1) * entry.fragment_size
-  let length = (payload.length() - offset).min(entry.fragment_size)
-  if fragment_number < 1 ||
-    offset < 0 ||
-    length <= 0 ||
-    offset + length > payload.length() {
-    return Err(
-      @errors.RosError::protocol("invalid reliable writer fragment number"),
-    )
+  let range = match
+    validated_fragment_range(
+      fragment_number - 1,
+      payload.length(),
+      entry.fragment_size,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
+  let offset = range.offset
+  let length = range.length
   let fragment = match
     DataFragSubmessage::new(
       data.reader_id(),
@@ -1011,7 +1028,7 @@ fn ReliableDataWriterState::gap_for_missing_sequence(
     end = start
   }
   if end <= sequence_number {
-    if sequence_number < 0x7FFFFFFFFFFFFFFFL {
+    if sequence_number < @spec.RTPS_MAX_SEQUENCE_NUMBER {
       end = sequence_number + 1L
     } else if start <= sequence_number {
       end = sequence_number
@@ -1104,7 +1121,7 @@ pub fn ReliableDataWriterState::commit_heartbeat(
 ///|
 fn ReliableDataWriterState::ignored_control_plan(
   self : ReliableDataWriterState,
-  kind : Int32,
+  kind : ReliableWriterControlKind,
 ) -> ReliableWriterControlPlan {
   {
     handled: false,
@@ -1184,13 +1201,8 @@ fn ReliableDataWriterState::find_control_index(
 ) -> Int32? {
   for index in 0..<self.controls.length() {
     let control = self.controls[index]
-    let prefix_matches = control.prefix == prefix ||
-      (
-        !self.allow_multiple_reader_prefixes &&
-        control.prefix is None &&
-        prefix is Some(_)
-      )
-    if prefix_matches && control.reader_id == reader_id {
+    if self.control_matches_prefix(control.prefix, prefix) &&
+      control.reader_id == reader_id {
       return Some(index)
     }
   }
@@ -1202,16 +1214,15 @@ fn ReliableDataWriterState::control_count_is_new(
   self : ReliableDataWriterState,
   prefix : GuidPrefix?,
   reader_id : EntityId,
-  is_acknack : Bool,
+  kind : ReliableWriterControlKind,
   count : UInt32,
 ) -> Bool {
   match self.find_control_index(prefix, reader_id) {
     Some(index) => {
       let control = self.controls[index]
-      let previous = if is_acknack {
-        control.acknack_count
-      } else {
-        control.nackfrag_count
+      let previous = match kind {
+        AckNack => control.acknack_count
+        NackFrag => control.nackfrag_count
       }
       reliable_control_count_is_new(previous, count)
     }
@@ -1244,6 +1255,9 @@ fn ReliableDataWriterState::ensure_plan_capacity(
 /// Validate an ACKNACK, update no state, and build retransmission/GAP messages.
 /// The caller sends the plan messages and then calls `commit_control_plan`;
 /// keeping the plan uncommitted on send failure preserves retry semantics.
+///
+/// With `track_control = false` no control count is checked or reserved, so a
+/// plan built that way must not be committed.
 pub fn ReliableDataWriterState::plan_acknack(
   self : ReliableDataWriterState,
   message_prefix : GuidPrefix?,
@@ -1257,7 +1271,7 @@ pub fn ReliableDataWriterState::plan_acknack(
   }
   let control_prefix = match self.resolve_control_prefix(message_prefix) {
     Resolved(value) => value
-    Ignored => return Ok(self.ignored_control_plan(0))
+    Ignored => return Ok(self.ignored_control_plan(AckNack))
   }
   let bitmap = acknack.bitmap()
   let num_bits = acknack.num_bits().reinterpret_as_int()
@@ -1266,7 +1280,8 @@ pub fn ReliableDataWriterState::plan_acknack(
     if !bitmap_contains(bitmap, offset) {
       continue
     }
-    if acknack.bitmap_base() > 0x7FFFFFFFFFFFFFFFL - offset.to_int64() {
+    if acknack.bitmap_base() >
+      @spec.RTPS_MAX_SEQUENCE_NUMBER - offset.to_int64() {
       continue
     }
     let sequence = acknack.bitmap_base() + offset.to_int64()
@@ -1276,7 +1291,7 @@ pub fn ReliableDataWriterState::plan_acknack(
     }
   }
   if !self.track_empty_controls && !has_committed_request {
-    return Ok(self.ignored_control_plan(0))
+    return Ok(self.ignored_control_plan(AckNack))
   }
   let discard_before = if acknack.bitmap_base() < 0L {
     None
@@ -1290,16 +1305,16 @@ pub fn ReliableDataWriterState::plan_acknack(
     )
   }
   if acknack.bitmap_base() > self.next_sequence_number {
-    return Ok(self.ignored_control_plan(0))
+    return Ok(self.ignored_control_plan(AckNack))
   }
   if track_control {
     if !self.control_count_is_new(
         control_prefix,
         normalized_reader,
-        true,
+        AckNack,
         acknack.count(),
       ) {
-      return Ok(self.ignored_control_plan(0))
+      return Ok(self.ignored_control_plan(AckNack))
     }
     match self.ensure_plan_capacity(control_prefix, normalized_reader) {
       Ok(_) => ()
@@ -1311,7 +1326,8 @@ pub fn ReliableDataWriterState::plan_acknack(
     if !bitmap_contains(bitmap, offset) {
       continue
     }
-    if acknack.bitmap_base() > 0x7FFFFFFFFFFFFFFFL - offset.to_int64() {
+    if acknack.bitmap_base() >
+      @spec.RTPS_MAX_SEQUENCE_NUMBER - offset.to_int64() {
       continue
     }
     let sequence = acknack.bitmap_base() + offset.to_int64()
@@ -1341,7 +1357,7 @@ pub fn ReliableDataWriterState::plan_acknack(
   }
   Ok({
     handled: true,
-    kind: 0,
+    kind: AckNack,
     control_prefix,
     control_reader_id: normalized_reader,
     control_count: acknack.count(),
@@ -1353,6 +1369,8 @@ pub fn ReliableDataWriterState::plan_acknack(
 ///|
 /// Validate a NACK_FRAG, update no state, and build requested fragment/GAP
 /// messages. Commit with `commit_control_plan` after a successful send.
+///
+/// `track_control` has the same contract as in `plan_acknack`.
 pub fn ReliableDataWriterState::plan_nackfrag(
   self : ReliableDataWriterState,
   message_prefix : GuidPrefix?,
@@ -1366,28 +1384,28 @@ pub fn ReliableDataWriterState::plan_nackfrag(
   }
   let control_prefix = match self.resolve_control_prefix(message_prefix) {
     Resolved(value) => value
-    Ignored => return Ok(self.ignored_control_plan(1))
+    Ignored => return Ok(self.ignored_control_plan(NackFrag))
   }
   let bitmap = nackfrag.bitmap()
   let has_any_bit = bitmap.any(fn(word) { word != 0U })
   if !has_any_bit {
     if !self.track_empty_controls {
-      return Ok(self.ignored_control_plan(1))
+      return Ok(self.ignored_control_plan(NackFrag))
     }
   }
   let sequence = nackfrag.writer_sequence_number()
   let committed = sequence >= 1L && sequence <= self.max_committed_sequence
   if !committed && !self.track_empty_controls {
-    return Ok(self.ignored_control_plan(1))
+    return Ok(self.ignored_control_plan(NackFrag))
   }
   if track_control {
     if !self.control_count_is_new(
         control_prefix,
         normalized_reader,
-        false,
+        NackFrag,
         nackfrag.count(),
       ) {
-      return Ok(self.ignored_control_plan(1))
+      return Ok(self.ignored_control_plan(NackFrag))
     }
     match self.ensure_plan_capacity(control_prefix, normalized_reader) {
       Ok(_) => ()
@@ -1431,7 +1449,7 @@ pub fn ReliableDataWriterState::plan_nackfrag(
   }
   Ok({
     handled: true,
-    kind: 1,
+    kind: NackFrag,
     control_prefix,
     control_reader_id: normalized_reader,
     control_count: nackfrag.count(),
@@ -1457,7 +1475,7 @@ pub fn ReliableDataWriterState::commit_control_plan(
   if !self.control_count_is_new(
       prefix,
       plan.control_reader_id,
-      plan.kind == 0,
+      plan.kind,
       plan.control_count,
     ) {
     return Ok(())
@@ -1492,10 +1510,9 @@ pub fn ReliableDataWriterState::commit_control_plan(
     }
   }
   let control = self.controls[index]
-  if plan.kind == 0 {
-    control.acknack_count = Some(plan.control_count)
-  } else {
-    control.nackfrag_count = Some(plan.control_count)
+  match plan.kind {
+    AckNack => control.acknack_count = Some(plan.control_count)
+    NackFrag => control.nackfrag_count = Some(plan.control_count)
   }
   match plan.discard_before {
     Some(discard_before) =>

@@ -27,6 +27,8 @@ async test "UDP bind error helper distinguishes collisions from other failures" 
     }
   }
   assert_true(@wire.udp_bind_error_is_address_in_use(collision))
+  assert_true(collision.message().contains("address already in use"))
+  assert_true(collision.source_error() is Some(_))
   let other = match @wire.Udp::bind(@wire.udp_ipv4_addr(0xC0000201U, 0)) {
     Err(error) => error
     Ok(other) => {
@@ -36,6 +38,7 @@ async test "UDP bind error helper distinguishes collisions from other failures" 
   }
   assert_false(@wire.udp_bind_error_is_address_in_use(other))
   assert_true(other.message().contains("could not bind UDP socket"))
+  assert_true(other.source_error() is Some(_))
 }
 
 ///|
@@ -165,6 +168,11 @@ async test "UDP send failures return structured Io errors" {
     Err(error) => {
       assert_eq(error.kind(), Io)
       assert_true(error.message().contains("UDP"))
+      assert_true(error.source_error() is Some(_))
+      match error.cause() {
+        Some(cause) => assert_eq(cause.kind(), Io)
+        None => fail("a send failure keeps the error it wrapped")
+      }
     }
     Ok(_) => fail("expected sending on a closed UDP socket to fail")
   }
@@ -178,6 +186,11 @@ async test "UDP send failures return structured Io errors" {
     Err(error) => {
       assert_eq(error.kind(), Io)
       assert_true(error.message().contains("UDP"))
+      assert_true(error.source_error() is Some(_))
+      match error.cause() {
+        Some(cause) => assert_eq(cause.kind(), Io)
+        None => fail("an RTPS send failure keeps the error it wrapped")
+      }
     }
     Ok(_) => fail("expected sending an RTPS message on a closed socket to fail")
   }
