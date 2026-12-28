@@ -26,6 +26,7 @@ fn RosServiceClient::create(
   service : @ros_endpoints.RosService,
   request_type_hash : String?,
   response_type_hash : String?,
+  service_type_hash : String?,
   timeout_ms : Int32,
 ) -> Result[RosServiceClient, @errors.RosError] {
   if timeout_ms <= 0 {
@@ -35,12 +36,11 @@ fn RosServiceClient::create(
       ),
     )
   }
-  let options = @rmw.ServiceOptions::new(
-    service.ros_name(),
-    service.service_identity().to_type_path(),
+  let options = ros_service_options(
+    service,
     request_type_hash.unwrap_or(""),
     response_type_hash.unwrap_or(""),
-    @rmw.Qos::services_default(),
+    service_type_hash=service_type_hash.unwrap_or(""),
   )
   let handle = match participant.create_client(options) {
     Ok(value) => value
@@ -54,14 +54,14 @@ fn RosServiceServer::create(
   service : @ros_endpoints.RosService,
   request_type_hash : String?,
   response_type_hash : String?,
+  service_type_hash : String?,
   participant : @runtime.DdsParticipant,
 ) -> Result[RosServiceServer, @errors.RosError] {
-  let options = @rmw.ServiceOptions::new(
-    service.ros_name(),
-    service.service_identity().to_type_path(),
+  let options = ros_service_options(
+    service,
     request_type_hash.unwrap_or(""),
     response_type_hash.unwrap_or(""),
-    @rmw.Qos::services_default(),
+    service_type_hash=service_type_hash.unwrap_or(""),
   )
   let handle = match participant.create_service(options) {
     Ok(value) => value

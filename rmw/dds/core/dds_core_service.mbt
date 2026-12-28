@@ -163,7 +163,13 @@ fn core_service_optional_type_hash(
 fn core_resolve_service_options(
   options : @rmw.ServiceOptions,
 ) -> Result[
-  (@ros_endpoints.RosService, @rtps_discovery.SedpQos, String?, String?),
+  (
+    @ros_endpoints.RosService,
+    @rtps_discovery.SedpQos,
+    String?,
+    String?,
+    String?,
+  ),
   @errors.RosError,
 ] {
   let qos = options.qos()
@@ -209,7 +215,12 @@ fn core_resolve_service_options(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok((service, sedp_qos, request_hash, response_hash))
+  let service_hash = match
+    core_service_optional_type_hash(options.service_type_hash()) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok((service, sedp_qos, request_hash, response_hash, service_hash))
 }
 
 ///|
@@ -220,6 +231,7 @@ fn core_build_service_local_endpoint(
   endpoint_guid : @rtps_core.Guid,
   sedp_qos : @rtps_discovery.SedpQos,
   type_hash : String?,
+  service_type_hash : String?,
   related_guid : @rtps_core.Guid,
   participant_guid : @rtps_core.Guid,
   locators : Array[@rtps_core.Locator],
@@ -233,6 +245,7 @@ fn core_build_service_local_endpoint(
           endpoint_guid,
           qos=sedp_qos,
           type_hash?,
+          service_type_hash?,
           related_endpoint=related_guid,
         ) {
         Ok(value) => value
@@ -246,6 +259,7 @@ fn core_build_service_local_endpoint(
           endpoint_guid,
           qos=sedp_qos,
           type_hash?,
+          service_type_hash?,
           related_endpoint=related_guid,
         ) {
         Ok(value) => value
@@ -389,7 +403,7 @@ pub fn DdsCore::create_client(
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
-  let (service, sedp_qos, request_hash, response_hash) = match
+  let (service, sedp_qos, request_hash, response_hash, service_hash) = match
     core_resolve_service_options(options) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -413,6 +427,7 @@ pub fn DdsCore::create_client(
       request_guid,
       sedp_qos,
       request_hash,
+      service_hash,
       response_guid,
       self.participant_guid(),
       self.user_locators,
@@ -428,6 +443,7 @@ pub fn DdsCore::create_client(
       response_guid,
       sedp_qos,
       response_hash,
+      service_hash,
       request_guid,
       self.participant_guid(),
       self.user_locators,
@@ -499,7 +515,7 @@ pub fn DdsCore::create_service(
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
-  let (service, sedp_qos, request_hash, response_hash) = match
+  let (service, sedp_qos, request_hash, response_hash, service_hash) = match
     core_resolve_service_options(options) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -523,6 +539,7 @@ pub fn DdsCore::create_service(
       request_guid,
       sedp_qos,
       request_hash,
+      service_hash,
       response_guid,
       self.participant_guid(),
       self.user_locators,
@@ -538,6 +555,7 @@ pub fn DdsCore::create_service(
       response_guid,
       sedp_qos,
       response_hash,
+      service_hash,
       request_guid,
       self.participant_guid(),
       self.user_locators,

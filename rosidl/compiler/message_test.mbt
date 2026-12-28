@@ -60,7 +60,7 @@ test "ROS service parser generates request and response codecs" {
   assert_true(generated.contains("-> Result[Bytes, @errors.RosError]"))
   assert_true(
     generated.contains(
-      "pub const AddTwoInts_TYPE_HASH : String = \"RIHS01_baab5d12c15b0dbfdde3e778fa22481c0ef1c02268debebacff3ef350edce27e\"",
+      "pub const AddTwoInts_TYPE_HASH : String = \"RIHS01_e118de6bf5eeb66a2491b5bda11202e7b68f198d6f67922cf30364858239c81a\"",
     ),
   )
 }
@@ -92,7 +92,7 @@ test "ROS service hash includes the generated event type" {
   assert_eq(
     definition.type_hash(),
     Ok(
-      "RIHS01_baab5d12c15b0dbfdde3e778fa22481c0ef1c02268debebacff3ef350edce27e",
+      "RIHS01_e118de6bf5eeb66a2491b5bda11202e7b68f198d6f67922cf30364858239c81a",
     ),
   )
 }

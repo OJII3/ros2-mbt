@@ -209,11 +209,12 @@ pub fn ServiceInfo::types(Self) -> Array[String]
 pub struct ServiceOptions {
   // private fields
 }
-pub fn ServiceOptions::new(String, String, String, String, Qos) -> Self
+pub fn ServiceOptions::new(String, String, String, String, Qos, service_type_hash? : String) -> Self
 pub fn ServiceOptions::qos(Self) -> Qos
 pub fn ServiceOptions::request_type_hash(Self) -> String
 pub fn ServiceOptions::response_type_hash(Self) -> String
 pub fn ServiceOptions::service_name(Self) -> String
+pub fn ServiceOptions::service_type_hash(Self) -> String
 pub fn ServiceOptions::type_name(Self) -> String
 
 #derive(Eq, @debug.Debug)

@@ -118,3 +118,47 @@ test "typed ROS service descriptor rejects mismatched message identities" {
     is Err(_),
   )
 }
+
+///|
+test "typed ROS service descriptor carries and validates the service type hash" {
+  let request_type = add_two_ints_request_type()
+  let response_type = add_two_ints_response_type()
+  let service_hash = "RIHS01_e118de6bf5eeb66a2491b5bda11202e7b68f198d6f67922cf30364858239c81a"
+  let service_type = @endpoints.RosServiceType::from_name(
+    "/add_two_ints",
+    "example_interfaces",
+    "AddTwoInts",
+    request_type,
+    response_type,
+    service_type_hash=service_hash,
+  ).unwrap()
+  assert_eq(service_type.service_type_hash(), service_hash)
+  let unhashed = @endpoints.RosServiceType::from_name(
+    "/add_two_ints", "example_interfaces", "AddTwoInts", request_type, response_type,
+  ).unwrap()
+  assert_eq(unhashed.service_type_hash(), "")
+
+  let descriptor = @endpoints.RosService::from_name(
+    "/add_two_ints", "example_interfaces", "AddTwoInts",
+  ).unwrap()
+  assert_eq(
+    @endpoints.RosServiceType::new(
+      descriptor,
+      request_type,
+      response_type,
+      service_type_hash=service_hash,
+    )
+    .unwrap()
+    .service_type_hash(),
+    service_hash,
+  )
+  assert_true(
+    @endpoints.RosServiceType::new(
+      descriptor,
+      request_type,
+      response_type,
+      service_type_hash="not-a-rihs01-hash",
+    )
+    is Err(_),
+  )
+}

@@ -180,6 +180,9 @@ pub fn AddTwoIntsResponse::type_support() -> Result[
 }
 
 ///|
+pub const AddTwoInts_TYPE_HASH : String = "RIHS01_e118de6bf5eeb66a2491b5bda11202e7b68f198d6f67922cf30364858239c81a"
+
+///|
 pub fn add_two_ints_service_type() -> Result[
   @ros.RosServiceType[AddTwoIntsRequest, AddTwoIntsResponse],
   @errors.RosError,
@@ -193,6 +196,11 @@ pub fn add_two_ints_service_type() -> Result[
     Err(message) => return Err(message)
   }
   @ros.RosServiceType::from_name(
-    "/add_two_ints", "example_interfaces", "AddTwoInts", request_type, response_type,
+    "/add_two_ints",
+    "example_interfaces",
+    "AddTwoInts",
+    request_type,
+    response_type,
+    service_type_hash=AddTwoInts_TYPE_HASH,
   )
 }

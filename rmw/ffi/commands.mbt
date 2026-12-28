@@ -462,6 +462,7 @@ fn cmd_create_service(state : RmwState, cmd : Int64) -> Unit {
     decode_bytes(cmd_in_str(cmd, 2)),
     decode_bytes(cmd_in_str(cmd, 3)),
     qos,
+    service_type_hash=decode_bytes(cmd_in_str(cmd, 4)),
   )
   match node.participant.create_service(options) {
     Ok(handle) => {
@@ -520,6 +521,7 @@ fn cmd_create_client(state : RmwState, cmd : Int64) -> Unit {
     decode_bytes(cmd_in_str(cmd, 2)),
     decode_bytes(cmd_in_str(cmd, 3)),
     qos,
+    service_type_hash=decode_bytes(cmd_in_str(cmd, 4)),
   )
   match node.participant.create_client(options) {
     Ok(handle) => {

@@ -25,7 +25,8 @@ fn rosidl_hash_primitive_type_id(
     "uint64" => Ok(9)
     "float32" => Ok(10)
     "float64" => Ok(11)
-    "char" => Ok(13)
+    // ROS type descriptions normalize char to uint8.
+    "char" => Ok(3)
     "bool" => Ok(15)
     "byte" => Ok(16)
     "string" => Ok(17)

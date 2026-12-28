@@ -583,6 +583,67 @@ test "DdsCore service options and unknown ids are validated" {
 }
 
 ///|
+test "DdsCore service options validate the service type hash and expose it in the graph" {
+  let peer = core_service_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  let bad_service_hash = @rmw.ServiceOptions::new(
+    "/add_two_ints",
+    "example_interfaces/srv/AddTwoInts",
+    "",
+    "",
+    @rmw.Qos::services_default(),
+    service_type_hash="not-a-rihs01-hash",
+  )
+  match peer.core.create_client(bad_service_hash, 0L) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("an invalid service type hash must be rejected")
+  }
+  match peer.core.create_service(bad_service_hash, 0L) {
+    Err(error) => assert_eq(error.kind(), InvalidArgument)
+    Ok(_) => fail("an invalid service type hash must be rejected")
+  }
+  let service_hash = "RIHS01_e118de6bf5eeb66a2491b5bda11202e7b68f198d6f67922cf30364858239c81a"
+  let client_options = @rmw.ServiceOptions::new(
+    "/add_two_ints",
+    "example_interfaces/srv/AddTwoInts",
+    "",
+    "",
+    @rmw.Qos::services_default(),
+    service_type_hash=service_hash,
+  )
+  let service_options = @rmw.ServiceOptions::new(
+    "/add_two_ints",
+    "example_interfaces/srv/AddTwoInts",
+    "",
+    "",
+    @rmw.Qos::services_default(),
+    service_type_hash=service_hash,
+  )
+  let client_id = peer.core.create_client(client_options, 0L).unwrap()
+  let service_id = peer.core.create_service(service_options, 0L).unwrap()
+  let local_endpoints = peer.core.local_endpoints()
+  assert_eq(local_endpoints.length(), 4)
+  for endpoint in local_endpoints {
+    assert_eq(endpoint.service_type_hash(), Ok(Some(service_hash)))
+  }
+  let graph = peer.core.graph()
+  let clients = graph.clients_info_by_service("/add_two_ints")
+  assert_eq(clients.length(), 1)
+  assert_eq(clients[0].type_hash(), service_hash)
+  let services = graph.services_info_by_service("/add_two_ints")
+  assert_eq(services.length(), 1)
+  assert_eq(services[0].type_hash(), service_hash)
+  peer.core.close_client(client_id).unwrap()
+  peer.core.close_service(service_id).unwrap()
+  peer.core.close(1000L).unwrap()
+}
+
+///|
 test "DdsCore service request deadline expiry emits an event and drops late responses" {
   let (client, server, client_id, service_id) = core_service_test_matched(
     @rtps_core.VendorId::new(1, 15),

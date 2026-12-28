@@ -282,9 +282,13 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 
 - The API is experimental and may change between minor releases before 1.0.
 - Only the native backend is supported by the transport layer.
-- ROS graph interoperability is partial; full graph parity is not implemented.
-  Service graph entries are paired from discovered request/response endpoints
-  and currently carry an empty type hash.
+- ROS graph interoperability is partial. Service graph entries are paired from
+  discovered request/response endpoints and carry the service-level type hash
+  advertised in `sertypehash=` USER_DATA, so local entries and entries from
+  peers that advertise it are populated; Jazzy peers advertise only the
+  per-endpoint `typehash=` entry, leaving remote Jazzy-originated service graph
+  entries empty. Node enclaves are reported as `/`, endpoints with unsupported
+  QoS are omitted from the graph, and the graph queries ignore `no_demangle`.
 - TRANSIENT and PERSISTENT durability are unsupported; only volatile and
   transient-local durability are modeled, remote endpoints advertising them are
   rejected in QoS conversion/matching and omitted from the graph, and user

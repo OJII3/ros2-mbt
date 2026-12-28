@@ -259,6 +259,8 @@ pub fn qos_user_data(Bytes) -> @core.Parameter
 
 pub fn qos_user_data_type_hash(String) -> @core.Parameter
 
+pub fn qos_user_data_type_hashes(String, String) -> @core.Parameter
+
 pub fn reliable_control_count_is_new(UInt32?, UInt32) -> Bool
 
 pub fn sender_control_count(@discovery.DiscoverySender) -> Int32

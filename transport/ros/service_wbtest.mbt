@@ -586,3 +586,24 @@ async test "service server discard_request releases a taken request token" {
     ignore(client_node.close())
   })
 }
+
+///|
+async test "service graph entries expose the service type hash" {
+  let node = test_node(36U, "/service_hash", "node")
+  let service_hash = "RIHS01_e118de6bf5eeb66a2491b5bda11202e7b68f198d6f67922cf30364858239c81a"
+  let service_type = test_add_two_ints_service_type(
+    service_type_hash=service_hash,
+  )
+  let client = node.create_service_client_for(service_type).unwrap()
+  let server = node.create_service_server_for(service_type).unwrap()
+  let graph = node.graph()
+  let clients = graph.clients_info_by_service("/add_two_ints")
+  assert_eq(clients.length(), 1)
+  assert_eq(clients[0].type_hash(), service_hash)
+  let services = graph.services_info_by_service("/add_two_ints")
+  assert_eq(services.length(), 1)
+  assert_eq(services[0].type_hash(), service_hash)
+  client.close().unwrap()
+  server.close().unwrap()
+  ignore(node.close())
+}

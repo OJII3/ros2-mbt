@@ -175,6 +175,25 @@ pub fn qos_user_data_type_hash(type_hash : String) -> @core.Parameter {
 }
 
 ///|
+/// Construct ROS 2's USER_DATA value advertising endpoint and service-level
+/// type hashes. Each non-empty argument contributes its `typehash=` or
+/// `sertypehash=` entry; when both are empty the resulting USER_DATA value is
+/// empty and callers should omit the parameter instead.
+pub fn qos_user_data_type_hashes(
+  type_hash : String,
+  service_type_hash : String,
+) -> @core.Parameter {
+  let mut value = ""
+  if type_hash != "" {
+    value += "typehash=" + type_hash + ";"
+  }
+  if service_type_hash != "" {
+    value += "sertypehash=" + service_type_hash + ";"
+  }
+  qos_user_data(@utf8.encode(value))
+}
+
+///|
 pub fn qos_latency_budget(
   seconds : Int32,
   nanoseconds : UInt32,
