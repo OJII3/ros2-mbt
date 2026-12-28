@@ -973,7 +973,8 @@ pub fn DdsCore::take_request_now_with_info(
 /// Take the oldest unexpired pending request at `now_ms`.
 ///
 /// Errors match `take_request_now`; requests whose lifespan elapsed at
-/// `now_ms` are discarded.
+/// `now_ms` are discarded. Updates the core's last clock time to `now_ms`,
+/// which later calls that omit a time use.
 pub fn DdsCore::take_request_now_with_info_at(
   self : DdsCore,
   service_id : UInt64,
@@ -1271,6 +1272,8 @@ pub fn DdsCore::service_pending_request_count(
 
 ///|
 /// Return the number of unexpired pending requests at `now_ms`.
+/// Updates the core's last clock time to `now_ms`, which later calls that omit
+/// a time use.
 pub fn DdsCore::service_pending_request_count_at(
   self : DdsCore,
   id : UInt64,
@@ -1299,6 +1302,8 @@ pub fn DdsCore::client_pending_response_count(
 
 ///|
 /// Return the number of unexpired pending responses at `now_ms`.
+/// Updates the core's last clock time to `now_ms`, which later calls that omit
+/// a time use.
 pub fn DdsCore::client_pending_response_count_at(
   self : DdsCore,
   id : UInt64,
@@ -1522,12 +1527,9 @@ fn DdsCore::handle_service_client_response(
   if client.closed {
     return
   }
-  let lifespan_ns = core_effective_lifespan_ns(
-    self.subscription_lifespan_ns(client.response_subscription_id),
-    target.remote_lifespan_ns,
-  )
   let expires_at_ns = core_source_expires_at_ns(
-    source_timestamp_ns, lifespan_ns,
+    source_timestamp_ns,
+    self.subscription_lifespan_ns(client.response_subscription_id),
   )
   if core_expired_at(expires_at_ns, now_ms) {
     return
@@ -1611,12 +1613,9 @@ fn DdsCore::handle_service_server_request(
   if server.closed {
     return
   }
-  let lifespan_ns = core_effective_lifespan_ns(
-    self.subscription_lifespan_ns(server.request_subscription_id),
-    target.remote_lifespan_ns,
-  )
   let expires_at_ns = core_source_expires_at_ns(
-    source_timestamp_ns, lifespan_ns,
+    source_timestamp_ns,
+    self.subscription_lifespan_ns(server.request_subscription_id),
   )
   if core_expired_at(expires_at_ns, now_ms) {
     return

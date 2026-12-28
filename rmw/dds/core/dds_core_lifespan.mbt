@@ -59,20 +59,6 @@ fn core_sedp_lifespan_ns(qos : @rtps_discovery.SedpQos) -> Int64? {
 }
 
 ///|
-fn core_effective_lifespan_ns(
-  local_lifespan_ns : Int64?,
-  remote_lifespan_ns : Int64?,
-) -> Int64? {
-  match (local_lifespan_ns, remote_lifespan_ns) {
-    (None, None) => None
-    (Some(value), None) => Some(value)
-    (None, Some(value)) => Some(value)
-    (Some(local_value), Some(remote_value)) =>
-      Some(local_value.min(remote_value))
-  }
-}
-
-///|
 fn core_source_expires_at_ns(
   source_timestamp_ns : Int64,
   lifespan_ns : Int64?,
@@ -206,25 +192,65 @@ fn DdsCore::expire_publisher_lifespan(
     None => return
   }
   let cutoff_ns = core_lifespan_cutoff_ns(now_ms, lifespan_ns)
-  let retained : Array[CorePublisherSample] = []
+  let mut has_expired = false
   for sample in publisher.history {
-    if core_ms_to_ns(sample.write_time_ms) > cutoff_ns {
-      retained.push(sample)
+    if core_ms_to_ns(sample.write_time_ms) <= cutoff_ns {
+      has_expired = true
+      break
     }
   }
-  publisher.history = retained
+  if has_expired {
+    let retained : Array[CorePublisherSample] = []
+    for sample in publisher.history {
+      if core_ms_to_ns(sample.write_time_ms) > cutoff_ns {
+        retained.push(sample)
+      }
+    }
+    publisher.history = retained
+  }
   for target in publisher.targets {
     match target.writer {
-      Reliable(state) => ignore(state.expire_history_before(cutoff_ns))
+      Reliable(state) => {
+        ignore(state.expire_history_before(cutoff_ns))
+        if state.history_length() == 0 {
+          target.next_heartbeat_ms = None
+        }
+      }
       BestEffort(_) => ()
     }
   }
 }
 
 ///|
+/// Whether any open local endpoint has a finite lifespan and therefore needs
+/// sample expiry work.
+fn core_has_finite_lifespan(self : DdsCore) -> Bool {
+  for publisher in self.publishers {
+    if !publisher.closed {
+      match publisher.lifespan_ns {
+        Some(_) => return true
+        None => ()
+      }
+    }
+  }
+  for subscription in self.subscriptions {
+    if !subscription.closed {
+      match subscription.lifespan_ns {
+        Some(_) => return true
+        None => ()
+      }
+    }
+  }
+  false
+}
+
+///|
 /// Remove samples whose lifespan elapsed at `now_ms` from publisher histories,
 /// remote target histories, subscription queues, and service queues.
 fn DdsCore::expire_lifespan(self : DdsCore, now_ms : Int64) -> Unit {
+  if !core_has_finite_lifespan(self) {
+    return
+  }
   for publisher in self.publishers {
     if !publisher.closed {
       self.expire_publisher_lifespan(publisher, now_ms)
@@ -232,7 +258,10 @@ fn DdsCore::expire_lifespan(self : DdsCore, now_ms : Int64) -> Unit {
   }
   for subscription in self.subscriptions {
     if !subscription.closed {
-      ignore(core_prune_subscription_queue(subscription, now_ms))
+      match subscription.lifespan_ns {
+        Some(_) => ignore(core_prune_subscription_queue(subscription, now_ms))
+        None => ()
+      }
     }
   }
   for client in self.service_clients {
@@ -249,6 +278,9 @@ fn DdsCore::expire_lifespan(self : DdsCore, now_ms : Int64) -> Unit {
 
 ///|
 fn lifespan_next_deadline_ms(self : DdsCore) -> Int64? {
+  if !core_has_finite_lifespan(self) {
+    return None
+  }
   let mut deadline : Int64? = None
   for publisher in self.publishers {
     if publisher.closed {
@@ -288,6 +320,10 @@ fn lifespan_next_deadline_ms(self : DdsCore) -> Int64? {
     if subscription.closed {
       continue
     }
+    match subscription.lifespan_ns {
+      None => continue
+      Some(_) => ()
+    }
     for sample in subscription.queue {
       match sample.expires_at_ns {
         Some(expires_at_ns) =>
@@ -303,6 +339,9 @@ fn lifespan_next_deadline_ms(self : DdsCore) -> Int64? {
     if client.closed {
       continue
     }
+    if client.responses.length() == 0 {
+      continue
+    }
     for response in client.responses {
       match response.expires_at_ns {
         Some(expires_at_ns) =>
@@ -316,6 +355,9 @@ fn lifespan_next_deadline_ms(self : DdsCore) -> Int64? {
   }
   for server in self.service_servers {
     if server.closed {
+      continue
+    }
+    if server.pending_requests.length() == 0 {
       continue
     }
     for request in server.pending_requests {

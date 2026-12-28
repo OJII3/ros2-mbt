@@ -329,9 +329,13 @@ pub fn DdsCore::on_deadline(
                     self.emit_endpoint_error(publisher.id, message)
                 }
               }
-              target.next_heartbeat_ms = Some(
-                now_ms + self.config.heartbeat_interval_ms,
-              )
+              if state.history_length() == 0 {
+                target.next_heartbeat_ms = None
+              } else {
+                target.next_heartbeat_ms = Some(
+                  now_ms + self.config.heartbeat_interval_ms,
+                )
+              }
             }
             _ => ()
           }
@@ -619,6 +623,8 @@ pub fn DdsCore::subscription_queue_length(
 ///|
 /// Return the number of unexpired queued samples for a local subscription at
 /// `now_ms`, discarding samples whose lifespan elapsed at `now_ms`.
+/// Updates the core's last clock time to `now_ms`, which later calls that omit
+/// a time use.
 pub fn DdsCore::subscription_queue_length_at(
   self : DdsCore,
   id : UInt64,

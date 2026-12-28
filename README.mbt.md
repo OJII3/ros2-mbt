@@ -243,14 +243,22 @@ accumulate.
 
 The DDS backend supports only XCDR1 data representation, and service and
 client endpoints accept only `@rmw.Qos::services_default()` or the parameters
-profile (reliable, volatile, keep-last depth 1000); other service QoS profiles
-fail to create. KEEP_ALL publisher
+profile (reliable, volatile, keep-last depth 1000), with any lifespan; other
+service QoS profiles fail to create. KEEP_ALL publisher
 histories and subscriptions are bounded and report `CapacityExceeded` on
 overflow. QoS compatibility follows the ROS 2 offered/requested rules defined
 once in `qos/spec` and proved with `moon prove`; deadline and liveliness lease
 durations use the three-state match model in `duration/spec`. Endpoints also
 match by RIHS01 type hash: when both sides have a hash they must be equal, and
 a missing hash matches any.
+
+Finite lifespan QoS is supported for topic endpoints and accepted for service
+endpoints. Expiration is measured from each sample's source timestamp against
+the receiving or sending endpoint's own lifespan; remote endpoints' advertised
+lifespan is not applied to received samples. Expired samples are removed from
+publisher history and from subscription and service request/response queues;
+the driver enforces expiration at its millisecond-resolution deadline.
+Lifespan does not participate in QoS compatibility matching.
 
 ### Service requests
 
@@ -284,11 +292,15 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 - Only the native backend is supported by the transport layer.
 - ROS graph interoperability is partial. Service graph entries are paired from
   discovered request/response endpoints and carry the service-level type hash
-  advertised in `sertypehash=` USER_DATA, so local entries and entries from
-  peers that advertise it are populated; Jazzy peers advertise only the
-  per-endpoint `typehash=` entry, leaving remote Jazzy-originated service graph
-  entries empty. Node enclaves are reported as `/`, endpoints with unsupported
-  QoS are omitted from the graph, and the graph queries ignore `no_demangle`.
+  advertised in `sertypehash=` USER_DATA. Local entries are populated when the
+  service endpoint is created with a service-level hash through
+  `RosServiceType` or `ServiceOptions`; the internal services created by action
+  clients, action servers, and the parameter client do not propagate one, so
+  those local entries are empty. Peers that advertise `sertypehash=` populate
+  remote entries; Jazzy peers advertise only the per-endpoint `typehash=`
+  entry, leaving remote Jazzy-originated service graph entries empty. Node
+  enclaves are reported as `/`, endpoints with unsupported QoS are omitted from
+  the graph, and the graph queries ignore `no_demangle`.
 - TRANSIENT and PERSISTENT durability are unsupported; only volatile and
   transient-local durability are modeled, remote endpoints advertising them are
   rejected in QoS conversion/matching and omitted from the graph, and user

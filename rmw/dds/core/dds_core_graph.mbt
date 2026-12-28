@@ -137,7 +137,6 @@ fn DdsCore::replay_pending_publishers(
       if !target.pending_replay {
         continue
       }
-      target.pending_replay = false
       let mut target_replayed = false
       for sample in samples {
         let timestamp_ns = core_ms_to_ns(sample.write_time_ms)
@@ -205,6 +204,7 @@ fn DdsCore::replay_pending_publishers(
           }
         }
       }
+      target.pending_replay = false
       if target_replayed {
         replayed = true
         match target.writer {

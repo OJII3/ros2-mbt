@@ -46,7 +46,6 @@ priv struct CoreReaderTarget {
   endpoint_guid : @rtps_core.Guid
   mut destinations : Array[@rtps_core.Locator]
   reader : CoreReader
-  remote_lifespan_ns : Int64?
 }
 
 ///|

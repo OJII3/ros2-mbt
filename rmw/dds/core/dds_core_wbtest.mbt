@@ -1292,7 +1292,7 @@ test "DdsCore transient-local KEEP_ALL overflow rejects without advancing sequen
 }
 
 ///|
-test "DdsCore finite publisher lifespan expires queued and retained samples" {
+test "DdsCore finite publisher lifespan expires retained samples without clearing reader queue" {
   let pub_qos = @rmw.Qos::reliable(depth=4).with_lifespan(
     @rmw.Duration::from_seconds(1),
   )
@@ -1309,8 +1309,8 @@ test "DdsCore finite publisher lifespan expires queued and retained samples" {
   core_test_deliver(a, b, 2000L)
   b.core.on_deadline(3000L).unwrap()
   a.core.on_deadline(3000L).unwrap()
-  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 0)
-  assert_true(b.core.take_now(sub_id).unwrap() is None)
+  assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 1)
+  assert_eq(core_test_take_now(b.core, sub_id), Some(b"stale"))
   assert_eq(a.core.publisher_history_length(pub_id).unwrap(), 0)
   a.core.close(4000L).unwrap()
   b.core.close(4000L).unwrap()
@@ -1345,15 +1345,33 @@ test "DdsCore finite subscription lifespan drops samples by source timestamp" {
 }
 
 ///|
-test "DdsCore finite remote publisher lifespan drops late-arriving samples" {
+test "DdsCore finite subscription lifespan drops late-arriving samples" {
   let (a, b, pub_id, sub_id) = core_test_matched(
-    @rmw.Qos::reliable(depth=4).with_lifespan(@rmw.Duration::from_seconds(1)),
     @rmw.Qos::reliable(depth=4),
+    @rmw.Qos::reliable(depth=4).with_lifespan(@rmw.Duration::from_seconds(1)),
     60,
   )
   a.core.publish(pub_id, b"expired", 1000L).unwrap()
   core_test_deliver(a, b, 2500L)
   assert_eq(b.core.subscription_queue_length(sub_id).unwrap(), 0)
+  a.core.close(3000L).unwrap()
+  b.core.close(3000L).unwrap()
+}
+
+///|
+test "DdsCore remote finite publisher lifespan does not expire subscription cache" {
+  let pub_qos = @rmw.Qos::reliable(depth=4).with_lifespan(
+    @rmw.Duration::from_seconds(1),
+  )
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    pub_qos,
+    @rmw.Qos::reliable(depth=4),
+    60,
+  )
+  a.core.publish(pub_id, b"late", 1000L).unwrap()
+  core_test_deliver(a, b, 2500L)
+  assert_eq(b.core.subscription_queue_length_at(sub_id, 2500L).unwrap(), 1)
+  assert_eq(core_test_take_now(b.core, sub_id), Some(b"late"))
   a.core.close(3000L).unwrap()
   b.core.close(3000L).unwrap()
 }

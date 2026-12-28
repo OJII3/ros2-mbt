@@ -1074,3 +1074,144 @@ test "DdsCore service endpoints accept finite lifespan and keep profile limits" 
   client.core.close(1000L).unwrap()
   server.core.close(1000L).unwrap()
 }
+
+///|
+test "DdsCore service finite lifespan drops expired requests and responses" {
+  let client = core_service_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  let server = core_service_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    core_test_discovery_locator(1U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  client.core.start(0L).unwrap()
+  server.core.start(0L).unwrap()
+  core_test_pump(client, server, 0L)
+  let qos = @rmw.Qos::services_default().with_lifespan(
+    @rmw.Duration::from_seconds(1),
+  )
+  let options = @rmw.ServiceOptions::new(
+    "/finite_lifespan_service", "example_interfaces/srv/AddTwoInts", "", "", qos,
+  )
+  let client_id = client.core.create_client(options, 0L).unwrap()
+  let service_id = server.core.create_service(options, 0L).unwrap()
+  core_test_pump(client, server, 0L)
+  ignore(client.core.take_events())
+  ignore(server.core.take_events())
+  let _stale_token = client.core
+    .request(client_id, b"stale request", 1000L)
+    .unwrap()
+  core_test_pump(client, server, 2500L)
+  assert_eq(
+    server.core.service_pending_request_count_at(service_id, 2500L).unwrap(),
+    0,
+  )
+  assert_true(
+    server.core.take_request_now_with_info_at(service_id, 2500L).unwrap()
+    is None,
+  )
+  let token = client.core.request(client_id, b"fresh request", 3000L).unwrap()
+  core_test_pump(client, server, 3000L)
+  let request = match
+    server.core.take_request_now_with_info_at(service_id, 3000L).unwrap() {
+    Some(value) => value
+    None => fail("expected the fresh request to reach the service server")
+  }
+  assert_eq(request.request().payload(), b"fresh request")
+  server.core
+  .respond(service_id, request.request(), b"stale response", 3000L)
+  .unwrap()
+  core_test_pump(server, client, 4500L)
+  assert_eq(
+    client.core.client_pending_response_count_at(client_id, 4500L).unwrap(),
+    0,
+  )
+  assert_true(
+    client.core.take_response_now(client_id, token, 4500L).unwrap() is None,
+  )
+  client.core.close(5000L).unwrap()
+  server.core.close(5000L).unwrap()
+}
+
+///|
+test "DdsCore service lifespan prunes queues at query time and schedules deadline" {
+  let client = core_service_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  let server = core_service_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    core_test_discovery_locator(1U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  client.core.start(0L).unwrap()
+  server.core.start(0L).unwrap()
+  core_test_pump(client, server, 0L)
+  let qos = @rmw.Qos::services_default().with_lifespan(
+    @rmw.Duration::new(0UL, 500_000_000UL),
+  )
+  let options = @rmw.ServiceOptions::new(
+    "/finite_lifespan_service", "example_interfaces/srv/AddTwoInts", "", "", qos,
+  )
+  let client_id = client.core.create_client(options, 0L).unwrap()
+  let service_id = server.core.create_service(options, 0L).unwrap()
+  core_test_pump(client, server, 0L)
+  client.core.on_deadline(1000L).unwrap()
+  server.core.on_deadline(1000L).unwrap()
+  let _first_token = client.core
+    .request(client_id, b"first request", 1100L)
+    .unwrap()
+  core_test_pump(client, server, 1100L)
+  assert_eq(server.core.next_deadline_ms().unwrap(), 1600L)
+  assert_eq(
+    server.core.service_pending_request_count_at(service_id, 1599L).unwrap(),
+    1,
+  )
+  assert_true(
+    server.core.take_request_now_with_info_at(service_id, 1600L).unwrap()
+    is None,
+  )
+  assert_eq(
+    server.core.service_pending_request_count_at(service_id, 1600L).unwrap(),
+    0,
+  )
+  let token = client.core.request(client_id, b"second request", 2000L).unwrap()
+  core_test_pump(client, server, 2000L)
+  let request = match
+    server.core.take_request_now_with_info_at(service_id, 2000L).unwrap() {
+    Some(value) => value
+    None => fail("expected the second request to reach the service server")
+  }
+  server.core
+  .respond(service_id, request.request(), b"response", 2000L)
+  .unwrap()
+  core_test_pump(server, client, 2000L)
+  client.core.on_deadline(2000L).unwrap()
+  client.core.on_deadline(2100L).unwrap()
+  assert_eq(client.core.next_deadline_ms().unwrap(), 2500L)
+  assert_eq(
+    client.core.client_pending_response_count_at(client_id, 2499L).unwrap(),
+    1,
+  )
+  assert_eq(
+    client.core.client_pending_response_count_at(client_id, 2500L).unwrap(),
+    0,
+  )
+  assert_true(
+    client.core.take_response_now(client_id, token, 2500L).unwrap() is None,
+  )
+  client.core.close(3000L).unwrap()
+  server.core.close(3000L).unwrap()
+}

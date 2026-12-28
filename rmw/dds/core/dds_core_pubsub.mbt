@@ -1002,10 +1002,6 @@ fn DdsCore::create_reader_target(
   }
   let remote_guid = publication.endpoint_guid()
   let remote_prefix = remote_guid.prefix()
-  let remote_lifespan_ns = match publication.qos() {
-    Ok(remote_qos) => core_sedp_lifespan_ns(remote_qos)
-    Err(_) => None
-  }
   let local_prefix = self.participant_guid().prefix()
   let vendor_id = self.vendor_id()
   let reader = if subscription.sedp_qos.reliability() ==
@@ -1033,7 +1029,7 @@ fn DdsCore::create_reader_target(
       }),
     )
   }
-  Ok({ endpoint_guid: remote_guid, destinations, reader, remote_lifespan_ns, })
+  Ok({ endpoint_guid: remote_guid, destinations, reader, })
 }
 
 ///|
@@ -1291,6 +1287,8 @@ pub fn DdsCore::take_now_with_info(
 ///|
 /// Take the oldest unexpired sample for the local clock `now_ms`, discarding
 /// samples whose lifespan elapsed at `now_ms`. Errors match `take_now`.
+/// Updates the core's last clock time to `now_ms`, which later calls that omit
+/// a time use.
 pub fn DdsCore::take_now_with_info_at(
   self : DdsCore,
   id : UInt64,
@@ -1782,12 +1780,9 @@ fn DdsCore::deliver_subscription_sample(
           let info = core_sample_info(
             data, target, source_timestamp_ns, reception_timestamp_ns,
           )
-          let lifespan_ns = core_effective_lifespan_ns(
-            subscription.lifespan_ns,
-            target.remote_lifespan_ns,
-          )
           let expires_at_ns = core_source_expires_at_ns(
-            source_timestamp_ns, lifespan_ns,
+            source_timestamp_ns,
+            subscription.lifespan_ns,
           )
           if core_expired_at(expires_at_ns, now_ms) {
             Ok(false)
@@ -1851,6 +1846,9 @@ fn DdsCore::handle_writer_control(
             Ok(_) => ()
             Err(message) => return Err(message)
           }
+          if state.history_length() == 0 {
+            target.next_heartbeat_ms = None
+          }
         }
       }
       NackFrag => {
@@ -1876,6 +1874,9 @@ fn DdsCore::handle_writer_control(
           match state.commit_control_plan(plan) {
             Ok(_) => ()
             Err(message) => return Err(message)
+          }
+          if state.history_length() == 0 {
+            target.next_heartbeat_ms = None
           }
         }
       }
