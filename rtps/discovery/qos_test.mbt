@@ -84,6 +84,29 @@ test "RTPS QoS helper encodes ROS type hash user data" {
 }
 
 ///|
+test "RTPS QoS helper combines endpoint and service type hash user data" {
+  let type_hash = "RIHS01_df668c740482bbd48fb39d76a70dfd4bd59db1288021743503259e948f6b1a18"
+  let service_type_hash = "RIHS01_e118de6bf5eeb66a2491b5bda11202e7b68f198d6f67922cf30364858239c81a"
+  let both = @discovery.qos_user_data_type_hashes(type_hash, service_type_hash)
+  assert_eq(both.id(), @core.PID_USER_DATA)
+  assert_eq(
+    both.value(),
+    @utf8.encode(
+      "typehash=" + type_hash + ";sertypehash=" + service_type_hash + ";",
+    ),
+  )
+  assert_eq(
+    @discovery.qos_user_data_type_hashes("", service_type_hash).value(),
+    @utf8.encode("sertypehash=" + service_type_hash + ";"),
+  )
+  assert_eq(
+    @discovery.qos_user_data_type_hashes(type_hash, "").value(),
+    @utf8.encode("typehash=" + type_hash + ";"),
+  )
+  assert_eq(@discovery.qos_user_data_type_hashes("", "").value(), b"")
+}
+
+///|
 test "SedpQos presets configure standard reliability and volatile durability" {
   let reliable_qos = @discovery.SedpQos::reliable()
   assert_eq(reliable_qos.reliability(), @discovery.RELIABILITY_RELIABLE)

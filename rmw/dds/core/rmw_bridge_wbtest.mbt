@@ -668,33 +668,157 @@ test "rmw graph aligns service QoS profiles with reader and writer GIDs" {
 }
 
 ///|
-test "rmw graph reports an empty service type hash" {
+fn bridge_service_type_hash(
+  request_endpoint_hash : String,
+  response_endpoint_hash : String,
+  request_service_hash : String,
+  response_service_hash : String,
+) -> String raise {
   let prefix = @rtps_core.GuidPrefix::from_array([
     105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
   ]).unwrap()
   let service = @ros_endpoints.RosService::from_name(
     "/hash_service", "example_interfaces", "Hash",
   ).unwrap()
-  let request_guid = bridge_test_guid(prefix, 0x03)
-  let reply_guid = bridge_test_guid(prefix, 0x04)
-  let request_hash = "RIHS01_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-  let response_hash = "RIHS01_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
   let request = ros_service_request_to_sedp(
     service,
     Publication,
-    request_guid,
-    type_hash=request_hash,
+    bridge_test_guid(prefix, 0x03),
+    type_hash=request_endpoint_hash,
+    service_type_hash=request_service_hash,
   ).unwrap()
   let response = ros_service_response_to_sedp(
     service,
     Subscription,
-    reply_guid,
-    type_hash=response_hash,
+    bridge_test_guid(prefix, 0x04),
+    type_hash=response_endpoint_hash,
+    service_type_hash=response_service_hash,
   ).unwrap()
   let graph = rmw_graph_from_endpoints([], [request, response])
   let clients = graph.clients_info_by_service("/hash_service")
+  if clients.length() != 1 {
+    fail("expected one service client in the graph")
+  }
+  clients[0].type_hash()
+}
+
+///|
+test "rmw graph reports a service type hash from paired endpoints" {
+  let request_endpoint_hash = "RIHS01_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  let response_endpoint_hash = "RIHS01_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  let service_hash = "RIHS01_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  let conflicting_service_hash = "RIHS01_dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  assert_eq(
+    bridge_service_type_hash(
+      request_endpoint_hash, response_endpoint_hash, service_hash, service_hash,
+    ),
+    service_hash,
+  )
+  assert_eq(
+    bridge_service_type_hash(
+      request_endpoint_hash, response_endpoint_hash, service_hash, "",
+    ),
+    service_hash,
+  )
+  assert_eq(
+    bridge_service_type_hash(
+      request_endpoint_hash, response_endpoint_hash, "", service_hash,
+    ),
+    service_hash,
+  )
+  assert_eq(
+    bridge_service_type_hash(
+      request_endpoint_hash, response_endpoint_hash, service_hash, conflicting_service_hash,
+    ),
+    "",
+  )
+  assert_eq(
+    bridge_service_type_hash(
+      request_endpoint_hash, response_endpoint_hash, "", "",
+    ),
+    "",
+  )
+}
+
+///|
+test "rmw graph reports a server service type hash from paired endpoints" {
+  let prefix = @rtps_core.GuidPrefix::from_array([
+    116, 115, 114, 113, 112, 111, 110, 109, 108, 107, 106, 105,
+  ]).unwrap()
+  let service = @ros_endpoints.RosService::from_name(
+    "/server_hash_service", "example_interfaces", "Hash",
+  ).unwrap()
+  let service_hash = "RIHS01_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  let request = ros_service_request_to_sedp(
+    service,
+    Subscription,
+    bridge_test_guid(prefix, 0x03),
+    type_hash="RIHS01_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    service_type_hash=service_hash,
+  ).unwrap()
+  let response = ros_service_response_to_sedp(
+    service,
+    Publication,
+    bridge_test_guid(prefix, 0x04),
+    type_hash="RIHS01_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    service_type_hash=service_hash,
+  ).unwrap()
+  let graph = rmw_graph_from_endpoints([], [request, response])
+  let services = graph.services_info_by_service("/server_hash_service")
+  assert_eq(services.length(), 1)
+  assert_eq(services[0].type_hash(), service_hash)
+}
+
+///|
+test "rmw graph ignores malformed service type hash entries" {
+  let prefix = @rtps_core.GuidPrefix::from_array([
+    105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
+  ]).unwrap()
+  let service = @ros_endpoints.RosService::from_name(
+    "/malformed_hash_service", "example_interfaces", "Hash",
+  ).unwrap()
+  let endpoint_hash = "RIHS01_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  let request = ros_service_request_to_sedp(
+    service,
+    Publication,
+    bridge_test_guid(prefix, 0x03),
+    type_hash=endpoint_hash,
+  ).unwrap()
+  request.add_parameter(@rtps_discovery.qos_user_data(b"sertypehash="))
+  let response = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    bridge_test_guid(prefix, 0x04),
+    type_hash=endpoint_hash,
+  ).unwrap()
+  let graph = rmw_graph_from_endpoints([], [request, response])
+  let clients = graph.clients_info_by_service("/malformed_hash_service")
   assert_eq(clients.length(), 1)
   assert_eq(clients[0].type_hash(), "")
+
+  let non_utf8_request = ros_service_request_to_sedp(
+    service,
+    Publication,
+    bridge_test_guid(prefix, 0x05),
+    type_hash=endpoint_hash,
+  ).unwrap()
+  non_utf8_request.add_parameter(
+    @rtps_discovery.qos_user_data(b"sertypehash=\xFF;"),
+  )
+  let non_utf8_response = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    bridge_test_guid(prefix, 0x06),
+    type_hash=endpoint_hash,
+  ).unwrap()
+  let non_utf8_graph = rmw_graph_from_endpoints([], [
+    non_utf8_request, non_utf8_response,
+  ])
+  let non_utf8_clients = non_utf8_graph.clients_info_by_service(
+    "/malformed_hash_service",
+  )
+  assert_eq(non_utf8_clients.length(), 1)
+  assert_eq(non_utf8_clients[0].type_hash(), "")
 }
 
 ///|

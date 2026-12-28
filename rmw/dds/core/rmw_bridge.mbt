@@ -634,6 +634,32 @@ fn rmw_find_service_response(
 }
 
 ///|
+fn rmw_service_endpoint_type_hash(
+  request : @rtps_discovery.SedpEndpointData,
+  response : @rtps_discovery.SedpEndpointData,
+) -> String {
+  let request_hash = match request.service_type_hash() {
+    Ok(Some(value)) => Some(value)
+    _ => None
+  }
+  let response_hash = match response.service_type_hash() {
+    Ok(Some(value)) => Some(value)
+    _ => None
+  }
+  match (request_hash, response_hash) {
+    (Some(request_value), Some(response_value)) =>
+      if request_value == response_value {
+        request_value
+      } else {
+        ""
+      }
+    (Some(request_value), None) => request_value
+    (None, Some(response_value)) => response_value
+    (None, None) => ""
+  }
+}
+
+///|
 /// Build an `rmw::Graph` snapshot from ROS graph participants and DDS
 /// endpoints.
 ///
@@ -653,11 +679,13 @@ fn rmw_find_service_response(
 ///   is the response endpoint and the writer is the request endpoint; for a
 ///   service server the reader is the request endpoint and the writer is the
 ///   response endpoint.
-/// - A missing or malformed type hash is reported as an empty string. Service
-///   endpoint type hashes are always empty: the paired request and response
-///   endpoints advertise endpoint-specific type hashes, and newer ROS 2's
-///   service-level `sertypehash=` USER_DATA entry is not yet parsed or
-///   advertised.
+/// - A missing or malformed topic type hash is reported as an empty string.
+///   A service endpoint's type hash comes from the paired request and response
+///   endpoints' service-level `sertypehash=` USER_DATA entry: the request value
+///   is preferred, the response value is used when the request has none, and
+///   conflicting non-empty values yield an empty string. Peers that advertise
+///   only the endpoint-specific `typehash=` entry (ROS 2 Jazzy) therefore
+///   produce an empty service type hash.
 /// - Entries rejected by `rmw::Graph` insertion are skipped rather than
 ///   failing the snapshot.
 pub fn rmw_graph_from_endpoints(
@@ -746,7 +774,7 @@ pub fn rmw_graph_from_endpoints(
           kind,
           name,
           type_name,
-          "",
+          rmw_service_endpoint_type_hash(request, response),
           [reader_gid.to_bytes(), writer_gid.to_bytes()],
           [reader_qos, writer_qos],
         ),

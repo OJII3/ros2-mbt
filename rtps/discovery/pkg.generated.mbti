@@ -100,6 +100,8 @@ pub fn qos_user_data(Bytes) -> @core.Parameter
 
 pub fn qos_user_data_type_hash(String) -> @core.Parameter
 
+pub fn qos_user_data_type_hashes(String, String) -> @core.Parameter
+
 pub fn sender_control_count(DiscoverySender) -> Int32
 
 pub fn sender_control_counts(DiscoverySender, @core.GuidPrefix, SedpEndpointKind) -> (UInt32?, UInt32?)?
@@ -215,6 +217,7 @@ pub fn SedpEndpointData::not_equal(Self, Self) -> Bool
 pub fn SedpEndpointData::participant_guid(Self) -> @core.Guid
 pub fn SedpEndpointData::qos(Self) -> Result[SedpQos, @errors.RosError]
 pub fn SedpEndpointData::qos_compatible_with(Self, Self) -> Result[Bool, @errors.RosError]
+pub fn SedpEndpointData::service_type_hash(Self) -> Result[String?, @errors.RosError]
 pub fn SedpEndpointData::to_cdr_bytes(Self, vendor_id? : @core.VendorId) -> Result[Bytes, @errors.RosError]
 pub fn SedpEndpointData::to_data_submessage(Self, @core.EntityId, @core.EntityId, Int64, vendor_id? : @core.VendorId) -> Result[@core.DataSubmessage, @errors.RosError]
 pub fn SedpEndpointData::to_dispose_data_submessage(Self, @core.EntityId, @core.EntityId, Int64) -> @core.DataSubmessage

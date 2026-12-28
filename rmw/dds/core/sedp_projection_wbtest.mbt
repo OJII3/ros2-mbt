@@ -101,15 +101,63 @@ test "ROS topic and service projections omit an empty type hash" {
     Subscription,
     sedp_test_guid(0xC7),
     type_hash="",
+    service_type_hash="",
   ).unwrap()
   assert_eq(request.type_hash(), Ok(None))
+  assert_eq(request.service_type_hash(), Ok(None))
   let response = ros_service_response_to_sedp(
     service,
     Publication,
     sedp_test_guid(0xC2),
     type_hash="",
+    service_type_hash="",
   ).unwrap()
   assert_eq(response.type_hash(), Ok(None))
+  assert_eq(response.service_type_hash(), Ok(None))
+}
+
+///|
+test "ROS service projection advertises endpoint and service type hashes together" {
+  let service = @ros_endpoints.RosService::from_name(
+    "/add_two_ints", "example_interfaces", "AddTwoInts",
+  ).unwrap()
+  let request_hash = "RIHS01_1111111111111111111111111111111111111111111111111111111111111111"
+  let response_hash = "RIHS01_2222222222222222222222222222222222222222222222222222222222222222"
+  let service_hash = "RIHS01_e118de6bf5eeb66a2491b5bda11202e7b68f198d6f67922cf30364858239c81a"
+  let request = ros_service_request_to_sedp(
+    service,
+    Subscription,
+    sedp_test_guid(0xC7),
+    type_hash=request_hash,
+    service_type_hash=service_hash,
+  ).unwrap()
+  assert_eq(request.type_hash(), Ok(Some(request_hash)))
+  assert_eq(request.service_type_hash(), Ok(Some(service_hash)))
+  let response = ros_service_response_to_sedp(
+    service,
+    Publication,
+    sedp_test_guid(0xC2),
+    type_hash=response_hash,
+    service_type_hash=service_hash,
+  ).unwrap()
+  assert_eq(response.type_hash(), Ok(Some(response_hash)))
+  assert_eq(response.service_type_hash(), Ok(Some(service_hash)))
+  let service_hash_only = ros_service_request_to_sedp(
+    service,
+    Subscription,
+    sedp_test_guid(0xC8),
+    service_type_hash=service_hash,
+  ).unwrap()
+  assert_eq(service_hash_only.type_hash(), Ok(None))
+  assert_eq(service_hash_only.service_type_hash(), Ok(Some(service_hash)))
+  let endpoint_hash_only = ros_service_response_to_sedp(
+    service,
+    Publication,
+    sedp_test_guid(0xC3),
+    type_hash=response_hash,
+  ).unwrap()
+  assert_eq(endpoint_hash_only.type_hash(), Ok(Some(response_hash)))
+  assert_eq(endpoint_hash_only.service_type_hash(), Ok(None))
 }
 
 ///|

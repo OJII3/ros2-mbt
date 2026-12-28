@@ -15,6 +15,7 @@ fn ros_service_options(
   service : @ros_endpoints.RosService,
   request_type_hash : String,
   response_type_hash : String,
+  service_type_hash~ : String = "",
 ) -> @rmw.ServiceOptions {
   @rmw.ServiceOptions::new(
     service.ros_name(),
@@ -22,6 +23,7 @@ fn ros_service_options(
     request_type_hash,
     response_type_hash,
     @rmw.Qos::services_default(),
+    service_type_hash~,
   )
 }
 

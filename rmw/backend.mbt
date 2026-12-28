@@ -106,6 +106,7 @@ pub struct ServiceOptions {
   priv type_name : String
   priv request_type_hash : String
   priv response_type_hash : String
+  priv service_type_hash : String
   priv qos : Qos
 }
 
@@ -116,8 +117,16 @@ pub fn ServiceOptions::new(
   request_type_hash : String,
   response_type_hash : String,
   qos : Qos,
+  service_type_hash~ : String = "",
 ) -> ServiceOptions {
-  { service_name, type_name, request_type_hash, response_type_hash, qos, }
+  {
+    service_name,
+    type_name,
+    request_type_hash,
+    response_type_hash,
+    service_type_hash,
+    qos,
+  }
 }
 
 ///|
@@ -140,6 +149,12 @@ pub fn ServiceOptions::request_type_hash(self : ServiceOptions) -> String {
 /// Return the RIHS01 response type hash, or an empty string when unknown.
 pub fn ServiceOptions::response_type_hash(self : ServiceOptions) -> String {
   self.response_type_hash
+}
+
+///|
+/// Return the RIHS01 service-level type hash, or an empty string when unknown.
+pub fn ServiceOptions::service_type_hash(self : ServiceOptions) -> String {
+  self.service_type_hash
 }
 
 ///|

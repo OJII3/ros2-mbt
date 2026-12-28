@@ -2099,6 +2099,8 @@ rmw_service_t * rmw_create_service(
     mbt_ts_message_type_hash(&service->request_type_support);
   const char * response_hash =
     mbt_ts_message_type_hash(&service->response_type_support);
+  const char * service_hash =
+    mbt_ts_service_type_hash(&service->service_type_support);
   if (type_name == NULL) {
     rcutils_allocator_t allocator = rcutils_get_default_allocator();
     allocator.deallocate(service->service_name, allocator.state);
@@ -2121,6 +2123,7 @@ rmw_service_t * rmw_create_service(
   cmd->in_str[1] = type_name;
   cmd->in_str[2] = request_hash != NULL ? request_hash : "";
   cmd->in_str[3] = response_hash != NULL ? response_hash : "";
+  cmd->in_str[4] = service_hash != NULL ? service_hash : "";
   int32_t ret = mbt_rmw_cmd_run(cmd);
   if (ret != MBT_RET_OK) {
     mbt_set_cmd_error(cmd);
@@ -2250,6 +2253,8 @@ rmw_client_t * rmw_create_client(
     mbt_ts_message_type_hash(&client->request_type_support);
   const char * response_hash =
     mbt_ts_message_type_hash(&client->response_type_support);
+  const char * service_hash =
+    mbt_ts_service_type_hash(&client->service_type_support);
   if (type_name == NULL) {
     rcutils_allocator_t allocator = rcutils_get_default_allocator();
     allocator.deallocate(client->service_name, allocator.state);
@@ -2272,6 +2277,7 @@ rmw_client_t * rmw_create_client(
   cmd->in_str[1] = type_name;
   cmd->in_str[2] = request_hash != NULL ? request_hash : "";
   cmd->in_str[3] = response_hash != NULL ? response_hash : "";
+  cmd->in_str[4] = service_hash != NULL ? service_hash : "";
   int32_t ret = mbt_rmw_cmd_run(cmd);
   if (ret != MBT_RET_OK) {
     mbt_set_cmd_error(cmd);

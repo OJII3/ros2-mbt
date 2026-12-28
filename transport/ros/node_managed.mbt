@@ -26,6 +26,7 @@ pub fn RosNode::create_service_client(
   service : @ros_endpoints.RosService,
   request_type_hash? : String,
   response_type_hash? : String,
+  service_type_hash? : String,
   timeout_ms~ : Int32 = ROS_DEFAULT_DISCOVERY_TIMEOUT_MS,
 ) -> Result[RosServiceClient, @errors.RosError] {
   self.create_managed_endpoint_sync(
@@ -35,6 +36,7 @@ pub fn RosNode::create_service_client(
         service,
         request_type_hash,
         response_type_hash,
+        service_type_hash,
         timeout_ms,
       )
     },
@@ -53,6 +55,7 @@ pub fn[Req, Res] RosNode::create_service_client_for(
     service_type.service(),
     request_type_hash=service_type.request_type().type_hash(),
     response_type_hash=service_type.response_type().type_hash(),
+    service_type_hash=service_type.service_type_hash(),
     timeout_ms~,
   )
 }
@@ -63,6 +66,7 @@ pub fn RosNode::create_service_server(
   service : @ros_endpoints.RosService,
   request_type_hash? : String,
   response_type_hash? : String,
+  service_type_hash? : String,
 ) -> Result[RosServiceServer, @errors.RosError] {
   self.create_managed_endpoint_sync(
     fn() {
@@ -70,6 +74,7 @@ pub fn RosNode::create_service_server(
         service,
         request_type_hash,
         response_type_hash,
+        service_type_hash,
         self.participant,
       )
     },
@@ -87,6 +92,7 @@ pub fn[Req, Res] RosNode::create_service_server_for(
     service_type.service(),
     request_type_hash=service_type.request_type().type_hash(),
     response_type_hash=service_type.response_type().type_hash(),
+    service_type_hash=service_type.service_type_hash(),
   )
 }
 
