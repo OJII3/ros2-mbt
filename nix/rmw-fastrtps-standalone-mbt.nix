@@ -29,12 +29,12 @@ let
 
   rmwArchive = moon2nix.buildMoonPackage {
     name = "ros2-mbt-rmw-ffi";
-    version = "0.17.0";
+    version = "0.18.0";
 
     inherit src moonRegistryIndex;
     moonMod = {
       name = "OJII3/ros2-mbt";
-      version = "0.17.0";
+      version = "0.18.0";
       preferred-target = "native";
     };
     moonFlags = [ "rmw/ffi" ];
@@ -58,7 +58,7 @@ let
 in
 buildRosPackage {
   pname = "ros-jazzy-rmw-fastrtps-standalone-mbt";
-  version = "0.17.0";
+  version = "0.18.0";
 
   inherit src;
   sourceRoot = "source/ros2/rmw_fastrtps_standalone_mbt";
