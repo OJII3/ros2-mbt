@@ -1,76 +1,49 @@
 ///|
-fn validate_shared_ros_sedp_qos(
+/// Map a raw SEDP duration to the signed seconds and nanoseconds checked by
+/// the shared QoS rule. A DDS fraction is scaled to nanoseconds the same way
+/// `rmw_qos_from_sedp` scales it, and negative seconds stay negative so the
+/// shared rule rejects them.
+fn sedp_qos_duration_fields(
+  seconds : Int32,
+  fraction : UInt32,
+) -> (Int64, Int64) {
+  (
+    seconds.to_int64(),
+    ((fraction.to_uint64() * 1_000_000_000UL) >> 32).reinterpret_as_int64(),
+  )
+}
+
+///|
+/// Validate a ROS SEDP QoS value with the shared QoS rule.
+///
+/// The SEDP QoS parameters are mapped to the fields checked by
+/// `rmw/spec.validate_qos`, so the topic, service, and internal endpoint
+/// projections accept exactly the profiles that `rmw::Qos::validate` accepts.
+fn validate_ros_sedp_qos(
   qos : @rtps_discovery.SedpQos,
-  label : String,
 ) -> Result[Unit, @errors.RosError] {
-  if qos.history() != @rtps_discovery.HISTORY_KEEP_LAST &&
-    qos.history() != @rtps_discovery.HISTORY_KEEP_ALL {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "ROS " + label + " history QoS is invalid",
+  @rmw_spec.validate_qos(
+    @rmw_spec.QosFields::new(
+      reliability=qos.reliability(),
+      durability=qos.durability(),
+      history=qos.history(),
+      depth=qos.depth(),
+      liveliness=qos.liveliness(),
+      deadline=sedp_qos_duration_fields(
+        qos.deadline_seconds(),
+        qos.deadline_fraction(),
       ),
-    )
-  }
-  if qos.history() == @rtps_discovery.HISTORY_KEEP_LAST && qos.depth() <= 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "ROS " + label + " KEEP_LAST history depth must be positive",
+      lifespan=sedp_qos_duration_fields(
+        qos.lifespan_seconds(),
+        qos.lifespan_fraction(),
       ),
-    )
-  }
-  if qos.depth() < 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "ROS " + label + " history depth must not be negative",
+      liveliness_lease=sedp_qos_duration_fields(
+        qos.liveliness_lease_seconds(),
+        qos.liveliness_lease_fraction(),
       ),
-    )
-  }
-  let data_representations = qos.data_representation()
-  if data_representations.length() == 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "ROS " + label + " data representation must not be empty",
-      ),
-    )
-  }
-  for representation in data_representations {
-    if representation != @rtps_discovery.DATA_REPRESENTATION_XCDR1 {
-      return Err(
-        @errors.RosError::unsupported(
-          "ROS " + label + " CDR serialization currently supports only XCDR1",
-        ),
-      )
-    }
-  }
-  if qos.deadline_seconds() < 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "ROS " + label + " deadline QoS duration is invalid",
-      ),
-    )
-  }
-  if qos.liveliness() > @rtps_discovery.LIVELINESS_MANUAL_BY_TOPIC {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "ROS " + label + " liveliness QoS kind is invalid",
-      ),
-    )
-  }
-  if qos.liveliness_lease_seconds() < 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "ROS " + label + " liveliness lease duration is invalid",
-      ),
-    )
-  }
-  if qos.lifespan_seconds() < 0 {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "ROS " + label + " lifespan QoS duration is invalid",
-      ),
-    )
-  }
-  Ok(())
+      data_representation=FixedArray::from_array(qos.data_representation()),
+    ),
+  )
 }
 
 ///|
@@ -101,18 +74,7 @@ fn sedp_topic_endpoint(
   qos : @rtps_discovery.SedpQos,
   type_hash : String?,
 ) -> Result[@rtps_discovery.SedpEndpointData, @errors.RosError] {
-  if qos.reliability() != @rtps_discovery.RELIABILITY_BEST_EFFORT &&
-    qos.reliability() != @rtps_discovery.RELIABILITY_RELIABLE {
-    return Err(
-      @errors.RosError::invalid_argument("ROS topic reliability QoS is invalid"),
-    )
-  }
-  if qos.durability() > @rtps_discovery.DURABILITY_PERSISTENT {
-    return Err(
-      @errors.RosError::invalid_argument("ROS topic durability QoS is invalid"),
-    )
-  }
-  match validate_shared_ros_sedp_qos(qos, "topic") {
+  match validate_ros_sedp_qos(qos) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
@@ -212,7 +174,7 @@ fn ros_service_endpoint_to_sedp(
       ),
     )
   }
-  match validate_shared_ros_sedp_qos(qos, "service") {
+  match validate_ros_sedp_qos(qos) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }

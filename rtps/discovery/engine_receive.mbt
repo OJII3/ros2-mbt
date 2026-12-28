@@ -1,13 +1,19 @@
 ///|
+/// Decode one datagram into effects, advancing the clock to `now_ms` first.
+///
+/// A submessage the engine rejects is recorded in `errors` and the remaining
+/// submessages still run, so events and outgoing messages collected earlier in
+/// the same call always reach the caller.
 pub fn DiscoveryEngine::receive(
   self : DiscoveryEngine,
   message : @core.Message,
   source : @core.Locator,
   now_ms : Int64,
-) -> Result[DiscoveryEffects, @errors.RosError] {
+) -> DiscoveryEffects {
   let effects = self.advance(now_ms)
   let events = effects.events
   let outgoing = effects.outgoing
+  let errors = effects.errors
   let mut addressed = true
   for submessage in message.submessages() {
     if submessage.id() == InfoDestination {
@@ -48,7 +54,7 @@ pub fn DiscoveryEngine::receive(
                 false,
               ) {
               Ok(_) => ()
-              Err(message) => return Err(message)
+              Err(error) => errors.push(error)
             }
           }
           Err(_) => {
@@ -93,7 +99,10 @@ pub fn DiscoveryEngine::receive(
                 fragment.writer_id(),
               ) {
               Ok(value) => value
-              Err(message) => return Err(message)
+              Err(error) => {
+                errors.push(error)
+                continue
+              }
             }
             self.state = state
             let data = match
@@ -114,7 +123,7 @@ pub fn DiscoveryEngine::receive(
                     true,
                   ) {
                   Ok(_) => ()
-                  Err(message) => return Err(message)
+                  Err(error) => errors.push(error)
                 }
               None => ()
             }
@@ -135,7 +144,10 @@ pub fn DiscoveryEngine::receive(
                 self.writer_id,
               ) {
               Ok(value) => value
-              Err(message) => return Err(message)
+              Err(error) => {
+                errors.push(error)
+                continue
+              }
             }
             self.state = state
             let data = match
@@ -184,7 +196,7 @@ pub fn DiscoveryEngine::receive(
               outgoing,
             ) {
             Ok(_) => ()
-            Err(message) => return Err(message)
+            Err(error) => errors.push(error)
           }
         }
       }
@@ -202,7 +214,7 @@ pub fn DiscoveryEngine::receive(
             outgoing,
           ) {
           Ok(_) => ()
-          Err(message) => return Err(message)
+          Err(error) => errors.push(error)
         }
       }
       Gap => {
@@ -220,9 +232,9 @@ pub fn DiscoveryEngine::receive(
             gap.reader_id() != @core.EntityId::unknown() {
             continue
           }
-          if self.record_sedp_gap(message.header().guid_prefix(), gap)
-            is Err(message) {
-            return Err(message)
+          match self.record_sedp_gap(message.header().guid_prefix(), gap) {
+            Ok(_) => ()
+            Err(error) => errors.push(error)
           }
         }
       }
@@ -249,7 +261,7 @@ pub fn DiscoveryEngine::receive(
             for output in outputs {
               outgoing.push(output)
             }
-          Err(message) => return Err(message)
+          Err(error) => errors.push(error)
         }
       }
       NackFrag => {
@@ -275,11 +287,11 @@ pub fn DiscoveryEngine::receive(
             for output in outputs {
               outgoing.push(output)
             }
-          Err(message) => return Err(message)
+          Err(error) => errors.push(error)
         }
       }
       _ => ()
     }
   }
-  Ok(effects)
+  effects
 }

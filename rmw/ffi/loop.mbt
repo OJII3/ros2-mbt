@@ -14,6 +14,28 @@ const RET_UNSUPPORTED : Int32 = 3
 const RET_INVALID_ARGUMENT : Int32 = 11
 
 ///|
+/// Outcome of a take-like command, reported in output slot 0 while the
+/// command itself completes with `RET_OK`. The C shim branches on these
+/// values, so they must stay in sync with `MBT_TAKE_*` in `bridge.h`.
+///
+/// 0 = nothing to take, 1 = data returned, 2 = the entity or runtime is in an
+/// invalid state, 3 = the request deadline expired, 4 = the request token can
+/// never be satisfied.
+const TAKE_NO_DATA : Int64 = 0
+
+///|
+const TAKE_DATA : Int64 = 1
+
+///|
+const TAKE_INVALID_STATE : Int64 = 2
+
+///|
+const TAKE_TIMEOUT : Int64 = 3
+
+///|
+const TAKE_DISCARDED_TOKEN : Int64 = 4
+
+///|
 const OP_CREATE_NODE : Int32 = 1
 
 ///|

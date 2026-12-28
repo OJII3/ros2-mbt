@@ -53,7 +53,18 @@ test "QoS validation rejects invalid depth and durations" {
   let xcdr2 = Qos::default().with_data_representation([
     DATA_REPRESENTATION_XCDR2,
   ])
-  assert_true(xcdr2.validate() is Ok(_))
+  match xcdr2.validate() {
+    Err(error) => assert_eq(error.kind(), Unsupported)
+    Ok(_) => fail("XCDR2 is not implemented by the CDR codec")
+  }
+  let mixed_representation = Qos::default().with_data_representation([
+    DATA_REPRESENTATION_XCDR1,
+    DATA_REPRESENTATION_XCDR2,
+  ])
+  match mixed_representation.validate() {
+    Err(error) => assert_eq(error.kind(), Unsupported)
+    Ok(_) => fail("a set advertising XCDR2 must be rejected")
+  }
 }
 
 ///|
@@ -165,10 +176,8 @@ test "QoS builders change one field without resetting others" {
 }
 
 ///|
-test "QoS compatibility intersects data representations" {
-  let xcdr1 = Qos::reliable().with_data_representation([
-    DATA_REPRESENTATION_XCDR1,
-  ])
+test "QoS compatibility rejects unsupported data representations" {
+  let xcdr1 = Qos::reliable()
   let xcdr2 = Qos::reliable().with_data_representation([
     DATA_REPRESENTATION_XCDR2,
   ])
@@ -176,10 +185,11 @@ test "QoS compatibility intersects data representations" {
     DATA_REPRESENTATION_XCDR1,
     DATA_REPRESENTATION_XCDR2,
   ])
-  assert_true(both.compatible_with(xcdr1))
-  assert_true(both.compatible_with(xcdr2))
+  assert_true(xcdr1.compatible_with(xcdr1))
   assert_false(xcdr1.compatible_with(xcdr2))
   assert_false(xcdr2.compatible_with(xcdr1))
+  assert_false(both.compatible_with(xcdr1))
+  assert_false(xcdr1.compatible_with(both))
 }
 
 ///|

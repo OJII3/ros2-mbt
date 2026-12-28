@@ -437,7 +437,7 @@ test "DdsCore service close disposes endpoints and rejects later operations" {
   assert_eq(server.core.service_matched_client_count(service_id).unwrap(), 0)
   assert_eq(server.core.graph().count_clients("/add_two_ints"), 0)
   match client.core.request(client_id, b"late", 0L) {
-    Err(error) => assert_eq(error.kind(), InvalidState)
+    Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("requesting from a closed service client must fail")
   }
   match
@@ -446,14 +446,20 @@ test "DdsCore service close disposes endpoints and rejects later operations" {
       @rmw.RequestToken::new(b"short"),
       0L,
     ) {
-    Err(error) => assert_eq(error.kind(), InvalidState)
+    Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("taking from a closed service client must fail")
   }
-  client.core.close_client(client_id).unwrap()
+  match client.core.close_client(client_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("closing a closed service client must report NotFound")
+  }
   server.core.close_service(service_id).unwrap()
   core_test_pump(client, server, 0L)
   assert_eq(server.core.local_endpoints().length(), 0)
-  assert_eq(client.core.client_matched_server_count(client_id).unwrap(), 0)
+  match client.core.client_matched_server_count(client_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed service client must fail")
+  }
   assert_eq(client.core.graph().count_services("/add_two_ints"), 0)
   match
     server.core.respond(
@@ -462,14 +468,37 @@ test "DdsCore service close disposes endpoints and rejects later operations" {
       b"response",
       0L,
     ) {
-    Err(error) => assert_eq(error.kind(), InvalidState)
+    Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("responding from a closed service server must fail")
   }
   match server.core.take_request_now(service_id) {
-    Err(error) => assert_eq(error.kind(), InvalidState)
+    Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("taking from a closed service server must fail")
   }
-  server.core.close_service(service_id).unwrap()
+  match server.core.close_service(service_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("closing a closed service server must report NotFound")
+  }
+  match server.core.service_matched_client_count(service_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed service server must fail")
+  }
+  match server.core.service_pending_request_count(service_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed service server must fail")
+  }
+  match client.core.client_pending_response_count(client_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed service client must fail")
+  }
+  match client.core.client_matched_server_count(99UL) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying an unknown service client must fail")
+  }
+  match server.core.service_matched_client_count(99UL) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying an unknown service server must fail")
+  }
   match client.core.close_client(99UL) {
     Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("closing an unknown service client must fail")
@@ -1214,4 +1243,55 @@ test "DdsCore service lifespan prunes queues at query time and schedules deadlin
   )
   client.core.close(3000L).unwrap()
   server.core.close(3000L).unwrap()
+}
+
+///|
+test "DdsCore recycles service client and server ids and entity keys" {
+  let peer = core_service_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+    @rtps_core.VendorId::new(1, 15),
+  )
+  let options = core_service_test_options()
+  let first_client_id = peer.core.create_client(options, 0L).unwrap()
+  let keys_after_first_client = peer.core.next_entity_key
+  let ids_after_first_client = peer.core.next_id
+  peer.core.close_client(first_client_id).unwrap()
+  assert_eq(peer.core.service_clients.length(), 0)
+  assert_eq(peer.core.publishers.length(), 0)
+  assert_eq(peer.core.subscriptions.length(), 0)
+  assert_eq(peer.core.local_endpoints().length(), 0)
+  for _ in 0..<50 {
+    let client_id = peer.core.create_client(options, 0L).unwrap()
+    assert_eq(peer.core.service_clients.length(), 1)
+    assert_eq(peer.core.publishers.length(), 1)
+    assert_eq(peer.core.subscriptions.length(), 1)
+    peer.core.close_client(client_id).unwrap()
+    assert_eq(peer.core.service_clients.length(), 0)
+    assert_eq(peer.core.publishers.length(), 0)
+    assert_eq(peer.core.subscriptions.length(), 0)
+  }
+  assert_eq(peer.core.next_entity_key, keys_after_first_client)
+  assert_eq(peer.core.next_id, ids_after_first_client)
+  let service_id = peer.core.create_service(options, 0L).unwrap()
+  let keys_after_first_service = peer.core.next_entity_key
+  let ids_after_first_service = peer.core.next_id
+  peer.core.close_service(service_id).unwrap()
+  assert_eq(peer.core.service_servers.length(), 0)
+  assert_eq(peer.core.publishers.length(), 0)
+  assert_eq(peer.core.subscriptions.length(), 0)
+  for _ in 0..<50 {
+    let service_id = peer.core.create_service(options, 0L).unwrap()
+    assert_eq(peer.core.service_servers.length(), 1)
+    assert_eq(peer.core.publishers.length(), 1)
+    assert_eq(peer.core.subscriptions.length(), 1)
+    peer.core.close_service(service_id).unwrap()
+    assert_eq(peer.core.service_servers.length(), 0)
+    assert_eq(peer.core.publishers.length(), 0)
+    assert_eq(peer.core.subscriptions.length(), 0)
+  }
+  assert_eq(peer.core.next_entity_key, keys_after_first_service)
+  assert_eq(peer.core.next_id, ids_after_first_service)
 }

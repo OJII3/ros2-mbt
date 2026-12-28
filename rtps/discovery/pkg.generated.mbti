@@ -121,6 +121,7 @@ pub(all) struct DdsiParticipantConfig {
 pub(all) struct DiscoveryEffects {
   outgoing : Array[DiscoveryOutput]
   events : Array[DiscoveryEvent]
+  errors : Array[@errors.RosError]
 }
 
 pub(all) struct DiscoveryEndpointConfig {
@@ -142,7 +143,7 @@ pub fn DiscoveryEngine::next_deadline(Self) -> Int64?
 pub fn DiscoveryEngine::next_sedp_sequence_number(Self, SedpEndpointKind) -> Int64
 pub fn DiscoveryEngine::next_sequence_number(Self) -> Int64
 pub fn DiscoveryEngine::participants(Self) -> Array[SpdpParticipantData]
-pub fn DiscoveryEngine::receive(Self, @core.Message, @core.Locator, Int64) -> Result[DiscoveryEffects, @errors.RosError]
+pub fn DiscoveryEngine::receive(Self, @core.Message, @core.Locator, Int64) -> DiscoveryEffects
 pub fn DiscoveryEngine::replay_sedp(Self, SpdpParticipantData) -> Result[Array[DiscoveryOutput], @errors.RosError]
 
 pub(all) enum DiscoveryEvent {

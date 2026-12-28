@@ -82,18 +82,44 @@ pub fn ActionDefinition::feedback(self : ActionDefinition) -> MessageDefinition 
 
 ///|
 /// ROS action service wrappers and transport are separate layers.
+/// The goal, result, and feedback type hashes are always emitted as
+/// `<Type>_TYPE_HASH` constants, so the result is `Err` with `InvalidState`
+/// when one of them cannot be resolved; nested fields need a `MessageWorkspace`
+/// for that.
 pub fn ActionDefinition::generate_moonbit(
   self : ActionDefinition,
 ) -> Result[String, @errors.RosError] {
-  let goal = match self.goal.generate_moonbit() {
+  let goal_type_hash = match self.goal.type_hash() {
+    Ok(value) => value
+    Err(message) => return Err(rosidl_type_hash_error(self.goal, message))
+  }
+  let result_type_hash = match self.result.type_hash() {
+    Ok(value) => value
+    Err(message) => return Err(rosidl_type_hash_error(self.result, message))
+  }
+  let feedback_type_hash = match self.feedback.type_hash() {
+    Ok(value) => value
+    Err(message) => return Err(rosidl_type_hash_error(self.feedback, message))
+  }
+  self.generate_code(goal_type_hash, result_type_hash, feedback_type_hash)
+}
+
+///|
+fn ActionDefinition::generate_code(
+  self : ActionDefinition,
+  goal_type_hash : String,
+  result_type_hash : String,
+  feedback_type_hash : String,
+) -> Result[String, @errors.RosError] {
+  let goal = match self.goal.generate_code(goal_type_hash) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let result = match self.result.generate_moonbit() {
+  let result = match self.result.generate_code(result_type_hash) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let feedback = match self.feedback.generate_moonbit() {
+  let feedback = match self.feedback.generate_code(feedback_type_hash) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

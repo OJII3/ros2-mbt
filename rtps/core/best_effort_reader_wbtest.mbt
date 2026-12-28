@@ -247,3 +247,78 @@ test "best-effort filters writer prefix and participant destination" {
   assert_eq(reader.incoming_sample_upper_bound(fragment_message), 1)
   assert_true(reader.handle_message(fragment_message).unwrap() is Some(_))
 }
+
+///|
+test "best-effort bound and delivery agree on one acceptance rule" {
+  let prefix = best_effort_test_prefix()
+  let other_prefix = GuidPrefix::from_array([
+    11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
+  ]).unwrap()
+  let reader_id = EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = EntityId::new(b"wrt", 0xC2).unwrap()
+  let other_reader_id = EntityId::new(b"oth", 0xC7).unwrap()
+  let other_writer_id = EntityId::new(b"oth", 0xC2).unwrap()
+  let reader = DataReaderState::new({
+    reader_id,
+    writer_id,
+    writer_prefix: Some(prefix),
+    participant_prefix: Some(prefix),
+  })
+  let mixed = Message::new(Header::new(prefix, VendorId::new(1, 15)))
+  mixed.add(InfoDestinationSubmessage::new(prefix).to_submessage())
+  mixed.add(
+    DataSubmessage::new(other_reader_id, writer_id, 1L, b"x").to_submessage(),
+  )
+  mixed.add(
+    DataSubmessage::new(reader_id, other_writer_id, 2L, b"x").to_submessage(),
+  )
+  mixed.add(
+    DataFragSubmessage::new(
+      other_reader_id,
+      writer_id,
+      3L,
+      1U,
+      1U.to_uint16(),
+      4U.to_uint16(),
+      4U,
+      b"abcd",
+    )
+    .unwrap()
+    .to_submessage(),
+  )
+  mixed.add(
+    DataFragSubmessage::new(
+      reader_id,
+      other_writer_id,
+      4L,
+      1U,
+      1U.to_uint16(),
+      4U.to_uint16(),
+      4U,
+      b"abcd",
+    )
+    .unwrap()
+    .to_submessage(),
+  )
+  mixed.add(Submessage::new(Data, 0x01, b"short"))
+  assert_eq(reader.incoming_sample_upper_bound(mixed), 0)
+  assert_true(reader.handle_message(mixed).unwrap() is None)
+  let foreign_destination = Message::new(
+    Header::new(prefix, VendorId::new(1, 15)),
+  )
+  foreign_destination.add(
+    InfoDestinationSubmessage::new(other_prefix).to_submessage(),
+  )
+  foreign_destination.add(
+    DataSubmessage::new(reader_id, writer_id, 5L, b"payload").to_submessage(),
+  )
+  assert_eq(reader.incoming_sample_upper_bound(foreign_destination), 0)
+  assert_true(reader.handle_message(foreign_destination).unwrap() is None)
+  let multicast = Message::new(Header::new(prefix, VendorId::new(1, 15)))
+  multicast.add(
+    DataSubmessage::new(EntityId::unknown(), writer_id, 6L, b"payload").to_submessage(),
+  )
+  assert_eq(reader.incoming_sample_upper_bound(multicast), 1)
+  assert_true(reader.handle_message(multicast).unwrap() is Some(_))
+  assert_eq(reader.state.sample_count(), 1)
+}

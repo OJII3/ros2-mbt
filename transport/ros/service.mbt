@@ -308,6 +308,116 @@ fn RosServiceServer::shutdown_with_node(self : RosServiceServer) -> Unit {
 }
 
 ///|
+/// Reject a take while the pending request queue is full, so a request is never
+/// consumed from the runtime request table and then dropped for lack of pending
+/// capacity.
+fn RosServiceServer::ensure_pending_capacity(
+  self : RosServiceServer,
+) -> Result[Unit, @errors.RosError] {
+  if self.pending.is_full() {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "the ROS service server pending request queue is full",
+      ),
+    )
+  }
+  Ok(())
+}
+
+///|
+/// Commit a request taken from the runtime request table: decode it, then record
+/// it as pending.
+///
+/// `decode` runs first, and a request that fails to decode is discarded from the
+/// runtime table so an undecodable request neither leaks its issued token nor
+/// occupies the pending queue. A request that cannot be recorded is discarded
+/// the same way. On success the request is recorded before its value is
+/// returned, so the returned token is always resolvable by `respond` and
+/// `discard_request`.
+fn[T] RosServiceServer::commit_taken_request(
+  self : RosServiceServer,
+  request : @rmw.ServiceRequest,
+  decode : (Bytes) -> Result[T, @errors.RosError],
+) -> Result[(T, @rmw.RequestToken), @errors.RosError] {
+  let value = match decode(request.payload()) {
+    Ok(value) => value
+    Err(message) => {
+      ignore(self.handle.discard_request(request))
+      return Err(message)
+    }
+  }
+  match self.pending.record(request) {
+    Ok(_) => ()
+    Err(message) => {
+      ignore(self.handle.discard_request(request))
+      return Err(message)
+    }
+  }
+  Ok((value, request.token()))
+}
+
+///|
+/// Shared body of the synchronous server take paths: check the pending capacity,
+/// take at most one request with `take`, then commit it.
+fn[T] RosServiceServer::accept_taken_request(
+  self : RosServiceServer,
+  take : () -> Result[@rmw.ServiceRequest?, @errors.RosError],
+  decode : (Bytes) -> Result[T, @errors.RosError],
+) -> Result[(T, @rmw.RequestToken)?, @errors.RosError] {
+  if self.ensure_pending_capacity() is Err(message) {
+    return Err(message)
+  }
+  match take() {
+    Ok(Some(request)) =>
+      match self.commit_taken_request(request, decode) {
+        Ok(value) => Ok(Some(value))
+        Err(message) => Err(message)
+      }
+    Ok(None) => Ok(None)
+    Err(message) => Err(message)
+  }
+}
+
+///|
+/// Shared body of the asynchronous server receive paths: wait until a request
+/// may be available, re-check that the server is still open and that the
+/// pending queue has room, then take and commit one request.
+///
+/// A runtime take that stops without a request is an `InvalidState` error rather
+/// than an empty result, because the wait only ends early when the server or the
+/// participant closes.
+async fn[T] RosServiceServer::receive_taken_request(
+  self : RosServiceServer,
+  wait : async () -> Result[Unit, @errors.RosError],
+  decode : (Bytes) -> Result[T, @errors.RosError],
+) -> Result[(T, @rmw.RequestToken), @errors.RosError] {
+  if wait() is Err(message) {
+    return Err(message)
+  }
+  if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  if self.ensure_pending_capacity() is Err(message) {
+    return Err(message)
+  }
+  match self.handle.take_request() {
+    Ok(Some(request)) => self.commit_taken_request(request, decode)
+    Ok(None) =>
+      Err(
+        @errors.RosError::invalid_state(
+          "the ROS service server request wait stopped",
+        ),
+      )
+    Err(message) => Err(message)
+  }
+}
+
+///|
+/// Take the next request without waiting, as raw payload bytes.
+///
+/// Returns `Ok(None)` when no request is available or no client is
+/// bidirectionally matched. The returned token is recorded as pending and stays
+/// valid until it is answered by `respond` or released by `discard_request`.
 pub fn RosServiceServer::take_request(
   self : RosServiceServer,
 ) -> Result[(Bytes, @rmw.RequestToken)?, @errors.RosError] {
@@ -317,32 +427,19 @@ pub fn RosServiceServer::take_request(
   if !ros_service_server_has_bidirectional_match(self.handle) {
     return Ok(None)
   }
-  if self.pending.is_full() {
-    return Err(
-      @errors.RosError::capacity_exceeded(
-        "the ROS service server pending request queue is full",
-      ),
-    )
-  }
-  match self.handle.try_take_request() {
-    Ok(Some(request)) => {
-      let payload = request.payload()
-      let token = request.token()
-      match self.pending.record(request) {
-        Ok(_) => ()
-        Err(message) => {
-          ignore(self.handle.discard_request(request))
-          return Err(message)
-        }
-      }
-      Ok(Some((payload, token)))
-    }
-    Ok(None) => Ok(None)
-    Err(message) => Err(message)
-  }
+  self.accept_taken_request(fn() { self.handle.try_take_request() }, fn(
+    payload,
+  ) {
+    Ok(payload)
+  })
 }
 
 ///|
+/// Take the next request without waiting and decode it with `service_type`.
+///
+/// A request that fails to decode is discarded from the runtime table and the
+/// decode error is returned. The returned token is recorded as pending and stays
+/// valid until it is answered by `respond_for` or released by `discard_request`.
 pub fn[Req, Res] RosServiceServer::take_request_for(
   self : RosServiceServer,
   service_type : @ros_endpoints.RosServiceType[Req, Res],
@@ -360,82 +457,39 @@ pub fn[Req, Res] RosServiceServer::take_request_for(
   if !ros_service_server_has_bidirectional_match(self.handle) {
     return Ok(None)
   }
-  if self.pending.is_full() {
-    return Err(
-      @errors.RosError::capacity_exceeded(
-        "the ROS service server pending request queue is full",
-      ),
-    )
-  }
-  match self.handle.try_take_request() {
-    Ok(Some(request)) => {
-      let decoded = match service_type.decode_request(request.payload()) {
-        Ok(value) => value
-        Err(message) => {
-          ignore(self.handle.discard_request(request))
-          return Err(message)
-        }
-      }
-      let token = request.token()
-      match self.pending.record(request) {
-        Ok(_) => ()
-        Err(message) => {
-          ignore(self.handle.discard_request(request))
-          return Err(message)
-        }
-      }
-      Ok(Some((decoded, token)))
-    }
-    Ok(None) => Ok(None)
-    Err(message) => Err(message)
-  }
+  self.accept_taken_request(fn() { self.handle.try_take_request() }, fn(
+    payload,
+  ) {
+    service_type.decode_request(payload)
+  })
 }
 
 ///|
+/// Wait for the next request and return it as raw payload bytes.
+///
+/// The wait ends when a request arrives, the server closes, or the participant
+/// closes. The returned token is recorded as pending and stays valid until it is
+/// answered by `respond` or released by `discard_request`.
 pub async fn RosServiceServer::receive_request(
   self : RosServiceServer,
 ) -> Result[(Bytes, @rmw.RequestToken), @errors.RosError] {
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  match ros_wait_for_service_server_ready(self.participant, self.handle) {
-    Ok(_) => ()
-    Err(message) => return Err(message)
-  }
-  if self.ensure_open() is Err(message) {
-    return Err(message)
-  }
-  if self.pending.is_full() {
-    return Err(
-      @errors.RosError::capacity_exceeded(
-        "the ROS service server pending request queue is full",
-      ),
-    )
-  }
-  match self.handle.take_request() {
-    Ok(Some(request)) => {
-      let payload = request.payload()
-      let token = request.token()
-      match self.pending.record(request) {
-        Ok(_) => ()
-        Err(message) => {
-          ignore(self.handle.discard_request(request))
-          return Err(message)
-        }
-      }
-      Ok((payload, token))
-    }
-    Ok(None) =>
-      Err(
-        @errors.RosError::invalid_state(
-          "the ROS service server request wait stopped",
-        ),
-      )
-    Err(message) => Err(message)
-  }
+  self.receive_taken_request(
+    async fn() {
+      ros_wait_for_service_server_ready(self.participant, self.handle)
+    },
+    fn(payload) { Ok(payload) },
+  )
 }
 
 ///|
+/// Wait for the next request and decode it with `service_type`.
+///
+/// A request that fails to decode is discarded from the runtime table and the
+/// decode error is returned. The returned token is recorded as pending and stays
+/// valid until it is answered by `respond_for` or released by `discard_request`.
 pub async fn[Req, Res] RosServiceServer::receive_request_for(
   self : RosServiceServer,
   service_type : @ros_endpoints.RosServiceType[Req, Res],
@@ -450,50 +504,21 @@ pub async fn[Req, Res] RosServiceServer::receive_request_for(
       ),
     )
   }
-  match ros_wait_for_service_server_ready(self.participant, self.handle) {
-    Ok(_) => ()
-    Err(message) => return Err(message)
-  }
-  if self.ensure_open() is Err(message) {
-    return Err(message)
-  }
-  if self.pending.is_full() {
-    return Err(
-      @errors.RosError::capacity_exceeded(
-        "the ROS service server pending request queue is full",
-      ),
-    )
-  }
-  match self.handle.take_request() {
-    Ok(Some(request)) => {
-      let decoded = match service_type.decode_request(request.payload()) {
-        Ok(value) => value
-        Err(message) => {
-          ignore(self.handle.discard_request(request))
-          return Err(message)
-        }
-      }
-      let token = request.token()
-      match self.pending.record(request) {
-        Ok(_) => ()
-        Err(message) => {
-          ignore(self.handle.discard_request(request))
-          return Err(message)
-        }
-      }
-      Ok((decoded, token))
-    }
-    Ok(None) =>
-      Err(
-        @errors.RosError::invalid_state(
-          "the ROS service server request wait stopped",
-        ),
-      )
-    Err(message) => Err(message)
-  }
+  self.receive_taken_request(
+    async fn() {
+      ros_wait_for_service_server_ready(self.participant, self.handle)
+    },
+    fn(payload) { service_type.decode_request(payload) },
+  )
 }
 
 ///|
+/// Send the response for a token taken by `take_request` or `receive_request`.
+///
+/// The pending entry is released only when the response is sent. A failed send
+/// keeps the request pending, so the caller can retry `respond` or release the
+/// token with `discard_request`; an unknown or already answered token fails with
+/// `InvalidArgument`.
 pub fn RosServiceServer::respond(
   self : RosServiceServer,
   request_token : @rmw.RequestToken,
@@ -536,6 +561,13 @@ pub fn RosServiceServer::discard_request(
 }
 
 ///|
+/// Send the typed response for a token taken by `take_request_for` or
+/// `receive_request_for`.
+///
+/// The pending entry is released only when the response is sent. A failed send
+/// keeps the request pending, so the caller can retry `respond_for` or release
+/// the token with `discard_request`; an unknown or already answered token fails
+/// with `InvalidArgument`.
 pub fn[Req, Res] RosServiceServer::respond_for(
   self : RosServiceServer,
   service_type : @ros_endpoints.RosServiceType[Req, Res],

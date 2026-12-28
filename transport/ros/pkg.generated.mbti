@@ -50,6 +50,7 @@ pub fn Executor::add_node(Self, RosNode) -> Result[Unit, @errors.RosError]
 pub fn Executor::callback_error_policy(Self) -> CallbackErrorPolicy
 pub fn Executor::is_running(Self) -> Bool
 pub fn Executor::new() -> Self
+pub fn Executor::reset(Self) -> Result[Unit, @errors.RosError]
 pub fn Executor::set_callback_error_policy(Self, CallbackErrorPolicy) -> Unit
 pub fn Executor::shutdown(Self) -> Unit
 pub async fn Executor::spin(Self) -> Result[Unit, @errors.RosError]

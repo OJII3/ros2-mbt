@@ -6,7 +6,37 @@ import {
 }
 
 // Values
+pub const QOS_DATA_REPRESENTATION_XCDR1 : UInt16 = 0
+
+pub const QOS_DATA_REPRESENTATION_XCDR2 : UInt16 = 2
+
+pub const QOS_DURABILITY_PERSISTENT : UInt32 = 3
+
+pub const QOS_DURABILITY_TRANSIENT : UInt32 = 2
+
+pub const QOS_DURABILITY_TRANSIENT_LOCAL : UInt32 = 1
+
+pub const QOS_DURABILITY_VOLATILE : UInt32 = 0
+
+pub const QOS_HISTORY_KEEP_ALL : UInt32 = 1
+
+pub const QOS_HISTORY_KEEP_LAST : UInt32 = 0
+
+pub const QOS_LIVELINESS_AUTOMATIC : UInt32 = 0
+
+pub const QOS_LIVELINESS_MANUAL_BY_PARTICIPANT : UInt32 = 1
+
+pub const QOS_LIVELINESS_MANUAL_BY_TOPIC : UInt32 = 2
+
+pub const QOS_RELIABILITY_BEST_EFFORT : UInt32 = 1
+
+pub const QOS_RELIABILITY_RELIABLE : UInt32 = 2
+
 pub fn contains_representation(FixedArray[UInt16], UInt16) -> Bool
+
+pub fn contains_supported_data_representation(FixedArray[UInt16]) -> Bool
+
+pub fn data_representation_is_supported(UInt16) -> Bool
 
 pub fn data_representation_is_valid(FixedArray[UInt16]) -> Bool
 

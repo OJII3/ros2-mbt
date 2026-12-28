@@ -71,12 +71,15 @@ const EXECUTOR_SAMPLES_PER_SUBSCRIPTION : Int32 = 8
 /// that loses that race is cancelled; callbacks that must finish cleanup can
 /// wrap that work in `@async.protect_from_cancel`. Callbacks still run one at a
 /// time.
+///
+/// An executor is reusable: after `shutdown` and the end of `spin`, `reset`
+/// clears the shutdown request so nodes can be added and spun again.
 pub struct Executor {
   priv nodes : Array[RosNode]
   priv mut running : Bool
   priv mut ready : Bool
   priv mut shutdown_requested : Bool
-  priv shutdown_signal : RosWakeSignal
+  priv mut shutdown_signal : @runtime.ChangeSignal
   priv mut callback_error_policy : CallbackErrorPolicy
   priv mut callback_errors : Array[CallbackError]
 }
@@ -88,7 +91,7 @@ pub fn Executor::new() -> Executor {
     running: false,
     ready: false,
     shutdown_requested: false,
-    shutdown_signal: RosWakeSignal::new(),
+    shutdown_signal: @runtime.ChangeSignal::new(),
     callback_error_policy: Continue,
     callback_errors: [],
   }
@@ -128,7 +131,9 @@ fn Executor::record_callback_error(
 }
 
 ///|
-/// Add a node before spinning the executor.
+/// Add a node before spinning the executor. A node cannot be added while the
+/// executor is spinning or after `shutdown`; call `reset` to clear the shutdown
+/// request before reusing the executor.
 pub fn Executor::add_node(
   self : Executor,
   node : RosNode,
@@ -180,7 +185,10 @@ pub fn Executor::is_running(self : Executor) -> Bool {
 }
 
 ///|
-/// Request a running executor to stop. Idempotent.
+/// Request a running executor to stop. Idempotent. The request stays set until
+/// `reset`, so `spin` returns immediately and `add_node` is rejected until then.
+/// Nodes attached while the executor is not spinning are released immediately;
+/// a spinning executor releases them when `spin` returns.
 pub fn Executor::shutdown(self : Executor) -> Unit {
   if self.shutdown_requested {
     return
@@ -190,6 +198,27 @@ pub fn Executor::shutdown(self : Executor) -> Unit {
   if !self.running {
     self.release_nodes()
   }
+}
+
+///|
+/// Clear a previous shutdown request so the executor can be used again: after
+/// `reset`, `add_node` and `spin` work as on a fresh executor. Attached nodes
+/// are released, so re-add them with `add_node`; nodes released by `shutdown`
+/// or by the end of `spin` are already detached. The callback error policy and
+/// any buffered callback errors are kept; drain them with
+/// `take_callback_errors`. Fails while a `spin` is in progress.
+pub fn Executor::reset(self : Executor) -> Result[Unit, @errors.RosError] {
+  if self.running {
+    return Err(
+      @errors.RosError::invalid_state(
+        "cannot reset a ROS executor while it is spinning",
+      ),
+    )
+  }
+  self.release_nodes()
+  self.shutdown_requested = false
+  self.shutdown_signal = @runtime.ChangeSignal::new()
+  Ok(())
 }
 
 ///|
@@ -203,6 +232,8 @@ fn Executor::release_nodes(self : Executor) -> Unit {
 ///|
 /// Run the node drivers and execute subscription and timer callbacks until
 /// shutdown is requested or all attached nodes are closed.
+/// A shutdown request makes this return `Ok(())` without spinning; call `reset`
+/// before spinning the executor again.
 pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
   if self.running {
     return Err(
@@ -268,7 +299,7 @@ async fn Executor::ensure_drivers_running(
   self : Executor,
 ) -> Result[Unit, @errors.RosError] {
   while true {
-    let shutdown_version = self.shutdown_signal.version
+    let shutdown_version = self.shutdown_signal.version()
     if self.shutdown_requested {
       return Ok(())
     }
@@ -330,7 +361,7 @@ async fn Executor::run_callback(
   self : Executor,
   callback : async () -> Result[Unit, @errors.RosError],
 ) -> CallbackOutcome {
-  let shutdown_version = self.shutdown_signal.version
+  let shutdown_version = self.shutdown_signal.version()
   if self.shutdown_requested {
     return CallbackCancelled
   }
@@ -575,11 +606,11 @@ fn Executor::all_nodes_closed(self : Executor) -> Bool {
 ///|
 async fn Executor::spin_loop(self : Executor) -> Result[Unit, @errors.RosError] {
   while true {
-    let shutdown_version = self.shutdown_signal.version
+    let shutdown_version = self.shutdown_signal.version()
     let versions : Array[(UInt64, UInt64)] = []
     for node in self.nodes {
       versions.push(
-        (node.timer_changes.version, node.participant.change_version()),
+        (node.timer_changes.version(), node.participant.change_version()),
       )
     }
     let more_work = match self.process_ready() {

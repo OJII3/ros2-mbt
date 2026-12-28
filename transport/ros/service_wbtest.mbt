@@ -607,3 +607,120 @@ async test "service graph entries expose the service type hash" {
   server.close().unwrap()
   ignore(node.close())
 }
+
+///|
+async test "service server rejects a take while the pending queue is full without consuming the request" {
+  @async.with_timeout(10000, async fn() {
+    let server_node = test_node(37U, "/service_pending_full", "server")
+    let client_node = test_node(37U, "/service_pending_full", "client")
+    let service_type = test_add_two_ints_service_type()
+    let executor = Executor::new()
+    executor.add_node(server_node).unwrap()
+    executor.add_node(client_node).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      let server = server_node.create_service_server_for(service_type).unwrap()
+      let client = client_node.create_service_client_for(service_type).unwrap()
+      assert_true(test_wait_until(fn() { client.matched_server_count() > 0 }))
+      assert_true(test_wait_until(fn() { server.matched_client_count() > 0 }))
+      let _capacity_token = client.request(b"capacity request").unwrap()
+      for index in 0..<64 {
+        let token = @rmw.RequestToken::new(
+          Bytes::from_array([index.to_byte(), 0xFF]),
+        )
+        assert_true(
+          server.pending.record(@rmw.ServiceRequest::new(b"dummy", token))
+          is Ok(_),
+        )
+      }
+      assert_true(server.pending.is_full())
+      match server.take_request() {
+        Err(error) => assert_eq(error.kind(), CapacityExceeded)
+        Ok(_) => fail("a full pending queue must reject a take")
+      }
+      server.pending.clear()
+      let mut taken : (Bytes, @rmw.RequestToken)? = None
+      assert_true(
+        test_wait_until(fn() {
+          match server.take_request() {
+            Ok(Some(value)) => {
+              taken = Some(value)
+              true
+            }
+            _ => false
+          }
+        }),
+      )
+      assert_eq(taken.unwrap().0, b"capacity request")
+      client.close().unwrap()
+      server.close().unwrap()
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    ignore(server_node.close())
+    ignore(client_node.close())
+  })
+}
+
+///|
+async test "service receive_request_for discards an undecodable request" {
+  @async.with_timeout(10000, async fn() {
+    let server_node = test_node(38U, "/service_decode_discard", "server")
+    let client_node = test_node(38U, "/service_decode_discard", "client")
+    let service_type = test_add_two_ints_service_type()
+    let executor = Executor::new()
+    executor.add_node(server_node).unwrap()
+    executor.add_node(client_node).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      let server = server_node.create_service_server_for(service_type).unwrap()
+      let client = client_node.create_service_client_for(service_type).unwrap()
+      assert_true(test_wait_until(fn() { client.matched_server_count() > 0 }))
+      assert_true(test_wait_until(fn() { server.matched_client_count() > 0 }))
+      let _bad_token = client.request(b"\xff\xff\xff").unwrap()
+      match server.receive_request_for(service_type) {
+        Err(error) => assert_eq(error.kind(), InvalidData)
+        Ok(_) => fail("an undecodable request must fail")
+      }
+      assert_eq(server.pending.requests.length(), 0)
+      let _raw_token = client.request(b"raw request").unwrap()
+      let mut taken : (Bytes, @rmw.RequestToken)? = None
+      assert_true(
+        test_wait_until(fn() {
+          match server.take_request() {
+            Ok(Some(value)) => {
+              taken = Some(value)
+              true
+            }
+            _ => false
+          }
+        }),
+      )
+      assert_eq(taken.unwrap().0, b"raw request")
+      client.close().unwrap()
+      server.close().unwrap()
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    ignore(server_node.close())
+    ignore(client_node.close())
+  })
+}

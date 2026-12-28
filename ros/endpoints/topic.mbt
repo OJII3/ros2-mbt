@@ -14,10 +14,15 @@ pub extend RosTopic with Eq::{not_equal, equal}
 pub extend RosTopic with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
+/// Build a topic descriptor from a validated ROS name and type identity.
+///
+/// The ROS name is normalized to its absolute form, so a relative name and its
+/// absolute equivalent produce the same descriptor and DDS topic name.
 pub fn RosTopic::new(
   ros_name : @names.RosName,
   type_identity : @names.RosTypeIdentity,
 ) -> RosTopic {
+  let ros_name = ros_name.normalize()
   {
     ros_name,
     type_identity,
@@ -62,6 +67,13 @@ pub fn RosTopic::from_type_path(
 }
 
 ///|
+/// Build a topic descriptor from a discovered DDS identity.
+///
+/// The ROS name is normalized before it is compared with the name recovered from
+/// `dds_name`, so a relative ROS name matches the absolute name that the DDS
+/// topic encodes. Returns `InvalidArgument` when the DDS topic name carries a
+/// different name or `dds_type_name` is not in `package::namespace::dds_::Type_`
+/// form.
 pub fn RosTopic::from_dds(
   ros_name : String,
   dds_name : String,
@@ -75,7 +87,7 @@ pub fn RosTopic::from_dds(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  if dds_ros_name != name {
+  if dds_ros_name != name.normalize() {
     return Err(
       @errors.RosError::invalid_argument(
         "the DDS topic name does not match the ROS topic name",

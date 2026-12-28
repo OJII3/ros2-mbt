@@ -45,6 +45,29 @@ test "ROS topic descriptor accepts a discovered DDS identity" {
 }
 
 ///|
+test "ROS topic descriptors normalize relative names" {
+  let relative = match
+    @endpoints.RosTopic::from_name("chatter", "std_msgs", "msg", "String") {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
+  let absolute = match
+    @endpoints.RosTopic::from_name("/chatter", "std_msgs", "msg", "String") {
+    Ok(value) => value
+    Err(message) => fail(message.to_string())
+  }
+  assert_eq(relative, absolute)
+  assert_eq(relative.ros_name(), "/chatter")
+  assert_eq(relative.dds_name(), "rt/chatter")
+  assert_eq(
+    @endpoints.RosTopic::from_dds(
+      "chatter", "rt/chatter", "std_msgs::msg::dds_::String_",
+    ),
+    Ok(absolute),
+  )
+}
+
+///|
 test "ROS topic descriptors reject malformed names and type identities" {
   assert_true(
     @endpoints.RosTopic::from_name("", "std_msgs", "msg", "String") is Err(_),

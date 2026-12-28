@@ -10,6 +10,7 @@
 
 #include <rmw/error_handling.h>
 #include <rmw/event.h>
+#include <rmw/features.h>
 #include <rmw/init.h>
 #include <rmw/init_options.h>
 #include <rmw/qos_profiles.h>
@@ -102,6 +103,40 @@ void test_qos_normalization(
   } else {
     rcutils_reset_error();
   }
+}
+
+void test_declared_capabilities(
+  rmw_node_t * node,
+  const rosidl_message_type_support_t * ts)
+{
+  // The take paths fill publication_sequence_number, but not the reception
+  // sequence number, which is reported as unsupported.
+  CHECK(
+    rmw_feature_supported(
+      RMW_FEATURE_MESSAGE_INFO_PUBLICATION_SEQUENCE_NUMBER));
+  CHECK(
+    !rmw_feature_supported(
+      RMW_FEATURE_MESSAGE_INFO_RECEPTION_SEQUENCE_NUMBER));
+
+  // The backend has no log severity control and must say so instead of
+  // reporting success.
+  CHECK(
+    rmw_set_log_severity(RMW_LOG_SEVERITY_INFO) == RMW_RET_UNSUPPORTED);
+  rcutils_reset_error();
+
+  rmw_qos_profile_t qos = explicit_qos();
+  rmw_publisher_options_t publisher_options =
+    rmw_get_default_publisher_options();
+  rmw_publisher_t * publisher = rmw_create_publisher(
+    node, ts, "/liveliness_assertion", &qos, &publisher_options);
+  CHECK(publisher != nullptr);
+  if (publisher == nullptr) {
+    rcutils_reset_error();
+    return;
+  }
+  // Automatic liveliness needs no manual assertion.
+  CHECK_RMW(rmw_publisher_assert_liveliness(publisher));
+  CHECK_RMW(rmw_destroy_publisher(node, publisher));
 }
 
 void test_qos_compatibility()
@@ -339,6 +374,120 @@ void test_matched_event(
   CHECK_RMW(rmw_destroy_publisher(node, publisher));
 }
 
+void test_event_slots(
+  rmw_context_t * context,
+  rmw_node_t * node,
+  const rosidl_message_type_support_t * ts,
+  rmw_wait_set_t * wait_set)
+{
+  rmw_publisher_options_t publisher_options = rmw_get_default_publisher_options();
+  rmw_subscription_options_t subscription_options =
+    rmw_get_default_subscription_options();
+  rmw_qos_profile_t qos = explicit_qos();
+  rmw_publisher_t * publisher = rmw_create_publisher(
+    node, ts, "/event_slot_probe", &qos, &publisher_options);
+  CHECK(publisher != nullptr);
+  if (publisher == nullptr) {
+    rcutils_reset_error();
+    return;
+  }
+  // The publisher supports only the publication matched event, so both handles
+  // observe the same slot. The second init must keep the first handle alive.
+  rmw_event_t first = rmw_get_zero_initialized_event();
+  CHECK_RMW(
+    rmw_publisher_event_init(
+      &first, publisher, RMW_EVENT_PUBLICATION_MATCHED));
+  rmw_event_t second = rmw_get_zero_initialized_event();
+  CHECK_RMW(
+    rmw_publisher_event_init(
+      &second, publisher, RMW_EVENT_PUBLICATION_MATCHED));
+  CHECK(first.data != nullptr);
+  CHECK(second.data != nullptr);
+
+  // A rejected init must leave the events the publisher already holds alone.
+  rmw_event_t unsupported = rmw_get_zero_initialized_event();
+  CHECK(
+    rmw_publisher_event_init(
+      &unsupported, publisher, RMW_EVENT_SUBSCRIPTION_MATCHED) ==
+    RMW_RET_UNSUPPORTED);
+  rcutils_reset_error();
+  CHECK(first.data != nullptr);
+  CHECK(second.data != nullptr);
+
+  rmw_node_t * other = rmw_create_node(context, "event_slot_peer", "/test");
+  CHECK(other != nullptr);
+  if (other == nullptr) {
+    rcutils_reset_error();
+    CHECK_RMW(rmw_event_fini(&first));
+    CHECK_RMW(rmw_event_fini(&second));
+    CHECK_RMW(rmw_destroy_publisher(node, publisher));
+    return;
+  }
+  rmw_subscription_t * subscription = rmw_create_subscription(
+    other, ts, "/event_slot_probe", &qos, &subscription_options);
+  CHECK(subscription != nullptr);
+  if (subscription == nullptr) {
+    rcutils_reset_error();
+    CHECK_RMW(rmw_event_fini(&first));
+    CHECK_RMW(rmw_event_fini(&second));
+    CHECK_RMW(rmw_destroy_node(other));
+    CHECK_RMW(rmw_destroy_publisher(node, publisher));
+    return;
+  }
+
+  void * event_entries[1] = {&first};
+  rmw_events_t events{};
+  events.event_count = 1;
+  events.events = event_entries;
+  rmw_time_t timeout{10, 0};
+  rmw_ret_t ret = rmw_wait(
+    nullptr, nullptr, nullptr, nullptr, &events, wait_set, &timeout);
+  CHECK(ret == RMW_RET_OK);
+  if (ret != RMW_RET_OK) {
+    rcutils_reset_error();
+  }
+  CHECK(events.events[0] == &first);
+  rmw_matched_status_t status{};
+  bool taken = false;
+  CHECK_RMW(rmw_take_event(&first, &status, &taken));
+  CHECK(taken);
+  CHECK(status.current_count == 1);
+  // The first handle survived the second init, and the second handle still
+  // refers to a live event.
+  rmw_matched_status_t second_status{};
+  bool second_taken = false;
+  CHECK_RMW(rmw_take_event(&second, &second_status, &second_taken));
+
+  // rmw_event_fini never reaches the shim, so the event state is released when
+  // the publisher is destroyed.
+  CHECK_RMW(rmw_event_fini(&first));
+  CHECK_RMW(rmw_event_fini(&second));
+  CHECK_RMW(rmw_destroy_subscription(other, subscription));
+  CHECK_RMW(rmw_destroy_node(other));
+  CHECK_RMW(rmw_destroy_publisher(node, publisher));
+
+  // Subscription events are held until the subscription is destroyed even when
+  // the handles are never finalized.
+  rmw_subscription_t * unfinalized = rmw_create_subscription(
+    node, ts, "/event_slot_subscription", &qos, &subscription_options);
+  CHECK(unfinalized != nullptr);
+  if (unfinalized == nullptr) {
+    rcutils_reset_error();
+    return;
+  }
+  rmw_event_t sub_first = rmw_get_zero_initialized_event();
+  rmw_event_t sub_second = rmw_get_zero_initialized_event();
+  CHECK_RMW(
+    rmw_subscription_event_init(
+      &sub_first, unfinalized, RMW_EVENT_SUBSCRIPTION_MATCHED));
+  CHECK_RMW(
+    rmw_subscription_event_init(
+      &sub_second, unfinalized, RMW_EVENT_SUBSCRIPTION_MATCHED));
+  CHECK(sub_first.data != nullptr);
+  CHECK(sub_second.data != nullptr);
+  CHECK_RMW(rmw_destroy_subscription(node, unfinalized));
+}
+
 void test_finite_lifespan_attaches(
   rmw_context_t * context,
   rmw_node_t * node,
@@ -480,6 +629,7 @@ int main()
 
   test_qos_normalization(node, ts);
   test_qos_compatibility();
+  test_declared_capabilities(node, ts);
 
   rmw_wait_set_t * wait_set = rmw_create_wait_set(&context, 16);
   CHECK(wait_set != nullptr);
@@ -489,6 +639,7 @@ int main()
   }
   test_wait_timeout_and_guard_wake(&context, node, ts, wait_set);
   test_matched_event(&context, node, ts, wait_set);
+  test_event_slots(&context, node, ts, wait_set);
   test_finite_lifespan_attaches(&context, node, ts, wait_set);
   test_entity_lifecycle(&context, node, ts);
   CHECK_RMW(rmw_destroy_wait_set(wait_set));

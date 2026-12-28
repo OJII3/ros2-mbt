@@ -156,12 +156,18 @@ test "rmw QoS conversion handles KEEP_ALL and XCDR2 consistently" {
   let xcdr2 = @rmw.Qos::reliable().with_data_representation([
     @rmw.DATA_REPRESENTATION_XCDR2,
   ])
-  assert_true(sedp_qos_from_rmw(xcdr2) is Err(_))
+  match sedp_qos_from_rmw(xcdr2) {
+    Err(error) => assert_eq(error.kind(), Unsupported)
+    Ok(_) => fail("XCDR2 must be rejected before projection")
+  }
   let mixed = @rmw.Qos::reliable().with_data_representation([
     @rmw.DATA_REPRESENTATION_XCDR1,
     @rmw.DATA_REPRESENTATION_XCDR2,
   ])
-  assert_true(sedp_qos_from_rmw(mixed) is Err(_))
+  match sedp_qos_from_rmw(mixed) {
+    Err(error) => assert_eq(error.kind(), Unsupported)
+    Ok(_) => fail("a set advertising XCDR2 must be rejected before projection")
+  }
   let unspecified = @rmw.Qos::reliable()
   let converted = sedp_qos_from_rmw(unspecified).unwrap()
   assert_eq(converted.deadline_seconds(), 0x7FFFFFFF)
@@ -337,7 +343,7 @@ test "rmw graph builds from endpoints and participant info" {
   node.add_reader_gid(@ros_discovery.gid_from_guid(sub_guid).unwrap())
   info.add_node(node)
 
-  let rmw_graph = rmw_graph_from_endpoints([info], [subscription, publication])
+  let rmw_graph = rmw_graph_from_endpoints([info], [subscription, publication]).graph()
   assert_eq(rmw_graph.node_names().length(), 1)
   assert_eq(rmw_graph.node_names()[0].full_name(), "/demo/talker")
   assert_eq(rmw_graph.count_publishers("/chatter"), 1)
@@ -389,7 +395,7 @@ test "rmw graph pairs service endpoints by related GUID and fallback identity" {
 
   let rmw_graph = rmw_graph_from_endpoints([info], [
     request_publication, reply_subscription,
-  ])
+  ]).graph()
   assert_eq(rmw_graph.count_clients("/fallback_service"), 1)
   assert_eq(rmw_graph.count_services("/fallback_service"), 0)
   let clients = rmw_graph.clients_info_by_service("/fallback_service")
@@ -519,7 +525,7 @@ test "rmw graph skips service pairs with invalid response QoS" {
       @rtps_discovery.DATA_REPRESENTATION_XCDR2,
     ]),
   )
-  let xcdr2_graph = rmw_graph_from_endpoints([], [request, xcdr2_response])
+  let xcdr2_graph = rmw_graph_from_endpoints([], [request, xcdr2_response]).graph()
   assert_eq(xcdr2_graph.count_clients("/qos_service"), 0)
   assert_eq(xcdr2_graph.count_services("/qos_service"), 0)
 
@@ -533,7 +539,7 @@ test "rmw graph skips service pairs with invalid response QoS" {
   )
   let persistent_graph = rmw_graph_from_endpoints([], [
     request, persistent_response,
-  ])
+  ]).graph()
   assert_eq(persistent_graph.count_clients("/qos_service"), 0)
   assert_eq(persistent_graph.count_services("/qos_service"), 0)
 }
@@ -560,7 +566,7 @@ test "rmw graph skips service pairs with invalid request QoS" {
       @rtps_discovery.DATA_REPRESENTATION_XCDR2,
     ]),
   )
-  let xcdr2_graph = rmw_graph_from_endpoints([], [xcdr2_request, response])
+  let xcdr2_graph = rmw_graph_from_endpoints([], [xcdr2_request, response]).graph()
   assert_eq(xcdr2_graph.count_clients("/request_qos_service"), 0)
   assert_eq(xcdr2_graph.count_services("/request_qos_service"), 0)
 
@@ -574,7 +580,7 @@ test "rmw graph skips service pairs with invalid request QoS" {
   )
   let persistent_graph = rmw_graph_from_endpoints([], [
     persistent_request, response,
-  ])
+  ]).graph()
   assert_eq(persistent_graph.count_clients("/request_qos_service"), 0)
   assert_eq(persistent_graph.count_services("/request_qos_service"), 0)
 }
@@ -597,7 +603,7 @@ test "rmw graph accepts a mixed XCDR1/XCDR2 service response and normalizes it" 
       @rtps_discovery.DATA_REPRESENTATION_XCDR2,
     ]),
   )
-  let graph = rmw_graph_from_endpoints([], [request, response])
+  let graph = rmw_graph_from_endpoints([], [request, response]).graph()
   let clients = graph.clients_info_by_service("/mixed_service")
   assert_eq(clients.length(), 1)
   let profiles = clients[0].qos_profiles()
@@ -630,7 +636,7 @@ test "rmw graph aligns service QoS profiles with reader and writer GIDs" {
   ).unwrap()
   let client_graph = rmw_graph_from_endpoints([], [
     client_request, client_response,
-  ])
+  ]).graph()
   let clients = client_graph.clients_info_by_service("/ordering_service")
   assert_eq(clients.length(), 1)
   assert_eq(clients[0].reader_gid(), client_reply_guid.to_bytes())
@@ -656,7 +662,7 @@ test "rmw graph aligns service QoS profiles with reader and writer GIDs" {
   ).unwrap()
   let server_graph = rmw_graph_from_endpoints([], [
     server_request, server_response,
-  ])
+  ]).graph()
   let services = server_graph.services_info_by_service("/ordering_service")
   assert_eq(services.length(), 1)
   assert_eq(services[0].reader_gid(), server_request_guid.to_bytes())
@@ -694,7 +700,7 @@ fn bridge_service_type_hash(
     type_hash=response_endpoint_hash,
     service_type_hash=response_service_hash,
   ).unwrap()
-  let graph = rmw_graph_from_endpoints([], [request, response])
+  let graph = rmw_graph_from_endpoints([], [request, response]).graph()
   let clients = graph.clients_info_by_service("/hash_service")
   if clients.length() != 1 {
     fail("expected one service client in the graph")
@@ -763,7 +769,7 @@ test "rmw graph reports a server service type hash from paired endpoints" {
     type_hash="RIHS01_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     service_type_hash=service_hash,
   ).unwrap()
-  let graph = rmw_graph_from_endpoints([], [request, response])
+  let graph = rmw_graph_from_endpoints([], [request, response]).graph()
   let services = graph.services_info_by_service("/server_hash_service")
   assert_eq(services.length(), 1)
   assert_eq(services[0].type_hash(), service_hash)
@@ -791,7 +797,7 @@ test "rmw graph ignores malformed service type hash entries" {
     bridge_test_guid(prefix, 0x04),
     type_hash=endpoint_hash,
   ).unwrap()
-  let graph = rmw_graph_from_endpoints([], [request, response])
+  let graph = rmw_graph_from_endpoints([], [request, response]).graph()
   let clients = graph.clients_info_by_service("/malformed_hash_service")
   assert_eq(clients.length(), 1)
   assert_eq(clients[0].type_hash(), "")
@@ -813,7 +819,7 @@ test "rmw graph ignores malformed service type hash entries" {
   ).unwrap()
   let non_utf8_graph = rmw_graph_from_endpoints([], [
     non_utf8_request, non_utf8_response,
-  ])
+  ]).graph()
   let non_utf8_clients = non_utf8_graph.clients_info_by_service(
     "/malformed_hash_service",
   )
@@ -852,4 +858,65 @@ test "rmw and SEDP QoS matchers agree on liveliness ordering" {
   assert_false(automatic.compatible_with(by_node))
   assert_false(automatic.compatible_with(by_topic))
   assert_true(by_topic.compatible_with(automatic))
+}
+
+///|
+test "rmw graph reports skipped endpoints by reason" {
+  let prefix = @rtps_core.GuidPrefix::from_array([
+    141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152,
+  ]).unwrap()
+  let topic = @ros_endpoints.RosTopic::from_name(
+    "/diagnosed", "std_msgs", "msg", "String",
+  ).unwrap()
+  let good = ros_topic_to_sedp(
+    topic,
+    Publication,
+    bridge_test_guid(prefix, 0x03),
+  ).unwrap()
+  let bad_name = @rtps_discovery.SedpEndpointData::new(
+    Publication,
+    bridge_test_guid(prefix, 0x04),
+    "rt/bad name",
+    "std_msgs::msg::dds_::String_",
+  ).unwrap()
+  let bad_type = @rtps_discovery.SedpEndpointData::new(
+    Subscription,
+    bridge_test_guid(prefix, 0x05),
+    "rt/other_topic",
+    "not_a_ros_type",
+  ).unwrap()
+  let xcdr2 = ros_topic_to_sedp(
+    topic,
+    Subscription,
+    bridge_test_guid(prefix, 0x06),
+  ).unwrap()
+  xcdr2.add_parameter(
+    @rtps_discovery.qos_data_representation([
+      @rtps_discovery.DATA_REPRESENTATION_XCDR2,
+    ]),
+  )
+  let service = @ros_endpoints.RosService::from_name(
+    "/diagnosed_service", "example_interfaces", "Diagnosed",
+  ).unwrap()
+  let unpaired_request = ros_service_request_to_sedp(
+    service,
+    Publication,
+    bridge_test_guid(prefix, 0x07),
+  ).unwrap()
+  let snapshot = rmw_graph_from_endpoints([], [
+    good, bad_name, bad_type, xcdr2, unpaired_request,
+  ])
+  let graph = snapshot.graph()
+  assert_eq(graph.count_publishers("/diagnosed"), 1)
+  assert_eq(graph.count_subscribers("/diagnosed"), 0)
+  assert_eq(graph.count_publishers("/other_topic"), 0)
+  let diagnostics = snapshot.diagnostics()
+  assert_eq(diagnostics.skipped(), 4)
+  assert_eq(diagnostics.count(Name), 1)
+  assert_eq(diagnostics.count(Type), 1)
+  assert_eq(diagnostics.count(Qos), 1)
+  assert_eq(diagnostics.count(ServicePairing), 1)
+  assert_eq(diagnostics.count(Rejected), 0)
+  assert_eq(diagnostics.count(LocalEntities), 0)
+  assert_eq(diagnostics.reasons().length(), 4)
 }

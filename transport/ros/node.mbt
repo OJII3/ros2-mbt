@@ -3,6 +3,7 @@
 /// `spawn_node_driver` can start it directly without an executor.
 pub struct RosNode {
   priv participant : @runtime.DdsParticipant
+  priv publishers : Array[RosNodePublisherState]
   priv subscriptions : Array[RosNodeSubscriptionState]
   priv timers : Array[RosNodeTimerState]
   priv service_clients : Array[RosServiceClient]
@@ -12,7 +13,12 @@ pub struct RosNode {
   priv parameter_clients : Array[RosParameterClient]
   priv mut executor_attached : Bool
   priv mut closed : Bool
-  priv timer_changes : RosWakeSignal
+  priv timer_changes : @runtime.ChangeSignal
+}
+
+///|
+priv struct RosNodePublisherState {
+  handle : @runtime.PublisherHandle
 }
 
 ///|
@@ -34,7 +40,7 @@ priv struct RosNodeTimerState {
 ///|
 pub struct RosNodePublisher[T] {
   priv node : RosNode
-  priv handle : @runtime.PublisherHandle
+  priv state : RosNodePublisherState
   priv encoder : (T) -> Result[Bytes, @errors.RosError]
   priv topic_name : String
   priv type_name : String
@@ -68,6 +74,7 @@ pub struct RosTimerHandle {
 fn RosNode::from_participant(participant : @runtime.DdsParticipant) -> RosNode {
   {
     participant,
+    publishers: [],
     subscriptions: [],
     timers: [],
     service_clients: [],
@@ -77,7 +84,7 @@ fn RosNode::from_participant(participant : @runtime.DdsParticipant) -> RosNode {
     parameter_clients: [],
     executor_attached: false,
     closed: false,
-    timer_changes: RosWakeSignal::new(),
+    timer_changes: @runtime.ChangeSignal::new(),
   }
 }
 
@@ -138,9 +145,11 @@ pub fn[T] RosNode::create_publisher(
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  let state = RosNodePublisherState::{ handle, }
+  self.publishers.push(state)
   Ok({
     node: self,
-    handle,
+    state,
     encoder,
     topic_name: topic.ros_name(),
     type_name: topic.type_identity().to_type_path(),
@@ -151,7 +160,7 @@ pub fn[T] RosNode::create_publisher(
 
 ///|
 pub fn[T] RosNodePublisher::is_active(self : RosNodePublisher[T]) -> Bool {
-  !self.node.closed && self.handle.is_active()
+  !self.node.closed && self.state.handle.is_active()
 }
 
 ///|
@@ -161,7 +170,7 @@ fn[T] RosNodePublisher::ensure_active(
   if self.node.closed {
     return Err(@errors.RosError::invalid_state("the ROS node is closed"))
   }
-  if !self.handle.is_active() {
+  if !self.state.handle.is_active() {
     return Err(
       @errors.RosError::invalid_state("the ROS publisher is not active"),
     )
@@ -190,11 +199,13 @@ pub fn[T] RosNodePublisher::qos(self : RosNodePublisher[T]) -> @rmw.Qos {
 }
 
 ///|
-/// Cancel this publisher and unregister its endpoint. Idempotent.
+/// Cancel this publisher, unregister its endpoint, and drop it from the node's
+/// tracked publishers. Idempotent.
 pub fn[T] RosNodePublisher::cancel(
   self : RosNodePublisher[T],
 ) -> Result[Unit, @errors.RosError] {
-  self.handle.close()
+  self.node.remove_publisher_state(self.state)
+  self.state.handle.close()
 }
 
 ///|
@@ -206,7 +217,7 @@ pub fn[T] RosNodePublisher::subscriber_count(
   if !self.is_active() {
     return 0
   }
-  match self.handle.subscriber_count() {
+  match self.state.handle.subscriber_count() {
     Ok(count) => count
     Err(_) => 0
   }
@@ -221,7 +232,7 @@ pub fn[T] RosNodePublisher::pending_sample_count(
   if !self.is_active() {
     return 0
   }
-  match self.handle.history_length() {
+  match self.state.handle.history_length() {
     Ok(count) => count
     Err(_) => 0
   }
@@ -242,7 +253,7 @@ pub fn[T] RosNodePublisher::publish(
   if self.ensure_active() is Err(message) {
     return Err(message)
   }
-  self.handle.publish(payload)
+  self.state.handle.publish(payload)
 }
 
 ///|
@@ -322,8 +333,11 @@ pub fn RosSubscriptionHandle::qos(self : RosSubscriptionHandle) -> @rmw.Qos {
 }
 
 ///|
-/// Cancel this subscription, stop further callbacks, and unregister its
-/// endpoint. Idempotent; wakes a blocked `take`.
+/// Cancel this subscription, stop further callbacks, unregister its endpoint,
+/// and remove it from the node's executor-driven subscriptions so cancelled
+/// handles no longer cost the executor a scan. Idempotent; wakes a blocked
+/// `take`. The handle keeps its state, so `is_active` reports false and `take`
+/// fails with `InvalidState` after cancellation.
 pub fn RosSubscriptionHandle::cancel(
   self : RosSubscriptionHandle,
 ) -> Result[Unit, @errors.RosError] {
@@ -331,6 +345,7 @@ pub fn RosSubscriptionHandle::cancel(
     return Ok(())
   }
   self.state.active = false
+  self.node.remove_subscription_state(self.state)
   self.node.timer_changes.notify()
   self.state.handle.close()
 }
@@ -376,23 +391,72 @@ pub fn RosTimerHandle::is_active(self : RosTimerHandle) -> Bool {
 }
 
 ///|
-/// Cancel this timer. Idempotent; wakes a waiting executor loop.
+/// Cancel this timer and remove it from the node's executor-driven timers.
+/// Idempotent; wakes a waiting executor loop.
 pub fn RosTimerHandle::cancel(
   self : RosTimerHandle,
 ) -> Result[Unit, @errors.RosError] {
   if self.state.active {
     self.state.active = false
+    self.node.remove_timer_state(self.state)
     self.node.timer_changes.notify()
   }
   Ok(())
 }
 
 ///|
-/// Idempotent. Closing marks all node-owned handles closed, cancels timers, and
-/// wakes blocked `take`, service, and executor waits.
+/// Idempotent. Closing marks every node-owned handle closed and stops the
+/// node's endpoints: publishers, subscriptions, service clients and servers,
+/// action clients and servers, and parameter clients. It also cancels timers
+/// and wakes blocked `take`, service, and executor waits.
 pub async fn RosNode::close(self : RosNode) -> Result[Unit, @errors.RosError] {
   self.mark_closed()
   self.participant.close()
+}
+
+///|
+fn RosNode::remove_publisher_state(
+  self : RosNode,
+  state : RosNodePublisherState,
+) -> Unit {
+  let mut index = 0
+  while index < self.publishers.length() {
+    if physical_equal(self.publishers[index], state) {
+      ignore(self.publishers.remove(index))
+      return
+    }
+    index += 1
+  }
+}
+
+///|
+fn RosNode::remove_subscription_state(
+  self : RosNode,
+  state : RosNodeSubscriptionState,
+) -> Unit {
+  let mut index = 0
+  while index < self.subscriptions.length() {
+    if physical_equal(self.subscriptions[index], state) {
+      ignore(self.subscriptions.remove(index))
+      return
+    }
+    index += 1
+  }
+}
+
+///|
+fn RosNode::remove_timer_state(
+  self : RosNode,
+  state : RosNodeTimerState,
+) -> Unit {
+  let mut index = 0
+  while index < self.timers.length() {
+    if physical_equal(self.timers[index], state) {
+      ignore(self.timers.remove(index))
+      return
+    }
+    index += 1
+  }
 }
 
 ///|
@@ -402,6 +466,10 @@ fn RosNode::mark_closed(self : RosNode) -> Unit {
   }
   self.closed = true
   self.timer_changes.close()
+  for publisher in self.publishers {
+    ignore(publisher.handle.close())
+  }
+  self.publishers.clear()
   for timer in self.timers {
     timer.active = false
   }

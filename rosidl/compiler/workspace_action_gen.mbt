@@ -2,6 +2,8 @@
 /// Generate an action's goal, result, feedback, SendGoal/GetResult wrapper,
 /// and feedback-message codecs. Nested message types are resolved from the
 /// workspace and their package imports and RIHS01 hashes are emitted.
+/// The result is `Err` when a hash cannot be resolved, for example when a
+/// nested message source is missing from the workspace.
 /// Action services, status messages, and goal lifecycle are separate layers.
 pub fn MessageWorkspace::generate_action_moonbit(
   self : MessageWorkspace,
@@ -152,54 +154,36 @@ pub fn MessageWorkspace::generate_action_moonbit(
       }
     }
   }
-  let generated = match action.generate_moonbit() {
+  let goal_type_hash = match self.type_hash_for_definition(action.goal()) {
+    Ok(value) => value
+    Err(message) => return Err(rosidl_type_hash_error(action.goal(), message))
+  }
+  let result_type_hash = match self.type_hash_for_definition(action.result()) {
+    Ok(value) => value
+    Err(message) => return Err(rosidl_type_hash_error(action.result(), message))
+  }
+  let feedback_type_hash = match
+    self.type_hash_for_definition(action.feedback()) {
+    Ok(value) => value
+    Err(message) =>
+      return Err(rosidl_type_hash_error(action.feedback(), message))
+  }
+  let generated = match
+    action.generate_code(goal_type_hash, result_type_hash, feedback_type_hash) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let mut output = rosidl_workspace_import_block(imports) + generated
   for definition in protocol_messages {
-    let generated = match definition.generate_moonbit() {
+    let type_hash = match hash_workspace.type_hash_for_definition(definition) {
+      Ok(value) => value
+      Err(message) => return Err(rosidl_type_hash_error(definition, message))
+    }
+    let generated = match definition.generate_code(type_hash) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
     output += "\n\n" + generated
-  }
-  for definition in [action.goal(), action.result(), action.feedback()] {
-    match definition.type_hash() {
-      Ok(_) => ()
-      Err(_) => {
-        let type_hash = match self.type_hash_for_definition(definition) {
-          Ok(value) => value
-          Err(message) => return Err(message)
-        }
-        output += "\n///|\n"
-        output += "pub const " +
-          definition.type_name() +
-          "_TYPE_HASH : String = \"" +
-          type_hash +
-          "\"\n" +
-          definition.generate_type_support(type_hash)
-      }
-    }
-  }
-  for definition in protocol_messages {
-    match definition.type_hash() {
-      Ok(_) => ()
-      Err(_) => {
-        let type_hash = match
-          hash_workspace.type_hash_for_definition(definition) {
-          Ok(value) => value
-          Err(message) => return Err(message)
-        }
-        output += "\n///|\n"
-        output += "pub const " +
-          definition.type_name() +
-          "_TYPE_HASH : String = \"" +
-          type_hash +
-          "\"\n" +
-          definition.generate_type_support(type_hash)
-      }
-    }
   }
   Ok(output)
 }

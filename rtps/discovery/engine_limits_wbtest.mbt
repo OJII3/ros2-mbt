@@ -20,12 +20,12 @@ fn limits_test_fragment(
 }
 
 ///|
-fn limits_test_receive_result(
+fn limits_test_receive_effects(
   engine : DiscoveryEngine,
   remote : SpdpParticipantData,
   submessage : @core.Submessage,
   now_ms : Int64,
-) -> Result[DiscoveryEffects, @errors.RosError] {
+) -> DiscoveryEffects {
   let message = @core.Message::new(
     @core.Header::new(remote.participant_guid().prefix(), remote.vendor_id()),
   )
@@ -238,19 +238,17 @@ test "undiscovered writer cap includes SPDP fragment state and heartbeat-only SE
     1U,
   ).unwrap()
   for index in 1..<=DISCOVERY_MAX_RECEIVE_WRITERS {
-    let result = limits_test_receive_result(
+    let effects = limits_test_receive_effects(
       engine,
       engine_test_participant(index.to_byte(), 60),
       heartbeat.to_submessage(),
       0L,
     )
     if index < DISCOVERY_MAX_RECEIVE_WRITERS {
-      assert_true(result is Ok(_))
+      assert_eq(effects.errors.length(), 0)
     } else {
-      match result {
-        Err(error) => assert_eq(error.kind(), CapacityExceeded)
-        Ok(_) => fail("expected the discovery receive writer limit error")
-      }
+      assert_eq(effects.errors.length(), 1)
+      assert_eq(effects.errors[0].kind(), CapacityExceeded)
     }
   }
   assert_eq(
@@ -271,16 +269,14 @@ test "undiscovered writer cap includes SPDP fragment state and heartbeat-only SE
     DISCOVERY_MAX_RECEIVE_WRITERS - 1,
   )
   assert_eq(engine.state.spdp_fragment_readers.length(), 1)
-  match
-    limits_test_receive_result(
-      engine,
-      engine_test_participant(201, 60),
-      fragment.to_submessage(),
-      0L,
-    ) {
-    Err(error) => assert_eq(error.kind(), CapacityExceeded)
-    Ok(_) => fail("expected the discovery receive writer limit error")
-  }
+  let limited = limits_test_receive_effects(
+    engine,
+    engine_test_participant(201, 60),
+    fragment.to_submessage(),
+    0L,
+  )
+  assert_eq(limited.errors.length(), 1)
+  assert_eq(limited.errors[0].kind(), CapacityExceeded)
   assert_eq(engine.state.spdp_fragment_readers.length(), 1)
   let huge = @core.HeartbeatFragSubmessage::new(
     kind.builtin_reader_id(),

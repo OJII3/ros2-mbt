@@ -61,6 +61,21 @@ typedef struct mbt_event_slot {
   bool active;
 } mbt_event_slot_t;
 
+/*
+ * Events are owned by the publisher or subscription they observe. rmw_event_fini()
+ * is implemented by librmw and never dispatches to the RMW implementation, so
+ * this shim cannot observe event finalization and the MoonBit event state of a
+ * slot is released only when the owning entity is destroyed.
+ *
+ * rmw_event_t.data points at a slot, and slot addresses stay fixed until the
+ * entity is destroyed, so a finalized handle keeps its address valid.
+ */
+typedef struct mbt_event_slots {
+  mbt_event_slot_t ** items;
+  size_t count;
+  size_t capacity;
+} mbt_event_slots_t;
+
 typedef struct mbt_node {
   rmw_node_t node;
   int64_t id;
@@ -82,7 +97,7 @@ typedef struct mbt_publisher {
   rmw_node_t *node;
   uint8_t gid[16];
   bool has_gid;
-  mbt_event_slot_t event_slot;
+  mbt_event_slots_t event_slots;
 } mbt_publisher_t;
 
 typedef struct mbt_subscription {
@@ -93,7 +108,7 @@ typedef struct mbt_subscription {
   bool has_type_support;
   rmw_qos_profile_t qos;
   rmw_node_t *node;
-  mbt_event_slot_t event_slot;
+  mbt_event_slots_t event_slots;
 } mbt_subscription_t;
 
 typedef struct mbt_pending_token {
@@ -153,6 +168,19 @@ static void mbt_set_cmd_error(mbt_rmw_cmd_t *cmd)
     RMW_SET_ERROR_MSG(cmd->error);
   } else {
     RMW_SET_ERROR_MSG("rmw_fastrtps_standalone_mbt command failed");
+  }
+}
+
+/* Translate a non-data take outcome into an RMW return code, surfacing the
+ * error text the MoonBit side attached to the command. */
+static rmw_ret_t mbt_take_outcome_ret(mbt_rmw_cmd_t *cmd, int64_t outcome)
+{
+  mbt_set_cmd_error(cmd);
+  switch (outcome) {
+    case MBT_TAKE_TIMEOUT:
+      return RMW_RET_TIMEOUT;
+    default:
+      return RMW_RET_ERROR;
   }
 }
 
@@ -408,9 +436,55 @@ static void mbt_destroy_event_slot(mbt_event_slot_t * slot)
   memset(&slot->event, 0, sizeof(slot->event));
 }
 
+static void mbt_destroy_event_slots(mbt_event_slots_t * slots)
+{
+  for (size_t i = 0; i < slots->count; i++) {
+    mbt_destroy_event_slot(slots->items[i]);
+    free(slots->items[i]);
+  }
+  free(slots->items);
+  slots->items = NULL;
+  slots->count = 0;
+  slots->capacity = 0;
+}
+
+static mbt_event_slot_t * mbt_find_event_slot(
+  mbt_event_slots_t * slots,
+  rmw_event_type_t event_type)
+{
+  for (size_t i = 0; i < slots->count; i++) {
+    mbt_event_slot_t * slot = slots->items[i];
+    if (slot->active && slot->event.event_type == event_type) {
+      return slot;
+    }
+  }
+  return NULL;
+}
+
+/* Append an inactive slot. The slot itself is allocated separately so that its
+ * address survives later growth of the slot array. */
+static mbt_event_slot_t * mbt_append_event_slot(mbt_event_slots_t * slots)
+{
+  if (slots->count == slots->capacity) {
+    size_t capacity = slots->capacity == 0 ? 2 : slots->capacity * 2;
+    mbt_event_slot_t ** items = realloc(slots->items, capacity * sizeof(*items));
+    if (items == NULL) {
+      return NULL;
+    }
+    slots->items = items;
+    slots->capacity = capacity;
+  }
+  mbt_event_slot_t * slot = calloc(1, sizeof(mbt_event_slot_t));
+  if (slot == NULL) {
+    return NULL;
+  }
+  slots->items[slots->count++] = slot;
+  return slot;
+}
+
 static rmw_ret_t mbt_event_init_common(
   rmw_event_t * rmw_event,
-  mbt_event_slot_t * slot,
+  mbt_event_slots_t * slots,
   const rmw_node_t * node,
   int64_t entity_id,
   int32_t kind,
@@ -428,7 +502,6 @@ static rmw_ret_t mbt_event_init_common(
     RMW_SET_ERROR_MSG("node is invalid");
     return RMW_RET_ERROR;
   }
-  mbt_destroy_event_slot(slot);
   mbt_rmw_cmd_t * cmd = mbt_rmw_cmd_new(MBT_OP_CREATE_EVENT);
   if (cmd == NULL) {
     RMW_SET_ERROR_MSG("failed to allocate create event command");
@@ -446,6 +519,19 @@ static rmw_ret_t mbt_event_init_common(
   }
   int64_t event_id = cmd->out_i64[0];
   mbt_rmw_cmd_free(cmd);
+  /* Re-initializing an event type replaces the event in the existing slot, so
+   * handles taken before the re-init keep a live slot. */
+  mbt_event_slot_t * slot = mbt_find_event_slot(slots, event_type);
+  if (slot == NULL) {
+    slot = mbt_append_event_slot(slots);
+    if (slot == NULL) {
+      mbt_cleanup_entity(MBT_OP_DESTROY_EVENT, event_id);
+      RMW_SET_ERROR_MSG("failed to allocate event slot");
+      return RMW_RET_BAD_ALLOC;
+    }
+  } else {
+    mbt_destroy_event_slot(slot);
+  }
   slot->id = event_id;
   slot->active = true;
   slot->event.implementation_identifier = MBT_IDENTIFIER;
@@ -1089,6 +1175,7 @@ rmw_ret_t rmw_destroy_publisher(rmw_node_t * node, rmw_publisher_t * publisher)
   if (wrapper == NULL) {
     return RMW_RET_ERROR;
   }
+  mbt_destroy_event_slots(&wrapper->event_slots);
   mbt_rmw_cmd_t *cmd = mbt_rmw_cmd_new(MBT_OP_DESTROY_PUBLISHER);
   if (cmd != NULL) {
     cmd->args[0] = wrapper->id;
@@ -1098,7 +1185,6 @@ rmw_ret_t rmw_destroy_publisher(rmw_node_t * node, rmw_publisher_t * publisher)
     }
     mbt_rmw_cmd_free(cmd);
   }
-  mbt_destroy_event_slot(&wrapper->event_slot);
   rcutils_allocator_t allocator = rcutils_get_default_allocator();
   allocator.deallocate(wrapper->topic_name, allocator.state);
   free(wrapper);
@@ -1195,6 +1281,7 @@ rmw_ret_t rmw_destroy_subscription(
   if (wrapper == NULL) {
     return RMW_RET_ERROR;
   }
+  mbt_destroy_event_slots(&wrapper->event_slots);
   mbt_rmw_cmd_t *cmd = mbt_rmw_cmd_new(MBT_OP_DESTROY_SUBSCRIPTION);
   if (cmd != NULL) {
     cmd->args[0] = wrapper->id;
@@ -1204,7 +1291,6 @@ rmw_ret_t rmw_destroy_subscription(
     }
     mbt_rmw_cmd_free(cmd);
   }
-  mbt_destroy_event_slot(&wrapper->event_slot);
   rcutils_allocator_t allocator = rcutils_get_default_allocator();
   allocator.deallocate(wrapper->topic_name, allocator.state);
   free(wrapper);
@@ -1299,7 +1385,17 @@ rmw_ret_t rmw_publisher_assert_liveliness(const rmw_publisher_t * publisher)
   if (!mbt_identifier_matches(publisher->implementation_identifier)) {
     return RMW_RET_INCORRECT_RMW_IMPLEMENTATION;
   }
-  return RMW_RET_OK;
+  mbt_publisher_t * wrapper = (mbt_publisher_t *)publisher->data;
+  if (wrapper == NULL) {
+    RMW_SET_ERROR_MSG("publisher is invalid");
+    return RMW_RET_ERROR;
+  }
+  if (wrapper->qos.liveliness == RMW_QOS_POLICY_LIVELINESS_AUTOMATIC) {
+    /* Automatic liveliness is asserted by the middleware itself. */
+    return RMW_RET_OK;
+  }
+  RMW_SET_ERROR_MSG("the DDS backend cannot assert manual liveliness");
+  return RMW_RET_UNSUPPORTED;
 }
 
 rmw_ret_t rmw_publisher_count_matched_subscriptions(
@@ -1476,10 +1572,15 @@ static rmw_ret_t mbt_take_one(
   if (ret != RMW_RET_OK) {
     return ret;
   }
-  if (cmd->out_i64[0] == 0) {
+  if (cmd->out_i64[0] == MBT_TAKE_NO_DATA) {
     *taken = false;
     mbt_rmw_cmd_free(cmd);
     return RMW_RET_OK;
+  }
+  if (cmd->out_i64[0] != MBT_TAKE_DATA) {
+    rmw_ret_t ret = mbt_take_outcome_ret(cmd, cmd->out_i64[0]);
+    mbt_rmw_cmd_free(cmd);
+    return ret;
   }
   const uint8_t *payload = (const uint8_t *)cmd->out_bytes[0];
   size_t payload_len = cmd->out_bytes_len[0];
@@ -1556,10 +1657,15 @@ rmw_ret_t rmw_take_serialized_message_with_info(
   if (ret != RMW_RET_OK) {
     return ret;
   }
-  if (cmd->out_i64[0] == 0) {
+  if (cmd->out_i64[0] == MBT_TAKE_NO_DATA) {
     *taken = false;
     mbt_rmw_cmd_free(cmd);
     return RMW_RET_OK;
+  }
+  if (cmd->out_i64[0] != MBT_TAKE_DATA) {
+    rmw_ret_t ret = mbt_take_outcome_ret(cmd, cmd->out_i64[0]);
+    mbt_rmw_cmd_free(cmd);
+    return ret;
   }
   size_t payload_len = cmd->out_bytes_len[0];
   if (rcutils_uint8_array_resize(serialized_message, payload_len) != RCUTILS_RET_OK) {
@@ -2454,9 +2560,14 @@ rmw_ret_t rmw_take_request(
     mbt_rmw_cmd_free(cmd);
     return (rmw_ret_t)ret;
   }
-  if (cmd->out_i64[0] == 0) {
+  if (cmd->out_i64[0] == MBT_TAKE_NO_DATA) {
     mbt_rmw_cmd_free(cmd);
     return RMW_RET_OK;
+  }
+  if (cmd->out_i64[0] != MBT_TAKE_DATA) {
+    rmw_ret_t ret = mbt_take_outcome_ret(cmd, cmd->out_i64[0]);
+    mbt_rmw_cmd_free(cmd);
+    return ret;
   }
   const uint8_t * payload = (const uint8_t *)cmd->out_bytes[0];
   size_t payload_len = cmd->out_bytes_len[0];
@@ -2603,18 +2714,28 @@ rmw_ret_t rmw_take_response(
       pthread_mutex_unlock(&wrapper->pending_mutex);
       return (rmw_ret_t)ret;
     }
-    int64_t status = cmd->out_i64[0];
-    if (status == 0) {
+    int64_t outcome = cmd->out_i64[0];
+    if (outcome == MBT_TAKE_NO_DATA) {
       mbt_rmw_cmd_free(cmd);
       cursor = &node->next;
       continue;
     }
-    if (status == 2) {
+    if (outcome == MBT_TAKE_TIMEOUT || outcome == MBT_TAKE_DISCARDED_TOKEN) {
+      /* The runtime released the expired token, or the token can never be
+       * satisfied; drop the pending entry and report why. */
+      rmw_ret_t ret = mbt_take_outcome_ret(cmd, outcome);
       *cursor = node->next;
       free(node->token);
       free(node);
       mbt_rmw_cmd_free(cmd);
-      continue;
+      pthread_mutex_unlock(&wrapper->pending_mutex);
+      return ret;
+    }
+    if (outcome != MBT_TAKE_DATA) {
+      rmw_ret_t ret = mbt_take_outcome_ret(cmd, outcome);
+      mbt_rmw_cmd_free(cmd);
+      pthread_mutex_unlock(&wrapper->pending_mutex);
+      return ret;
     }
     const uint8_t * payload = (const uint8_t *)cmd->out_bytes[0];
     size_t payload_len = cmd->out_bytes_len[0];
@@ -2688,6 +2809,15 @@ rmw_ret_t rmw_service_server_is_available(
   return RMW_RET_OK;
 }
 
+/*
+ * Only RMW_EVENT_PUBLICATION_MATCHED is supported for publishers; any other
+ * event type returns RMW_RET_UNSUPPORTED without touching the events the
+ * publisher already holds.
+ *
+ * The event stays registered until `publisher` is destroyed, because
+ * rmw_event_fini() is implemented by librmw and never reaches this
+ * implementation (see mbt_event_slots_t).
+ */
 rmw_ret_t rmw_publisher_event_init(
   rmw_event_t * rmw_event,
   const rmw_publisher_t * publisher,
@@ -2704,7 +2834,7 @@ rmw_ret_t rmw_publisher_event_init(
   }
   return mbt_event_init_common(
     rmw_event,
-    &wrapper->event_slot,
+    &wrapper->event_slots,
     wrapper->node,
     wrapper->id,
     MBT_EVENT_KIND_PUBLISHER,
@@ -2712,6 +2842,15 @@ rmw_ret_t rmw_publisher_event_init(
     RMW_EVENT_PUBLICATION_MATCHED);
 }
 
+/*
+ * Only RMW_EVENT_SUBSCRIPTION_MATCHED is supported for subscriptions; any other
+ * event type returns RMW_RET_UNSUPPORTED without touching the events the
+ * subscription already holds.
+ *
+ * The event stays registered until `subscription` is destroyed, because
+ * rmw_event_fini() is implemented by librmw and never reaches this
+ * implementation (see mbt_event_slots_t).
+ */
 rmw_ret_t rmw_subscription_event_init(
   rmw_event_t * rmw_event,
   const rmw_subscription_t * subscription,
@@ -2728,7 +2867,7 @@ rmw_ret_t rmw_subscription_event_init(
   }
   return mbt_event_init_common(
     rmw_event,
-    &wrapper->event_slot,
+    &wrapper->event_slots,
     wrapper->node,
     wrapper->id,
     MBT_EVENT_KIND_SUBSCRIPTION,
@@ -3225,5 +3364,6 @@ rmw_ret_t rmw_qos_profile_check_compatible(
 rmw_ret_t rmw_set_log_severity(rmw_log_severity_t severity)
 {
   (void)severity;
-  return RMW_RET_OK;
+  RMW_SET_ERROR_MSG("the DDS backend does not expose log severity control");
+  return RMW_RET_UNSUPPORTED;
 }

@@ -56,42 +56,6 @@ fn ros_topic_subscription_options(
 }
 
 ///|
-priv struct RosWakeSignal {
-  mut version : UInt64
-  changed : @async.Cond
-  mut closed : Bool
-}
-
-///|
-fn RosWakeSignal::new() -> RosWakeSignal {
-  { version: 0UL, changed: Cond(), closed: false, }
-}
-
-///|
-fn RosWakeSignal::notify(self : RosWakeSignal) -> Unit {
-  self.version += 1UL
-  self.changed.broadcast()
-}
-
-///|
-fn RosWakeSignal::close(self : RosWakeSignal) -> Unit {
-  if !self.closed {
-    self.closed = true
-    self.notify()
-  }
-}
-
-///|
-async fn RosWakeSignal::wait_after(
-  self : RosWakeSignal,
-  version : UInt64,
-) -> Unit {
-  while self.version == version && !self.closed {
-    self.changed.wait()
-  }
-}
-
-///|
 async fn ros_wait_for_graph_condition(
   participant : @runtime.DdsParticipant,
   predicate : () -> Bool,
@@ -349,6 +313,10 @@ fn RosPendingServiceRequests::clear(self : RosPendingServiceRequests) -> Unit {
 }
 
 ///|
+/// Respond to a pending request and release its pending entry.
+///
+/// The pending entry is released only on success: the runtime keeps the issued
+/// token when `respond` fails, so the caller can retry or discard it.
 fn ros_respond_pending_service_request(
   handle : @runtime.ServiceHandle,
   pending : RosPendingServiceRequests,

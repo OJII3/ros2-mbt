@@ -70,8 +70,13 @@ RMW_SHIM_EXPORT bool
 rmw_feature_supported(
   rmw_feature_t feature)
 {
-  (void)feature;
-  return false;
+  switch (feature) {
+    /* take paths fill rmw_message_info_t.publication_sequence_number. */
+    case RMW_FEATURE_MESSAGE_INFO_PUBLICATION_SEQUENCE_NUMBER:
+      return true;
+    default:
+      return false;
+  }
 }
 
 RMW_SHIM_EXPORT rmw_ret_t

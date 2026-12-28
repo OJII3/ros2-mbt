@@ -58,7 +58,12 @@ enum {
   MBT_RECORD_ENDPOINT = 4,
 };
 
-/* Values mirror rmw/event.h: rmw_event_type_t. */
+/* Values mirror rmw/event.h: rmw_event_type_t.
+ *
+ * Only the matched events are supported: MBT_EVENT_TYPE_PUBLICATION_MATCHED for
+ * MBT_EVENT_KIND_PUBLISHER and MBT_EVENT_TYPE_SUBSCRIPTION_MATCHED for
+ * MBT_EVENT_KIND_SUBSCRIPTION. Any other combination fails with
+ * MBT_RET_UNSUPPORTED. */
 enum {
   MBT_EVENT_TYPE_SUBSCRIPTION_MATCHED = 5,
   MBT_EVENT_TYPE_PUBLICATION_MATCHED = 10,
@@ -92,6 +97,23 @@ enum {
   MBT_RET_UNSUPPORTED = 3,
   MBT_RET_BAD_ALLOC = 10,
   MBT_RET_INVALID_ARGUMENT = 11,
+};
+
+/*
+ * Outcome of a take-like command, reported in cmd->out_i64[0] while the
+ * command itself completes with MBT_RET_OK. Must stay in sync with the
+ * TAKE_* constants in rmw/ffi/loop.mbt.
+ *
+ * 0 = nothing to take, 1 = data returned, 2 = the entity or runtime is in an
+ * invalid state, 3 = the request deadline expired (the runtime released the
+ * token), 4 = the request token can never be satisfied.
+ */
+enum {
+  MBT_TAKE_NO_DATA = 0,
+  MBT_TAKE_DATA = 1,
+  MBT_TAKE_INVALID_STATE = 2,
+  MBT_TAKE_TIMEOUT = 3,
+  MBT_TAKE_DISCARDED_TOKEN = 4,
 };
 
 #define MBT_CMD_ARG_COUNT 24

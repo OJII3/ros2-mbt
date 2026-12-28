@@ -29,7 +29,7 @@ pub fn related_endpoint_guid(@discovery.SedpEndpointData) -> Result[@OJII3/ros2-
 
 pub fn request_token_sequence_number(@rmw.RequestToken) -> Int64?
 
-pub fn rmw_graph_from_endpoints(Array[@rmw_dds_common.ParticipantEntitiesInfo], Array[@discovery.SedpEndpointData]) -> @rmw.Graph
+pub fn rmw_graph_from_endpoints(Array[@rmw_dds_common.ParticipantEntitiesInfo], Array[@discovery.SedpEndpointData]) -> GraphSnapshot
 
 pub fn rmw_qos_from_sedp(@discovery.SedpQos) -> Result[@rmw.Qos, @errors.RosError]
 
@@ -74,6 +74,7 @@ pub fn DdsCore::create_subscription(Self, @rmw.SubscriptionOptions, Int64) -> Re
 pub fn DdsCore::discard_request(Self, UInt64, @rmw.ServiceRequest) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::discovered_participant_count(Self) -> Int32
 pub fn DdsCore::graph(Self) -> @rmw.Graph
+pub fn DdsCore::graph_snapshot(Self) -> GraphSnapshot
 pub fn DdsCore::is_closed(Self) -> Bool
 pub fn DdsCore::is_started(Self) -> Bool
 pub fn DdsCore::latest_ros_discovery_info(Self) -> @rmw_dds_common.ParticipantEntitiesInfo?
@@ -155,6 +156,29 @@ pub(all) enum Event {
   Closed
   EndpointError(UInt64, @errors.RosError)
 }
+
+pub struct GraphDiagnostics {
+  // private fields
+}
+pub fn GraphDiagnostics::count(Self, GraphSkipReason) -> Int32
+pub fn GraphDiagnostics::reasons(Self) -> Array[(GraphSkipReason, Int32)]
+pub fn GraphDiagnostics::skipped(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GraphSkipReason {
+  Name
+  Type
+  Qos
+  ServicePairing
+  Rejected
+  LocalEntities
+}
+
+pub struct GraphSnapshot {
+  // private fields
+}
+pub fn GraphSnapshot::diagnostics(Self) -> GraphDiagnostics
+pub fn GraphSnapshot::graph(Self) -> @rmw.Graph
 
 #derive(Eq, @debug.Debug)
 pub struct RequestId {

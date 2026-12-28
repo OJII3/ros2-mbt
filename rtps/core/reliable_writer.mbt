@@ -408,12 +408,30 @@ pub fn ReliableDataWriterState::reader_control_count(
 }
 
 ///|
+/// A control entry recorded without a reader prefix is the one this writer
+/// will bind to the first prefix it sees, unless multiple prefixes are allowed.
+fn ReliableDataWriterState::control_prefix_matches(
+  self : ReliableDataWriterState,
+  control_prefix : GuidPrefix?,
+  prefix : GuidPrefix?,
+) -> Bool {
+  control_prefix == prefix ||
+  (
+    !self.allow_multiple_reader_prefixes &&
+    control_prefix is None &&
+    prefix is Some(_)
+  )
+}
+
+///|
+/// Return the ACKNACK and NACK_FRAG counts recorded for `prefix`, using the
+/// same prefix matching as `find_control_index`.
 pub fn ReliableDataWriterState::reader_control_counts(
   self : ReliableDataWriterState,
   prefix : GuidPrefix?,
 ) -> (UInt32?, UInt32?)? {
   for control in self.controls {
-    if control.prefix == prefix {
+    if self.control_prefix_matches(control.prefix, prefix) {
       return Some((control.acknack_count, control.nackfrag_count))
     }
   }
@@ -531,23 +549,14 @@ fn ReliableDataWriterState::prepare_data_internal(
     self.datagram_fit_overhead,
   )
   let fragment_count = if fragmented {
-    let payload_length = data.serialized_payload().length()
-    if payload_length <= 0 {
-      return Err(
-        @errors.RosError::invalid_argument(
-          "cannot fragment an empty RTPS DATA payload",
-        ),
-      )
+    match
+      validated_fragment_count(
+        data.serialized_payload().length(),
+        self.fragment_size,
+      ) {
+      Ok(value) => value
+      Err(message) => return Err(message)
     }
-    let count = (payload_length + self.fragment_size - 1) / self.fragment_size
-    if count > 65535 {
-      return Err(
-        @errors.RosError::capacity_exceeded(
-          "an RTPS DATA sample has too many fragments",
-        ),
-      )
-    }
-    count
   } else {
     0
   }
@@ -816,15 +825,14 @@ fn ReliableDataWriterState::fragment_message_for_entry(
 ) -> Result[Message, @errors.RosError] {
   let data = entry.data
   let payload = data.serialized_payload()
-  let offset = (fragment_number - 1) * entry.fragment_size
-  let length = (payload.length() - offset).min(entry.fragment_size)
-  if fragment_number < 1 ||
-    offset < 0 ||
-    length <= 0 ||
-    offset + length > payload.length() {
-    return Err(
-      @errors.RosError::protocol("invalid reliable writer fragment number"),
-    )
+  let (offset, length) = match
+    validated_fragment_range(
+      fragment_number - 1,
+      payload.length(),
+      entry.fragment_size,
+    ) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   let fragment = match
     DataFragSubmessage::new(
@@ -1184,13 +1192,8 @@ fn ReliableDataWriterState::find_control_index(
 ) -> Int32? {
   for index in 0..<self.controls.length() {
     let control = self.controls[index]
-    let prefix_matches = control.prefix == prefix ||
-      (
-        !self.allow_multiple_reader_prefixes &&
-        control.prefix is None &&
-        prefix is Some(_)
-      )
-    if prefix_matches && control.reader_id == reader_id {
+    if self.control_prefix_matches(control.prefix, prefix) &&
+      control.reader_id == reader_id {
       return Some(index)
     }
   }

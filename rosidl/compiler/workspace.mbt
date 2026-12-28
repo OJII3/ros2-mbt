@@ -305,36 +305,20 @@ fn MessageWorkspace::reference_for(
     Err(message) => return Err(message)
   }
   let referenced_type = reference.type_name()
-  let resolved_identity = if reference.is_qualified() {
-    match reference.resolve(owner.package_name, owner.interface_namespace) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-  } else {
-    let resolved_namespace = if owner.interface_namespace == "action" &&
+  let resolved_identity = match
+    reference.resolve_in_scope(owner.package_name, owner.interface_namespace, fn(
+      action_type_name,
+    ) {
       rosidl_workspace_source_index(
         self.sources,
         owner.package_name,
         "action",
-        referenced_type,
+        action_type_name,
       ) >=
-      0 {
-      "action"
-    } else if owner.interface_namespace == "srv" ||
-      owner.interface_namespace == "action" {
-      "msg"
-    } else {
-      owner.interface_namespace
-    }
-    match
-      @names.RosTypeIdentity::new(
-        owner.package_name,
-        resolved_namespace,
-        referenced_type,
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
+      0
+    }) {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
   let resolved_package = resolved_identity.package_name()
   if resolved_package == owner.package_name {
@@ -386,36 +370,22 @@ fn MessageWorkspace::local_dependencies(
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    let resolved_identity = if reference.is_qualified() {
-      match reference.resolve(source.package_name, source.interface_namespace) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-    } else {
-      let resolved_namespace = if source.interface_namespace == "action" &&
-        rosidl_workspace_source_index(
-          self.sources,
-          source.package_name,
-          "action",
-          reference.type_name(),
-        ) >=
-        0 {
-        "action"
-      } else if source.interface_namespace == "srv" ||
-        source.interface_namespace == "action" {
-        "msg"
-      } else {
-        source.interface_namespace
-      }
-      match
-        @names.RosTypeIdentity::new(
-          source.package_name,
-          resolved_namespace,
-          reference.type_name(),
-        ) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
+    let resolved_identity = match
+      reference.resolve_in_scope(
+        source.package_name,
+        source.interface_namespace,
+        fn(action_type_name) {
+          rosidl_workspace_source_index(
+            self.sources,
+            source.package_name,
+            "action",
+            action_type_name,
+          ) >=
+          0
+        },
+      ) {
+      Ok(value) => value
+      Err(message) => return Err(message)
     }
     let resolved_package = resolved_identity.package_name()
     let dependency = rosidl_workspace_source_index(
@@ -526,6 +496,9 @@ fn rosidl_workspace_source_index(
 }
 
 ///|
+/// Collect the message types referenced by one ROS message source.
+/// Constant declarations are skipped with the same rule the message parser
+/// uses, so a field whose default contains `=` is still inspected.
 fn rosidl_workspace_referenced_types(
   source : String,
 ) -> Result[Array[String], @errors.RosError] {
@@ -535,7 +508,7 @@ fn rosidl_workspace_referenced_types(
     if line.length() == 0 {
       continue
     }
-    if line.contains("=") && !line.contains("<=") {
+    if rosidl_assignment_index(line) >= 0 {
       continue
     }
     let words = rosidl_words(line)

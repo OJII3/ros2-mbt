@@ -88,7 +88,10 @@ async fn runtime_wait_for_deadline_gap(
 ) -> Bool {
   for _ in 0..<300 {
     let now = @async.now()
-    match participant.shared.core.next_deadline_ms() {
+    let deadline = participant.shared.with_core_locked(fn() {
+      participant.shared.core.next_deadline_ms()
+    })
+    match deadline {
       Some(deadline) if deadline - now >= min_remaining_ms => return true
       _ => ()
     }
@@ -101,7 +104,9 @@ async fn runtime_wait_for_deadline_gap(
 fn runtime_test_assert_unique_local_endpoint_guids(
   participant : DdsParticipant,
 ) -> Unit raise {
-  let endpoints = participant.shared.core.local_endpoints()
+  let endpoints = participant.shared.with_core_locked(fn() {
+    participant.shared.core.local_endpoints()
+  })
   for i in 0..<endpoints.length() {
     for j in (i + 1)..<endpoints.length() {
       assert_true(endpoints[i].endpoint_guid() != endpoints[j].endpoint_guid())
@@ -116,7 +121,10 @@ fn runtime_test_assert_internal_entity(
   kind : Byte,
 ) -> Unit raise {
   let mut found = false
-  for endpoint in participant.shared.core.local_endpoints() {
+  let endpoints = participant.shared.with_core_locked(fn() {
+    participant.shared.core.local_endpoints()
+  })
+  for endpoint in endpoints {
     if endpoint.topic_name() == topic_name {
       let entity_id = endpoint.endpoint_guid().entity_id()
       assert_eq(entity_id.kind(), kind)
@@ -126,6 +134,70 @@ fn runtime_test_assert_internal_entity(
     }
   }
   assert_true(found)
+}
+
+///|
+fn runtime_test_local_endpoint_count(participant : DdsParticipant) -> Int32 {
+  participant.shared.with_core_locked(fn() {
+    participant.shared.core.local_endpoints().length()
+  })
+}
+
+///|
+fn runtime_test_push_event(
+  participant : DdsParticipant,
+  event : @dds_core.Event,
+) -> Unit {
+  participant.shared.with_core_locked(fn() {
+    participant.shared.push_event(event)
+  })
+}
+
+///|
+/// Take the driver's place for one participant: run each queued outbound
+/// datagram through the target's core as one gated critical section, the way
+/// `RuntimeShared::process_datagram` does.
+async fn runtime_test_pump_datagrams(
+  source : DdsParticipant,
+  target : DdsParticipant,
+) -> Int32 {
+  let discovery_locator = match
+    source.shared.sockets.spdp.local_unicast_locator() {
+    Ok(locator) => locator
+    Err(_) => source.user_locator()
+  }
+  let user_locator = source.user_locator()
+  let effects = source.shared.with_core_locked(fn() {
+    let effects = source.shared.outbox
+    source.shared.outbox = []
+    effects
+  })
+  let mut delivered = 0
+  for effect in effects {
+    match effect.kind() {
+      SendDatagram(socket, _, bytes) => {
+        let source_locator = match socket {
+          Discovery => discovery_locator
+          User => user_locator
+        }
+        target.shared.with_core_gate(fn() {
+          match
+            target.shared.core.on_datagram(
+              socket,
+              source_locator,
+              bytes,
+              @async.now(),
+            ) {
+            Ok(_) => ()
+            Err(error) => target.shared.record_participant_error(error)
+          }
+          target.shared.drain_core_locked()
+        })
+        delivered += 1
+      }
+    }
+  }
+  delivered
 }
 
 ///|
@@ -749,9 +821,7 @@ async test "runtime handle close stays closed and idempotent after a core close 
       participant_id=118U,
     ).unwrap()
     let qos = @rmw.Qos::reliable(depth=4)
-    let endpoint_count_before = participant.shared.core
-      .local_endpoints()
-      .length()
+    let endpoint_count_before = runtime_test_local_endpoint_count(participant)
     let publisher = PublisherHandle::{
       participant,
       id: 0xFFFFUL,
@@ -786,7 +856,7 @@ async test "runtime handle close stays closed and idempotent after a core close 
     assert_true(!subscription.is_active())
     subscription.close().unwrap()
     assert_eq(
-      participant.shared.core.local_endpoints().length(),
+      runtime_test_local_endpoint_count(participant),
       endpoint_count_before,
     )
     let real = participant
@@ -797,12 +867,12 @@ async test "runtime handle close stays closed and idempotent after a core close 
       )
       .unwrap()
     assert_eq(
-      participant.shared.core.local_endpoints().length(),
+      runtime_test_local_endpoint_count(participant),
       endpoint_count_before + 1,
     )
     real.close().unwrap()
     assert_eq(
-      participant.shared.core.local_endpoints().length(),
+      runtime_test_local_endpoint_count(participant),
       endpoint_count_before,
     )
     real.close().unwrap()
@@ -927,8 +997,8 @@ async test "runtime preserves endpoint error ids and semantic events" {
   let second = @errors.RosError::io("second endpoint error")
   ignore(participant.take_events())
   ignore(participant.take_endpoint_errors())
-  participant.shared.push_event(EndpointError(7UL, first))
-  participant.shared.push_event(EndpointError(9UL, second))
+  runtime_test_push_event(participant, EndpointError(7UL, first))
+  runtime_test_push_event(participant, EndpointError(9UL, second))
   let errors = participant.take_endpoint_errors()
   assert_eq(errors.length(), 2)
   assert_eq(errors[0].entity_id(), 7UL)
@@ -1794,5 +1864,228 @@ async test "runtime closed participant rejects waits without polling" {
       Some(Ok(_)) => fail("a closed participant must not be ready")
       None => fail("ensure_driver_ready must not wait on a closed participant")
     }
+  })
+}
+
+///|
+async test "runtime reference queries reject closed handles with InvalidState" {
+  let participant = runtime_test_participant(
+    runtime_test_prefix(71),
+    "/runtime_reference",
+    "node",
+  ).unwrap()
+  let qos = @rmw.Qos::reliable(depth=4)
+  let publisher = participant
+    .create_publisher(
+      @rmw.PublisherOptions::new(
+        "/runtime_reference_topic", "std_msgs/msg/String", "", qos,
+      ),
+    )
+    .unwrap()
+  let subscription = participant
+    .create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/runtime_reference_topic", "std_msgs/msg/String", "", qos,
+      ),
+    )
+    .unwrap()
+  let service_options = @rmw.ServiceOptions::new(
+    "/runtime_reference_service",
+    "example_interfaces/srv/AddTwoInts",
+    "",
+    "",
+    @rmw.Qos::services_default(),
+  )
+  let client = participant.create_client(service_options).unwrap()
+  let service = participant.create_service(service_options).unwrap()
+  assert_eq(publisher.subscriber_count().unwrap(), 0)
+  assert_eq(publisher.history_length().unwrap(), 0)
+  assert_eq(subscription.matched_publication_count().unwrap(), 0)
+  assert_eq(subscription.queue_length().unwrap(), 0)
+  assert_eq(client.matched_server_count().unwrap(), 0)
+  assert_eq(client.pending_response_count().unwrap(), 0)
+  assert_eq(service.matched_client_count().unwrap(), 0)
+  assert_eq(service.pending_request_count().unwrap(), 0)
+  publisher.close().unwrap()
+  subscription.close().unwrap()
+  client.close().unwrap()
+  service.close().unwrap()
+  match publisher.subscriber_count() {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("subscriber_count on a closed publisher must fail")
+  }
+  match publisher.history_length() {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("history_length on a closed publisher must fail")
+  }
+  match subscription.matched_publication_count() {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) =>
+      fail("matched_publication_count on a closed subscription must fail")
+  }
+  match subscription.queue_length() {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("queue_length on a closed subscription must fail")
+  }
+  match client.matched_server_count() {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("matched_server_count on a closed client must fail")
+  }
+  match client.pending_response_count() {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("pending_response_count on a closed client must fail")
+  }
+  match service.matched_client_count() {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("matched_client_count on a closed service must fail")
+  }
+  match service.pending_request_count() {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("pending_request_count on a closed service must fail")
+  }
+  let unknown = PublisherHandle::{
+    participant,
+    id: 0xFFFFUL,
+    gid: participant.participant_guid(),
+    topic_name: "/runtime_reference_unknown",
+    type_name: "std_msgs/msg/String",
+    type_hash: "",
+    qos,
+    closed: false,
+  }
+  match unknown.subscriber_count() {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("subscriber_count on an unknown publisher must fail")
+  }
+  let late = participant
+    .create_publisher(
+      @rmw.PublisherOptions::new(
+        "/runtime_reference_late", "std_msgs/msg/String", "", qos,
+      ),
+    )
+    .unwrap()
+  participant.close().unwrap()
+  match late.subscriber_count() {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("subscriber_count after participant close must fail")
+  }
+}
+
+///|
+async test "runtime counts dropped events by kind" {
+  let participant = runtime_test_participant(
+    runtime_test_prefix(63),
+    "/runtime_dropped",
+    "events",
+  ).unwrap()
+  ignore(participant.take_events())
+  let capacity = RUNTIME_EVENT_CAPACITY.to_int()
+  for _ in 0..<capacity {
+    runtime_test_push_event(participant, SampleAvailable(1UL))
+  }
+  assert_eq(participant.dropped_event_count(), 0UL)
+  runtime_test_push_event(participant, GraphChanged)
+  runtime_test_push_event(participant, Matched(2UL, 1))
+  runtime_test_push_event(participant, Closed)
+  assert_eq(participant.dropped_event_count(), 3UL)
+  assert_eq(participant.dropped_event_count_by_kind(SampleAvailable), 3UL)
+  assert_eq(participant.dropped_event_count_by_kind(GraphChanged), 0UL)
+  assert_eq(participant.dropped_event_count_by_kind(Matched), 0UL)
+  assert_eq(participant.dropped_event_count_by_kind(Closed), 0UL)
+  assert_eq(participant.dropped_event_count_by_kind(EndpointError), 0UL)
+  ignore(participant.take_events())
+  for _ in 0..<capacity {
+    runtime_test_push_event(participant, GraphChanged)
+  }
+  runtime_test_push_event(participant, Closed)
+  runtime_test_push_event(participant, GraphChanged)
+  assert_eq(participant.dropped_event_count(), 5UL)
+  assert_eq(participant.dropped_event_count_by_kind(GraphChanged), 2UL)
+  assert_eq(participant.dropped_event_count_by_kind(SampleAvailable), 3UL)
+  assert_eq(participant.dropped_event_count_by_kind(Closed), 0UL)
+  participant.close().unwrap()
+}
+
+///|
+async test "change signal wakes waiters on notify and stays closed" {
+  @async.with_timeout(5000, async fn() {
+    let signal = ChangeSignal::new()
+    assert_eq(signal.version(), 0UL)
+    signal.notify()
+    assert_eq(signal.version(), 1UL)
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        @async.sleep(10)
+        signal.notify()
+      }
+      signal.wait_after(1UL)
+    }
+    assert_eq(signal.version(), 2UL)
+    signal.close()
+    assert_eq(signal.version(), 3UL)
+    signal.close()
+    assert_eq(signal.version(), 3UL)
+    signal.wait_after(signal.version())
+  })
+}
+
+///|
+async test "runtime interleaves handle operations with driver datagram processing" {
+  @async.with_timeout(15000, async fn() {
+    let talker = runtime_test_participant(
+      runtime_test_prefix(251),
+      "/runtime_interleave",
+      "talker",
+    ).unwrap()
+    let listener = runtime_test_participant(
+      runtime_test_prefix(253),
+      "/runtime_interleave",
+      "listener",
+    ).unwrap()
+    let qos = @rmw.Qos::reliable(depth=8)
+    let publisher = talker
+      .create_publisher(
+        @rmw.PublisherOptions::new(
+          "/runtime_interleave_topic", "std_msgs/msg/String", "", qos,
+        ),
+      )
+      .unwrap()
+    let subscription = listener
+      .create_subscription(
+        @rmw.SubscriptionOptions::new(
+          "/runtime_interleave_topic", "std_msgs/msg/String", "", qos,
+        ),
+      )
+      .unwrap()
+    // No driver runs here. Each pump stands in for the driver by holding the
+    // core gate across one synchronous critical section, and a synchronous
+    // handle operation runs between pumps.
+    let mut matched = false
+    for _ in 0..<8 {
+      ignore(runtime_test_pump_datagrams(talker, listener))
+      let publisher_count = publisher.subscriber_count().unwrap()
+      ignore(runtime_test_pump_datagrams(listener, talker))
+      let subscription_count = subscription.matched_publication_count().unwrap()
+      if publisher_count > 0 && subscription_count > 0 {
+        matched = true
+        break
+      }
+    }
+    assert_true(matched)
+    let payloads : Array[Bytes] = [b"one", b"two", b"three", b"four", b"five"]
+    for payload in payloads {
+      publisher.publish(payload).unwrap()
+      ignore(runtime_test_pump_datagrams(talker, listener))
+      match subscription.try_take() {
+        Ok(Some(sample)) => assert_eq(sample, payload)
+        Ok(None) => fail("the published sample was not delivered")
+        Err(error) => fail("try_take failed: " + error.to_string())
+      }
+      ignore(runtime_test_pump_datagrams(listener, talker))
+    }
+    subscription.close().unwrap()
+    publisher.close().unwrap()
+    listener.close().unwrap()
+    talker.close().unwrap()
   })
 }

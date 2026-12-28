@@ -109,6 +109,98 @@ test "ROS type references resolve local and qualified forms" {
 }
 
 ///|
+test "ROS type references resolve unqualified names by owner namespace" {
+  let reference = @names.RosTypeReference::parse("Nested").unwrap()
+  assert_eq(
+    reference.resolve("demo_msgs", "msg").unwrap(),
+    @names.RosTypeIdentity::new("demo_msgs", "msg", "Nested").unwrap(),
+  )
+  assert_eq(
+    reference.resolve("demo_msgs", "srv").unwrap(),
+    @names.RosTypeIdentity::new("demo_msgs", "msg", "Nested").unwrap(),
+  )
+  assert_eq(
+    reference.resolve("demo_msgs", "action").unwrap(),
+    @names.RosTypeIdentity::new("demo_msgs", "msg", "Nested").unwrap(),
+  )
+  assert_eq(
+    reference
+    .resolve_in_scope("demo_msgs", "action", fn(name) { name == "Nested" })
+    .unwrap(),
+    @names.RosTypeIdentity::new("demo_msgs", "action", "Nested").unwrap(),
+  )
+  assert_eq(
+    reference.resolve_in_scope("demo_msgs", "action", fn(_) { false }).unwrap(),
+    @names.RosTypeIdentity::new("demo_msgs", "msg", "Nested").unwrap(),
+  )
+  assert_eq(
+    reference.resolve_in_scope("demo_msgs", "msg", fn(_) { true }).unwrap(),
+    @names.RosTypeIdentity::new("demo_msgs", "msg", "Nested").unwrap(),
+  )
+  assert_eq(
+    reference.resolve_in_scope("demo_msgs", "srv", fn(_) { true }).unwrap(),
+    @names.RosTypeIdentity::new("demo_msgs", "msg", "Nested").unwrap(),
+  )
+  assert_eq(
+    @names.RosTypeIdentity::resolve_reference("demo_msgs", "srv", "Nested").unwrap(),
+    @names.RosTypeIdentity::new("demo_msgs", "msg", "Nested").unwrap(),
+  )
+  let package_reference = @names.RosTypeReference::parse("other_msgs/Header").unwrap()
+  for owner_namespace in ["msg", "srv", "action"] {
+    assert_eq(
+      package_reference
+      .resolve_in_scope("demo_msgs", owner_namespace, fn(_) { true })
+      .unwrap(),
+      @names.RosTypeIdentity::new("other_msgs", "msg", "Header").unwrap(),
+    )
+  }
+  let explicit = @names.RosTypeReference::parse("other_msgs/action/Goal").unwrap()
+  assert_eq(
+    explicit.resolve_in_scope("demo_msgs", "msg", fn(_) { true }).unwrap(),
+    @names.RosTypeIdentity::new("other_msgs", "action", "Goal").unwrap(),
+  )
+}
+
+///|
+test "relative ROS names normalize to absolute names" {
+  assert_eq(
+    @names.RosName::new("chatter").unwrap().normalize().value(),
+    "/chatter",
+  )
+  assert_eq(
+    @names.RosName::new("/chatter").unwrap().normalize().value(),
+    "/chatter",
+  )
+  assert_eq(
+    @names.RosName::new("ns/chatter").unwrap().normalize().value(),
+    "/ns/chatter",
+  )
+  assert_true(@names.RosName::new("chatter").unwrap().normalize().is_absolute())
+  let once = @names.RosName::new("ns/chatter").unwrap().normalize()
+  assert_eq(once.normalize(), once)
+}
+
+///|
+test "DDS topic names round-trip through normalized ROS names" {
+  for name in ["/chatter", "chatter", "/ns/topic", "ns/topic", "/_hidden/topic"] {
+    let ros_name = @names.RosName::new(name).unwrap()
+    let dds_name = ros_name.to_dds_topic_name(Topic)
+    assert_eq(
+      @names.dds_topic_to_ros_name(dds_name).unwrap(),
+      ros_name.normalize(),
+    )
+    assert_eq(@names.ros_topic_to_dds(name), Ok(dds_name))
+  }
+  assert_eq(
+    @names.RosName::new("chatter").unwrap().to_dds_topic_name(Topic),
+    @names.RosName::new("/chatter").unwrap().to_dds_topic_name(Topic),
+  )
+  let service = @names.RosName::new("add_two_ints").unwrap()
+  assert_eq(service.to_dds_service_request_name(), "rq/add_two_intsRequest")
+  assert_eq(service.to_dds_service_response_name(), "rr/add_two_intsReply")
+}
+
+///|
 test "ROS type hashes require RIHS01 and 64 lowercase hex digits" {
   let valid = "RIHS01_df668c740482bbd48fb39d76a70dfd4bd59db1288021743503259e948f6b1a18"
   assert_eq(@names.RosTypeHash::new(valid).unwrap().value(), valid)

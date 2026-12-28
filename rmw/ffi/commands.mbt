@@ -51,44 +51,56 @@ fn fail_message(cmd : Int64, message : String) -> Unit {
 }
 
 ///|
-fn parse_ipv4(value : String) -> UInt32? {
-  let parts = value.split(".").collect()
-  if parts.length() != 4 {
-    return None
+/// Map a take failure to the take outcome the C shim branches on.
+///
+/// Only the failures that are expected outcomes of a non-blocking take are
+/// encoded as an outcome; anything else returns `None` so the caller reports
+/// the command as failed instead of inventing a status.
+fn take_error_outcome(error : @errors.RosError) -> Int64? {
+  match error.kind() {
+    InvalidState => Some(TAKE_INVALID_STATE)
+    Timeout => Some(TAKE_TIMEOUT)
+    InvalidArgument => Some(TAKE_DISCARDED_TOKEN)
+    _ => None
   }
-  let mut result = 0U
-  for part in parts {
-    let octet = @string.parse_int(part) catch { _ => return None }
-    if octet < 0 || octet > 255 {
-      return None
+}
+
+///|
+/// Complete a take command with an outcome code, keeping the error text for
+/// the C shim to surface. The command itself succeeds because the take
+/// protocol, not the command return code, carries the outcome.
+fn complete_take_error(cmd : Int64, error : @errors.RosError) -> Unit {
+  match take_error_outcome(error) {
+    Some(outcome) => {
+      set_error(cmd, error.to_string())
+      cmd_set_out_i64(cmd, 0, outcome)
+      cmd_complete(cmd, RET_OK)
     }
-    result = (result << 8) | octet.reinterpret_as_uint()
-  }
-  Some(result)
-}
-
-///|
-fn env_ipv4(name : String) -> UInt32? {
-  match @env.get_env_var(name) {
-    Some(value) => parse_ipv4(value)
-    None => None
+    None => fail_command(cmd, error)
   }
 }
 
 ///|
-fn resolve_network(localhost_only : Bool) -> (UInt32, UInt32) {
+/// Resolve the IPv4 address and multicast interface for a new DDS
+/// participant. `localhost_only` pins both to loopback and ignores the
+/// environment. Otherwise the values come from `ROS2_MBT_IP` and
+/// `ROS2_MBT_MULTICAST_IP`, and a malformed address fails the node creation
+/// instead of falling back to loopback.
+fn resolve_network(
+  localhost_only : Bool,
+) -> Result[(UInt32, UInt32), @errors.RosError] {
   if localhost_only {
-    return (0x7F000001U, 0x7F000001U)
+    return Ok((0x7F000001U, 0x7F000001U))
   }
-  let ip = match env_ipv4("ROS2_MBT_IP") {
+  let config = match @config.load() {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let multicast = match config.multicast_interface {
     Some(value) => value
-    None => 0x7F000001U
+    None => config.ip
   }
-  let multicast = match env_ipv4("ROS2_MBT_MULTICAST_IP") {
-    Some(value) => value
-    None => ip
-  }
-  (ip, multicast)
+  Ok((config.ip, multicast))
 }
 
 ///|
@@ -136,7 +148,13 @@ async fn cmd_create_node(
   let context_id = cmd_arg(cmd, 0)
   let domain_id = cmd_arg(cmd, 1).to_uint()
   let localhost_only = cmd_arg(cmd, 4) != 0L
-  let (ip, multicast) = resolve_network(localhost_only)
+  let (ip, multicast) = match resolve_network(localhost_only) {
+    Ok(value) => value
+    Err(error) => {
+      fail_command(cmd, error)
+      return
+    }
+  }
   let name = decode_bytes(cmd_in_str(cmd, 0))
   let node_namespace = decode_bytes(cmd_in_str(cmd, 1))
   let participant = match
@@ -403,18 +421,19 @@ fn cmd_take(state : RmwState, cmd : Int64) -> Unit {
   match state.subscriptions.get(cmd_arg(cmd, 0)) {
     Some(subscription) => {
       if subscription.closed {
-        cmd_set_out_i64(cmd, 0, 0L)
+        set_error(cmd, "the subscription is closed")
+        cmd_set_out_i64(cmd, 0, TAKE_INVALID_STATE)
         cmd_complete(cmd, RET_OK)
         return
       }
       match subscription.handle.try_take_with_info() {
         Ok(None) => {
-          cmd_set_out_i64(cmd, 0, 0L)
+          cmd_set_out_i64(cmd, 0, TAKE_NO_DATA)
           cmd_complete(cmd, RET_OK)
         }
         Ok(Some(sample)) => {
           let info = sample.info()
-          cmd_set_out_i64(cmd, 0, 1L)
+          cmd_set_out_i64(cmd, 0, TAKE_DATA)
           cmd_set_out_i64(cmd, 1, info.sequence_number())
           cmd_set_out_i64(cmd, 2, info.source_timestamp_ns())
           cmd_set_out_i64(cmd, 3, info.reception_timestamp_ns())
@@ -422,14 +441,7 @@ fn cmd_take(state : RmwState, cmd : Int64) -> Unit {
           cmd_set_out_bytes(cmd, 1, info.writer_gid().to_bytes())
           cmd_complete(cmd, RET_OK)
         }
-        Err(error) =>
-          match error.kind() {
-            InvalidState => {
-              cmd_set_out_i64(cmd, 0, 0L)
-              cmd_complete(cmd, RET_OK)
-            }
-            _ => fail_command(cmd, error)
-          }
+        Err(error) => complete_take_error(cmd, error)
       }
     }
     None => fail_message(cmd, "unknown subscription")
@@ -581,19 +593,20 @@ fn cmd_take_request(state : RmwState, cmd : Int64) -> Unit {
   match state.services.get(cmd_arg(cmd, 0)) {
     Some(service) => {
       if service.closed {
-        cmd_set_out_i64(cmd, 0, 0L)
+        set_error(cmd, "the service is closed")
+        cmd_set_out_i64(cmd, 0, TAKE_INVALID_STATE)
         cmd_complete(cmd, RET_OK)
         return
       }
       match service.handle.try_take_request_with_info() {
         Ok(None) => {
-          cmd_set_out_i64(cmd, 0, 0L)
+          cmd_set_out_i64(cmd, 0, TAKE_NO_DATA)
           cmd_complete(cmd, RET_OK)
         }
         Ok(Some(sample)) => {
           let info = sample.info()
           let request_id = sample.request_id()
-          cmd_set_out_i64(cmd, 0, 1L)
+          cmd_set_out_i64(cmd, 0, TAKE_DATA)
           cmd_set_out_i64(cmd, 1, request_id.sequence_number())
           cmd_set_out_i64(cmd, 2, info.source_timestamp_ns())
           cmd_set_out_i64(cmd, 3, info.reception_timestamp_ns())
@@ -602,14 +615,7 @@ fn cmd_take_request(state : RmwState, cmd : Int64) -> Unit {
           cmd_set_out_bytes(cmd, 2, sample.request().token().to_bytes())
           cmd_complete(cmd, RET_OK)
         }
-        Err(error) =>
-          match error.kind() {
-            InvalidState => {
-              cmd_set_out_i64(cmd, 0, 0L)
-              cmd_complete(cmd, RET_OK)
-            }
-            _ => fail_command(cmd, error)
-          }
+        Err(error) => complete_take_error(cmd, error)
       }
     }
     None => fail_message(cmd, "unknown service")
@@ -640,20 +646,21 @@ fn cmd_take_response(state : RmwState, cmd : Int64) -> Unit {
   match state.clients.get(cmd_arg(cmd, 0)) {
     Some(client) => {
       if client.closed {
-        cmd_set_out_i64(cmd, 0, 2L)
+        set_error(cmd, "the client is closed")
+        cmd_set_out_i64(cmd, 0, TAKE_INVALID_STATE)
         cmd_complete(cmd, RET_OK)
         return
       }
       let token = @rmw.RequestToken::new(cmd_in_bytes(cmd, 0))
       match client.handle.try_receive_response_with_info(token) {
         Ok(None) => {
-          cmd_set_out_i64(cmd, 0, 0L)
+          cmd_set_out_i64(cmd, 0, TAKE_NO_DATA)
           cmd_complete(cmd, RET_OK)
         }
         Ok(Some(response)) => {
           let info = response.sample_info()
           let request_id = response.request_id()
-          cmd_set_out_i64(cmd, 0, 1L)
+          cmd_set_out_i64(cmd, 0, TAKE_DATA)
           cmd_set_out_i64(cmd, 1, info.source_timestamp_ns())
           cmd_set_out_i64(cmd, 2, info.reception_timestamp_ns())
           cmd_set_out_i64(cmd, 3, request_id.sequence_number())
@@ -661,14 +668,7 @@ fn cmd_take_response(state : RmwState, cmd : Int64) -> Unit {
           cmd_set_out_bytes(cmd, 1, request_id.writer_gid().to_bytes())
           cmd_complete(cmd, RET_OK)
         }
-        Err(error) =>
-          match error.kind() {
-            InvalidState | InvalidArgument | Timeout => {
-              cmd_set_out_i64(cmd, 0, 2L)
-              cmd_complete(cmd, RET_OK)
-            }
-            _ => fail_command(cmd, error)
-          }
+        Err(error) => complete_take_error(cmd, error)
       }
     }
     None => fail_message(cmd, "unknown client")
@@ -739,6 +739,10 @@ fn event_is_ready(state : RmwState, event_id : Int64) -> Bool {
 }
 
 ///|
+/// Create an event that reports match count changes. Only the matched event of
+/// each entity kind is accepted: EVENT_TYPE_PUBLICATION_MATCHED for
+/// EVENT_KIND_PUBLISHER and EVENT_TYPE_SUBSCRIPTION_MATCHED for
+/// EVENT_KIND_SUBSCRIPTION.
 fn cmd_create_event(state : RmwState, cmd : Int64) -> Unit {
   let node_id = cmd_arg(cmd, 0)
   let kind = cmd_arg(cmd, 1).to_int()

@@ -1,34 +1,99 @@
 ///|
-pub fn ServiceDefinition::generate_moonbit(
-  self : ServiceDefinition,
-) -> Result[String, @errors.RosError] {
-  let request = match self.request.generate_moonbit() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let response = match self.response.generate_moonbit() {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let output = request + "\n" + response
-  match self.type_hash() {
-    Ok(type_hash) =>
-      Ok(
-        output +
-        "\n///|\n" +
-        "pub const " +
-        self.service_name +
-        "_TYPE_HASH : String = \"" +
-        type_hash +
-        "\"\n",
-      )
-    Err(_) => Ok(output)
-  }
+fn rosidl_type_hash_error(
+  definition : MessageDefinition,
+  cause : @errors.RosError,
+) -> @errors.RosError {
+  cause.with_context(
+    "cannot generate the ROS message " +
+    definition.package_name() +
+    "/" +
+    definition.interface_namespace() +
+    "/" +
+    definition.type_name() +
+    " without its type hash",
+  )
 }
 
 ///|
+/// Generate request and response codecs for one service definition.
+/// The request, response, and synthetic service type hashes are emitted as
+/// `<Name>_TYPE_HASH` constants, so the result is `Err` with `InvalidState`
+/// when one of them cannot be resolved; nested request or response fields
+/// need a `MessageWorkspace` for that.
+pub fn ServiceDefinition::generate_moonbit(
+  self : ServiceDefinition,
+) -> Result[String, @errors.RosError] {
+  let request_type_hash = match self.request.type_hash() {
+    Ok(value) => value
+    Err(message) => return Err(rosidl_type_hash_error(self.request, message))
+  }
+  let response_type_hash = match self.response.type_hash() {
+    Ok(value) => value
+    Err(message) => return Err(rosidl_type_hash_error(self.response, message))
+  }
+  let service_type_hash = match self.type_hash() {
+    Ok(value) => value
+    Err(message) =>
+      return Err(
+        message.with_context(
+          "cannot generate the ROS service " +
+          self.package_name() +
+          "/srv/" +
+          self.service_name() +
+          " without its type hash",
+        ),
+      )
+  }
+  self.generate_code(request_type_hash, response_type_hash, service_type_hash)
+}
+
+///|
+fn ServiceDefinition::generate_code(
+  self : ServiceDefinition,
+  request_type_hash : String,
+  response_type_hash : String,
+  service_type_hash : String,
+) -> Result[String, @errors.RosError] {
+  let request = match self.request.generate_code(request_type_hash) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let response = match self.response.generate_code(response_type_hash) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok(
+    request +
+    "\n" +
+    response +
+    "\n///|\n" +
+    "pub const " +
+    self.service_name +
+    "_TYPE_HASH : String = \"" +
+    service_type_hash +
+    "\"\n",
+  )
+}
+
+///|
+/// Generate the MoonBit struct, CDR codecs, and type support for one ROS
+/// message. The RIHS01 type hash is always emitted as `<Type>_TYPE_HASH`, so
+/// the result is `Err` with `InvalidState` when the hash cannot be resolved;
+/// nested message fields need a `MessageWorkspace` for that.
 pub fn MessageDefinition::generate_moonbit(
   self : MessageDefinition,
+) -> Result[String, @errors.RosError] {
+  let type_hash = match self.type_hash() {
+    Ok(value) => value
+    Err(message) => return Err(rosidl_type_hash_error(self, message))
+  }
+  self.generate_code(type_hash)
+}
+
+///|
+fn MessageDefinition::generate_code(
+  self : MessageDefinition,
+  type_hash : String,
 ) -> Result[String, @errors.RosError] {
   let mut output = "///|\n" +
     "/// Generated from " +
@@ -49,18 +114,13 @@ pub fn MessageDefinition::generate_moonbit(
     output += "  " + field.name + " : " + field_type + "\n"
   }
   output += "} derive(Eq, Debug)\n\n"
-  match self.type_hash() {
-    Ok(type_hash) => {
-      output += "///|\n"
-      output += "pub const " +
-        self.type_name +
-        "_TYPE_HASH : String = \"" +
-        type_hash +
-        "\"\n\n"
-      output += self.generate_type_support(type_hash)
-    }
-    Err(_) => ()
-  }
+  output += "///|\n"
+  output += "pub const " +
+    self.type_name +
+    "_TYPE_HASH : String = \"" +
+    type_hash +
+    "\"\n\n"
+  output += self.generate_type_support(type_hash)
   for constant in self.constants {
     let constant_type = match rosidl_moon_type(constant.type_name) {
       Ok(value) => value

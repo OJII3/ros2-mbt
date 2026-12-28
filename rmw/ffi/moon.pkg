@@ -3,6 +3,7 @@ pkgtype(kind: "foreign_library")
 supported_targets = "native"
 
 import {
+  "OJII3/ros2-mbt/config",
   "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/rmw",
   "OJII3/ros2-mbt/rmw/c_api",
@@ -13,9 +14,7 @@ import {
   "moonbitlang/core/async/types",
   "moonbitlang/core/debug",
   "moonbitlang/core/encoding/utf8",
-  "moonbitlang/core/env",
   "moonbitlang/core/hashmap",
-  "moonbitlang/core/string",
 }
 
 options(

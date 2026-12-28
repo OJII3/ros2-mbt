@@ -59,13 +59,11 @@ fn engine_test_receive(
     @core.Header::new(remote.participant_guid().prefix(), remote.vendor_id()),
   )
   message.add(submessage)
-  engine
-  .receive(
+  engine.receive(
     message,
     @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7410).unwrap(),
     now_ms,
   )
-  .unwrap()
 }
 
 ///|
@@ -402,7 +400,7 @@ test "INFO_DST switches routing in submessage order including heartbeat response
     )
   }
   let source = @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7410).unwrap()
-  let effects = engine.receive(message, source, 0L).unwrap()
+  let effects = engine.receive(message, source, 0L)
   assert_eq(effects.events.length(), 2)
   assert_true(
     effects.events[0] is Publication(endpoint) &&
@@ -442,10 +440,7 @@ test "INFO_DST switches routing in submessage order including heartbeat response
   ending_foreign.add(
     @core.InfoDestinationSubmessage::new(foreign).to_submessage(),
   )
-  assert_eq(
-    engine.receive(ending_foreign, source, 0L).unwrap().events.length(),
-    0,
-  )
+  assert_eq(engine.receive(ending_foreign, source, 0L).events.length(), 0)
   let delivered = engine_test_receive(
     engine,
     remote,
@@ -478,7 +473,7 @@ test "malformed destination preserves earlier effects and suppresses ambiguous r
   message.add(
     engine_test_data(engine_test_endpoint(remote, 3), 3L).to_submessage(),
   )
-  let effects = engine.receive(message, source, 0L).unwrap()
+  let effects = engine.receive(message, source, 0L)
   assert_eq(effects.events.length(), 2)
   assert_true(
     effects.events[0] is Publication(endpoint) &&
@@ -549,7 +544,7 @@ test "virtual engines recover dropped history and fragments through clock-driven
   assert_eq(writer.advance(1009L).outgoing.length(), 0)
   let controls : Array[DiscoveryOutput] = []
   for output in periodic.outgoing {
-    for control in reader.receive(output.message, source, 10L).unwrap().outgoing {
+    for control in reader.receive(output.message, source, 10L).outgoing {
       controls.push(control)
     }
   }
@@ -561,9 +556,9 @@ test "virtual engines recover dropped history and fragments through clock-driven
         .any(fn(submessage) { submessage.id() == control_kind }) {
         continue
       }
-      let replies = writer.receive(control.message, source, 10L).unwrap()
+      let replies = writer.receive(control.message, source, 10L)
       for reply in replies.outgoing {
-        for event in reader.receive(reply.message, source, 10L).unwrap().events {
+        for event in reader.receive(reply.message, source, 10L).events {
           recovered.push(event)
         }
       }
@@ -579,7 +574,7 @@ test "virtual engines recover dropped history and fragments through clock-driven
     endpoint.endpoint_guid() == first.endpoint_guid(),
   )
   for output in writer.announce_sedp(first, [remote], true).unwrap() {
-    let effects = reader.receive(output.message, source, 11L).unwrap()
+    let effects = reader.receive(output.message, source, 11L)
     for event in effects.events {
       assert_true(
         event is EndpointRemoved(_, guid) && guid == first.endpoint_guid(),
@@ -587,10 +582,7 @@ test "virtual engines recover dropped history and fragments through clock-driven
     }
   }
   for output in lost {
-    assert_eq(
-      reader.receive(output.message, source, 12L).unwrap().events.length(),
-      0,
-    )
+    assert_eq(reader.receive(output.message, source, 12L).events.length(), 0)
   }
   assert_eq(writer.next_sedp_sequence_number(Publication), 4L)
 }
@@ -854,4 +846,120 @@ test "unauthenticated discovery controls do not allocate persistent control stat
     1L,
   )
   assert_eq(duplicate.outgoing.length(), 0)
+}
+
+///|
+fn engine_test_publication_heartbeat() -> @core.Submessage {
+  let kind = SedpEndpointKind::Publication
+  @core.HeartbeatSubmessage::new(
+    kind.builtin_reader_id(),
+    kind.builtin_writer_id(),
+    1L,
+    1L,
+    1U,
+  )
+  .unwrap()
+  .to_submessage()
+}
+
+///|
+test "participant expiry and outgoing messages survive a rejected submessage" {
+  let engine = engine_test_new()
+  let expiring = engine_test_participant(1, 1)
+  ignore(
+    engine_test_receive(
+      engine,
+      expiring,
+      expiring
+      .to_data_submessage(engine.reader_id, engine.writer_id, 1L)
+      .to_submessage(),
+      0L,
+    ),
+  )
+  ignore(
+    engine
+    .announce_sedp(engine_test_endpoint(engine.participant, 1), [], false)
+    .unwrap(),
+  )
+  for index in 2..<=(DISCOVERY_MAX_RECEIVE_WRITERS + 1) {
+    let filled = engine_test_receive(
+      engine,
+      engine_test_participant(index.to_byte(), 60),
+      engine_test_publication_heartbeat(),
+      0L,
+    )
+    assert_eq(filled.errors.length(), 0)
+  }
+  assert_eq(engine.state.sedp_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS)
+  let kind = SedpEndpointKind::Publication
+  let request = @core.AckNackSubmessage::new(
+    kind.builtin_reader_id(),
+    kind.builtin_writer_id(),
+    1L,
+    1U,
+    [0x80000000U],
+    1U,
+  ).unwrap()
+  let unknown = engine_test_participant(200, 60)
+  let source = @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7410).unwrap()
+  let message = @core.Message::new(
+    @core.Header::new(unknown.participant_guid().prefix(), unknown.vendor_id()),
+  )
+  message.add(request.to_submessage())
+  message.add(engine_test_publication_heartbeat())
+  let effects = engine.receive(message, source, 1000L)
+  assert_eq(effects.events.length(), 1)
+  assert_true(
+    effects.events[0] is ParticipantRemoved(guid) &&
+    guid == expiring.participant_guid(),
+  )
+  assert_true(effects.outgoing.length() > 0)
+  assert_eq(effects.outgoing[0].destination, source)
+  assert_eq(effects.errors.length(), 1)
+  assert_eq(effects.errors[0].kind(), CapacityExceeded)
+  assert_eq(engine.participants().length(), 0)
+}
+
+///|
+test "a rejected submessage does not stop later submessages in the same datagram" {
+  let engine = engine_test_new()
+  for index in 2..<=(DISCOVERY_MAX_RECEIVE_WRITERS + 1) {
+    let filled = engine_test_receive(
+      engine,
+      engine_test_participant(index.to_byte(), 60),
+      engine_test_publication_heartbeat(),
+      0L,
+    )
+    assert_eq(filled.errors.length(), 0)
+  }
+  assert_eq(engine.state.sedp_readers.length(), DISCOVERY_MAX_RECEIVE_WRITERS)
+  let remote = engine_test_participant(2, 60)
+  let source = @core.Locator::udp_v4(b"\x7F\x00\x00\x01", 7410).unwrap()
+  let message = @core.Message::new(
+    @core.Header::new(remote.participant_guid().prefix(), remote.vendor_id()),
+  )
+  message.add(engine_test_publication_heartbeat())
+  message.add(
+    @core.DataFragSubmessage::new(
+      engine.reader_id,
+      engine.writer_id,
+      1L,
+      1U,
+      (1 : Int32).to_uint16(),
+      (2 : Int32).to_uint16(),
+      2U,
+      b"ab",
+    )
+    .unwrap()
+    .to_submessage(),
+  )
+  message.add(engine_test_publication_heartbeat())
+  let effects = engine.receive(message, source, 0L)
+  assert_eq(effects.errors.length(), 1)
+  assert_eq(effects.errors[0].kind(), CapacityExceeded)
+  assert_eq(effects.outgoing.length(), 2)
+  for output in effects.outgoing {
+    assert_eq(output.destination, source)
+  }
+  assert_eq(engine.state.spdp_fragment_readers.length(), 0)
 }

@@ -14,6 +14,15 @@ pub fn request_token_sequence_number(@rmw.RequestToken) -> Int64?
 // Errors
 
 // Types and methods
+pub struct ChangeSignal {
+  // private fields
+}
+pub fn ChangeSignal::close(Self) -> Unit
+pub fn ChangeSignal::new() -> Self
+pub fn ChangeSignal::notify(Self) -> Unit
+pub fn ChangeSignal::version(Self) -> UInt64
+pub async fn ChangeSignal::wait_after(Self, UInt64) -> Unit
+
 pub struct ClientHandle {
   // private fields
 }
@@ -54,9 +63,11 @@ pub fn DdsParticipant::create_subscription(Self, @rmw.SubscriptionOptions) -> Re
 pub fn DdsParticipant::driver_state(Self) -> DriverState
 pub fn DdsParticipant::dropped_endpoint_error_count(Self) -> UInt64
 pub fn DdsParticipant::dropped_event_count(Self) -> UInt64
+pub fn DdsParticipant::dropped_event_count_by_kind(Self, EventKind) -> UInt64
 pub async fn DdsParticipant::ensure_driver_ready(Self) -> Result[Unit, @errors.RosError]
 pub fn DdsParticipant::graph(Self) -> @rmw.Graph
 pub fn DdsParticipant::graph_change_version(Self) -> UInt64
+pub fn DdsParticipant::graph_snapshot(Self) -> @OJII3/ros2-mbt/rmw/dds/core.GraphSnapshot
 pub fn DdsParticipant::is_closed(Self) -> Bool
 pub fn DdsParticipant::is_driver_running(Self) -> Bool
 pub fn DdsParticipant::is_driver_started(Self) -> Bool
@@ -93,6 +104,19 @@ pub struct EndpointErrorInfo {
 }
 pub fn EndpointErrorInfo::entity_id(Self) -> UInt64
 pub fn EndpointErrorInfo::error(Self) -> @errors.RosError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EventKind {
+  SampleAvailable
+  RequestAvailable
+  ResponseAvailable
+  RequestExpired
+  LateResponseDropped
+  Matched
+  GraphChanged
+  Closed
+  EndpointError
+}
 
 pub struct GuardCondition {
   // private fields

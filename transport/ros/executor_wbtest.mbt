@@ -1076,3 +1076,162 @@ async test "executor spin fails when an open node's participant is closed" {
     ignore(node.close())
   })
 }
+
+///|
+async test "cancelled subscription leaves the executor scan and the rest keeps working" {
+  @async.with_timeout(10000, async fn() {
+    let talker = test_node(63U, "/executor_cancel_scan", "talker")
+    let listener = test_node(63U, "/executor_cancel_scan", "listener")
+    let topic = @ros_endpoints.RosTopic::from_name(
+      "/cancel_scan_chatter", "std_msgs", "msg", "String",
+    ).unwrap()
+    let publisher = talker
+      .create_publisher(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let mut cancelled_runs = 0
+    let mut live_runs = 0
+    let cancelled = listener
+      .create_subscription(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        fn(_payload : Bytes) {
+          cancelled_runs += 1
+          Ok(())
+        },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let live = listener
+      .create_subscription(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        fn(_payload : Bytes) {
+          live_runs += 1
+          Ok(())
+        },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let executor = Executor::new()
+    executor.add_node(talker).unwrap()
+    executor.add_node(listener).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      assert_true(
+        test_wait_until(fn() {
+          publisher.subscriber_count() >= 2 &&
+          test_subscription_matched(cancelled) &&
+          test_subscription_matched(live)
+        }),
+      )
+      assert_eq(listener.subscriptions.length(), 2)
+      publisher.publish(b"first").unwrap()
+      assert_true(
+        test_wait_until(fn() { cancelled_runs >= 1 && live_runs >= 1 }),
+      )
+      assert_eq(cancelled.cancel(), Ok(()))
+      assert_eq(listener.subscriptions.length(), 1)
+      publisher.publish(b"second").unwrap()
+      assert_true(test_wait_until(fn() { live_runs >= 2 }))
+      assert_eq(cancelled_runs, 1)
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    assert_eq(listener.subscriptions.length(), 1)
+    ignore(talker.close())
+    ignore(listener.close())
+  })
+}
+
+///|
+async test "executor reset allows reuse after shutdown" {
+  @async.with_timeout(15000, async fn() {
+    let node = test_node(64U, "/executor_reset_reuse", "node")
+    let executor = Executor::new()
+    let mut ticks = 0
+    let timer = node
+      .create_timer(10, fn() {
+        ticks += 1
+        Ok(())
+      })
+      .unwrap()
+    executor.add_node(node).unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      assert_true(test_wait_until(fn() { ticks >= 1 }))
+      match executor.reset() {
+        Err(error) => assert_eq(error.kind(), InvalidState)
+        Ok(_) => fail("reset while spinning must fail")
+      }
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+      assert_eq(spin_result, Ok(()))
+      match executor.add_node(node) {
+        Err(error) => assert_eq(error.kind(), InvalidState)
+        Ok(_) => fail("add_node after shutdown must fail before reset")
+      }
+      assert_eq(executor.reset(), Ok(()))
+      executor.add_node(node).unwrap()
+      let ticks_before = ticks
+      spin_done = false
+      spin_result = Ok(())
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      assert_true(test_wait_until(fn() { ticks > ticks_before }))
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+      assert_eq(spin_result, Ok(()))
+      assert_eq(executor.reset(), Ok(()))
+    }
+    assert_eq(spin_result, Ok(()))
+    assert_true(ticks >= 2)
+    ignore(timer.cancel())
+    ignore(node.close())
+  })
+}
+
+///|
+async test "executor reset releases nodes attached without a shutdown" {
+  @async.with_timeout(10000, async fn() {
+    let node = test_node(65U, "/executor_reset_detach", "node")
+    let executor = Executor::new()
+    executor.add_node(node).unwrap()
+    match executor.add_node(node) {
+      Err(error) => assert_eq(error.kind(), InvalidState)
+      Ok(_) => fail("the node must already be attached")
+    }
+    assert_eq(executor.reset(), Ok(()))
+    executor.add_node(node).unwrap()
+    assert_eq(executor.reset(), Ok(()))
+    ignore(node.close())
+  })
+}

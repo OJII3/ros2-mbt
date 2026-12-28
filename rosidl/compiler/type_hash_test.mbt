@@ -98,6 +98,22 @@ test "ROS primitive type hash rejects unresolved nested fields" {
 }
 
 ///|
+test "ROS service generation reports an unresolvable type hash" {
+  let service = @compiler.parse_service(
+    "demo_msgs",
+    "Transform",
+    "Vector3 input\n---\nVector3 output",
+    nested_types=[@compiler.MessageTypeReference::new("Vector3", "Vector3")],
+  ).unwrap()
+  let error = match service.generate_moonbit() {
+    Ok(_) => fail("generating a nested service without a workspace must fail")
+    Err(message) => message
+  }
+  assert_eq(error.kind(), InvalidState)
+  assert_true(error.to_string().contains("demo_msgs/srv/Transform_Request"))
+}
+
+///|
 test "ROS workspace service hash includes nested request and response types" {
   let workspace = @compiler.MessageWorkspace::new()
   let vector = @compiler.MessageSource::new(

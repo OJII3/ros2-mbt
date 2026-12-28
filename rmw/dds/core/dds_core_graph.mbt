@@ -63,7 +63,7 @@ fn DdsCore::refresh_ros_graph(
     None => return Ok(())
   }
   match self.find_publisher_index(publication_id) {
-    Some(index) => if self.publishers[index].closed { return Ok(()) }
+    Some(_) => ()
     None => return Ok(())
   }
   self.publish_ros_graph_info(info, now_ms)
@@ -81,7 +81,7 @@ fn DdsCore::publish_ros_graph_info(
     None => return Ok(())
   }
   match self.find_publisher_index(publication_id) {
-    Some(index) => if self.publishers[index].closed { return Ok(()) }
+    Some(_) => ()
     None => return Ok(())
   }
   let payload = match info.to_cdr_bytes() {
@@ -118,9 +118,6 @@ fn DdsCore::replay_pending_publishers(
 ) -> Result[Unit, @errors.RosError] {
   for index in 0..<self.publishers.length() {
     let publisher = self.publishers[index]
-    if publisher.closed {
-      continue
-    }
     self.expire_publisher_lifespan(publisher, now_ms)
     let mut has_pending = false
     for target in publisher.targets {
@@ -333,6 +330,7 @@ pub fn DdsCore::set_node_identity(
       publication_qos,
       Some(@ros_discovery.ROS_DISCOVERY_INFO_TYPE_HASH),
       publication_guid,
+      false,
       publication,
       now_ms,
     ) {
@@ -350,6 +348,7 @@ pub fn DdsCore::set_node_identity(
       subscription_qos,
       Some(@ros_discovery.ROS_DISCOVERY_INFO_TYPE_HASH),
       subscription_guid,
+      false,
       subscription,
       now_ms,
     ) {

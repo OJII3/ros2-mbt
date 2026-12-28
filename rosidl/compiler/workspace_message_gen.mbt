@@ -2,6 +2,8 @@
 /// Generate all message definitions in one ROS package in dependency order.
 /// External nested types become qualified `@alias.Type` references and their
 /// import declarations are emitted before the generated definitions.
+/// Every definition carries its RIHS01 type hash, so the result is `Err` when
+/// a nested message source needed for a hash is missing from the workspace.
 pub fn MessageWorkspace::generate_moonbit(
   self : MessageWorkspace,
   package_name : String,
@@ -68,33 +70,15 @@ pub fn MessageWorkspace::generate_moonbit(
   }
   let mut output = rosidl_workspace_import_block(imports)
   for definition in definitions {
-    let generated = match definition.generate_moonbit() {
+    let type_hash = match self.type_hash_for_definition(definition) {
+      Ok(value) => value
+      Err(message) => return Err(rosidl_type_hash_error(definition, message))
+    }
+    let generated = match definition.generate_code(type_hash) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    output += generated
-    match definition.type_hash() {
-      Ok(_) => ()
-      Err(_) =>
-        match
-          self.type_hash(
-            definition.package_name(),
-            definition.interface_namespace(),
-            definition.type_name(),
-          ) {
-          Ok(type_hash) => {
-            output += "\n///|\n"
-            output += "pub const " +
-              definition.type_name() +
-              "_TYPE_HASH : String = \"" +
-              type_hash +
-              "\"\n" +
-              definition.generate_type_support(type_hash)
-          }
-          Err(_) => ()
-        }
-    }
-    output += "\n"
+    output += generated + "\n"
   }
   Ok(output)
 }
@@ -127,26 +111,13 @@ pub fn MessageWorkspace::generate_message_moonbit(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let generated = match definition.generate_moonbit() {
+  let type_hash = match self.type_hash_for_definition(definition) {
+    Ok(value) => value
+    Err(message) => return Err(rosidl_type_hash_error(definition, message))
+  }
+  let generated = match definition.generate_code(type_hash) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let mut output = rosidl_workspace_import_block(imports) + generated
-  match definition.type_hash() {
-    Ok(_) => ()
-    Err(_) =>
-      match self.type_hash(package_name, interface_namespace, type_name) {
-        Ok(type_hash) => {
-          output += "\n///|\n"
-          output += "pub const " +
-            definition.type_name() +
-            "_TYPE_HASH : String = \"" +
-            type_hash +
-            "\"\n" +
-            definition.generate_type_support(type_hash)
-        }
-        Err(_) => ()
-      }
-  }
-  Ok(output)
+  Ok(rosidl_workspace_import_block(imports) + generated)
 }

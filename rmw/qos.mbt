@@ -271,68 +271,52 @@ pub fn Qos::avoid_ros_namespace_conventions(self : Qos) -> Bool {
 ///|
 /// Validate a QoS profile.
 ///
+/// The rules are defined once in `rmw/spec` and are shared with the DDS SEDP
+/// projection, so a profile accepted here is accepted by the DDS backend.
 /// KEEP_LAST requires a positive depth, durations must be finite or the
 /// infinite sentinel, and the data representation set must be non-empty and
-/// contain only known representations.
+/// contain only representations this library implements. Only XCDR1 is
+/// implemented; XCDR2 is a known representation rejected as unsupported.
 pub fn Qos::validate(self : Qos) -> Result[Unit, @errors.RosError] {
-  if !@spec.qos_depth_valid(self.history == KeepLast, self.depth) {
-    if self.depth < 0 {
-      return Err(
-        @errors.RosError::invalid_argument(
-          "a ROS QoS history depth must not be negative",
-        ),
-      )
-    } else {
-      return Err(
-        @errors.RosError::invalid_argument(
-          "a ROS QoS KEEP_LAST history depth must be positive",
-        ),
-      )
-    }
+  let reliability : UInt32 = match self.reliability {
+    BestEffort => @qos_spec.QOS_RELIABILITY_BEST_EFFORT
+    Reliable => @qos_spec.QOS_RELIABILITY_RELIABLE
   }
-  if !@spec.duration_is_valid(self.deadline.sec(), self.deadline.nsec()) {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "the ROS QoS deadline duration is invalid",
+  let durability : UInt32 = match self.durability {
+    Volatile => @qos_spec.QOS_DURABILITY_VOLATILE
+    TransientLocal => @qos_spec.QOS_DURABILITY_TRANSIENT_LOCAL
+  }
+  let history : UInt32 = match self.history {
+    KeepLast => @qos_spec.QOS_HISTORY_KEEP_LAST
+    KeepAll => @qos_spec.QOS_HISTORY_KEEP_ALL
+  }
+  let liveliness : UInt32 = match self.liveliness {
+    Automatic => @qos_spec.QOS_LIVELINESS_AUTOMATIC
+    ManualByNode => @qos_spec.QOS_LIVELINESS_MANUAL_BY_PARTICIPANT
+    ManualByTopic => @qos_spec.QOS_LIVELINESS_MANUAL_BY_TOPIC
+  }
+  @spec.validate_qos(
+    @spec.QosFields::new(
+      reliability~,
+      durability~,
+      history~,
+      depth=self.depth,
+      liveliness~,
+      deadline=(
+        self.deadline.sec().reinterpret_as_int64(),
+        self.deadline.nsec().reinterpret_as_int64(),
       ),
-    )
-  }
-  if !@spec.duration_is_valid(self.lifespan.sec(), self.lifespan.nsec()) {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "the ROS QoS lifespan duration is invalid",
+      lifespan=(
+        self.lifespan.sec().reinterpret_as_int64(),
+        self.lifespan.nsec().reinterpret_as_int64(),
       ),
-    )
-  }
-  if !@spec.duration_is_valid(
-      self.liveliness_lease_duration.sec(),
-      self.liveliness_lease_duration.nsec(),
-    ) {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "the ROS QoS liveliness lease duration is invalid",
+      liveliness_lease=(
+        self.liveliness_lease_duration.sec().reinterpret_as_int64(),
+        self.liveliness_lease_duration.nsec().reinterpret_as_int64(),
       ),
-    )
-  }
-  let representations : FixedArray[UInt16] = FixedArray::from_array(
-    self.data_representation,
+      data_representation=FixedArray::from_array(self.data_representation),
+    ),
   )
-  if !@spec.data_representation_is_valid(representations) {
-    if representations.length() == 0 {
-      return Err(
-        @errors.RosError::invalid_argument(
-          "the ROS QoS data representation must not be empty",
-        ),
-      )
-    } else {
-      return Err(
-        @errors.RosError::invalid_argument(
-          "the ROS QoS data representation is not XCDR1 or XCDR2",
-        ),
-      )
-    }
-  }
-  Ok(())
 }
 
 ///|
@@ -412,8 +396,8 @@ fn qos_match_profile(qos : Qos) -> @qos_spec.QosMatchProfile {
 /// satisfies an unspecified request, a requested unspecified duration accepts
 /// any valid offered duration, and the infinite sentinel is ordered after
 /// every finite duration. Lifespan is not part of QoS compatibility and is not
-/// compared. Both profiles must pass `Qos::validate`; malformed or unknown
-/// profiles are never compatible.
+/// compared. Both profiles must pass `Qos::validate`; malformed, unknown, or
+/// unsupported profiles are never compatible.
 pub fn Qos::compatible_with(self : Qos, requested : Qos) -> Bool {
   match self.validate() {
     Ok(_) => ()

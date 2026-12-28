@@ -39,11 +39,14 @@ async fn RuntimeShared::receive_loop(
         if self.closed || @async.is_being_cancelled() {
           return
         }
-        self.record_participant_error(
-          @errors.RosError::io(
-            "could not receive a DDS runtime datagram: " + Error::to_string(err),
-          ),
-        )
+        self.with_core_locked(fn() {
+          self.record_participant_error(
+            @errors.RosError::io(
+              "could not receive a DDS runtime datagram: " +
+              Error::to_string(err),
+            ),
+          )
+        })
         @async.sleep(RUNTIME_RECEIVE_RETRY_MS)
         continue
       }
@@ -76,11 +79,14 @@ async fn RuntimeShared::flush_outbox(
     let mut first_error : @errors.RosError? = None
     let mut sent_in_burst : Int32 = 0
     while true {
-      let effects = self.outbox
+      let effects = self.with_core_locked(fn() {
+        let effects = self.outbox
+        self.outbox = []
+        effects
+      })
       if effects.length() == 0 {
         break
       }
-      self.outbox = []
       for index in 0..<effects.length() {
         let effect = effects[index]
         match effect.kind() {
@@ -112,7 +118,10 @@ async fn RuntimeShared::flush_outbox(
             }
             sent_in_burst += 1
             if sent_in_burst >= RUNTIME_SEND_BURST_DATAGRAMS &&
-              (index + 1 < effects.length() || self.outbox.length() > 0) {
+              (
+                index + 1 < effects.length() ||
+                self.with_core_locked(fn() { self.outbox.length() > 0 })
+              ) {
               sent_in_burst = 0
               @async.sleep(RUNTIME_SEND_BURST_YIELD_MS.to_int())
             }
@@ -122,7 +131,7 @@ async fn RuntimeShared::flush_outbox(
     }
     match first_error {
       Some(error) => {
-        self.record_participant_error(error)
+        self.with_core_locked(fn() { self.record_participant_error(error) })
         Err(error)
       }
       None => Ok(())
@@ -136,14 +145,19 @@ async fn RuntimeShared::process_datagram(
   datagram : InboundDatagram,
 ) -> Unit {
   let now = @async.now()
-  self.core_gate.acquire()
-  match
-    self.core.on_datagram(datagram.socket, datagram.source, datagram.bytes, now) {
-    Ok(_) => ()
-    Err(error) => self.record_participant_error(error)
-  }
-  self.drain_core_locked()
-  self.core_gate.release()
+  self.with_core_gate(fn() {
+    match
+      self.core.on_datagram(
+        datagram.socket,
+        datagram.source,
+        datagram.bytes,
+        now,
+      ) {
+      Ok(_) => ()
+      Err(error) => self.record_participant_error(error)
+    }
+    self.drain_core_locked()
+  })
   match self.flush_outbox() {
     Ok(_) => ()
     Err(_) => ()
@@ -159,19 +173,19 @@ async fn RuntimeShared::coordinator_loop(self : RuntimeShared) -> Unit {
     let version = self.change.version
     let now = @async.now()
     let mut due = false
-    self.core_gate.acquire()
-    match self.core.next_deadline_ms() {
-      Some(deadline) => if deadline <= now { due = true }
-      None => ()
-    }
-    if due {
-      match self.core.on_deadline(now) {
-        Ok(_) => ()
-        Err(error) => self.record_participant_error(error)
+    self.with_core_gate(fn() {
+      match self.core.next_deadline_ms() {
+        Some(deadline) => if deadline <= now { due = true }
+        None => ()
       }
-    }
-    self.drain_core_locked()
-    self.core_gate.release()
+      if due {
+        match self.core.on_deadline(now) {
+          Ok(_) => ()
+          Err(error) => self.record_participant_error(error)
+        }
+      }
+      self.drain_core_locked()
+    })
     match self.flush_outbox() {
       Ok(_) => ()
       Err(_) => ()
@@ -179,10 +193,9 @@ async fn RuntimeShared::coordinator_loop(self : RuntimeShared) -> Unit {
     if self.closed {
       break
     }
-    let mut next_deadline : Int64? = None
-    self.core_gate.acquire()
-    next_deadline = self.core.next_deadline_ms()
-    self.core_gate.release()
+    let next_deadline = self.with_core_gate(fn() {
+      self.core.next_deadline_ms()
+    })
     let timeout : Int32? = match next_deadline {
       Some(deadline) => {
         let remaining = deadline - @async.now()
@@ -248,11 +261,12 @@ async fn RuntimeShared::shutdown(
     let mut first_error : @errors.RosError? = None
     if !self.closed {
       let now = @async.now()
-      self.core_gate.acquire()
-      let core_result = self.core.close(now)
-      self.drain_core_locked()
-      self.closed = true
-      self.core_gate.release()
+      let core_result = self.with_core_gate(fn() {
+        let result = self.core.close(now)
+        self.drain_core_locked()
+        self.closed = true
+        result
+      })
       match core_result {
         Ok(_) => ()
         Err(error) => first_error = Some(error)

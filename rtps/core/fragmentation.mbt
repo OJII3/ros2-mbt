@@ -402,12 +402,20 @@ pub fn NackFragSubmessage::from_submessage(
 }
 
 ///|
-pub fn DataSubmessage::fragment_data(
-  self : DataSubmessage,
+/// Number of fragments a non-empty RTPS payload of `payload_length` bytes is
+/// split into when every fragment carries at most `fragment_size` bytes.
+///
+/// The count is the `@spec` fragmentation model. An empty payload or a
+/// `fragment_size` outside 1..=65535 fails with `InvalidArgument`, and a count
+/// above the 65535 representable fragment numbers fails with
+/// `CapacityExceeded`. Both the eager `DataSubmessage::fragment_data` path and
+/// the lazy reliable writer path call this function, so their split, limits,
+/// and errors cannot diverge.
+fn validated_fragment_count(
+  payload_length : Int32,
   fragment_size : Int32,
-) -> Result[Array[DataFragSubmessage], @errors.RosError] {
-  let payload = self.serialized_payload()
-  if payload.length() == 0 {
+) -> Result[Int32, @errors.RosError] {
+  if payload_length <= 0 {
     return Err(
       @errors.RosError::invalid_argument(
         "cannot fragment an empty RTPS DATA payload",
@@ -421,22 +429,62 @@ pub fn DataSubmessage::fragment_data(
       ),
     )
   }
-  let fragment_count = @spec.fragment_count_validated(
-    payload.length(),
-    fragment_size,
+  let count = @spec.fragment_count_validated(payload_length, fragment_size)
+  if count > 65535 {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "an RTPS DATA sample has too many fragments",
+      ),
+    )
+  }
+  Ok(count)
+}
+
+///|
+/// Byte offset and length of the zero-based fragment `index` inside a payload
+/// of `payload_length` bytes split at `fragment_size`.
+///
+/// `payload_length` and `fragment_size` must already satisfy
+/// `validated_fragment_count`; an `index` outside that fragment count fails
+/// with `Protocol`.
+fn validated_fragment_range(
+  index : Int32,
+  payload_length : Int32,
+  fragment_size : Int32,
+) -> Result[(Int32, Int32), @errors.RosError] {
+  let count = @spec.fragment_count_validated(payload_length, fragment_size)
+  if index < 0 || index >= count {
+    return Err(
+      @errors.RosError::protocol("an RTPS fragment index is out of range"),
+    )
+  }
+  let offset = @spec.fragment_offset_validated(
+    index, payload_length, fragment_size,
   )
+  let length = @spec.fragment_length_validated(
+    index, payload_length, fragment_size,
+  )
+  Ok((offset, length))
+}
+
+///|
+pub fn DataSubmessage::fragment_data(
+  self : DataSubmessage,
+  fragment_size : Int32,
+) -> Result[Array[DataFragSubmessage], @errors.RosError] {
+  let payload = self.serialized_payload()
+  let fragment_count = match
+    validated_fragment_count(payload.length(), fragment_size) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   let fragments : Array[DataFragSubmessage] = []
   for index in 0..<fragment_count {
-    let offset = @spec.fragment_offset_validated(
-      index,
-      payload.length(),
-      fragment_size,
-    )
-    let length = @spec.fragment_length_validated(
-      index,
-      payload.length(),
-      fragment_size,
-    )
+    let (offset, length) = match
+      validated_fragment_range(index, payload.length(), fragment_size) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
     let fragment = match
       DataFragSubmessage::new(
         self.reader_id(),
@@ -452,17 +500,7 @@ pub fn DataSubmessage::fragment_data(
       Err(message) => return Err(message)
     }
     let fragment = if (self.flags() & DATA_FLAG_KEY) != 0 {
-      match
-        DataFragSubmessage::from_submessage(
-          Submessage::new(
-            DataFrag,
-            fragment.flags() | DATA_FRAG_FLAG_KEY,
-            fragment.to_payload(),
-          ),
-        ) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
+      fragment.with_key_flag()
     } else {
       fragment
     }

@@ -31,7 +31,9 @@ pub fn ReliableReaderSessionOutcome::error(
 ///
 /// The caller owns the socket: it receives datagrams, feeds decoded messages
 /// to `process_message`, sends the returned control messages to the configured
-/// destinations, and drains accepted samples and heartbeats.
+/// destinations, and drains accepted samples and heartbeats. `plan_message`
+/// plus `commit_plan` is the same pipeline with the reader's control counts
+/// and acknowledged bound applied only after the caller sent the messages.
 pub struct ReliableReaderSessionState {
   priv guid_prefix : GuidPrefix
   priv vendor_id : VendorId
@@ -163,137 +165,217 @@ pub fn ReliableReaderSessionState::push_pending_heartbeat(
 }
 
 ///|
-/// Accepted samples are queued before control messages are sent by the caller,
-/// so a send failure cannot discard an already accepted sample. Malformed
-/// submessages are skipped; protocol/state errors are reported through
-/// `ReliableReaderSessionOutcome::error` after all submessages are processed.
+/// Accept one decoded DATA, DATA_FRAG or GAP submessage into the session state.
+/// DATA and DATA_FRAG are queued on acceptance; GAP only updates the receive
+/// state. Heartbeat kinds are ignored here because `process_message` turns them
+/// into control messages.
+fn ReliableReaderSessionState::accept_sample_submessage(
+  self : ReliableReaderSessionState,
+  decoded : DecodedReaderSubmessage,
+  source : Locator,
+) -> Unit {
+  match decoded {
+    DecodedData(data) =>
+      match self.state.accept_data(data) {
+        Ok(Accepted) => self.pending_samples.push((data, source))
+        Ok(Duplicate) => ()
+        Err(_) => ()
+      }
+    DecodedDataFrag(fragment) =>
+      match self.state.accept_data_frag(fragment) {
+        Ok(Some(data)) => self.pending_samples.push((data, source))
+        Ok(None) => ()
+        Err(_) => ()
+      }
+    DecodedGap(gap) => ignore(self.state.accept_gap(gap))
+    DecodedHeartbeat(_) | DecodedHeartbeatFrag(_) => ()
+  }
+}
+
+///|
+/// A response to one RTPS message that has not been committed yet: the
+/// control messages to send, the heartbeats that were accepted, and the reader
+/// state changes that `ReliableReaderSessionState::commit_plan` installs.
+///
+/// Accepted samples are already queued when the plan is built. A plan that is
+/// never committed leaves the reader able to plan the same control messages
+/// again, so a caller that fails to send can drop the plan.
+pub struct ReliableReaderSessionPlan {
+  priv control_messages : Array[Message]
+  priv accepted_heartbeats : Array[(HeartbeatSubmessage, Locator)]
+  priv error : @errors.RosError?
+  priv controls : Array[ReliableReaderControlPlan]
+}
+
+///|
+pub fn ReliableReaderSessionPlan::control_messages(
+  self : ReliableReaderSessionPlan,
+) -> Array[Message] {
+  self.control_messages
+}
+
+///|
+pub fn ReliableReaderSessionPlan::accepted_heartbeats(
+  self : ReliableReaderSessionPlan,
+) -> Array[(HeartbeatSubmessage, Locator)] {
+  self.accepted_heartbeats
+}
+
+///|
+pub fn ReliableReaderSessionPlan::error(
+  self : ReliableReaderSessionPlan,
+) -> @errors.RosError? {
+  self.error
+}
+
+///|
+/// Plan the ACKNACK response for one addressed HEARTBEAT and record it as
+/// accepted. `next_acknack_count` is the count to place in the message so that
+/// several HEARTBEATs in one message get increasing counts before any plan is
+/// committed; the returned count is the one the following plan uses.
+fn ReliableReaderSessionState::plan_heartbeat_response(
+  self : ReliableReaderSessionState,
+  heartbeat : HeartbeatSubmessage,
+  source : Locator,
+  next_acknack_count : UInt32,
+  control_messages : Array[Message],
+  accepted_heartbeats : Array[(HeartbeatSubmessage, Locator)],
+  controls : Array[ReliableReaderControlPlan],
+  errors : Array[@errors.RosError],
+) -> UInt32 {
+  let plan = match
+    self.state.plan_acknacks_for_heartbeat_with_count(
+      heartbeat, next_acknack_count,
+    ) {
+    Ok(value) => value
+    Err(error) => {
+      errors.push(error)
+      return next_acknack_count
+    }
+  }
+  for acknack in plan.acknacks() {
+    control_messages.push(
+      acknack
+      .to_message(self.guid_prefix, self.vendor_id)
+      .with_destination_guid_prefix(self.writer_prefix),
+    )
+  }
+  accepted_heartbeats.push((heartbeat, source))
+  controls.push(plan)
+  match plan.next_acknack_count {
+    Some(count) => count
+    None => next_acknack_count
+  }
+}
+
+///|
+/// Plan the NACK_FRAG responses for one addressed HEARTBEAT_FRAG.
+fn ReliableReaderSessionState::plan_heartbeat_frag_response(
+  self : ReliableReaderSessionState,
+  heartbeat : HeartbeatFragSubmessage,
+  next_nackfrag_count : UInt32,
+  control_messages : Array[Message],
+  controls : Array[ReliableReaderControlPlan],
+  errors : Array[@errors.RosError],
+) -> UInt32 {
+  let plan = match
+    self.state.plan_nackfrags_for_heartbeat_frag_with_count(
+      heartbeat, next_nackfrag_count, 0,
+    ) {
+    Ok(value) => value
+    Err(error) => {
+      errors.push(error)
+      return next_nackfrag_count
+    }
+  }
+  for nackfrag in plan.nackfrags() {
+    control_messages.push(
+      nackfrag
+      .to_message(self.guid_prefix, self.vendor_id)
+      .with_destination_guid_prefix(self.writer_prefix),
+    )
+  }
+  controls.push(plan)
+  match plan.next_nackfrag_count {
+    Some(count) => count
+    None => next_nackfrag_count
+  }
+}
+
+///|
+/// Build the response to one RTPS message without committing the reader state
+/// changes of its control messages. Accepted samples are queued while the plan
+/// is built, so a send failure cannot discard an already accepted sample.
+/// Submessages that are malformed or addressed to another destination, writer
+/// prefix, reader or writer are skipped; protocol/state errors are reported
+/// through `ReliableReaderSessionPlan::error` after all submessages are
+/// processed.
+pub fn ReliableReaderSessionState::plan_message(
+  self : ReliableReaderSessionState,
+  message : Message,
+  source : Locator,
+) -> ReliableReaderSessionPlan {
+  let control_messages : Array[Message] = []
+  let accepted_heartbeats : Array[(HeartbeatSubmessage, Locator)] = []
+  let errors : Array[@errors.RosError] = []
+  let controls : Array[ReliableReaderControlPlan] = []
+  let mut next_acknack_count = self.state.next_acknack_count()
+  let mut next_nackfrag_count = self.state.next_nackfrag_count()
+  dispatch_reader_submessages(
+    message,
+    Some(self.guid_prefix),
+    Some(self.writer_prefix),
+    self.state.reader_id(),
+    self.state.writer_id(),
+    fn(decoded) {
+      match decoded {
+        DecodedHeartbeat(heartbeat) =>
+          next_acknack_count = self.plan_heartbeat_response(
+            heartbeat, source, next_acknack_count, control_messages, accepted_heartbeats,
+            controls, errors,
+          )
+        DecodedHeartbeatFrag(heartbeat) =>
+          next_nackfrag_count = self.plan_heartbeat_frag_response(
+            heartbeat, next_nackfrag_count, control_messages, controls, errors,
+          )
+        _ => self.accept_sample_submessage(decoded, source)
+      }
+      false
+    },
+  )
+  let error = if errors.length() > 0 { Some(errors[0]) } else { None }
+  { control_messages, accepted_heartbeats, error, controls, }
+}
+
+///|
+/// Install the reader state changes of a plan. Call it only after every
+/// control message of the plan was sent; an uncommitted plan leaves the reader
+/// unchanged, and committing the same plan twice changes nothing.
+pub fn ReliableReaderSessionState::commit_plan(
+  self : ReliableReaderSessionState,
+  plan : ReliableReaderSessionPlan,
+) -> Unit {
+  for control in plan.controls {
+    self.state.commit_control_plan(control)
+  }
+}
+
+///|
+/// Plan the response to one RTPS message and commit it immediately.
+/// Callers whose send can fail should use `plan_message` and call
+/// `commit_plan` only after the control messages were sent.
 pub fn ReliableReaderSessionState::process_message(
   self : ReliableReaderSessionState,
   message : Message,
   source : Locator,
 ) -> ReliableReaderSessionOutcome {
-  let control_messages : Array[Message] = []
-  let accepted_heartbeats : Array[(HeartbeatSubmessage, Locator)] = []
-  let mut first_error : @errors.RosError? = None
-  let destinations = match destination_contexts(message) {
-    Ok(value) => value
-    Err(_) => return { control_messages, accepted_heartbeats, error: None, }
+  let plan = self.plan_message(message, source)
+  self.commit_plan(plan)
+  {
+    control_messages: plan.control_messages,
+    accepted_heartbeats: plan.accepted_heartbeats,
+    error: plan.error,
   }
-  let submessages = message.submessages_view()
-  let header_prefix = message.header().guid_prefix()
-  for index in 0..<submessages.length() {
-    let submessage = submessages[index]
-    if destinations.length() > 0 &&
-      !destination_matches(destinations[index], Some(self.guid_prefix)) {
-      continue
-    }
-    match submessage.id() {
-      Data => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        let data = match DataSubmessage::from_submessage(submessage) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        match self.state.accept_data(data) {
-          Ok(Accepted) => self.pending_samples.push((data, source))
-          Ok(Duplicate) => ()
-          Err(_) => ()
-        }
-      }
-      DataFrag => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        let fragment = match DataFragSubmessage::from_submessage(submessage) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        match self.state.accept_data_frag(fragment) {
-          Ok(Some(data)) => self.pending_samples.push((data, source))
-          Ok(None) => ()
-          Err(_) => ()
-        }
-      }
-      Gap => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        match GapSubmessage::from_submessage(submessage) {
-          Ok(gap) => ignore(self.state.accept_gap(gap))
-          Err(_) => ()
-        }
-      }
-      Heartbeat => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        let heartbeat = match HeartbeatSubmessage::from_submessage(submessage) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        if (
-            heartbeat.reader_id() != self.state.reader_id() &&
-            heartbeat.reader_id() != EntityId::unknown()
-          ) ||
-          heartbeat.writer_id() != self.state.writer_id() {
-          continue
-        }
-        match self.state.acknacks_for_heartbeat(heartbeat) {
-          Ok(acknacks) => {
-            for acknack in acknacks {
-              control_messages.push(
-                acknack
-                .to_message(self.guid_prefix, self.vendor_id)
-                .with_destination_guid_prefix(self.writer_prefix),
-              )
-            }
-            accepted_heartbeats.push((heartbeat, source))
-          }
-          Err(error) =>
-            match first_error {
-              None => first_error = Some(error)
-              Some(_) => ()
-            }
-        }
-      }
-      HeartbeatFrag => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        let heartbeat = match
-          HeartbeatFragSubmessage::from_submessage(submessage) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        if (
-            heartbeat.reader_id() != self.state.reader_id() &&
-            heartbeat.reader_id() != EntityId::unknown()
-          ) ||
-          heartbeat.writer_id() != self.state.writer_id() {
-          continue
-        }
-        match self.state.nackfrags_for_heartbeat_frag(heartbeat) {
-          Ok(nackfrags) =>
-            for nackfrag in nackfrags {
-              control_messages.push(
-                nackfrag
-                .to_message(self.guid_prefix, self.vendor_id)
-                .with_destination_guid_prefix(self.writer_prefix),
-              )
-            }
-          Err(error) =>
-            match first_error {
-              None => first_error = Some(error)
-              Some(_) => ()
-            }
-        }
-      }
-      _ => ()
-    }
-  }
-  { control_messages, accepted_heartbeats, error: first_error, }
 }
 
 ///|
@@ -310,55 +392,29 @@ pub fn ReliableReaderSessionState::pending_sample_count(
 
 ///|
 /// Upper bound on samples that `process_message` may yield for `message`,
-/// including samples already retained from an earlier failed drain.
+/// including samples already retained from an earlier failed drain. Every
+/// addressed DATA and DATA_FRAG is counted whether or not acceptance would
+/// later reject it as a duplicate or an incomplete fragment, so the bound never
+/// underestimates; control submessages yield no samples and are not counted.
 pub fn ReliableReaderSessionState::incoming_sample_upper_bound(
   self : ReliableReaderSessionState,
   message : Message,
 ) -> Int32 {
   let mut count = self.pending_sample_count()
-  let destinations = match destination_contexts(message) {
-    Ok(value) => value
-    Err(_) => return count
-  }
-  let submessages = message.submessages_view()
-  let header_prefix = message.header().guid_prefix()
-  for index in 0..<submessages.length() {
-    let submessage = submessages[index]
-    if destinations.length() > 0 &&
-      !destination_matches(destinations[index], Some(self.guid_prefix)) {
-      continue
-    }
-    if header_prefix != self.writer_prefix {
-      continue
-    }
-    match submessage.id() {
-      Data =>
-        match DataSubmessage::from_submessage(submessage) {
-          Ok(data) =>
-            if (
-                data.reader_id() == self.state.reader_id() ||
-                data.reader_id() == EntityId::unknown()
-              ) &&
-              data.writer_id() == self.state.writer_id() {
-              count += 1
-            }
-          Err(_) => ()
-        }
-      DataFrag =>
-        match DataFragSubmessage::from_submessage(submessage) {
-          Ok(fragment) =>
-            if (
-                fragment.reader_id() == self.state.reader_id() ||
-                fragment.reader_id() == EntityId::unknown()
-              ) &&
-              fragment.writer_id() == self.state.writer_id() {
-              count += 1
-            }
-          Err(_) => ()
-        }
-      _ => ()
-    }
-  }
+  dispatch_reader_submessages(
+    message,
+    Some(self.guid_prefix),
+    Some(self.writer_prefix),
+    self.state.reader_id(),
+    self.state.writer_id(),
+    fn(decoded) {
+      match decoded {
+        DecodedData(_) | DecodedDataFrag(_) => count += 1
+        _ => ()
+      }
+      false
+    },
+  )
   count
 }
 
@@ -370,59 +426,17 @@ pub fn ReliableReaderSessionState::handle_data_message_sync(
   message : Message,
   source : Locator,
 ) -> Array[(DataSubmessage, Locator)] {
-  let destinations = match destination_contexts(message) {
-    Ok(value) => value
-    Err(_) => return self.drain_pending_samples()
-  }
-  let submessages = message.submessages_view()
-  let header_prefix = message.header().guid_prefix()
-  for index in 0..<submessages.length() {
-    let submessage = submessages[index]
-    if destinations.length() > 0 &&
-      !destination_matches(destinations[index], Some(self.guid_prefix)) {
-      continue
-    }
-    match submessage.id() {
-      Data => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        let data = match DataSubmessage::from_submessage(submessage) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        match self.state.accept_data(data) {
-          Ok(Accepted) => self.pending_samples.push((data, source))
-          Ok(Duplicate) => ()
-          Err(_) => ()
-        }
-      }
-      DataFrag => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        let fragment = match DataFragSubmessage::from_submessage(submessage) {
-          Ok(value) => value
-          Err(_) => continue
-        }
-        match self.state.accept_data_frag(fragment) {
-          Ok(Some(data)) => self.pending_samples.push((data, source))
-          Ok(None) => ()
-          Err(_) => ()
-        }
-      }
-      Gap => {
-        if header_prefix != self.writer_prefix {
-          continue
-        }
-        match GapSubmessage::from_submessage(submessage) {
-          Ok(gap) => ignore(self.state.accept_gap(gap))
-          Err(_) => ()
-        }
-      }
-      _ => ()
-    }
-  }
+  dispatch_reader_submessages(
+    message,
+    Some(self.guid_prefix),
+    Some(self.writer_prefix),
+    self.state.reader_id(),
+    self.state.writer_id(),
+    fn(decoded) {
+      self.accept_sample_submessage(decoded, source)
+      false
+    },
+  )
   self.drain_pending_samples()
 }
 

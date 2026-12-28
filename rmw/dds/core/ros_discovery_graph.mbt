@@ -215,5 +215,5 @@ pub fn RosDiscoveryGraph::to_rmw_graph(self : RosDiscoveryGraph) -> @rmw.Graph {
   for endpoint in self.discovery.subscriptions() {
     endpoints.push(endpoint)
   }
-  rmw_graph_from_endpoints(self.ros.ros_participants(), endpoints)
+  rmw_graph_from_endpoints(self.ros.ros_participants(), endpoints).graph()
 }

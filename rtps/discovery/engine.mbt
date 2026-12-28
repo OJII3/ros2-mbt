@@ -15,9 +15,13 @@ pub(all) enum DiscoveryEvent {
 
 ///|
 /// Expirations precede received events.
+///
+/// `errors` records what the engine refused while still finishing the call, in
+/// arrival order. A rejected submessage never discards the other fields.
 pub(all) struct DiscoveryEffects {
   outgoing : Array[DiscoveryOutput]
   events : Array[DiscoveryEvent]
+  errors : Array[@errors.RosError]
 }
 
 ///|
@@ -95,7 +99,7 @@ pub fn DiscoveryEngine::advance(
   } else {
     []
   }
-  { outgoing, events: result.events, }
+  { outgoing, events: result.events, errors: [], }
 }
 
 ///|

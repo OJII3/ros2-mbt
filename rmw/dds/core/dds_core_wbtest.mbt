@@ -441,7 +441,10 @@ test "DdsCore close disposes endpoints and the participant" {
   b.core.close_subscription(sub_id).unwrap()
   core_test_pump(a, b, 0L)
   assert_eq(b.core.local_endpoints().length(), 0)
-  assert_eq(a.core.publisher_matched_subscription_count(pub_id).unwrap(), 0)
+  match a.core.publisher_matched_subscription_count(pub_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("a closed publisher must report NotFound")
+  }
   assert_eq(a.core.graph().count_subscribers("/chatter"), 0)
   a.core.close(1000L).unwrap()
   core_test_pump(a, b, 1000L)
@@ -552,8 +555,56 @@ test "DdsCore validates user topic options and unknown endpoint ids" {
     .unwrap()
   peer.core.close_publisher(pub_id).unwrap()
   match peer.core.publish(pub_id, b"payload", 0L) {
-    Err(error) => assert_eq(error.kind(), InvalidState)
+    Err(error) => assert_eq(error.kind(), NotFound)
     Ok(_) => fail("publishing a closed publisher must fail")
+  }
+  match peer.core.publisher_matched_subscription_count(pub_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed publisher must fail")
+  }
+  match peer.core.publisher_history_length(pub_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed publisher must fail")
+  }
+  match peer.core.publisher_next_sequence_number(pub_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed publisher must fail")
+  }
+  match peer.core.publisher_gid(pub_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed publisher must fail")
+  }
+  match peer.core.publisher_matched_subscription_count(99UL) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying an unknown publisher must fail")
+  }
+  let sub_id = peer.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    .unwrap()
+  peer.core.close_subscription(sub_id).unwrap()
+  match peer.core.subscription_matched_publication_count(sub_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed subscription must fail")
+  }
+  match peer.core.subscription_queue_length(sub_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed subscription must fail")
+  }
+  match peer.core.subscription_gid(sub_id) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying a closed subscription must fail")
+  }
+  match peer.core.subscription_matched_publication_count(99UL) {
+    Err(error) => assert_eq(error.kind(), NotFound)
+    Ok(_) => fail("querying an unknown subscription must fail")
   }
 }
 
@@ -1490,4 +1541,164 @@ test "DdsCore expired reliable history is not retransmitted on ACKNACK" {
   assert_false(found_data)
   a.core.close(4000L).unwrap()
   b.core.close(4000L).unwrap()
+}
+
+///|
+test "DdsCore recycles publisher ids and entity keys across create and close" {
+  let peer = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+  )
+  let options = @rmw.PublisherOptions::new(
+    "/chatter",
+    "std_msgs/msg/String",
+    "",
+    @rmw.Qos::reliable(depth=4),
+  )
+  let first_id = peer.core.create_publisher(options, 0L).unwrap()
+  let first_gid = peer.core.publisher_gid(first_id).unwrap()
+  assert_eq(peer.core.publishers.length(), 1)
+  assert_eq(peer.core.local_endpoints().length(), 1)
+  peer.core.close_publisher(first_id).unwrap()
+  assert_eq(peer.core.publishers.length(), 0)
+  assert_eq(peer.core.local_endpoints().length(), 0)
+  assert_eq(peer.core.free_entity_ids.length(), 1)
+  assert_eq(peer.core.free_entity_keys.length(), 1)
+  let keys_after_first = peer.core.next_entity_key
+  for _ in 0..<200 {
+    let id = peer.core.create_publisher(options, 0L).unwrap()
+    assert_eq(id, first_id)
+    assert_eq(peer.core.publisher_gid(id).unwrap(), first_gid)
+    assert_eq(peer.core.publishers.length(), 1)
+    assert_eq(peer.core.local_endpoints().length(), 1)
+    assert_eq(peer.core.free_entity_ids.length(), 0)
+    assert_eq(peer.core.free_entity_keys.length(), 0)
+    peer.core.close_publisher(id).unwrap()
+    assert_eq(peer.core.publishers.length(), 0)
+    assert_eq(peer.core.local_endpoints().length(), 0)
+  }
+  assert_eq(peer.core.next_entity_key, keys_after_first)
+  assert_eq(peer.core.free_entity_ids.length(), 1)
+  assert_eq(peer.core.free_entity_keys.length(), 1)
+}
+
+///|
+test "DdsCore reuses a released entity key after identifier exhaustion" {
+  let peer = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+  )
+  let options = @rmw.PublisherOptions::new(
+    "/chatter",
+    "std_msgs/msg/String",
+    "",
+    @rmw.Qos::reliable(depth=4),
+  )
+  peer.core.next_entity_key = 0xFFFFFFU
+  let first_id = peer.core.create_publisher(options, 0L).unwrap()
+  let first_gid = peer.core.publisher_gid(first_id).unwrap()
+  match peer.core.create_publisher(options, 0L) {
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+    Ok(_) => fail("an exhausted entity key space must reject a new endpoint")
+  }
+  peer.core.close_publisher(first_id).unwrap()
+  let second_id = peer.core.create_publisher(options, 0L).unwrap()
+  assert_eq(second_id, first_id)
+  assert_eq(peer.core.publisher_gid(second_id).unwrap(), first_gid)
+}
+
+///|
+test "DdsCore drops pending events when an entity id is reused" {
+  let (a, b, pub_id, sub_id) = core_test_matched(
+    @rmw.Qos::reliable(depth=4),
+    @rmw.Qos::reliable(depth=4),
+    60,
+  )
+  a.core.publish(pub_id, b"stale", 0L).unwrap()
+  core_test_pump(a, b, 0L)
+  assert_true(core_test_has_sample_available(b.core.events, sub_id))
+  let old_gid = b.core.subscription_gid(sub_id).unwrap()
+  b.core.close_subscription(sub_id).unwrap()
+  assert_true(core_test_has_sample_available(b.core.events, sub_id))
+  let new_sub_id = b.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    .unwrap()
+  assert_eq(new_sub_id, sub_id)
+  assert_eq(b.core.subscription_gid(new_sub_id).unwrap(), old_gid)
+  assert_false(core_test_has_sample_available(b.core.events, new_sub_id))
+}
+
+///|
+test "DdsCore endpoint creation agrees with rmw QoS validation" {
+  let peer = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+  )
+  let profiles : Array[(@rmw.Qos, String)] = [
+    (@rmw.Qos::default(), "default"),
+    (@rmw.Qos::new(Reliable, Volatile, KeepAll, 0), "keep all"),
+    (@rmw.Qos::new(Reliable, Volatile, KeepLast, 0), "keep last zero depth"),
+    (
+      @rmw.Qos::reliable().with_data_representation([
+        @rmw.DATA_REPRESENTATION_XCDR2,
+      ]),
+      "xcdr2",
+    ),
+    (
+      @rmw.Qos::reliable().with_data_representation([
+        @rmw.DATA_REPRESENTATION_XCDR1,
+        @rmw.DATA_REPRESENTATION_XCDR2,
+      ]),
+      "mixed representations",
+    ),
+    (
+      @rmw.Qos::reliable().with_data_representation([99]),
+      "unknown representation",
+    ),
+    (@rmw.Qos::reliable().with_data_representation([]), "empty representation"),
+    (
+      @rmw.Qos::reliable().with_deadline(
+        @rmw.Duration::new(1UL, 1_000_000_000UL),
+      ),
+      "malformed deadline",
+    ),
+  ]
+  for qos_and_label in profiles {
+    let (qos, label) = qos_and_label
+    let validated = qos.validate()
+    let publisher = peer.core.create_publisher(
+      @rmw.PublisherOptions::new(
+        "/qos_agreement", "std_msgs/msg/String", "", qos,
+      ),
+      0L,
+    )
+    let subscription = peer.core.create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/qos_agreement", "std_msgs/msg/String", "", qos,
+      ),
+      0L,
+    )
+    match (validated, publisher, subscription) {
+      (Ok(_), Ok(publisher_id), Ok(subscription_id)) => {
+        peer.core.close_publisher(publisher_id).unwrap()
+        peer.core.close_subscription(subscription_id).unwrap()
+      }
+      (Err(_), Err(_), Err(_)) => ()
+      _ => fail("QoS validation and endpoint creation disagree for " + label)
+    }
+  }
 }

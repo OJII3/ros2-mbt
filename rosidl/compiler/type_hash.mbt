@@ -522,38 +522,22 @@ fn rosidl_workspace_type_name_for_field(
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      let type_name = reference.type_name()
-      let resolved_identity = if reference.is_qualified() {
-        match
-          reference.resolve(owner.package_name(), owner.interface_namespace()) {
-          Ok(value) => value
-          Err(message) => return Err(message)
-        }
-      } else {
-        let resolved_namespace = if owner.interface_namespace() == "action" &&
-          rosidl_workspace_source_index(
-            workspace.sources,
-            owner.package_name(),
-            "action",
-            type_name,
-          ) >=
-          0 {
-          "action"
-        } else if owner.interface_namespace() == "srv" ||
-          owner.interface_namespace() == "action" {
-          "msg"
-        } else {
-          owner.interface_namespace()
-        }
-        match
-          @names.RosTypeIdentity::new(
-            owner.package_name(),
-            resolved_namespace,
-            type_name,
-          ) {
-          Ok(value) => value
-          Err(message) => return Err(message)
-        }
+      let resolved_identity = match
+        reference.resolve_in_scope(
+          owner.package_name(),
+          owner.interface_namespace(),
+          fn(action_type_name) {
+            rosidl_workspace_source_index(
+              workspace.sources,
+              owner.package_name(),
+              "action",
+              action_type_name,
+            ) >=
+            0
+          },
+        ) {
+        Ok(value) => value
+        Err(message) => return Err(message)
       }
       if rosidl_workspace_source_index(
           workspace.sources,
@@ -587,24 +571,6 @@ fn rosidl_service_workspace_type_name_for_field(
       for definition in definitions {
         if rosidl_hash_type_name(definition) == field.type_name() {
           return Ok(field.type_name())
-        }
-      }
-      let reference = match @names.RosTypeReference::parse(field.type_name()) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      if !reference.is_qualified() && owner.interface_namespace() == "srv" {
-        let local_message_name = owner.package_name() +
-          "/msg/" +
-          reference.type_name()
-        if rosidl_workspace_source_index(
-            workspace.sources,
-            owner.package_name(),
-            "msg",
-            reference.type_name(),
-          ) >=
-          0 {
-          return Ok(local_message_name)
         }
       }
       rosidl_workspace_type_name_for_field(workspace, owner, field)

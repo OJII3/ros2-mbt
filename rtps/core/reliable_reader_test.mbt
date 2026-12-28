@@ -507,3 +507,115 @@ test "reliable reader rejects non-positive DATA sequence numbers" {
   )
   assert_eq(reader.sample_count(), 0)
 }
+
+///|
+test "reliable reader plans an ACKNACK without changing state" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let reader = @core.ReliableDataReader::new(reader_id, writer_id)
+  assert_eq(
+    reader.accept_data(
+      @core.DataSubmessage::new(reader_id, writer_id, 1L, b"first"),
+    ),
+    Ok(Accepted),
+  )
+  let heartbeat = @core.HeartbeatSubmessage::new(
+    reader_id, writer_id, 1L, 3L, 1U,
+  ).unwrap()
+  let plan = reader.plan_acknacks_for_heartbeat(heartbeat).unwrap()
+  assert_false(plan.is_empty())
+  assert_eq(plan.acknacks().length(), 1)
+  assert_eq(plan.nackfrags().length(), 0)
+  let acknack = plan.acknacks()[0]
+  assert_eq(acknack.bitmap_base(), 2L)
+  assert_eq(acknack.num_bits(), 2U)
+  assert_eq(acknack.bitmap(), [0xC0000000U])
+  assert_eq(acknack.count(), 1U)
+  assert_eq(reader.next_acknack_count(), 1U)
+  assert_eq(reader.acknowledged_through(), 0L)
+  assert_eq(reader.retained_sample_count(), 1)
+  let replanned = reader.plan_acknacks_for_heartbeat(heartbeat).unwrap()
+  assert_eq(replanned.acknacks()[0].count(), 1U)
+  assert_eq(replanned.acknacks()[0].bitmap_base(), 2L)
+  assert_eq(replanned.acknacks()[0].bitmap(), [0xC0000000U])
+  reader.commit_control_plan(plan)
+  assert_eq(reader.next_acknack_count(), 2U)
+  assert_eq(reader.acknowledged_through(), 1L)
+  assert_eq(reader.retained_sample_count(), 0)
+  reader.commit_control_plan(plan)
+  assert_eq(reader.next_acknack_count(), 2U)
+  assert_eq(reader.acknowledged_through(), 1L)
+  let next = reader.plan_acknacks_for_heartbeat(heartbeat).unwrap()
+  assert_eq(next.acknacks()[0].count(), 2U)
+}
+
+///|
+test "reliable reader plans NACK_FRAG windows without changing state" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let reader = @core.ReliableDataReader::new(reader_id, writer_id)
+  let heartbeat = @core.HeartbeatFragSubmessage::new(
+    reader_id, writer_id, 10L, 300U, 1U,
+  ).unwrap()
+  let plan = reader.plan_nackfrags_for_heartbeat_frag(heartbeat).unwrap()
+  assert_eq(plan.acknacks().length(), 0)
+  let nackfrags = plan.nackfrags()
+  assert_eq(nackfrags.length(), 2)
+  assert_eq(nackfrags[0].bitmap_base(), 1U)
+  assert_eq(nackfrags[0].num_bits(), 256U)
+  assert_eq(nackfrags[0].count(), 1U)
+  assert_eq(nackfrags[1].bitmap_base(), 257U)
+  assert_eq(nackfrags[1].num_bits(), 44U)
+  assert_eq(nackfrags[1].count(), 2U)
+  assert_eq(reader.next_nackfrag_count(), 1U)
+  let replanned = reader.plan_nackfrags_for_heartbeat_frag(heartbeat).unwrap()
+  assert_eq(replanned.nackfrags()[0].count(), 1U)
+  assert_eq(replanned.nackfrags()[1].count(), 2U)
+  reader.commit_control_plan(plan)
+  assert_eq(reader.next_nackfrag_count(), 3U)
+  reader.commit_control_plan(plan)
+  assert_eq(reader.next_nackfrag_count(), 3U)
+  let next = reader.plan_nackfrags_for_heartbeat_frag(heartbeat).unwrap()
+  assert_eq(next.nackfrags()[0].count(), 3U)
+  assert_eq(next.nackfrags()[1].count(), 4U)
+  reader.commit_control_plan(next)
+  assert_eq(reader.next_nackfrag_count(), 5U)
+  ignore(
+    reader
+    .accept_data(
+      @core.DataSubmessage::new(reader_id, writer_id, 10L, b"sample"),
+    )
+    .unwrap(),
+  )
+  let complete = reader.plan_nackfrags_for_heartbeat_frag(heartbeat).unwrap()
+  assert_true(complete.is_empty())
+  reader.commit_control_plan(complete)
+  assert_eq(reader.next_nackfrag_count(), 5U)
+}
+
+///|
+test "singular NACK_FRAG wrapper advances one count for a large HEARTBEAT_FRAG" {
+  let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
+  let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
+  let reader = @core.ReliableDataReader::new(reader_id, writer_id)
+  let heartbeat = @core.HeartbeatFragSubmessage::new(
+    reader_id, writer_id, 10L, 300U, 1U,
+  ).unwrap()
+  let nackfrag = reader.nackfrag_for_heartbeat_frag(heartbeat).unwrap()
+  assert_eq(nackfrag.bitmap_base(), 1U)
+  assert_eq(nackfrag.num_bits(), 256U)
+  assert_eq(nackfrag.count(), 1U)
+  assert_eq(reader.next_nackfrag_count(), 2U)
+  let second = reader.nackfrag_for_heartbeat_frag(heartbeat).unwrap()
+  assert_eq(second.count(), 2U)
+  assert_eq(reader.next_nackfrag_count(), 3U)
+  ignore(
+    reader
+    .accept_data(
+      @core.DataSubmessage::new(reader_id, writer_id, 10L, b"sample"),
+    )
+    .unwrap(),
+  )
+  assert_true(reader.nackfrag_for_heartbeat_frag(heartbeat) is Err(_))
+  assert_eq(reader.next_nackfrag_count(), 3U)
+}
