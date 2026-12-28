@@ -128,11 +128,8 @@ pub fn RosName::is_hidden(self : RosName) -> Bool {
 }
 
 ///|
-/// Return the absolute form of the name, prefixing `/` to a relative name.
-///
 /// Normalization only adds the leading `/`; the tokens validated by `new` are
-/// kept unchanged. Normalizing an absolute name returns it unchanged, so the
-/// operation is idempotent.
+/// kept unchanged.
 pub fn RosName::normalize(self : RosName) -> RosName {
   if self.is_absolute() {
     self
@@ -142,8 +139,6 @@ pub fn RosName::normalize(self : RosName) -> RosName {
 }
 
 ///|
-/// Return the DDS name for this ROS name using the prefix of `kind`.
-///
 /// The name is normalized to its absolute form before the prefix is applied, so
 /// `chatter` and `/chatter` both map to `rt/chatter`. `dds_topic_to_ros_name`
 /// inverts the `Topic` form and returns the normalized absolute name, so
@@ -393,9 +388,8 @@ pub fn RosTypeReference::resolve_in_scope(
 /// Resolve this reference when the owner defines no action-scoped types.
 ///
 /// Equivalent to `resolve_in_scope` with a predicate that always returns
-/// `false`, so an unqualified reference from a `srv` or `action` owner resolves
-/// to the owner package's `msg` namespace. Callers that resolve fields of an
-/// `action` definition should use `resolve_in_scope` instead.
+/// `false`. Callers that resolve fields of an `action` definition should use
+/// `resolve_in_scope` instead.
 pub fn RosTypeReference::resolve(
   self : RosTypeReference,
   owner_package_name : String,
@@ -485,8 +479,6 @@ pub fn RosTypeHash::value(self : RosTypeHash) -> String {
 }
 
 ///|
-/// Convert a ROS name to its DDS name for `kind`.
-///
 /// The name is validated and normalized to its absolute form, so `chatter` and
 /// `/chatter` map to the same DDS name. Invalid names return `InvalidArgument`.
 pub fn ros_name_to_dds(
@@ -501,10 +493,6 @@ pub fn ros_name_to_dds(
 }
 
 ///|
-/// Convert a ROS topic name to its DDS topic name.
-///
-/// The name is validated and normalized to its absolute form, so `chatter` and
-/// `/chatter` both map to `rt/chatter`. Invalid names return `InvalidArgument`.
 pub fn ros_topic_to_dds(name : String) -> Result[String, @errors.RosError] {
   ros_name_to_dds(name, Topic)
 }

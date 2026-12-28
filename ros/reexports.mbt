@@ -3,8 +3,6 @@
 /// endpoint APIs from the canonical `ros/*` subpackages. Canonical subpackages
 /// remain importable directly when a narrower dependency is preferred;
 /// schema loading and dynamic decoding live in `ros/schema` and `ros/dynamic`.
-/// The error types are re-exported because the re-exported functions report
-/// failure through them.
 
 ///|
 pub using @errors {type ErrorKind, type RosError}

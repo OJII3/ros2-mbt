@@ -154,9 +154,6 @@ fn runtime_test_push_event(
 }
 
 ///|
-/// Take the driver's place for one participant: run each queued outbound
-/// datagram through the target's core as one gated critical section, the way
-/// `RuntimeShared::process_datagram` does.
 async fn runtime_test_pump_datagrams(
   source : DdsParticipant,
   target : DdsParticipant,
@@ -2060,7 +2057,6 @@ async test "runtime attributes dropped events to every core event kind" {
     for _ in 0..<capacity {
       runtime_test_push_event(participant, event)
     }
-    // The queue is full of `kind`, so one more event evicts one of that kind.
     runtime_test_push_event(participant, event)
     assert_eq(participant.dropped_event_count_by_kind(kind), before + 1UL)
     expected_total += 1UL
@@ -2120,9 +2116,6 @@ async test "runtime interleaves handle operations with driver datagram processin
         ),
       )
       .unwrap()
-    // No driver runs here. Each pump stands in for the driver by holding the
-    // core gate across one synchronous critical section, and a synchronous
-    // handle operation runs between pumps.
     let mut matched = false
     for _ in 0..<8 {
       ignore(runtime_test_pump_datagrams(talker, listener))
@@ -2154,9 +2147,6 @@ async test "runtime interleaves handle operations with driver datagram processin
 }
 
 ///|
-/// The driver reports every send result to the core. With the sockets closed
-/// the queued SPDP announcement fails, so the core counts the failure and
-/// schedules the discovery retry.
 async test "runtime driver reports send failures to the core" {
   @async.with_timeout(15000, async fn() {
     let participant = runtime_test_participant(

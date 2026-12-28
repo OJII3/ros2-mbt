@@ -169,10 +169,6 @@ fn CoreSubscription::matches_publication(
 /// retains the most recent `depth` samples and KEEP_ALL retains all samples up
 /// to the writer history limits. A finite QoS lifespan removes samples from
 /// history and retransmission once it elapses.
-///
-/// `now_ms` is the caller's current time in milliseconds. The core keeps no
-/// clock, so the value is used for this call only and must be monotonic with
-/// the times passed to other calls.
 pub fn DdsCore::create_publisher(
   self : DdsCore,
   options : @rmw.PublisherOptions,
@@ -235,10 +231,6 @@ pub fn DdsCore::create_publisher(
 /// KEEP_LAST queues drop the oldest sample on overflow; KEEP_ALL queues are
 /// bounded and report overflow through an event. A finite QoS lifespan
 /// discards samples whose source timestamp plus lifespan has elapsed.
-///
-/// `now_ms` is the caller's current time in milliseconds. The core keeps no
-/// clock, so the value is used for this call only and must be monotonic with
-/// the times passed to other calls.
 pub fn DdsCore::create_subscription(
   self : DdsCore,
   options : @rmw.SubscriptionOptions,
@@ -316,10 +308,6 @@ fn core_validate_internal_type_hash(
 ///|
 /// Register an internal publisher with an explicit DDS topic/type identity,
 /// QoS, and entity id.
-///
-/// `now_ms` is the caller's current time in milliseconds. The core keeps no
-/// clock, so the value is used for this call only and must be monotonic with
-/// the times passed to other calls.
 pub fn DdsCore::create_internal_publisher(
   self : DdsCore,
   dds_topic_name : String,
@@ -369,10 +357,6 @@ pub fn DdsCore::create_internal_publisher(
 ///|
 /// Register an internal subscription with an explicit DDS topic/type identity,
 /// QoS, and entity id.
-///
-/// `now_ms` is the caller's current time in milliseconds. The core keeps no
-/// clock, so the value is used for this call only and must be monotonic with
-/// the times passed to other calls.
 pub fn DdsCore::create_internal_subscription(
   self : DdsCore,
   dds_topic_name : String,
@@ -588,8 +572,6 @@ fn DdsCore::register_subscription(
 }
 
 ///|
-/// Remove a publisher from the registry and return its id and entity key to
-/// the free lists.
 fn DdsCore::discard_publisher(self : DdsCore, id : UInt64) -> Unit {
   match self.find_publisher_index(id) {
     Some(index) => {
@@ -604,8 +586,6 @@ fn DdsCore::discard_publisher(self : DdsCore, id : UInt64) -> Unit {
 }
 
 ///|
-/// Remove a subscription from the registry and return its id and entity key
-/// to the free lists.
 fn DdsCore::discard_subscription(self : DdsCore, id : UInt64) -> Unit {
   match self.find_subscription_index(id) {
     Some(index) => {
@@ -649,10 +629,8 @@ fn DdsCore::announce_local_endpoint(
 /// registry. Its core id and RTPS entity key are returned to the free lists,
 /// so closing it again, or any other call with this id, fails with `NotFound`.
 ///
-/// `now_ms` is the caller's current time in milliseconds, used for the
-/// `ros_discovery_info` notification that reports the removal and for the
-/// source timestamp of that sample. The core keeps no clock, so a removal is
-/// always reported at the time of the call that removed it.
+/// `now_ms` is used for the `ros_discovery_info` notification that reports the
+/// removal and for the source timestamp of that sample.
 pub fn DdsCore::close_publisher(
   self : DdsCore,
   id : UInt64,
@@ -704,10 +682,8 @@ pub fn DdsCore::close_publisher(
 /// free lists, so closing it again, or any other call with this id, fails with
 /// `NotFound`.
 ///
-/// `now_ms` is the caller's current time in milliseconds, used for the
-/// `ros_discovery_info` notification that reports the removal and for the
-/// source timestamp of that sample. The core keeps no clock, so a removal is
-/// always reported at the time of the call that removed it.
+/// `now_ms` is used for the `ros_discovery_info` notification that reports the
+/// removal and for the source timestamp of that sample.
 pub fn DdsCore::close_subscription(
   self : DdsCore,
   id : UInt64,
@@ -1118,10 +1094,7 @@ fn core_publisher_history_retain(
 /// subscription matches. Reliable targets retain the sample for retransmission
 /// and schedule a HEARTBEAT deadline; best-effort targets emit DATA only.
 ///
-/// `now_ms` is the caller's current time in milliseconds and becomes the
-/// source timestamp of the sample. The core keeps no clock, so the value is
-/// used for this call only and must be monotonic with the times passed to
-/// other calls.
+/// `now_ms` becomes the source timestamp of the sample.
 pub fn DdsCore::publish(
   self : DdsCore,
   id : UInt64,
@@ -1297,10 +1270,7 @@ fn DdsCore::publish_at(
 /// Remove and return the oldest queued sample for a local subscription, or
 /// `None` when the queue is empty.
 ///
-/// `now_ms` is the caller's current time in milliseconds, used to discard
-/// samples whose lifespan elapsed. The core keeps no clock, so the value is
-/// used for this call only and must be monotonic with the times passed to
-/// other calls.
+/// `now_ms` is used to discard samples whose lifespan elapsed.
 pub fn DdsCore::take_now(
   self : DdsCore,
   id : UInt64,
@@ -1314,12 +1284,8 @@ pub fn DdsCore::take_now(
 }
 
 ///|
-/// Take the oldest unexpired sample for the local clock `now_ms`, discarding
-/// samples whose lifespan elapsed at `now_ms`. Errors match `take_now`.
-///
-/// `now_ms` is the caller's current time in milliseconds. The core keeps no
-/// clock, so the value is used for this call only and must be monotonic with
-/// the times passed to other calls.
+/// Take the oldest unexpired sample at `now_ms`, discarding samples whose
+/// lifespan elapsed at `now_ms`. Errors match `take_now`.
 pub fn DdsCore::take_now_with_info(
   self : DdsCore,
   id : UInt64,
@@ -1370,11 +1336,6 @@ fn DdsCore::push_writer_messages(
 }
 
 ///|
-/// Queue the control messages of one reliable reader plan. The plan is
-/// committed only when every queued effect was reported as sent by
-/// `DdsCore::on_effect_result`, so a send failure leaves the reader free to
-/// plan the same response again. A plan without control messages is committed
-/// immediately because nothing has to be sent.
 fn DdsCore::push_reader_control_plan(
   self : DdsCore,
   subscription_id : UInt64,
@@ -1808,12 +1769,6 @@ fn DdsCore::handle_user_message(
 }
 
 ///|
-/// Route one received sample to the consumer named by the subscription's role.
-///
-/// The role is fixed when the subscription is registered, so routing never
-/// depends on the order in which subscriptions were created or searched.
-/// Service subscriptions route the full DATA submessage to the owning client
-/// or server so request/response headers are preserved.
 fn DdsCore::deliver_subscription_sample(
   self : DdsCore,
   subscription : CoreSubscription,
@@ -1831,10 +1786,6 @@ fn DdsCore::deliver_subscription_sample(
       Ok(false)
     }
     ClientResponse =>
-      // A client allocates its id after registering its response
-      // subscription, so the subscription cannot carry its client. This
-      // lookup scans only the clients of the one role that needs it rather
-      // than every subscription for every received sample.
       match
         self.find_service_client_index_by_response_subscription(subscription.id) {
         Some(index) => {

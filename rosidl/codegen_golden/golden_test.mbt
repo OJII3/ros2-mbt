@@ -1,6 +1,5 @@
 ///|
-/// One generated MoonBit message module and the ROS `.msg` source it must be
-/// regenerated from. Paths are relative to this package directory.
+/// Paths are relative to the module root.
 struct GenerationTarget {
   package_name : String
   interface_namespace : String
@@ -93,8 +92,6 @@ fn generation_targets() -> Array[GenerationTarget] {
 }
 
 ///|
-/// The `moon.pkg` import block that generation emits belongs to the package
-/// manifest, not to the `.mbt` module, so drop it from a generated body.
 fn strip_import_block(source : String) -> String {
   if !source.has_prefix("import {\n") {
     return source
@@ -121,11 +118,10 @@ fn is_identifier_byte(byte : Byte) -> Bool {
 }
 
 ///|
-/// Reduce generated code to its token stream so the golden comparison checks
-/// content rather than layout. `moon fmt` reflows the module and canonicalizes
-/// the `Int` and `UInt` aliases to `Int32` and `UInt32` and adds trailing
-/// commas to wrapped lists, so whitespace, those aliases, and trailing commas
-/// are normalized here while every other token must match exactly.
+/// `moon fmt` reflows the generated module, canonicalizes the `Int` and `UInt`
+/// aliases to `Int32` and `UInt32`, and adds trailing commas to wrapped lists,
+/// so whitespace, those aliases, and trailing commas are normalized here while
+/// every other token must match exactly.
 fn normalize_generated(source : String) -> String {
   let bytes = @utf8.encode(source)
   let output : Array[Byte] = []

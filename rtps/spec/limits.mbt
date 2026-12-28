@@ -1,6 +1,5 @@
 ///|
-/// Largest RTPS `SequenceNumber` (RTPS 2.3 §8.3.5.2): 2^63 - 1. A writer that
-/// commits this sequence cannot allocate another one.
+/// Largest RTPS `SequenceNumber` (RTPS 2.3 §8.3.5.2): 2^63 - 1.
 pub const RTPS_MAX_SEQUENCE_NUMBER : Int64 = 0x7FFFFFFFFFFFFFFFL
 
 ///|
@@ -9,6 +8,4 @@ pub const RTPS_MAX_SEQUENCE_NUMBER : Int64 = 0x7FFFFFFFFFFFFFFFL
 pub const RTPS_MAX_BITMAP_BITS : Int32 = 256
 
 ///|
-/// `RTPS_MAX_BITMAP_BITS` in the `UInt32` type that carries `numBits` on the
-/// wire.
 pub const RTPS_MAX_BITMAP_BITS_U32 : UInt32 = 256U

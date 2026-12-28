@@ -112,10 +112,6 @@ pub fn ReliableReaderSessionState::drain_pending_samples(
 }
 
 ///|
-/// Accept one decoded DATA, DATA_FRAG or GAP submessage into the session state.
-/// DATA and DATA_FRAG are queued on acceptance; GAP only updates the receive
-/// state. Heartbeat kinds are ignored here because `process_message` turns them
-/// into control messages.
 fn ReliableReaderSessionState::accept_sample_submessage(
   self : ReliableReaderSessionState,
   decoded : DecodedReaderSubmessage,
@@ -140,9 +136,7 @@ fn ReliableReaderSessionState::accept_sample_submessage(
 }
 
 ///|
-/// A response to one RTPS message that has not been committed yet: the
-/// control messages to send, the heartbeats that were accepted, and the reader
-/// state changes that `ReliableReaderSessionState::commit_plan` installs.
+/// A response to one RTPS message that has not been committed yet.
 ///
 /// Accepted samples are already queued when the plan is built. A plan that is
 /// never committed leaves the reader able to plan the same control messages
@@ -176,10 +170,6 @@ pub fn ReliableReaderSessionPlan::error(
 }
 
 ///|
-/// Plan the ACKNACK response for one addressed HEARTBEAT and record it as
-/// accepted. `next_acknack_count` is the count to place in the message so that
-/// several HEARTBEATs in one message get increasing counts before any plan is
-/// committed; the returned count is the one the following plan uses.
 fn ReliableReaderSessionState::plan_heartbeat_response(
   self : ReliableReaderSessionState,
   heartbeat : HeartbeatSubmessage,
@@ -216,7 +206,6 @@ fn ReliableReaderSessionState::plan_heartbeat_response(
 }
 
 ///|
-/// Plan the NACK_FRAG responses for one addressed HEARTBEAT_FRAG.
 fn ReliableReaderSessionState::plan_heartbeat_frag_response(
   self : ReliableReaderSessionState,
   heartbeat : HeartbeatFragSubmessage,
@@ -227,7 +216,9 @@ fn ReliableReaderSessionState::plan_heartbeat_frag_response(
 ) -> UInt32 {
   let plan = match
     self.state.plan_nackfrags_for_heartbeat_frag_with_count(
-      heartbeat, next_nackfrag_count, 0,
+      heartbeat,
+      next_nackfrag_count,
+      None,
     ) {
     Ok(value) => value
     Err(error) => {
@@ -253,10 +244,8 @@ fn ReliableReaderSessionState::plan_heartbeat_frag_response(
 /// Build the response to one RTPS message without committing the reader state
 /// changes of its control messages. Accepted samples are queued while the plan
 /// is built, so a send failure cannot discard an already accepted sample.
-/// Submessages that are malformed or addressed to another destination, writer
-/// prefix, reader or writer are skipped; protocol/state errors are reported
-/// through `ReliableReaderSessionPlan::error` after all submessages are
-/// processed.
+/// Protocol/state errors are reported through `ReliableReaderSessionPlan::error`
+/// after all submessages are processed.
 pub fn ReliableReaderSessionState::plan_message(
   self : ReliableReaderSessionState,
   message : Message,
@@ -287,7 +276,7 @@ pub fn ReliableReaderSessionState::plan_message(
           )
         _ => self.accept_sample_submessage(decoded, source)
       }
-      false
+      Continue
     },
   )
   let error = if errors.length() > 0 { Some(errors[0]) } else { None }
@@ -297,7 +286,7 @@ pub fn ReliableReaderSessionState::plan_message(
 ///|
 /// Install the reader state changes of a plan. Call it only after every
 /// control message of the plan was sent; an uncommitted plan leaves the reader
-/// unchanged, and committing the same plan twice changes nothing.
+/// unchanged.
 pub fn ReliableReaderSessionState::commit_plan(
   self : ReliableReaderSessionState,
   plan : ReliableReaderSessionPlan,
@@ -309,8 +298,6 @@ pub fn ReliableReaderSessionState::commit_plan(
 
 ///|
 /// Plan the response to one RTPS message and commit it immediately.
-/// Callers whose send can fail should use `plan_message` and call
-/// `commit_plan` only after the control messages were sent.
 pub fn ReliableReaderSessionState::process_message(
   self : ReliableReaderSessionState,
   message : Message,
@@ -326,7 +313,6 @@ pub fn ReliableReaderSessionState::process_message(
 }
 
 ///|
-/// Number of accepted samples queued for the next `drain_pending_samples`.
 pub fn ReliableReaderSessionState::pending_sample_count(
   self : ReliableReaderSessionState,
 ) -> Int32 {

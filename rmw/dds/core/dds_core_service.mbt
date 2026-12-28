@@ -279,10 +279,6 @@ fn DdsCore::find_service_client_index(self : DdsCore, id : UInt64) -> Int32? {
 }
 
 ///|
-/// Return the index of a registered service client.
-///
-/// Closing removes a client, so a closed or never-registered id is unknown and
-/// fails with `NotFound`.
 fn DdsCore::open_service_client_index(
   self : DdsCore,
   id : UInt64,
@@ -317,10 +313,6 @@ fn DdsCore::find_service_server_index(self : DdsCore, id : UInt64) -> Int32? {
 }
 
 ///|
-/// Return the index of a registered service server.
-///
-/// Closing removes a server, so a closed or never-registered id is unknown and
-/// fails with `NotFound`.
 fn DdsCore::open_service_server_index(
   self : DdsCore,
   id : UInt64,
@@ -432,10 +424,6 @@ fn DdsCore::service_wire_format_for_reader_target(
 /// Register a local service client: a request publisher paired with a response
 /// subscription. Both endpoints are announced through SEDP with
 /// PID_RELATED_ENTITY_GUID links.
-///
-/// `now_ms` is the caller's current time in milliseconds. The core keeps no
-/// clock, so the value is used for this call only and must be monotonic with
-/// the times passed to other calls.
 pub fn DdsCore::create_client(
   self : DdsCore,
   options : @rmw.ServiceOptions,
@@ -562,10 +550,6 @@ pub fn DdsCore::create_client(
 /// Register a local service server: a request subscription paired with a
 /// response publisher. Both endpoints are announced through SEDP with
 /// PID_RELATED_ENTITY_GUID links.
-///
-/// `now_ms` is the caller's current time in milliseconds. The core keeps no
-/// clock, so the value is used for this call only and must be monotonic with
-/// the times passed to other calls.
 pub fn DdsCore::create_service(
   self : DdsCore,
   options : @rmw.ServiceOptions,
@@ -707,10 +691,6 @@ pub fn DdsCore::create_service(
 /// At most `DDS_CORE_SERVICE_ISSUED_REQUEST_CAPACITY` requests may be
 /// outstanding at once. When the table is full the request is rejected with
 /// `CapacityExceeded` instead of silently evicting an older token.
-///
-/// `now_ms` is the caller's current time in milliseconds. The core keeps no
-/// clock, so the value is used for this call only and must be monotonic with
-/// the times passed to other calls.
 pub fn DdsCore::request(
   self : DdsCore,
   client_id : UInt64,
@@ -868,10 +848,6 @@ fn DdsCore::request_impl(
 /// `now_ms` reached its deadline, the token is removed and `Timeout` is
 /// returned. Once `Timeout` has been returned, the expired token is released;
 /// later calls with that token fail with `InvalidArgument`.
-///
-/// `now_ms` is the caller's current time in milliseconds. The core keeps no
-/// clock, so the value is used for this call only and must be monotonic with
-/// the times passed to other calls.
 pub fn DdsCore::take_response_now(
   self : DdsCore,
   client_id : UInt64,
@@ -1009,10 +985,7 @@ pub fn DdsCore::cancel_request(
 ///|
 /// Take one pending service request without blocking.
 ///
-/// `now_ms` is the caller's current time in milliseconds, used to discard
-/// requests whose lifespan elapsed. The core keeps no clock, so the value is
-/// used for this call only and must be monotonic with the times passed to
-/// other calls.
+/// `now_ms` is used to discard requests whose lifespan elapsed.
 pub fn DdsCore::take_request_now(
   self : DdsCore,
   service_id : UInt64,
@@ -1030,10 +1003,6 @@ pub fn DdsCore::take_request_now(
 ///
 /// Errors match `take_request_now`; requests whose lifespan elapsed at
 /// `now_ms` are discarded.
-///
-/// `now_ms` is the caller's current time in milliseconds. The core keeps no
-/// clock, so the value is used for this call only and must be monotonic with
-/// the times passed to other calls.
 pub fn DdsCore::take_request_now_with_info(
   self : DdsCore,
   service_id : UInt64,
@@ -1117,10 +1086,7 @@ pub fn DdsCore::discard_request(
 /// matched client; a token that was never issued by this server fails with
 /// `InvalidArgument`.
 ///
-/// `now_ms` is the caller's current time in milliseconds and becomes the
-/// source timestamp of the response sample. The core keeps no clock, so the
-/// value is used for this call only and must be monotonic with the times
-/// passed to other calls.
+/// `now_ms` becomes the source timestamp of the response sample.
 pub fn DdsCore::respond(
   self : DdsCore,
   service_id : UInt64,
@@ -1222,9 +1188,8 @@ pub fn DdsCore::respond(
 /// The client is then removed and its id returned to the free list, so closing
 /// it again, or any other call with this id, fails with `NotFound`.
 ///
-/// `now_ms` is the caller's current time in milliseconds, used for the
-/// `ros_discovery_info` notifications of the endpoint removals. The core keeps
-/// no clock, so a removal is always reported at the time of the closing call.
+/// `now_ms` is used for the `ros_discovery_info` notifications of the endpoint
+/// removals.
 pub fn DdsCore::close_client(
   self : DdsCore,
   id : UInt64,
@@ -1268,9 +1233,8 @@ pub fn DdsCore::close_client(
 /// The server is then removed and its id returned to the free list, so closing
 /// it again, or any other call with this id, fails with `NotFound`.
 ///
-/// `now_ms` is the caller's current time in milliseconds, used for the
-/// `ros_discovery_info` notifications of the endpoint removals. The core keeps
-/// no clock, so a removal is always reported at the time of the closing call.
+/// `now_ms` is used for the `ros_discovery_info` notifications of the endpoint
+/// removals.
 pub fn DdsCore::close_service(
   self : DdsCore,
   id : UInt64,
@@ -1309,8 +1273,6 @@ pub fn DdsCore::close_service(
 }
 
 ///|
-/// Remove a service client from the registry and return its id to the free
-/// list. The client's own endpoints are released by closing them.
 fn DdsCore::discard_service_client(self : DdsCore, id : UInt64) -> Unit {
   match self.find_service_client_index(id) {
     Some(index) => {
@@ -1322,8 +1284,6 @@ fn DdsCore::discard_service_client(self : DdsCore, id : UInt64) -> Unit {
 }
 
 ///|
-/// Remove a service server from the registry and return its id to the free
-/// list. The server's own endpoints are released by closing them.
 fn DdsCore::discard_service_server(self : DdsCore, id : UInt64) -> Unit {
   match self.find_service_server_index(id) {
     Some(index) => {
@@ -1337,10 +1297,6 @@ fn DdsCore::discard_service_server(self : DdsCore, id : UInt64) -> Unit {
 ///|
 /// Return the number of unexpired pending requests at `now_ms`.
 /// A closed or unknown service server id fails with `NotFound`.
-///
-/// `now_ms` is the caller's current time in milliseconds. The core keeps no
-/// clock, so the value is used for this call only and must be monotonic with
-/// the times passed to other calls.
 pub fn DdsCore::service_pending_request_count(
   self : DdsCore,
   id : UInt64,
@@ -1358,10 +1314,6 @@ pub fn DdsCore::service_pending_request_count(
 ///|
 /// Return the number of unexpired pending responses at `now_ms`.
 /// A closed or unknown service client id fails with `NotFound`.
-///
-/// `now_ms` is the caller's current time in milliseconds. The core keeps no
-/// clock, so the value is used for this call only and must be monotonic with
-/// the times passed to other calls.
 pub fn DdsCore::client_pending_response_count(
   self : DdsCore,
   id : UInt64,

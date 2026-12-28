@@ -350,14 +350,11 @@ async fn main {
 }
 
 ///|
-/// Formats a CLI failure for standard error.
 fn error_report(error : @errors.RosError) -> String {
   "error: " + error.to_string()
 }
 
 ///|
-/// Maps an error kind to the CLI exit status: `2` for invalid arguments, `3`
-/// for missing resources, and `1` for every other failure.
 fn exit_code_for_error(error : @errors.RosError) -> Int32 {
   match error.kind() {
     InvalidArgument => 2

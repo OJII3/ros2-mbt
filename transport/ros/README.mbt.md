@@ -17,9 +17,3 @@ the DDS-specific helpers that the facade does not expose:
 The `transport` facade re-exports the high-level wrappers but not the
 DDS-specific helpers above; import `transport/ros` directly when they or
 explicit DDS configuration are needed.
-
-`Executor::add_handler` registers a poll function that `Executor::spin` runs
-alongside subscription and timer callbacks, and `Executor::add_service_handler`
-uses it to serve a `RosServiceServer` without a task of its own. Both the
-handler type and the service-handler entry point are re-exported by the
-`transport` facade.

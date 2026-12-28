@@ -445,7 +445,5 @@ async test "bag playback reads only the payloads of selected topics" {
     }
   }
   assert_eq(seen, ["b1", "b2"])
-  // Two 2-byte payloads: the unselected topic's payloads are never read, so
-  // the count stays at the selected payload bytes instead of the file size.
   assert_eq(source.payload_bytes_read(), 4UL)
 }

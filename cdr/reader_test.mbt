@@ -234,7 +234,6 @@ test "CDR reader restores its position when a scalar read fails" {
   let truncated = @cdr.Reader::from_bytes(b"\x00\x01\x00\x00\x01").unwrap()
   assert_true(truncated.read_u32() is Err(_))
   assert_eq(truncated.offset(), 4)
-  // The failed read consumed nothing, so the byte is still readable.
   assert_eq(truncated.read_u8(), Ok(b'\x01'))
   assert_eq(truncated.offset(), 5)
 
@@ -276,7 +275,6 @@ test "CDR reader restores its position when a string read fails" {
   let over_bound = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
   assert_true(over_bound.read_bounded_string(1) is Err(_))
   assert_eq(over_bound.offset(), 4)
-  // The bounded read can be retried with a bound that accepts the string.
   assert_eq(over_bound.read_bounded_string(2), Ok("猫犬"))
   assert_eq(over_bound.remaining(), 0)
 }

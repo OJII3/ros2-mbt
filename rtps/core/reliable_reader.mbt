@@ -13,11 +13,6 @@ pub const RELIABLE_READER_MAX_FRAGMENTED_BYTES : Int32 = 64 * 1024 * 1024
 pub const RELIABLE_READER_MAX_FRAGMENTS_PER_SAMPLE : Int32 = 65536
 
 ///|
-/// Best-effort reassembly serves SPDP discovery, which never retransmits:
-/// incomplete samples are evicted oldest-first instead of being NACKed, so the
-/// budget is deliberately tighter than the reliable limits above, and a single
-/// sample may not exceed the whole budget. The discovery engine caps samples
-/// far below this.
 pub const BEST_EFFORT_READER_MAX_FRAGMENTED_SAMPLES : Int32 = 4
 
 ///|
@@ -193,7 +188,6 @@ pub fn ReliableReaderControlPlan::nackfrags(
 }
 
 ///|
-/// Whether the plan has no message to send, so committing it changes nothing.
 pub fn ReliableReaderControlPlan::is_empty(
   self : ReliableReaderControlPlan,
 ) -> Bool {
@@ -865,8 +859,7 @@ pub fn ReliableDataReader::accept_data_frag(
 ///|
 /// Plan the NACK_FRAG responses to a HEARTBEAT_FRAG without changing reader
 /// state. FragmentNumberSet has the same 256-bit limit as SequenceNumberSet,
-/// so one NACK_FRAG is planned per 256-fragment window; a sample that is
-/// already complete plans no message. Commit the plan with
+/// so one NACK_FRAG is planned per 256-fragment window. Commit the plan with
 /// `commit_control_plan` once its messages are sent.
 pub fn ReliableDataReader::plan_nackfrags_for_heartbeat_frag(
   self : ReliableDataReader,
@@ -875,18 +868,16 @@ pub fn ReliableDataReader::plan_nackfrags_for_heartbeat_frag(
   self.plan_nackfrags_for_heartbeat_frag_with_count(
     heartbeat,
     self.next_nackfrag_count,
-    0,
+    None,
   )
 }
 
 ///|
-/// `first_count` is the NACK_FRAG count of the first planned message and
-/// `limit` bounds the number of planned messages; zero plans every window.
 fn ReliableDataReader::plan_nackfrags_for_heartbeat_frag_with_count(
   self : ReliableDataReader,
   heartbeat : HeartbeatFragSubmessage,
   first_count : UInt32,
-  limit : Int32,
+  limit : Int32?,
 ) -> Result[ReliableReaderControlPlan, @errors.RosError] {
   if heartbeat.reader_id() != self.reader_id &&
     heartbeat.reader_id() != EntityId::unknown() {
@@ -959,7 +950,7 @@ fn ReliableDataReader::plan_nackfrags_for_heartbeat_frag_with_count(
     }
     result.push(nackfrag)
     count += 1U
-    if (limit > 0 && result.length() >= limit) ||
+    if (limit is Some(max_messages) && result.length() >= max_messages) ||
       remaining <= @spec.RTPS_MAX_BITMAP_BITS_U32 {
       break
     }
@@ -979,9 +970,6 @@ fn ReliableDataReader::plan_nackfrags_for_heartbeat_frag_with_count(
 }
 
 ///|
-/// Plan and immediately commit the NACK_FRAG responses to a HEARTBEAT_FRAG.
-/// Readers whose send can fail should use `plan_nackfrags_for_heartbeat_frag`
-/// and commit only after the send succeeds.
 pub fn ReliableDataReader::nackfrags_for_heartbeat_frag(
   self : ReliableDataReader,
   heartbeat : HeartbeatFragSubmessage,
@@ -995,9 +983,6 @@ pub fn ReliableDataReader::nackfrags_for_heartbeat_frag(
 }
 
 ///|
-/// Plan and commit the first NACK_FRAG window of a HEARTBEAT_FRAG, which is
-/// the only response a single-message caller can send. The NACK_FRAG count
-/// advances by exactly one.
 pub fn ReliableDataReader::nackfrag_for_heartbeat_frag(
   self : ReliableDataReader,
   heartbeat : HeartbeatFragSubmessage,
@@ -1006,7 +991,7 @@ pub fn ReliableDataReader::nackfrag_for_heartbeat_frag(
     self.plan_nackfrags_for_heartbeat_frag_with_count(
       heartbeat,
       self.next_nackfrag_count,
-      1,
+      Some(1),
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -1069,8 +1054,7 @@ fn reliable_reader_gap_contains_sequence(
 /// Plan the ACKNACK response to a HEARTBEAT without changing reader state.
 /// RTPS SequenceNumberSet carries at most 256 bits; later gaps are requested
 /// after an ensuing HEARTBEAT advances the first missing sequence number.
-/// A plan carries exactly one ACKNACK. Commit it with `commit_control_plan`
-/// once the message is sent.
+/// Commit the plan with `commit_control_plan` once the message is sent.
 pub fn ReliableDataReader::plan_acknacks_for_heartbeat(
   self : ReliableDataReader,
   heartbeat : HeartbeatSubmessage,
@@ -1082,28 +1066,36 @@ pub fn ReliableDataReader::plan_acknacks_for_heartbeat(
 }
 
 ///|
-/// `count` is the ACKNACK count placed in the planned message.
 fn ReliableDataReader::plan_acknacks_for_heartbeat_with_count(
   self : ReliableDataReader,
   heartbeat : HeartbeatSubmessage,
   count : UInt32,
 ) -> Result[ReliableReaderControlPlan, @errors.RosError] {
-  let (acknack, acknowledged_through) = match
-    self.acknack_response(heartbeat, count) {
+  let response = match self.acknack_response(heartbeat, count) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok(reliable_reader_acknack_plan(acknack, count, acknowledged_through))
+  Ok(
+    reliable_reader_acknack_plan(
+      response.acknack,
+      count,
+      response.acknowledged_through,
+    ),
+  )
 }
 
 ///|
-/// Build the ACKNACK carrying `count` and the sequence bound it acknowledges
-/// cumulatively.
+priv struct AcknackResponse {
+  acknack : AckNackSubmessage
+  acknowledged_through : Int64
+}
+
+///|
 fn ReliableDataReader::acknack_response(
   self : ReliableDataReader,
   heartbeat : HeartbeatSubmessage,
   count : UInt32,
-) -> Result[(AckNackSubmessage, Int64), @errors.RosError] {
+) -> Result[AcknackResponse, @errors.RosError] {
   if heartbeat.reader_id() != self.reader_id &&
     heartbeat.reader_id() != EntityId::unknown() {
     return Err(
@@ -1188,13 +1180,10 @@ fn ReliableDataReader::acknack_response(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  Ok((acknack, bitmap_base - 1L))
+  Ok({ acknack, acknowledged_through: bitmap_base - 1L, })
 }
 
 ///|
-/// Plan and immediately commit the ACKNACK response to a HEARTBEAT.
-/// Readers whose send can fail should use `plan_acknacks_for_heartbeat` and
-/// commit only after the send succeeds.
 pub fn ReliableDataReader::acknacks_for_heartbeat(
   self : ReliableDataReader,
   heartbeat : HeartbeatSubmessage,
@@ -1208,29 +1197,29 @@ pub fn ReliableDataReader::acknacks_for_heartbeat(
 }
 
 ///|
-/// Plan and commit the ACKNACK response to a HEARTBEAT. A HEARTBEAT always
-/// yields exactly one ACKNACK.
 pub fn ReliableDataReader::acknack_for_heartbeat(
   self : ReliableDataReader,
   heartbeat : HeartbeatSubmessage,
 ) -> Result[AckNackSubmessage, @errors.RosError] {
   let count = self.next_acknack_count
-  let (acknack, acknowledged_through) = match
-    self.acknack_response(heartbeat, count) {
+  let response = match self.acknack_response(heartbeat, count) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   self.commit_control_plan(
-    reliable_reader_acknack_plan(acknack, count, acknowledged_through),
+    reliable_reader_acknack_plan(
+      response.acknack,
+      count,
+      response.acknowledged_through,
+    ),
   )
-  Ok(acknack)
+  Ok(response.acknack)
 }
 
 ///|
-/// Apply the state changes of a planned control response: the ACKNACK and
-/// NACK_FRAG counts, and the cumulatively acknowledged sequence bound.
-/// Counts that are already installed or were overtaken by a newer plan are
-/// ignored, so committing the same plan twice changes nothing.
+/// Apply the state changes of a planned control response. Counts that are
+/// already installed or were overtaken by a newer plan are ignored, so
+/// committing the same plan twice changes nothing.
 pub fn ReliableDataReader::commit_control_plan(
   self : ReliableDataReader,
   plan : ReliableReaderControlPlan,

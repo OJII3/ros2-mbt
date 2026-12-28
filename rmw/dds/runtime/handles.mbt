@@ -13,8 +13,6 @@ pub struct PublisherHandle {
 }
 
 ///|
-/// Return `InvalidState` when the publisher handle or its participant is
-/// closed.
 fn PublisherHandle::ensure_active(
   self : PublisherHandle,
 ) -> Result[Unit, @errors.RosError] {
@@ -167,8 +165,6 @@ pub struct SubscriptionHandle {
 }
 
 ///|
-/// Return `InvalidState` when the subscription handle or its participant is
-/// closed.
 fn SubscriptionHandle::ensure_active(
   self : SubscriptionHandle,
 ) -> Result[Unit, @errors.RosError] {

@@ -1,24 +1,12 @@
 ///|
-/// Map a raw SEDP duration to the signed seconds and nanoseconds checked by
-/// the shared QoS rule. A DDS fraction is scaled to nanoseconds the same way
-/// `rmw_qos_from_sedp` scales it, and negative seconds stay negative so the
-/// shared rule rejects them.
 fn sedp_qos_duration_fields(
   seconds : Int32,
   fraction : UInt32,
 ) -> (Int64, Int64) {
-  (
-    seconds.to_int64(),
-    ((fraction.to_uint64() * 1_000_000_000UL) >> 32).reinterpret_as_int64(),
-  )
+  (seconds.to_int64(), dds_fraction_to_ns(fraction).reinterpret_as_int64())
 }
 
 ///|
-/// Validate a ROS SEDP QoS value with the shared QoS rule.
-///
-/// The SEDP QoS parameters are mapped to the fields checked by
-/// `rmw/spec.validate_qos`, so the topic, service, and internal endpoint
-/// projections accept exactly the profiles that `rmw::Qos::validate` accepts.
 fn validate_ros_sedp_qos(
   qos : @rtps_discovery.SedpQos,
 ) -> Result[Unit, @errors.RosError] {

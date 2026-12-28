@@ -1,8 +1,4 @@
 ///|
-/// Machine-readable category of a `RosError`.
-///
-/// `to_string()` renders these kinds as lowercase labels such as
-/// `"invalid argument"` or `"io error"`.
 #derive(Eq, Debug)
 pub(all) enum ErrorKind {
   InvalidArgument
@@ -23,8 +19,7 @@ pub(all) enum ErrorKind {
 /// optional description of the operation that failed, and `cause()` preserves
 /// an underlying structured error. Wrapping with `with_context` keeps the
 /// original `kind()` so callers can still distinguish I/O, invalid-data, and
-/// capacity failures. `source_error()` returns the original MoonBit `Error`
-/// when the error was converted with `from_error`.
+/// capacity failures.
 ///
 /// Display contract: `to_string()` starts with the lowercase kind label of
 /// `kind()` (`"invalid argument: ..."`, `"io error: ..."`), followed by the
@@ -43,11 +38,6 @@ pub struct RosError {
 }
 
 ///|
-/// MoonBit `Error` retained for `source_error()` together with its rendered
-/// text.
-///
-/// MoonBit's `Error` implements neither `Eq` nor `Debug`, so the wrapper
-/// compares and prints the text; the original error value is still kept.
 priv struct ErrorSource {
   error : Error
   text : String
@@ -114,12 +104,10 @@ pub fn RosError::invalid_state(message : String) -> RosError {
 }
 
 ///|
-/// Converts a MoonBit `Error` into a `RosError` of `kind`.
-///
 /// The rendered error text becomes `message()`, and the original `Error` is
 /// kept so `source_error()` can return it. MoonBit's `Error` cannot be
 /// inspected generically, so callers choose the `kind` of the failing
-/// operation. `to_string()` includes both that kind and the error text.
+/// operation.
 pub fn RosError::from_error(kind : ErrorKind, err : Error) -> RosError {
   let text = Error::to_string(err)
   {
@@ -132,8 +120,6 @@ pub fn RosError::from_error(kind : ErrorKind, err : Error) -> RosError {
 }
 
 ///|
-/// Converts a MoonBit `Error` from an I/O operation into an `Io` `RosError`,
-/// preserving the original error for `source_error()`.
 pub fn RosError::io_error(err : Error) -> RosError {
   RosError::from_error(Io, err)
 }
@@ -236,8 +222,6 @@ fn RosError::render(self : RosError, include_kind : Bool) -> String {
 }
 
 ///|
-/// Renders the error as `<kind>: <detail>` following the display contract
-/// documented on `RosError`.
 pub fn RosError::to_string(self : RosError) -> String {
   self.render(true)
 }

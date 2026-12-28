@@ -1,6 +1,4 @@
 ///|
-/// Locate `rmw/ffi/bridge.h` relative to the repository root that `moon test`
-/// runs in.
 async fn bridge_header_text() -> String {
   for candidate in ["rmw/ffi/bridge.h", "bridge.h", "../bridge.h"] {
     if @fs.exists(candidate) {
@@ -13,8 +11,6 @@ async fn bridge_header_text() -> String {
 }
 
 ///|
-/// Parse a decimal enum value, rejecting anything else so a formatting change
-/// in the header cannot silently drop a constant.
 fn parse_bridge_value(text : StringView) -> Int32? {
   let mut value = 0
   let mut digits = false
@@ -34,7 +30,6 @@ fn parse_bridge_value(text : StringView) -> Int32? {
 }
 
 ///|
-/// Every `MBT_*` enum constant declared in `bridge.h`.
 fn bridge_constants(text : String) -> Array[(String, Int32)] {
   let entries : Array[(String, Int32)] = []
   for raw in text.split("\n") {
@@ -53,9 +48,6 @@ fn bridge_constants(text : String) -> Array[(String, Int32)] {
 }
 
 ///|
-/// `loop.mbt` protocol constants paired with the `bridge.h` constant that must
-/// carry the same number. `loop.mbt` decodes what the C shim encodes, so the
-/// two sides only work while these numbers agree.
 fn protocol_pairs() -> Array[(Int32, String)] {
   [
     (@ffi.OP_CREATE_NODE, "MBT_OP_CREATE_NODE"),
@@ -117,9 +109,6 @@ fn protocol_pairs() -> Array[(Int32, String)] {
 }
 
 ///|
-/// The C shim and the MoonBit loop exchange raw integers, so the numbers in
-/// `bridge.h` are the contract. `bridge.h` is the single source of truth: this
-/// test fails when a constant is renumbered or added on only one side.
 async test "bridge.h protocol numbers match the MoonBit constants" {
   let constants = bridge_constants(bridge_header_text())
   let pairs = protocol_pairs()

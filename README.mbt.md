@@ -38,14 +38,6 @@ schema loading, dynamic decoding, and introspection are imported from
 `ros/schema`, `ros/dynamic`, and `ros/introspection`. `rtps` re-exports
 `rtps/core` and `rtps/discovery`; import `rtps/wire` and `rtps/spec` directly.
 
-All three facades re-export the error types (`RosError` and `ErrorKind`) next
-to the functions that return them, so a failure can be inspected without also
-importing `errors`. A facade also re-exports a type together with the
-operations that produce or convert it: `transport` exposes the ROS name and
-type-name conversions (`ros_name_to_dds`, `ros_topic_to_dds`,
-`dds_topic_to_ros_name`, `ros_type_to_dds`, and their companions) alongside
-`RosName` and the type-identity types.
-
 The DDS backend is split into `rmw/dds/core`, a pure deterministic state machine
 with injected time, identities, locators, and effect outputs, and
 `rmw/dds/runtime`, the async driver that owns sockets, timers, waiters, and
@@ -257,28 +249,9 @@ by default and can be retrieved with `Executor::take_callback_errors()`;
 Shutdown cancels a running callback unless it opts out with
 `@async.protect_from_cancel`.
 
-`Executor::shutdown` is idempotent and its request stays set, so `add_node` and
-`add_handler` are rejected until `Executor::reset` clears it; after `reset` the
-executor can be spun again (reset fails while a spin is in progress, and
-attached nodes must be re-added). Publishers, subscriptions, and timers expose
-`is_active()` and idempotent `cancel()`; cancelling a subscription or timer
-also removes it from the node's executor-driven set, so a cancelled handle no
-longer costs the executor a scan. `RosNode::close` closes the node's
-publishers, subscriptions, service clients and servers, action clients and
-servers, and parameter clients, cancels its timers, and wakes blocked waits.
-Timer deadlines are anchored to the previous deadline and missed ticks are
-skipped, so drift does not accumulate.
-
-### Names
-
-`RosName::new` validates a name as `/`-separated identifiers and accepts
-relative names; `RosName::normalize` returns the absolute form by adding the
-leading `/` and is idempotent. Topic descriptors normalize the name, so
-`RosTopic::new` and `RosTopicType::from_name` treat `chatter` and `/chatter` as
-the same topic. Every DDS name is built from the normalized absolute name: the
-ROS topic `/chatter` is the DDS topic `rt/chatter`, service requests and
-responses use the `rq/` and `rr/` prefixes, and `dds_topic_to_ros_name`
-recovers the normalized absolute ROS name, so the conversion round-trips.
+Publishers, subscriptions, and timers expose `is_active()` and idempotent
+`cancel()`. Timer deadlines are anchored to the previous deadline and missed
+ticks are skipped, so drift does not accumulate.
 
 ### QoS and matching
 

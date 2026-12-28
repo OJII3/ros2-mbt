@@ -124,8 +124,6 @@ const RUNTIME_ENDPOINT_ERROR_CAPACITY : Int32 = 64
 const RUNTIME_EVENT_CAPACITY : Int32 = 1024
 
 ///|
-/// The kind of a core event, used to break down the runtime's dropped-event
-/// counters.
 #derive(Eq, Debug)
 pub(all) enum EventKind {
   SampleAvailable
@@ -140,30 +138,13 @@ pub(all) enum EventKind {
 }
 
 ///|
-/// The runtime's per-kind treatment of one core event.
-///
-/// Every core event variant is listed explicitly by `event_treatment`, one
-/// variant per arm: a variant the runtime only buffers is still named instead
-/// of being covered by a wildcard, so adding a core event is a compile error
-/// until the runtime states what it does with it. The kind travels with the
-/// treatment because the dropped-event counters are keyed by it.
 priv enum EventTreatment {
-  /// Buffered for `DdsParticipant::take_events` and otherwise ignored; the
-  /// high-level API observes samples and requests by polling the endpoint.
   Buffered(EventKind)
-  /// Buffered, and wakes graph waiters because the graph or a match count
-  /// changed.
   AffectsGraph(EventKind)
-  /// Buffered, and recorded in the endpoint error queue.
   RecordsEndpointError(UInt64, @errors.RosError)
 }
 
 ///|
-/// Decide the runtime's treatment of one core event.
-///
-/// The match lists every core event variant without a wildcard so a new
-/// variant fails to compile here instead of being buffered silently as
-/// something else.
 fn event_treatment(event : @dds_core.Event) -> EventTreatment {
   match event {
     SampleAvailable(_) => Buffered(SampleAvailable)
@@ -179,8 +160,6 @@ fn event_treatment(event : @dds_core.Event) -> EventTreatment {
 }
 
 ///|
-/// Return the kind counted when the runtime drops `event` because the event
-/// queue was full.
 fn event_kind(event : @dds_core.Event) -> EventKind {
   match event_treatment(event) {
     Buffered(kind) | AffectsGraph(kind) => kind
@@ -189,8 +168,6 @@ fn event_kind(event : @dds_core.Event) -> EventKind {
 }
 
 ///|
-/// Return whether an event signals a graph or match-count change, so the
-/// runtime wakes graph waiters when it drains the event.
 fn event_affects_graph(event : @dds_core.Event) -> Bool {
   match event_treatment(event) {
     AffectsGraph(_) => true
@@ -201,15 +178,6 @@ fn event_affects_graph(event : @dds_core.Event) -> Bool {
 ///|
 /// Shared state between the participant handle, its endpoint handles, and the
 /// driver task.
-///
-/// MoonBit async is cooperative and single-threaded: a task only yields at an
-/// await point, so a section without an await is atomic with respect to every
-/// other task. The core state machine and every queue derived from it are only
-/// touched inside `with_core_locked`, whose body is a synchronous closure: an
-/// await cannot be written into such a body, so the atomicity is enforced by
-/// the type instead of a convention. `core_gate` serializes the asynchronous
-/// driver and shutdown entry points; `with_core_gate` holds it across exactly
-/// one `with_core_locked` body.
 priv struct RuntimeShared {
   core : @dds_core.DdsCore
   core_gate : @async.Mutex
@@ -237,26 +205,6 @@ priv struct RuntimeShared {
 }
 
 ///|
-/// Run `body` as one synchronous critical section over the core state.
-///
-/// The critical section covers the `DdsCore` state machine and the runtime
-/// fields derived from it: `outbox`, `events`, `endpoint_errors`, and the
-/// dropped-event counters. Those fields may only be read or written inside
-/// `body`.
-///
-/// `body` is a synchronous closure, so it cannot call an async function and
-/// therefore cannot await. A section can never yield, which is what makes it
-/// atomic with respect to the driver task and every other task. Adding an
-/// await to a section is a compile error rather than a review comment.
-///
-/// Synchronous handle operations call this directly: they cannot take
-/// `core_gate`, and they do not need to, because the driver holds the gate
-/// only across one of these sections and so never yields while holding it.
-/// Asynchronous entry points use `with_core_gate`, which brackets one call to
-/// this function with the gate.
-///
-/// Sections are not reentrant: `body` must not call a handle operation or
-/// another `with_core_locked` section.
 fn[T] RuntimeShared::with_core_locked(
   self : RuntimeShared,
   body : () -> T,
@@ -273,14 +221,6 @@ fn[T] RuntimeShared::with_core_locked(
 }
 
 ///|
-/// Run `body` as one synchronous critical section while holding `core_gate`.
-///
-/// This is the only place `core_gate` is acquired. `body` is synchronous, so
-/// the gate is held across exactly one `with_core_locked` body with no await
-/// point between the acquire and the release. The gate therefore serializes
-/// the asynchronous entry points (driver datagram processing, deadline
-/// handling, shutdown) against each other, and a synchronous handle operation
-/// can never observe it held.
 async fn[T] RuntimeShared::with_core_gate(
   self : RuntimeShared,
   body : () -> T,

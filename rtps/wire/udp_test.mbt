@@ -168,7 +168,6 @@ async test "UDP send failures return structured Io errors" {
     Err(error) => {
       assert_eq(error.kind(), Io)
       assert_true(error.message().contains("UDP"))
-      // The operating-system error is kept, not flattened into the message.
       assert_true(error.source_error() is Some(_))
       match error.cause() {
         Some(cause) => assert_eq(cause.kind(), Io)

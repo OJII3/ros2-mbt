@@ -99,8 +99,6 @@ async fn[T] with_cli_session(
 }
 
 ///|
-/// Validate a ROS topic name and return its absolute form, so `chatter` and
-/// `/chatter` name the same topic.
 fn normalize_ros_topic_name(name : String) -> Result[String, @errors.RosError] {
   let ros_name = match @ros.RosName::new(name) {
     Ok(value) => value

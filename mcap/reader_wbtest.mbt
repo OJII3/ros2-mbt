@@ -668,7 +668,6 @@ async test "message payload views outlive later records" {
   guard reader.next_record() is Ok(Some(DataEnd)) else {
     fail("expected data end record")
   }
-  // Reading further records must not invalidate earlier payload views.
   assert_eq(first.data.to_owned(), b"first-payload")
   assert_eq(second.data.to_owned(), b"second-payload")
   assert_eq(chunked.data.to_owned(), b"chunk-payload")

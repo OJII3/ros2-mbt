@@ -15,11 +15,6 @@ fn schema_message_from_definition(
 }
 
 ///|
-/// `parse_message` rejects non-primitive field types unless a matching nested
-/// type reference is supplied, and a reference always carries a MoonBit name
-/// that only code generation consumes. Schema resolution has no MoonBit naming
-/// to contribute, so the reference name is derived from the ROS type name
-/// instead of being invented by the schema layer.
 fn schema_type_reference(
   reference : String,
 ) -> Result[@rosidl.MessageTypeReference, @errors.RosError] {

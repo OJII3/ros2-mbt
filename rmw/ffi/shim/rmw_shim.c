@@ -71,7 +71,6 @@ rmw_feature_supported(
   rmw_feature_t feature)
 {
   switch (feature) {
-    /* take paths fill rmw_message_info_t.publication_sequence_number. */
     case RMW_FEATURE_MESSAGE_INFO_PUBLICATION_SEQUENCE_NUMBER:
       return true;
     default:

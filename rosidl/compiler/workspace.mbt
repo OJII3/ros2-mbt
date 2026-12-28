@@ -501,9 +501,6 @@ fn rosidl_workspace_source_index(
 }
 
 ///|
-/// Collect the message types referenced by one ROS message source.
-/// Constant declarations are skipped with the same rule the message parser
-/// uses, so a field whose default contains `=` is still inspected.
 fn rosidl_workspace_referenced_types(
   source : String,
 ) -> Result[Array[String], @errors.RosError] {

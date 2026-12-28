@@ -51,11 +51,6 @@ fn fail_message(cmd : Int64, message : String) -> Unit {
 }
 
 ///|
-/// Map a take failure to the take outcome the C shim branches on.
-///
-/// Only the failures that are expected outcomes of a non-blocking take are
-/// encoded as an outcome; anything else returns `None` so the caller reports
-/// the command as failed instead of inventing a status.
 fn take_error_outcome(error : @errors.RosError) -> Int64? {
   match error.kind() {
     InvalidState => Some(TAKE_INVALID_STATE)
@@ -66,9 +61,6 @@ fn take_error_outcome(error : @errors.RosError) -> Int64? {
 }
 
 ///|
-/// Complete a take command with an outcome code, keeping the error text for
-/// the C shim to surface. The command itself succeeds because the take
-/// protocol, not the command return code, carries the outcome.
 fn complete_take_error(cmd : Int64, error : @errors.RosError) -> Unit {
   match take_error_outcome(error) {
     Some(outcome) => {

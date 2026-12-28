@@ -313,10 +313,6 @@ fn RosPendingServiceRequests::clear(self : RosPendingServiceRequests) -> Unit {
 }
 
 ///|
-/// Respond to a pending request and release its pending entry.
-///
-/// The pending entry is released only on success: the runtime keeps the issued
-/// token when `respond` fails, so the caller can retry or discard it.
 fn ros_respond_pending_service_request(
   handle : @runtime.ServiceHandle,
   pending : RosPendingServiceRequests,

@@ -199,8 +199,7 @@ pub fn[T] RosNodePublisher::qos(self : RosNodePublisher[T]) -> @rmw.Qos {
 }
 
 ///|
-/// Cancel this publisher, unregister its endpoint, and drop it from the node's
-/// tracked publishers. Idempotent.
+/// Cancel this publisher and unregister its endpoint. Idempotent.
 pub fn[T] RosNodePublisher::cancel(
   self : RosNodePublisher[T],
 ) -> Result[Unit, @errors.RosError] {
@@ -333,11 +332,10 @@ pub fn RosSubscriptionHandle::qos(self : RosSubscriptionHandle) -> @rmw.Qos {
 }
 
 ///|
-/// Cancel this subscription, stop further callbacks, unregister its endpoint,
-/// and remove it from the node's executor-driven subscriptions so cancelled
-/// handles no longer cost the executor a scan. Idempotent; wakes a blocked
-/// `take`. The handle keeps its state, so `is_active` reports false and `take`
-/// fails with `InvalidState` after cancellation.
+/// Cancel this subscription, stop further callbacks, and unregister its
+/// endpoint. Idempotent; wakes a blocked `take`. The handle keeps its state, so
+/// `is_active` reports false and `take` fails with `InvalidState` after
+/// cancellation.
 pub fn RosSubscriptionHandle::cancel(
   self : RosSubscriptionHandle,
 ) -> Result[Unit, @errors.RosError] {
@@ -391,8 +389,7 @@ pub fn RosTimerHandle::is_active(self : RosTimerHandle) -> Bool {
 }
 
 ///|
-/// Cancel this timer and remove it from the node's executor-driven timers.
-/// Idempotent; wakes a waiting executor loop.
+/// Cancel this timer. Idempotent; wakes a waiting executor loop.
 pub fn RosTimerHandle::cancel(
   self : RosTimerHandle,
 ) -> Result[Unit, @errors.RosError] {
@@ -405,10 +402,8 @@ pub fn RosTimerHandle::cancel(
 }
 
 ///|
-/// Idempotent. Closing marks every node-owned handle closed and stops the
-/// node's endpoints: publishers, subscriptions, service clients and servers,
-/// action clients and servers, and parameter clients. It also cancels timers
-/// and wakes blocked `take`, service, and executor waits.
+/// Idempotent. Closing marks all node-owned handles closed, cancels timers, and
+/// wakes blocked `take`, service, and executor waits.
 pub async fn RosNode::close(self : RosNode) -> Result[Unit, @errors.RosError] {
   self.mark_closed()
   self.participant.close()

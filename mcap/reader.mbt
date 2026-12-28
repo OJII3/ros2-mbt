@@ -13,21 +13,19 @@ const MCAP_PEEK_RECORD_MAX_BYTES : Int32 = 64 * 1024
 ///|
 /// An MCAP Schema record: the message definition that a channel refers to.
 pub struct Schema {
-  /// Schema ID, unique within the file. A Schema record with ID 0 is invalid
-  /// and ignored by the reader.
+  /// Unique within the file. A Schema record with ID 0 is invalid and ignored
+  /// by the reader.
   id : UInt16
   /// Schema name, for ROS 2 recordings a type such as `std_msgs/msg/String`.
   name : String
   /// Schema encoding such as `ros2msg` or `ros2idl`.
   encoding : String
-  /// Encoded message definition.
   data : Bytes
 }
 
 ///|
 /// An MCAP Channel record: one encoded stream of messages on a topic.
 pub struct Channel {
-  /// Channel ID, unique within the file.
   id : UInt16
   /// ID of the schema that message payloads on this channel follow. Zero
   /// means the channel has no schema.
@@ -36,14 +34,12 @@ pub struct Channel {
   topic : String
   /// Message encoding, `cdr` for ROS 2 recordings.
   message_encoding : String
-  /// Channel metadata key/value pairs.
   metadata : Array[(String, String)]
 }
 
 ///|
 /// An MCAP Message record.
 pub struct Message {
-  /// ID of the channel this message was published on.
   channel_id : UInt16
   /// Publisher sequence number, or zero when the recorder does not track one.
   sequence : UInt32
@@ -55,10 +51,8 @@ pub struct Message {
   /// stays valid after the next `Reader::next_record` call.
   data : BytesView
   /// Byte offset of `data` in the reader's source. Reading `data.length()`
-  /// bytes at this offset returns the same bytes, so a caller that keeps this
-  /// offset can re-read a payload with positioned reads instead of walking the
-  /// record stream again. The reader only expands uncompressed chunks, whose
-  /// bytes appear in the source unchanged.
+  /// bytes at this offset returns the same bytes. The reader only expands
+  /// uncompressed chunks, whose bytes appear in the source unchanged.
   data_offset : Int64
 }
 
@@ -67,7 +61,6 @@ pub struct Message {
 pub struct Metadata {
   /// Name of the metadata record, `rosbag2` for rosbag2 recording metadata.
   name : String
-  /// Metadata key/value pairs.
   entries : Array[(String, String)]
 }
 
@@ -87,14 +80,9 @@ pub enum Record {
 ///
 /// # Record tables
 ///
-/// The reader keeps every Schema and Channel record it has passed in tables,
-/// so callers resolve a message to its channel and schema without maintaining
-/// their own maps: `Reader::channel` maps a message's channel ID to its topic,
-/// `Reader::schema` maps a channel's schema ID to its message definition, and
-/// `Reader::resolve_channel` does both. The tables also enforce the MCAP
-/// identity rules while reading: a Schema or Channel ID that reappears with
-/// different contents is an error, and a Channel must refer to a schema and a
-/// Message to a channel that were already read.
+/// A Schema or Channel ID that reappears with different contents is an error,
+/// and a Channel must refer to a schema and a Message to a channel that were
+/// already read.
 pub struct Reader {
   priv source : &@io.BinaryReader
   priv profile : String
@@ -379,22 +367,18 @@ pub fn Reader::profile(self : Reader) -> String {
 }
 
 ///|
-/// Look up the schema with the given ID, if a Schema record with that ID has
-/// been read.
+/// Returns `None` until a Schema record with this ID has been read.
 pub fn Reader::schema(self : Reader, id : UInt16) -> Schema? {
   self.schemas.get(id)
 }
 
 ///|
-/// Look up the channel with the given ID, if a Channel record with that ID
-/// has been read. This is how a message's channel ID becomes its topic.
+/// Returns `None` until a Channel record with this ID has been read.
 pub fn Reader::channel(self : Reader, id : UInt16) -> Channel? {
   self.channels.get(id)
 }
 
 ///|
-/// Resolve a message's channel ID to the channel and its schema in one step.
-///
 /// Fails with `NotFound` when the channel has not been read or the channel
 /// declares no schema.
 pub fn Reader::resolve_channel(
@@ -421,7 +405,6 @@ pub fn Reader::resolve_channel(
 }
 
 ///|
-/// Record a Schema in the reader table. Duplicate IDs must be identical.
 fn Reader::observe_schema(
   self : Reader,
   schema : Schema,
@@ -447,8 +430,6 @@ fn Reader::observe_schema(
 }
 
 ///|
-/// Record a Channel in the reader table. Duplicate IDs must be identical and
-/// the channel must refer to a schema that was already read.
 fn Reader::observe_channel(
   self : Reader,
   channel : Channel,
@@ -640,7 +621,6 @@ fn Reader::parse_record(
 }
 
 ///|
-/// Decode an MCAP `Map<string, string>` payload.
 fn parse_string_map(
   bytes : BytesView,
 ) -> Result[Array[(String, String)], @errors.RosError] {
@@ -687,19 +667,12 @@ async fn drop_record_bytes(
 }
 
 ///|
-
-///|
-/// The uncompressed record region of a Chunk record and the byte offset of
-/// that region inside the chunk payload.
 priv struct ChunkBody {
   records : BytesView
   records_offset : Int64
 }
 
 ///|
-/// Parse a Chunk record and return a view of its uncompressed records. The
-/// view keeps the chunk bytes alive, so records inside the chunk are returned
-/// as views instead of copies.
 fn parse_chunk(payload : BytesView) -> Result[ChunkBody, @errors.RosError] {
   let cursor = Cursor::new(payload)
   for _ in 0..<2 {
@@ -840,17 +813,11 @@ fn next_record_in_chunk(
 }
 
 ///|
-/// Read the next record. Unknown MCAP records are skipped, and chunk records
-/// without compression are expanded into the same record stream as unchunked
-/// files.
+/// Read the next record. Unknown MCAP records are skipped.
 ///
 /// A `Record::Message` payload is a view of the bytes read from the file. The
 /// view keeps its backing bytes alive, so it stays valid after later calls;
 /// reading a message never copies its payload.
-///
-/// Every message also carries `Message::data_offset`, the byte offset of its
-/// payload in the source, so a caller that stores it can read the payload again
-/// without walking the record stream a second time.
 pub async fn Reader::next_record(
   self : Reader,
 ) -> Result[Record?, @errors.RosError] {
@@ -925,8 +892,9 @@ pub async fn Reader::next_record(
                     let payload = record_view.unsafe_view(start=9, end=total)
                     let payload_offset = self.position + 9L
                     if opcode == 0x06 {
-                      // The peeked payload is invalidated by the next read, so
-                      // the chunk is copied once and its records are views.
+                      // `peek_exactly` returns a view that the next read
+                      // invalidates, so the chunk is copied once and its
+                      // records are views.
                       let owned = payload.to_owned()
                       let parsed_chunk = parse_chunk(owned.exact_view())
                       if drop_record_bytes(self.source, total) is Err(message) {
@@ -944,8 +912,9 @@ pub async fn Reader::next_record(
                         Err(message) => return Err(message)
                       }
                     }
-                    // Message payload views must outlive the peek buffer, so a
-                    // message record is copied before it is parsed.
+                    // `peek_exactly` returns a view that the next read
+                    // invalidates, so a message payload is copied before it is
+                    // parsed.
                     let parsed = if opcode == 0x05 {
                       let owned = payload.to_owned()
                       self.parse_record(

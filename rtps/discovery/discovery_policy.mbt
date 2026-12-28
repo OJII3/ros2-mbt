@@ -1,7 +1,5 @@
 ///|
-/// Tunables for the discovery engine and sender. Every time and capacity limit
-/// the discovery layer applies is read from here, so a caller can adjust them
-/// without editing the engine.
+/// Tunables for the discovery engine and sender.
 ///
 /// Times are milliseconds on the clock the caller passes to `advance`; the
 /// capacities are the units named by each field.
@@ -41,8 +39,6 @@ pub(all) struct DiscoveryPolicy {
 }
 
 ///|
-/// The values the discovery layer uses when no policy is supplied. Changing a
-/// default here changes it for every caller that does not pass a policy.
 pub fn DiscoveryPolicy::default() -> DiscoveryPolicy {
   {
     heartbeat_interval_ms: 1000L,

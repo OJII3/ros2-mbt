@@ -1,11 +1,9 @@
 ///|
 /// Canonical `.msg` source text for the ROS messages that the service type
 /// hash synthesizes on its own: the standard timestamp and the service event
-/// metadata. The same text is stored under `rosidl/message_sources/`, and the
-/// `rosidl/codegen_golden` package fails when the two copies drift apart.
-///
-/// `ServiceEventInfo` names its timestamp field with the fully qualified
-/// `builtin_interfaces/msg/Time`, because the type hash embeds that spelling.
+/// metadata. `ServiceEventInfo` names its timestamp field with the fully
+/// qualified `builtin_interfaces/msg/Time`, because the type hash embeds that
+/// spelling.
 pub fn builtin_message_source(
   package_name : String,
   type_name : String,

@@ -28,9 +28,6 @@ pub fn DataReaderState::new(config : RtpsReaderStateConfig) -> DataReaderState {
 
 ///|
 /// Upper bound on samples that `handle_message` may deliver for `message`.
-/// `handle_message` stops at the first accepted sample, so the walk stops at
-/// the first addressed DATA or DATA_FRAG and returns 1; whether acceptance
-/// would later reject that sample is not inspected.
 pub fn DataReaderState::incoming_sample_upper_bound(
   self : DataReaderState,
   message : Message,
@@ -46,9 +43,9 @@ pub fn DataReaderState::incoming_sample_upper_bound(
       match decoded {
         DecodedData(_) | DecodedDataFrag(_) => {
           found = true
-          true
+          Stop
         }
-        _ => false
+        _ => Continue
       }
     },
   )
@@ -60,9 +57,6 @@ pub fn DataReaderState::incoming_sample_upper_bound(
 }
 
 ///|
-/// Deliver the first accepted sample of `message`. A DATA that was already
-/// received and a DATA_FRAG that does not complete a sample are skipped, so
-/// later submessages of the same message are still considered.
 pub fn DataReaderState::handle_message(
   self : DataReaderState,
   message : Message,
@@ -83,19 +77,19 @@ pub fn DataReaderState::handle_message(
                 data.writer_sequence_number(),
               )
               delivered.push(data)
-              true
+              Stop
             }
-            Ok(_) | Err(_) => false
+            Ok(_) | Err(_) => Continue
           }
         DecodedDataFrag(fragment) =>
           match self.state.accept_best_effort_fragment(fragment) {
             Ok(Some(value)) => {
               delivered.push(value)
-              true
+              Stop
             }
-            Ok(_) | Err(_) => false
+            Ok(_) | Err(_) => Continue
           }
-        _ => false
+        _ => Continue
       }
     },
   )

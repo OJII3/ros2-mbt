@@ -1729,8 +1729,6 @@ test "DdsCore endpoint creation agrees with rmw QoS validation" {
 }
 
 ///|
-/// A queue query prunes at the time of the call, even when the core has not
-/// been called since an earlier time.
 test "DdsCore prunes a subscription queue at the time of the query" {
   let sub_qos = @rmw.Qos::reliable(depth=4).with_lifespan(
     @rmw.Duration::from_seconds(1),
@@ -2021,8 +2019,6 @@ test "DdsCore fixes the subscription routing role at registration" {
 }
 
 ///|
-/// The discovery engine must heartbeat SEDP at the interval the core was
-/// configured with, not at the discovery layer's default.
 test "DdsCore applies its heartbeat interval to the discovery engine" {
   let participant = @rtps_discovery.new_ddsi_participant({
     guid_prefix: core_test_publisher_prefix(),
@@ -2053,7 +2049,6 @@ test "DdsCore applies its heartbeat interval to the discovery engine" {
     .unwrap()
   assert_true(publisher_id != 0UL)
   ignore(core.take_effects())
-  // The SEDP announcement schedules the first discovery heartbeat at 0.
   assert_eq(core.next_deadline_ms(), Some(0L))
   core.on_deadline(0L).unwrap()
   ignore(core.take_effects())

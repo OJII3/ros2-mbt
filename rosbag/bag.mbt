@@ -34,10 +34,6 @@ fn bag_io_error(context : String, err : Error) -> @errors.RosError {
 ///|
 /// A bag directory must contain metadata.yaml. Its relative file paths are
 /// played in the listed order. A path to one MCAP file is scanned directly.
-///
-/// Each file is read once. The scan keeps an index entry per message with its
-/// topic, log time, and payload byte range, so playback never walks the record
-/// stream a second time.
 pub async fn scan_bag(path : String) -> Result[BagRecording, @errors.RosError] {
   let paths = match bag_file_paths(path) {
     Ok(value) => value
@@ -159,8 +155,6 @@ fn join_bag_path(directory : String, relative : String) -> String {
 }
 
 ///|
-/// One entry of the `rosbag2_bagfile_information` mapping of a rosbag2
-/// metadata document.
 priv enum BagMetadataValue {
   Scalar(String)
   List(Array[String])
@@ -171,11 +165,6 @@ priv enum BagMetadataValue {
 /// Parse the `rosbag2_bagfile_information` mapping of a rosbag2 metadata
 /// document, either metadata.yaml or the YAML stored in the MCAP `rosbag2`
 /// metadata record.
-///
-/// Keys are matched by their exact name, so an unknown key can never be
-/// mistaken for a known one. `key: value` entries become `Scalar`, `key:`
-/// followed by `- item` lines becomes `List`, and a nested mapping becomes
-/// `Nested`. Unknown keys stay in the result and are ignored by callers.
 fn parse_bag_metadata_document(
   text : String,
 ) -> Result[Map[String, BagMetadataValue], @errors.RosError] {
@@ -199,7 +188,6 @@ fn parse_bag_metadata_document(
       continue
     }
     if indent == 0 {
-      // A new top-level key ends the mapping this parser reads.
       finish_bag_metadata_entry(
         entries, pending_key, pending_items, pending_nested,
       )
@@ -251,8 +239,6 @@ fn parse_bag_metadata_document(
 }
 
 ///|
-/// Record the pending `key:` entry as a list, a nested mapping, or an empty
-/// list when the key has no indented content.
 fn finish_bag_metadata_entry(
   entries : Map[String, BagMetadataValue],
   pending_key : String?,
@@ -273,9 +259,6 @@ fn finish_bag_metadata_entry(
 }
 
 ///|
-/// Split one `key: value` line of a rosbag2 metadata mapping.
-/// The value is `None` when the key has no inline value, so the following
-/// indented lines hold its block value. A quoted empty string is `Some("")`.
 fn split_bag_metadata_entry(
   line : StringView,
 ) -> Result[(String, String?), @errors.RosError] {
@@ -303,8 +286,6 @@ fn split_bag_metadata_entry(
 }
 
 ///|
-/// Read a scalar key from a parsed rosbag2 metadata mapping. A missing key is
-/// `None`; a key whose value is a list or a mapping is a type mismatch.
 fn bag_metadata_scalar(
   entries : Map[String, BagMetadataValue],
   key : String,
@@ -322,8 +303,6 @@ fn bag_metadata_scalar(
 }
 
 ///|
-/// Read a list key from a parsed rosbag2 metadata mapping. A missing key is
-/// `None`; a key whose value is a scalar or a mapping is a type mismatch.
 fn bag_metadata_list(
   entries : Map[String, BagMetadataValue],
   key : String,
@@ -514,10 +493,8 @@ pub fn BagRecording::select_topics(
 /// Open a validated source for one file in recording order.
 ///
 /// The source owns a reopened file handle and verifies that the file's size
-/// and modification time still match the catalog scan. Playback then reads
-/// only the payloads of the selected topics, at the offsets the scan indexed.
-/// The selection must come from a recording containing all of its requested
-/// topics.
+/// and modification time still match the catalog scan. The selection must come
+/// from a recording containing all of its requested topics.
 pub async fn BagRecording::open_file_source(
   self : BagRecording,
   index : Int32,
@@ -546,7 +523,7 @@ pub async fn BagRecording::open_file_source(
 ///
 /// Topic validation happens once when the selection is created. Each file is
 /// opened lazily as the previous file ends, and every reopened file is checked
-/// against its scanned identity. No file is scanned again for playback.
+/// against its scanned identity.
 pub async fn BagRecording::open_source(
   self : BagRecording,
   requested_topics : Array[String],

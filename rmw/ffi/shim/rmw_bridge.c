@@ -186,8 +186,6 @@ static void mbt_set_cmd_error(mbt_rmw_cmd_t *cmd)
   }
 }
 
-/* Translate a non-data take outcome into an RMW return code, surfacing the
- * error text the MoonBit side attached to the command. */
 static rmw_ret_t mbt_take_outcome_ret(mbt_rmw_cmd_t *cmd, int64_t outcome)
 {
   mbt_set_cmd_error(cmd);
@@ -476,8 +474,6 @@ static mbt_event_slot_t * mbt_find_event_slot(
   return NULL;
 }
 
-/* Append an inactive slot. The slot itself is allocated separately so that its
- * address survives later growth of the slot array. */
 static mbt_event_slot_t * mbt_append_event_slot(mbt_event_slots_t * slots)
 {
   if (slots->count == slots->capacity) {
@@ -534,8 +530,6 @@ static rmw_ret_t mbt_event_init_common(
   }
   int64_t event_id = cmd->out_i64[0];
   mbt_rmw_cmd_free(cmd);
-  /* Re-initializing an event type replaces the event in the existing slot, so
-   * handles taken before the re-init keep a live slot. */
   mbt_event_slot_t * slot = mbt_find_event_slot(slots, event_type);
   if (slot == NULL) {
     slot = mbt_append_event_slot(slots);
@@ -2736,8 +2730,6 @@ rmw_ret_t rmw_take_response(
       continue;
     }
     if (outcome == MBT_TAKE_TIMEOUT || outcome == MBT_TAKE_DISCARDED_TOKEN) {
-      /* The runtime released the expired token, or the token can never be
-       * satisfied; drop the pending entry and report why. */
       rmw_ret_t ret = mbt_take_outcome_ret(cmd, outcome);
       *cursor = node->next;
       free(node->token);
@@ -2828,10 +2820,6 @@ rmw_ret_t rmw_service_server_is_available(
  * Only RMW_EVENT_PUBLICATION_MATCHED is supported for publishers; any other
  * event type returns RMW_RET_UNSUPPORTED without touching the events the
  * publisher already holds.
- *
- * The event stays registered until `publisher` is destroyed, because
- * rmw_event_fini() is implemented by librmw and never reaches this
- * implementation (see mbt_event_slots_t).
  */
 rmw_ret_t rmw_publisher_event_init(
   rmw_event_t * rmw_event,
@@ -2861,10 +2849,6 @@ rmw_ret_t rmw_publisher_event_init(
  * Only RMW_EVENT_SUBSCRIPTION_MATCHED is supported for subscriptions; any other
  * event type returns RMW_RET_UNSUPPORTED without touching the events the
  * subscription already holds.
- *
- * The event stays registered until `subscription` is destroyed, because
- * rmw_event_fini() is implemented by librmw and never reaches this
- * implementation (see mbt_event_slots_t).
  */
 rmw_ret_t rmw_subscription_event_init(
   rmw_event_t * rmw_event,

@@ -36,9 +36,6 @@ pub using @ros_endpoints {
 }
 
 ///|
-/// Re-export the ROS name and type-name conversions together with the types
-/// they produce, so a facade user can convert between ROS and DDS names
-/// without importing `ros/names`.
 pub using @ros_names {
   RIHS01_PREFIX,
   TYPE_HASH_HEX_LENGTH,

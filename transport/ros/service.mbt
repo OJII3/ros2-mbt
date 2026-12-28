@@ -81,9 +81,6 @@ fn RosServiceServer::create(
 }
 
 ///|
-/// Record the identity of the node that adopted this server, so executor
-/// handler errors can name it. Servers created without a node keep empty
-/// strings.
 fn RosServiceServer::attach_node_identity(
   self : RosServiceServer,
   node_namespace : String,
@@ -335,9 +332,6 @@ fn RosServiceServer::shutdown_with_node(self : RosServiceServer) -> Unit {
 }
 
 ///|
-/// Reject a take while the pending request queue is full, so a request is never
-/// consumed from the runtime request table and then dropped for lack of pending
-/// capacity.
 fn RosServiceServer::ensure_pending_capacity(
   self : RosServiceServer,
 ) -> Result[Unit, @errors.RosError] {
@@ -352,15 +346,6 @@ fn RosServiceServer::ensure_pending_capacity(
 }
 
 ///|
-/// Commit a request taken from the runtime request table: decode it, then record
-/// it as pending.
-///
-/// `decode` runs first, and a request that fails to decode is discarded from the
-/// runtime table so an undecodable request neither leaks its issued token nor
-/// occupies the pending queue. A request that cannot be recorded is discarded
-/// the same way. On success the request is recorded before its value is
-/// returned, so the returned token is always resolvable by `respond` and
-/// `discard_request`.
 fn[T] RosServiceServer::commit_taken_request(
   self : RosServiceServer,
   request : @rmw.ServiceRequest,
@@ -384,8 +369,6 @@ fn[T] RosServiceServer::commit_taken_request(
 }
 
 ///|
-/// Shared body of the synchronous server take paths: check the pending capacity,
-/// take at most one request with `take`, then commit it.
 fn[T] RosServiceServer::accept_taken_request(
   self : RosServiceServer,
   take : () -> Result[@rmw.ServiceRequest?, @errors.RosError],
@@ -406,13 +389,6 @@ fn[T] RosServiceServer::accept_taken_request(
 }
 
 ///|
-/// Shared body of the asynchronous server receive paths: wait until a request
-/// may be available, re-check that the server is still open and that the
-/// pending queue has room, then take and commit one request.
-///
-/// A runtime take that stops without a request is an `InvalidState` error rather
-/// than an empty result, because the wait only ends early when the server or the
-/// participant closes.
 async fn[T] RosServiceServer::receive_taken_request(
   self : RosServiceServer,
   wait : async () -> Result[Unit, @errors.RosError],
@@ -440,8 +416,6 @@ async fn[T] RosServiceServer::receive_taken_request(
 }
 
 ///|
-/// Take the next request without waiting, as raw payload bytes.
-///
 /// Returns `Ok(None)` when no request is available or no client is
 /// bidirectionally matched. The returned token is recorded as pending and stays
 /// valid until it is answered by `respond` or released by `discard_request`.
@@ -462,11 +436,11 @@ pub fn RosServiceServer::take_request(
 }
 
 ///|
-/// Take the next request without waiting and decode it with `service_type`.
+/// Take the next request without waiting, decoding it with `service_type`.
 ///
 /// A request that fails to decode is discarded from the runtime table and the
-/// decode error is returned. The returned token is recorded as pending and stays
-/// valid until it is answered by `respond_for` or released by `discard_request`.
+/// decode error is returned. The returned token is recorded as pending, as in
+/// `take_request`.
 pub fn[Req, Res] RosServiceServer::take_request_for(
   self : RosServiceServer,
   service_type : @ros_endpoints.RosServiceType[Req, Res],
@@ -492,8 +466,6 @@ pub fn[Req, Res] RosServiceServer::take_request_for(
 }
 
 ///|
-/// Wait for the next request and return it as raw payload bytes.
-///
 /// The wait ends when a request arrives, the server closes, or the participant
 /// closes. The returned token is recorded as pending and stays valid until it is
 /// answered by `respond` or released by `discard_request`.
@@ -512,11 +484,11 @@ pub async fn RosServiceServer::receive_request(
 }
 
 ///|
-/// Wait for the next request and decode it with `service_type`.
+/// Wait for the next request, decoding it with `service_type`.
 ///
 /// A request that fails to decode is discarded from the runtime table and the
-/// decode error is returned. The returned token is recorded as pending and stays
-/// valid until it is answered by `respond_for` or released by `discard_request`.
+/// decode error is returned. The returned token is recorded as pending, as in
+/// `receive_request`.
 pub async fn[Req, Res] RosServiceServer::receive_request_for(
   self : RosServiceServer,
   service_type : @ros_endpoints.RosServiceType[Req, Res],
@@ -540,8 +512,6 @@ pub async fn[Req, Res] RosServiceServer::receive_request_for(
 }
 
 ///|
-/// Send the response for a token taken by `take_request` or `receive_request`.
-///
 /// The pending entry is released only when the response is sent. A failed send
 /// keeps the request pending, so the caller can retry `respond` or release the
 /// token with `discard_request`; an unknown or already answered token fails with
@@ -588,13 +558,8 @@ pub fn RosServiceServer::discard_request(
 }
 
 ///|
-/// Send the typed response for a token taken by `take_request_for` or
+/// The same contract as `respond`, for a token taken by `take_request_for` or
 /// `receive_request_for`.
-///
-/// The pending entry is released only when the response is sent. A failed send
-/// keeps the request pending, so the caller can retry `respond_for` or release
-/// the token with `discard_request`; an unknown or already answered token fails
-/// with `InvalidArgument`.
 pub fn[Req, Res] RosServiceServer::respond_for(
   self : RosServiceServer,
   service_type : @ros_endpoints.RosServiceType[Req, Res],
@@ -624,11 +589,6 @@ pub fn[Req, Res] RosServiceServer::respond_for(
 }
 
 ///|
-/// Build the poll function of an executor service handler: take at most one
-/// decoded request, call `handler`, and answer it with `respond_for`.
-///
-/// A handler error discards the taken request and is returned so the executor
-/// records it; the pending entry is released either way.
 fn[Req, Res] ros_service_handler_poll(
   server : RosServiceServer,
   service_type : @ros_endpoints.RosServiceType[Req, Res],

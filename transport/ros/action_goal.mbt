@@ -33,8 +33,6 @@ pub fn RosActionGoalTable::new() -> RosActionGoalTable {
 }
 
 ///|
-/// Return the tracked status of `goal_id`, or `None` when the goal is not
-/// tracked.
 pub fn RosActionGoalTable::status(
   self : RosActionGoalTable,
   goal_id : Bytes,
@@ -48,7 +46,6 @@ pub fn RosActionGoalTable::status(
 }
 
 ///|
-/// Return the number of tracked goals.
 pub fn RosActionGoalTable::length(self : RosActionGoalTable) -> Int32 {
   self.goals.length()
 }
@@ -93,7 +90,6 @@ pub fn RosActionGoalTable::validate(
 }
 
 ///|
-/// Validate and record the transition.
 pub fn RosActionGoalTable::transition(
   self : RosActionGoalTable,
   goal_id : Bytes,
@@ -107,7 +103,6 @@ pub fn RosActionGoalTable::transition(
 }
 
 ///|
-/// Record `status` for `goal_id` without checking the transition.
 fn RosActionGoalTable::record(
   self : RosActionGoalTable,
   goal_id : Bytes,
@@ -123,7 +118,6 @@ fn RosActionGoalTable::record(
 }
 
 ///|
-/// Remove `goal_id` from the table. Idempotent.
 pub fn RosActionGoalTable::remove(
   self : RosActionGoalTable,
   goal_id : Bytes,
@@ -139,7 +133,6 @@ pub fn RosActionGoalTable::remove(
 }
 
 ///|
-/// Remove every goal from the table. Idempotent.
 pub fn RosActionGoalTable::clear(self : RosActionGoalTable) -> Unit {
   self.goals.clear()
 }
@@ -192,11 +185,8 @@ fn ros_action_goal_status_transition_allowed(from : Int32, to : Int32) -> Bool {
 }
 
 ///|
-/// Generate a random 16-byte ROS action goal ID.
-///
-/// The bytes come from the runtime's secure random source, so two calls do not
-/// repeat; the result is valid wherever an action API requires a 16-byte goal
-/// ID. Returns `Io` when secure randomness is unavailable.
+/// Generate a random 16-byte ROS action goal ID from the runtime's secure
+/// random source. Returns `Io` when secure randomness is unavailable.
 pub fn generate_action_goal_id() -> Result[Bytes, @errors.RosError] {
   match @env.rand(16) {
     Some(value) => Ok(value)

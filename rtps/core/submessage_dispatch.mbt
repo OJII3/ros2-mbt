@@ -1,7 +1,4 @@
 ///|
-/// Submessage kinds a reader acts on, decoded once by the shared dispatcher so
-/// that every reader path sees the same destination filter, prefix check and
-/// decode tolerance.
 priv enum DecodedReaderSubmessage {
   DecodedData(DataSubmessage)
   DecodedDataFrag(DataFragSubmessage)
@@ -11,8 +8,6 @@ priv enum DecodedReaderSubmessage {
 }
 
 ///|
-/// Decode one submessage into the kind a reader acts on. Malformed payloads and
-/// kinds readers ignore yield `None`, which the dispatcher treats as a skip.
 fn decode_reader_submessage(
   submessage : Submessage,
 ) -> DecodedReaderSubmessage? {
@@ -47,12 +42,6 @@ fn decode_reader_submessage(
 }
 
 ///|
-/// Whether a decoded submessage is addressed to the reader: its reader entity
-/// id must match or be the unknown entity id, and its writer entity id must
-/// match exactly. `ReliableDataReader::accept_data`, `accept_data_frag`,
-/// `accept_gap`, `acknacks_for_heartbeat` and `nackfrags_for_heartbeat_frag`
-/// reject the same ids with a protocol error, so a path that filters here never
-/// turns a foreign submessage into an error.
 fn decoded_targets_reader(
   decoded : DecodedReaderSubmessage,
   reader_id : EntityId,
@@ -75,24 +64,19 @@ fn decoded_targets_reader(
 }
 
 ///|
-/// Walk the submessages of one RTPS message for a reader.
-///
-/// This is the only place that decides whether a submessage is addressed to a
-/// reader: the INFO_DST destination must apply to `participant_prefix` (see
-/// `destination_matches`), the message header prefix must equal `writer_prefix`
-/// with `None` accepting every header, and `decoded_targets_reader` must hold.
-/// Submessages that are malformed, addressed elsewhere, or of a kind readers
-/// ignore are skipped.
-///
-/// `visit` returns true to stop the walk; callers that may deliver several
-/// samples always return false so later submessages are still visited.
+priv enum WalkDecision {
+  Continue
+  Stop
+}
+
+///|
 fn dispatch_reader_submessages(
   message : Message,
   participant_prefix : GuidPrefix?,
   writer_prefix : GuidPrefix?,
   reader_id : EntityId,
   writer_id : EntityId,
-  visit : (DecodedReaderSubmessage) -> Bool,
+  visit : (DecodedReaderSubmessage) -> WalkDecision,
 ) -> Unit {
   let destinations = match destination_contexts(message) {
     Ok(value) => value
@@ -118,7 +102,7 @@ fn dispatch_reader_submessages(
     if !decoded_targets_reader(decoded, reader_id, writer_id) {
       continue
     }
-    if visit(decoded) {
+    if visit(decoded) is Stop {
       return
     }
   }

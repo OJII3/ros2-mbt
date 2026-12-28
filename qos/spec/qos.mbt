@@ -153,9 +153,6 @@ pub fn data_representation_is_valid(
 
 ///|
 /// DDS policy values carried by SEDP QoS parameters.
-///
-/// The shared QoS validation rule compares these values directly so that the
-/// typed RMW QoS model and raw SEDP QoS parameters are judged by the same rule.
 pub const QOS_RELIABILITY_BEST_EFFORT : UInt32 = 1
 
 ///|
@@ -196,20 +193,13 @@ pub const QOS_DATA_REPRESENTATION_XCDR1 : UInt16 = 0
 pub const QOS_DATA_REPRESENTATION_XCDR2 : UInt16 = 2
 
 ///|
-/// Return whether this library can encode and decode a data representation.
-///
-/// The CDR codec implements only the CDR_BE and CDR_LE encapsulations, which
-/// is XCDR1. XCDR2 is a known ROS 2 representation for compatibility matching,
-/// but this library cannot serialize it, so it must not be accepted or
-/// advertised.
+/// Only XCDR1 is supported: the CDR codec implements only the CDR_BE and
+/// CDR_LE encapsulations, so XCDR2 cannot be serialized.
 pub fn data_representation_is_supported(value : UInt16) -> Bool {
   value == QOS_DATA_REPRESENTATION_XCDR1
 }
 
 ///|
-/// Return whether the set contains at least one supported data representation.
-///
-/// Only XCDR1 is supported, so this is membership of XCDR1.
 pub fn contains_supported_data_representation(
   xs : FixedArray[UInt16],
 ) -> Bool where {

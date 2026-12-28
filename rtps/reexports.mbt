@@ -1,10 +1,4 @@
 ///|
-/// Convenience facade re-exporting the public RTPS protocol and discovery APIs
-/// from `rtps/core` and `rtps/discovery`. Every function that reports failure
-/// through `@errors.RosError` is re-exported together with the error types, so
-/// callers can inspect a failure without importing `errors` separately.
-
-///|
 pub using @errors {type ErrorKind, type RosError}
 
 ///|

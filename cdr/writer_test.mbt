@@ -226,7 +226,6 @@ test "CDR writer keeps large byte payloads without copying them" {
   assert_eq(encoded[4:8], b"\x07\x00\x00\x00")
   assert_eq(encoded[8:8 + 4096], payload)
   assert_eq(encoded[8 + 4096:], b"\x08\x00\x00\x00")
-  // The writer stays usable after assembling the payload.
   writer.write_u32(9U)
   assert_eq(writer.length(), 4 + 4 + 4096 + 4 + 4)
   assert_eq(writer.to_bytes()[8 + 4096:], b"\x08\x00\x00\x00\x09\x00\x00\x00")

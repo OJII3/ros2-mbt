@@ -14,8 +14,6 @@ pub extend RosTopic with Eq::{not_equal, equal}
 pub extend RosTopic with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Build a topic descriptor from a validated ROS name and type identity.
-///
 /// The ROS name is normalized to its absolute form, so a relative name and its
 /// absolute equivalent produce the same descriptor and DDS topic name.
 pub fn RosTopic::new(
@@ -67,8 +65,6 @@ pub fn RosTopic::from_type_path(
 }
 
 ///|
-/// Build a topic descriptor from a discovered DDS identity.
-///
 /// The ROS name is normalized before it is compared with the name recovered from
 /// `dds_name`, so a relative ROS name matches the absolute name that the DDS
 /// topic encodes. Returns `InvalidArgument` when the DDS topic name carries a

@@ -402,15 +402,6 @@ pub fn NackFragSubmessage::from_submessage(
 }
 
 ///|
-/// Number of fragments a non-empty RTPS payload of `payload_length` bytes is
-/// split into when every fragment carries at most `fragment_size` bytes.
-///
-/// The count is the `@spec` fragmentation model. An empty payload or a
-/// `fragment_size` outside 1..=65535 fails with `InvalidArgument`, and a count
-/// above the 65535 representable fragment numbers fails with
-/// `CapacityExceeded`. Both the eager `DataSubmessage::fragment_data` path and
-/// the lazy reliable writer path call this function, so their split, limits,
-/// and errors cannot diverge.
 fn validated_fragment_count(
   payload_length : Int32,
   fragment_size : Int32,
@@ -441,17 +432,17 @@ fn validated_fragment_count(
 }
 
 ///|
-/// Byte offset and length of the zero-based fragment `index` inside a payload
-/// of `payload_length` bytes split at `fragment_size`.
-///
-/// `payload_length` and `fragment_size` must already satisfy
-/// `validated_fragment_count`; an `index` outside that fragment count fails
-/// with `Protocol`.
+priv struct FragmentRange {
+  offset : Int32
+  length : Int32
+}
+
+///|
 fn validated_fragment_range(
   index : Int32,
   payload_length : Int32,
   fragment_size : Int32,
-) -> Result[(Int32, Int32), @errors.RosError] {
+) -> Result[FragmentRange, @errors.RosError] {
   let count = @spec.fragment_count_validated(payload_length, fragment_size)
   if index < 0 || index >= count {
     return Err(
@@ -464,7 +455,7 @@ fn validated_fragment_range(
   let length = @spec.fragment_length_validated(
     index, payload_length, fragment_size,
   )
-  Ok((offset, length))
+  Ok({ offset, length, })
 }
 
 ///|
@@ -480,11 +471,13 @@ pub fn DataSubmessage::fragment_data(
   }
   let fragments : Array[DataFragSubmessage] = []
   for index in 0..<fragment_count {
-    let (offset, length) = match
+    let range = match
       validated_fragment_range(index, payload.length(), fragment_size) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
+    let offset = range.offset
+    let length = range.length
     let fragment = match
       DataFragSubmessage::new(
         self.reader_id(),

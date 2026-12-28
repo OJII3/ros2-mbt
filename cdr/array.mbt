@@ -48,7 +48,7 @@ pub fn Reader::read_f64_sequence(
   let length = cdr_reader_read_u32(self.bytes, start, self.little_endian).reinterpret_as_int()
   match self.read_f64_array(length) {
     Ok(values) => Ok(values)
-    Err(message) => self.fail(saved, message)
+    Err(message) => self.fail_and_restore(saved, message)
   }
 }
 
@@ -102,7 +102,7 @@ pub fn Reader::read_f32_sequence(
   let length = cdr_reader_read_u32(self.bytes, start, self.little_endian).reinterpret_as_int()
   match self.read_f32_array(length) {
     Ok(values) => Ok(values)
-    Err(message) => self.fail(saved, message)
+    Err(message) => self.fail_and_restore(saved, message)
   }
 }
 
@@ -152,7 +152,7 @@ pub fn Reader::read_i32_sequence(
   let length = cdr_reader_read_u32(self.bytes, start, self.little_endian).reinterpret_as_int()
   match self.read_i32_array(length) {
     Ok(values) => Ok(values)
-    Err(message) => self.fail(saved, message)
+    Err(message) => self.fail_and_restore(saved, message)
   }
 }
 
@@ -202,7 +202,7 @@ pub fn Reader::read_u32_sequence(
   let length = cdr_reader_read_u32(self.bytes, start, self.little_endian).reinterpret_as_int()
   match self.read_u32_array(length) {
     Ok(values) => Ok(values)
-    Err(message) => self.fail(saved, message)
+    Err(message) => self.fail_and_restore(saved, message)
   }
 }
 

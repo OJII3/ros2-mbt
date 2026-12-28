@@ -7,9 +7,6 @@ pub struct BagTopic {
 }
 
 ///|
-/// Where one recorded message lives in its MCAP file: its topic, its log time,
-/// and the byte range of its serialized payload. A scan records one entry per
-/// message, so playback reads only the payloads of the topics it selects.
 priv struct BagMessageEntry {
   topic_index : Int32
   log_time_ns : UInt64
@@ -18,8 +15,6 @@ priv struct BagMessageEntry {
 }
 
 ///|
-/// The result of scanning one MCAP file: its ROS topics, the log time of its
-/// first message in record order, and the location of every message payload.
 pub struct BagCatalog {
   priv topics : Array[BagTopic]
   priv first_log_time_ns : UInt64?
@@ -27,8 +22,6 @@ pub struct BagCatalog {
 }
 
 ///|
-/// One recorded message. The payload is a view of the bytes the MCAP reader
-/// read for this message, so reading a message does not copy its payload.
 pub struct BagMessage {
   priv topic_name : String
   priv log_time_ns : UInt64
@@ -71,12 +64,6 @@ pub fn BagTopicSelection::names(self : BagTopicSelection) -> Array[String] {
 
 ///|
 /// Collect the ROS topics of one MCAP file and index its messages in one pass.
-///
-/// Channels are resolved through the reader's channel and schema tables, so
-/// this pass keeps no lookup maps of its own, and message payloads are only
-/// referenced, never copied. The returned catalog records, for every message
-/// record in file order, the topic, log time, and byte range of its payload;
-/// playback re-reads those ranges instead of walking the file again.
 pub async fn scan_mcap_catalog(
   reader : @mcap.Reader,
 ) -> Result[BagCatalog, @errors.RosError] {
@@ -203,7 +190,7 @@ pub async fn scan_mcap_catalog(
       Some(Metadata(metadata)) =>
         if metadata.name == "rosbag2" {
           match rosbag2_compression_mode(metadata.entries) {
-            Ok(mode) =>
+            Ok(Some(mode)) =>
               if mode.length() > 0 {
                 return Err(
                   @errors.RosError::unsupported(
@@ -211,6 +198,7 @@ pub async fn scan_mcap_catalog(
                   ),
                 )
               }
+            Ok(None) => ()
             Err(message) => return Err(message)
           }
         }
@@ -223,14 +211,12 @@ pub async fn scan_mcap_catalog(
 }
 
 ///|
-/// Read the compression mode recorded in the `rosbag2` metadata record. A
-/// missing key or record means the file declares no message compression.
 fn rosbag2_compression_mode(
   entries : Array[(String, String)],
-) -> Result[String, @errors.RosError] {
+) -> Result[String?, @errors.RosError] {
   let serialized = metadata_value(entries, "serialized_metadata")
   if serialized.length() == 0 {
-    return Ok("")
+    return Ok(None)
   }
   let document = match parse_bag_metadata_document(serialized) {
     Ok(value) => value
@@ -242,8 +228,7 @@ fn rosbag2_compression_mode(
       )
   }
   match bag_metadata_scalar(document, "compression_mode") {
-    Ok(Some(mode)) => Ok(mode)
-    Ok(None) => Ok("")
+    Ok(mode) => Ok(mode)
     Err(message) => Err(message)
   }
 }
@@ -279,10 +264,6 @@ fn valid_ros_message_type(type_name : String) -> Bool {
 /// `BagRecording::open_source`, which reopen the recorded path and verify its
 /// recorded size and modification time. The source owns the open file handle
 /// and closes it on EOF or `close`.
-///
-/// Playback walks the catalog's message index and reads each selected payload
-/// with one positioned read, so it never parses the record stream a second
-/// time and never reads the payload of an unselected topic.
 pub struct McapMessageSource {
   priv handle : @fs.File
   priv catalog : BagCatalog
@@ -294,9 +275,6 @@ pub struct McapMessageSource {
 }
 
 ///|
-/// The catalog must come from a successful `scan_mcap_catalog` of the file
-/// behind `handle`, and the selection from the recording that catalog belongs
-/// to.
 fn McapMessageSource::new(
   handle : @fs.File,
   catalog : BagCatalog,

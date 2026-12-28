@@ -13,13 +13,6 @@ const WRITER_INITIAL_CAPACITY : Int32 = 128
 ///|
 /// The writer starts with a CDR encapsulation header, so `to_bytes()` returns
 /// a complete ROS 2 serialized payload rather than only the serialized body.
-///
-/// # Buffering
-///
-/// Small fields accumulate in a buffer. A large payload handed over as `Bytes`
-/// (for example an image or a point cloud) is kept as a reference to those
-/// bytes instead of being copied, so the writer holds at most one copy of the
-/// payload until `to_bytes()` assembles the contiguous result.
 pub struct Writer {
   priv current : @buffer.Buffer
   priv mut chunks : Array[Bytes]?
@@ -91,7 +84,6 @@ fn Writer::align(self : Writer, alignment : Int32) -> Unit {
 }
 
 ///|
-/// Append one already-encoded run of bytes and account for its length.
 fn Writer::push_chunk(self : Writer, chunk : Bytes) -> Unit {
   if chunk.length() == 0 {
     return
@@ -113,9 +105,8 @@ fn Writer::flush_current(self : Writer) -> Unit {
 }
 
 ///|
-/// Assemble the payload into one `Bytes`. The writer stays usable, so the
-/// result is a copy of the buffered data; use `length` or the individual write
-/// methods when the payload must not be duplicated.
+/// The writer stays usable after this call, so the result is a copy of the
+/// buffered data.
 pub fn Writer::to_bytes(self : Writer) -> Bytes {
   let total = self.length()
   if total == 0 {

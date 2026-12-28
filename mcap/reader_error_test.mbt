@@ -5,9 +5,6 @@ fn mcap_error_test_string(buffer : Buffer, value : Bytes) -> Unit {
 }
 
 ///|
-/// A Header whose profile is not UTF-8 must fail with an `InvalidData` error
-/// that keeps the decoding failure as its cause instead of flattening it into
-/// the message text.
 async test "MCAP reader keeps the decoding error of an invalid UTF-8 header" {
   let directory = @fs.tmpdir(prefix="ros2-mbt-mcap-error")
   let path = directory + "/invalid_utf8.mcap"

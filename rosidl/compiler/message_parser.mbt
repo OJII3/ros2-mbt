@@ -341,10 +341,6 @@ fn rosidl_positive_int(value : String) -> Result[Int32, @errors.RosError] {
 }
 
 ///|
-/// Return `line` up to the first `#` that is outside a quoted string.
-/// Both single and double quotes start a string, and a backslash escapes the
-/// next byte inside one, so a default or constant such as `"a#b"` keeps its
-/// `#` instead of being truncated at it.
 fn rosidl_without_comment(line : String) -> String {
   let bytes = @utf8.encode(line)
   let mut quote = 0

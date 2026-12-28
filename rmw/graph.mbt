@@ -549,8 +549,7 @@ pub fn Graph::new() -> Graph {
 ///|
 /// Return a new graph with the node inserted or replaced.
 ///
-/// A node with the same name and namespace is replaced. Insertion follows the
-/// same rule as `GraphBuilder::add_node`.
+/// A node with the same name and namespace is replaced.
 pub fn Graph::add_node(
   self : Graph,
   node : NodeInfo,
@@ -586,8 +585,7 @@ pub fn Graph::remove_node(
 /// The endpoint GID must be exactly 16 bytes and `kind` must be `Publisher` or
 /// `Subscription`; service endpoints must be added through
 /// `add_service_endpoint`. An endpoint with the same GID replaces the existing
-/// topic endpoint. Insertion follows the same rule as
-/// `GraphBuilder::add_endpoint`.
+/// topic endpoint.
 pub fn Graph::add_endpoint(
   self : Graph,
   endpoint : EndpointInfo,
@@ -605,8 +603,7 @@ pub fn Graph::add_endpoint(
 /// `kind` must be `Client` or `Service`, the endpoint must carry one or two
 /// GIDs, every GID must be exactly 16 bytes, and `qos_profiles` must contain
 /// one profile per GID. Every existing service endpoint sharing any GID with
-/// the new endpoint is replaced. Insertion follows the same rule as
-/// `GraphBuilder::add_service_endpoint`.
+/// the new endpoint is replaced.
 pub fn Graph::add_service_endpoint(
   self : Graph,
   endpoint : ServiceEndpointInfo,
@@ -668,8 +665,6 @@ pub struct GraphBuilder {
 }
 
 ///|
-/// Build a builder preloaded with a graph's contents so that the insert and
-/// replace rules exist only in `GraphBuilder`.
 fn GraphBuilder::from_graph(graph : Graph) -> GraphBuilder {
   let builder = GraphBuilder::new()
   for node in graph.nodes {

@@ -1,7 +1,4 @@
 ///|
-/// A bag path that cannot be accessed must fail with an `Io` error that keeps
-/// the operating-system error as its cause instead of flattening it into the
-/// message text.
 async test "bag scan keeps the I/O error of an inaccessible path" {
   let directory = @fs.tmpdir(prefix="ros2-mbt-bag-error")
   @fs.remove(directory, recursive=true)

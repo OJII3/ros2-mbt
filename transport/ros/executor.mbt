@@ -77,9 +77,6 @@ const EXECUTOR_SAMPLES_PER_SUBSCRIPTION : Int32 = 8
 /// that loses that race is cancelled; callbacks that must finish cleanup can
 /// wrap that work in `@async.protect_from_cancel`. Callbacks still run one at a
 /// time.
-///
-/// An executor is reusable: after `shutdown` and the end of `spin`, `reset`
-/// clears the shutdown request so nodes can be added and spun again.
 pub struct Executor {
   priv nodes : Array[RosNode]
   priv handlers : Array[RosExecutorHandler]
@@ -240,8 +237,7 @@ fn Executor::release_nodes(self : Executor) -> Unit {
 ///|
 /// Run the node drivers and execute subscription and timer callbacks until
 /// shutdown is requested or all attached nodes are closed.
-/// A shutdown request makes this return `Ok(())` without spinning; call `reset`
-/// before spinning the executor again.
+/// A shutdown request makes this return `Ok(())` without spinning.
 pub async fn Executor::spin(self : Executor) -> Result[Unit, @errors.RosError] {
   if self.running {
     return Err(

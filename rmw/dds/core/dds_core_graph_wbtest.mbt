@@ -564,8 +564,6 @@ fn graph_test_first_info_timestamp(
 }
 
 ///|
-/// The graph notification for a removal carries the time of the closing call,
-/// not the time of the last call that happened to advance the core.
 test "DdsCore close publisher stamps the graph removal with the close time" {
   let (a, b) = graph_test_peers()
   a.core.start(0L).unwrap()
@@ -604,8 +602,6 @@ test "DdsCore close publisher stamps the graph removal with the close time" {
 }
 
 ///|
-/// Closing a subscription reports its removal at the time of the closing call
-/// for the same reason as a publisher.
 test "DdsCore close subscription stamps the graph removal with the close time" {
   let (a, b) = graph_test_peers()
   a.core.start(0L).unwrap()

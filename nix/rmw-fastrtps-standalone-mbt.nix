@@ -13,8 +13,6 @@
 }:
 
 let
-  # The version is owned by moon.mod; packaging files read it from there so
-  # releasing only requires editing moon.mod.
   version = lib.head (lib.head (builtins.filter (match: match != null) (
     map (line: builtins.match "version = \"([^\"]+)\"" line)
       (lib.splitString "\n" (builtins.readFile ../moon.mod))
@@ -68,8 +66,6 @@ buildRosPackage {
   inherit version;
 
   inherit src;
-  # package.xml is committed with its own version for non-Nix builds; the
-  # packaged manifest always takes moon.mod's version.
   postPatch = ''
     sed -i -E 's#<version>[^<]*</version>#<version>${version}</version>#' package.xml
   '';

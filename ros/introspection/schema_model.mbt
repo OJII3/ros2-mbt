@@ -1,10 +1,6 @@
 ///|
 /// A resolved ROS message definition: its ROS type identity plus the fields in
 /// declaration order.
-///
-/// Fields are the shared `rosidl` message fields, so metadata that the
-/// code-generation model already carries (string bounds, sequence bounds, and
-/// default values) is available without a parallel schema copy.
 #derive(Eq, Debug)
 pub struct SchemaMessage {
   priv identity : @names.RosTypeIdentity
@@ -38,7 +34,6 @@ pub fn SchemaMessage::type_name(self : SchemaMessage) -> String {
 }
 
 ///|
-/// Returns a copy of the field list in declaration order.
 pub fn SchemaMessage::fields(
   self : SchemaMessage,
 ) -> Array[@rosidl.MessageField] {
@@ -46,7 +41,6 @@ pub fn SchemaMessage::fields(
 }
 
 ///|
-/// Borrows the field list in declaration order without copying it.
 pub fn SchemaMessage::fields_view(
   self : SchemaMessage,
 ) -> ArrayView[@rosidl.MessageField] {
@@ -54,8 +48,7 @@ pub fn SchemaMessage::fields_view(
 }
 
 ///|
-/// A message and every message definition reachable from it, indexed by ROS
-/// type path so nested fields can be resolved by identity.
+/// A message and every message definition reachable from it.
 pub struct MessageSchema {
   priv root : SchemaMessage
   priv definitions : Array[SchemaMessage]
@@ -73,7 +66,6 @@ pub fn MessageSchema::definitions(self : MessageSchema) -> Array[SchemaMessage] 
 }
 
 ///|
-/// Looks up a definition by its fully qualified ROS identity.
 pub fn MessageSchema::find(
   self : MessageSchema,
   identity : @names.RosTypeIdentity,

@@ -1,5 +1,4 @@
 ///|
-/// MoonBit prelude type names that generated ROS types must not shadow.
 fn rosidl_moon_reserved_type_names() -> Array[String] {
   [
     "Array", "ArrayView", "Bool", "Byte", "Bytes", "Char", "Double", "Error", "FixedArray",
@@ -9,7 +8,6 @@ fn rosidl_moon_reserved_type_names() -> Array[String] {
 }
 
 ///|
-/// MoonBit keywords that generated ROS types must not shadow.
 fn rosidl_moon_keywords() -> Array[String] {
   [
     "as", "async", "break", "catch", "const", "continue", "defer", "derive", "else",
@@ -23,10 +21,7 @@ fn rosidl_moon_keywords() -> Array[String] {
 ///|
 /// Map a ROS interface type name to the MoonBit type name generated for it.
 /// A name that is a MoonBit prelude type or keyword gets a `Message` suffix,
-/// so `std_msgs/msg/String` generates `StringMessage`. Every other name is
-/// generated unchanged, so `geometry_msgs/msg/Pose` stays `Pose`,
-/// `demo/msg/BoundedString` stays `BoundedString`, and `Fibonacci_Result`
-/// stays `Fibonacci_Result`.
+/// so `std_msgs/msg/String` generates `StringMessage`.
 pub fn moon_message_type_name(ros_type_name : String) -> String {
   for name in rosidl_moon_reserved_type_names() {
     if ros_type_name == name {

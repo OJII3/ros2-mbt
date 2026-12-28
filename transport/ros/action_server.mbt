@@ -227,9 +227,6 @@ pub fn RosActionServer::action(
 }
 
 ///|
-/// Return the goal status the server tracks for `goal_id`, or `None` when the
-/// server has not recorded it yet (equivalent to
-/// `ROS_ACTION_GOAL_STATUS_UNKNOWN`).
 pub fn RosActionServer::goal_status(
   self : RosActionServer,
   goal_id : Bytes,

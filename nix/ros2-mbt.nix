@@ -5,8 +5,6 @@
 }:
 
 let
-  # The version is owned by moon.mod; packaging files read it from there so
-  # releasing only requires editing moon.mod.
   version = lib.head (lib.head (builtins.filter (match: match != null) (
     map (line: builtins.match "version = \"([^\"]+)\"" line)
       (lib.splitString "\n" (builtins.readFile ../moon.mod))

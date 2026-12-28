@@ -773,11 +773,6 @@ pub(all) struct ReliableReaderSessionStateConfig {
   destinations : Array[Locator]
 }
 
-pub(all) enum ReliableWriterControlKind {
-  AckNack
-  NackFrag
-}
-
 pub struct ReliableWriterControlPlan {
   // private fields
 }

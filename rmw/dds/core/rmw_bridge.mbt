@@ -1,4 +1,9 @@
 ///|
+fn dds_fraction_to_ns(fraction : UInt32) -> UInt64 {
+  (fraction.to_uint64() * 1_000_000_000UL) >> 32
+}
+
+///|
 /// The DDS infinite sentinel `(0x7FFFFFFF, 0xFFFFFFFF)` maps to
 /// `rmw::Duration::infinite()`. A DDS `(0, 0)` duration is read back as
 /// `rmw::Duration::unspecified()`.
@@ -17,7 +22,7 @@ fn dds_duration_to_rmw(
   if seconds == 0 && fraction == 0U {
     return Ok(@rmw.Duration::unspecified())
   }
-  let nanoseconds = (fraction.to_uint64() * 1_000_000_000UL) >> 32
+  let nanoseconds = dds_fraction_to_ns(fraction)
   Ok(@rmw.Duration::new(seconds.to_uint64(), nanoseconds))
 }
 
@@ -376,7 +381,6 @@ fn rmw_service_type_from_dds(
 }
 
 ///|
-/// Why a discovered DDS entry was left out of an `rmw::Graph` snapshot.
 #derive(Eq, Debug)
 pub(all) enum GraphSkipReason {
   /// The DDS topic or service name could not be converted to a ROS name.
@@ -394,8 +398,6 @@ pub(all) enum GraphSkipReason {
 }
 
 ///|
-/// Counts of the discovery entries left out of an `rmw::Graph` snapshot, one
-/// count per `GraphSkipReason`.
 pub struct GraphDiagnostics {
   priv skipped : Array[(GraphSkipReason, Int32)]
 }
@@ -421,7 +423,6 @@ fn GraphDiagnostics::record(
 }
 
 ///|
-/// Return the total number of skipped discovery entries.
 pub fn GraphDiagnostics::skipped(self : GraphDiagnostics) -> Int32 {
   let mut total = 0
   for entry in self.skipped {
@@ -431,7 +432,6 @@ pub fn GraphDiagnostics::skipped(self : GraphDiagnostics) -> Int32 {
 }
 
 ///|
-/// Return how many discovery entries were skipped for `reason`.
 pub fn GraphDiagnostics::count(
   self : GraphDiagnostics,
   reason : GraphSkipReason,
@@ -454,16 +454,13 @@ pub fn GraphDiagnostics::reasons(
 }
 
 ///|
-/// An `rmw::Graph` snapshot together with the diagnostics of the conversion
-/// that built it.
 pub struct GraphSnapshot {
   priv graph : @rmw.Graph
   priv diagnostics : GraphDiagnostics
 }
 
 ///|
-/// Return the graph snapshot. The value is shared, not copied; graph queries
-/// never mutate it.
+/// The value is shared, not copied; graph queries never mutate it.
 pub fn GraphSnapshot::graph(self : GraphSnapshot) -> @rmw.Graph {
   self.graph
 }
@@ -771,16 +768,9 @@ fn rmw_service_endpoint_type_hash(
 ///   failing the snapshot.
 ///
 /// Every skipped entry is counted in the returned `GraphSnapshot`'s
-/// diagnostics, so a lossy snapshot is still diagnosable:
-///
-/// - `Name` and `Type` count entries whose ROS name or type could not be
-///   decoded, including malformed service request/response identities.
-/// - `Qos` counts endpoints whose DDS QoS could not be read or converted.
-/// - `ServicePairing` counts service request endpoints with no usable paired
-///   response endpoint.
-/// - `Rejected` counts converted endpoints that `rmw::Graph` refused.
-/// - DDS endpoints that are neither ROS topic endpoints (`rt/`) nor service
-///   endpoints (`rq/*Request`, `rr/*Reply`) are ignored and not counted.
+/// diagnostics, so a lossy snapshot is still diagnosable. DDS endpoints that
+/// are neither ROS topic endpoints (`rt/`) nor service endpoints
+/// (`rq/*Request`, `rr/*Reply`) are ignored and not counted.
 ///
 /// `LocalEntities` is only recorded by `DdsCore::graph_snapshot`.
 pub fn rmw_graph_from_endpoints(
@@ -793,8 +783,6 @@ pub fn rmw_graph_from_endpoints(
 }
 
 ///|
-/// Build an `rmw::Graph` from ROS graph participants and DDS endpoints,
-/// recording every skipped entry in `diagnostics`.
 fn rmw_graph_build(
   participants : Array[@rmw_dds_common.ParticipantEntitiesInfo],
   endpoints : Array[@rtps_discovery.SedpEndpointData],

@@ -19,13 +19,8 @@ pub(all) enum ReliableWriterHistoryPolicy {
 }
 
 ///|
-/// The control message a `ReliableWriterControlPlan` answers. Committing the
-/// plan records the plan's count as that control's per-reader count, so a
-/// second plan with a stale count for the same control is ignored.
-pub(all) enum ReliableWriterControlKind {
-  /// An ACKNACK response; its count is the reader's ACKNACK count.
+priv enum ReliableWriterControlKind {
   AckNack
-  /// A NACK_FRAG response; its count is the reader's NACK_FRAG count.
   NackFrag
 }
 
@@ -419,30 +414,31 @@ pub fn ReliableDataWriterState::reader_control_count(
 }
 
 ///|
-/// A control entry recorded without a reader prefix is the one this writer
-/// will bind to the first prefix it sees, unless multiple prefixes are allowed.
-fn ReliableDataWriterState::control_prefix_matches(
+fn ReliableDataWriterState::control_binds_to_single_prefix(
+  self : ReliableDataWriterState,
+  control_prefix : GuidPrefix?,
+) -> Bool {
+  !self.allow_multiple_reader_prefixes && control_prefix is None
+}
+
+///|
+fn ReliableDataWriterState::control_matches_prefix(
   self : ReliableDataWriterState,
   control_prefix : GuidPrefix?,
   prefix : GuidPrefix?,
 ) -> Bool {
   control_prefix == prefix ||
-  (
-    !self.allow_multiple_reader_prefixes &&
-    control_prefix is None &&
-    prefix is Some(_)
-  )
+  (self.control_binds_to_single_prefix(control_prefix) && prefix is Some(_))
 }
 
 ///|
-/// Return the ACKNACK and NACK_FRAG counts recorded for `prefix`, using the
-/// same prefix matching as `find_control_index`.
+/// Return the ACKNACK and NACK_FRAG counts recorded for `prefix`.
 pub fn ReliableDataWriterState::reader_control_counts(
   self : ReliableDataWriterState,
   prefix : GuidPrefix?,
 ) -> (UInt32?, UInt32?)? {
   for control in self.controls {
-    if self.control_prefix_matches(control.prefix, prefix) {
+    if self.control_matches_prefix(control.prefix, prefix) {
       return Some((control.acknack_count, control.nackfrag_count))
     }
   }
@@ -836,7 +832,7 @@ fn ReliableDataWriterState::fragment_message_for_entry(
 ) -> Result[Message, @errors.RosError] {
   let data = entry.data
   let payload = data.serialized_payload()
-  let (offset, length) = match
+  let range = match
     validated_fragment_range(
       fragment_number - 1,
       payload.length(),
@@ -845,6 +841,8 @@ fn ReliableDataWriterState::fragment_message_for_entry(
     Ok(value) => value
     Err(message) => return Err(message)
   }
+  let offset = range.offset
+  let length = range.length
   let fragment = match
     DataFragSubmessage::new(
       data.reader_id(),
@@ -1203,7 +1201,7 @@ fn ReliableDataWriterState::find_control_index(
 ) -> Int32? {
   for index in 0..<self.controls.length() {
     let control = self.controls[index]
-    if self.control_prefix_matches(control.prefix, prefix) &&
+    if self.control_matches_prefix(control.prefix, prefix) &&
       control.reader_id == reader_id {
       return Some(index)
     }
@@ -1258,10 +1256,8 @@ fn ReliableDataWriterState::ensure_plan_capacity(
 /// The caller sends the plan messages and then calls `commit_control_plan`;
 /// keeping the plan uncommitted on send failure preserves retry semantics.
 ///
-/// With `track_control = false` the plan only computes messages: no control
-/// count is checked or reserved, so the plan is for a peer that cannot hold
-/// persistent per-reader control state. Commit such a plan only if
-/// `track_control` was true.
+/// With `track_control = false` no control count is checked or reserved, so a
+/// plan built that way must not be committed.
 pub fn ReliableDataWriterState::plan_acknack(
   self : ReliableDataWriterState,
   message_prefix : GuidPrefix?,

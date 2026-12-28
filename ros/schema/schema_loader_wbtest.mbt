@@ -54,14 +54,11 @@ async test "schema loader validates hashes before reusing cached schemas" {
 }
 
 ///|
-/// A failed message-definition read keeps the I/O kind and the original
-/// operating-system error instead of flattening it into the message text.
 async test "schema loader keeps the I/O error of a failed message read" {
   let directory = @fs.tmpdir(prefix="ros2-mbt-schema")
   defer cleanup_schema_test_dir(directory)
   let msg_dir = directory + "/share/demo_msgs/msg"
   @fs.mkdir(msg_dir, recursive=true)
-  // A directory where a .msg file is expected makes the read fail.
   @fs.mkdir(msg_dir + "/Value.msg")
   let loader = SchemaLoader::from_prefixes([directory])
   match loader.load_message_schema("demo_msgs/msg/Value") {

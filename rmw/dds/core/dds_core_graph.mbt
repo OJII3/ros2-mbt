@@ -259,10 +259,6 @@ fn DdsCore::rollback_node_identity(
 ///
 /// The core supports a single node per participant: calling this again after a
 /// successful configuration fails with `InvalidState`.
-///
-/// `now_ms` is the caller's current time in milliseconds. The core keeps no
-/// clock, so the value is used for this call only and must be monotonic with
-/// the times passed to other calls.
 pub fn DdsCore::set_node_identity(
   self : DdsCore,
   node_namespace : String,

@@ -1,6 +1,4 @@
 ///|
-/// An injected policy must replace the built-in timings: the SEDP heartbeat
-/// reschedule is the observable one.
 test "discovery policy overrides the heartbeat interval" {
   let policy : DiscoveryPolicy = {
     ..DiscoveryPolicy::default(),
@@ -32,8 +30,6 @@ test "discovery policy overrides the heartbeat interval" {
 }
 
 ///|
-/// The defaults are the values the engine applied before they were
-/// configurable.
 test "discovery policy defaults" {
   let policy = DiscoveryPolicy::default()
   assert_eq(policy.heartbeat_interval_ms, 1000L)

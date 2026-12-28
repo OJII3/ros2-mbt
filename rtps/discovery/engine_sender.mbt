@@ -30,8 +30,6 @@ pub(all) struct DiscoveryEndpointConfig {
 }
 
 ///|
-/// `policy` overrides the SEDP fragment size, history budget, and control
-/// limits; omitting it uses `DiscoveryPolicy::default()`.
 pub fn DiscoverySender::new(
   config : DiscoveryEndpointConfig,
   policy~ : DiscoveryPolicy = DiscoveryPolicy::default(),

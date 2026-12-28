@@ -7,14 +7,6 @@
 /// the caller passes its current time in milliseconds, and the core expects the
 /// value to be monotonic across calls. The result of a call therefore depends
 /// only on its arguments and the current state, never on the calls before it.
-///
-/// This package depends only on lower layers — `ros/names`, `ros/endpoints`,
-/// `ros/discovery`, `ros/messages/rmw_dds_common`, `rmw`, `rmw/spec`,
-/// `rtps/core`, `rtps/discovery`, `rtps/spec`, and `errors` — and none of them
-/// imports this package, so the dependency graph stays acyclic. The discovery
-/// engine is built with a `DiscoveryPolicy` whose `heartbeat_interval_ms` is
-/// `DdsCoreConfig::heartbeat_interval_ms`; every other policy value keeps
-/// `DiscoveryPolicy::default()`.
 pub struct DdsCore {
   priv config : DdsCoreConfig
   priv engine : @rtps_discovery.DiscoveryEngine
@@ -28,20 +20,14 @@ pub struct DdsCore {
   priv mut events : Array[Event]
   priv mut replayed_sedp : Array[CoreReplayedSedp]
   priv mut next_effect_id : UInt64
-  /// Effects whose send result has not been reported yet, keyed by effect id.
   priv pending_effects : Map[UInt64, CorePendingEffect]
-  /// Failed datagrams waiting for their retry deadline.
   priv mut pending_retries : Array[CorePendingRetry]
   priv mut next_control_plan_id : UInt64
   priv mut failed_effect_count : UInt64
   priv mut last_effect_error : @errors.RosError?
   priv mut next_id : UInt64
   priv mut next_entity_key : UInt32
-  /// Core entity ids whose entity has been removed. A reused id is handed out
-  /// only after every pending event that mentions it has been dropped.
   priv free_entity_ids : Array[UInt64]
-  /// RTPS entity keys released by removed local endpoints. Reusing a key
-  /// bounds identifier growth across create/close cycles.
   priv free_entity_keys : Array[UInt32]
   priv mut next_spdp_announce_ms : Int64?
   priv mut started : Bool
@@ -81,9 +67,6 @@ pub fn DdsCore::new(
     )
   }
   let participant = config.participant.copy()
-  // The discovery engine keeps its own copy of the timings it applies, so the
-  // core hands it the interval it was configured with instead of letting the
-  // discovery layer fall back to its default.
   let policy : @rtps_discovery.DiscoveryPolicy = {
     ..@rtps_discovery.DiscoveryPolicy::default(),
     heartbeat_interval_ms: config.heartbeat_interval_ms,
@@ -194,11 +177,7 @@ pub fn DdsCore::discovered_participant_count(self : DdsCore) -> Int32 {
 
 ///|
 /// Announce the local participant through SPDP and schedule periodic
-/// re-announcements from `now_ms` on. Calling `start` more than once is a
-/// no-op.
-///
-/// `now_ms` is the caller's current time in milliseconds; the core keeps no
-/// clock and requires the times passed to it to be monotonic.
+/// re-announcements. Calling `start` more than once is a no-op.
 pub fn DdsCore::start(
   self : DdsCore,
   now_ms : Int64,
@@ -276,10 +255,6 @@ fn core_min_deadline(current : Int64?, candidate : Int64) -> Int64? {
 }
 
 ///|
-/// Receive one datagram at the caller's current time `now_ms`.
-///
-/// The core keeps no clock, so `now_ms` is used for this call only and must be
-/// monotonic with the times passed to other calls.
 pub fn DdsCore::on_datagram(
   self : DdsCore,
   socket : CoreSocket,
@@ -313,10 +288,6 @@ pub fn DdsCore::on_datagram(
 }
 
 ///|
-/// Advance deadlines that are due at the caller's current time `now_ms`.
-///
-/// The core keeps no clock, so `now_ms` is used for this call only and must be
-/// monotonic with the times passed to other calls.
 pub fn DdsCore::on_deadline(
   self : DdsCore,
   now_ms : Int64,
@@ -443,11 +414,8 @@ pub fn DdsCore::on_deadline(
 }
 
 ///|
-/// Close the core at the caller's current time `now_ms`.
-///
 /// Every local publisher and subscription is closed at `now_ms`, so the
 /// `ros_discovery_info` notification sent for each removal carries that time.
-/// The core keeps no clock and requires the times passed to it to be monotonic.
 pub fn DdsCore::close(
   self : DdsCore,
   now_ms : Int64,
@@ -538,13 +506,8 @@ pub fn DdsCore::graph(self : DdsCore) -> @rmw.Graph {
 }
 
 ///|
-/// Return the ROS graph snapshot together with the diagnostics of the
-/// DDS-to-ROS conversion.
-///
-/// The graph matches `graph`. Every discovered or local entry that the
-/// conversion skipped is counted in the returned diagnostics; a failure to
-/// synthesize the local `ParticipantEntitiesInfo` sample is counted as
-/// `LocalEntities`.
+/// The graph matches `graph`. A failure to synthesize the local
+/// `ParticipantEntitiesInfo` sample is counted as `LocalEntities`.
 pub fn DdsCore::graph_snapshot(self : DdsCore) -> GraphSnapshot {
   let diagnostics = GraphDiagnostics::new()
   let participants = self.discovery_graph.ros_participants()
@@ -613,7 +576,6 @@ pub fn DdsCore::local_endpoints(
 }
 
 ///|
-/// Take all pending effects, clearing the queue.
 pub fn DdsCore::take_effects(self : DdsCore) -> Array[Effect] {
   let effects = self.effects
   self.effects = []
@@ -621,30 +583,10 @@ pub fn DdsCore::take_effects(self : DdsCore) -> Array[Effect] {
 }
 
 ///|
-/// Report the outcome of one effect produced by the core.
-///
 /// The driver calls this once per effect after attempting the send: `Ok` when
 /// the datagram was handed to the socket, `Err` with the send error when it
 /// was not. `now_ms` is the caller's current time in milliseconds and is used
-/// only to schedule the recovery of a failure. The core keeps no clock, so the
-/// value is used for this call only.
-///
-/// A failure increments `failed_effect_count`, is kept by `last_effect_error`,
-/// and recovers according to what the effect was for:
-///
-/// - A discovery datagram is queued again verbatim and re-emitted by the
-///   `on_deadline` call at `now_ms + 100`, up to two retries per datagram. A
-///   retry that is not due yet is included in `next_deadline_ms`.
-/// - A user datagram for a reliable writer target re-arms that target's
-///   heartbeat deadline to `now_ms + 100` when it retains history, so the
-///   next `on_deadline` sends a HEARTBEAT and the reader NACKs the samples it
-///   still misses.
-/// - The control messages of a reliable reader plan are committed only when
-///   every effect of the plan was reported as sent. A failure drops the plan
-///   without advancing the reader's control counts or acknowledged bound, so
-///   the next HEARTBEAT plans the same response again.
-/// - A best-effort user datagram cannot be retransmitted by RTPS; only the
-///   failure is recorded.
+/// only to schedule the recovery of a failure.
 ///
 /// An id the core does not know — never issued, already reported, or issued
 /// before the core was closed — is ignored, so reporting the result of an
@@ -671,8 +613,7 @@ pub fn DdsCore::on_effect_result(
 
 ///|
 /// Number of send failures reported through `on_effect_result` since the core
-/// was created. Results reported after the core was closed are ignored and not
-/// counted.
+/// was created.
 pub fn DdsCore::failed_effect_count(self : DdsCore) -> UInt64 {
   self.failed_effect_count
 }
@@ -779,10 +720,6 @@ fn DdsCore::reader_target_for(
 }
 
 ///|
-/// Record the outcome of one effect of a reader control plan. The plan is
-/// committed when its last outstanding effect succeeds, and dropped without
-/// committing when any effect failed. A plan whose target was removed is
-/// dropped.
 fn DdsCore::resolve_reader_control_plan(
   self : DdsCore,
   subscription_id : UInt64,
@@ -823,7 +760,6 @@ fn DdsCore::resolve_reader_control_plan(
 }
 
 ///|
-/// Take all pending events, clearing the queue.
 pub fn DdsCore::take_events(self : DdsCore) -> Array[Event] {
   let events = self.events
   self.events = []
@@ -831,22 +767,16 @@ pub fn DdsCore::take_events(self : DdsCore) -> Array[Event] {
 }
 
 ///|
-/// Return the number of registered local publishers.
 pub fn DdsCore::publisher_count(self : DdsCore) -> Int32 {
   self.publishers.length()
 }
 
 ///|
-/// Return the number of registered local subscriptions.
 pub fn DdsCore::subscription_count(self : DdsCore) -> Int32 {
   self.subscriptions.length()
 }
 
 ///|
-/// Return the index of a registered publisher.
-///
-/// Closing removes a publisher, so a closed or never-registered id is unknown
-/// and fails with `NotFound`.
 fn DdsCore::open_publisher_index(
   self : DdsCore,
   id : UInt64,
@@ -860,10 +790,6 @@ fn DdsCore::open_publisher_index(
 }
 
 ///|
-/// Return the index of a registered subscription.
-///
-/// Closing removes a subscription, so a closed or never-registered id is
-/// unknown and fails with `NotFound`.
 fn DdsCore::open_subscription_index(
   self : DdsCore,
   id : UInt64,
@@ -879,8 +805,7 @@ fn DdsCore::open_subscription_index(
 }
 
 ///|
-/// Return the number of matched remote subscriptions. A closed or unknown
-/// publisher id fails with `NotFound`.
+/// A closed or unknown publisher id fails with `NotFound`.
 pub fn DdsCore::publisher_matched_subscription_count(
   self : DdsCore,
   id : UInt64,
@@ -893,8 +818,7 @@ pub fn DdsCore::publisher_matched_subscription_count(
 }
 
 ///|
-/// Return the endpoint GUID of a publisher. A closed or unknown publisher id
-/// fails with `NotFound`.
+/// A closed or unknown publisher id fails with `NotFound`.
 pub fn DdsCore::publisher_gid(
   self : DdsCore,
   id : UInt64,
@@ -907,8 +831,7 @@ pub fn DdsCore::publisher_gid(
 }
 
 ///|
-/// Return the endpoint GUID of a subscription. A closed or unknown
-/// subscription id fails with `NotFound`.
+/// A closed or unknown subscription id fails with `NotFound`.
 pub fn DdsCore::subscription_gid(
   self : DdsCore,
   id : UInt64,
@@ -921,8 +844,7 @@ pub fn DdsCore::subscription_gid(
 }
 
 ///|
-/// Return the number of matched remote publications. A closed or unknown
-/// subscription id fails with `NotFound`.
+/// A closed or unknown subscription id fails with `NotFound`.
 pub fn DdsCore::subscription_matched_publication_count(
   self : DdsCore,
   id : UInt64,
@@ -938,10 +860,6 @@ pub fn DdsCore::subscription_matched_publication_count(
 /// Return the number of unexpired queued samples for a local subscription at
 /// `now_ms`, discarding samples whose lifespan elapsed at `now_ms`.
 /// A closed or unknown subscription id fails with `NotFound`.
-///
-/// `now_ms` is the caller's current time in milliseconds. The core keeps no
-/// clock, so the value is used for this call only and must be monotonic with
-/// the times passed to other calls.
 pub fn DdsCore::subscription_queue_length(
   self : DdsCore,
   id : UInt64,
@@ -980,8 +898,7 @@ pub fn DdsCore::publisher_history_length(
 }
 
 ///|
-/// Return the next sequence number of a publisher. A closed or unknown
-/// publisher id fails with `NotFound`.
+/// A closed or unknown publisher id fails with `NotFound`.
 pub fn DdsCore::publisher_next_sequence_number(
   self : DdsCore,
   id : UInt64,
@@ -1019,9 +936,11 @@ fn core_entity_key_uint(key : Bytes) -> UInt32 {
 }
 
 ///|
-/// Take a 24-bit RTPS entity key from the free list, or advance the
-/// allocator. The key `0x677068` (`"gph"`) is reserved for the built-in ROS
-/// graph endpoints and is never handed out.
+
+///|
+const ROS_GRAPH_ENTITY_KEY : UInt32 = 0x677068U
+
+///|
 fn DdsCore::allocate_entity_key(
   self : DdsCore,
 ) -> Result[UInt32, @errors.RosError] {
@@ -1035,7 +954,7 @@ fn DdsCore::allocate_entity_key(
           ),
         )
       }
-      if self.next_entity_key == 0x677068U {
+      if self.next_entity_key == ROS_GRAPH_ENTITY_KEY {
         self.next_entity_key += 1U
       }
       let key = self.next_entity_key
@@ -1046,8 +965,6 @@ fn DdsCore::allocate_entity_key(
 }
 
 ///|
-/// Return the entity key of `endpoint_guid` to the free list. Callers must
-/// only release keys they took from `allocate_entity_key`.
 fn DdsCore::release_endpoint_key(
   self : DdsCore,
   endpoint_guid : @rtps_core.Guid,
@@ -1056,8 +973,6 @@ fn DdsCore::release_endpoint_key(
 }
 
 ///|
-/// Return the key of `endpoint_id` to the free list. Callers must only release
-/// keys they took from `allocate_entity_key`.
 fn DdsCore::release_entity_key(
   self : DdsCore,
   endpoint_id : @rtps_core.EntityId,
@@ -1085,7 +1000,6 @@ fn DdsCore::allocate_endpoint_id(
 }
 
 ///|
-/// Return whether an event mentions the entity `id`.
 fn core_event_references_id(event : Event, id : UInt64) -> Bool {
   match event {
     SampleAvailable(value)
@@ -1100,8 +1014,6 @@ fn core_event_references_id(event : Event, id : UInt64) -> Bool {
 }
 
 ///|
-/// Drop every pending event that mentions `id`. A reused id must not deliver
-/// events raised for the entity that previously owned it.
 fn DdsCore::purge_events_for_id(self : DdsCore, id : UInt64) -> Unit {
   let retained : Array[Event] = []
   for event in self.events {
@@ -1113,9 +1025,6 @@ fn DdsCore::purge_events_for_id(self : DdsCore, id : UInt64) -> Unit {
 }
 
 ///|
-/// Allocate a core entity id. A released id is reused only after its pending
-/// events have been dropped, so an event can never reach a newer entity that
-/// inherited the id.
 fn DdsCore::allocate_entity_id(self : DdsCore) -> UInt64 {
   match self.free_entity_ids.pop() {
     Some(id) => {
@@ -1136,13 +1045,9 @@ fn DdsCore::release_entity_id(self : DdsCore, id : UInt64) -> Unit {
 }
 
 ///|
-/// Delay before a failed discovery datagram is sent again and before a failed
-/// reliable writer datagram re-arms the heartbeat of its target.
 const CORE_SEND_RETRY_DELAY_MS : Int64 = 100L
 
 ///|
-/// How many times a failed discovery datagram is retried before the failure is
-/// only recorded.
 const CORE_SEND_RETRY_ATTEMPTS : Int32 = 2
 
 ///|

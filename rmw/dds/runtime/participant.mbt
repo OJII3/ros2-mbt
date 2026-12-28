@@ -495,8 +495,6 @@ pub fn DdsParticipant::graph(self : DdsParticipant) -> @rmw.Graph {
 }
 
 ///|
-/// Return the ROS graph snapshot together with the diagnostics of the
-/// DDS-to-ROS conversion, so skipped discovery entries are inspectable.
 pub fn DdsParticipant::graph_snapshot(
   self : DdsParticipant,
 ) -> @dds_core.GraphSnapshot {
@@ -580,12 +578,8 @@ pub async fn DdsParticipant::wait_for_graph_change(
 }
 
 ///|
-
-///|
 /// Error of the most recent datagram the driver failed to send, or `None`
-/// while every send attempt succeeded. The driver also reports each result to
-/// the core, which schedules its own recovery; see
-/// `DdsCore::on_effect_result`.
+/// while every send attempt succeeded.
 pub fn DdsParticipant::last_send_error(
   self : DdsParticipant,
 ) -> @errors.RosError? {

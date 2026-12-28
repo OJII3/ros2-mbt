@@ -1,16 +1,12 @@
 ///|
-/// How many times one registered handler is polled in one executor pass before
-/// the pass reports remaining work.
 const EXECUTOR_HANDLER_WORK_PER_PASS : Int32 = 8
 
 ///|
 /// A handler an `Executor` polls alongside subscription and timer callbacks.
 ///
 /// `poll` runs on the executor loop and must not block: it performs at most one
-/// unit of work and returns `Ok(true)` when it did work. The executor calls it
-/// again immediately, up to `EXECUTOR_HANDLER_WORK_PER_PASS` times per pass, and
-/// reports remaining work so the loop does not sleep between units. `Ok(false)`
-/// means there is nothing to do and the executor moves on.
+/// unit of work and returns `Ok(true)` when it did work; `Ok(false)` means there
+/// is nothing to do and the executor moves on.
 ///
 /// A handler has no wakeup source of its own. It is polled after every executor
 /// wakeup (participant change, timer deadline, and shutdown), so runtime
@@ -32,8 +28,6 @@ pub struct RosExecutorHandler {
 }
 
 ///|
-/// Create an executor-level handler named `name`.
-///
 /// An executor-level handler is not attached to a node, so its recorded errors
 /// report empty node namespace and name. The name only labels errors; several
 /// handlers may share a name.
@@ -66,9 +60,6 @@ fn RosExecutorHandler::with_source(
 }
 
 ///|
-/// Register a handler the executor polls alongside subscription and timer
-/// callbacks.
-///
 /// Registration fails with `InvalidState` while the executor is spinning or
 /// after `shutdown`; call `reset` first. A handler name must not be empty
 /// (`InvalidArgument`). Handlers are kept across `reset` and stay registered
@@ -141,9 +132,6 @@ pub fn[Req, Res] Executor::add_service_handler(
 }
 
 ///|
-/// Poll every registered handler once, draining each until it reports no work
-/// or the per-pass bound is reached. Returns whether any handler still had
-/// work left when the pass ended.
 async fn Executor::process_handlers(
   self : Executor,
 ) -> Result[Bool, @errors.RosError] {

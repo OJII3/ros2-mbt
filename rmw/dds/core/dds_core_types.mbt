@@ -22,10 +22,6 @@ pub(all) struct Effect {
 }
 
 ///|
-/// The id the driver reports to `DdsCore::on_effect_result` after the send
-/// attempt, whether it succeeded or failed. An id the core does not know —
-/// never issued, already reported, or issued before the core was closed — is
-/// ignored by that call.
 pub fn Effect::id(self : Effect) -> UInt64 {
   self.id
 }
@@ -213,8 +209,7 @@ pub const DEFAULT_HEARTBEAT_INTERVAL_MS : Int64 = 1000L
 /// `spdp_announce_interval_ms` is the period between SPDP announcements and
 /// must be positive. `heartbeat_interval_ms` is the period between HEARTBEAT
 /// submessages for reliable user writers and for the discovery engine's SEDP
-/// heartbeats; it must be positive and is passed to the discovery layer as its
-/// `heartbeat_interval_ms` policy value.
+/// heartbeats; it must be positive.
 pub(all) struct DdsCoreConfig {
   participant : @rtps_discovery.SpdpParticipantData
   discovery_destination : @rtps_core.Locator
