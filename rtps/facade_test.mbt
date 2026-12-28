@@ -35,3 +35,24 @@ test "rtps facade re-exports core and discovery APIs" {
   }).unwrap()
   assert_eq(sender.next_sequence_number(), 1L)
 }
+
+///|
+test "rtps facade re-exports the error types its functions return" {
+  let prefix = @rtps.GuidPrefix::from_array([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+  ]).unwrap()
+  let config = @rtps.ReliableDataWriterStateConfig::new(
+    prefix,
+    @rtps.VendorId::new(1, 15),
+    @rtps.EntityId::new(b"rdr", 0xC7).unwrap(),
+    @rtps.EntityId::new(b"wrt", 0xC2).unwrap(),
+    0L,
+  )
+  let error = match @rtps.ReliableDataWriterState::new(config) {
+    Err(error) => error
+    Ok(_) => fail("a zero sequence number must be rejected")
+  }
+  assert_eq(error.kind(), Protocol)
+  let kind : @rtps.ErrorKind = Protocol
+  assert_eq(@rtps.RosError::new(kind, "boom").kind(), kind)
+}

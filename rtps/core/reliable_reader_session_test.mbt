@@ -59,7 +59,9 @@ test "reliable reader session state queues accepted DATA with its source" {
   assert_eq(outcome.accepted_heartbeats().length(), 0)
   assert_true(outcome.error() is None)
   assert_eq(state.pending_sample_count(), 1)
-  let (sample, sample_source) = state.take_pending_sample().unwrap()
+  let pending = state.drain_pending_samples()
+  assert_eq(pending.length(), 1)
+  let (sample, sample_source) = pending[0]
   assert_eq(sample.serialized_payload(), b"payload")
   assert_eq(sample_source, source)
   assert_eq(state.pending_sample_count(), 0)
@@ -106,10 +108,6 @@ test "reliable reader session state generates ACKNACK for HEARTBEAT" {
   assert_eq(accepted.length(), 1)
   assert_eq(accepted[0].0.last_sequence_number(), 1L)
   assert_eq(accepted[0].1, source)
-  state.push_pending_heartbeat(accepted[0].0, accepted[0].1)
-  let (pending, pending_source) = state.take_pending_heartbeat().unwrap()
-  assert_eq(pending.last_sequence_number(), 1L)
-  assert_eq(pending_source, source)
 }
 
 ///|
@@ -171,7 +169,7 @@ test "reliable reader session state emits NACK_FRAG windows for HEARTBEAT_FRAG" 
 }
 
 ///|
-test "reliable reader session state drains DATA synchronously without controls" {
+test "reliable reader session state queues DATA in order and ignores HEARTBEAT data" {
   let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
   let state = session_test_state(reader_id, writer_id)
@@ -190,17 +188,19 @@ test "reliable reader session state drains DATA synchronously without controls" 
     .unwrap()
     .to_submessage(),
   )
-  let samples = state.handle_data_message_sync(message, source)
+  let outcome = state.process_message(message, source)
+  assert_true(outcome.error() is None)
+  assert_eq(outcome.control_messages().length(), 1)
+  let samples = state.drain_pending_samples()
   assert_eq(samples.length(), 2)
   assert_eq(samples[0].0.serialized_payload(), b"first")
   assert_eq(samples[1].0.serialized_payload(), b"second")
   assert_eq(samples[0].1, source)
   assert_eq(state.pending_sample_count(), 0)
-  assert_true(state.take_pending_heartbeat() is None)
 }
 
 ///|
-test "reliable reader session state counts pending and incoming samples" {
+test "reliable reader session state counts pending samples across messages" {
   let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
   let state = session_test_state(reader_id, writer_id)
@@ -212,17 +212,20 @@ test "reliable reader session state counts pending and incoming samples" {
       source,
     ),
   )
+  assert_eq(state.pending_sample_count(), 1)
   let second = @core.DataSubmessage::new(reader_id, writer_id, 2L, b"second")
   let second_message = second.to_message(
     session_test_prefix(),
     @core.VendorId::new(1, 15),
   )
-  assert_eq(state.incoming_sample_upper_bound(second_message), 2)
+  ignore(state.process_message(second_message, source))
+  assert_eq(state.pending_sample_count(), 2)
   let wrong_prefix = second.to_message(
     session_test_other_prefix(),
     @core.VendorId::new(1, 15),
   )
-  assert_eq(state.incoming_sample_upper_bound(wrong_prefix), 1)
+  ignore(state.process_message(wrong_prefix, source))
+  assert_eq(state.pending_sample_count(), 2)
 }
 
 ///|
@@ -307,13 +310,15 @@ test "reliable reader session state reassembles DATA_FRAG" {
     pending = state.pending_sample_count()
   }
   assert_eq(pending, 1)
-  let (data, _) = state.take_pending_sample().unwrap()
+  let drained = state.drain_pending_samples()
+  assert_eq(drained.length(), 1)
+  let (data, _) = drained[0]
   assert_eq(data.writer_sequence_number(), 4L)
   assert_eq(data.serialized_payload(), b"abcdefghij")
 }
 
 ///|
-test "reliable reader session paths agree on one acceptance rule" {
+test "reliable reader session accepts only addressed DATA and DATA_FRAG" {
   let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
   let other_reader_id = @core.EntityId::new(b"oth", 0xC7).unwrap()
@@ -373,8 +378,6 @@ test "reliable reader session paths agree on one acceptance rule" {
   assert_eq(outcome.control_messages().length(), 0)
   assert_eq(outcome.accepted_heartbeats().length(), 0)
   assert_eq(state.pending_sample_count(), 0)
-  assert_eq(state.incoming_sample_upper_bound(mixed), 0)
-  assert_eq(state.handle_data_message_sync(mixed, source).length(), 0)
   assert_eq(state.sample_count(), 0)
   let wrong_prefix = @core.Message::new(
     @core.Header::new(session_test_other_prefix(), vendor),
@@ -392,8 +395,6 @@ test "reliable reader session paths agree on one acceptance rule" {
   assert_eq(wrong_outcome.control_messages().length(), 0)
   assert_eq(wrong_outcome.accepted_heartbeats().length(), 0)
   assert_eq(state.pending_sample_count(), 0)
-  assert_eq(state.incoming_sample_upper_bound(wrong_prefix), 0)
-  assert_eq(state.handle_data_message_sync(wrong_prefix, source).length(), 0)
   let foreign_destination = @core.Message::new(
     @core.Header::new(prefix, vendor),
   )
@@ -403,11 +404,8 @@ test "reliable reader session paths agree on one acceptance rule" {
   foreign_destination.add(
     @core.DataSubmessage::new(reader_id, writer_id, 8L, b"payload").to_submessage(),
   )
-  assert_eq(state.incoming_sample_upper_bound(foreign_destination), 0)
-  assert_eq(
-    state.handle_data_message_sync(foreign_destination, source).length(),
-    0,
-  )
+  ignore(state.process_message(foreign_destination, source))
+  assert_eq(state.pending_sample_count(), 0)
   let multicast = @core.Message::new(@core.Header::new(prefix, vendor))
   multicast.add(
     @core.DataSubmessage::new(
@@ -417,15 +415,15 @@ test "reliable reader session paths agree on one acceptance rule" {
       b"payload",
     ).to_submessage(),
   )
-  assert_eq(state.incoming_sample_upper_bound(multicast), 1)
   ignore(state.process_message(multicast, source))
   assert_eq(state.pending_sample_count(), 1)
   let sync = @core.Message::new(@core.Header::new(prefix, vendor))
   sync.add(
     @core.DataSubmessage::new(reader_id, writer_id, 10L, b"payload").to_submessage(),
   )
-  assert_eq(state.incoming_sample_upper_bound(sync), 2)
-  let samples = state.handle_data_message_sync(sync, source)
+  ignore(state.process_message(sync, source))
+  assert_eq(state.pending_sample_count(), 2)
+  let samples = state.drain_pending_samples()
   assert_eq(samples.length(), 2)
   assert_eq(samples[1].0.writer_sequence_number(), 10L)
 }

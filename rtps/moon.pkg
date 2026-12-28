@@ -1,4 +1,5 @@
 import {
+  "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/rtps/core",
   "OJII3/ros2-mbt/rtps/discovery",
 }

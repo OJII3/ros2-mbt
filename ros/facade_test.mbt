@@ -12,3 +12,14 @@ test "ros facade re-exports data-model and message APIs" {
   assert_eq(@ros.STATUS_FIX, 0)
   assert_true(@ros.ros_parameter_type_is_valid(@ros.ROS_PARAMETER_TYPE_STRING))
 }
+
+///|
+test "ros facade re-exports the error types its functions return" {
+  let error = match @ros.ros_name_to_dds("", Topic) {
+    Err(error) => error
+    Ok(_) => fail("an empty ROS name must be rejected")
+  }
+  assert_eq(error.kind(), InvalidArgument)
+  let kind : @ros.ErrorKind = InvalidArgument
+  assert_eq(@ros.RosError::new(kind, "boom").kind(), kind)
+}

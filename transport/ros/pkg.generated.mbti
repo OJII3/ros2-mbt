@@ -15,6 +15,8 @@ import {
 // Values
 pub async fn create_ddsi_node(String, String, domain_id? : UInt32, participant_id? : UInt32, ip? : UInt32, multicast_interface? : UInt32) -> Result[RosNode, @errors.RosError]
 
+pub fn generate_action_goal_id() -> Result[Bytes, @errors.RosError]
+
 pub fn spawn_node_driver(RosNode, @async.TaskGroup) -> Unit
 
 pub fn take_node_endpoint_errors(RosNode) -> Array[@runtime.EndpointErrorInfo]
@@ -41,12 +43,16 @@ pub(all) enum CallbackErrorPolicy {
 pub(all) enum CallbackErrorSource {
   Subscription(String)
   Timer(Int32)
+  Handler(String)
+  Service(String)
 }
 
 pub struct Executor {
   // private fields
 }
+pub fn Executor::add_handler(Self, RosExecutorHandler) -> Result[Unit, @errors.RosError]
 pub fn Executor::add_node(Self, RosNode) -> Result[Unit, @errors.RosError]
+pub fn[Req, Res] Executor::add_service_handler(Self, RosServiceServer, @endpoints.RosServiceType[Req, Res], async (Req) -> Result[Res, @errors.RosError]) -> Result[Unit, @errors.RosError]
 pub fn Executor::callback_error_policy(Self) -> CallbackErrorPolicy
 pub fn Executor::is_running(Self) -> Bool
 pub fn Executor::new() -> Self
@@ -84,6 +90,17 @@ pub struct RosActionGoalHandle {
 pub fn RosActionGoalHandle::accepted(Self) -> Bool
 pub fn RosActionGoalHandle::goal_id(Self) -> Bytes
 
+pub struct RosActionGoalTable {
+  // private fields
+}
+pub fn RosActionGoalTable::clear(Self) -> Unit
+pub fn RosActionGoalTable::length(Self) -> Int32
+pub fn RosActionGoalTable::new() -> Self
+pub fn RosActionGoalTable::remove(Self, Bytes) -> Unit
+pub fn RosActionGoalTable::status(Self, Bytes) -> Int32?
+pub fn RosActionGoalTable::transition(Self, Bytes, Int32) -> Result[Unit, @errors.RosError]
+pub fn RosActionGoalTable::validate(Self, Bytes, Int32) -> Result[Unit, @errors.RosError]
+
 pub struct RosActionResult[ResultMsg] {
   // private fields
 }
@@ -108,6 +125,7 @@ pub struct RosActionServer {
 }
 pub fn RosActionServer::action(Self) -> @endpoints.RosAction
 pub fn RosActionServer::close(Self) -> Result[Unit, @errors.RosError]
+pub fn RosActionServer::goal_status(Self, Bytes) -> Int32?
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::publish_feedback(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg], Bytes, FeedbackMsg) -> Result[Unit, @errors.RosError]
 pub fn RosActionServer::publish_feedback_payload(Self, Bytes, Bytes) -> Result[Unit, @errors.RosError]
 pub fn RosActionServer::publish_goal_status(Self, Bytes, Int32, Int32, UInt32) -> Result[Unit, @errors.RosError]
@@ -120,6 +138,12 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_get_result_request
 pub fn RosActionServer::take_get_result_request_payload(Self) -> Result[(Bytes, @rmw.RequestToken)?, @errors.RosError]
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg]) -> Result[(RosActionSendGoalRequest[GoalMsg], @rmw.RequestToken)?, @errors.RosError]
 pub fn RosActionServer::take_send_goal_request_payload(Self) -> Result[(RosActionSendGoalPayload, @rmw.RequestToken)?, @errors.RosError]
+
+pub struct RosExecutorHandler {
+  // private fields
+}
+pub fn RosExecutorHandler::name(Self) -> String
+pub fn RosExecutorHandler::new(String, async () -> Result[Bool, @errors.RosError]) -> Self
 
 pub struct RosNode {
   // private fields

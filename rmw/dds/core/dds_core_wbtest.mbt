@@ -1945,3 +1945,77 @@ test "DdsCore commits a reader control plan after its ACKNACK was sent" {
   a.core.close(3000L).unwrap()
   b.core.close(3000L).unwrap()
 }
+
+///|
+test "DdsCore fixes the subscription routing role at registration" {
+  let peer = core_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+    60,
+  )
+  let user_id = peer.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new(
+        "/role_topic",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(),
+      ),
+      0L,
+    )
+    .unwrap()
+  let internal_id = peer.core
+    .create_internal_subscription(
+      "internal/role_topic",
+      "internal::msg::dds_::Thing_",
+      @rtps_discovery.SedpQos::new(
+        @rtps_discovery.RELIABILITY_RELIABLE,
+        @rtps_discovery.DURABILITY_TRANSIENT_LOCAL,
+        @rtps_discovery.HISTORY_KEEP_ALL,
+        0,
+      ),
+      @rtps_core.EntityId::new(b"rol", 0x04).unwrap(),
+      0L,
+    )
+    .unwrap()
+  let options = @rmw.ServiceOptions::new(
+    "/role_add",
+    "example_interfaces/srv/AddTwoInts",
+    "",
+    "",
+    @rmw.Qos::services_default(),
+  )
+  let client_id = peer.core.create_client(options, 0L).unwrap()
+  let server_id = peer.core.create_service(options, 0L).unwrap()
+  peer.core.set_node_identity("/role", "node", 0L).unwrap()
+  let graph_id = match peer.core.graph_subscription_core_id {
+    Some(id) => id
+    None => fail("set_node_identity must register a graph subscription")
+  }
+  let mut response_id = 0UL
+  for client in peer.core.service_clients {
+    if client.id == client_id {
+      response_id = client.response_subscription_id
+    }
+  }
+  let mut request_id = 0UL
+  for server in peer.core.service_servers {
+    if server.id == server_id {
+      request_id = server.request_subscription_id
+    }
+  }
+  assert_true(response_id != 0UL)
+  assert_true(request_id != 0UL)
+  let role_of = fn(id : UInt64) -> CoreSubscriptionRole {
+    match peer.core.find_subscription_index(id) {
+      Some(index) => peer.core.subscriptions[index].role
+      None => abort("the subscription must be registered")
+    }
+  }
+  assert_true(role_of(user_id) is UserTopic)
+  assert_true(role_of(internal_id) is UserTopic)
+  assert_true(role_of(response_id) is ClientResponse)
+  assert_true(role_of(request_id) is ServerRequest)
+  assert_true(role_of(graph_id) is Graph)
+}

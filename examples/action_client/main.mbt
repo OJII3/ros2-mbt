@@ -170,28 +170,10 @@ async fn main {
         Err(message) => return Err(message)
       }
       @async.sleep(ACTION_CLIENT_DISCOVERY_SETTLE_MS)
-      let goal_id = Bytes::from_array([
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14,
-        15,
-        if cancel_requested {
-          17
-        } else {
-          16
-        },
-      ])
+      let goal_id = match @transport_ros.generate_action_goal_id() {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
       let operation_result = run_fibonacci_client(
         action_client, action_type, goal_id, 6, cancel_requested,
       )

@@ -355,6 +355,7 @@ pub fn DdsCore::set_node_identity(
       Some(@ros_discovery.ROS_DISCOVERY_INFO_TYPE_HASH),
       subscription_guid,
       false,
+      Graph,
       subscription,
       now_ms,
     ) {

@@ -288,6 +288,7 @@ pub fn DdsCore::create_subscription(
     type_hash,
     endpoint_guid,
     true,
+    UserTopic,
     endpoint,
     now_ms,
   )
@@ -413,7 +414,14 @@ pub fn DdsCore::create_internal_subscription(
     endpoint.add_unicast_locator(locator)
   }
   self.register_subscription(
-    dds_topic_name, dds_type_name, qos, validated_hash, endpoint_guid, false, endpoint,
+    dds_topic_name,
+    dds_type_name,
+    qos,
+    validated_hash,
+    endpoint_guid,
+    false,
+    UserTopic,
+    endpoint,
     now_ms,
   )
 }
@@ -513,6 +521,7 @@ fn DdsCore::register_subscription(
   type_hash : String?,
   endpoint_guid : @rtps_core.Guid,
   owns_entity_key : Bool,
+  role : CoreSubscriptionRole,
   endpoint : @rtps_discovery.SedpEndpointData,
   now_ms : Int64,
 ) -> Result[UInt64, @errors.RosError] {
@@ -535,6 +544,7 @@ fn DdsCore::register_subscription(
     queue_capacity,
     drop_oldest,
     lifespan_ns: core_sedp_lifespan_ns(sedp_qos),
+    role,
     queue: [],
     targets: [],
   }
@@ -1151,7 +1161,7 @@ fn DdsCore::publish_at(
   )
   let sequence_number = publisher.next_sequence_number
   if publisher.targets.length() == 0 {
-    if sequence_number == 0x7FFFFFFFFFFFFFFFL {
+    if sequence_number == @rtps_spec.RTPS_MAX_SEQUENCE_NUMBER {
       return Err(
         @errors.RosError::capacity_exceeded(
           "the publisher sequence number space is exhausted",
@@ -1219,7 +1229,7 @@ fn DdsCore::publish_at(
       _ => ()
     }
   }
-  if sequence_number == 0x7FFFFFFFFFFFFFFFL {
+  if sequence_number == @rtps_spec.RTPS_MAX_SEQUENCE_NUMBER {
     publisher.next_sequence_number = sequence_number
   } else {
     publisher.next_sequence_number = sequence_number + 1L
@@ -1798,8 +1808,12 @@ fn DdsCore::handle_user_message(
 }
 
 ///|
-/// Service subscriptions route the full DATA submessage to the owning client or
-/// server so request/response headers are preserved.
+/// Route one received sample to the consumer named by the subscription's role.
+///
+/// The role is fixed when the subscription is registered, so routing never
+/// depends on the order in which subscriptions were created or searched.
+/// Service subscriptions route the full DATA submessage to the owning client
+/// or server so request/response headers are preserved.
 fn DdsCore::deliver_subscription_sample(
   self : DdsCore,
   subscription : CoreSubscription,
@@ -1808,26 +1822,30 @@ fn DdsCore::deliver_subscription_sample(
   source_timestamp_ns : Int64,
   now_ms : Int64,
 ) -> Result[Bool, @errors.RosError] {
-  match self.graph_subscription_core_id {
-    Some(graph_subscription_id) =>
-      if graph_subscription_id == subscription.id {
-        match self.handle_graph_subscription_sample(data.serialized_payload()) {
-          Ok(_) => ()
-          Err(message) => return Err(message)
-        }
-        return Ok(false)
+  match subscription.role {
+    Graph => {
+      match self.handle_graph_subscription_sample(data.serialized_payload()) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
       }
-    None => ()
-  }
-  match
-    self.find_service_client_index_by_response_subscription(subscription.id) {
-    Some(index) => {
-      self.handle_service_client_response(
-        index, target, data, source_timestamp_ns, now_ms,
-      )
       Ok(false)
     }
-    None =>
+    ClientResponse =>
+      // A client allocates its id after registering its response
+      // subscription, so the subscription cannot carry its client. This
+      // lookup scans only the clients of the one role that needs it rather
+      // than every subscription for every received sample.
+      match
+        self.find_service_client_index_by_response_subscription(subscription.id) {
+        Some(index) => {
+          self.handle_service_client_response(
+            index, target, data, source_timestamp_ns, now_ms,
+          )
+          Ok(false)
+        }
+        None => Ok(false)
+      }
+    ServerRequest =>
       match
         self.find_service_server_index_by_request_subscription(subscription.id) {
         Some(index) => {
@@ -1836,27 +1854,28 @@ fn DdsCore::deliver_subscription_sample(
           )
           Ok(false)
         }
-        None => {
-          let reception_timestamp_ns = now_ms * 1_000_000L
-          let info = core_sample_info(
-            data, target, source_timestamp_ns, reception_timestamp_ns,
-          )
-          let expires_at_ns = core_source_expires_at_ns(
-            source_timestamp_ns,
-            subscription.lifespan_ns,
-          )
-          if core_expired_at(expires_at_ns, now_ms) {
-            Ok(false)
-          } else {
-            self.enqueue_sample(
-              subscription,
-              data.serialized_payload(),
-              info,
-              expires_at_ns,
-            )
-          }
-        }
+        None => Ok(false)
       }
+    UserTopic => {
+      let reception_timestamp_ns = now_ms * 1_000_000L
+      let info = core_sample_info(
+        data, target, source_timestamp_ns, reception_timestamp_ns,
+      )
+      let expires_at_ns = core_source_expires_at_ns(
+        source_timestamp_ns,
+        subscription.lifespan_ns,
+      )
+      if core_expired_at(expires_at_ns, now_ms) {
+        Ok(false)
+      } else {
+        self.enqueue_sample(
+          subscription,
+          data.serialized_payload(),
+          info,
+          expires_at_ns,
+        )
+      }
+    }
   }
 }
 

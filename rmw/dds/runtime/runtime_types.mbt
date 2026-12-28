@@ -140,37 +140,61 @@ pub(all) enum EventKind {
 }
 
 ///|
-/// Classify a core event. The match lists every core event variant without a
-/// wildcard so a new variant fails to compile here instead of being counted
-/// silently as something else.
-fn event_kind(event : @dds_core.Event) -> EventKind {
+/// The runtime's per-kind treatment of one core event.
+///
+/// Every core event variant is listed explicitly by `event_treatment`, one
+/// variant per arm: a variant the runtime only buffers is still named instead
+/// of being covered by a wildcard, so adding a core event is a compile error
+/// until the runtime states what it does with it. The kind travels with the
+/// treatment because the dropped-event counters are keyed by it.
+priv enum EventTreatment {
+  /// Buffered for `DdsParticipant::take_events` and otherwise ignored; the
+  /// high-level API observes samples and requests by polling the endpoint.
+  Buffered(EventKind)
+  /// Buffered, and wakes graph waiters because the graph or a match count
+  /// changed.
+  AffectsGraph(EventKind)
+  /// Buffered, and recorded in the endpoint error queue.
+  RecordsEndpointError(UInt64, @errors.RosError)
+}
+
+///|
+/// Decide the runtime's treatment of one core event.
+///
+/// The match lists every core event variant without a wildcard so a new
+/// variant fails to compile here instead of being buffered silently as
+/// something else.
+fn event_treatment(event : @dds_core.Event) -> EventTreatment {
   match event {
-    SampleAvailable(_) => SampleAvailable
-    RequestAvailable(_) => RequestAvailable
-    ResponseAvailable(_, _) => ResponseAvailable
-    RequestExpired(_, _) => RequestExpired
-    LateResponseDropped(_, _) => LateResponseDropped
-    Matched(_, _) => Matched
-    GraphChanged => GraphChanged
-    Closed => Closed
-    EndpointError(_, _) => EndpointError
+    SampleAvailable(_) => Buffered(SampleAvailable)
+    RequestAvailable(_) => Buffered(RequestAvailable)
+    ResponseAvailable(_, _) => Buffered(ResponseAvailable)
+    RequestExpired(_, _) => Buffered(RequestExpired)
+    LateResponseDropped(_, _) => Buffered(LateResponseDropped)
+    Matched(_, _) => AffectsGraph(Matched)
+    GraphChanged => AffectsGraph(GraphChanged)
+    Closed => Buffered(Closed)
+    EndpointError(entity_id, error) => RecordsEndpointError(entity_id, error)
   }
 }
 
 ///|
-/// Return whether an event signals a graph or match-count change. The match
-/// lists every core event variant without a wildcard so a new variant is a
-/// compile error rather than a silently ignored event.
+/// Return the kind counted when the runtime drops `event` because the event
+/// queue was full.
+fn event_kind(event : @dds_core.Event) -> EventKind {
+  match event_treatment(event) {
+    Buffered(kind) | AffectsGraph(kind) => kind
+    RecordsEndpointError(_, _) => EndpointError
+  }
+}
+
+///|
+/// Return whether an event signals a graph or match-count change, so the
+/// runtime wakes graph waiters when it drains the event.
 fn event_affects_graph(event : @dds_core.Event) -> Bool {
-  match event {
-    GraphChanged | Matched(_, _) => true
-    SampleAvailable(_)
-    | RequestAvailable(_)
-    | ResponseAvailable(_, _)
-    | RequestExpired(_, _)
-    | LateResponseDropped(_, _)
-    | Closed
-    | EndpointError(_, _) => false
+  match event_treatment(event) {
+    AffectsGraph(_) => true
+    Buffered(_) | RecordsEndpointError(_, _) => false
   }
 }
 
@@ -286,23 +310,17 @@ fn RuntimeShared::push_event(
   self : RuntimeShared,
   event : @dds_core.Event,
 ) -> Unit {
+  let treatment = event_treatment(event)
   if self.events.length() >= RUNTIME_EVENT_CAPACITY {
     let dropped = self.events.remove(0)
     self.dropped_events += 1UL
     self.record_dropped_event(event_kind(dropped))
   }
   self.events.push(event)
-  match event {
-    EndpointError(entity_id, error) =>
+  match treatment {
+    Buffered(_) | AffectsGraph(_) => ()
+    RecordsEndpointError(entity_id, error) =>
       self.record_endpoint_error(entity_id, error)
-    SampleAvailable(_)
-    | RequestAvailable(_)
-    | ResponseAvailable(_, _)
-    | RequestExpired(_, _)
-    | LateResponseDropped(_, _)
-    | Matched(_, _)
-    | GraphChanged
-    | Closed => ()
   }
 }
 

@@ -14,6 +14,11 @@ pub(all) enum CallbackErrorSource {
   Subscription(String)
   /// A timer callback with the given period in milliseconds.
   Timer(Int32)
+  /// A handler registered with `Executor::add_handler`, carrying its name.
+  Handler(String)
+  /// A service handler registered with `Executor::add_service_handler`,
+  /// carrying the ROS service name.
+  Service(String)
 }
 
 ///|
@@ -63,8 +68,9 @@ const EXECUTOR_SAMPLES_PER_SUBSCRIPTION : Int32 = 8
 
 ///|
 /// Subscription callbacks and timer callbacks run sequentially on the executor
-/// loop; runtime handle operations and service/action waits remain available
-/// from other tasks while it runs.
+/// loop, and so do handlers registered with `Executor::add_handler` and
+/// `Executor::add_service_handler`; runtime handle operations and
+/// service/action waits remain available from other tasks while it runs.
 ///
 /// Shutdown is checked between callbacks, and each callback races the executor
 /// shutdown signal so a slow async callback cannot block shutdown. A callback
@@ -76,6 +82,7 @@ const EXECUTOR_SAMPLES_PER_SUBSCRIPTION : Int32 = 8
 /// clears the shutdown request so nodes can be added and spun again.
 pub struct Executor {
   priv nodes : Array[RosNode]
+  priv handlers : Array[RosExecutorHandler]
   priv mut running : Bool
   priv mut ready : Bool
   priv mut shutdown_requested : Bool
@@ -88,6 +95,7 @@ pub struct Executor {
 pub fn Executor::new() -> Executor {
   {
     nodes: [],
+    handlers: [],
     running: false,
     ready: false,
     shutdown_requested: false,
@@ -389,6 +397,13 @@ async fn Executor::process_ready(
     return Ok(false)
   }
   let mut more_work = false
+  match self.process_handlers() {
+    Ok(value) => more_work = value
+    Err(message) => return Err(message)
+  }
+  if self.should_stop() {
+    return Ok(false)
+  }
   for node_index in 0..<self.nodes.length() {
     let node = self.nodes[node_index]
     if executor_node_unavailable(node) {

@@ -18,6 +18,8 @@ pub struct RosServiceServer {
   priv handle : @runtime.ServiceHandle
   priv pending : RosPendingServiceRequests
   priv mut closed : Bool
+  priv mut node_namespace : String
+  priv mut node_name : String
 }
 
 ///|
@@ -73,7 +75,32 @@ fn RosServiceServer::create(
     handle,
     pending: RosPendingServiceRequests::new(),
     closed: false,
+    node_namespace: "",
+    node_name: "",
   })
+}
+
+///|
+/// Record the identity of the node that adopted this server, so executor
+/// handler errors can name it. Servers created without a node keep empty
+/// strings.
+fn RosServiceServer::attach_node_identity(
+  self : RosServiceServer,
+  node_namespace : String,
+  node_name : String,
+) -> Unit {
+  self.node_namespace = node_namespace
+  self.node_name = node_name
+}
+
+///|
+fn RosServiceServer::node_namespace(self : RosServiceServer) -> String {
+  self.node_namespace
+}
+
+///|
+fn RosServiceServer::node_name(self : RosServiceServer) -> String {
+  self.node_name
 }
 
 ///|
@@ -594,4 +621,42 @@ pub fn[Req, Res] RosServiceServer::respond_for(
     request_token,
     payload,
   )
+}
+
+///|
+/// Build the poll function of an executor service handler: take at most one
+/// decoded request, call `handler`, and answer it with `respond_for`.
+///
+/// A handler error discards the taken request and is returned so the executor
+/// records it; the pending entry is released either way.
+fn[Req, Res] ros_service_handler_poll(
+  server : RosServiceServer,
+  service_type : @ros_endpoints.RosServiceType[Req, Res],
+  handler : async (Req) -> Result[Res, @errors.RosError],
+) -> async () -> Result[Bool, @errors.RosError] {
+  async fn() {
+    if !server.is_open() {
+      return Ok(false)
+    }
+    let taken = match server.take_request_for(service_type) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    match taken {
+      Some((request, token)) => {
+        let response = match handler(request) {
+          Ok(value) => value
+          Err(message) => {
+            ignore(server.discard_request(token))
+            return Err(message)
+          }
+        }
+        match server.respond_for(service_type, token, response) {
+          Ok(_) => Ok(true)
+          Err(message) => Err(message)
+        }
+      }
+      None => Ok(false)
+    }
+  }
 }

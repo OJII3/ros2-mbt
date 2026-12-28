@@ -9,6 +9,7 @@ import {
   "OJII3/ros2-mbt/rmw/spec" @rmw_spec,
   "OJII3/ros2-mbt/rtps/core" @rtps_core,
   "OJII3/ros2-mbt/rtps/discovery" @rtps_discovery,
+  "OJII3/ros2-mbt/rtps/spec" @rtps_spec,
 }
 
 import {

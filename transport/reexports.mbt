@@ -2,16 +2,19 @@
 
 ///|
 pub using @ros_transport {
+  generate_action_goal_id,
   type CallbackError,
   type CallbackErrorPolicy,
   type CallbackErrorSource,
   type Executor,
   type RosActionClient,
   type RosActionGoalHandle,
+  type RosActionGoalTable,
   type RosActionResult,
   type RosActionSendGoalPayload,
   type RosActionSendGoalRequest,
   type RosActionServer,
+  type RosExecutorHandler,
   type RosNode,
   type RosNodePublisher,
   type RosParameterClient,
@@ -33,11 +36,26 @@ pub using @ros_endpoints {
 }
 
 ///|
+/// Re-export the ROS name and type-name conversions together with the types
+/// they produce, so a facade user can convert between ROS and DDS names
+/// without importing `ros/names`.
 pub using @ros_names {
+  RIHS01_PREFIX,
+  TYPE_HASH_HEX_LENGTH,
+  dds_topic_to_ros_name,
+  dds_type_to_ros_type,
+  ros_name_to_dds,
+  ros_service_request_to_dds,
+  ros_service_response_to_dds,
+  ros_topic_to_dds,
+  ros_type_hash_is_valid,
+  ros_type_path_to_dds,
+  ros_type_to_dds,
   type DdsTopicKind,
   type RosName,
   type RosTypeHash,
   type RosTypeIdentity,
+  type RosTypeReference,
 }
 
 ///|

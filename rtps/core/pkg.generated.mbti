@@ -755,17 +755,12 @@ pub fn ReliableReaderSessionState::commit_plan(Self, ReliableReaderSessionPlan) 
 pub fn ReliableReaderSessionState::destinations(Self) -> Array[Locator]
 pub fn ReliableReaderSessionState::drain_pending_samples(Self) -> Array[(DataSubmessage, Locator)]
 pub fn ReliableReaderSessionState::guid_prefix(Self) -> GuidPrefix
-pub fn ReliableReaderSessionState::handle_data_message_sync(Self, Message, Locator) -> Array[(DataSubmessage, Locator)]
-pub fn ReliableReaderSessionState::incoming_sample_upper_bound(Self, Message) -> Int32
 pub fn ReliableReaderSessionState::new(ReliableReaderSessionStateConfig) -> Result[Self, @errors.RosError]
 pub fn ReliableReaderSessionState::pending_sample_count(Self) -> Int32
 pub fn ReliableReaderSessionState::plan_message(Self, Message, Locator) -> ReliableReaderSessionPlan
 pub fn ReliableReaderSessionState::process_message(Self, Message, Locator) -> ReliableReaderSessionOutcome
-pub fn ReliableReaderSessionState::push_pending_heartbeat(Self, HeartbeatSubmessage, Locator) -> Unit
 pub fn ReliableReaderSessionState::retained_sample_count(Self) -> Int32
 pub fn ReliableReaderSessionState::sample_count(Self) -> Int32
-pub fn ReliableReaderSessionState::take_pending_heartbeat(Self) -> (HeartbeatSubmessage, Locator)?
-pub fn ReliableReaderSessionState::take_pending_sample(Self) -> (DataSubmessage, Locator)?
 pub fn ReliableReaderSessionState::vendor_id(Self) -> VendorId
 pub fn ReliableReaderSessionState::writer_prefix(Self) -> GuidPrefix
 
@@ -776,6 +771,11 @@ pub(all) struct ReliableReaderSessionStateConfig {
   writer_id : EntityId
   writer_prefix : GuidPrefix
   destinations : Array[Locator]
+}
+
+pub(all) enum ReliableWriterControlKind {
+  AckNack
+  NackFrag
 }
 
 pub struct ReliableWriterControlPlan {

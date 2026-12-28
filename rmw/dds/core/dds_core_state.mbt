@@ -112,6 +112,26 @@ priv struct CoreQueuedSample {
 }
 
 ///|
+/// The consumer that owns a local subscription.
+///
+/// A subscription keeps one role for its whole life and received samples are
+/// routed by that role, so adding a kind of subscription adds a role instead
+/// of another search in the receive path.
+priv enum CoreSubscriptionRole {
+  /// A user or internal subscription whose samples are queued for `take_now`.
+  UserTopic
+  /// The node's `ros_discovery_info` subscription, whose samples update the
+  /// local ROS graph.
+  Graph
+  /// A service client's response subscription, whose samples are matched
+  /// against the client's issued request tokens.
+  ClientResponse
+  /// A service server's request subscription, whose samples are queued for
+  /// the server.
+  ServerRequest
+}
+
+///|
 priv struct CoreSubscription {
   id : UInt64
   endpoint_guid : @rtps_core.Guid
@@ -126,6 +146,9 @@ priv struct CoreSubscription {
   queue_capacity : Int32
   drop_oldest : Bool
   lifespan_ns : Int64?
+  /// The consumer that owns this subscription. It is fixed when the
+  /// subscription is registered and selects how received samples are routed.
+  role : CoreSubscriptionRole
   queue : Array[CoreQueuedSample]
   mut targets : Array[CoreReaderTarget]
 }

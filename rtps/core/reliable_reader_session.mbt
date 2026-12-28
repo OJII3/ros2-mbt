@@ -41,9 +41,6 @@ pub struct ReliableReaderSessionState {
   priv writer_prefix : GuidPrefix
   priv state : ReliableDataReader
   priv mut pending_samples : Array[(DataSubmessage, Locator)]
-  priv mut pending_sample_index : Int32
-  priv mut pending_heartbeats : Array[(HeartbeatSubmessage, Locator)]
-  priv mut pending_heartbeat_index : Int32
 }
 
 ///|
@@ -74,9 +71,6 @@ pub fn ReliableReaderSessionState::new(
     writer_prefix: config.writer_prefix,
     state: ReliableDataReader::new(config.reader_id, config.writer_id),
     pending_samples: [],
-    pending_sample_index: 0,
-    pending_heartbeats: [],
-    pending_heartbeat_index: 0,
   })
 }
 
@@ -109,59 +103,12 @@ pub fn ReliableReaderSessionState::destinations(
 }
 
 ///|
-pub fn ReliableReaderSessionState::take_pending_sample(
-  self : ReliableReaderSessionState,
-) -> (DataSubmessage, Locator)? {
-  if self.pending_sample_index >= self.pending_samples.length() {
-    return None
-  }
-  let result = self.pending_samples[self.pending_sample_index]
-  self.pending_sample_index += 1
-  if self.pending_sample_index == self.pending_samples.length() {
-    self.pending_samples = []
-    self.pending_sample_index = 0
-  }
-  Some(result)
-}
-
-///|
 pub fn ReliableReaderSessionState::drain_pending_samples(
   self : ReliableReaderSessionState,
 ) -> Array[(DataSubmessage, Locator)] {
-  let result : Array[(DataSubmessage, Locator)] = []
-  if self.pending_sample_index < self.pending_samples.length() {
-    for index in self.pending_sample_index..<self.pending_samples.length() {
-      result.push(self.pending_samples[index])
-    }
-  }
+  let result = self.pending_samples
   self.pending_samples = []
-  self.pending_sample_index = 0
   result
-}
-
-///|
-pub fn ReliableReaderSessionState::take_pending_heartbeat(
-  self : ReliableReaderSessionState,
-) -> (HeartbeatSubmessage, Locator)? {
-  if self.pending_heartbeat_index >= self.pending_heartbeats.length() {
-    return None
-  }
-  let result = self.pending_heartbeats[self.pending_heartbeat_index]
-  self.pending_heartbeat_index += 1
-  if self.pending_heartbeat_index == self.pending_heartbeats.length() {
-    self.pending_heartbeats = []
-    self.pending_heartbeat_index = 0
-  }
-  Some(result)
-}
-
-///|
-pub fn ReliableReaderSessionState::push_pending_heartbeat(
-  self : ReliableReaderSessionState,
-  heartbeat : HeartbeatSubmessage,
-  source : Locator,
-) -> Unit {
-  self.pending_heartbeats.push((heartbeat, source))
 }
 
 ///|
@@ -379,65 +326,11 @@ pub fn ReliableReaderSessionState::process_message(
 }
 
 ///|
+/// Number of accepted samples queued for the next `drain_pending_samples`.
 pub fn ReliableReaderSessionState::pending_sample_count(
   self : ReliableReaderSessionState,
 ) -> Int32 {
-  let remaining = self.pending_samples.length() - self.pending_sample_index
-  if remaining < 0 {
-    0
-  } else {
-    remaining
-  }
-}
-
-///|
-/// Upper bound on samples that `process_message` may yield for `message`,
-/// including samples already retained from an earlier failed drain. Every
-/// addressed DATA and DATA_FRAG is counted whether or not acceptance would
-/// later reject it as a duplicate or an incomplete fragment, so the bound never
-/// underestimates; control submessages yield no samples and are not counted.
-pub fn ReliableReaderSessionState::incoming_sample_upper_bound(
-  self : ReliableReaderSessionState,
-  message : Message,
-) -> Int32 {
-  let mut count = self.pending_sample_count()
-  dispatch_reader_submessages(
-    message,
-    Some(self.guid_prefix),
-    Some(self.writer_prefix),
-    self.state.reader_id(),
-    self.state.writer_id(),
-    fn(decoded) {
-      match decoded {
-        DecodedData(_) | DecodedDataFrag(_) => count += 1
-        _ => ()
-      }
-      false
-    },
-  )
-  count
-}
-
-///|
-/// Synchronously accept DATA/DATA_FRAG/GAP submessages from one RTPS message
-/// without generating control responses.
-pub fn ReliableReaderSessionState::handle_data_message_sync(
-  self : ReliableReaderSessionState,
-  message : Message,
-  source : Locator,
-) -> Array[(DataSubmessage, Locator)] {
-  dispatch_reader_submessages(
-    message,
-    Some(self.guid_prefix),
-    Some(self.writer_prefix),
-    self.state.reader_id(),
-    self.state.writer_id(),
-    fn(decoded) {
-      self.accept_sample_submessage(decoded, source)
-      false
-    },
-  )
-  self.drain_pending_samples()
+  self.pending_samples.length()
 }
 
 ///|

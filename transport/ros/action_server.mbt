@@ -11,6 +11,7 @@ pub struct RosActionServer {
   priv send_goal_pending : RosPendingServiceRequests
   priv get_result_pending : RosPendingServiceRequests
   priv cancel_goal_pending : RosPendingServiceRequests
+  priv goals : RosActionGoalTable
   priv mut closed : Bool
 }
 
@@ -143,6 +144,7 @@ fn RosActionServer::create(
     send_goal_pending: RosPendingServiceRequests::new(),
     get_result_pending: RosPendingServiceRequests::new(),
     cancel_goal_pending: RosPendingServiceRequests::new(),
+    goals: RosActionGoalTable::new(),
     closed: false,
   })
 }
@@ -175,6 +177,7 @@ pub fn RosActionServer::close(
   self.send_goal_pending.clear()
   self.get_result_pending.clear()
   self.cancel_goal_pending.clear()
+  self.goals.clear()
   let mut first_error : @errors.RosError? = None
   let results = [
     self.send_goal_server.close(),
@@ -208,6 +211,7 @@ fn RosActionServer::shutdown_with_node(self : RosActionServer) -> Unit {
   self.send_goal_pending.clear()
   self.get_result_pending.clear()
   self.cancel_goal_pending.clear()
+  self.goals.clear()
   ignore(self.send_goal_server.close())
   ignore(self.get_result_server.close())
   ignore(self.cancel_goal_server.close())
@@ -220,6 +224,17 @@ pub fn RosActionServer::action(
   self : RosActionServer,
 ) -> @ros_endpoints.RosAction {
   self.action
+}
+
+///|
+/// Return the goal status the server tracks for `goal_id`, or `None` when the
+/// server has not recorded it yet (equivalent to
+/// `ROS_ACTION_GOAL_STATUS_UNKNOWN`).
+pub fn RosActionServer::goal_status(
+  self : RosActionServer,
+  goal_id : Bytes,
+) -> Int32? {
+  self.goals.status(goal_id)
 }
 
 ///|
@@ -336,6 +351,14 @@ pub fn RosActionServer::take_send_goal_request_payload(
 }
 
 ///|
+/// Answer a SendGoal request taken by `take_send_goal_request` or
+/// `take_send_goal_request_payload`.
+///
+/// Accepting records the goal as `ACCEPTED` in the server's goal table, which
+/// requires the goal to be new or still `UNKNOWN`; accepting a goal that
+/// already reached another status fails with `InvalidState` and leaves the
+/// request unanswered. Rejecting leaves the table unchanged. An unknown request
+/// token fails with `InvalidArgument`.
 pub fn RosActionServer::respond_send_goal(
   self : RosActionServer,
   request_token : @rmw.RequestToken,
@@ -346,16 +369,47 @@ pub fn RosActionServer::respond_send_goal(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
+  let goal_id = match self.send_goal_pending.find(request_token) {
+    Some(request) =>
+      match ros_action_goal_id_from_request(request.payload()) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+    None =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          "the request token does not belong to this service server",
+        ),
+      )
+  }
+  if accepted {
+    if self.goals.validate(
+        goal_id,
+        @action_msgs.ROS_ACTION_GOAL_STATUS_ACCEPTED,
+      )
+      is Err(message) {
+      return Err(message)
+    }
+  }
   let writer = @cdr.Writer::new()
   writer.write_bool(accepted)
   writer.write_i32(stamp_sec)
   writer.write_u32(stamp_nanosec)
-  ros_respond_pending_service_request(
-    self.send_goal_server,
-    self.send_goal_pending,
-    request_token,
-    writer.to_bytes(),
-  )
+  match
+    ros_respond_pending_service_request(
+      self.send_goal_server,
+      self.send_goal_pending,
+      request_token,
+      writer.to_bytes(),
+    ) {
+    Ok(_) => {
+      if accepted {
+        self.goals.record(goal_id, @action_msgs.ROS_ACTION_GOAL_STATUS_ACCEPTED)
+      }
+      Ok(())
+    }
+    Err(message) => Err(message)
+  }
 }
 
 ///|
@@ -440,6 +494,14 @@ pub fn RosActionServer::publish_feedback_payload(
 }
 
 ///|
+/// Publish one `GoalStatusArray` sample for `goal_id` and record the status in
+/// the server's goal table.
+///
+/// The transition must be valid for the goal's tracked status (a goal never
+/// recorded is `UNKNOWN`); an invalid transition fails with `InvalidState`
+/// without publishing, and an unknown status code or a goal ID that is not 16
+/// bytes fails with `InvalidArgument`. The table is updated only when the
+/// publish succeeds. See `RosActionGoalTable` for the allowed transitions.
 pub fn RosActionServer::publish_goal_status(
   self : RosActionServer,
   goal_id : Bytes,
@@ -448,6 +510,9 @@ pub fn RosActionServer::publish_goal_status(
   stamp_nanosec : UInt32,
 ) -> Result[Unit, @errors.RosError] {
   if self.ensure_open() is Err(message) {
+    return Err(message)
+  }
+  if self.goals.validate(goal_id, status) is Err(message) {
     return Err(message)
   }
   let goal_info = @action_msgs.RosActionGoalInfo::new(
@@ -459,7 +524,13 @@ pub fn RosActionServer::publish_goal_status(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  self.status_publisher.publish(payload)
+  match self.status_publisher.publish(payload) {
+    Ok(_) => {
+      self.goals.record(goal_id, status)
+      Ok(())
+    }
+    Err(message) => Err(message)
+  }
 }
 
 ///|

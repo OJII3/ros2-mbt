@@ -2011,6 +2011,65 @@ async test "runtime counts dropped events by kind" {
 }
 
 ///|
+test "runtime classifies every core event kind for graph and drop diagnostics" {
+  let token = @rmw.RequestToken::new(b"token")
+  let error = @errors.RosError::invalid_state("event classification")
+  let cases : Array[(@dds_core.Event, EventKind, Bool)] = [
+    (SampleAvailable(1UL), SampleAvailable, false),
+    (RequestAvailable(2UL), RequestAvailable, false),
+    (ResponseAvailable(3UL, token), ResponseAvailable, false),
+    (RequestExpired(4UL, token), RequestExpired, false),
+    (LateResponseDropped(5UL, token), LateResponseDropped, false),
+    (Matched(6UL, 2), Matched, true),
+    (GraphChanged, GraphChanged, true),
+    (Closed, Closed, false),
+    (EndpointError(7UL, error), EndpointError, false),
+  ]
+  for (event, kind, affects_graph) in cases {
+    assert_eq(event_kind(event), kind)
+    assert_eq(event_affects_graph(event), affects_graph)
+  }
+}
+
+///|
+async test "runtime attributes dropped events to every core event kind" {
+  let participant = runtime_test_participant(
+    runtime_test_prefix(64),
+    "/runtime_dropped",
+    "every_kind",
+  ).unwrap()
+  ignore(participant.take_events())
+  let token = @rmw.RequestToken::new(b"token")
+  let error = @errors.RosError::invalid_state("dropped event kind")
+  let capacity = RUNTIME_EVENT_CAPACITY.to_int()
+  let cases : Array[(@dds_core.Event, EventKind)] = [
+    (SampleAvailable(1UL), SampleAvailable),
+    (RequestAvailable(2UL), RequestAvailable),
+    (ResponseAvailable(3UL, token), ResponseAvailable),
+    (RequestExpired(4UL, token), RequestExpired),
+    (LateResponseDropped(5UL, token), LateResponseDropped),
+    (Matched(6UL, 2), Matched),
+    (GraphChanged, GraphChanged),
+    (Closed, Closed),
+    (EndpointError(7UL, error), EndpointError),
+  ]
+  let mut expected_total = 0UL
+  for (event, kind) in cases {
+    ignore(participant.take_events())
+    let before = participant.dropped_event_count_by_kind(kind)
+    for _ in 0..<capacity {
+      runtime_test_push_event(participant, event)
+    }
+    // The queue is full of `kind`, so one more event evicts one of that kind.
+    runtime_test_push_event(participant, event)
+    assert_eq(participant.dropped_event_count_by_kind(kind), before + 1UL)
+    expected_total += 1UL
+  }
+  assert_eq(participant.dropped_event_count(), expected_total)
+  participant.close().unwrap()
+}
+
+///|
 async test "change signal wakes waiters on notify and stays closed" {
   @async.with_timeout(5000, async fn() {
     let signal = ChangeSignal::new()

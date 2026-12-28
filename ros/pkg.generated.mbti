@@ -202,6 +202,8 @@ pub using @names {type DdsTopicKind}
 
 pub using @builtin_interfaces {type Duration}
 
+pub using @errors {type ErrorKind}
+
 pub using @rmw_dds_common {type Gid}
 
 pub using @std_msgs {type Header}
@@ -261,6 +263,8 @@ pub using @endpoints {type RosActionTypeHashes}
 pub using @action_msgs {type RosCancelGoalRequest}
 
 pub using @action_msgs {type RosCancelGoalResponse}
+
+pub using @errors {type RosError}
 
 pub using @message_type {type RosMessageType}
 

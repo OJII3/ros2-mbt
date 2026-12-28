@@ -528,6 +528,7 @@ pub fn DdsCore::create_client(
       response_hash,
       response_guid,
       true,
+      ClientResponse,
       response_endpoint,
       now_ms,
     ) {
@@ -640,6 +641,7 @@ pub fn DdsCore::create_service(
       request_hash,
       request_guid,
       true,
+      ServerRequest,
       request_endpoint,
       now_ms,
     ) {
