@@ -347,6 +347,48 @@ test "DdsCore service matched counts require both request and response endpoints
   client_core.core.respond(service_id, request, b"response", 0L).unwrap()
   core_test_pump(client_core, peer, 0L)
   assert_eq(peer.core.take_now(response_sub_id).unwrap(), Some(b"response"))
+  peer.core.publish(request_pub_id, b"request3", 0L).unwrap()
+  core_test_pump(peer, client_core, 0L)
+  let pending_request = match
+    client_core.core.take_request_now(service_id).unwrap() {
+    Some(value) => value
+    None => fail("expected a request before closing the request publisher")
+  }
+  assert_eq(pending_request.payload(), b"request3")
+  peer.core.close_publisher(request_pub_id).unwrap()
+  core_test_pump(peer, client_core, 0L)
+  assert_eq(
+    client_core.core.service_matched_client_count(service_id).unwrap(),
+    0,
+  )
+  assert_eq(
+    peer.core.subscription_matched_publication_count(response_sub_id).unwrap(),
+    1,
+  )
+  match
+    client_core.core.respond(service_id, pending_request, b"response3", 0L) {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("responding with only the response side matched must fail")
+  }
+  let _replacement_pub_id = peer.core
+    .create_internal_publisher(
+      service.dds_request_name(),
+      service.dds_request_type_name(),
+      qos,
+      @rtps_core.EntityId::new(b"tsx", 0x03).unwrap(),
+      0L,
+    )
+    .unwrap()
+  core_test_pump(peer, client_core, 0L)
+  assert_eq(
+    client_core.core.service_matched_client_count(service_id).unwrap(),
+    1,
+  )
+  client_core.core
+  .respond(service_id, pending_request, b"response3", 0L)
+  .unwrap()
+  core_test_pump(client_core, peer, 0L)
+  assert_eq(peer.core.take_now(response_sub_id).unwrap(), Some(b"response3"))
 }
 
 ///|
