@@ -104,19 +104,13 @@ run_in_container() {
   "
 }
 
-update_dependencies() {
-  run_in_container '
-    moon update
-    if [[ -d .mooncakes ]]; then
-      find .mooncakes -exec touch -h -d "@$SOURCE_MTIME" {} +
-    fi
-  '
-}
-
+# moon.mod currently declares no dependencies, so the container skips
+# dependency resolution and .mooncakes is excluded from the source copy.
+# Restore `moon update` (and .mooncakes mtime normalization) if dependencies
+# are added.
 run_all() {
   trap stop_container EXIT
   start_container
-  update_dependencies
   run_in_container 'bash /source/scripts/ros2_cli_interop.sh'
   run_in_container 'bash /source/scripts/ros2_action_interop.sh'
   run_in_container 'bash /source/scripts/ros2_parameter_interop.sh'
@@ -129,9 +123,6 @@ case "$stage" in
     ;;
   start)
     start_container
-    ;;
-  update)
-    update_dependencies
     ;;
   cli)
     run_in_container 'bash /source/scripts/ros2_cli_interop.sh'
@@ -149,7 +140,7 @@ case "$stage" in
     stop_container
     ;;
   *)
-    echo "Usage: $0 [all|start|update|cli|action|parameter|rmw|stop]" >&2
+    echo "Usage: $0 [all|start|cli|action|parameter|rmw|stop]" >&2
     exit 2
     ;;
 esac
