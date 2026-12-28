@@ -47,7 +47,21 @@ if [[ "$rmw_found" -ne 1 ]]; then
   exit 1
 fi
 
-moon_output=$(cd "$repo_root" && moon build --release --target native --output-json rmw/ffi)
+moon_cc_wrapper="$repo_root/scripts/moon-cc-fpic.sh"
+if [[ ! -f "$moon_cc_wrapper" ]]; then
+  echo "moon C compiler wrapper is missing: $moon_cc_wrapper" >&2
+  exit 1
+fi
+if [[ ! -x "$moon_cc_wrapper" ]]; then
+  echo "moon C compiler wrapper is not executable: $moon_cc_wrapper" >&2
+  exit 1
+fi
+
+moon_output=$(
+  cd "$repo_root" &&
+    MOON_CC_WRAPPER="$moon_cc_wrapper" \
+      moon build --release --target native --output-json rmw/ffi
+)
 moon_library=$(
   printf '%s\n' "$moon_output" | python3 -c '
 import json

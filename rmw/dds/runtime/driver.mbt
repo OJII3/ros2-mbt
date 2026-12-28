@@ -8,6 +8,19 @@ const RUNTIME_MAX_TIMEOUT_MS : Int64 = 2147483647L
 const RUNTIME_RECEIVE_RETRY_MS : Int32 = 10
 
 ///|
+/// Datagrams sent before yielding to the event loop. Fast DDS uses a UDP
+/// receive buffer of roughly 200 KiB, while one 921,600-byte image fans out to
+/// about 768 to 770 DATA_FRAG datagrams at the 1200-byte fragment size (about
+/// 7,700 fragments for ten images, about 15,400 datagrams for two
+/// destinations). Draining a large outbox without yielding overflows the peer
+/// receive buffer and drops fragments. A burst of exactly this size yields
+/// only when more datagrams remain.
+const RUNTIME_SEND_BURST_DATAGRAMS : Int32 = 32
+
+///|
+const RUNTIME_SEND_BURST_YIELD_MS : Int32 = 1
+
+///|
 async fn RuntimeShared::receive_loop(
   self : RuntimeShared,
   socket : @rtps_wire.Udp,
@@ -61,13 +74,15 @@ async fn RuntimeShared::flush_outbox(
   defer self.send_lock.release()
   @async.protect_from_cancel(async fn() {
     let mut first_error : @errors.RosError? = None
+    let mut sent_in_burst : Int32 = 0
     while true {
       let effects = self.outbox
       if effects.length() == 0 {
         break
       }
       self.outbox = []
-      for effect in effects {
+      for index in 0..<effects.length() {
+        let effect = effects[index]
         match effect.kind() {
           SendDatagram(socket, destination, bytes) => {
             let address = match @rtps_wire.udp_locator_to_addr(destination) {
@@ -94,6 +109,12 @@ async fn RuntimeShared::flush_outbox(
                   Some(_) => ()
                 }
               }
+            }
+            sent_in_burst += 1
+            if sent_in_burst >= RUNTIME_SEND_BURST_DATAGRAMS &&
+              (index + 1 < effects.length() || self.outbox.length() > 0) {
+              sent_in_burst = 0
+              @async.sleep(RUNTIME_SEND_BURST_YIELD_MS.to_int())
             }
           }
         }

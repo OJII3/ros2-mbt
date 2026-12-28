@@ -39,6 +39,9 @@ let
     };
     moonFlags = [ "rmw/ffi" ];
     doCheck = false;
+    env = {
+      MOON_CC_WRAPPER = "${src}/scripts/moon-cc-fpic.sh";
+    };
 
     installPhase = ''
       runHook preInstall
