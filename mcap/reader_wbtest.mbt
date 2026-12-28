@@ -674,3 +674,51 @@ async test "message payload views outlive later records" {
   assert_eq(chunked.data.to_owned(), b"chunk-payload")
   assert_eq(first.data.equal_to_bytes(b"first-payload"), true)
 }
+
+///|
+async test "message data offsets locate payloads in the source" {
+  let out = Buffer()
+  write_test_header(out)
+  write_test_schema(out, 1U, "std_msgs/msg/String", "ros2msg")
+  write_test_channel(out, 1U, 1U, "/chatter")
+  write_test_message(out, 1U, 1UL, b"first-payload")
+  let chunk_records = Buffer()
+  write_test_message(chunk_records, 1U, 2UL, b"chunk-payload")
+  let chunk_bytes = chunk_records.to_bytes()
+  write_test_chunk(out, chunk_bytes, crc32(chunk_bytes.exact_view()))
+  write_test_message(out, 1U, 3UL, b"last-payload")
+  write_test_record(out, 0x0F, b"\x00\x00\x00\x00")
+  let (reader, handle, path, directory) = write_test_reader_file(
+    "reader_wbtest_offsets.mcap",
+    out.to_bytes(),
+  )
+  defer handle.close()
+  defer {
+    @fs.remove(path, allow_missing=true)
+    @fs.remove(directory, allow_missing=true)
+  }
+  guard reader.next_record() is Ok(Some(Schema(_))) else {
+    fail("expected schema record")
+  }
+  guard reader.next_record() is Ok(Some(Channel(_))) else {
+    fail("expected channel record")
+  }
+  let payloads : Array[Bytes] = []
+  while true {
+    match reader.next_record() {
+      Ok(Some(Message(message))) => {
+        let payload = handle
+          .at(message.data_offset)
+          .read_exactly(message.data.length()) catch {
+            _ => fail("could not read the indexed payload")
+          }
+        assert_eq(payload, message.data.to_owned())
+        payloads.push(payload)
+      }
+      Ok(Some(DataEnd)) => break
+      Ok(_) => fail("unexpected record")
+      Err(message) => fail(message.to_string())
+    }
+  }
+  assert_eq(payloads, [b"first-payload", b"chunk-payload", b"last-payload"])
+}

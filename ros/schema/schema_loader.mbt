@@ -62,7 +62,7 @@ async fn SchemaLoader::find_message_source(
         err =>
           return Err(
             @errors.RosError::wrap(
-              @errors.RosError::new(Io, Error::to_string(err)),
+              @errors.RosError::from_error(Io, err),
               Io,
               "could not read ROS message definition: " + path,
             ),

@@ -7,14 +7,28 @@ pub struct BagTopic {
 }
 
 ///|
+/// Where one recorded message lives in its MCAP file: its topic, its log time,
+/// and the byte range of its serialized payload. A scan records one entry per
+/// message, so playback reads only the payloads of the topics it selects.
+priv struct BagMessageEntry {
+  topic_index : Int32
+  log_time_ns : UInt64
+  payload_offset : Int64
+  payload_length : Int32
+}
+
+///|
+/// The result of scanning one MCAP file: its ROS topics, the log time of its
+/// first message in record order, and the location of every message payload.
 pub struct BagCatalog {
   priv topics : Array[BagTopic]
   priv first_log_time_ns : UInt64?
+  priv messages : Array[BagMessageEntry]
 }
 
 ///|
 /// One recorded message. The payload is a view of the bytes the MCAP reader
-/// produced, so reading a message does not copy its payload.
+/// read for this message, so reading a message does not copy its payload.
 pub struct BagMessage {
   priv topic_name : String
   priv log_time_ns : UInt64
@@ -56,9 +70,13 @@ pub fn BagTopicSelection::names(self : BagTopicSelection) -> Array[String] {
 }
 
 ///|
-/// Collect the ROS topics of one MCAP file. Channels are resolved through the
-/// reader's channel and schema tables, so this pass keeps no lookup maps of
-/// its own, and message payloads are only referenced, never copied.
+/// Collect the ROS topics of one MCAP file and index its messages in one pass.
+///
+/// Channels are resolved through the reader's channel and schema tables, so
+/// this pass keeps no lookup maps of its own, and message payloads are only
+/// referenced, never copied. The returned catalog records, for every message
+/// record in file order, the topic, log time, and byte range of its payload;
+/// playback re-reads those ranges instead of walking the file again.
 pub async fn scan_mcap_catalog(
   reader : @mcap.Reader,
 ) -> Result[BagCatalog, @errors.RosError] {
@@ -66,6 +84,7 @@ pub async fn scan_mcap_catalog(
     return Err(@errors.RosError::unsupported("MCAP profile must be ros2"))
   }
   let topics : Array[BagTopic] = []
+  let messages : Array[BagMessageEntry] = []
   let topic_indices : Map[String, Int32] = Map([])
   let mut first_log_time_ns : UInt64? = None
   while true {
@@ -74,7 +93,8 @@ pub async fn scan_mcap_catalog(
       Err(message) => return Err(message)
     }
     match record {
-      None | Some(DataEnd) => return Ok({ topics, first_log_time_ns, })
+      None | Some(DataEnd) =>
+        return Ok({ topics, first_log_time_ns, messages, })
       Some(Schema(_)) => ()
       Some(Channel(channel)) => {
         let schema = match reader.resolve_channel(channel.id) {
@@ -151,10 +171,35 @@ pub async fn scan_mcap_catalog(
           }
         }
       }
-      Some(Message(message)) =>
+      Some(Message(message)) => {
         if first_log_time_ns is None {
           first_log_time_ns = Some(message.log_time_ns)
         }
+        let channel = match reader.channel(message.channel_id) {
+          Some(value) => value
+          None =>
+            return Err(
+              @errors.RosError::not_found(
+                "MCAP message references an unknown channel",
+              ),
+            )
+        }
+        let topic_index = match topic_indices.get(channel.topic) {
+          Some(value) => value
+          None =>
+            return Err(
+              @errors.RosError::invalid_data(
+                "MCAP message references an unindexed topic: " + channel.topic,
+              ),
+            )
+        }
+        messages.push({
+          topic_index,
+          log_time_ns: message.log_time_ns,
+          payload_offset: message.data_offset,
+          payload_length: message.data.length(),
+        })
+      }
       Some(Metadata(metadata)) =>
         if metadata.name == "rosbag2" {
           match rosbag2_compression_mode(metadata.entries) {
@@ -234,24 +279,38 @@ fn valid_ros_message_type(type_name : String) -> Bool {
 /// `BagRecording::open_source`, which reopen the recorded path and verify its
 /// recorded size and modification time. The source owns the open file handle
 /// and closes it on EOF or `close`.
+///
+/// Playback walks the catalog's message index and reads each selected payload
+/// with one positioned read, so it never parses the record stream a second
+/// time and never reads the payload of an unselected topic.
 pub struct McapMessageSource {
   priv handle : @fs.File
-  priv reader : @mcap.Reader
+  priv catalog : BagCatalog
   priv selection : BagTopicSelection
+  priv mut next_index : Int32
   priv mut closed : Bool
   priv mut exhausted : Bool
+  priv mut payload_bytes_read : UInt64
 }
 
 ///|
-fn McapMessageSource::new_owned(
+/// The catalog must come from a successful `scan_mcap_catalog` of the file
+/// behind `handle`, and the selection from the recording that catalog belongs
+/// to.
+fn McapMessageSource::new(
   handle : @fs.File,
-  reader : @mcap.Reader,
+  catalog : BagCatalog,
   selection : BagTopicSelection,
-) -> Result[McapMessageSource, @errors.RosError] {
-  if reader.profile() != "ros2" {
-    return Err(@errors.RosError::unsupported("MCAP profile must be ros2"))
+) -> McapMessageSource {
+  {
+    handle,
+    catalog,
+    selection,
+    next_index: 0,
+    closed: false,
+    exhausted: false,
+    payload_bytes_read: 0UL,
   }
-  Ok({ handle, reader, selection, closed: false, exhausted: false, })
 }
 
 ///|
@@ -269,8 +328,19 @@ pub fn McapMessageSource::is_exhausted(self : McapMessageSource) -> Bool {
 }
 
 ///|
+/// Total payload bytes this source has read from the file. A source bound to a
+/// subset of topics only reads the payloads of those topics, so the count
+/// stays below the size of the file's message data.
+pub fn McapMessageSource::payload_bytes_read(
+  self : McapMessageSource,
+) -> UInt64 {
+  self.payload_bytes_read
+}
+
+///|
 /// Yield the next selected message in file order. Messages on unselected
-/// topics are skipped by the source, and EOF closes the file handle.
+/// topics are skipped without reading their payloads, and EOF closes the file
+/// handle.
 pub async fn McapMessageSource::next(
   self : McapMessageSource,
 ) -> Result[BagMessage?, @errors.RosError] {
@@ -282,47 +352,58 @@ pub async fn McapMessageSource::next(
       @errors.RosError::invalid_state("the MCAP message source is closed"),
     )
   }
-  while true {
-    let record = match self.reader.next_record() {
-      Ok(value) => value
-      Err(message) => return Err(message)
+  let messages = self.catalog.messages
+  let topics = self.catalog.topics
+  while self.next_index < messages.length() {
+    let entry = messages[self.next_index]
+    self.next_index += 1
+    if entry.topic_index < 0 || entry.topic_index >= topics.length() {
+      return Err(
+        @errors.RosError::invalid_data(
+          "bag message index references an unknown topic",
+        ),
+      )
     }
-    match record {
-      None | Some(DataEnd) => {
-        self.exhausted = true
-        self.close()
-        return Ok(None)
-      }
-      Some(Message(message)) => {
-        let channel = match self.reader.channel(message.channel_id) {
-          Some(value) => value
-          None =>
-            return Err(
-              @errors.RosError::not_found(
-                "MCAP message references an unknown channel",
-              ),
-            )
-        }
-        if !self.selection.contains(channel.topic) {
-          continue
-        }
-        return Ok(
-          Some({
-            topic_name: channel.topic,
-            log_time_ns: message.log_time_ns,
-            payload: message.data,
-          }),
-        )
-      }
-      Some(Schema(_)) | Some(Channel(_)) | Some(Metadata(_)) => ()
+    let topic_name = topics[entry.topic_index].name
+    if !self.selection.contains(topic_name) {
+      continue
     }
-  } nobreak {
-    Err(
-      @errors.RosError::invalid_state(
-        "MCAP message stream stopped unexpectedly",
-      ),
+    let payload = self.handle
+      .at(entry.payload_offset)
+      .read_exactly(entry.payload_length) catch {
+        UnexpectedEof =>
+          return Err(
+            @errors.RosError::invalid_data("truncated MCAP message payload"),
+          )
+        LengthLimitExceeded =>
+          return Err(
+            @errors.RosError::capacity_exceeded(
+              "MCAP message payload exceeds the supported size limit",
+            ),
+          )
+        err =>
+          return Err(
+            @errors.RosError::wrap(
+              @errors.RosError::from_error(Io, err),
+              Io,
+              "failed to read MCAP message payload",
+            ),
+          )
+      }
+    self.payload_bytes_read += entry.payload_length
+      .reinterpret_as_uint()
+      .to_uint64()
+    return Ok(
+      Some({
+        topic_name,
+        log_time_ns: entry.log_time_ns,
+        payload: payload.exact_view(),
+      }),
     )
   }
+  self.exhausted = true
+  self.close()
+  Ok(None)
 }
 
 ///|
@@ -370,15 +451,15 @@ pub fn BagMessage::log_time_ns(self : BagMessage) -> UInt64 {
 }
 
 ///|
-/// Raw serialized CDR payload. The payload is copied out of the recorded
-/// buffer; use `BagMessage::payload_view` to read it without copying.
+/// Raw serialized CDR payload. The payload is copied out of the bytes read for
+/// this message; use `BagMessage::payload_view` to read it without copying.
 pub fn BagMessage::payload(self : BagMessage) -> Bytes {
   self.payload.to_owned()
 }
 
 ///|
-/// Raw serialized CDR payload without copying. The view keeps the recorded
-/// chunk it came from alive, so a long-lived view also keeps that chunk in
+/// Raw serialized CDR payload without copying. The view keeps the bytes read
+/// for this message alive, so a long-lived view also keeps that payload in
 /// memory.
 pub fn BagMessage::payload_view(self : BagMessage) -> BytesView {
   self.payload

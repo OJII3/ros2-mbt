@@ -209,6 +209,12 @@ pub const DEFAULT_HEARTBEAT_INTERVAL_MS : Int64 = 1000L
 /// announcements. `user_locator` is the locator advertised in local SEDP
 /// endpoints; when absent the participant's first default unicast locator is
 /// used.
+///
+/// `spdp_announce_interval_ms` is the period between SPDP announcements and
+/// must be positive. `heartbeat_interval_ms` is the period between HEARTBEAT
+/// submessages for reliable user writers and for the discovery engine's SEDP
+/// heartbeats; it must be positive and is passed to the discovery layer as its
+/// `heartbeat_interval_ms` policy value.
 pub(all) struct DdsCoreConfig {
   participant : @rtps_discovery.SpdpParticipantData
   discovery_destination : @rtps_core.Locator

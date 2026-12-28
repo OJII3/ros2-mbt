@@ -1,3 +1,14 @@
+// Every dependency of rmw/dds/core points downwards; only rmw/dds/runtime and
+// cmd/ros2-mbt depend on this package, so the graph has no cycle.
+// - ros/names: ROS names, type identities, and RIHS01 hash validation.
+// - ros/endpoints: ROS topic to SEDP endpoint projection.
+// - ros/discovery: ros_discovery_info samples and the ROS graph state.
+// - ros/messages/rmw_dds_common: ParticipantEntitiesInfo wire type.
+// - rmw, rmw/spec: RMW types, QoS, and data representation rules.
+// - rtps/core: RTPS messages, GUIDs, locators, and reliable readers/writers.
+// - rtps/discovery: SPDP/SEDP engine, its policy, and endpoint data.
+// - rtps/spec: RTPS sequence number limit.
+// - errors: structured RosError.
 import {
   "moonbitlang/core/buffer",
   "OJII3/ros2-mbt/errors",

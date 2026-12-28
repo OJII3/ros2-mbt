@@ -54,6 +54,12 @@ pub struct Message {
   /// Serialized message payload. The view keeps its backing bytes alive, so it
   /// stays valid after the next `Reader::next_record` call.
   data : BytesView
+  /// Byte offset of `data` in the reader's source. Reading `data.length()`
+  /// bytes at this offset returns the same bytes, so a caller that keeps this
+  /// offset can re-read a payload with positioned reads instead of walking the
+  /// record stream again. The reader only expands uncompressed chunks, whose
+  /// bytes appear in the source unchanged.
+  data_offset : Int64
 }
 
 ///|
@@ -94,6 +100,8 @@ pub struct Reader {
   priv profile : String
   priv mut chunk : BytesView?
   priv mut chunk_offset : Int32
+  priv mut chunk_data_offset : Int64
+  priv mut position : Int64
   priv mut ended : Bool
   priv schemas : Map[UInt16, Schema]
   priv channels : Map[UInt16, Channel]
@@ -201,7 +209,7 @@ fn Cursor::read_string(self : Cursor) -> Result[String, @errors.RosError] {
     err =>
       return Err(
         @errors.RosError::wrap(
-          @errors.RosError::new(InvalidData, Error::to_string(err)),
+          @errors.RosError::from_error(InvalidData, err),
           InvalidData,
           "MCAP string is not valid UTF-8",
         ),
@@ -238,7 +246,7 @@ async fn read_exactly(
     err =>
       return Err(
         @errors.RosError::wrap(
-          @errors.RosError::new(Io, Error::to_string(err)),
+          @errors.RosError::from_error(Io, err),
           Io,
           "failed to read MCAP " + context,
         ),
@@ -263,7 +271,7 @@ async fn read_raw_record(
     err =>
       return Err(
         @errors.RosError::wrap(
-          @errors.RosError::new(Io, Error::to_string(err)),
+          @errors.RosError::from_error(Io, err),
           Io,
           "failed to peek MCAP record header",
         ),
@@ -283,7 +291,7 @@ async fn read_raw_record(
     err =>
       return Err(
         @errors.RosError::wrap(
-          @errors.RosError::new(Io, Error::to_string(err)),
+          @errors.RosError::from_error(Io, err),
           Io,
           "failed to read MCAP record header",
         ),
@@ -306,7 +314,7 @@ async fn read_raw_record(
 ///|
 async fn read_required_header(
   source : &@io.BinaryReader,
-) -> Result[String, @errors.RosError] {
+) -> Result[(String, Int64), @errors.RosError] {
   let magic = match read_exactly(source, MCAP_MAGIC.length(), "header magic") {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -327,6 +335,9 @@ async fn read_required_header(
       ),
     )
   }
+  let consumed = MCAP_MAGIC.length().to_int64() +
+    9L +
+    payload.length().to_int64()
   let cursor = Cursor::new(payload)
   let profile = match cursor.read_string() {
     Ok(value) => value
@@ -336,7 +347,7 @@ async fn read_required_header(
     return Err(message)
   }
   match cursor.finish() {
-    Ok(_) => Ok(profile)
+    Ok(_) => Ok((profile, consumed))
     Err(message) => Err(message)
   }
 }
@@ -345,7 +356,7 @@ async fn read_required_header(
 pub async fn Reader::new(
   source : &@io.BinaryReader,
 ) -> Result[Reader, @errors.RosError] {
-  let profile = match read_required_header(source) {
+  let (profile, position) = match read_required_header(source) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -354,6 +365,8 @@ pub async fn Reader::new(
     profile,
     chunk: None,
     chunk_offset: 0,
+    chunk_data_offset: 0L,
+    position,
     ended: false,
     schemas: Map([]),
     channels: Map([]),
@@ -469,6 +482,7 @@ fn Reader::parse_record(
   self : Reader,
   opcode : Byte,
   payload : BytesView,
+  payload_offset : Int64,
 ) -> Result[Record?, @errors.RosError] {
   let cursor = Cursor::new(payload)
   match opcode {
@@ -571,13 +585,21 @@ fn Reader::parse_record(
           ),
         )
       }
+      let data_offset = payload_offset + cursor.offset.to_int64()
       let data = match cursor.take_view(cursor.remaining()) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
       Ok(
         Some(
-          Message({ channel_id, sequence, log_time_ns, publish_time_ns, data, }),
+          Message({
+            channel_id,
+            sequence,
+            log_time_ns,
+            publish_time_ns,
+            data,
+            data_offset,
+          }),
         ),
       )
     }
@@ -655,7 +677,7 @@ async fn drop_record_bytes(
     err =>
       return Err(
         @errors.RosError::wrap(
-          @errors.RosError::new(Io, Error::to_string(err)),
+          @errors.RosError::from_error(Io, err),
           Io,
           "failed to read MCAP record",
         ),
@@ -667,10 +689,18 @@ async fn drop_record_bytes(
 ///|
 
 ///|
+/// The uncompressed record region of a Chunk record and the byte offset of
+/// that region inside the chunk payload.
+priv struct ChunkBody {
+  records : BytesView
+  records_offset : Int64
+}
+
+///|
 /// Parse a Chunk record and return a view of its uncompressed records. The
 /// view keeps the chunk bytes alive, so records inside the chunk are returned
 /// as views instead of copies.
-fn parse_chunk(payload : BytesView) -> Result[BytesView, @errors.RosError] {
+fn parse_chunk(payload : BytesView) -> Result[ChunkBody, @errors.RosError] {
   let cursor = Cursor::new(payload)
   for _ in 0..<2 {
     if cursor.read_u64() is Err(message) {
@@ -714,6 +744,7 @@ fn parse_chunk(payload : BytesView) -> Result[BytesView, @errors.RosError] {
       ),
     )
   }
+  let records_offset = cursor.offset.to_int64()
   let records = match cursor.take_view(compressed_size.to_int()) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -724,7 +755,7 @@ fn parse_chunk(payload : BytesView) -> Result[BytesView, @errors.RosError] {
   if expected_crc != 0 && crc32(records) != expected_crc {
     return Err(@errors.RosError::invalid_data("MCAP chunk CRC32 mismatch"))
   }
-  Ok(records)
+  Ok({ records, records_offset, })
 }
 
 ///|
@@ -816,6 +847,10 @@ fn next_record_in_chunk(
 /// A `Record::Message` payload is a view of the bytes read from the file. The
 /// view keeps its backing bytes alive, so it stays valid after later calls;
 /// reading a message never copies its payload.
+///
+/// Every message also carries `Message::data_offset`, the byte offset of its
+/// payload in the source, so a caller that stores it can read the payload again
+/// without walking the record stream a second time.
 pub async fn Reader::next_record(
   self : Reader,
 ) -> Result[Record?, @errors.RosError] {
@@ -825,13 +860,16 @@ pub async fn Reader::next_record(
   while true {
     match self.chunk {
       Some(bytes) if self.chunk_offset < bytes.length() => {
+        let payload_offset = self.chunk_data_offset +
+          self.chunk_offset.to_int64() +
+          9L
         let (opcode, payload, next_offset) = match
           next_record_in_chunk(bytes, self.chunk_offset) {
           Ok(value) => value
           Err(message) => return Err(message)
         }
         self.chunk_offset = next_offset
-        match self.parse_record(opcode, payload) {
+        match self.parse_record(opcode, payload, payload_offset) {
           Ok(Some(DataEnd)) => {
             self.ended = true
             self.chunk = None
@@ -853,7 +891,7 @@ pub async fn Reader::next_record(
           err =>
             return Err(
               @errors.RosError::wrap(
-                @errors.RosError::new(Io, Error::to_string(err)),
+                @errors.RosError::from_error(Io, err),
                 Io,
                 "failed to peek MCAP record header",
               ),
@@ -874,7 +912,7 @@ pub async fn Reader::next_record(
                   err =>
                     return Err(
                       @errors.RosError::wrap(
-                        @errors.RosError::new(Io, Error::to_string(err)),
+                        @errors.RosError::from_error(Io, err),
                         Io,
                         "failed to peek MCAP record",
                       ),
@@ -885,6 +923,7 @@ pub async fn Reader::next_record(
                 match record_opt {
                   Some(record_view) => {
                     let payload = record_view.unsafe_view(start=9, end=total)
+                    let payload_offset = self.position + 9L
                     if opcode == 0x06 {
                       // The peeked payload is invalidated by the next read, so
                       // the chunk is copied once and its records are views.
@@ -893,9 +932,12 @@ pub async fn Reader::next_record(
                       if drop_record_bytes(self.source, total) is Err(message) {
                         return Err(message)
                       }
+                      self.position += total.to_int64()
                       match parsed_chunk {
-                        Ok(bytes) => {
-                          self.chunk = Some(bytes)
+                        Ok(chunk) => {
+                          self.chunk = Some(chunk.records)
+                          self.chunk_data_offset = payload_offset +
+                            chunk.records_offset
                           self.chunk_offset = 0
                           continue
                         }
@@ -906,13 +948,18 @@ pub async fn Reader::next_record(
                     // message record is copied before it is parsed.
                     let parsed = if opcode == 0x05 {
                       let owned = payload.to_owned()
-                      self.parse_record(opcode, owned.exact_view())
+                      self.parse_record(
+                        opcode,
+                        owned.exact_view(),
+                        payload_offset,
+                      )
                     } else {
-                      self.parse_record(opcode, payload)
+                      self.parse_record(opcode, payload, payload_offset)
                     }
                     if drop_record_bytes(self.source, total) is Err(message) {
                       return Err(message)
                     }
+                    self.position += total.to_int64()
                     match parsed {
                       Ok(Some(DataEnd)) => {
                         self.ended = true
@@ -930,19 +977,23 @@ pub async fn Reader::next_record(
           }
           None => ()
         }
+        let payload_offset = self.position + 9L
         let (opcode, payload) = match read_raw_record(self.source) {
           Ok(value) => value
           Err(message) => return Err(message)
         }
+        self.position += 9L + payload.length().to_int64()
         if opcode == 0x06 {
-          self.chunk = match parse_chunk(payload.exact_view()) {
-            Ok(value) => Some(value)
+          let chunk = match parse_chunk(payload.exact_view()) {
+            Ok(value) => value
             Err(message) => return Err(message)
           }
+          self.chunk = Some(chunk.records)
+          self.chunk_data_offset = payload_offset + chunk.records_offset
           self.chunk_offset = 0
           continue
         }
-        match self.parse_record(opcode, payload.exact_view()) {
+        match self.parse_record(opcode, payload.exact_view(), payload_offset) {
           Ok(Some(DataEnd)) => {
             self.ended = true
             return Ok(Some(DataEnd))

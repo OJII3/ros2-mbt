@@ -7,6 +7,14 @@
 /// the caller passes its current time in milliseconds, and the core expects the
 /// value to be monotonic across calls. The result of a call therefore depends
 /// only on its arguments and the current state, never on the calls before it.
+///
+/// This package depends only on lower layers — `ros/names`, `ros/endpoints`,
+/// `ros/discovery`, `ros/messages/rmw_dds_common`, `rmw`, `rmw/spec`,
+/// `rtps/core`, `rtps/discovery`, `rtps/spec`, and `errors` — and none of them
+/// imports this package, so the dependency graph stays acyclic. The discovery
+/// engine is built with a `DiscoveryPolicy` whose `heartbeat_interval_ms` is
+/// `DdsCoreConfig::heartbeat_interval_ms`; every other policy value keeps
+/// `DiscoveryPolicy::default()`.
 pub struct DdsCore {
   priv config : DdsCoreConfig
   priv engine : @rtps_discovery.DiscoveryEngine
@@ -73,14 +81,24 @@ pub fn DdsCore::new(
     )
   }
   let participant = config.participant.copy()
+  // The discovery engine keeps its own copy of the timings it applies, so the
+  // core hands it the interval it was configured with instead of letting the
+  // discovery layer fall back to its default.
+  let policy : @rtps_discovery.DiscoveryPolicy = {
+    ..@rtps_discovery.DiscoveryPolicy::default(),
+    heartbeat_interval_ms: config.heartbeat_interval_ms,
+  }
   let engine = match
-    @rtps_discovery.DiscoveryEngine::new({
-      participant: participant.copy(),
-      reader_id: config.discovery_reader_id,
-      writer_id: config.discovery_writer_id,
-      destination: config.discovery_destination,
-      first_sequence_number: config.first_sequence_number,
-    }) {
+    @rtps_discovery.DiscoveryEngine::new(
+      {
+        participant: participant.copy(),
+        reader_id: config.discovery_reader_id,
+        writer_id: config.discovery_writer_id,
+        destination: config.discovery_destination,
+        first_sequence_number: config.first_sequence_number,
+      },
+      policy~,
+    ) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

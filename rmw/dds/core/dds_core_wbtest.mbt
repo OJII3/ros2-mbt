@@ -2019,3 +2019,44 @@ test "DdsCore fixes the subscription routing role at registration" {
   assert_true(role_of(request_id) is ServerRequest)
   assert_true(role_of(graph_id) is Graph)
 }
+
+///|
+/// The discovery engine must heartbeat SEDP at the interval the core was
+/// configured with, not at the discovery layer's default.
+test "DdsCore applies its heartbeat interval to the discovery engine" {
+  let participant = @rtps_discovery.new_ddsi_participant({
+    guid_prefix: core_test_publisher_prefix(),
+    vendor_id: @rtps_core.VendorId::new(1, 15),
+    domain_id: 0U,
+    participant_id: 1U,
+    ip: 0x7F000001U,
+    lease_seconds: 60,
+  }).unwrap()
+  let config = DdsCoreConfig::new(
+    participant~,
+    discovery_destination=core_test_discovery_locator(2U),
+    heartbeat_interval_ms=250L,
+  ).unwrap()
+  let core = DdsCore::new(config).unwrap()
+  core.start(0L).unwrap()
+  ignore(core.take_effects())
+  let publisher_id = core
+    .create_publisher(
+      @rmw.PublisherOptions::new(
+        "/chatter",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+      0L,
+    )
+    .unwrap()
+  assert_true(publisher_id != 0UL)
+  ignore(core.take_effects())
+  // The SEDP announcement schedules the first discovery heartbeat at 0.
+  assert_eq(core.next_deadline_ms(), Some(0L))
+  core.on_deadline(0L).unwrap()
+  ignore(core.take_effects())
+  assert_eq(core.next_deadline_ms(), Some(250L))
+  core.close(1000L).unwrap()
+}

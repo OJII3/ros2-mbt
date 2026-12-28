@@ -204,7 +204,6 @@ pub fn RosDiscoveryGraph::ros_participants(Self) -> Array[@rmw_dds_common.Partic
 pub fn RosDiscoveryGraph::snapshot(Self) -> Self
 pub fn RosDiscoveryGraph::subscription_count(Self) -> Int32
 pub fn RosDiscoveryGraph::subscriptions(Self) -> Array[@discovery.SedpEndpointData]
-pub fn RosDiscoveryGraph::to_rmw_graph(Self) -> @rmw.Graph
 
 #derive(Eq, @debug.Debug)
 pub struct SampleInfo {

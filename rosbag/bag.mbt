@@ -9,6 +9,7 @@ pub struct BagRecording {
 priv struct BagRecordingFile {
   path : String
   identity : BagFileIdentity
+  catalog : BagCatalog
 }
 
 ///|
@@ -27,16 +28,16 @@ priv struct BagMetadata {
 
 ///|
 fn bag_io_error(context : String, err : Error) -> @errors.RosError {
-  @errors.RosError::wrap(
-    @errors.RosError::new(Io, Error::to_string(err)),
-    Io,
-    context,
-  )
+  @errors.RosError::wrap(@errors.RosError::from_error(Io, err), Io, context)
 }
 
 ///|
 /// A bag directory must contain metadata.yaml. Its relative file paths are
 /// played in the listed order. A path to one MCAP file is scanned directly.
+///
+/// Each file is read once. The scan keeps an index entry per message with its
+/// topic, log time, and payload byte range, so playback never walks the record
+/// stream a second time.
 pub async fn scan_bag(path : String) -> Result[BagRecording, @errors.RosError] {
   let paths = match bag_file_paths(path) {
     Ok(value) => value
@@ -53,11 +54,12 @@ pub async fn scan_bag(path : String) -> Result[BagRecording, @errors.RosError] {
     if first_log_time_ns is None {
       first_log_time_ns = catalog.first_log_time_ns
     }
-    match merge_bag_topics(topics, catalog.topics) {
+    match
+      merge_bag_topics(topics, catalog.topics.map(fn(topic) { topic.copy() })) {
       Ok(_) => ()
       Err(message) => return Err(message)
     }
-    files.push({ path: file_path, identity, })
+    files.push({ path: file_path, identity, catalog, })
   }
   Ok({ files, topics, first_log_time_ns, })
 }
@@ -512,8 +514,10 @@ pub fn BagRecording::select_topics(
 /// Open a validated source for one file in recording order.
 ///
 /// The source owns a reopened file handle and verifies that the file's size
-/// and modification time still match the catalog scan. The selection must come
-/// from a recording containing all of its requested topics.
+/// and modification time still match the catalog scan. Playback then reads
+/// only the payloads of the selected topics, at the offsets the scan indexed.
+/// The selection must come from a recording containing all of its requested
+/// topics.
 pub async fn BagRecording::open_file_source(
   self : BagRecording,
   index : Int32,
@@ -542,7 +546,7 @@ pub async fn BagRecording::open_file_source(
 ///
 /// Topic validation happens once when the selection is created. Each file is
 /// opened lazily as the previous file ends, and every reopened file is checked
-/// against its scanned identity.
+/// against its scanned identity. No file is scanned again for playback.
 pub async fn BagRecording::open_source(
   self : BagRecording,
   requested_topics : Array[String],
@@ -622,14 +626,7 @@ async fn open_mcap_file_source(
       ),
     )
   }
-  let reader = match @mcap.Reader::new(handle) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let source = match McapMessageSource::new_owned(handle, reader, selection) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
+  let source = McapMessageSource::new(handle, file.catalog, selection)
   keep_open = true
   Ok(source)
 }

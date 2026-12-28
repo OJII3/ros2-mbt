@@ -17,11 +17,7 @@ pub struct Udp {
 
 ///|
 fn wire_io_error(context : String, err : Error) -> @errors.RosError {
-  @errors.RosError::wrap(
-    @errors.RosError::new(Io, Error::to_string(err)),
-    Io,
-    context,
-  )
+  @errors.RosError::wrap(@errors.RosError::from_error(Io, err), Io, context)
 }
 
 ///|
@@ -53,14 +49,18 @@ pub async fn Udp::bind(addr : @socket.Addr) -> Result[Udp, @errors.RosError] {
   }) catch {
     err if bind_error_is_address_in_use(err) =>
       Err(
-        @errors.RosError::io(
+        @errors.RosError::wrap(
+          @errors.RosError::from_error(Io, err),
+          Io,
           "could not bind UDP socket: address already in use",
         ),
       )
     err =>
       Err(
-        @errors.RosError::io(
-          "could not bind UDP socket: " + Error::to_string(err),
+        @errors.RosError::wrap(
+          @errors.RosError::from_error(Io, err),
+          Io,
+          "could not bind UDP socket",
         ),
       )
   }
@@ -78,8 +78,10 @@ pub async fn Udp::multicast(
   }) catch {
     err =>
       Err(
-        @errors.RosError::io(
-          "could not bind UDP multicast socket: " + Error::to_string(err),
+        @errors.RosError::wrap(
+          @errors.RosError::from_error(Io, err),
+          Io,
+          "could not bind UDP multicast socket",
         ),
       )
   }

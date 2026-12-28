@@ -205,15 +205,3 @@ pub fn RosDiscoveryGraph::find_subscriptions(
 ) -> Array[@rtps_discovery.SedpEndpointData] {
   self.discovery.find_subscriptions(topic_name, type_name)
 }
-
-///|
-/// Return an `rmw::Graph` snapshot of the remote discovery state in this graph.
-///
-/// Local endpoints are not part of this graph; `DdsCore::graph` adds them.
-pub fn RosDiscoveryGraph::to_rmw_graph(self : RosDiscoveryGraph) -> @rmw.Graph {
-  let endpoints = self.discovery.publications()
-  for endpoint in self.discovery.subscriptions() {
-    endpoints.push(endpoint)
-  }
-  rmw_graph_from_endpoints(self.ros.ros_participants(), endpoints).graph()
-}

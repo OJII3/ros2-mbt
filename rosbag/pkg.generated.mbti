@@ -78,6 +78,7 @@ pub struct McapMessageSource {
 pub fn McapMessageSource::close(Self) -> Unit
 pub fn McapMessageSource::is_exhausted(Self) -> Bool
 pub async fn McapMessageSource::next(Self) -> Result[BagMessage?, @errors.RosError]
+pub fn McapMessageSource::payload_bytes_read(Self) -> UInt64
 
 // Type aliases
 

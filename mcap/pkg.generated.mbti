@@ -25,6 +25,7 @@ pub struct Message {
   log_time_ns : UInt64
   publish_time_ns : UInt64
   data : BytesView
+  data_offset : Int64
 }
 
 pub struct Metadata {

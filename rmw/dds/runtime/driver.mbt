@@ -41,9 +41,10 @@ async fn RuntimeShared::receive_loop(
         }
         self.with_core_locked(fn() {
           self.record_participant_error(
-            @errors.RosError::io(
-              "could not receive a DDS runtime datagram: " +
-              Error::to_string(err),
+            @errors.RosError::wrap(
+              @errors.RosError::from_error(Io, err),
+              Io,
+              "could not receive a DDS runtime datagram",
             ),
           )
         })
