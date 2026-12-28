@@ -29,6 +29,56 @@ pub fn InfoTimestampSubmessage::new(
 }
 
 ///|
+/// Build an RTPS INFO_TS timestamp from Unix epoch nanoseconds.
+///
+/// Returns `None` when the value predates the Unix epoch or its NTP seconds
+/// do not fit the 32-bit RTPS field. The fractional field is rounded up so
+/// that an integer nanosecond value round-trips through the 2^-32 second
+/// fraction encoding.
+pub fn InfoTimestampSubmessage::from_unix_ns(
+  timestamp_ns : Int64,
+) -> InfoTimestampSubmessage? {
+  if timestamp_ns < 0L {
+    return None
+  }
+  let unix_seconds = timestamp_ns / 1_000_000_000L
+  let subsecond_ns = timestamp_ns % 1_000_000_000L
+  let ntp_seconds = unix_seconds + 2_208_988_800L
+  if ntp_seconds > 0xFFFFFFFFL {
+    return None
+  }
+  let numerator = subsecond_ns.reinterpret_as_uint64() * 4_294_967_296UL
+  let fraction = (numerator + 999_999_999UL) / 1_000_000_000UL
+  Some(
+    InfoTimestampSubmessage::new(
+      ntp_seconds.to_uint().reinterpret_as_int(),
+      fraction.to_uint(),
+    ),
+  )
+}
+
+///|
+/// Prepend an INFO_TS submessage carrying `timestamp_ns` to `message`.
+///
+/// When the timestamp cannot be represented the message is returned unchanged
+/// so receivers fall back to the reception timestamp.
+fn message_with_info_timestamp(
+  message : Message,
+  timestamp_ns : Int64,
+) -> Message {
+  let timestamp = match InfoTimestampSubmessage::from_unix_ns(timestamp_ns) {
+    Some(value) => value
+    None => return message
+  }
+  let stamped = Message::new(message.header())
+  stamped.add(timestamp.to_submessage())
+  for submessage in message.submessages() {
+    stamped.add(submessage)
+  }
+  stamped
+}
+
+///|
 pub fn InfoTimestampSubmessage::invalid() -> InfoTimestampSubmessage {
   {
     flags: INFO_TIMESTAMP_FLAG_LITTLE_ENDIAN | INFO_TIMESTAMP_FLAG_INVALIDATE,

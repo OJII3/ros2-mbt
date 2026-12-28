@@ -15,6 +15,15 @@ priv enum CoreWriter {
 }
 
 ///|
+priv struct CorePublisherSample {
+  sequence_number : Int64
+  payload : Bytes
+  write_time_ms : Int64
+  bytes : Int32
+  related_sample_identity : @rtps_core.SampleIdentity?
+}
+
+///|
 priv struct CorePublisher {
   id : UInt64
   endpoint_guid : @rtps_core.Guid
@@ -25,9 +34,9 @@ priv struct CorePublisher {
   history_policy : @rtps_core.ReliableWriterHistoryPolicy
   max_history_samples : Int32
   max_history_bytes : Int32
+  lifespan_ns : Int64?
   mut next_sequence_number : Int64
-  mut last_payload : Bytes?
-  mut last_payload_sequence : Int64?
+  mut history : Array[CorePublisherSample]
   mut targets : Array[CoreWriterTarget]
   mut closed : Bool
 }
@@ -37,6 +46,7 @@ priv struct CoreReaderTarget {
   endpoint_guid : @rtps_core.Guid
   mut destinations : Array[@rtps_core.Locator]
   reader : CoreReader
+  remote_lifespan_ns : Int64?
 }
 
 ///|
@@ -49,6 +59,7 @@ priv enum CoreReader {
 priv struct CoreQueuedSample {
   payload : Bytes
   info : SampleInfo
+  expires_at_ns : Int64?
 }
 
 ///|
@@ -61,6 +72,7 @@ priv struct CoreSubscription {
   type_hash : String
   queue_capacity : Int32
   drop_oldest : Bool
+  lifespan_ns : Int64?
   mut queue : Array[CoreQueuedSample]
   mut targets : Array[CoreReaderTarget]
   mut closed : Bool
@@ -93,6 +105,7 @@ priv struct CoreServicePendingRequest {
   payload : Bytes
   token : Bytes
   info : SampleInfo
+  expires_at_ns : Int64?
 }
 
 ///|
@@ -100,6 +113,7 @@ priv struct CoreServicePendingResponse {
   token : Bytes
   payload : Bytes
   info : SampleInfo
+  expires_at_ns : Int64?
 }
 
 ///|

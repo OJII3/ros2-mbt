@@ -288,13 +288,10 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 - TRANSIENT and PERSISTENT durability are unsupported; only volatile and
   transient-local durability are modeled, remote endpoints advertising them are
   rejected in QoS conversion/matching and omitted from the graph, and user
-  topics support volatile and transient-local durability with late-join replay
-  limited to the most recent payload regardless of history depth.
-- A finite local lifespan is unsupported because the DDS backend does not
-  enforce lifespan. The library rejects finite local lifespan values for topics
-  and services; the RMW C ABI shim normalizes them to infinite so ROS 2
-  endpoints still attach. Remote finite lifespan is parsed and reported in
-  SEDP QoS.
+  topics support volatile and transient-local durability. Transient-local
+  publishers replay retained history to late-joining subscribers according to
+  their history QoS: the most recent `depth` samples for KEEP_LAST and all
+  retained samples within the history limits for KEEP_ALL.
 - DDS discovery requires UDP multicast/unicast on the network. The CLI uses
   `ROS2_MBT_IP` as its multicast interface by default (loopback for local use).
   Set `ROS2_MBT_MULTICAST_IP` to an interface's IPv4 address when needed.

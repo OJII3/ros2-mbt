@@ -218,6 +218,10 @@ pub fn DdsCore::next_deadline_ms(self : DdsCore) -> Int64? {
       }
     }
   }
+  match lifespan_next_deadline_ms(self) {
+    Some(value) => deadline = core_min_deadline(deadline, value)
+    None => ()
+  }
   deadline
 }
 
@@ -241,6 +245,7 @@ pub fn DdsCore::on_datagram(
   if self.closed {
     return Err(@errors.RosError::invalid_state("the DDS core is closed"))
   }
+  self.expire_lifespan(now_ms)
   let message = match @rtps_core.Message::from_bytes(bytes) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -267,6 +272,7 @@ pub fn DdsCore::on_deadline(
     return Ok(())
   }
   let mut first_error : @errors.RosError? = None
+  self.expire_lifespan(now_ms)
   let effects = self.engine.advance(now_ms)
   match self.apply_discovery_effects(effects, now_ms) {
     Ok(_) => ()
@@ -607,6 +613,18 @@ pub fn DdsCore::subscription_queue_length(
   self : DdsCore,
   id : UInt64,
 ) -> Result[Int32, @errors.RosError] {
+  self.subscription_queue_length_at(id, self.last_now_ms)
+}
+
+///|
+/// Return the number of unexpired queued samples for a local subscription at
+/// `now_ms`, discarding samples whose lifespan elapsed at `now_ms`.
+pub fn DdsCore::subscription_queue_length_at(
+  self : DdsCore,
+  id : UInt64,
+  now_ms : Int64,
+) -> Result[Int32, @errors.RosError] {
+  self.last_now_ms = now_ms
   let index = match self.find_subscription_index(id) {
     Some(value) => value
     None =>
@@ -614,7 +632,9 @@ pub fn DdsCore::subscription_queue_length(
         @errors.RosError::not_found("the subscription is not registered"),
       )
   }
-  Ok(self.subscriptions[index].queue.length())
+  let subscription = self.subscriptions[index]
+  ignore(core_prune_subscription_queue(subscription, now_ms))
+  Ok(subscription.queue.length())
 }
 
 ///|

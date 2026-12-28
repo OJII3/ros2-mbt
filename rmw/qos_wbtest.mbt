@@ -241,3 +241,13 @@ test "QoS compatibility rejects malformed and unknown profiles" {
   assert_false(empty_representation.compatible_with(empty_representation))
   assert_false(unknown_representation.compatible_with(unknown_representation))
 }
+
+///|
+test "QoS compatibility ignores finite lifespan differences" {
+  let short = Qos::reliable().with_lifespan(Duration::from_seconds(1))
+  let long = Qos::reliable().with_lifespan(Duration::from_seconds(5))
+  assert_true(short.compatible_with(long))
+  assert_true(long.compatible_with(short))
+  assert_true(short.compatible_with(Qos::reliable()))
+  assert_true(Qos::reliable().compatible_with(long))
+}

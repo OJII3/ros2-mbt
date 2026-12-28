@@ -121,6 +121,7 @@ fn DdsCore::replay_pending_publishers(
     if publisher.closed {
       continue
     }
+    self.expire_publisher_lifespan(publisher, now_ms)
     let mut has_pending = false
     for target in publisher.targets {
       if target.pending_replay {
@@ -130,18 +131,32 @@ fn DdsCore::replay_pending_publishers(
     if !has_pending {
       continue
     }
-    let payload = publisher.last_payload
+    let samples = publisher.history.copy()
+    let mut replayed = false
     for target in publisher.targets {
       if !target.pending_replay {
         continue
       }
       target.pending_replay = false
-      match payload {
-        None => ()
-        Some(payload) =>
-          match target.writer {
-            Reliable(state) => {
-              let prepared = match state.prepare_write(payload) {
+      let mut target_replayed = false
+      for sample in samples {
+        let timestamp_ns = core_ms_to_ns(sample.write_time_ms)
+        match target.writer {
+          Reliable(state) => {
+            if sample.sequence_number > state.next_sequence_number() {
+              match state.set_next_sequence_number(sample.sequence_number) {
+                Ok(value) => value
+                Err(message) => return Err(message)
+              }
+            }
+            if sample.sequence_number == state.next_sequence_number() {
+              let prepared = match
+                state.prepare_write_at(
+                  sample.sequence_number,
+                  sample.payload,
+                  related_sample_identity?=sample.related_sample_identity,
+                  timestamp_ns~,
+                ) {
                 Ok(value) => value
                 Err(message) => return Err(message)
               }
@@ -157,29 +172,55 @@ fn DdsCore::replay_pending_publishers(
                 Ok(_) => ()
                 Err(message) => return Err(message)
               }
-              let next_deadline = now_ms + self.config.heartbeat_interval_ms
-              match target.next_heartbeat_ms {
-                Some(existing) =>
-                  target.next_heartbeat_ms = Some(existing.min(next_deadline))
-                None => target.next_heartbeat_ms = Some(next_deadline)
-              }
+              target_replayed = true
             }
-            BestEffort(state) => {
-              let messages = match state.messages_for_write(payload) {
-                Ok(value) => value
-                Err(message) => return Err(message)
-              }
-              state.commit_write()
-              match self.push_writer_messages(User, target, messages) {
+          }
+          BestEffort(state) => {
+            if sample.sequence_number > state.next_sequence_number() {
+              match state.set_next_sequence_number(sample.sequence_number) {
                 Ok(_) => ()
                 Err(message) => return Err(message)
               }
             }
+            if sample.sequence_number == state.next_sequence_number() {
+              let messages = match
+                state.messages_for_write_at(
+                  sample.sequence_number,
+                  sample.payload,
+                  timestamp_ns~,
+                ) {
+                Ok(value) => value
+                Err(message) => return Err(message)
+              }
+              match state.commit_write_at(sample.sequence_number) {
+                Ok(_) => ()
+                Err(message) => return Err(message)
+              }
+              match self.push_writer_messages(User, target, messages) {
+                Ok(_) => ()
+                Err(message) => return Err(message)
+              }
+              target_replayed = true
+            }
           }
+        }
+      }
+      if target_replayed {
+        replayed = true
+        match target.writer {
+          Reliable(_) => {
+            let next_deadline = now_ms + self.config.heartbeat_interval_ms
+            match target.next_heartbeat_ms {
+              Some(existing) =>
+                target.next_heartbeat_ms = Some(existing.min(next_deadline))
+              None => target.next_heartbeat_ms = Some(next_deadline)
+            }
+          }
+          BestEffort(_) => ()
+        }
       }
     }
-    if self.graph_publication_core_id == Some(publisher.id) &&
-      payload is Some(_) {
+    if self.graph_publication_core_id == Some(publisher.id) && replayed {
       self.emit_graph_changed()
     }
   }

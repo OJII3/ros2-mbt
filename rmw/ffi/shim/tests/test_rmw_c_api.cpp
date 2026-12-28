@@ -87,8 +87,8 @@ void test_qos_normalization(
   CHECK(actual.durability == RMW_QOS_POLICY_DURABILITY_VOLATILE);
   CHECK(actual.history == RMW_QOS_POLICY_HISTORY_KEEP_LAST);
   CHECK(actual.depth == 10);
-  CHECK(actual.lifespan.sec == 9223372036ULL);
-  CHECK(actual.lifespan.nsec == 854775807ULL);
+  CHECK(actual.lifespan.sec == 5);
+  CHECK(actual.lifespan.nsec == 7);
   CHECK(actual.liveliness == RMW_QOS_POLICY_LIVELINESS_AUTOMATIC);
   CHECK(!actual.avoid_ros_namespace_conventions);
   CHECK_RMW(rmw_destroy_publisher(node, publisher));
@@ -152,6 +152,16 @@ void test_qos_compatibility()
       pub, sub, &compatibility, reason, sizeof(reason)));
   CHECK(compatibility == RMW_QOS_COMPATIBILITY_WARNING);
   CHECK(std::strstr(reason, "default") != nullptr);
+
+  pub = explicit_qos();
+  sub = explicit_qos();
+  pub.lifespan.sec = 1;
+  sub.lifespan.sec = 5;
+  CHECK_RMW(
+    rmw_qos_profile_check_compatible(
+      pub, sub, &compatibility, reason, sizeof(reason)));
+  CHECK(compatibility == RMW_QOS_COMPATIBILITY_OK);
+  CHECK(reason[0] == '\0');
 }
 
 void test_wait_timeout_and_guard_wake(
@@ -348,6 +358,10 @@ void test_finite_lifespan_attaches(
     rcutils_reset_error();
     return;
   }
+  rmw_qos_profile_t actual{};
+  CHECK_RMW(rmw_publisher_get_actual_qos(publisher, &actual));
+  CHECK(actual.lifespan.sec == 3);
+  CHECK(actual.lifespan.nsec == 0);
   rmw_event_t event = rmw_get_zero_initialized_event();
   CHECK_RMW(
     rmw_publisher_event_init(&event, publisher, RMW_EVENT_PUBLICATION_MATCHED));
@@ -369,6 +383,9 @@ void test_finite_lifespan_attaches(
     CHECK_RMW(rmw_destroy_publisher(node, publisher));
     return;
   }
+  CHECK_RMW(rmw_subscription_get_actual_qos(subscription, &actual));
+  CHECK(actual.lifespan.sec == 3);
+  CHECK(actual.lifespan.nsec == 0);
   void * event_entries[1] = {&event};
   rmw_events_t events{};
   events.event_count = 1;

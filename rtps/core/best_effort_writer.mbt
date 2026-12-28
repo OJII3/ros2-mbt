@@ -63,18 +63,56 @@ pub fn DataWriterState::next_sequence_number(self : DataWriterState) -> Int64 {
 }
 
 ///|
-pub fn DataWriterState::messages_for_write(
+/// Skip forward to `sequence_number` for replaying retained history with gaps.
+///
+/// `sequence_number` must be positive and not less than the current next
+/// sequence number; a backward move fails with `InvalidArgument`.
+pub fn DataWriterState::set_next_sequence_number(
   self : DataWriterState,
-  serialized_payload : Bytes,
-) -> Result[Array[Message], @errors.RosError] {
-  self.messages_for_write_at(self.next_sequence_number, serialized_payload)
+  sequence_number : Int64,
+) -> Result[Unit, @errors.RosError] {
+  if sequence_number < 1L {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "an RTPS DATA sequence number must be positive",
+      ),
+    )
+  }
+  if sequence_number < self.next_sequence_number {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the next sequence number must not move backwards",
+      ),
+    )
+  }
+  self.next_sequence_number = sequence_number
+  Ok(())
 }
 
 ///|
+/// Build DATA or DATA_FRAG messages for the current sequence number.
+///
+/// `timestamp_ns` optionally attaches an INFO_TS with the original Unix epoch
+/// write time.
+pub fn DataWriterState::messages_for_write(
+  self : DataWriterState,
+  serialized_payload : Bytes,
+  timestamp_ns? : Int64,
+) -> Result[Array[Message], @errors.RosError] {
+  self.messages_for_write_at(
+    self.next_sequence_number,
+    serialized_payload,
+    timestamp_ns?,
+  )
+}
+
+///|
+/// Errors and timestamp behavior match `messages_for_write`.
 pub fn DataWriterState::messages_for_write_at(
   self : DataWriterState,
   sequence_number : Int64,
   serialized_payload : Bytes,
+  timestamp_ns? : Int64,
 ) -> Result[Array[Message], @errors.RosError] {
   if sequence_number < 1L {
     return Err(
@@ -96,10 +134,18 @@ pub fn DataWriterState::messages_for_write_at(
     sequence_number,
     serialized_payload,
   )
+  let stamp = fn(message : Message) -> Message {
+    match timestamp_ns {
+      Some(timestamp_ns) => message_with_info_timestamp(message, timestamp_ns)
+      None => message
+    }
+  }
   let messages : Array[Message] = []
   if reliable_writer_data_fits_datagram(data) {
     messages.push(
-      self.message_for_reader(data.to_message(self.guid_prefix, self.vendor_id)),
+      self.message_for_reader(
+        stamp(data.to_message(self.guid_prefix, self.vendor_id)),
+      ),
     )
   } else {
     let fragments = match data.fragment_data(RELIABLE_WRITER_FRAGMENT_SIZE) {
@@ -109,7 +155,7 @@ pub fn DataWriterState::messages_for_write_at(
     for fragment in fragments {
       messages.push(
         self.message_for_reader(
-          fragment.to_message(self.guid_prefix, self.vendor_id),
+          stamp(fragment.to_message(self.guid_prefix, self.vendor_id)),
         ),
       )
     }
