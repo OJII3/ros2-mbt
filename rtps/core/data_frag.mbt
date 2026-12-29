@@ -22,7 +22,7 @@ pub struct DataFragSubmessage {
   fragment_size : UInt16
   sample_size : UInt32
   inline_qos : Bytes
-  serialized_payload : Bytes
+  priv serialized_payload : BytesView
 }
 
 ///|
@@ -32,6 +32,9 @@ pub extend DataFragSubmessage with Eq::{not_equal, equal}
 pub extend DataFragSubmessage with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
+/// Store `serialized_payload` as a view without copying it. The view keeps the
+/// backing bytes alive, and later changes to those bytes are visible through
+/// `serialized_payload` and `to_payload`.
 pub fn DataFragSubmessage::new(
   reader_id : EntityId,
   writer_id : EntityId,
@@ -40,7 +43,7 @@ pub fn DataFragSubmessage::new(
   fragments_in_submessage : UInt16,
   fragment_size : UInt16,
   sample_size : UInt32,
-  serialized_payload : Bytes,
+  serialized_payload : BytesView,
 ) -> Result[DataFragSubmessage, @errors.RosError] {
   if !@spec.sequence_number_is_valid(writer_sequence_number) ||
     fragment_starting_number < 1U {
@@ -151,9 +154,11 @@ pub fn DataFragSubmessage::inline_qos(self : DataFragSubmessage) -> Bytes {
 }
 
 ///|
+/// Return the stored payload view without copying it. The returned view shares
+/// the backing bytes with this submessage and keeps them alive.
 pub fn DataFragSubmessage::serialized_payload(
   self : DataFragSubmessage,
-) -> Bytes {
+) -> BytesView {
   self.serialized_payload
 }
 
@@ -188,12 +193,7 @@ pub fn DataFragSubmessage::to_payload(self : DataFragSubmessage) -> Bytes {
   bytes.unsafe_write_uint16_le(26, self.fragment_size)
   bytes.unsafe_write_uint32_le(28, self.sample_size)
   bytes.blit_from_bytes(32, self.inline_qos, 0, inline_qos_length)
-  bytes.blit_from_bytes(
-    32 + inline_qos_length,
-    self.serialized_payload,
-    0,
-    serialized_payload_length,
-  )
+  bytes.blit_from_bytesview(32 + inline_qos_length, self.serialized_payload)
   Bytes::from_array(bytes.unsafe_view(start=0, end=length))
 }
 
@@ -201,7 +201,7 @@ pub fn DataFragSubmessage::to_payload(self : DataFragSubmessage) -> Bytes {
 pub fn DataFragSubmessage::to_submessage(
   self : DataFragSubmessage,
 ) -> Submessage {
-  Submessage::new(DataFrag, self.flags, self.to_payload())
+  Submessage::new(DataFrag, self.flags, self.to_payload().exact_view())
 }
 
 ///|
@@ -314,10 +314,9 @@ pub fn DataFragSubmessage::from_submessage(
       fragments_in_submessage,
       fragment_size,
       sample_size,
-      bytes_from(
-        submessage.payload,
-        payload_offset,
-        submessage.payload.length() - payload_offset,
+      submessage.payload.exact_view(
+        start=payload_offset,
+        end=submessage.payload.length(),
       ),
     ) {
     Ok(value) => value

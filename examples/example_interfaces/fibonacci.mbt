@@ -69,7 +69,7 @@ fn fibonacci_goal_to_cdr_bytes(
 ) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   match fibonacci_goal_write_cdr(goal, writer) {
-    Ok(_) => Ok(writer.to_bytes())
+    Ok(_) => writer.to_bytes()
     Err(message) => Err(message)
   }
 }
@@ -154,7 +154,7 @@ fn fibonacci_result_to_cdr_bytes(
 ) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   match fibonacci_result_write_cdr(result, writer) {
-    Ok(_) => Ok(writer.to_bytes())
+    Ok(_) => writer.to_bytes()
     Err(message) => Err(message)
   }
 }
@@ -204,7 +204,7 @@ fn fibonacci_feedback_to_cdr_bytes(
 ) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   match fibonacci_feedback_write_cdr(feedback, writer) {
-    Ok(_) => Ok(writer.to_bytes())
+    Ok(_) => writer.to_bytes()
     Err(message) => Err(message)
   }
 }

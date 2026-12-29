@@ -1088,17 +1088,22 @@ fn core_publisher_history_retain(
 }
 
 ///|
-/// Publish one serialized payload through every matched remote subscription.
+/// Publish one serialized payload view through every matched remote
+/// subscription.
 ///
 /// The shared publisher sequence number advances once per call even when no
 /// subscription matches. Reliable targets retain the sample for retransmission
 /// and schedule a HEARTBEAT deadline; best-effort targets emit DATA only.
 ///
-/// `now_ms` becomes the source timestamp of the sample.
+/// `now_ms` becomes the source timestamp of the sample. The payload is not
+/// copied: transient-local history retains the view, and reliable targets
+/// retain it in RTPS writer state for retransmission even for volatile
+/// publishers. Pass an exact view of the payload; a subview keeps its entire
+/// backing buffer alive.
 pub fn DdsCore::publish(
   self : DdsCore,
   id : UInt64,
-  payload : Bytes,
+  payload : BytesView,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
   match self.publish_at(id, payload, now_ms) {
@@ -1115,7 +1120,7 @@ pub fn DdsCore::publish(
 fn DdsCore::publish_at(
   self : DdsCore,
   id : UInt64,
-  payload : Bytes,
+  payload : BytesView,
   now_ms : Int64,
   related_sample_identity? : @rtps_core.SampleIdentity,
 ) -> Result[Int64, @errors.RosError] {
@@ -1779,7 +1784,10 @@ fn DdsCore::deliver_subscription_sample(
 ) -> Result[Bool, @errors.RosError] {
   match subscription.role {
     Graph => {
-      match self.handle_graph_subscription_sample(data.serialized_payload()) {
+      match
+        self.handle_graph_subscription_sample(
+          data.serialized_payload().to_owned(),
+        ) {
         Ok(_) => ()
         Err(message) => return Err(message)
       }
@@ -1821,7 +1829,7 @@ fn DdsCore::deliver_subscription_sample(
       } else {
         self.enqueue_sample(
           subscription,
-          data.serialized_payload(),
+          data.serialized_payload().to_owned(),
           info,
           expires_at_ns,
         )

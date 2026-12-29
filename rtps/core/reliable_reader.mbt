@@ -117,7 +117,7 @@ fn ReliableFragmentedSample::accept_fragment(
   if self.inline_qos.length() == 0 && fragment.inline_qos().length() > 0 {
     self.inline_qos = fragment.inline_qos()
   }
-  self.payload.blit_from_bytes(payload_offset, payload, 0, payload.length())
+  self.payload.blit_from_bytesview(payload_offset, payload)
   for offset in 0..<count {
     let index = starting - 1 + offset
     if !self.received[index] {
@@ -143,7 +143,7 @@ fn ReliableFragmentedSample::to_data(
     self.reader_id,
     self.writer_id,
     self.sequence_number,
-    Bytes::from_array(self.payload.exact_view()),
+    Bytes::from_array(self.payload.exact_view()).exact_view(),
   )
   let data = if (self.data_flags & DATA_FLAG_KEY) != 0 {
     data.with_key(data.serialized_payload())

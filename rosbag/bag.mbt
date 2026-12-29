@@ -3,6 +3,10 @@ pub struct BagRecording {
   priv files : Array[BagRecordingFile]
   priv topics : Array[BagTopic]
   priv first_log_time_ns : UInt64?
+  priv message_count : UInt64
+  priv message_start_time_ns : UInt64?
+  priv message_end_time_ns : UInt64?
+  priv topic_message_counts : Array[UInt64]
 }
 
 ///|
@@ -41,23 +45,46 @@ pub async fn scan_bag(path : String) -> Result[BagRecording, @errors.RosError] {
   }
   let files : Array[BagRecordingFile] = []
   let topics : Array[BagTopic] = []
-  let mut first_log_time_ns : UInt64? = None
+  let topic_message_counts : Array[UInt64] = []
+  let mut message_count = 0UL
+  let mut message_start_time_ns : UInt64? = None
+  let mut message_end_time_ns : UInt64? = None
   for file_path in paths {
     let (catalog, identity) = match scan_bag_file(file_path) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    if first_log_time_ns is None {
-      first_log_time_ns = catalog.first_log_time_ns
+    for index in 0..<catalog.topics.length() {
+      if merge_bag_topic(
+          topics,
+          topic_message_counts,
+          catalog.topics[index],
+          catalog.topic_message_counts[index],
+        )
+        is Err(message) {
+        return Err(message)
+      }
     }
-    match
-      merge_bag_topics(topics, catalog.topics.map(fn(topic) { topic.copy() })) {
-      Ok(_) => ()
-      Err(message) => return Err(message)
-    }
+    message_count += catalog.message_count
+    message_start_time_ns = min_time_optional(
+      message_start_time_ns,
+      catalog.message_start_time_ns,
+    )
+    message_end_time_ns = max_time_optional(
+      message_end_time_ns,
+      catalog.message_end_time_ns,
+    )
     files.push({ path: file_path, identity, catalog, })
   }
-  Ok({ files, topics, first_log_time_ns, })
+  Ok({
+    files,
+    topics,
+    first_log_time_ns: message_start_time_ns,
+    message_count,
+    message_start_time_ns,
+    message_end_time_ns,
+    topic_message_counts,
+  })
 }
 
 ///|
@@ -80,7 +107,7 @@ async fn scan_bag_file(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let catalog = match scan_mcap_catalog(reader) {
+  let catalog = match scan_mcap_catalog(reader, file) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -396,42 +423,47 @@ fn decode_yaml_scalar(value : StringView) -> String {
 }
 
 ///|
-fn merge_bag_topics(
+fn merge_bag_topic(
   topics : Array[BagTopic],
-  incoming : Array[BagTopic],
+  topic_message_counts : Array[UInt64],
+  incoming : BagTopic,
+  incoming_message_count : UInt64,
 ) -> Result[Unit, @errors.RosError] {
-  for topic in incoming {
-    match bag_topic_index(topics, topic.name) {
-      Some(index) => {
-        if topics[index].type_name != topic.type_name {
+  match bag_topic_index(topics, incoming.name) {
+    Some(index) => {
+      if topics[index].type_name != incoming.type_name {
+        return Err(
+          @errors.RosError::invalid_data(
+            "ROS topic has more than one message type: " + incoming.name,
+          ),
+        )
+      }
+      let type_hash = incoming.type_hash
+      if type_hash.length() > 0 {
+        let existing_hash = topics[index].type_hash
+        if existing_hash.length() > 0 && existing_hash != type_hash {
           return Err(
             @errors.RosError::invalid_data(
-              "ROS topic has more than one message type: " + topic.name,
+              "ROS topic has conflicting type hashes: " + incoming.name,
             ),
           )
         }
-        let type_hash = topic.type_hash
-        if type_hash.length() > 0 {
-          let existing_hash = topics[index].type_hash
-          if existing_hash.length() > 0 && existing_hash != type_hash {
-            return Err(
-              @errors.RosError::invalid_data(
-                "ROS topic has conflicting type hashes: " + topic.name,
-              ),
-            )
-          }
-          if existing_hash.length() == 0 {
-            topics[index] = { ..topics[index], type_hash, }
-          }
-        }
-        for qos_profile in topic.qos_profiles {
-          let qos_profiles = topics[index].qos_profiles
-          if !qos_profiles.contains(qos_profile) {
-            qos_profiles.push(qos_profile)
-          }
+        if existing_hash.length() == 0 {
+          topics[index] = { ..topics[index], type_hash, }
         }
       }
-      None => topics.push(topic)
+      for qos_profile in incoming.qos_profiles {
+        let qos_profiles = topics[index].qos_profiles
+        if !qos_profiles.contains(qos_profile) {
+          qos_profiles.push(qos_profile)
+        }
+      }
+      topic_message_counts[index] = topic_message_counts[index] +
+        incoming_message_count
+    }
+    None => {
+      topics.push(incoming.copy())
+      topic_message_counts.push(incoming_message_count)
     }
   }
   Ok(())
@@ -447,6 +479,51 @@ pub fn BagRecording::topics(self : BagRecording) -> Array[BagTopic] {
 /// contained messages.
 pub fn BagRecording::first_log_time_ns(self : BagRecording) -> UInt64? {
   self.first_log_time_ns
+}
+
+///|
+/// Number of messages across all files in the recording.
+pub fn BagRecording::message_count(self : BagRecording) -> UInt64 {
+  self.message_count
+}
+
+///|
+/// Earliest message log time in nanoseconds across the recording, or `None`
+/// when the recording contains no messages.
+pub fn BagRecording::message_start_time_ns(self : BagRecording) -> UInt64? {
+  self.message_start_time_ns
+}
+
+///|
+/// Latest message log time in nanoseconds across the recording, or `None` when
+/// the recording contains no messages.
+pub fn BagRecording::message_end_time_ns(self : BagRecording) -> UInt64? {
+  self.message_end_time_ns
+}
+
+///|
+/// Message count for one topic, or `None` when the topic is not in the
+/// recording.
+pub fn BagRecording::topic_message_count(
+  self : BagRecording,
+  topic_name : String,
+) -> UInt64? {
+  match bag_topic_index(self.topics, topic_name) {
+    Some(index) => Some(self.topic_message_counts[index])
+    None => None
+  }
+}
+
+///|
+/// Message counts in recording topic order.
+pub fn BagRecording::topic_message_counts(
+  self : BagRecording,
+) -> Array[(String, UInt64)] {
+  let counts : Array[(String, UInt64)] = []
+  for index in 0..<self.topics.length() {
+    counts.push((self.topics[index].name, self.topic_message_counts[index]))
+  }
+  counts
 }
 
 ///|

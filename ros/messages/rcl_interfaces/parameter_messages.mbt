@@ -71,7 +71,7 @@ pub fn RosParameterSetResult::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -180,7 +180,7 @@ pub fn RosParameterListResult::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -298,7 +298,7 @@ pub fn RosParameterFloatingPointRange::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -414,7 +414,7 @@ pub fn RosParameterIntegerRange::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -672,7 +672,7 @@ pub fn RosParameterDescriptor::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|

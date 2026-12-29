@@ -68,7 +68,7 @@ fn ServiceDefinition::generate_code(
     response +
     "\n///|\n" +
     "pub const " +
-    moon_message_type_name(self.service_name) +
+    rosidl_moon_constant_type_name(self.service_name) +
     "_TYPE_HASH : String = \"" +
     service_type_hash +
     "\"\n",
@@ -252,7 +252,7 @@ fn MessageDefinition::generate_code(
   output += "  if self.write_cdr(writer) is Err(message) {\n"
   output += "    return Err(message)\n"
   output += "  }\n"
-  output += "  Ok(writer.to_bytes())\n}\n\n"
+  output += "  writer.to_bytes()\n}\n\n"
   output += "///|\n"
   output += "pub fn " +
     moon_name +

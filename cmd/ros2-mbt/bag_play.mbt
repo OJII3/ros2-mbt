@@ -148,11 +148,11 @@ fn qos_profile_uses_transient_local(profile : String) -> Bool {
 fn publish_bag_message(
   publishers : Array[BagPlaybackPublisher],
   topic_name : String,
-  payload : Bytes,
+  payload : BytesView,
 ) -> Result[Unit, @errors.RosError] {
   for target in publishers {
     if target.topic_name == topic_name {
-      return target.publisher.publish(payload)
+      return target.publisher.publish_view(payload)
     }
   }
   Err(

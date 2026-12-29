@@ -7,7 +7,7 @@ fn append_sequence_number_le(bytes : Array[Byte], value : Int64) -> Unit {
 
 ///|
 fn read_sequence_number(
-  input : Bytes,
+  input : BytesView,
   offset : Int32,
   little_endian : Bool,
 ) -> Int64 {

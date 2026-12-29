@@ -79,7 +79,7 @@ pub fn BoundedString::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|

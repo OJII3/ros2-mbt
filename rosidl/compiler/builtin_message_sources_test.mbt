@@ -15,10 +15,7 @@ test "synthetic service message sources parse through the message parser" {
     "ServiceEventInfo",
     @compiler.builtin_message_source("service_msgs", "ServiceEventInfo").unwrap(),
     nested_types=[
-      @compiler.MessageTypeReference::new(
-        "builtin_interfaces/msg/Time",
-        @compiler.moon_message_type_name("Time"),
-      ),
+      @compiler.MessageTypeReference::new("builtin_interfaces/msg/Time"),
     ],
   ).unwrap()
   assert_eq(info.fields().length(), 4)

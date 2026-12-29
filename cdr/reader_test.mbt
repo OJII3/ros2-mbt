@@ -8,7 +8,7 @@ test "CDR reader round trips primitive values" {
   writer.write_i64(-123456789L)
   writer.write_f32(1.5F)
   writer.write_f64(-2.5)
-  let reader = match @cdr.Reader::from_bytes(writer.to_bytes()) {
+  let reader = match @cdr.Reader::from_bytes(writer.to_bytes().unwrap()) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -56,7 +56,7 @@ test "CDR signed 8-bit and MoonBit-sized 16-bit helpers" {
   writer.write_i8(-2)
   writer.write_i16_int(-1234)
   writer.write_u16_uint(54321U)
-  let reader = match @cdr.Reader::from_bytes(writer.to_bytes()) {
+  let reader = match @cdr.Reader::from_bytes(writer.to_bytes().unwrap()) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -69,7 +69,7 @@ test "CDR signed 8-bit and MoonBit-sized 16-bit helpers" {
 test "CDR reader copies byte arrays into mutable arrays" {
   let writer = @cdr.Writer::new()
   writer.write_byte_array(b"\x01\x02\x03")
-  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let reader = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_eq(reader.read_byte_array_to_array(3), Ok([1, 2, 3]))
   assert_eq(reader.remaining(), 0)
 
@@ -83,7 +83,7 @@ test "CDR reader round trips strings and sequences" {
   let writer = @cdr.Writer::new()
   writer.write_string("こんにちは")
   writer.write_byte_sequence(b"\x01\x02\x03")
-  let reader = match @cdr.Reader::from_bytes(writer.to_bytes()) {
+  let reader = match @cdr.Reader::from_bytes(writer.to_bytes().unwrap()) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -105,10 +105,10 @@ test "CDR reader decodes widened UTF-16 wide strings" {
 test "CDR reader enforces bounded wide-string code-unit counts" {
   let writer = @cdr.Writer::new()
   writer.write_wstring("🙂").unwrap()
-  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let reader = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_true(reader.read_bounded_wstring(1) is Err(_))
 
-  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let reader = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_eq(reader.read_bounded_wstring(2), Ok("🙂"))
   assert_eq(reader.remaining(), 0)
 }
@@ -130,10 +130,10 @@ test "CDR reader rejects malformed widened UTF-16 wide strings" {
 test "CDR reader enforces bounded string character counts" {
   let writer = @cdr.Writer::new()
   writer.write_string("猫犬")
-  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let reader = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_true(reader.read_bounded_string(1) is Err(_))
 
-  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let reader = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_eq(reader.read_bounded_string(2), Ok("猫犬"))
   assert_eq(reader.remaining(), 0)
 }
@@ -220,7 +220,7 @@ test "CDR reader reports its position and advances on success" {
   let writer = @cdr.Writer::new()
   writer.write_u32(7U)
   writer.write_string("hi")
-  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let reader = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_eq(reader.offset(), 4)
   assert_eq(reader.read_u32(), Ok(7U))
   assert_eq(reader.offset(), 8)
@@ -272,7 +272,7 @@ test "CDR reader restores its position when a string read fails" {
 
   let writer = @cdr.Writer::new()
   writer.write_string("猫犬")
-  let over_bound = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let over_bound = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_true(over_bound.read_bounded_string(1) is Err(_))
   assert_eq(over_bound.offset(), 4)
   assert_eq(over_bound.read_bounded_string(2), Ok("猫犬"))
@@ -303,7 +303,7 @@ test "CDR reader restores its position when a sequence or wide string fails" {
 
   let writer = @cdr.Writer::new()
   writer.write_wstring("🙂").unwrap()
-  let over_bound = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let over_bound = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_true(over_bound.read_bounded_wstring(1) is Err(_))
   assert_eq(over_bound.offset(), 4)
   assert_eq(over_bound.read_bounded_wstring(2), Ok("🙂"))
@@ -313,10 +313,10 @@ test "CDR reader restores its position when a sequence or wide string fails" {
 test "CDR reader reads a payload that is a view into a larger buffer" {
   let buffer = @cdr.Writer::new()
   buffer.write_u32(1U)
-  let prefix = buffer.to_bytes()
+  let prefix = buffer.to_bytes().unwrap()
   let payload = @cdr.Writer::new()
   payload.write_u32(42U)
-  let encoded = payload.to_bytes()
+  let encoded = payload.to_bytes().unwrap()
   let combined = Buffer()
   combined.write_bytesview(prefix.exact_view())
   combined.write_bytesview(encoded.exact_view())

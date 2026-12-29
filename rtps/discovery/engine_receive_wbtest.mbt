@@ -248,7 +248,7 @@ fn engine_test_seed_remote(
     (1 : Int32).to_uint16(),
     (4 : Int32).to_uint16(),
     8U,
-    b"abcd",
+    b"abcd".exact_view(),
   ).unwrap()
   ignore(engine_test_receive(engine, remote, fragment.to_submessage(), 0L))
   let kind = SedpEndpointKind::Publication
@@ -463,7 +463,7 @@ test "malformed destination preserves earlier effects and suppresses ambiguous r
   message.add(
     engine_test_data(engine_test_endpoint(remote, 1), 1L).to_submessage(),
   )
-  message.add(@core.Submessage::new(InfoDestination, 1, b"short"))
+  message.add(@core.Submessage::new(InfoDestination, 1, b"short".exact_view()))
   message.add(
     engine_test_data(engine_test_endpoint(remote, 2), 2L).to_submessage(),
   )
@@ -956,7 +956,7 @@ test "a rejected submessage does not stop later submessages in the same datagram
       (1 : Int32).to_uint16(),
       (2 : Int32).to_uint16(),
       2U,
-      b"ab",
+      b"ab".exact_view(),
     )
     .unwrap()
     .to_submessage(),

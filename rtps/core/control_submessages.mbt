@@ -376,7 +376,7 @@ fn reliability_append_i64(bytes : Array[Byte], value : Int64) -> Unit {
 
 ///|
 fn reliability_read_i64(
-  input : Bytes,
+  input : BytesView,
   offset : Int32,
   little_endian : Bool,
 ) -> Int64 {
@@ -402,7 +402,7 @@ pub fn HeartbeatSubmessage::to_payload(self : HeartbeatSubmessage) -> Bytes {
 pub fn HeartbeatSubmessage::to_submessage(
   self : HeartbeatSubmessage,
 ) -> Submessage {
-  Submessage::new(Heartbeat, self.flags, self.to_payload())
+  Submessage::new(Heartbeat, self.flags, self.to_payload().exact_view())
 }
 
 ///|
@@ -480,7 +480,7 @@ pub fn AckNackSubmessage::to_payload(self : AckNackSubmessage) -> Bytes {
 
 ///|
 pub fn AckNackSubmessage::to_submessage(self : AckNackSubmessage) -> Submessage {
-  Submessage::new(AckNack, self.flags, self.to_payload())
+  Submessage::new(AckNack, self.flags, self.to_payload().exact_view())
 }
 
 ///|
@@ -578,7 +578,7 @@ pub fn GapSubmessage::to_payload(self : GapSubmessage) -> Bytes {
 
 ///|
 pub fn GapSubmessage::to_submessage(self : GapSubmessage) -> Submessage {
-  Submessage::new(Gap, self.flags, self.to_payload())
+  Submessage::new(Gap, self.flags, self.to_payload().exact_view())
 }
 
 ///|

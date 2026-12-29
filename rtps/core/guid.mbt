@@ -105,12 +105,12 @@ pub fn EntityId::from_bytes(
       @errors.RosError::protocol("an RTPS entity identifier is 4 bytes"),
     )
   }
-  EntityId::new(bytes_from(input, 0, 3), input[3])
+  EntityId::new(bytes_from(input.exact_view(), 0, 3), input[3])
 }
 
 ///|
 fn EntityId::from_bytes_at(
-  input : Bytes,
+  input : BytesView,
   offset : Int32,
 ) -> Result[EntityId, @errors.RosError] {
   EntityId::new(bytes_from(input, offset, 3), input[offset + 3])
@@ -144,11 +144,12 @@ pub fn Guid::from_bytes(input : Bytes) -> Result[Guid, @errors.RosError] {
   if input.length() != 16 {
     return Err(@errors.RosError::protocol("an RTPS GUID is 16 bytes"))
   }
-  let prefix = match GuidPrefix::new(bytes_from(input, 0, 12)) {
+  let prefix = match GuidPrefix::new(bytes_from(input.exact_view(), 0, 12)) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let entity_id = match EntityId::from_bytes(bytes_from(input, 12, 4)) {
+  let entity_id = match
+    EntityId::from_bytes(bytes_from(input.exact_view(), 12, 4)) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

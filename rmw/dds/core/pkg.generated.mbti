@@ -88,7 +88,7 @@ pub fn DdsCore::on_datagram(Self, CoreSocket, @OJII3/ros2-mbt/rtps/core.Locator,
 pub fn DdsCore::on_deadline(Self, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::on_effect_result(Self, UInt64, Result[Unit, @errors.RosError], Int64) -> Unit
 pub fn DdsCore::participant_guid(Self) -> @OJII3/ros2-mbt/rtps/core.Guid
-pub fn DdsCore::publish(Self, UInt64, Bytes, Int64) -> Result[Unit, @errors.RosError]
+pub fn DdsCore::publish(Self, UInt64, BytesView, Int64) -> Result[Unit, @errors.RosError]
 pub fn DdsCore::publisher_count(Self) -> Int32
 pub fn DdsCore::publisher_gid(Self, UInt64) -> Result[@OJII3/ros2-mbt/rtps/core.Guid, @errors.RosError]
 pub fn DdsCore::publisher_history_length(Self, UInt64) -> Result[Int32, @errors.RosError]

@@ -35,7 +35,7 @@ pub struct DataSubmessage {
   writer_id : EntityId
   writer_sequence_number : Int64
   inline_qos : Bytes
-  serialized_payload : Bytes
+  priv serialized_payload : BytesView
 }
 
 ///|
@@ -45,11 +45,14 @@ pub extend DataSubmessage with Eq::{not_equal, equal}
 pub extend DataSubmessage with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
+/// Store `serialized_payload` as a view without copying it. The view keeps the
+/// backing bytes alive, and later changes to those bytes are visible through
+/// `serialized_payload` and `to_payload`.
 pub fn DataSubmessage::new(
   reader_id : EntityId,
   writer_id : EntityId,
   writer_sequence_number : Int64,
-  serialized_payload : Bytes,
+  serialized_payload : BytesView,
 ) -> DataSubmessage {
   {
     flags: DATA_FLAG_LITTLE_ENDIAN | DATA_FLAG_DATA,
@@ -77,9 +80,12 @@ pub fn DataSubmessage::with_inline_qos(
 }
 
 ///|
+/// Replace the payload with a key view without copying it. The view keeps the
+/// backing bytes alive, and later changes to those bytes are visible through
+/// `serialized_payload` and `to_payload`.
 pub fn DataSubmessage::with_key(
   self : DataSubmessage,
-  serialized_key : Bytes,
+  serialized_key : BytesView,
 ) -> DataSubmessage {
   {
     ..self,
@@ -153,7 +159,9 @@ pub fn DataSubmessage::inline_qos(self : DataSubmessage) -> Bytes {
 }
 
 ///|
-pub fn DataSubmessage::serialized_payload(self : DataSubmessage) -> Bytes {
+/// Return the stored payload view without copying it. The returned view shares
+/// the backing bytes with this submessage and keeps them alive.
+pub fn DataSubmessage::serialized_payload(self : DataSubmessage) -> BytesView {
   self.serialized_payload
 }
 
@@ -209,7 +217,7 @@ pub fn DataSubmessage::status_info(
           ),
         )
       } else {
-        Ok(Some(read_u32_le(value, 0)))
+        Ok(Some(read_u32_le(value.exact_view(), 0)))
       }
     None => Ok(None)
   }
@@ -251,18 +259,13 @@ pub fn DataSubmessage::to_payload(self : DataSubmessage) -> Bytes {
   bytes.unsafe_write_uint32_le(12, (sequence_number >> 32).to_uint())
   bytes.unsafe_write_uint32_le(16, sequence_number.to_uint())
   bytes.blit_from_bytes(20, self.inline_qos, 0, inline_qos_length)
-  bytes.blit_from_bytes(
-    20 + inline_qos_length,
-    self.serialized_payload,
-    0,
-    serialized_payload_length,
-  )
+  bytes.blit_from_bytesview(20 + inline_qos_length, self.serialized_payload)
   Bytes::from_array(bytes.unsafe_view(start=0, end=length))
 }
 
 ///|
 pub fn DataSubmessage::to_submessage(self : DataSubmessage) -> Submessage {
-  Submessage::new(Data, self.flags, self.to_payload())
+  Submessage::new(Data, self.flags, self.to_payload().exact_view())
 }
 
 ///|
@@ -278,7 +281,7 @@ pub fn DataSubmessage::to_message(
 
 ///|
 fn data_inline_qos_from_payload(
-  payload : Bytes,
+  payload : BytesView,
   offset : Int32,
   little_endian : Bool,
 ) -> Result[(Bytes, Int32), @errors.RosError] {
@@ -388,10 +391,9 @@ pub fn DataSubmessage::from_submessage(
     writer_id,
     writer_sequence_number: sequence_number,
     inline_qos,
-    serialized_payload: bytes_from(
-      submessage.payload,
-      payload_offset,
-      submessage.payload.length() - payload_offset,
+    serialized_payload: submessage.payload.exact_view(
+      start=payload_offset,
+      end=submessage.payload.length(),
     ),
   })
 }

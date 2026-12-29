@@ -36,7 +36,7 @@ test "RTPS header rejects invalid input" {
 
 ///|
 test "RTPS submessage round trip" {
-  let submessage = @core.Submessage::new(Data, 0, b"payload").little_endian()
+  let submessage = @core.Submessage::new(Data, 0, b"payload".exact_view()).little_endian()
   let encoded = match submessage.to_bytes() {
     Ok(value) => value
     Err(message) => fail(message.to_string())
@@ -49,7 +49,7 @@ test "RTPS submessage round trip" {
   assert_eq(consumed, encoded.length())
   assert_eq(decoded.id, Data)
   assert_eq(decoded.flags.to_int(), 1)
-  assert_eq(decoded.payload, b"payload")
+  assert_eq(decoded.payload().to_owned(), b"payload")
 }
 
 ///|
@@ -103,5 +103,5 @@ test "RTPS final submessage with zero length consumes the remainder" {
   }
   assert_eq(message.submessages().length(), 1)
   assert_eq(message.submessages()[0].id(), Data)
-  assert_eq(message.submessages()[0].payload.length(), 20)
+  assert_eq(message.submessages()[0].payload().length(), 20)
 }

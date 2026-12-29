@@ -50,7 +50,7 @@ pub fn AddTwoIntsRequest::to_cdr_bytes(
 ) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   match self.write_cdr(writer) {
-    Ok(_) => Ok(writer.to_bytes())
+    Ok(_) => writer.to_bytes()
     Err(message) => Err(message)
   }
 }
@@ -135,7 +135,7 @@ pub fn AddTwoIntsResponse::to_cdr_bytes(
 ) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   match self.write_cdr(writer) {
-    Ok(_) => Ok(writer.to_bytes())
+    Ok(_) => writer.to_bytes()
     Err(message) => Err(message)
   }
 }

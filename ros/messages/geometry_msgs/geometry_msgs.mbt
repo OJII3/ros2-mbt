@@ -84,7 +84,7 @@ pub fn Vector3::to_cdr_bytes(self : Vector3) -> Result[Bytes, @errors.RosError] 
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -175,7 +175,7 @@ pub fn Twist::to_cdr_bytes(self : Twist) -> Result[Bytes, @errors.RosError] {
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -282,7 +282,7 @@ pub fn Point::to_cdr_bytes(self : Point) -> Result[Bytes, @errors.RosError] {
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -411,7 +411,7 @@ pub fn Quaternion::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -507,7 +507,7 @@ pub fn Pose::to_cdr_bytes(self : Pose) -> Result[Bytes, @errors.RosError] {
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -612,7 +612,7 @@ pub fn Transform::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -735,7 +735,7 @@ pub fn TransformStamped::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -839,7 +839,7 @@ pub fn PoseStamped::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -953,7 +953,7 @@ pub fn PoseWithCovariance::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -1127,7 +1127,7 @@ pub fn TwistWithCovariance::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|

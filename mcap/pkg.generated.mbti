@@ -3,10 +3,16 @@ package "OJII3/ros2-mbt/mcap"
 
 import {
   "OJII3/ros2-mbt/errors",
+  "moonbitlang/core/async/fs",
   "moonbitlang/core/async/io",
 }
 
 // Values
+pub async fn read_chunk_data(@fs.File, ChunkIndex) -> Result[ChunkData, @errors.RosError]
+
+pub async fn read_data_index(@fs.File) -> Result[DataIndex?, @errors.RosError]
+
+pub async fn read_summary(@fs.File) -> Result[Summary?, @errors.RosError]
 
 // Errors
 
@@ -19,6 +25,59 @@ pub struct Channel {
   metadata : Array[(String, String)]
 }
 
+pub struct ChunkData {
+  records_offset : Int64
+  records_length : Int64
+  message_indexes : Array[MessageIndex]
+  messages : Array[IndexedMessage]
+  schemas : Array[Schema]
+  channels : Array[Channel]
+  metadata : Array[Metadata]
+  entries : Array[ChunkEntry]
+  fully_indexed : Bool
+}
+
+pub enum ChunkEntry {
+  SchemaRecord(Schema)
+  ChannelRecord(Channel)
+  MessageRecord(IndexedMessage)
+  MetadataRecord(Metadata)
+}
+
+pub struct ChunkIndex {
+  message_start_time_ns : UInt64
+  message_end_time_ns : UInt64
+  chunk_start_offset : Int64
+  chunk_length : Int64
+  message_index_offsets : Map[UInt16, Int64]
+  message_index_length : Int64
+  compression : String
+  compressed_size : Int64
+  uncompressed_size : Int64
+}
+
+pub struct DataIndex {
+  schemas : Map[UInt16, Schema]
+  channels : Map[UInt16, Channel]
+  metadata : Array[Metadata]
+  chunk_count : UInt32
+  unchunked_message_count : UInt64
+  entries : Array[DataSectionEntry]
+}
+
+pub enum DataSectionEntry {
+  Schema(UInt16)
+  Channel(UInt16)
+  Chunk(Int64)
+}
+
+pub struct IndexedMessage {
+  channel_id : UInt16
+  log_time_ns : UInt64
+  payload_offset : Int64
+  payload_length : Int32
+}
+
 pub struct Message {
   channel_id : UInt16
   sequence : UInt32
@@ -28,9 +87,20 @@ pub struct Message {
   data_offset : Int64
 }
 
+pub struct MessageIndex {
+  channel_id : UInt16
+  records : Array[(UInt64, Int64)]
+}
+
 pub struct Metadata {
   name : String
   entries : Array[(String, String)]
+}
+
+pub struct MetadataIndex {
+  offset : Int64
+  length : Int64
+  name : String
 }
 
 pub struct Reader {
@@ -56,6 +126,26 @@ pub struct Schema {
   name : String
   encoding : String
   data : Bytes
+}
+
+pub struct Statistics {
+  message_count : UInt64
+  schema_count : UInt16
+  channel_count : UInt32
+  attachment_count : UInt32
+  metadata_count : UInt32
+  chunk_count : UInt32
+  message_start_time_ns : UInt64
+  message_end_time_ns : UInt64
+  channel_message_counts : Map[UInt16, UInt64]
+}
+
+pub struct Summary {
+  schemas : Map[UInt16, Schema]
+  channels : Map[UInt16, Channel]
+  chunk_indexes : Array[ChunkIndex]
+  statistics : Statistics?
+  metadata_indexes : Array[MetadataIndex]
 }
 
 // Type aliases

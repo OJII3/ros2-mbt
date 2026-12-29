@@ -107,11 +107,9 @@ pub fn Message::to_bytes(self : Message) -> Result[Bytes, @errors.RosError] {
     } else {
       bytes.unsafe_write_uint16_be(offset + 2, payload_length.to_uint16())
     }
-    bytes.blit_from_bytes(
+    bytes.blit_from_bytesview(
       offset + SUBMESSAGE_HEADER_LENGTH,
       submessage.payload,
-      0,
-      payload_length,
     )
     offset += SUBMESSAGE_HEADER_LENGTH + payload_length
     if index + 1 < self.submessages.length() {
@@ -129,15 +127,19 @@ pub fn Message::to_bytes(self : Message) -> Result[Bytes, @errors.RosError] {
 }
 
 ///|
+/// Parse a datagram while keeping views into `input`. No submessage payload is
+/// copied: later changes to the underlying input bytes are reflected by the
+/// message, and every submessage keeps the entire input datagram alive.
 pub fn Message::from_bytes(input : Bytes) -> Result[Message, @errors.RosError] {
   let header = match Header::from_bytes(input) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
   let message = Message::new(header)
+  let view = input.exact_view()
   let mut offset = HEADER_LENGTH
-  while offset < input.length() {
-    let parsed = match Submessage::from_bytes_at(input, offset) {
+  while offset < view.length() {
+    let parsed = match Submessage::from_bytes_at(view, offset) {
       Ok(value) => value
       Err(message) => return Err(message)
     }

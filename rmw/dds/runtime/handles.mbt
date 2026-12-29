@@ -32,7 +32,7 @@ fn PublisherHandle::ensure_active(
 ///|
 fn publisher_publish_impl(
   self : PublisherHandle,
-  payload : Bytes,
+  payload : BytesView,
 ) -> Result[Unit, @errors.RosError] {
   match self.ensure_active() {
     Ok(_) => ()
@@ -50,11 +50,13 @@ fn publisher_publish_impl(
 }
 
 ///|
-/// Publish one serialized payload. The core advances immediately and its
-/// effects are sent by the driver in FIFO order.
+/// Publish one serialized payload view. The core advances immediately and its
+/// effects are sent by the driver in FIFO order. The payload is not copied and
+/// its backing bytes are retained by writer state or history, so pass an exact
+/// view; a subview may keep the entire backing buffer alive.
 pub fn PublisherHandle::publish(
   self : PublisherHandle,
-  payload : Bytes,
+  payload : BytesView,
 ) -> Result[Unit, @errors.RosError] {
   publisher_publish_impl(self, payload)
 }
@@ -1053,7 +1055,7 @@ pub fn ServiceHandle::is_active(self : ServiceHandle) -> Bool {
 
 ///|
 pub impl @rmw.Publisher for PublisherHandle with fn publish(self, payload) {
-  publisher_publish_impl(self, payload)
+  publisher_publish_impl(self, payload.exact_view())
 }
 
 ///|

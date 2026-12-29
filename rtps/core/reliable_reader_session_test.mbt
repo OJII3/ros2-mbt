@@ -49,7 +49,12 @@ test "reliable reader session state queues accepted DATA with its source" {
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
   let state = session_test_state(reader_id, writer_id)
   let source = session_test_locator(0x7F000001U, 12345U)
-  let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"payload")
+  let data = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    b"payload".exact_view(),
+  )
   let message = data.to_message(
     session_test_prefix(),
     @core.VendorId::new(1, 15),
@@ -62,7 +67,7 @@ test "reliable reader session state queues accepted DATA with its source" {
   let pending = state.drain_pending_samples()
   assert_eq(pending.length(), 1)
   let (sample, sample_source) = pending[0]
-  assert_eq(sample.serialized_payload(), b"payload")
+  assert_eq(sample.serialized_payload().to_owned(), b"payload")
   assert_eq(sample_source, source)
   assert_eq(state.pending_sample_count(), 0)
   let duplicate = state.process_message(message, source)
@@ -77,7 +82,12 @@ test "reliable reader session state generates ACKNACK for HEARTBEAT" {
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
   let state = session_test_state(reader_id, writer_id)
   let source = session_test_locator(0x7F000001U, 12345U)
-  let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"payload")
+  let data = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    b"payload".exact_view(),
+  )
   ignore(
     state.process_message(
       data.to_message(session_test_prefix(), @core.VendorId::new(1, 15)),
@@ -178,10 +188,10 @@ test "reliable reader session state queues DATA in order and ignores HEARTBEAT d
     @core.Header::new(session_test_prefix(), @core.VendorId::new(1, 15)),
   )
   message.add(
-    @core.DataSubmessage::new(reader_id, writer_id, 1L, b"first").to_submessage(),
+    @core.DataSubmessage::new(reader_id, writer_id, 1L, b"first".exact_view()).to_submessage(),
   )
   message.add(
-    @core.DataSubmessage::new(reader_id, writer_id, 2L, b"second").to_submessage(),
+    @core.DataSubmessage::new(reader_id, writer_id, 2L, b"second".exact_view()).to_submessage(),
   )
   message.add(
     @core.HeartbeatSubmessage::new(reader_id, writer_id, 1L, 2L, 1U)
@@ -193,8 +203,8 @@ test "reliable reader session state queues DATA in order and ignores HEARTBEAT d
   assert_eq(outcome.control_messages().length(), 1)
   let samples = state.drain_pending_samples()
   assert_eq(samples.length(), 2)
-  assert_eq(samples[0].0.serialized_payload(), b"first")
-  assert_eq(samples[1].0.serialized_payload(), b"second")
+  assert_eq(samples[0].0.serialized_payload().to_owned(), b"first")
+  assert_eq(samples[1].0.serialized_payload().to_owned(), b"second")
   assert_eq(samples[0].1, source)
   assert_eq(state.pending_sample_count(), 0)
 }
@@ -205,7 +215,12 @@ test "reliable reader session state counts pending samples across messages" {
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
   let state = session_test_state(reader_id, writer_id)
   let source = session_test_locator(0x7F000001U, 12345U)
-  let first = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"first")
+  let first = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    b"first".exact_view(),
+  )
   ignore(
     state.process_message(
       first.to_message(session_test_prefix(), @core.VendorId::new(1, 15)),
@@ -213,7 +228,12 @@ test "reliable reader session state counts pending samples across messages" {
     ),
   )
   assert_eq(state.pending_sample_count(), 1)
-  let second = @core.DataSubmessage::new(reader_id, writer_id, 2L, b"second")
+  let second = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    2L,
+    b"second".exact_view(),
+  )
   let second_message = second.to_message(
     session_test_prefix(),
     @core.VendorId::new(1, 15),
@@ -234,7 +254,12 @@ test "reliable reader session state filters prefix and destination" {
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
   let state = session_test_state(reader_id, writer_id)
   let source = session_test_locator(0x7F000001U, 12345U)
-  let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"payload")
+  let data = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    b"payload".exact_view(),
+  )
   let other_prefix = session_test_other_prefix()
   ignore(
     state.process_message(
@@ -277,7 +302,7 @@ test "reliable reader session state reassembles DATA_FRAG" {
       1U.to_uint16(),
       4U.to_uint16(),
       10U,
-      b"abcd",
+      b"abcd".exact_view(),
     ).unwrap(),
     @core.DataFragSubmessage::new(
       reader_id,
@@ -287,7 +312,7 @@ test "reliable reader session state reassembles DATA_FRAG" {
       1U.to_uint16(),
       4U.to_uint16(),
       10U,
-      b"efgh",
+      b"efgh".exact_view(),
     ).unwrap(),
     @core.DataFragSubmessage::new(
       reader_id,
@@ -297,7 +322,7 @@ test "reliable reader session state reassembles DATA_FRAG" {
       1U.to_uint16(),
       4U.to_uint16(),
       10U,
-      b"ij",
+      b"ij".exact_view(),
     ).unwrap(),
   ]
   let mut pending = 0
@@ -314,7 +339,7 @@ test "reliable reader session state reassembles DATA_FRAG" {
   assert_eq(drained.length(), 1)
   let (data, _) = drained[0]
   assert_eq(data.writer_sequence_number(), 4L)
-  assert_eq(data.serialized_payload(), b"abcdefghij")
+  assert_eq(data.serialized_payload().to_owned(), b"abcdefghij")
 }
 
 ///|
@@ -329,10 +354,10 @@ test "reliable reader session accepts only addressed DATA and DATA_FRAG" {
   let source = session_test_locator(0x7F000001U, 12345U)
   let mixed = @core.Message::new(@core.Header::new(prefix, vendor))
   mixed.add(
-    @core.DataSubmessage::new(other_reader_id, writer_id, 1L, b"x").to_submessage(),
+    @core.DataSubmessage::new(other_reader_id, writer_id, 1L, b"x".exact_view()).to_submessage(),
   )
   mixed.add(
-    @core.DataSubmessage::new(reader_id, other_writer_id, 2L, b"x").to_submessage(),
+    @core.DataSubmessage::new(reader_id, other_writer_id, 2L, b"x".exact_view()).to_submessage(),
   )
   mixed.add(
     @core.DataFragSubmessage::new(
@@ -343,7 +368,7 @@ test "reliable reader session accepts only addressed DATA and DATA_FRAG" {
       1U.to_uint16(),
       4U.to_uint16(),
       4U,
-      b"abcd",
+      b"abcd".exact_view(),
     )
     .unwrap()
     .to_submessage(),
@@ -357,7 +382,7 @@ test "reliable reader session accepts only addressed DATA and DATA_FRAG" {
       1U.to_uint16(),
       4U.to_uint16(),
       4U,
-      b"abcd",
+      b"abcd".exact_view(),
     )
     .unwrap()
     .to_submessage(),
@@ -372,7 +397,7 @@ test "reliable reader session accepts only addressed DATA and DATA_FRAG" {
     .unwrap()
     .to_submessage(),
   )
-  mixed.add(@core.Submessage::new(Data, 0x01, b"short"))
+  mixed.add(@core.Submessage::new(Data, 0x01, b"short".exact_view()))
   let outcome = state.process_message(mixed, source)
   assert_true(outcome.error() is None)
   assert_eq(outcome.control_messages().length(), 0)
@@ -383,7 +408,7 @@ test "reliable reader session accepts only addressed DATA and DATA_FRAG" {
     @core.Header::new(session_test_other_prefix(), vendor),
   )
   wrong_prefix.add(
-    @core.DataSubmessage::new(reader_id, writer_id, 7L, b"payload").to_submessage(),
+    @core.DataSubmessage::new(reader_id, writer_id, 7L, b"payload".exact_view()).to_submessage(),
   )
   wrong_prefix.add(
     @core.HeartbeatSubmessage::new(reader_id, writer_id, 1L, 7L, 1U)
@@ -402,7 +427,7 @@ test "reliable reader session accepts only addressed DATA and DATA_FRAG" {
     @core.InfoDestinationSubmessage::new(session_test_other_prefix()).to_submessage(),
   )
   foreign_destination.add(
-    @core.DataSubmessage::new(reader_id, writer_id, 8L, b"payload").to_submessage(),
+    @core.DataSubmessage::new(reader_id, writer_id, 8L, b"payload".exact_view()).to_submessage(),
   )
   ignore(state.process_message(foreign_destination, source))
   assert_eq(state.pending_sample_count(), 0)
@@ -412,14 +437,19 @@ test "reliable reader session accepts only addressed DATA and DATA_FRAG" {
       @core.EntityId::unknown(),
       writer_id,
       9L,
-      b"payload",
+      b"payload".exact_view(),
     ).to_submessage(),
   )
   ignore(state.process_message(multicast, source))
   assert_eq(state.pending_sample_count(), 1)
   let sync = @core.Message::new(@core.Header::new(prefix, vendor))
   sync.add(
-    @core.DataSubmessage::new(reader_id, writer_id, 10L, b"payload").to_submessage(),
+    @core.DataSubmessage::new(
+      reader_id,
+      writer_id,
+      10L,
+      b"payload".exact_view(),
+    ).to_submessage(),
   )
   ignore(state.process_message(sync, source))
   assert_eq(state.pending_sample_count(), 2)

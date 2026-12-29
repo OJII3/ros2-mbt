@@ -1359,6 +1359,75 @@ async test "executor service handler serves a request" {
 }
 
 ///|
+async test "RosNodePublisher::publish_view delivers the same payload as publish" {
+  @async.with_timeout(10000, async fn() {
+    let talker = test_node(70U, "/publish_view", "talker")
+    let listener = test_node(70U, "/publish_view", "listener")
+    let topic = @ros_endpoints.RosTopic::from_name(
+      "/publish_view_chatter", "std_msgs", "msg", "String",
+    ).unwrap()
+    let publisher = talker
+      .create_publisher(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let received : Array[Bytes] = []
+    let executor = Executor::new()
+    executor.add_node(talker).unwrap()
+    executor.add_node(listener).unwrap()
+    let subscription = listener
+      .create_subscription(
+        topic,
+        TEST_TYPE_HASH,
+        fn(payload : Bytes) { Ok(payload) },
+        fn(payload : Bytes) {
+          received.push(payload)
+          Ok(())
+        },
+        qos=@rmw.Qos::reliable(depth=4),
+      )
+      .unwrap()
+    let mut spin_done = false
+    let mut spin_result : Result[Unit, @errors.RosError] = Ok(())
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=true) <| () => {
+        spin_result = executor.spin()
+        spin_done = true
+      }
+      test_wait_executor_running(executor)
+      assert_true(
+        test_wait_until(fn() {
+          publisher.subscriber_count() >= 1 &&
+          test_subscription_matched(subscription)
+        }),
+      )
+      publisher.publish(b"hello").unwrap()
+      let backing = b"\x00\x00view payload"
+      publisher
+      .publish_view(backing.exact_view(start=2, end=backing.length()))
+      .unwrap()
+      assert_true(test_wait_until(fn() { received.length() >= 2 }))
+      assert_eq(publisher.cancel(), Ok(()))
+      match publisher.publish_view(b"inactive") {
+        Ok(_) => fail("publish_view on a cancelled publisher must fail")
+        Err(error) => assert_eq(error.kind(), InvalidState)
+      }
+      executor.shutdown()
+      while !spin_done {
+        @async.sleep(1)
+      }
+    }
+    assert_eq(spin_result, Ok(()))
+    assert_eq(received, [b"hello", b"view payload"])
+    ignore(talker.close())
+    ignore(listener.close())
+  })
+}
+
+///|
 async test "executor service handler errors reach callback errors" {
   @async.with_timeout(10000, async fn() {
     let server_node = test_node(

@@ -137,13 +137,19 @@ fn ActionDefinition::protocol_messages(
   let goal_name = self.goal.type_name()
   let result_name = self.result.type_name()
   let feedback_name = self.feedback.type_name()
-  let uuid_reference = MessageTypeReference::new(uuid_ros_type, uuid_moon_type)
-  let time_reference = MessageTypeReference::new(time_ros_type, time_moon_type)
-  let goal_reference = MessageTypeReference::new(goal_name, goal_name)
-  let result_reference = MessageTypeReference::new(result_name, result_name)
-  let feedback_reference = MessageTypeReference::new(
-    feedback_name, feedback_name,
-  )
+  let uuid_reference = match
+    MessageTypeReference::new(uuid_ros_type).with_moon_name(uuid_moon_type) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let time_reference = match
+    MessageTypeReference::new(time_ros_type).with_moon_name(time_moon_type) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let goal_reference = MessageTypeReference::new(goal_name)
+  let result_reference = MessageTypeReference::new(result_name)
+  let feedback_reference = MessageTypeReference::new(feedback_name)
   let send_goal_request = match
     MessageDefinition::new(
       self.package_name,

@@ -325,7 +325,7 @@ test "DdsCore service matched counts require both request and response endpoints
   }
   core_test_pump(client_core, peer, 0L)
   assert_true(peer.core.take_now(request_sub_id, 0L).unwrap() is None)
-  peer.core.publish(request_pub_id, b"request2", 0L).unwrap()
+  peer.core.publish(request_pub_id, b"request2".exact_view(), 0L).unwrap()
   core_test_pump(peer, client_core, 0L)
   let request = match
     client_core.core.take_request_now(service_id, 0L).unwrap() {
@@ -354,7 +354,7 @@ test "DdsCore service matched counts require both request and response endpoints
   client_core.core.respond(service_id, request, b"response", 0L).unwrap()
   core_test_pump(client_core, peer, 0L)
   assert_eq(peer.core.take_now(response_sub_id, 0L).unwrap(), Some(b"response"))
-  peer.core.publish(request_pub_id, b"request3", 0L).unwrap()
+  peer.core.publish(request_pub_id, b"request3".exact_view(), 0L).unwrap()
   core_test_pump(peer, client_core, 0L)
   let pending_request = match
     client_core.core.take_request_now(service_id, 0L).unwrap() {

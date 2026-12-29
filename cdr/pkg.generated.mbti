@@ -55,10 +55,14 @@ pub struct Writer {
   // private fields
 }
 pub fn Writer::align_to(Self, Int32) -> Unit
+pub fn Writer::finish(Self) -> Result[Unit, @errors.RosError]
+pub fn Writer::flush(Self) -> Result[Unit, @errors.RosError]
 pub fn Writer::length(Self) -> Int32
 pub fn Writer::new() -> Self
-pub fn Writer::to_bytes(Self) -> Bytes
+pub fn Writer::to_bytes(Self) -> Result[Bytes, @errors.RosError]
 pub fn Writer::with_capacity(Int32) -> Self
+pub fn Writer::with_capacity_and_sink(Int32, (BytesView) -> Result[Unit, @errors.RosError]) -> Self
+pub fn Writer::with_sink((BytesView) -> Result[Unit, @errors.RosError]) -> Self
 pub fn Writer::write_bool(Self, Bool) -> Unit
 pub fn Writer::write_bounded_string(Self, String, Int32) -> Result[Unit, @errors.RosError]
 pub fn Writer::write_bounded_wstring(Self, String, Int32) -> Result[Unit, @errors.RosError]
@@ -90,5 +94,6 @@ pub fn Writer::write_u8(Self, Byte) -> Unit
 pub fn Writer::write_wstring(Self, String) -> Result[Unit, @errors.RosError]
 
 // Type aliases
+pub type WriterSink = (BytesView) -> Result[Unit, @errors.RosError]
 
 // Traits

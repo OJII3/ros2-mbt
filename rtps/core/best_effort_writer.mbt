@@ -93,10 +93,11 @@ pub fn DataWriterState::set_next_sequence_number(
 /// Build DATA or DATA_FRAG messages for the current sequence number.
 ///
 /// `timestamp_ns` optionally attaches an INFO_TS with the original Unix epoch
-/// write time.
+/// write time. The payload is not copied: the returned messages retain the
+/// view's backing bytes, and a subview keeps the whole backing buffer alive.
 pub fn DataWriterState::messages_for_write(
   self : DataWriterState,
-  serialized_payload : Bytes,
+  serialized_payload : BytesView,
   timestamp_ns? : Int64,
 ) -> Result[Array[Message], @errors.RosError] {
   self.messages_for_write_at(
@@ -107,11 +108,13 @@ pub fn DataWriterState::messages_for_write(
 }
 
 ///|
-/// Errors and timestamp behavior match `messages_for_write`.
+/// Errors and timestamp behavior match `messages_for_write`. The payload is not
+/// copied: the returned messages retain the view's backing bytes, and a subview
+/// keeps the whole backing buffer alive.
 pub fn DataWriterState::messages_for_write_at(
   self : DataWriterState,
   sequence_number : Int64,
-  serialized_payload : Bytes,
+  serialized_payload : BytesView,
   timestamp_ns? : Int64,
 ) -> Result[Array[Message], @errors.RosError] {
   if sequence_number < 1L {

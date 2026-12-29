@@ -392,12 +392,16 @@ pub fn RosActionServer::respond_send_goal(
   writer.write_bool(accepted)
   writer.write_i32(stamp_sec)
   writer.write_u32(stamp_nanosec)
+  let payload = match writer.to_bytes() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   match
     ros_respond_pending_service_request(
       self.send_goal_server,
       self.send_goal_pending,
       request_token,
-      writer.to_bytes(),
+      payload,
     ) {
     Ok(_) => {
       if accepted {
@@ -428,7 +432,7 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_typed_feedback_message(
     Ok(_) => ()
     Err(message) => return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -448,7 +452,7 @@ fn[GoalMsg, ResultMsg, FeedbackMsg] ros_action_typed_get_result_response(
     Ok(_) => ()
     Err(message) => return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -760,7 +764,7 @@ fn ros_action_feedback_payload(
   let writer = @cdr.Writer::new()
   writer.write_byte_array(goal_id)
   writer.write_byte_array(serialized_feedback[4:].to_owned())
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -786,7 +790,7 @@ fn ros_action_get_result_response(
   writer.write_i8(status)
   writer.align_to(4)
   writer.write_byte_array(serialized_result[4:].to_owned())
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -798,7 +802,7 @@ test "action SendGoal parsing splits goal id and restores the CDR goal" {
   writer.write_byte_array(goal_id)
   writer.write_i32(6)
   let (parsed_id, goal_payload) = ros_action_parse_send_goal_request(
-    writer.to_bytes(),
+    writer.to_bytes().unwrap(),
   ).unwrap()
   assert_eq(parsed_id, goal_id)
   let reader = @cdr.Reader::from_bytes(goal_payload).unwrap()
@@ -814,14 +818,17 @@ test "action feedback payload prefixes the goal id" {
   feedback_writer.write_u32(2U)
   feedback_writer.write_i32(0)
   feedback_writer.write_i32(1)
-  let payload = ros_action_feedback_payload(goal_id, feedback_writer.to_bytes()).unwrap()
+  let payload = ros_action_feedback_payload(
+    goal_id,
+    feedback_writer.to_bytes().unwrap(),
+  ).unwrap()
   let reader = @cdr.Reader::from_bytes(payload).unwrap()
   assert_eq(reader.read_byte_array(16), Ok(goal_id))
   assert_eq(reader.read_u32(), Ok(2U))
   assert_true(
     ros_action_feedback_payload(
       Bytes::from_array([1]),
-      feedback_writer.to_bytes(),
+      feedback_writer.to_bytes().unwrap(),
     )
     is Err(_),
   )
@@ -834,7 +841,10 @@ test "GetResult response aligns the result body after the status byte" {
   result_writer.write_i32(0)
   result_writer.write_i32(1)
   result_writer.write_i32(1)
-  let payload = ros_action_get_result_response(4, result_writer.to_bytes()).unwrap()
+  let payload = ros_action_get_result_response(
+    4,
+    result_writer.to_bytes().unwrap(),
+  ).unwrap()
   let reader = @cdr.Reader::from_bytes(payload).unwrap()
   assert_eq(reader.read_i8(), Ok(4))
   assert_eq(reader.read_u32(), Ok(3U))

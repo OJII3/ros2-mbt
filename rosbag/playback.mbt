@@ -29,16 +29,20 @@ pub fn playback_target_ms(
 }
 
 ///|
-/// `sleep_ms` and `publish` return structured errors; sleep failures propagate
-/// unchanged and publish failures keep their original category and cause while
-/// adding playback context.
+/// Play the recording, passing each payload as a `BytesView` of the
+/// per-message read buffer. The view owns a reference to its backing buffer,
+/// so it stays readable after the callback returns; it does not alias later
+/// messages. Callers that need an owned payload must copy it with
+/// `to_owned()`. `sleep_ms` and `publish` return structured errors; sleep
+/// failures propagate unchanged and publish failures keep their original
+/// category and cause while adding playback context.
 pub async fn play(
   recording : BagRecording,
   requested_topics : Array[String],
   rate_milli : UInt32,
   now_ms : () -> Int64,
   sleep_ms : async (Int32) -> Result[Unit, @errors.RosError],
-  publish : async (String, Bytes) -> Result[Unit, @errors.RosError],
+  publish : async (String, BytesView) -> Result[Unit, @errors.RosError],
 ) -> Result[UInt64, @errors.RosError] {
   if rate_milli == 0U {
     return Err(
@@ -55,13 +59,18 @@ pub async fn play(
 }
 
 ///|
+/// Play the selected topics, passing each payload as a `BytesView` of the
+/// per-message read buffer. The view owns a reference to its backing buffer,
+/// so it stays readable after the callback returns; it does not alias later
+/// messages. Callers that need an owned payload must copy it with
+/// `to_owned()`. Errors, pacing, and source closing match `play`.
 pub async fn play_with_selection(
   recording : BagRecording,
   selection : BagTopicSelection,
   rate_milli : UInt32,
   now_ms : () -> Int64,
   sleep_ms : async (Int32) -> Result[Unit, @errors.RosError],
-  publish : async (String, Bytes) -> Result[Unit, @errors.RosError],
+  publish : async (String, BytesView) -> Result[Unit, @errors.RosError],
 ) -> Result[UInt64, @errors.RosError] {
   if rate_milli == 0U {
     return Err(
@@ -83,14 +92,18 @@ pub async fn play_with_selection(
 }
 
 ///|
-/// The source is closed before returning.
+/// Play one source, passing each payload as a `BytesView` of the per-message
+/// read buffer. The view owns a reference to its backing buffer, so it stays
+/// readable after the callback returns; it does not alias later messages.
+/// Callers that need an owned payload must copy it with `to_owned()`. The
+/// source is closed before returning.
 pub async fn play_source(
   source : BagMessageSource,
   first_log_time_ns : UInt64,
   rate_milli : UInt32,
   now_ms : () -> Int64,
   sleep_ms : async (Int32) -> Result[Unit, @errors.RosError],
-  publish : async (String, Bytes) -> Result[Unit, @errors.RosError],
+  publish : async (String, BytesView) -> Result[Unit, @errors.RosError],
 ) -> Result[UInt64, @errors.RosError] {
   defer source.close()
   if rate_milli == 0U {

@@ -96,24 +96,6 @@ fn resolve_network(
 }
 
 ///|
-fn read_qos_fields(cmd : Int64, base : Int32) -> @c_api.QosFields {
-  {
-    reliability: cmd_arg(cmd, base).to_int(),
-    durability: cmd_arg(cmd, base + 1).to_int(),
-    history: cmd_arg(cmd, base + 2).to_int(),
-    depth: cmd_arg(cmd, base + 3).to_int(),
-    deadline_sec: cmd_arg(cmd, base + 4).reinterpret_as_uint64(),
-    deadline_nsec: cmd_arg(cmd, base + 5).reinterpret_as_uint64(),
-    lifespan_sec: cmd_arg(cmd, base + 6).reinterpret_as_uint64(),
-    lifespan_nsec: cmd_arg(cmd, base + 7).reinterpret_as_uint64(),
-    liveliness: cmd_arg(cmd, base + 8).to_int(),
-    lease_sec: cmd_arg(cmd, base + 9).reinterpret_as_uint64(),
-    lease_nsec: cmd_arg(cmd, base + 10).reinterpret_as_uint64(),
-    avoid: cmd_arg(cmd, base + 11) != 0L,
-  }
-}
-
-///|
 async fn watch_graph(
   participant : @runtime.DdsParticipant,
   condition : @runtime.GuardCondition,
@@ -136,24 +118,20 @@ async fn cmd_create_node(
   state : RmwState,
   group : @async.TaskGroup,
   cmd : Int64,
+  args : CreateNodeArgs,
 ) -> Unit {
-  let context_id = cmd_arg(cmd, 0)
-  let domain_id = cmd_arg(cmd, 1).to_uint()
-  let localhost_only = cmd_arg(cmd, 4) != 0L
-  let (ip, multicast) = match resolve_network(localhost_only) {
+  let (ip, multicast) = match resolve_network(args.localhost_only) {
     Ok(value) => value
     Err(error) => {
       fail_command(cmd, error)
       return
     }
   }
-  let name = decode_bytes(cmd_in_str(cmd, 0))
-  let node_namespace = decode_bytes(cmd_in_str(cmd, 1))
   let participant = match
     @runtime.DdsParticipant::new_ddsi(
-      node_namespace,
-      name,
-      domain_id~,
+      args.node_namespace,
+      args.name,
+      domain_id=args.domain_id,
       ip~,
       multicast_interface=multicast,
       lease_seconds=60,
@@ -175,7 +153,7 @@ async fn cmd_create_node(
     participant,
     graph_guard,
     graph_guard_id: guard_id,
-    context_id,
+    context_id: args.context_id,
     closed: false,
   })
   state.guards.set(guard_id, { condition: graph_guard, closed: false, })
@@ -282,8 +260,12 @@ async fn close_node(state : RmwState, node_id : Int64) -> Unit {
 }
 
 ///|
-fn cmd_create_publisher(state : RmwState, cmd : Int64) -> Unit {
-  let node = match state.nodes.get(cmd_arg(cmd, 0)) {
+fn cmd_create_publisher(
+  state : RmwState,
+  cmd : Int64,
+  args : CreatePublisherArgs,
+) -> Unit {
+  let node = match state.nodes.get(args.node_id) {
     Some(value) => value
     None => {
       fail_message(cmd, "unknown node")
@@ -294,25 +276,16 @@ fn cmd_create_publisher(state : RmwState, cmd : Int64) -> Unit {
     fail_message(cmd, "the node is closed")
     return
   }
-  let qos = match read_qos_fields(cmd, 1).to_qos() {
-    Ok(value) => value
-    Err(error) => {
-      fail_command(cmd, error)
-      return
-    }
-  }
-  let topic = decode_bytes(cmd_in_str(cmd, 0))
-  let type_name = decode_bytes(cmd_in_str(cmd, 1))
-  let type_hash = decode_bytes(cmd_in_str(cmd, 2))
-  let options = @rmw.PublisherOptions::new(topic, type_name, type_hash, qos)
+  let options = @rmw.PublisherOptions::new(
+    args.topic,
+    args.type_name,
+    args.type_hash,
+    args.qos,
+  )
   match node.participant.create_publisher(options) {
     Ok(handle) => {
       let id = state.alloc_id()
-      state.publishers.set(id, {
-        node_id: cmd_arg(cmd, 0),
-        handle,
-        closed: false,
-      })
+      state.publishers.set(id, { node_id: args.node_id, handle, closed: false, })
       cmd_set_out_i64(cmd, 0, id)
       cmd_set_out_bytes(cmd, 0, handle.gid().to_bytes())
       cmd_complete(cmd, RET_OK)
@@ -322,8 +295,12 @@ fn cmd_create_publisher(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_destroy_publisher(state : RmwState, cmd : Int64) -> Unit {
-  let id = cmd_arg(cmd, 0)
+fn cmd_destroy_publisher(
+  state : RmwState,
+  cmd : Int64,
+  args : DestroyPublisherArgs,
+) -> Unit {
+  let id = args.publisher_id
   match state.publishers.get(id) {
     Some(publisher) =>
       if !publisher.closed {
@@ -337,15 +314,14 @@ fn cmd_destroy_publisher(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_publish(state : RmwState, cmd : Int64) -> Unit {
-  match state.publishers.get(cmd_arg(cmd, 0)) {
+fn cmd_publish(state : RmwState, cmd : Int64, args : PublishArgs) -> Unit {
+  match state.publishers.get(args.publisher_id) {
     Some(publisher) => {
       if publisher.closed {
         fail_message(cmd, "the publisher is closed")
         return
       }
-      let payload = cmd_in_bytes(cmd, 0)
-      match publisher.handle.publish(payload) {
+      match publisher.handle.publish(args.payload.exact_view()) {
         Ok(_) => cmd_complete(cmd, RET_OK)
         Err(error) => fail_command(cmd, error)
       }
@@ -355,8 +331,12 @@ fn cmd_publish(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_create_subscription(state : RmwState, cmd : Int64) -> Unit {
-  let node = match state.nodes.get(cmd_arg(cmd, 0)) {
+fn cmd_create_subscription(
+  state : RmwState,
+  cmd : Int64,
+  args : CreateSubscriptionArgs,
+) -> Unit {
+  let node = match state.nodes.get(args.node_id) {
     Some(value) => value
     None => {
       fail_message(cmd, "unknown node")
@@ -367,22 +347,17 @@ fn cmd_create_subscription(state : RmwState, cmd : Int64) -> Unit {
     fail_message(cmd, "the node is closed")
     return
   }
-  let qos = match read_qos_fields(cmd, 1).to_qos() {
-    Ok(value) => value
-    Err(error) => {
-      fail_command(cmd, error)
-      return
-    }
-  }
-  let topic = decode_bytes(cmd_in_str(cmd, 0))
-  let type_name = decode_bytes(cmd_in_str(cmd, 1))
-  let type_hash = decode_bytes(cmd_in_str(cmd, 2))
-  let options = @rmw.SubscriptionOptions::new(topic, type_name, type_hash, qos)
+  let options = @rmw.SubscriptionOptions::new(
+    args.topic,
+    args.type_name,
+    args.type_hash,
+    args.qos,
+  )
   match node.participant.create_subscription(options) {
     Ok(handle) => {
       let id = state.alloc_id()
       state.subscriptions.set(id, {
-        node_id: cmd_arg(cmd, 0),
+        node_id: args.node_id,
         handle,
         closed: false,
       })
@@ -394,8 +369,12 @@ fn cmd_create_subscription(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_destroy_subscription(state : RmwState, cmd : Int64) -> Unit {
-  let id = cmd_arg(cmd, 0)
+fn cmd_destroy_subscription(
+  state : RmwState,
+  cmd : Int64,
+  args : DestroySubscriptionArgs,
+) -> Unit {
+  let id = args.subscription_id
   match state.subscriptions.get(id) {
     Some(subscription) =>
       if !subscription.closed {
@@ -409,8 +388,8 @@ fn cmd_destroy_subscription(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_take(state : RmwState, cmd : Int64) -> Unit {
-  match state.subscriptions.get(cmd_arg(cmd, 0)) {
+fn cmd_take(state : RmwState, cmd : Int64, args : TakeArgs) -> Unit {
+  match state.subscriptions.get(args.subscription_id) {
     Some(subscription) => {
       if subscription.closed {
         set_error(cmd, "the subscription is closed")
@@ -441,8 +420,12 @@ fn cmd_take(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_create_service(state : RmwState, cmd : Int64) -> Unit {
-  let node = match state.nodes.get(cmd_arg(cmd, 0)) {
+fn cmd_create_service(
+  state : RmwState,
+  cmd : Int64,
+  args : CreateServiceArgs,
+) -> Unit {
+  let node = match state.nodes.get(args.node_id) {
     Some(value) => value
     None => {
       fail_message(cmd, "unknown node")
@@ -453,29 +436,18 @@ fn cmd_create_service(state : RmwState, cmd : Int64) -> Unit {
     fail_message(cmd, "the node is closed")
     return
   }
-  let qos = match read_qos_fields(cmd, 1).to_qos() {
-    Ok(value) => value
-    Err(error) => {
-      fail_command(cmd, error)
-      return
-    }
-  }
   let options = @rmw.ServiceOptions::new(
-    decode_bytes(cmd_in_str(cmd, 0)),
-    decode_bytes(cmd_in_str(cmd, 1)),
-    decode_bytes(cmd_in_str(cmd, 2)),
-    decode_bytes(cmd_in_str(cmd, 3)),
-    qos,
-    service_type_hash=decode_bytes(cmd_in_str(cmd, 4)),
+    args.service_name,
+    args.type_name,
+    args.request_hash,
+    args.response_hash,
+    args.qos,
+    service_type_hash=args.service_hash,
   )
   match node.participant.create_service(options) {
     Ok(handle) => {
       let id = state.alloc_id()
-      state.services.set(id, {
-        node_id: cmd_arg(cmd, 0),
-        handle,
-        closed: false,
-      })
+      state.services.set(id, { node_id: args.node_id, handle, closed: false, })
       cmd_set_out_i64(cmd, 0, id)
       cmd_set_out_bytes(cmd, 0, handle.gid().to_bytes())
       cmd_complete(cmd, RET_OK)
@@ -485,8 +457,12 @@ fn cmd_create_service(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_destroy_service(state : RmwState, cmd : Int64) -> Unit {
-  let id = cmd_arg(cmd, 0)
+fn cmd_destroy_service(
+  state : RmwState,
+  cmd : Int64,
+  args : DestroyServiceArgs,
+) -> Unit {
+  let id = args.service_id
   match state.services.get(id) {
     Some(entry) =>
       if !entry.closed {
@@ -500,8 +476,12 @@ fn cmd_destroy_service(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_create_client(state : RmwState, cmd : Int64) -> Unit {
-  let node = match state.nodes.get(cmd_arg(cmd, 0)) {
+fn cmd_create_client(
+  state : RmwState,
+  cmd : Int64,
+  args : CreateClientArgs,
+) -> Unit {
+  let node = match state.nodes.get(args.node_id) {
     Some(value) => value
     None => {
       fail_message(cmd, "unknown node")
@@ -512,25 +492,18 @@ fn cmd_create_client(state : RmwState, cmd : Int64) -> Unit {
     fail_message(cmd, "the node is closed")
     return
   }
-  let qos = match read_qos_fields(cmd, 1).to_qos() {
-    Ok(value) => value
-    Err(error) => {
-      fail_command(cmd, error)
-      return
-    }
-  }
   let options = @rmw.ServiceOptions::new(
-    decode_bytes(cmd_in_str(cmd, 0)),
-    decode_bytes(cmd_in_str(cmd, 1)),
-    decode_bytes(cmd_in_str(cmd, 2)),
-    decode_bytes(cmd_in_str(cmd, 3)),
-    qos,
-    service_type_hash=decode_bytes(cmd_in_str(cmd, 4)),
+    args.service_name,
+    args.type_name,
+    args.request_hash,
+    args.response_hash,
+    args.qos,
+    service_type_hash=args.service_hash,
   )
   match node.participant.create_client(options) {
     Ok(handle) => {
       let id = state.alloc_id()
-      state.clients.set(id, { node_id: cmd_arg(cmd, 0), handle, closed: false, })
+      state.clients.set(id, { node_id: args.node_id, handle, closed: false, })
       cmd_set_out_i64(cmd, 0, id)
       cmd_set_out_bytes(cmd, 0, handle.gid().to_bytes())
       cmd_complete(cmd, RET_OK)
@@ -540,8 +513,12 @@ fn cmd_create_client(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_destroy_client(state : RmwState, cmd : Int64) -> Unit {
-  let id = cmd_arg(cmd, 0)
+fn cmd_destroy_client(
+  state : RmwState,
+  cmd : Int64,
+  args : DestroyClientArgs,
+) -> Unit {
+  let id = args.client_id
   match state.clients.get(id) {
     Some(entry) =>
       if !entry.closed {
@@ -555,15 +532,18 @@ fn cmd_destroy_client(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_send_request(state : RmwState, cmd : Int64) -> Unit {
-  match state.clients.get(cmd_arg(cmd, 0)) {
+fn cmd_send_request(
+  state : RmwState,
+  cmd : Int64,
+  args : SendRequestArgs,
+) -> Unit {
+  match state.clients.get(args.client_id) {
     Some(client) => {
       if client.closed {
         fail_message(cmd, "the client is closed")
         return
       }
-      let payload = cmd_in_bytes(cmd, 0)
-      match client.handle.request_relaxed(payload) {
+      match client.handle.request_relaxed(args.payload) {
         Ok(token) =>
           match @runtime.request_token_sequence_number(token) {
             Some(sequence) => {
@@ -581,8 +561,12 @@ fn cmd_send_request(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_take_request(state : RmwState, cmd : Int64) -> Unit {
-  match state.services.get(cmd_arg(cmd, 0)) {
+fn cmd_take_request(
+  state : RmwState,
+  cmd : Int64,
+  args : TakeRequestArgs,
+) -> Unit {
+  match state.services.get(args.service_id) {
     Some(service) => {
       if service.closed {
         set_error(cmd, "the service is closed")
@@ -615,16 +599,20 @@ fn cmd_take_request(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_send_response(state : RmwState, cmd : Int64) -> Unit {
-  match state.services.get(cmd_arg(cmd, 0)) {
+fn cmd_send_response(
+  state : RmwState,
+  cmd : Int64,
+  args : SendResponseArgs,
+) -> Unit {
+  match state.services.get(args.service_id) {
     Some(service) => {
       if service.closed {
         fail_message(cmd, "the service is closed")
         return
       }
-      let token = @rmw.RequestToken::new(cmd_in_bytes(cmd, 0))
+      let token = @rmw.RequestToken::new(args.token)
       let request = @rmw.ServiceRequest::new(b"", token)
-      match service.handle.respond(request, cmd_in_bytes(cmd, 1)) {
+      match service.handle.respond(request, args.payload) {
         Ok(_) => cmd_complete(cmd, RET_OK)
         Err(error) => fail_command(cmd, error)
       }
@@ -634,8 +622,12 @@ fn cmd_send_response(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_take_response(state : RmwState, cmd : Int64) -> Unit {
-  match state.clients.get(cmd_arg(cmd, 0)) {
+fn cmd_take_response(
+  state : RmwState,
+  cmd : Int64,
+  args : TakeResponseArgs,
+) -> Unit {
+  match state.clients.get(args.client_id) {
     Some(client) => {
       if client.closed {
         set_error(cmd, "the client is closed")
@@ -643,7 +635,7 @@ fn cmd_take_response(state : RmwState, cmd : Int64) -> Unit {
         cmd_complete(cmd, RET_OK)
         return
       }
-      let token = @rmw.RequestToken::new(cmd_in_bytes(cmd, 0))
+      let token = @rmw.RequestToken::new(args.token)
       match client.handle.try_receive_response_with_info(token) {
         Ok(None) => {
           cmd_set_out_i64(cmd, 0, TAKE_NO_DATA)
@@ -668,8 +660,12 @@ fn cmd_take_response(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_client_matched_count(state : RmwState, cmd : Int64) -> Unit {
-  match state.clients.get(cmd_arg(cmd, 0)) {
+fn cmd_client_matched_count(
+  state : RmwState,
+  cmd : Int64,
+  args : ClientMatchedCountArgs,
+) -> Unit {
+  match state.clients.get(args.client_id) {
     Some(client) =>
       match client.handle.matched_server_count() {
         Ok(count) => {
@@ -688,7 +684,7 @@ fn event_current_count(state : RmwState, event : EventState) -> Int32? {
     return None
   }
   match event.kind {
-    EVENT_KIND_PUBLISHER =>
+    EventPublisher =>
       match state.publishers.get(event.entity_id) {
         Some(publisher) =>
           if publisher.closed {
@@ -701,7 +697,7 @@ fn event_current_count(state : RmwState, event : EventState) -> Int32? {
           }
         None => None
       }
-    EVENT_KIND_SUBSCRIPTION =>
+    EventSubscription =>
       match state.subscriptions.get(event.entity_id) {
         Some(subscription) =>
           if subscription.closed {
@@ -714,7 +710,6 @@ fn event_current_count(state : RmwState, event : EventState) -> Int32? {
           }
         None => None
       }
-    _ => None
   }
 }
 
@@ -731,28 +726,17 @@ fn event_is_ready(state : RmwState, event_id : Int64) -> Bool {
 }
 
 ///|
-/// Create an event that reports match count changes. Only the matched event of
-/// each entity kind is accepted: EVENT_TYPE_PUBLICATION_MATCHED for
-/// EVENT_KIND_PUBLISHER and EVENT_TYPE_SUBSCRIPTION_MATCHED for
-/// EVENT_KIND_SUBSCRIPTION.
-fn cmd_create_event(state : RmwState, cmd : Int64) -> Unit {
-  let node_id = cmd_arg(cmd, 0)
-  let kind = cmd_arg(cmd, 1).to_int()
-  let entity_id = cmd_arg(cmd, 2)
-  let event_type = cmd_arg(cmd, 3).to_int()
-  let supported = (
-      kind == EVENT_KIND_PUBLISHER &&
-      event_type == EVENT_TYPE_PUBLICATION_MATCHED
-    ) ||
-    (
-      kind == EVENT_KIND_SUBSCRIPTION &&
-      event_type == EVENT_TYPE_SUBSCRIPTION_MATCHED
-    )
-  if !supported {
-    fail_message(cmd, "unsupported event type")
-    return
-  }
-  match state.nodes.get(node_id) {
+/// Create an event that reports match count changes. Decoding already rejects
+/// unknown kinds and event types and enforces the supported pairing:
+/// `EventPublicationMatched` for `EventPublisher` and
+/// `EventSubscriptionMatched` for `EventSubscription`.
+fn cmd_create_event(
+  state : RmwState,
+  cmd : Int64,
+  args : CreateEventArgs,
+) -> Unit {
+  ignore(args.event_type)
+  match state.nodes.get(args.node_id) {
     Some(node) =>
       if node.closed {
         fail_message(cmd, "the node is closed")
@@ -764,9 +748,9 @@ fn cmd_create_event(state : RmwState, cmd : Int64) -> Unit {
     }
   }
   let event = EventState::{
-    node_id,
-    kind,
-    entity_id,
+    node_id: args.node_id,
+    kind: args.kind,
+    entity_id: args.entity_id,
     last_count: 0,
     total_count: 0,
     closed: false,
@@ -787,8 +771,12 @@ fn cmd_create_event(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_destroy_event(state : RmwState, cmd : Int64) -> Unit {
-  let id = cmd_arg(cmd, 0)
+fn cmd_destroy_event(
+  state : RmwState,
+  cmd : Int64,
+  args : DestroyEventArgs,
+) -> Unit {
+  let id = args.event_id
   match state.events.get(id) {
     Some(event) => event.closed = true
     None => ()
@@ -798,8 +786,8 @@ fn cmd_destroy_event(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_take_event(state : RmwState, cmd : Int64) -> Unit {
-  match state.events.get(cmd_arg(cmd, 0)) {
+fn cmd_take_event(state : RmwState, cmd : Int64, args : TakeEventArgs) -> Unit {
+  match state.events.get(args.event_id) {
     Some(event) =>
       match event_current_count(state, event) {
         Some(current) =>
@@ -827,7 +815,14 @@ fn cmd_take_event(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_create_guard(state : RmwState, cmd : Int64) -> Unit {
+fn cmd_create_guard(
+  state : RmwState,
+  cmd : Int64,
+  args : CreateGuardArgs,
+) -> Unit {
+  // The C shim sends the owning context id in args[0]. Guard conditions are
+  // global in this RMW, so the id is decoded but not stored.
+  ignore(args.context_id)
   let condition = @runtime.GuardCondition::new()
   let id = state.alloc_id()
   state.guards.set(id, { condition, closed: false, })
@@ -836,8 +831,12 @@ fn cmd_create_guard(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_destroy_guard(state : RmwState, cmd : Int64) -> Unit {
-  let id = cmd_arg(cmd, 0)
+fn cmd_destroy_guard(
+  state : RmwState,
+  cmd : Int64,
+  args : DestroyGuardArgs,
+) -> Unit {
+  let id = args.guard_id
   match state.guards.get(id) {
     Some(entry) =>
       if !entry.closed {
@@ -851,8 +850,12 @@ fn cmd_destroy_guard(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_trigger_guard(state : RmwState, cmd : Int64) -> Unit {
-  match state.guards.get(cmd_arg(cmd, 0)) {
+fn cmd_trigger_guard(
+  state : RmwState,
+  cmd : Int64,
+  args : TriggerGuardArgs,
+) -> Unit {
+  match state.guards.get(args.guard_id) {
     Some(entry) => if !entry.closed { entry.condition.trigger() }
     None => ()
   }
@@ -860,8 +863,12 @@ fn cmd_trigger_guard(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_publisher_count(state : RmwState, cmd : Int64) -> Unit {
-  match state.publishers.get(cmd_arg(cmd, 0)) {
+fn cmd_publisher_count(
+  state : RmwState,
+  cmd : Int64,
+  args : PublisherCountArgs,
+) -> Unit {
+  match state.publishers.get(args.publisher_id) {
     Some(publisher) =>
       match publisher.handle.subscriber_count() {
         Ok(count) => {
@@ -875,8 +882,12 @@ fn cmd_publisher_count(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_subscription_count(state : RmwState, cmd : Int64) -> Unit {
-  match state.subscriptions.get(cmd_arg(cmd, 0)) {
+fn cmd_subscription_count(
+  state : RmwState,
+  cmd : Int64,
+  args : SubscriptionCountArgs,
+) -> Unit {
+  match state.subscriptions.get(args.subscription_id) {
     Some(subscription) =>
       match subscription.handle.matched_publication_count() {
         Ok(count) => {
@@ -925,8 +936,12 @@ fn emit_endpoint_record(cmd : Int64, endpoint : @rmw.EndpointInfo) -> Unit {
 }
 
 ///|
-fn cmd_graph_node_names(state : RmwState, cmd : Int64) -> Unit {
-  match state.nodes.get(cmd_arg(cmd, 0)) {
+fn cmd_graph_node_names(
+  state : RmwState,
+  cmd : Int64,
+  args : GraphNodeNamesArgs,
+) -> Unit {
+  match state.nodes.get(args.node_id) {
     Some(node) => {
       let graph = node.participant.graph()
       for info in graph.node_names() {
@@ -963,8 +978,12 @@ fn emit_names_and_types_records(
 }
 
 ///|
-fn cmd_graph_topics(state : RmwState, cmd : Int64) -> Unit {
-  match state.nodes.get(cmd_arg(cmd, 0)) {
+fn cmd_graph_topics(
+  state : RmwState,
+  cmd : Int64,
+  args : GraphTopicsArgs,
+) -> Unit {
+  match state.nodes.get(args.node_id) {
     Some(node) => {
       let graph = node.participant.graph()
       let entries : Array[(String, Array[String])] = []
@@ -979,8 +998,12 @@ fn cmd_graph_topics(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_graph_services(state : RmwState, cmd : Int64) -> Unit {
-  match state.nodes.get(cmd_arg(cmd, 0)) {
+fn cmd_graph_services(
+  state : RmwState,
+  cmd : Int64,
+  args : GraphServicesArgs,
+) -> Unit {
+  match state.nodes.get(args.node_id) {
     Some(node) => {
       let graph = node.participant.graph()
       let entries : Array[(String, Array[String])] = []
@@ -995,16 +1018,18 @@ fn cmd_graph_services(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_topic_endpoints(state : RmwState, cmd : Int64) -> Unit {
-  match state.nodes.get(cmd_arg(cmd, 0)) {
+fn cmd_topic_endpoints(
+  state : RmwState,
+  cmd : Int64,
+  args : TopicEndpointsArgs,
+) -> Unit {
+  match state.nodes.get(args.node_id) {
     Some(node) => {
       let graph = node.participant.graph()
-      let topic = decode_bytes(cmd_in_str(cmd, 0))
-      let kind = cmd_arg(cmd, 1).to_int()
-      let endpoints = if kind == 0 {
-        graph.publishers_info_by_topic(topic)
-      } else {
-        graph.subscriptions_info_by_topic(topic)
+      let endpoints = match args.kind {
+        TopicEndpointPublisher => graph.publishers_info_by_topic(args.topic)
+        TopicEndpointSubscription =>
+          graph.subscriptions_info_by_topic(args.topic)
       }
       for endpoint in endpoints {
         emit_endpoint_record(cmd, endpoint)
@@ -1016,17 +1041,19 @@ fn cmd_topic_endpoints(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_count_endpoints(state : RmwState, cmd : Int64) -> Unit {
-  match state.nodes.get(cmd_arg(cmd, 0)) {
+fn cmd_count_endpoints(
+  state : RmwState,
+  cmd : Int64,
+  args : CountEndpointsArgs,
+) -> Unit {
+  match state.nodes.get(args.node_id) {
     Some(node) => {
       let graph = node.participant.graph()
-      let name = decode_bytes(cmd_in_str(cmd, 0))
-      let kind = cmd_arg(cmd, 1).to_int()
-      let count : Int32 = match kind {
-        0 => graph.count_publishers(name)
-        1 => graph.count_subscribers(name)
-        2 => graph.count_services(name)
-        _ => graph.count_clients(name)
+      let count : Int32 = match args.kind {
+        CountPublisher => graph.count_publishers(args.name)
+        CountSubscriber => graph.count_subscribers(args.name)
+        CountService => graph.count_services(args.name)
+        CountClient => graph.count_clients(args.name)
       }
       cmd_set_out_i64(cmd, 0, count.to_int64())
       cmd_complete(cmd, RET_OK)
@@ -1036,23 +1063,24 @@ fn cmd_count_endpoints(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_topics_by_node(state : RmwState, cmd : Int64) -> Unit {
-  match state.nodes.get(cmd_arg(cmd, 0)) {
+fn cmd_topics_by_node(
+  state : RmwState,
+  cmd : Int64,
+  args : TopicsByNodeArgs,
+) -> Unit {
+  match state.nodes.get(args.node_id) {
     Some(node) => {
       let graph = node.participant.graph()
-      let kind = cmd_arg(cmd, 1).to_int()
-      let node_name = decode_bytes(cmd_in_str(cmd, 0))
-      let node_namespace = decode_bytes(cmd_in_str(cmd, 1))
       let entries : Array[(String, Array[String])] = []
       for endpoint in graph.endpoints() {
-        let matches = match endpoint.kind() {
-          Publisher => kind == 0
-          Subscription => kind == 1
+        let matches = match (endpoint.kind(), args.kind) {
+          (Publisher, NodePublisher) => true
+          (Subscription, NodeSubscription) => true
           _ => false
         }
         if matches &&
-          endpoint.node_name() == node_name &&
-          endpoint.node_namespace() == node_namespace {
+          endpoint.node_name() == args.node_name &&
+          endpoint.node_namespace() == args.node_namespace {
           entries.push((endpoint.name(), [endpoint.type_name()]))
         }
       }
@@ -1064,23 +1092,24 @@ fn cmd_topics_by_node(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-fn cmd_services_by_node(state : RmwState, cmd : Int64) -> Unit {
-  match state.nodes.get(cmd_arg(cmd, 0)) {
+fn cmd_services_by_node(
+  state : RmwState,
+  cmd : Int64,
+  args : ServicesByNodeArgs,
+) -> Unit {
+  match state.nodes.get(args.node_id) {
     Some(node) => {
       let graph = node.participant.graph()
-      let kind = cmd_arg(cmd, 1).to_int()
-      let node_name = decode_bytes(cmd_in_str(cmd, 0))
-      let node_namespace = decode_bytes(cmd_in_str(cmd, 1))
       let entries : Array[(String, Array[String])] = []
       for endpoint in graph.service_endpoints() {
-        let matches = match endpoint.kind() {
-          Service => kind == 0
-          Client => kind == 1
+        let matches = match (endpoint.kind(), args.kind) {
+          (Service, NodeService) => true
+          (Client, NodeClient) => true
           _ => false
         }
         if matches &&
-          endpoint.node_name() == node_name &&
-          endpoint.node_namespace() == node_namespace {
+          endpoint.node_name() == args.node_name &&
+          endpoint.node_namespace() == args.node_namespace {
           entries.push((endpoint.name(), [endpoint.type_name()]))
         }
       }
@@ -1092,11 +1121,14 @@ fn cmd_services_by_node(state : RmwState, cmd : Int64) -> Unit {
 }
 
 ///|
-async fn cmd_shutdown_context(state : RmwState, cmd : Int64) -> Unit {
-  let context_id = cmd_arg(cmd, 0)
+async fn cmd_shutdown_context(
+  state : RmwState,
+  cmd : Int64,
+  args : ShutdownContextArgs,
+) -> Unit {
   let ids : Array[Int64] = []
   state.nodes.each(fn(id, node) {
-    if node.context_id == context_id && !node.closed {
+    if node.context_id == args.context_id && !node.closed {
       ids.push(id)
     }
   })
@@ -1179,56 +1211,52 @@ fn fill_wait_outputs(
 }
 
 ///|
-fn handle_wait(state : RmwState, group : @async.TaskGroup, cmd : Int64) -> Unit {
-  let timeout_ms = @c_api.wait_timeout_ms(
-    cmd_arg(cmd, 0).reinterpret_as_uint64(),
-    cmd_arg(cmd, 1).reinterpret_as_uint64(),
-  )
+fn handle_wait(
+  state : RmwState,
+  group : @async.TaskGroup,
+  cmd : Int64,
+  args : WaitArgs,
+) -> Unit {
+  let timeout_ms = args.timeout_ms
   let waitset = @runtime.WaitSet::new()
-  let sub_count = cmd_wait_sub_count(cmd)
+  let sub_count = args.subscriptions.length()
   let sub_slots = Array::make(sub_count, -1)
   for i in 0..<sub_count {
-    let id = cmd_wait_sub_id(cmd, i)
-    match state.subscriptions.get(id) {
+    match state.subscriptions.get(args.subscriptions[i]) {
       Some(subscription) =>
         sub_slots[i] = waitset.add_subscription(subscription.handle)
       None => ()
     }
   }
-  let service_count = cmd_wait_service_count(cmd)
+  let service_count = args.services.length()
   let service_slots = Array::make(service_count, -1)
   for i in 0..<service_count {
-    let id = cmd_wait_service_id(cmd, i)
-    match state.services.get(id) {
+    match state.services.get(args.services[i]) {
       Some(service) => service_slots[i] = waitset.add_service(service.handle)
       None => ()
     }
   }
-  let client_count = cmd_wait_client_count(cmd)
+  let client_count = args.clients.length()
   let client_slots = Array::make(client_count, -1)
   for i in 0..<client_count {
-    let id = cmd_wait_client_id(cmd, i)
-    match state.clients.get(id) {
+    match state.clients.get(args.clients[i]) {
       Some(client) => client_slots[i] = waitset.add_client(client.handle)
       None => ()
     }
   }
-  let guard_count = cmd_wait_guard_count(cmd)
+  let guard_count = args.guards.length()
   let guard_slots = Array::make(guard_count, -1)
   for i in 0..<guard_count {
-    let id = cmd_wait_guard_id(cmd, i)
-    match state.guards.get(id) {
+    match state.guards.get(args.guards[i]) {
       Some(entry) =>
         guard_slots[i] = waitset.add_guard_condition(entry.condition)
       None => ()
     }
   }
-  let event_count = cmd_wait_event_count(cmd)
-  let event_ids = Array::make(event_count, 0L)
+  let event_count = args.events.length()
+  let event_ids = args.events
   let internal_nodes : Array[Int64] = []
-  for i in 0..<event_count {
-    let id = cmd_wait_event_id(cmd, i)
-    event_ids[i] = id
+  for id in event_ids {
     match state.events.get(id) {
       Some(event) => {
         let mut known = false
@@ -1442,45 +1470,53 @@ async fn handle_command(
   group : @async.TaskGroup,
   cmd : Int64,
 ) -> Unit {
-  match cmd_op(cmd) {
-    OP_CREATE_NODE => cmd_create_node(state, group, cmd)
-    OP_DESTROY_NODE => {
-      close_node(state, cmd_arg(cmd, 0))
+  let source = BridgeCommandSource::new(cmd)
+  let command = match Command::decode(source as &CommandSource) {
+    Ok(value) => value
+    Err(error) => {
+      fail_command(cmd, error)
+      return
+    }
+  }
+  match command {
+    CreateNode(args) => cmd_create_node(state, group, cmd, args)
+    DestroyNode(args) => {
+      close_node(state, args.node_id)
       cmd_complete(cmd, RET_OK)
     }
-    OP_CREATE_PUBLISHER => cmd_create_publisher(state, cmd)
-    OP_DESTROY_PUBLISHER => cmd_destroy_publisher(state, cmd)
-    OP_PUBLISH => cmd_publish(state, cmd)
-    OP_CREATE_SUBSCRIPTION => cmd_create_subscription(state, cmd)
-    OP_DESTROY_SUBSCRIPTION => cmd_destroy_subscription(state, cmd)
-    OP_TAKE => cmd_take(state, cmd)
-    OP_CREATE_GUARD => cmd_create_guard(state, cmd)
-    OP_DESTROY_GUARD => cmd_destroy_guard(state, cmd)
-    OP_TRIGGER_GUARD => cmd_trigger_guard(state, cmd)
-    OP_WAIT => handle_wait(state, group, cmd)
-    OP_PUBLISHER_COUNT => cmd_publisher_count(state, cmd)
-    OP_SUBSCRIPTION_COUNT => cmd_subscription_count(state, cmd)
-    OP_GRAPH_NODE_NAMES => cmd_graph_node_names(state, cmd)
-    OP_GRAPH_TOPICS => cmd_graph_topics(state, cmd)
-    OP_GRAPH_SERVICES => cmd_graph_services(state, cmd)
-    OP_TOPIC_ENDPOINTS => cmd_topic_endpoints(state, cmd)
-    OP_COUNT_ENDPOINTS => cmd_count_endpoints(state, cmd)
-    OP_TOPICS_BY_NODE => cmd_topics_by_node(state, cmd)
-    OP_SERVICES_BY_NODE => cmd_services_by_node(state, cmd)
-    OP_SHUTDOWN_CONTEXT => cmd_shutdown_context(state, cmd)
-    OP_CREATE_SERVICE => cmd_create_service(state, cmd)
-    OP_DESTROY_SERVICE => cmd_destroy_service(state, cmd)
-    OP_CREATE_CLIENT => cmd_create_client(state, cmd)
-    OP_DESTROY_CLIENT => cmd_destroy_client(state, cmd)
-    OP_SEND_REQUEST => cmd_send_request(state, cmd)
-    OP_TAKE_REQUEST => cmd_take_request(state, cmd)
-    OP_SEND_RESPONSE => cmd_send_response(state, cmd)
-    OP_TAKE_RESPONSE => cmd_take_response(state, cmd)
-    OP_CLIENT_MATCHED_COUNT => cmd_client_matched_count(state, cmd)
-    OP_CREATE_EVENT => cmd_create_event(state, cmd)
-    OP_DESTROY_EVENT => cmd_destroy_event(state, cmd)
-    OP_TAKE_EVENT => cmd_take_event(state, cmd)
-    _ => fail_message(cmd, "unsupported RMW command")
+    CreatePublisher(args) => cmd_create_publisher(state, cmd, args)
+    DestroyPublisher(args) => cmd_destroy_publisher(state, cmd, args)
+    Publish(args) => cmd_publish(state, cmd, args)
+    CreateSubscription(args) => cmd_create_subscription(state, cmd, args)
+    DestroySubscription(args) => cmd_destroy_subscription(state, cmd, args)
+    Take(args) => cmd_take(state, cmd, args)
+    CreateGuard(args) => cmd_create_guard(state, cmd, args)
+    DestroyGuard(args) => cmd_destroy_guard(state, cmd, args)
+    TriggerGuard(args) => cmd_trigger_guard(state, cmd, args)
+    Wait(args) => handle_wait(state, group, cmd, args)
+    PublisherCount(args) => cmd_publisher_count(state, cmd, args)
+    SubscriptionCount(args) => cmd_subscription_count(state, cmd, args)
+    GraphNodeNames(args) => cmd_graph_node_names(state, cmd, args)
+    GraphTopics(args) => cmd_graph_topics(state, cmd, args)
+    GraphServices(args) => cmd_graph_services(state, cmd, args)
+    TopicEndpoints(args) => cmd_topic_endpoints(state, cmd, args)
+    CountEndpoints(args) => cmd_count_endpoints(state, cmd, args)
+    TopicsByNode(args) => cmd_topics_by_node(state, cmd, args)
+    ServicesByNode(args) => cmd_services_by_node(state, cmd, args)
+    ShutdownContext(args) => cmd_shutdown_context(state, cmd, args)
+    CreateService(args) => cmd_create_service(state, cmd, args)
+    DestroyService(args) => cmd_destroy_service(state, cmd, args)
+    CreateClient(args) => cmd_create_client(state, cmd, args)
+    DestroyClient(args) => cmd_destroy_client(state, cmd, args)
+    SendRequest(args) => cmd_send_request(state, cmd, args)
+    TakeRequest(args) => cmd_take_request(state, cmd, args)
+    SendResponse(args) => cmd_send_response(state, cmd, args)
+    TakeResponse(args) => cmd_take_response(state, cmd, args)
+    ClientMatchedCount(args) => cmd_client_matched_count(state, cmd, args)
+    CreateEvent(args) => cmd_create_event(state, cmd, args)
+    DestroyEvent(args) => cmd_destroy_event(state, cmd, args)
+    TakeEvent(args) => cmd_take_event(state, cmd, args)
+    UnknownOp => fail_message(cmd, "unsupported RMW command")
   }
 }
 

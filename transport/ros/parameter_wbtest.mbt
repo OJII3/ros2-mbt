@@ -103,7 +103,7 @@ fn fake_parameter_encode_get_response(
       Err(message) => return Err(message)
     }
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -118,7 +118,7 @@ fn fake_parameter_encode_set_response(
       Err(message) => return Err(message)
     }
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|

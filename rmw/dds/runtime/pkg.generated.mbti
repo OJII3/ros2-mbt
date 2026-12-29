@@ -134,7 +134,7 @@ pub fn PublisherHandle::close(Self) -> Result[Unit, @errors.RosError]
 pub fn PublisherHandle::gid(Self) -> @OJII3/ros2-mbt/rtps/core.Guid
 pub fn PublisherHandle::history_length(Self) -> Result[Int32, @errors.RosError]
 pub fn PublisherHandle::is_active(Self) -> Bool
-pub fn PublisherHandle::publish(Self, Bytes) -> Result[Unit, @errors.RosError]
+pub fn PublisherHandle::publish(Self, BytesView) -> Result[Unit, @errors.RosError]
 pub fn PublisherHandle::qos(Self) -> @rmw.Qos
 pub fn PublisherHandle::subscriber_count(Self) -> Result[Int32, @errors.RosError]
 pub fn PublisherHandle::topic_name(Self) -> String

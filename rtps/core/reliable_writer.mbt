@@ -603,10 +603,12 @@ fn ReliableDataWriterState::prepare_data_internal(
 ///
 /// `timestamp_ns` is an optional Unix epoch source timestamp in nanoseconds.
 /// When present, generated messages carry the same original write time,
-/// including retransmissions and fragments.
+/// including retransmissions and fragments. The payload is not copied: the
+/// prepared write and any committed history entry retain the view's backing
+/// bytes, and a subview keeps the whole backing buffer alive.
 pub fn ReliableDataWriterState::prepare_write(
   self : ReliableDataWriterState,
-  serialized_payload : Bytes,
+  serialized_payload : BytesView,
   related_sample_identity? : SampleIdentity,
   timestamp_ns? : Int64,
 ) -> Result[ReliablePreparedWrite, @errors.RosError] {
@@ -624,11 +626,13 @@ pub fn ReliableDataWriterState::prepare_write(
 ///
 /// Passing `timestamp_ns` attaches an INFO_TS with that original write time to
 /// DATA and DATA_FRAG messages, including retransmissions. Errors and history
-/// checks match `prepare_data`.
+/// checks match `prepare_data`. The payload is not copied: the prepared write
+/// and any committed history entry retain the view's backing bytes, and a
+/// subview keeps the whole backing buffer alive.
 pub fn ReliableDataWriterState::prepare_write_at(
   self : ReliableDataWriterState,
   sequence_number : Int64,
-  serialized_payload : Bytes,
+  serialized_payload : BytesView,
   related_sample_identity? : SampleIdentity,
   timestamp_ns? : Int64,
 ) -> Result[ReliablePreparedWrite, @errors.RosError] {
@@ -852,7 +856,7 @@ fn ReliableDataWriterState::fragment_message_for_entry(
       1U.to_uint16(),
       entry.fragment_size.to_uint16(),
       payload.length().reinterpret_as_uint(),
-      payload[offset:offset + length].to_owned(),
+      payload.exact_view(start=offset, end=offset + length),
     ) {
     Ok(value) => value
     Err(message) => return Err(message)

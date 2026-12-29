@@ -2,7 +2,8 @@
  * Shared command protocol between the C shim and the MoonBit RMW loop.
  *
  * The command structure, opcodes, record kinds, and QoS field numbering must
- * stay in sync with the constants in rmw/ffi/loop.mbt and rmw/ffi/commands.mbt.
+ * stay in sync with the constants in rmw/ffi/loop.mbt, rmw/ffi/commands.mbt,
+ * and rmw/ffi/command.mbt.
  */
 #ifndef MBT_RMW_BRIDGE_H_
 #define MBT_RMW_BRIDGE_H_
@@ -62,8 +63,11 @@ enum {
  *
  * Only the matched events are supported: MBT_EVENT_TYPE_PUBLICATION_MATCHED for
  * MBT_EVENT_KIND_PUBLISHER and MBT_EVENT_TYPE_SUBSCRIPTION_MATCHED for
- * MBT_EVENT_KIND_SUBSCRIPTION. Any other combination fails with
- * MBT_RET_UNSUPPORTED. */
+ * MBT_EVENT_KIND_SUBSCRIPTION. The C shim validates the combination and returns
+ * RMW_RET_UNSUPPORTED for any other event type before sending the command, so
+ * only supported pairs reach the loop. As a protocol guard the MoonBit decoder
+ * rejects unknown kind or type values with MBT_RET_INVALID_ARGUMENT and a
+ * known but unsupported combination with MBT_RET_UNSUPPORTED. */
 enum {
   MBT_EVENT_TYPE_SUBSCRIPTION_MATCHED = 5,
   MBT_EVENT_TYPE_PUBLICATION_MATCHED = 10,

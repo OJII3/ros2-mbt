@@ -1,5 +1,7 @@
 ///|
-fn ros_parameter_encode_names_request(names : Array[String]) -> Bytes {
+fn ros_parameter_encode_names_request(
+  names : Array[String],
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   ros_parameter_write_names(writer, names)
   writer.to_bytes()
@@ -29,14 +31,14 @@ fn ros_parameter_encode_parameters_request(
       return Err(message)
     }
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
 fn ros_parameter_encode_list_request(
   prefixes : Array[String],
   depth : UInt64,
-) -> Bytes {
+) -> Result[Bytes, @errors.RosError] {
   let writer = @cdr.Writer::new()
   ros_parameter_write_names(writer, prefixes)
   writer.write_u64(depth)
@@ -313,7 +315,10 @@ pub async fn RosParameterClient::get_parameters(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let request = ros_parameter_encode_names_request(names)
+  let request = match ros_parameter_encode_names_request(names) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   let response = match
     ros_parameter_call(
       self.participant,
@@ -479,7 +484,10 @@ pub async fn RosParameterClient::get_parameter_types(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let request = ros_parameter_encode_names_request(names)
+  let request = match ros_parameter_encode_names_request(names) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   let response = match
     ros_parameter_call(
       self.participant,
@@ -521,7 +529,10 @@ pub async fn RosParameterClient::list_parameters(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let request = ros_parameter_encode_list_request(prefixes, depth)
+  let request = match ros_parameter_encode_list_request(prefixes, depth) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   let response = match
     ros_parameter_call(
       self.participant,
@@ -560,7 +571,10 @@ pub async fn RosParameterClient::describe_parameters(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  let request = ros_parameter_encode_names_request(names)
+  let request = match ros_parameter_encode_names_request(names) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   let response = match
     ros_parameter_call(
       self.participant,

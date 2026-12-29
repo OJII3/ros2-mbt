@@ -107,7 +107,7 @@ pub fn HeartbeatFragSubmessage::to_payload(
 pub fn HeartbeatFragSubmessage::to_submessage(
   self : HeartbeatFragSubmessage,
 ) -> Submessage {
-  Submessage::new(HeartbeatFrag, self.flags, self.to_payload())
+  Submessage::new(HeartbeatFrag, self.flags, self.to_payload().exact_view())
 }
 
 ///|
@@ -311,7 +311,7 @@ pub fn NackFragSubmessage::to_payload(self : NackFragSubmessage) -> Bytes {
 pub fn NackFragSubmessage::to_submessage(
   self : NackFragSubmessage,
 ) -> Submessage {
-  Submessage::new(NackFrag, self.flags, self.to_payload())
+  Submessage::new(NackFrag, self.flags, self.to_payload().exact_view())
 }
 
 ///|
@@ -487,7 +487,7 @@ pub fn DataSubmessage::fragment_data(
         (1 : Int32).to_uint16(),
         fragment_size.to_uint16(),
         payload.length().reinterpret_as_uint(),
-        payload[offset:offset + length].to_owned(),
+        payload.exact_view(start=offset, end=offset + length),
       ) {
       Ok(value) => value
       Err(message) => return Err(message)

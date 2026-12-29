@@ -16,7 +16,7 @@ test "reliable writer fragment size fits IPv4 UDP payload budget" {
     1U.to_uint16(),
     @core.RELIABLE_WRITER_FRAGMENT_SIZE.to_uint16(),
     @core.RELIABLE_WRITER_FRAGMENT_SIZE.reinterpret_as_uint(),
-    Bytes::make(@core.RELIABLE_WRITER_FRAGMENT_SIZE, 0),
+    Bytes::make(@core.RELIABLE_WRITER_FRAGMENT_SIZE, 0).exact_view(),
   ).unwrap()
   let message = fragment
     .to_message(prefix, @core.VendorId::new(1, 15))
@@ -37,14 +37,14 @@ test "best-effort data fit check uses the fragment budget" {
     reader_id,
     writer_id,
     1L,
-    Bytes::make(max_payload, 0),
+    Bytes::make(max_payload, 0).exact_view(),
   )
   assert_true(@core.reliable_writer_data_fits_datagram(fits))
   let overflows = @core.DataSubmessage::new(
     reader_id,
     writer_id,
     1L,
-    Bytes::make(max_payload + 1, 0),
+    Bytes::make(max_payload + 1, 0).exact_view(),
   )
   assert_true(!@core.reliable_writer_data_fits_datagram(overflows))
 }

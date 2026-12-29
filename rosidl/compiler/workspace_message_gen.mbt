@@ -31,37 +31,11 @@ pub fn MessageWorkspace::generate_moonbit(
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    let referenced_types = match
-      rosidl_workspace_referenced_types(source.source) {
+    let source_imports = match self.imports_for_source(source) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
-    for referenced_type in referenced_types {
-      let reference = match @names.RosTypeReference::parse(referenced_type) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      if !reference.is_qualified() {
-        continue
-      }
-      let identity = match
-        reference.resolve(source.package_name, source.interface_namespace) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      let referenced_package = identity.package_name()
-      if referenced_package == package_name {
-        continue
-      }
-      let mapping = match self.import_for(referenced_package) {
-        Some(value) => value
-        None =>
-          return Err(
-            @errors.RosError::invalid_argument(
-              "a ROS message dependency has no MoonBit import",
-            ),
-          )
-      }
+    for mapping in source_imports {
       if !rosidl_workspace_contains_import(imports, mapping.ros_package_name) {
         imports.push(mapping)
       }

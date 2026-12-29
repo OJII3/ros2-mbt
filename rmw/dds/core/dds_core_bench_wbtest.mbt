@@ -7,7 +7,7 @@ test "bench pure DDS core reliable publish step" (b : @bench.T) {
   )
   let payload = Bytes::make(256, 0x2A)
   b.bench(fn() {
-    publisher.core.publish(publisher_id, payload, 0L).unwrap()
+    publisher.core.publish(publisher_id, payload.exact_view(), 0L).unwrap()
     let effects = publisher.core.take_effects()
     b.keep(effects.length())
   })
@@ -22,7 +22,7 @@ test "bench pure DDS core best-effort publish step" (b : @bench.T) {
   )
   let payload = Bytes::make(256, 0x2A)
   b.bench(fn() {
-    publisher.core.publish(publisher_id, payload, 0L).unwrap()
+    publisher.core.publish(publisher_id, payload.exact_view(), 0L).unwrap()
     let effects = publisher.core.take_effects()
     b.keep(effects.length())
   })

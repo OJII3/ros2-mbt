@@ -88,7 +88,7 @@ fn DdsCore::publish_ros_graph_info(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  match self.publish_at(publication_id, payload, now_ms) {
+  match self.publish_at(publication_id, payload.exact_view(), now_ms) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }

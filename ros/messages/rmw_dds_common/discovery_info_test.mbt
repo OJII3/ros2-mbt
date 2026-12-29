@@ -90,7 +90,7 @@ test "24-byte legacy GIDs parse without shifting across zero trailing bytes" {
   writer.write_byte_array(reserved)
   writer.write_u32(0U)
   let decoded = @rmw_dds_common.NodeEntitiesInfo::from_cdr_bytes(
-    writer.to_bytes(),
+    writer.to_bytes().unwrap(),
   ).unwrap()
   assert_eq(decoded.node_namespace(), "/demo")
   assert_eq(decoded.node_name(), "talker")
@@ -110,7 +110,7 @@ test "24-byte legacy GIDs parse without shifting across zero trailing bytes" {
   participant_writer.write_byte_array(reserved)
   participant_writer.write_u32(0U)
   let participant = @rmw_dds_common.ParticipantEntitiesInfo::from_cdr_bytes(
-    participant_writer.to_bytes(),
+    participant_writer.to_bytes().unwrap(),
   ).unwrap()
   assert_eq(participant.gid().data(), b"0123456789abcdef")
   let nodes = participant.node_entities_info_seq()

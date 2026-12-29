@@ -92,7 +92,7 @@ pub fn Header::to_cdr_bytes(self : Header) -> Result[Bytes, @errors.RosError] {
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|

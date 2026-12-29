@@ -179,11 +179,35 @@ pub fn MessageField::string_upper_bound(self : MessageField) -> Int32? {
 }
 
 ///|
-pub fn MessageTypeReference::new(
-  ros_name : String,
+/// Derive the MoonBit type name from the ROS reference's type name, applying
+/// the same prelude and keyword collision rules as generated message types.
+pub fn MessageTypeReference::new(ros_name : String) -> MessageTypeReference {
+  let type_name = match @names.RosTypeReference::parse(ros_name) {
+    Ok(reference) => reference.type_name()
+    Err(_) => {
+      let parts = ros_name.split("/").collect()
+      parts[parts.length() - 1].to_owned()
+    }
+  }
+  { ros_name, moon_name: moon_message_type_name(type_name), }
+}
+
+///|
+/// Override the derived MoonBit type name with a capitalized, non-reserved
+/// identifier or a qualified `@alias.Type` reference whose alias and type name
+/// are valid MoonBit names.
+pub fn MessageTypeReference::with_moon_name(
+  self : MessageTypeReference,
   moon_name : String,
-) -> MessageTypeReference {
-  { ros_name, moon_name, }
+) -> Result[MessageTypeReference, @errors.RosError] {
+  if !rosidl_moon_type_reference_name(moon_name) {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "MoonBit message type names must be capitalized identifiers or @alias.Type references that are not MoonBit reserved names",
+      ),
+    )
+  }
+  Ok({ ..self, moon_name, })
 }
 
 ///|
@@ -248,7 +272,7 @@ pub fn MessageDefinition::new(
     if !rosidl_moon_type_reference_name(nested_type.moon_name) {
       return Err(
         @errors.RosError::invalid_argument(
-          "MoonBit nested message type names must be identifiers or qualified references",
+          "MoonBit nested message type names must be capitalized identifiers or @alias.Type references that are not MoonBit reserved names",
         ),
       )
     }

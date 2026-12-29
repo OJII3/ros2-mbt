@@ -17,7 +17,7 @@ test "parameter service prefix extracts the node prefix" {
 
 ///|
 test "parameter requests encode names and typed parameters" {
-  let names_request = ros_parameter_encode_names_request(["a", "b"])
+  let names_request = ros_parameter_encode_names_request(["a", "b"]).unwrap()
   let reader = @cdr.Reader::from_bytes(names_request).unwrap()
   assert_eq(reader.read_u32(), Ok(2U))
   assert_eq(reader.read_string(), Ok("a"))
@@ -42,7 +42,7 @@ test "parameter requests encode names and typed parameters" {
   )
   assert_true(reader.remaining_is_zero_filled())
 
-  let list_request = ros_parameter_encode_list_request(["node"], 2UL)
+  let list_request = ros_parameter_encode_list_request(["node"], 2UL).unwrap()
   let reader = @cdr.Reader::from_bytes(list_request).unwrap()
   assert_eq(reader.read_u32(), Ok(1U))
   assert_eq(reader.read_string(), Ok("node"))
@@ -68,7 +68,8 @@ test "parameter responses decode typed values for all variants" {
   for value in values {
     value.write_cdr(writer).unwrap()
   }
-  let payload = writer.to_bytes() + Bytes::from_array([0, 0, 0, 0, 0, 0, 0, 0])
+  let payload = writer.to_bytes().unwrap() +
+    Bytes::from_array([0, 0, 0, 0, 0, 0, 0, 0])
   let decoded = ros_parameter_decode_get_parameters_response(
     payload,
     values.length(),
@@ -90,14 +91,20 @@ test "parameter responses decode set types list and describe operations" {
   .write_cdr(set_writer)
   .unwrap()
   let set_results = match
-    ros_parameter_decode_set_parameters_response(set_writer.to_bytes(), 2) {
+    ros_parameter_decode_set_parameters_response(
+      set_writer.to_bytes().unwrap(),
+      2,
+    ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
   assert_eq(set_results[0].successful(), true)
   assert_eq(set_results[1].reason(), "locked")
   assert_true(
-    ros_parameter_decode_set_parameters_response(set_writer.to_bytes(), 1)
+    ros_parameter_decode_set_parameters_response(
+      set_writer.to_bytes().unwrap(),
+      1,
+    )
     is Err(_),
   )
 
@@ -107,7 +114,7 @@ test "parameter responses decode set types list and describe operations" {
   .unwrap()
   let atomic_result = match
     ros_parameter_decode_set_parameters_atomically_response(
-      atomic_writer.to_bytes(),
+      atomic_writer.to_bytes().unwrap(),
     ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
@@ -121,13 +128,13 @@ test "parameter responses decode set types list and describe operations" {
   types_writer.write_u8(2)
   types_writer.write_u8(9)
   let types = ros_parameter_decode_get_parameter_types_response(
-    types_writer.to_bytes(),
+    types_writer.to_bytes().unwrap(),
     3,
   ).unwrap()
   assert_eq(types, [0, 2, 9])
   assert_true(
     ros_parameter_decode_get_parameter_types_response(
-      types_writer.to_bytes(),
+      types_writer.to_bytes().unwrap(),
       2,
     )
     is Err(_),
@@ -138,7 +145,7 @@ test "parameter responses decode set types list and describe operations" {
   .write_cdr(list_writer)
   .unwrap()
   let list_result = ros_parameter_decode_list_parameters_response(
-    list_writer.to_bytes(),
+    list_writer.to_bytes().unwrap(),
   ).unwrap()
   assert_eq(list_result.names(), ["a", "b"])
   assert_eq(list_result.prefixes(), ["c"])
@@ -156,7 +163,7 @@ test "parameter responses decode set types list and describe operations" {
   .write_cdr(describe_writer)
   .unwrap()
   let descriptors = ros_parameter_decode_describe_parameters_response(
-    describe_writer.to_bytes(),
+    describe_writer.to_bytes().unwrap(),
     1,
   ).unwrap()
   assert_eq(descriptors.length(), 1)
@@ -164,7 +171,7 @@ test "parameter responses decode set types list and describe operations" {
   assert_eq(descriptors[0].parameter_type(), 2)
   assert_true(
     ros_parameter_decode_describe_parameters_response(
-      describe_writer.to_bytes(),
+      describe_writer.to_bytes().unwrap(),
       0,
     )
     is Err(_),
@@ -180,12 +187,15 @@ test "parameter responses reject malformed and truncated payloads" {
   let malformed_count = @cdr.Writer::new()
   malformed_count.write_u32(1_000_000U)
   assert_true(
-    ros_parameter_decode_get_parameters_response(malformed_count.to_bytes(), 1)
+    ros_parameter_decode_get_parameters_response(
+      malformed_count.to_bytes().unwrap(),
+      1,
+    )
     is Err(_),
   )
   let trailing = @cdr.Writer::new()
   trailing.write_u32(0U)
-  let payload = trailing.to_bytes() + Bytes::from_array([0, 0, 1, 0])
+  let payload = trailing.to_bytes().unwrap() + Bytes::from_array([0, 0, 1, 0])
   assert_true(
     ros_parameter_decode_get_parameters_response(payload, 0) is Err(_),
   )
@@ -194,7 +204,10 @@ test "parameter responses reject malformed and truncated payloads" {
   truncated_result.write_u32(1U)
   truncated_result.write_bool(true)
   assert_true(
-    ros_parameter_decode_set_parameters_response(truncated_result.to_bytes(), 1)
+    ros_parameter_decode_set_parameters_response(
+      truncated_result.to_bytes().unwrap(),
+      1,
+    )
     is Err(_),
   )
 
@@ -203,7 +216,7 @@ test "parameter responses reject malformed and truncated payloads" {
   unknown_type.write_u8(10)
   assert_true(
     ros_parameter_decode_get_parameter_types_response(
-      unknown_type.to_bytes(),
+      unknown_type.to_bytes().unwrap(),
       1,
     )
     is Err(_),
@@ -214,7 +227,7 @@ test "parameter responses reject malformed and truncated payloads" {
   truncated_descriptor.write_string("bad")
   assert_true(
     ros_parameter_decode_describe_parameters_response(
-      truncated_descriptor.to_bytes(),
+      truncated_descriptor.to_bytes().unwrap(),
       1,
     )
     is Err(_),

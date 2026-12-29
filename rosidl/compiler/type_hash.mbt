@@ -423,7 +423,7 @@ fn rosidl_service_hash_definitions(
   }
   let info = match
     parse_message("service_msgs", "msg", "ServiceEventInfo", info_source, nested_types=[
-      MessageTypeReference::new(time_type_name, moon_message_type_name("Time")),
+      MessageTypeReference::new(time_type_name),
     ]) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -443,9 +443,9 @@ fn rosidl_service_hash_definitions(
         ),
       ],
       nested_types=[
-        MessageTypeReference::new(info_type_name, "ServiceEventInfo"),
-        MessageTypeReference::new(request_type_name, request.type_name()),
-        MessageTypeReference::new(response_type_name, response.type_name()),
+        MessageTypeReference::new(info_type_name),
+        MessageTypeReference::new(request_type_name),
+        MessageTypeReference::new(response_type_name),
       ],
     ) {
     Ok(value) => value
@@ -462,9 +462,9 @@ fn rosidl_service_hash_definitions(
         MessageField::new(event_type_name, "event_message"),
       ],
       nested_types=[
-        MessageTypeReference::new(request_type_name, request.type_name()),
-        MessageTypeReference::new(response_type_name, response.type_name()),
-        MessageTypeReference::new(event_type_name, event.type_name()),
+        MessageTypeReference::new(request_type_name),
+        MessageTypeReference::new(response_type_name),
+        MessageTypeReference::new(event_type_name),
       ],
     ) {
     Ok(value) => value

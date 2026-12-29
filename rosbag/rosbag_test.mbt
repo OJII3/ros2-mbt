@@ -351,7 +351,7 @@ async test "bag playback reads only the payloads of selected topics" {
   while true {
     match selected.next().unwrap() {
       None => break
-      Some(message) => payloads.push(message.payload())
+      Some(message) => payloads.push(message.payload().to_owned())
     }
   }
   assert_eq(payloads, [b"a1", b"a2"])
@@ -364,7 +364,7 @@ async test "bag playback reads only the payloads of selected topics" {
   while true {
     match all.next().unwrap() {
       None => break
-      Some(message) => all_payloads.push(message.payload())
+      Some(message) => all_payloads.push(message.payload().to_owned())
     }
   }
   assert_eq(all_payloads.length(), 3)

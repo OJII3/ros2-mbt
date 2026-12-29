@@ -17,7 +17,7 @@ test "RTPS INFO_DST round trips a GUID prefix" {
 test "RTPS INFO_DST rejects non-prefix bodies" {
   assert_true(
     @core.InfoDestinationSubmessage::from_submessage(
-      @core.Submessage::new(InfoDestination, 0x01, b"short"),
+      @core.Submessage::new(InfoDestination, 0x01, b"short".exact_view()),
     )
     is Err(_),
   )
@@ -58,7 +58,7 @@ test "RTPS message prepends INFO_DST before existing submessages" {
       @core.EntityId::unknown(),
       @core.EntityId::new(b"pub", 0xC2).unwrap(),
       1L,
-      b"payload",
+      b"payload".exact_view(),
     ).to_submessage(),
   )
   let directed = message.with_destination_guid_prefix(destination)

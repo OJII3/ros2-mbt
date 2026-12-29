@@ -818,7 +818,7 @@ fn DdsCore::request_impl(
   let used_sequence = match
     self.publish_at(
       client.request_publisher_id,
-      wire_payload,
+      wire_payload.exact_view(),
       now_ms,
       related_sample_identity?=related,
     ) {
@@ -1151,7 +1151,7 @@ pub fn DdsCore::respond(
       match
         self.publish_at(
           server.response_publisher_id,
-          payload,
+          payload.exact_view(),
           now_ms,
           related_sample_identity=related,
         ) {
@@ -1168,7 +1168,12 @@ pub fn DdsCore::respond(
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      match self.publish_at(server.response_publisher_id, wrapped, now_ms) {
+      match
+        self.publish_at(
+          server.response_publisher_id,
+          wrapped.exact_view(),
+          now_ms,
+        ) {
         Ok(_) => ()
         Err(message) => return Err(message)
       }
@@ -1491,7 +1496,7 @@ fn core_service_response_payload_for_token(
             ) {
             Ok(expected) =>
               if related == expected {
-                Some(data.serialized_payload())
+                Some(data.serialized_payload().to_owned())
               } else {
                 None
               }
@@ -1501,7 +1506,9 @@ fn core_service_response_payload_for_token(
       }
     CycloneDdsPayload =>
       match
-        @ros_endpoints.ros_service_payload_from_cdr(data.serialized_payload()) {
+        @ros_endpoints.ros_service_payload_from_cdr(
+          data.serialized_payload().to_owned(),
+        ) {
         Ok((header, body)) =>
           if header.client_id() == token.client_id &&
             header.sequence_number() == token.sequence_number {
@@ -1630,13 +1637,15 @@ fn DdsCore::handle_service_server_request(
   let (payload, client_id, sequence_number) = match wire_format {
     DdsRpcInline =>
       (
-        data.serialized_payload(),
+        data.serialized_payload().to_owned(),
         core_service_payload_client_id(identity.writer_guid()),
         identity.sequence_number(),
       )
     CycloneDdsPayload => {
       let (header, body) = match
-        @ros_endpoints.ros_service_payload_from_cdr(data.serialized_payload()) {
+        @ros_endpoints.ros_service_payload_from_cdr(
+          data.serialized_payload().to_owned(),
+        ) {
         Ok(value) => value
         Err(message) => {
           self.emit_endpoint_error(server.id, message)

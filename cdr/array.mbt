@@ -218,17 +218,22 @@ pub fn Writer::write_f64_array(
   let length = values.length()
   if length >= CDR_BULK_ARRAY_THRESHOLD {
     let byte_length = length * 8
+    if self.is_sink_latched() {
+      self.skip_bulk_bytes(byte_length)
+      return
+    }
     let bytes = FixedArray::make(byte_length, b'\x00')
     let mut offset = 0
     for value in values {
       bytes.unsafe_write_uint64_le(offset, value.reinterpret_as_uint64())
       offset += 8
     }
-    self.current.write_bytesview(
+    self.write_bulk_bytes(
       Bytes::from_array(bytes.unsafe_view(start=0, end=byte_length)),
     )
     return
   }
+  self.flush_before(length * 8)
   for value in values {
     self.current.write_double_le(value)
   }
@@ -252,17 +257,22 @@ pub fn Writer::write_f32_array(
   let length = values.length()
   if length >= CDR_BULK_ARRAY_THRESHOLD {
     let byte_length = length * 4
+    if self.is_sink_latched() {
+      self.skip_bulk_bytes(byte_length)
+      return
+    }
     let bytes = FixedArray::make(byte_length, b'\x00')
     let mut offset = 0
     for value in values {
       bytes.unsafe_write_uint32_le(offset, value.reinterpret_as_uint())
       offset += 4
     }
-    self.current.write_bytesview(
+    self.write_bulk_bytes(
       Bytes::from_array(bytes.unsafe_view(start=0, end=byte_length)),
     )
     return
   }
+  self.flush_before(length * 4)
   for value in values {
     self.current.write_float_le(value)
   }
@@ -286,17 +296,22 @@ pub fn Writer::write_i32_array(
   let length = values.length()
   if length >= CDR_BULK_ARRAY_THRESHOLD {
     let byte_length = length * 4
+    if self.is_sink_latched() {
+      self.skip_bulk_bytes(byte_length)
+      return
+    }
     let bytes = FixedArray::make(byte_length, b'\x00')
     let mut offset = 0
     for value in values {
       bytes.unsafe_write_uint32_le(offset, value.reinterpret_as_uint())
       offset += 4
     }
-    self.current.write_bytesview(
+    self.write_bulk_bytes(
       Bytes::from_array(bytes.unsafe_view(start=0, end=byte_length)),
     )
     return
   }
+  self.flush_before(length * 4)
   for value in values {
     self.current.write_int_le(value)
   }
@@ -320,17 +335,22 @@ pub fn Writer::write_u32_array(
   let length = values.length()
   if length >= CDR_BULK_ARRAY_THRESHOLD {
     let byte_length = length * 4
+    if self.is_sink_latched() {
+      self.skip_bulk_bytes(byte_length)
+      return
+    }
     let bytes = FixedArray::make(byte_length, b'\x00')
     let mut offset = 0
     for value in values {
       bytes.unsafe_write_uint32_le(offset, value)
       offset += 4
     }
-    self.current.write_bytesview(
+    self.write_bulk_bytes(
       Bytes::from_array(bytes.unsafe_view(start=0, end=byte_length)),
     )
     return
   }
+  self.flush_before(length * 4)
   for value in values {
     self.current.write_uint_le(value)
   }

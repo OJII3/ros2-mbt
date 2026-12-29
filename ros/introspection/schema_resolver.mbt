@@ -15,14 +15,8 @@ fn schema_message_from_definition(
 }
 
 ///|
-fn schema_type_reference(
-  reference : String,
-) -> Result[@rosidl.MessageTypeReference, @errors.RosError] {
-  let parsed = match @names.RosTypeReference::parse(reference) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok(@rosidl.MessageTypeReference::new(reference, parsed.type_name()))
+fn schema_type_reference(reference : String) -> @rosidl.MessageTypeReference {
+  @rosidl.MessageTypeReference::new(reference)
 }
 
 ///|
@@ -41,11 +35,7 @@ pub fn resolve_message_schema(
     }
     let nested_types : Array[@rosidl.MessageTypeReference] = []
     for reference in references {
-      let nested_type = match schema_type_reference(reference) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      nested_types.push(nested_type)
+      nested_types.push(schema_type_reference(reference))
     }
     let definition = match
       @rosidl.parse_message(
@@ -99,21 +89,6 @@ pub fn message_schema_type_hash(
   let workspace = @rosidl.MessageWorkspace::new()
   for source in sources {
     match workspace.add_source(source) {
-      Ok(_) => ()
-      Err(message) => return Err(message)
-    }
-  }
-  for source in sources {
-    let mapping = match
-      @rosidl.MessageImport::new(
-        source.package_name(),
-        "ros/messages/" + source.package_name(),
-        source.package_name(),
-      ) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    match workspace.add_import(mapping) {
       Ok(_) => ()
       Err(message) => return Err(message)
     }

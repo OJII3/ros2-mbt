@@ -28,7 +28,8 @@ test "generated bounded sequence codec round trips and enforces bounds" {
   over_bound.write_i32(20)
   over_bound.write_i32(30)
   over_bound.write_i32(40)
-  match @codegen_fixture.Bounded::from_cdr_bytes(over_bound.to_bytes()) {
+  match
+    @codegen_fixture.Bounded::from_cdr_bytes(over_bound.to_bytes().unwrap()) {
     Err(error) => assert_eq(error.kind(), CapacityExceeded)
     Ok(_) => fail("expected bounded sequence to reject reading past its bound")
   }
@@ -47,7 +48,7 @@ test "generated message type support keeps identity and codecs together" {
 
   let writer = @cdr.Writer::new()
   support.write_body(writer, message).unwrap()
-  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let reader = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_eq(support.read_body(reader).unwrap(), message)
   assert_true(reader.remaining_is_zero_filled())
 }
@@ -67,7 +68,8 @@ test "generated bounded string codec round trips Unicode and enforces bounds" {
 
   let writer = @cdr.Writer::new()
   writer.write_string("猫犬鳥魚")
-  match @codegen_fixture.BoundedString::from_cdr_bytes(writer.to_bytes()) {
+  match
+    @codegen_fixture.BoundedString::from_cdr_bytes(writer.to_bytes().unwrap()) {
     Err(error) => assert_eq(error.kind(), CapacityExceeded)
     Ok(_) => fail("expected bounded string to reject reading past its bound")
   }

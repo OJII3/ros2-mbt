@@ -65,12 +65,12 @@ pub fn SampleIdentity::to_bytes(self : SampleIdentity) -> Bytes {
 pub fn SampleIdentity::from_bytes(
   input : Bytes,
 ) -> Result[SampleIdentity, @errors.RosError] {
-  SampleIdentity::from_bytes_with_endianness(input, true)
+  SampleIdentity::from_bytes_with_endianness(input.exact_view(), true)
 }
 
 ///|
 fn SampleIdentity::from_bytes_with_endianness(
-  input : Bytes,
+  input : BytesView,
   little_endian : Bool,
 ) -> Result[SampleIdentity, @errors.RosError] {
   if input.length() != 24 {
