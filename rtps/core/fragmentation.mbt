@@ -107,7 +107,7 @@ pub fn HeartbeatFragSubmessage::to_payload(
 pub fn HeartbeatFragSubmessage::to_submessage(
   self : HeartbeatFragSubmessage,
 ) -> Submessage {
-  Submessage::new(HeartbeatFrag, self.flags, self.to_payload())
+  Submessage::new(HeartbeatFrag, self.flags, self.to_payload().exact_view())
 }
 
 ///|
@@ -311,7 +311,7 @@ pub fn NackFragSubmessage::to_payload(self : NackFragSubmessage) -> Bytes {
 pub fn NackFragSubmessage::to_submessage(
   self : NackFragSubmessage,
 ) -> Submessage {
-  Submessage::new(NackFrag, self.flags, self.to_payload())
+  Submessage::new(NackFrag, self.flags, self.to_payload().exact_view())
 }
 
 ///|
@@ -463,7 +463,7 @@ pub fn DataSubmessage::fragment_data(
   self : DataSubmessage,
   fragment_size : Int32,
 ) -> Result[Array[DataFragSubmessage], @errors.RosError] {
-  let payload = self.serialized_payload_view()
+  let payload = self.serialized_payload()
   let fragment_count = match
     validated_fragment_count(payload.length(), fragment_size) {
     Ok(value) => value
@@ -479,7 +479,7 @@ pub fn DataSubmessage::fragment_data(
     let offset = range.offset
     let length = range.length
     let fragment = match
-      DataFragSubmessage::new_view(
+      DataFragSubmessage::new(
         self.reader_id(),
         self.writer_id(),
         self.writer_sequence_number(),

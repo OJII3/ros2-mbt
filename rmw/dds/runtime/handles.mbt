@@ -40,7 +40,7 @@ fn publisher_publish_impl(
   }
   let shared = self.participant.shared
   shared.with_core_locked(fn() {
-    let result = shared.core.publish_view(self.id, payload, @async.now())
+    let result = shared.core.publish(self.id, payload, @async.now())
     match result {
       Ok(_) => shared.drain_core_locked()
       Err(_) => shared.drain_core_after_error()
@@ -50,21 +50,11 @@ fn publisher_publish_impl(
 }
 
 ///|
-/// Publish one serialized payload. The core advances immediately and its
-/// effects are sent by the driver in FIFO order.
-pub fn PublisherHandle::publish(
-  self : PublisherHandle,
-  payload : Bytes,
-) -> Result[Unit, @errors.RosError] {
-  publisher_publish_impl(self, payload.exact_view())
-}
-
-///|
 /// Publish one serialized payload view. The core advances immediately and its
 /// effects are sent by the driver in FIFO order. The payload is not copied and
 /// its backing bytes are retained by writer state or history, so pass an exact
 /// view; a subview may keep the entire backing buffer alive.
-pub fn PublisherHandle::publish_view(
+pub fn PublisherHandle::publish(
   self : PublisherHandle,
   payload : BytesView,
 ) -> Result[Unit, @errors.RosError] {

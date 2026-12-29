@@ -90,7 +90,7 @@ fn test_add_two_ints_service_type(
       let writer = @cdr.Writer::new()
       writer.write_i64(request.a)
       writer.write_i64(request.b)
-      Ok(writer.to_bytes())
+      writer.to_bytes()
     },
     fn(payload : Bytes) {
       let reader = match @cdr.Reader::from_bytes(payload) {
@@ -137,7 +137,7 @@ fn test_add_two_ints_service_type(
     fn(response : TestAddTwoIntsResponse) {
       let writer = @cdr.Writer::new()
       writer.write_i64(response.sum)
-      Ok(writer.to_bytes())
+      writer.to_bytes()
     },
     fn(payload : Bytes) {
       let reader = match @cdr.Reader::from_bytes(payload) {

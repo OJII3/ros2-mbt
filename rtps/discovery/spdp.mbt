@@ -493,7 +493,7 @@ pub fn SpdpParticipantData::from_data_submessage(
   default_domain_id~ : UInt32 = 0U,
 ) -> Result[SpdpParticipantData, @errors.RosError] {
   let parameters = match
-    @core.ParameterList::from_data_bytes(data.serialized_payload()) {
+    @core.ParameterList::from_data_bytes(data.serialized_payload().to_owned()) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -511,7 +511,7 @@ pub fn SpdpParticipantData::participant_guid_from_key_data(
       ),
     )
   }
-  @core.Guid::from_bytes(data.serialized_payload())
+  @core.Guid::from_bytes(data.serialized_payload().to_owned())
 }
 
 ///|
@@ -530,7 +530,7 @@ pub fn SpdpParticipantData::to_data_submessage(
     reader_id,
     writer_id,
     writer_sequence_number,
-    self.to_cdr_bytes(),
+    self.to_cdr_bytes().exact_view(),
   )
 }
 
@@ -541,8 +541,13 @@ pub fn SpdpParticipantData::to_dispose_data_submessage(
   writer_id : @core.EntityId,
   writer_sequence_number : Int64,
 ) -> @core.DataSubmessage {
-  @core.DataSubmessage::new(reader_id, writer_id, writer_sequence_number, b"")
-  .with_key(self.participant_guid.to_bytes())
+  @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    writer_sequence_number,
+    b"".exact_view(),
+  )
+  .with_key(self.participant_guid.to_bytes().exact_view())
   .with_status_info(@core.STATUS_INFO_DISPOSED | @core.STATUS_INFO_UNREGISTERED)
 }
 

@@ -23,7 +23,12 @@ fn best_effort_test_data(
   reader : DataReaderState,
   sequence : Int64,
 ) -> Submessage {
-  DataSubmessage::new(reader.reader_id, reader.writer_id, sequence, b"payload").to_submessage()
+  DataSubmessage::new(
+    reader.reader_id,
+    reader.writer_id,
+    sequence,
+    b"payload".exact_view(),
+  ).to_submessage()
 }
 
 ///|
@@ -41,7 +46,7 @@ fn best_effort_test_fragment(
     (1 : Int32).to_uint16(),
     (4 : Int32).to_uint16(),
     sample_size,
-    b"abcd",
+    b"abcd".exact_view(),
   )
   .unwrap()
   .to_submessage()
@@ -58,7 +63,7 @@ test "best-effort reader skips malformed DATA and keeps later submessages" {
   let message = Message::new(
     Header::new(best_effort_test_prefix(), VendorId::new(1, 15)),
   )
-  message.add(Submessage::new(Data, 0x01, b"short"))
+  message.add(Submessage::new(Data, 0x01, b"short".exact_view()))
   message.add(best_effort_test_data(reader, 1L))
   let sample = match reader.handle_message(message).unwrap() {
     Some(data) => data
@@ -144,7 +149,7 @@ test "best-effort caps incomplete samples and preserves out-of-order fragments" 
     reader,
     best_effort_test_fragment(reader, 1000L, 1U, 8U),
   ).unwrap()
-  assert_eq(data.serialized_payload(), b"abcdabcd")
+  assert_eq(data.serialized_payload().to_owned(), b"abcdabcd")
   assert_eq(reader.state.incomplete_fragment_sequences().length(), 3)
   assert_true(
     best_effort_test_handle(
@@ -191,7 +196,7 @@ test "best-effort enforces its reassembly payload budget before allocating" {
       (1 : Int32).to_uint16(),
       (1024 : Int32).to_uint16(),
       8U * 1024U * 1024U,
-      payload,
+      payload.exact_view(),
     ).unwrap()
     assert_true(
       best_effort_test_handle(reader, fragment.to_submessage()) is None,
@@ -217,7 +222,12 @@ test "best-effort filters writer prefix and participant destination" {
     writer_prefix: Some(prefix),
     participant_prefix: Some(prefix),
   })
-  let data = DataSubmessage::new(reader_id, writer_id, 1L, b"payload")
+  let data = DataSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    b"payload".exact_view(),
+  )
   let wrong_prefix = data.to_message(other_prefix, VendorId::new(1, 15))
   assert_eq(reader.incoming_sample_upper_bound(wrong_prefix), 0)
   assert_true(reader.handle_message(wrong_prefix).unwrap() is None)
@@ -241,7 +251,7 @@ test "best-effort filters writer prefix and participant destination" {
     1U.to_uint16(),
     4U.to_uint16(),
     4U,
-    b"abcd",
+    b"abcd".exact_view(),
   ).unwrap()
   let fragment_message = fragment.to_message(prefix, VendorId::new(1, 15))
   assert_eq(reader.incoming_sample_upper_bound(fragment_message), 1)
@@ -267,10 +277,10 @@ test "best-effort bound and delivery agree on one acceptance rule" {
   let mixed = Message::new(Header::new(prefix, VendorId::new(1, 15)))
   mixed.add(InfoDestinationSubmessage::new(prefix).to_submessage())
   mixed.add(
-    DataSubmessage::new(other_reader_id, writer_id, 1L, b"x").to_submessage(),
+    DataSubmessage::new(other_reader_id, writer_id, 1L, b"x".exact_view()).to_submessage(),
   )
   mixed.add(
-    DataSubmessage::new(reader_id, other_writer_id, 2L, b"x").to_submessage(),
+    DataSubmessage::new(reader_id, other_writer_id, 2L, b"x".exact_view()).to_submessage(),
   )
   mixed.add(
     DataFragSubmessage::new(
@@ -281,7 +291,7 @@ test "best-effort bound and delivery agree on one acceptance rule" {
       1U.to_uint16(),
       4U.to_uint16(),
       4U,
-      b"abcd",
+      b"abcd".exact_view(),
     )
     .unwrap()
     .to_submessage(),
@@ -295,12 +305,12 @@ test "best-effort bound and delivery agree on one acceptance rule" {
       1U.to_uint16(),
       4U.to_uint16(),
       4U,
-      b"abcd",
+      b"abcd".exact_view(),
     )
     .unwrap()
     .to_submessage(),
   )
-  mixed.add(Submessage::new(Data, 0x01, b"short"))
+  mixed.add(Submessage::new(Data, 0x01, b"short".exact_view()))
   assert_eq(reader.incoming_sample_upper_bound(mixed), 0)
   assert_true(reader.handle_message(mixed).unwrap() is None)
   let foreign_destination = Message::new(
@@ -310,13 +320,18 @@ test "best-effort bound and delivery agree on one acceptance rule" {
     InfoDestinationSubmessage::new(other_prefix).to_submessage(),
   )
   foreign_destination.add(
-    DataSubmessage::new(reader_id, writer_id, 5L, b"payload").to_submessage(),
+    DataSubmessage::new(reader_id, writer_id, 5L, b"payload".exact_view()).to_submessage(),
   )
   assert_eq(reader.incoming_sample_upper_bound(foreign_destination), 0)
   assert_true(reader.handle_message(foreign_destination).unwrap() is None)
   let multicast = Message::new(Header::new(prefix, VendorId::new(1, 15)))
   multicast.add(
-    DataSubmessage::new(EntityId::unknown(), writer_id, 6L, b"payload").to_submessage(),
+    DataSubmessage::new(
+      EntityId::unknown(),
+      writer_id,
+      6L,
+      b"payload".exact_view(),
+    ).to_submessage(),
   )
   assert_eq(reader.incoming_sample_upper_bound(multicast), 1)
   assert_true(reader.handle_message(multicast).unwrap() is Some(_))

@@ -13,7 +13,7 @@ fn message_type_test_support(
     fn(value) {
       let writer = @cdr.Writer::new()
       writer.write_i32(value)
-      Ok(writer.to_bytes())
+      writer.to_bytes()
     },
     fn(payload) {
       let reader = match @cdr.Reader::from_bytes(payload) {
@@ -52,7 +52,7 @@ test "RosMessageType validates metadata and carries nested body codecs" {
   assert_eq(support.decode(payload), Ok(12))
   let writer = @cdr.Writer::new()
   support.write_body(writer, 12).unwrap()
-  assert_eq(writer.to_bytes(), payload)
+  assert_eq(writer.to_bytes().unwrap(), payload)
   let reader = @cdr.Reader::from_bytes(payload).unwrap()
   assert_eq(support.read_body(reader), Ok(12))
   assert_true(reader.remaining_is_zero_filled())

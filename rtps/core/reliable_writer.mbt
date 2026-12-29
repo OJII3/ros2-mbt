@@ -558,7 +558,7 @@ fn ReliableDataWriterState::prepare_data_internal(
   let fragment_count = if fragmented {
     match
       validated_fragment_count(
-        data.serialized_payload_view().length(),
+        data.serialized_payload().length(),
         self.fragment_size,
       ) {
       Ok(value) => value
@@ -603,31 +603,16 @@ fn ReliableDataWriterState::prepare_data_internal(
 ///
 /// `timestamp_ns` is an optional Unix epoch source timestamp in nanoseconds.
 /// When present, generated messages carry the same original write time,
-/// including retransmissions and fragments.
+/// including retransmissions and fragments. The payload is not copied: the
+/// prepared write and any committed history entry retain the view's backing
+/// bytes, and a subview keeps the whole backing buffer alive.
 pub fn ReliableDataWriterState::prepare_write(
-  self : ReliableDataWriterState,
-  serialized_payload : Bytes,
-  related_sample_identity? : SampleIdentity,
-  timestamp_ns? : Int64,
-) -> Result[ReliablePreparedWrite, @errors.RosError] {
-  self.prepare_write_view(
-    serialized_payload.exact_view(),
-    related_sample_identity?,
-    timestamp_ns?,
-  )
-}
-
-///|
-/// Like `prepare_write`, but takes a payload view. The prepared write and any
-/// committed history entry retain the view's backing bytes; a subview keeps the
-/// whole backing buffer alive. Behavior and errors match `prepare_write`.
-pub fn ReliableDataWriterState::prepare_write_view(
   self : ReliableDataWriterState,
   serialized_payload : BytesView,
   related_sample_identity? : SampleIdentity,
   timestamp_ns? : Int64,
 ) -> Result[ReliablePreparedWrite, @errors.RosError] {
-  self.prepare_write_at_view(
+  self.prepare_write_at(
     self.next_sequence_number,
     serialized_payload,
     related_sample_identity?,
@@ -641,28 +626,10 @@ pub fn ReliableDataWriterState::prepare_write_view(
 ///
 /// Passing `timestamp_ns` attaches an INFO_TS with that original write time to
 /// DATA and DATA_FRAG messages, including retransmissions. Errors and history
-/// checks match `prepare_data`.
+/// checks match `prepare_data`. The payload is not copied: the prepared write
+/// and any committed history entry retain the view's backing bytes, and a
+/// subview keeps the whole backing buffer alive.
 pub fn ReliableDataWriterState::prepare_write_at(
-  self : ReliableDataWriterState,
-  sequence_number : Int64,
-  serialized_payload : Bytes,
-  related_sample_identity? : SampleIdentity,
-  timestamp_ns? : Int64,
-) -> Result[ReliablePreparedWrite, @errors.RosError] {
-  self.prepare_write_at_view(
-    sequence_number,
-    serialized_payload.exact_view(),
-    related_sample_identity?,
-    timestamp_ns?,
-  )
-}
-
-///|
-/// Like `prepare_write_at`, but takes a payload view. The prepared write and
-/// any committed history entry retain the view's backing bytes; a subview keeps
-/// the whole backing buffer alive. Behavior and errors match
-/// `prepare_write_at`.
-pub fn ReliableDataWriterState::prepare_write_at_view(
   self : ReliableDataWriterState,
   sequence_number : Int64,
   serialized_payload : BytesView,
@@ -676,7 +643,7 @@ pub fn ReliableDataWriterState::prepare_write_at_view(
       ),
     )
   }
-  let data = DataSubmessage::new_view(
+  let data = DataSubmessage::new(
     self.reader_id,
     self.writer_id,
     sequence_number,
@@ -868,7 +835,7 @@ fn ReliableDataWriterState::fragment_message_for_entry(
   fragment_number : Int32,
 ) -> Result[Message, @errors.RosError] {
   let data = entry.data
-  let payload = data.serialized_payload_view()
+  let payload = data.serialized_payload()
   let range = match
     validated_fragment_range(
       fragment_number - 1,
@@ -881,7 +848,7 @@ fn ReliableDataWriterState::fragment_message_for_entry(
   let offset = range.offset
   let length = range.length
   let fragment = match
-    DataFragSubmessage::new_view(
+    DataFragSubmessage::new(
       data.reader_id(),
       data.writer_id(),
       data.writer_sequence_number(),

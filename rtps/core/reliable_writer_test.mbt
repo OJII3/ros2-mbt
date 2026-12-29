@@ -36,12 +36,12 @@ test "reliable writer history limits reject or evict without sequence skew" {
   }
   let writer = @core.ReliableDataWriterState::new(keep_all_config).unwrap()
   for payload in [b"one", b"two"] {
-    let prepared = writer.prepare_write(payload).unwrap()
+    let prepared = writer.prepare_write(payload.exact_view()).unwrap()
     writer.commit_write(prepared).unwrap()
   }
   assert_eq(writer.next_sequence_number(), 3L)
   assert_eq(writer.history_length(), 2)
-  match writer.prepare_write(b"three") {
+  match writer.prepare_write(b"three".exact_view()) {
     Err(error) => assert_eq(error.kind(), CapacityExceeded)
     Ok(_) => fail("expected the KEEP_ALL history limit to reject a write")
   }
@@ -56,7 +56,7 @@ test "reliable writer history limits reject or evict without sequence skew" {
   }
   let evicting = @core.ReliableDataWriterState::new(keep_last_config).unwrap()
   for payload in [b"one", b"two", b"three"] {
-    let prepared = evicting.prepare_write(payload).unwrap()
+    let prepared = evicting.prepare_write(payload.exact_view()).unwrap()
     evicting.commit_write(prepared).unwrap()
   }
   assert_eq(evicting.next_sequence_number(), 4L)
@@ -90,7 +90,7 @@ test "reliable writer retains one authoritative fragmented payload representatio
   }
   let writer = @core.ReliableDataWriterState::new(config).unwrap()
   let payload = Bytes::make(350, 0x41)
-  let prepared = writer.prepare_write(payload).unwrap()
+  let prepared = writer.prepare_write(payload.exact_view()).unwrap()
   assert_true(prepared.fragmented())
   assert_eq(prepared.fragment_count(), 4)
   writer.commit_write(prepared).unwrap()
@@ -113,9 +113,14 @@ test "reliable writer and eager fragmentation agree on fragment counts and slice
   let writer = @core.ReliableDataWriterState::new(config).unwrap()
   for payload_length in [17, 32, 33, 100] {
     let payload = Bytes::make(payload_length, 0x5A)
-    let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, payload)
+    let data = @core.DataSubmessage::new(
+      reader_id,
+      writer_id,
+      1L,
+      payload.exact_view(),
+    )
     let eager = data.fragment_data(16).unwrap()
-    let prepared = writer.prepare_write_at(1L, payload).unwrap()
+    let prepared = writer.prepare_write_at(1L, payload.exact_view()).unwrap()
     assert_true(prepared.fragmented())
     assert_eq(prepared.fragment_count(), eager.length())
     let messages = writer.messages_for_prepared(prepared).unwrap()
@@ -150,9 +155,12 @@ test "keyed fragments carry the DATA_FRAG key flag on both fragmentation paths" 
   }
   let writer = @core.ReliableDataWriterState::new(config).unwrap()
   let key = Bytes::make(40, 0x11)
-  let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, key).with_key(
-    key,
-  )
+  let data = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    key.exact_view(),
+  ).with_key(key.exact_view())
   let eager = data.fragment_data(16).unwrap()
   assert_eq(eager.length(), 3)
   for fragment in eager {
@@ -181,7 +189,7 @@ test "reliable writer ignores stale counts and spoofed reader prefixes" {
     reader_prefix: Some(prefix),
   }
   let writer = @core.ReliableDataWriterState::new(config).unwrap()
-  let prepared = writer.prepare_write(b"sample").unwrap()
+  let prepared = writer.prepare_write(b"sample".exact_view()).unwrap()
   writer.commit_write(prepared).unwrap()
   let ack = @core.AckNackSubmessage::new(
     reader_id,
@@ -211,7 +219,9 @@ test "reliable writer ignores stale counts and spoofed reader prefixes" {
     datagram_fit_overhead: 40,
   }
   let fragmented = @core.ReliableDataWriterState::new(nack_seed).unwrap()
-  let large = fragmented.prepare_write(Bytes::make(350, 0x42)).unwrap()
+  let large = fragmented
+    .prepare_write(Bytes::make(350, 0x42).exact_view())
+    .unwrap()
   fragmented.commit_write(large).unwrap()
   let nack = @core.NackFragSubmessage::new(
     reader_id,
@@ -260,7 +270,7 @@ test "reliable writer history lookups handle boundaries and gaps" {
       reader_id,
       writer_id,
       sequence.to_int64(),
-      b"sample",
+      b"sample".exact_view(),
     )
     let prepared = if sequence == 2 || sequence == 4 {
       writer.prepare_data(data, key=keyed).unwrap()
@@ -364,11 +374,11 @@ test "reliable writer timestamps retransmissions and expires history" {
   let first_timestamp_ns = 1_000L * 1_000_000_000L
   let second_timestamp_ns = first_timestamp_ns + 500_000_000L
   let first = writer
-    .prepare_write(b"one", timestamp_ns=first_timestamp_ns)
+    .prepare_write(b"one".exact_view(), timestamp_ns=first_timestamp_ns)
     .unwrap()
   writer.commit_write(first).unwrap()
   let second = writer
-    .prepare_write(b"two", timestamp_ns=second_timestamp_ns)
+    .prepare_write(b"two".exact_view(), timestamp_ns=second_timestamp_ns)
     .unwrap()
   writer.commit_write(second).unwrap()
   let history_messages = writer.history_messages().unwrap()

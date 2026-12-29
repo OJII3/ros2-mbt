@@ -22,7 +22,7 @@ fn bench_cdr_payload() -> Bytes {
   writer.write_f32(1.5F)
   writer.write_f64(2.5)
   writer.write_string("benchmark payload")
-  writer.to_bytes()
+  writer.to_bytes().unwrap()
 }
 
 ///|
@@ -31,7 +31,7 @@ fn bench_data_message(payload : Bytes) -> @core.Message {
     bench_entity_id(0x04),
     bench_entity_id(0x03),
     1L,
-    payload,
+    payload.exact_view(),
   )
   let message = @core.Message::new(
     @core.Header::new(bench_guid_prefix(), @core.VendorId::new(1, 15)),
@@ -82,7 +82,7 @@ fn bench_data_frag_message(payload : Bytes) -> @core.Message {
     1,
     1200,
     payload.length().reinterpret_as_uint(),
-    payload,
+    payload.exact_view(),
   ).unwrap()
   let message = @core.Message::new(
     @core.Header::new(bench_guid_prefix(), @core.VendorId::new(1, 15)),

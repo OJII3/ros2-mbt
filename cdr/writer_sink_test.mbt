@@ -143,7 +143,7 @@ fn write_generated_style(
 test "CDR sink matches buffer mode for mixed payload" {
   let buffer = @cdr.Writer::new()
   assert_eq(write_mixed_payload(buffer), Ok(()))
-  let expected = buffer.to_bytes()
+  let expected = buffer.to_bytes().unwrap()
   let chunks : Array[Bytes] = []
   let writer = @cdr.Writer::with_sink(sink_collecting(chunks))
   assert_eq(write_mixed_payload(writer), Ok(()))
@@ -163,7 +163,7 @@ test "CDR with_capacity_and_sink matches buffer mode" {
   let buffer = @cdr.Writer::with_capacity(65536)
   assert_eq(write_mixed_payload(buffer), Ok(()))
   assert_eq(writer.finish(), Ok(()))
-  assert_eq(concat_chunks(chunks), buffer.to_bytes())
+  assert_eq(concat_chunks(chunks), buffer.to_bytes().unwrap())
   assert_true(chunks.length() > 1)
 }
 
@@ -173,7 +173,7 @@ test "CDR sink matches buffer mode across size thresholds" {
   for size in sizes {
     let buffer = @cdr.Writer::new()
     assert_eq(write_boundary_payload(buffer, size), Ok(()))
-    let expected = buffer.to_bytes()
+    let expected = buffer.to_bytes().unwrap()
     let chunks : Array[Bytes] = []
     let writer = @cdr.Writer::with_sink(sink_collecting(chunks))
     assert_eq(write_boundary_payload(writer, size), Ok(()))
@@ -188,7 +188,7 @@ test "CDR sink flushes a scalar stream in bounded chunks" {
   for i in 0..<10000 {
     buffer.write_u8((i % 251).to_byte())
   }
-  let expected = buffer.to_bytes()
+  let expected = buffer.to_bytes().unwrap()
   let chunks : Array[Bytes] = []
   let writer = @cdr.Writer::with_sink(sink_collecting(chunks))
   for i in 0..<10000 {
@@ -207,7 +207,7 @@ test "CDR sink flushes a scalar stream in bounded chunks" {
 test "CDR sink keeps alignment across forced flushes" {
   let buffer = @cdr.Writer::new()
   write_alignment_payload(buffer)
-  let expected = buffer.to_bytes()
+  let expected = buffer.to_bytes().unwrap()
   let chunks : Array[Bytes] = []
   let writer = @cdr.Writer::with_sink(sink_collecting(chunks))
   write_alignment_payload(writer)
@@ -220,7 +220,7 @@ test "CDR sink keeps alignment across forced flushes" {
 test "CDR sink works with generated-style write_cdr code" {
   let buffer = @cdr.Writer::new()
   assert_eq(write_generated_style(buffer), Ok(()))
-  let expected = buffer.to_bytes()
+  let expected = buffer.to_bytes().unwrap()
   let chunks : Array[Bytes] = []
   let writer = @cdr.Writer::with_sink(sink_collecting(chunks))
   assert_eq(write_generated_style(writer), Ok(()))
@@ -289,12 +289,12 @@ test "CDR sink reports buffered data failure from finish" {
 test "CDR buffer mode flush and finish are no-ops" {
   let writer = @cdr.Writer::new()
   writer.write_u32(1U)
-  let before = writer.to_bytes()
+  let before = writer.to_bytes().unwrap()
   assert_eq(writer.flush(), Ok(()))
   assert_eq(writer.finish(), Ok(()))
-  assert_eq(writer.to_bytes(), before)
+  assert_eq(writer.to_bytes().unwrap(), before)
   writer.write_u32(2U)
-  assert_eq(writer.to_bytes().length(), before.length() + 4)
+  assert_eq(writer.to_bytes().unwrap().length(), before.length() + 4)
 }
 
 ///|
@@ -317,18 +317,40 @@ test "CDR sink flush and finish deliver pending bytes" {
 }
 
 ///|
-test "CDR sink keeps length and returns empty to_bytes" {
+test "CDR sink keeps length and rejects to_bytes" {
   let chunks : Array[Bytes] = []
   let writer = @cdr.Writer::with_sink(sink_collecting(chunks))
   writer.write_u32(1U)
   writer.write_string("hello")
   writer.write_byte_array(Bytes::make(2000, b'\x01'))
-  assert_eq(writer.to_bytes(), b"")
+  match writer.to_bytes() {
+    Err(error) => {
+      assert_eq(error.kind(), InvalidState)
+      assert_true(error.to_string().contains("use flush or finish"))
+    }
+    Ok(_) => fail("expected sink mode to_bytes to be rejected")
+  }
   assert_eq(writer.length(), 4 + 4 + 4 + 5 + 1 + 2000)
   assert_eq(writer.finish(), Ok(()))
-  assert_eq(writer.to_bytes(), b"")
+  assert_true(writer.to_bytes() is Err(_))
   assert_eq(writer.length(), 4 + 4 + 4 + 5 + 1 + 2000)
   assert_eq(concat_chunks(chunks).length(), 4 + 4 + 4 + 5 + 1 + 2000)
+}
+
+///|
+test "CDR sink to_bytes reports InvalidState" {
+  let chunks : Array[Bytes] = []
+  let writer = @cdr.Writer::with_sink(sink_collecting(chunks))
+  match writer.to_bytes() {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("expected sink mode to_bytes to be rejected")
+  }
+  writer.write_u8(1)
+  match writer.to_bytes() {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("expected sink mode to_bytes to be rejected")
+  }
+  assert_eq(chunks.length(), 0)
 }
 
 ///|
@@ -376,7 +398,7 @@ test "CDR sink retained copies survive later writes" {
   }
   buffer.write_byte_array(Bytes::make(2000, b'\x11'))
   buffer.write_byte_array(Bytes::make(2000, b'\x22'))
-  assert_eq(concat_chunks(retained), buffer.to_bytes())
+  assert_eq(concat_chunks(retained), buffer.to_bytes().unwrap())
   assert_true(retained.length() > 1)
 }
 
@@ -421,7 +443,7 @@ test "CDR sink matches buffer mode for bulk wstrings" {
   let writer = @cdr.Writer::with_sink(sink_collecting(chunks))
   assert_eq(writer.write_wstring(wide), Ok(()))
   assert_eq(writer.finish(), Ok(()))
-  assert_eq(concat_chunks(chunks), buffer.to_bytes())
+  assert_eq(concat_chunks(chunks), buffer.to_bytes().unwrap())
 
   let bounded_buffer = @cdr.Writer::new()
   assert_eq(bounded_buffer.write_bounded_wstring(wide, 40), Ok(()))
@@ -429,7 +451,7 @@ test "CDR sink matches buffer mode for bulk wstrings" {
   let bounded_writer = @cdr.Writer::with_sink(sink_collecting(bounded_chunks))
   assert_eq(bounded_writer.write_bounded_wstring(wide, 40), Ok(()))
   assert_eq(bounded_writer.finish(), Ok(()))
-  assert_eq(concat_chunks(bounded_chunks), bounded_buffer.to_bytes())
+  assert_eq(concat_chunks(bounded_chunks), bounded_buffer.to_bytes().unwrap())
 }
 
 ///|
@@ -490,7 +512,7 @@ test "CDR sink latches a failure from a bulk byte array" {
 test "CDR with_capacity_and_sink accepts a small size hint" {
   let buffer = @cdr.Writer::new()
   assert_eq(write_mixed_payload(buffer), Ok(()))
-  let expected = buffer.to_bytes()
+  let expected = buffer.to_bytes().unwrap()
   let hints : Array[Int32] = [0, 1, 16, 64]
   for hint in hints {
     let chunks : Array[Bytes] = []
@@ -534,7 +556,7 @@ test "CDR sink align_to emits real padding across chunk boundaries" {
   let buffer = @cdr.Writer::new()
   write_alignment_boundary_payload(buffer)
   assert_eq(buffer.length(), 5013)
-  let expected = buffer.to_bytes()
+  let expected = buffer.to_bytes().unwrap()
   let chunks : Array[Bytes] = []
   let writer = @cdr.Writer::with_sink(sink_collecting(chunks))
   write_alignment_boundary_payload(writer)
@@ -563,7 +585,7 @@ fn write_near_threshold_payload(writer : @cdr.Writer) -> Unit {
 test "CDR sink bounds chunks when bulk fields follow near-threshold scalars" {
   let buffer = @cdr.Writer::new()
   write_near_threshold_payload(buffer)
-  let expected = buffer.to_bytes()
+  let expected = buffer.to_bytes().unwrap()
   let chunks : Array[Bytes] = []
   let writer = @cdr.Writer::with_sink(sink_collecting(chunks))
   write_near_threshold_payload(writer)
@@ -628,7 +650,7 @@ test "CDR sink bounds chunks for small arrays appended near the threshold" {
   for kind in 0..<4 {
     let buffer = @cdr.Writer::new()
     write_small_array_near_threshold(buffer, kind)
-    let expected = buffer.to_bytes()
+    let expected = buffer.to_bytes().unwrap()
     let chunks : Array[Bytes] = []
     let writer = @cdr.Writer::with_sink(sink_collecting(chunks))
     write_small_array_near_threshold(writer, kind)

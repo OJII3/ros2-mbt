@@ -321,7 +321,7 @@ fn cmd_publish(state : RmwState, cmd : Int64, args : PublishArgs) -> Unit {
         fail_message(cmd, "the publisher is closed")
         return
       }
-      match publisher.handle.publish(args.payload) {
+      match publisher.handle.publish(args.payload.exact_view()) {
         Ok(_) => cmd_complete(cmd, RET_OK)
         Err(error) => fail_command(cmd, error)
       }

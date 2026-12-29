@@ -45,25 +45,10 @@ pub extend DataSubmessage with Eq::{not_equal, equal}
 pub extend DataSubmessage with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-pub fn DataSubmessage::new(
-  reader_id : EntityId,
-  writer_id : EntityId,
-  writer_sequence_number : Int64,
-  serialized_payload : Bytes,
-) -> DataSubmessage {
-  DataSubmessage::new_view(
-    reader_id,
-    writer_id,
-    writer_sequence_number,
-    serialized_payload.exact_view(),
-  )
-}
-
-///|
 /// Store `serialized_payload` as a view without copying it. The view keeps the
 /// backing bytes alive, and later changes to those bytes are visible through
-/// `serialized_payload_view` and `to_payload`.
-pub fn DataSubmessage::new_view(
+/// `serialized_payload` and `to_payload`.
+pub fn DataSubmessage::new(
   reader_id : EntityId,
   writer_id : EntityId,
   writer_sequence_number : Int64,
@@ -95,18 +80,10 @@ pub fn DataSubmessage::with_inline_qos(
 }
 
 ///|
-pub fn DataSubmessage::with_key(
-  self : DataSubmessage,
-  serialized_key : Bytes,
-) -> DataSubmessage {
-  self.with_key_view(serialized_key.exact_view())
-}
-
-///|
 /// Replace the payload with a key view without copying it. The view keeps the
 /// backing bytes alive, and later changes to those bytes are visible through
-/// `serialized_payload_view` and `to_payload`.
-pub fn DataSubmessage::with_key_view(
+/// `serialized_payload` and `to_payload`.
+pub fn DataSubmessage::with_key(
   self : DataSubmessage,
   serialized_key : BytesView,
 ) -> DataSubmessage {
@@ -182,16 +159,9 @@ pub fn DataSubmessage::inline_qos(self : DataSubmessage) -> Bytes {
 }
 
 ///|
-pub fn DataSubmessage::serialized_payload(self : DataSubmessage) -> Bytes {
-  self.serialized_payload.to_owned()
-}
-
-///|
 /// Return the stored payload view without copying it. The returned view shares
 /// the backing bytes with this submessage and keeps them alive.
-pub fn DataSubmessage::serialized_payload_view(
-  self : DataSubmessage,
-) -> BytesView {
+pub fn DataSubmessage::serialized_payload(self : DataSubmessage) -> BytesView {
   self.serialized_payload
 }
 
@@ -295,7 +265,7 @@ pub fn DataSubmessage::to_payload(self : DataSubmessage) -> Bytes {
 
 ///|
 pub fn DataSubmessage::to_submessage(self : DataSubmessage) -> Submessage {
-  Submessage::new(Data, self.flags, self.to_payload())
+  Submessage::new(Data, self.flags, self.to_payload().exact_view())
 }
 
 ///|

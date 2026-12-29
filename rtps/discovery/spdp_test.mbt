@@ -131,7 +131,7 @@ test "SPDP decodes PL_CDR_BE participant fields and locators" {
       @discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
     ).unwrap(),
     1L,
-    serialized_payload,
+    serialized_payload.exact_view(),
   )
   assert_eq(
     @discovery.SpdpParticipantData::from_data_submessage(data)
@@ -221,7 +221,7 @@ test "SPDP participant data creates a DATA submessage" {
     Err(message) => fail(message.to_string())
   }
   let data = participant.to_data_submessage(reader_id, writer_id, 1L)
-  assert_eq(data.serialized_payload(), participant.to_cdr_bytes())
+  assert_eq(data.serialized_payload().to_owned(), participant.to_cdr_bytes())
   assert_eq(data.writer_sequence_number(), 1L)
   let parsed_participant = match
     @discovery.SpdpParticipantData::from_data_submessage(data) {
@@ -259,7 +259,7 @@ test "SPDP DATA accepts an unencapsulated ParameterList" {
     reader_id,
     writer_id,
     1L,
-    cdr[4:].to_owned(),
+    cdr[4:].to_owned().exact_view(),
   )
   let decoded = @discovery.SpdpParticipantData::from_data_submessage(data).unwrap()
   assert_eq(decoded.to_cdr_bytes(), cdr)
@@ -276,9 +276,12 @@ test "SPDP extracts a participant GUID from key-only data" {
     b"wrt",
     @discovery.ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER,
   ).unwrap()
-  let data = @core.DataSubmessage::new(reader_id, writer_id, 2L, b"").with_key(
-    guid.to_bytes(),
-  )
+  let data = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    2L,
+    b"".exact_view(),
+  ).with_key(guid.to_bytes().exact_view())
   assert_eq(
     @discovery.SpdpParticipantData::participant_guid_from_key_data(data).unwrap(),
     guid,
@@ -356,7 +359,7 @@ test "SPDP DATA default domain applies when PID_DOMAIN_ID is omitted" {
     @core.EntityId::unknown(),
     @core.EntityId::unknown(),
     1L,
-    parameters.to_cdr_bytes(),
+    parameters.to_cdr_bytes().exact_view(),
   )
   assert_eq(
     @discovery.SpdpParticipantData::from_data_submessage(data)

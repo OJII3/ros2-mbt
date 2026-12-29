@@ -48,7 +48,11 @@ fn reliability_test_decode_big_endian_submessage(
   flags : Byte,
   payload : Array[Byte],
 ) -> @core.Submessage {
-  let encoded = @core.Submessage::new(id, flags, Bytes::from_array(payload))
+  let encoded = @core.Submessage::new(
+      id,
+      flags,
+      Bytes::from_array(payload).exact_view(),
+    )
     .to_bytes()
     .unwrap()
   @core.Submessage::from_bytes(encoded).unwrap().0

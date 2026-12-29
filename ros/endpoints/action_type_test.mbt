@@ -12,7 +12,7 @@ fn fibonacci_action_message_type(
     fn(value) {
       let writer = @cdr.Writer::new()
       writer.write_i32(value)
-      Ok(writer.to_bytes())
+      writer.to_bytes()
     },
     fn(payload) {
       let reader = match @cdr.Reader::from_bytes(payload) {

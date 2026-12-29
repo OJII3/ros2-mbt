@@ -66,7 +66,7 @@ pub fn RosServicePayloadHeader::to_cdr_payload(
       writer.write_u64(self.client_id)
       writer.write_i64(self.sequence_number)
       writer.write_byte_array(payload[4:].to_owned())
-      Ok(writer.to_bytes())
+      writer.to_bytes()
     }
   }
 }
@@ -95,12 +95,11 @@ pub fn ros_service_payload_from_cdr(
   }
   let body_writer = @cdr.Writer::new()
   body_writer.write_byte_array(body)
-  Ok(
-    (
-      RosServicePayloadHeader::new(client_id, sequence_number),
-      body_writer.to_bytes(),
-    ),
-  )
+  let restored_body = match body_writer.to_bytes() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok((RosServicePayloadHeader::new(client_id, sequence_number), restored_body))
 }
 
 ///|

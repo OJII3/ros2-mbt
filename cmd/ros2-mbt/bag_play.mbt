@@ -200,7 +200,7 @@ async fn play_bag_pass(
   rate_milli : UInt32,
   publishers : Array[BagPlaybackPublisher],
 ) -> Result[UInt64, @errors.RosError] {
-  @rosbag.play_with_selection_view(
+  @rosbag.play_with_selection(
     recording,
     selection,
     rate_milli,

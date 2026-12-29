@@ -14,7 +14,10 @@ test "RTPS DATA submessage round trip" {
     Err(message) => fail(message.to_string())
   }
   let data = @core.DataSubmessage::new(
-    reader_id, writer_id, 7L, b"\x00\x01\x00\x00",
+    reader_id,
+    writer_id,
+    7L,
+    b"\x00\x01\x00\x00".exact_view(),
   )
   let encoded = match data.to_submessage().to_bytes() {
     Ok(value) => value
@@ -41,12 +44,12 @@ test "RTPS DATA parser accepts a big-endian body" {
   let submessage = @core.Submessage::new(
     Data,
     @core.DATA_FLAG_DATA,
-    b"\x00\x00\x00\x10rdr\xC7wrt\xC2\x00\x00\x00\x00\x00\x00\x00\x01payload",
+    b"\x00\x00\x00\x10rdr\xC7wrt\xC2\x00\x00\x00\x00\x00\x00\x00\x01payload".exact_view(),
   )
   let decoded = @core.DataSubmessage::from_submessage(submessage).unwrap()
   assert_eq(
     decoded,
-    @core.DataSubmessage::new(reader_id, writer_id, 1L, b"payload"),
+    @core.DataSubmessage::new(reader_id, writer_id, 1L, b"payload".exact_view()),
   )
 }
 
@@ -87,12 +90,12 @@ test "RTPS DATA parser normalizes big-endian inline QoS" {
     @core.Submessage::new(
       Data,
       @core.DATA_FLAG_DATA | @core.DATA_FLAG_INLINE_QOS,
-      Bytes::from_array(body),
+      Bytes::from_array(body).exact_view(),
     ),
   ).unwrap()
   assert_eq(decoded.status_info(), Ok(Some(@core.STATUS_INFO_DISPOSED)))
   assert_eq(decoded.related_sample_identity(), Ok(Some(identity)))
-  assert_eq(decoded.serialized_payload(), b"key")
+  assert_eq(decoded.serialized_payload().to_owned(), b"key")
 }
 
 ///|
@@ -107,9 +110,12 @@ test "RTPS DATA supports inline QoS" {
   }
   let inline_qos = @core.ParameterList::new()
   inline_qos.add(@core.Parameter::new(@core.PID_VENDOR_ID, b"\x01\x0F\x00\x00"))
-  let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"payload").with_inline_qos(
-    inline_qos.to_bytes(),
-  )
+  let data = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    b"payload".exact_view(),
+  ).with_inline_qos(inline_qos.to_bytes())
   let submessage = match
     @core.Submessage::from_bytes(
       match data.to_submessage().to_bytes() {
@@ -125,7 +131,7 @@ test "RTPS DATA supports inline QoS" {
     Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.inline_qos(), inline_qos.to_bytes())
-  assert_eq(decoded.serialized_payload(), b"payload")
+  assert_eq(decoded.serialized_payload().to_owned(), b"payload")
 }
 
 ///|
@@ -136,7 +142,7 @@ test "RTPS DATA_FRAG parser accepts a big-endian body" {
     @core.Submessage::new(
       DataFrag,
       0x00,
-      b"\x00\x00\x00\x1Crdr\xC7wrt\xC2\x00\x00\x00\x00\x00\x00\x00\x09\x00\x00\x00\x01\x00\x01\x00\x04\x00\x00\x00\x04data",
+      b"\x00\x00\x00\x1Crdr\xC7wrt\xC2\x00\x00\x00\x00\x00\x00\x00\x09\x00\x00\x00\x01\x00\x01\x00\x04\x00\x00\x00\x04data".exact_view(),
     ),
   ).unwrap()
   assert_eq(decoded.reader_id(), reader_id)
@@ -146,7 +152,7 @@ test "RTPS DATA_FRAG parser accepts a big-endian body" {
   assert_eq(decoded.fragments_in_submessage(), 1U.to_uint16())
   assert_eq(decoded.fragment_size(), 4U.to_uint16())
   assert_eq(decoded.sample_size(), 4U)
-  assert_eq(decoded.serialized_payload(), b"data")
+  assert_eq(decoded.serialized_payload().to_owned(), b"data")
   assert_eq(decoded.flags(), @core.DATA_FLAG_LITTLE_ENDIAN)
 }
 
@@ -160,7 +166,12 @@ test "RTPS DATA preserves extra flags and inline QoS offset wire order" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"payload")
+  let data = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    b"payload".exact_view(),
+  )
   let payload = data.to_payload()
   assert_eq(payload[0], 0)
   assert_eq(payload[1], 0)
@@ -168,7 +179,7 @@ test "RTPS DATA preserves extra flags and inline QoS offset wire order" {
   assert_eq(payload[3], 0)
   let decoded = match
     @core.DataSubmessage::from_submessage(
-      @core.Submessage::new(Data, data.flags(), payload),
+      @core.Submessage::new(Data, data.flags(), payload.exact_view()),
     ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
@@ -197,9 +208,12 @@ test "RTPS DATA carries a related sample identity" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"reply").with_related_sample_identity(
-    identity,
-  )
+  let data = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    b"reply".exact_view(),
+  ).with_related_sample_identity(identity)
   let decoded = match
     @core.DataSubmessage::from_submessage(
       match
@@ -217,7 +231,7 @@ test "RTPS DATA carries a related sample identity" {
     Err(message) => fail(message.to_string())
   }
   assert_eq(decoded.related_sample_identity(), Ok(Some(identity)))
-  assert_eq(decoded.serialized_payload(), b"reply")
+  assert_eq(decoded.serialized_payload().to_owned(), b"reply")
 }
 
 ///|
@@ -225,9 +239,12 @@ test "RTPS DATA carries status info" {
   let reader_id = test_entity_id(0xC7).unwrap()
   let writer_id = test_entity_id(0xC2).unwrap()
   let status = @core.STATUS_INFO_DISPOSED | @core.STATUS_INFO_UNREGISTERED
-  let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"key").with_status_info(
-    status,
-  )
+  let data = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    b"key".exact_view(),
+  ).with_status_info(status)
   let decoded = @core.DataSubmessage::from_submessage(
     @core.Submessage::from_bytes(data.to_submessage().to_bytes().unwrap()).unwrap().0,
   ).unwrap()
@@ -239,15 +256,18 @@ test "RTPS DATA carries status info" {
 test "RTPS DATA supports key-only payloads" {
   let reader_id = test_entity_id(0xC7).unwrap()
   let writer_id = test_entity_id(0xC2).unwrap()
-  let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"key").with_key(
-    b"endpoint-key",
-  )
+  let data = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    b"key".exact_view(),
+  ).with_key(b"endpoint-key".exact_view())
   assert_eq(data.flags() & @core.DATA_FLAG_DATA, 0x00)
   assert_true((data.flags() & @core.DATA_FLAG_KEY) != 0x00)
   let decoded = @core.DataSubmessage::from_submessage(
     @core.Submessage::from_bytes(data.to_submessage().to_bytes().unwrap()).unwrap().0,
   ).unwrap()
-  assert_eq(decoded.serialized_payload(), b"endpoint-key")
+  assert_eq(decoded.serialized_payload().to_owned(), b"endpoint-key")
   assert_eq(decoded.flags(), data.flags())
 }
 
@@ -261,29 +281,34 @@ test "RTPS DATA rejects malformed flags and body" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let data = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"data")
+  let data = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    b"data".exact_view(),
+  )
   let payload = data.to_payload()
   assert_true(
     @core.DataSubmessage::from_submessage(
-      @core.Submessage::new(Data, 0x04, payload),
+      @core.Submessage::new(Data, 0x04, payload.exact_view()),
     )
     is Err(_),
   )
   assert_true(
     @core.DataSubmessage::from_submessage(
-      @core.Submessage::new(Data, 0x01, b"short"),
+      @core.Submessage::new(Data, 0x01, b"short".exact_view()),
     )
     is Err(_),
   )
   assert_true(
     @core.DataSubmessage::from_submessage(
-      @core.Submessage::new(Heartbeat, 0x01, payload),
+      @core.Submessage::new(Heartbeat, 0x01, payload.exact_view()),
     )
     is Err(_),
   )
   assert_true(
     @core.DataSubmessage::from_submessage(
-      @core.Submessage::new(Data, 0x0D, data.to_payload()),
+      @core.Submessage::new(Data, 0x0D, data.to_payload().exact_view()),
     )
     is Err(_),
   )
@@ -304,7 +329,12 @@ test "DATA builds an RTPS message" {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let data = @core.DataSubmessage::new(reader_id, writer_id, 4L, b"payload")
+  let data = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    4L,
+    b"payload".exact_view(),
+  )
   let message = data.to_message(prefix, @core.VendorId::new(1, 15))
   assert_eq(message.submessages().length(), 1)
   let decoded = match
@@ -327,7 +357,7 @@ test "RTPS DATA_FRAG round trips a final multi-fragment payload" {
     (2 : Int32).to_uint16(),
     (4 : Int32).to_uint16(),
     10U,
-    b"efghij",
+    b"efghij".exact_view(),
   ).unwrap()
   let submessage = @core.Submessage::from_bytes(
       data_frag.to_submessage().to_bytes().unwrap(),
@@ -338,7 +368,7 @@ test "RTPS DATA_FRAG round trips a final multi-fragment payload" {
   assert_eq(decoded.fragments_in_submessage(), (2 : Int32).to_uint16())
   assert_eq(decoded.fragment_size(), (4 : Int32).to_uint16())
   assert_eq(decoded.sample_size(), 10U)
-  assert_eq(decoded.serialized_payload(), b"efghij")
+  assert_eq(decoded.serialized_payload().to_owned(), b"efghij")
   assert_eq(decoded, data_frag)
 }
 
@@ -355,7 +385,7 @@ test "RTPS DATA_FRAG rejects a short non-final fragment" {
       (1 : Int32).to_uint16(),
       (4 : Int32).to_uint16(),
       10U,
-      b"abc",
+      b"abc".exact_view(),
     )
     is Err(_),
   )
@@ -365,7 +395,12 @@ test "RTPS DATA_FRAG rejects a short non-final fragment" {
 test "RTPS DATA_FRAG fragmentation validates sizes and partitions the payload" {
   let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
-  let data = @core.DataSubmessage::new(reader_id, writer_id, 3L, b"abcdefghij")
+  let data = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    3L,
+    b"abcdefghij".exact_view(),
+  )
   assert_true(data.fragment_data(0) is Err(_))
   assert_true(data.fragment_data(-1) is Err(_))
   assert_true(data.fragment_data(65536) is Err(_))
@@ -374,12 +409,12 @@ test "RTPS DATA_FRAG fragmentation validates sizes and partitions the payload" {
   assert_eq(fragments[0].fragment_starting_number(), 1U)
   assert_eq(fragments[1].fragment_starting_number(), 2U)
   assert_eq(fragments[2].fragment_starting_number(), 3U)
-  assert_eq(fragments[0].serialized_payload(), b"abcd")
-  assert_eq(fragments[1].serialized_payload(), b"efgh")
-  assert_eq(fragments[2].serialized_payload(), b"ij")
+  assert_eq(fragments[0].serialized_payload().to_owned(), b"abcd")
+  assert_eq(fragments[1].serialized_payload().to_owned(), b"efgh")
+  assert_eq(fragments[2].serialized_payload().to_owned(), b"ij")
   let reassembled : Array[Byte] = []
   for fragment in fragments {
-    for byte in fragment.serialized_payload() {
+    for byte in fragment.serialized_payload().iter() {
       reassembled.push(byte)
     }
   }
@@ -398,7 +433,7 @@ test "RTPS DATA fragmentation rejects more fragments than fragment numbers can a
     reader_id,
     writer_id,
     1L,
-    Bytes::make(65536, 0x41),
+    Bytes::make(65536, 0x41).exact_view(),
   )
   match data.fragment_data(1) {
     Err(error) => assert_eq(error.kind(), CapacityExceeded)
@@ -417,7 +452,10 @@ test "RTPS DATA payload serialization preserves inline QoS and sequence number" 
   let inline_qos = @core.ParameterList::new()
   inline_qos.add(@core.Parameter::new(@core.PID_VENDOR_ID, b"\x01\x0F\x00\x00"))
   let data = @core.DataSubmessage::new(
-    reader_id, writer_id, 4294967298L, b"key",
+    reader_id,
+    writer_id,
+    4294967298L,
+    b"key".exact_view(),
   ).with_inline_qos(inline_qos.to_bytes())
   let payload = data.to_payload()
   assert_eq(payload.length(), data.to_payload_length())
@@ -425,7 +463,7 @@ test "RTPS DATA payload serialization preserves inline QoS and sequence number" 
     payload, b"\x00\x00\x10\x00rdr\xC7wrt\xC2\x01\x00\x00\x00\x02\x00\x00\x00\x16\x00\x04\x00\x01\x0F\x00\x00\x01\x00\x00\x00key",
   )
   let decoded = @core.DataSubmessage::from_submessage(
-    @core.Submessage::new(Data, data.flags(), payload),
+    @core.Submessage::new(Data, data.flags(), payload.exact_view()),
   ).unwrap()
   assert_eq(decoded, data)
 }
@@ -444,7 +482,7 @@ test "RTPS DATA_FRAG payload serialization preserves inline QoS and fields" {
       (2 : Int32).to_uint16(),
       (4 : Int32).to_uint16(),
       10U,
-      b"efghij",
+      b"efghij".exact_view(),
     )
     .unwrap()
     .with_inline_qos(inline_qos.to_bytes())
@@ -454,7 +492,7 @@ test "RTPS DATA_FRAG payload serialization preserves inline QoS and fields" {
     payload, b"\x00\x00\x1C\x00rdr\xC7wrt\xC2\x01\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x02\x00\x04\x00\x0A\x00\x00\x00\x16\x00\x04\x00\x01\x0F\x00\x00\x01\x00\x00\x00efghij",
   )
   let decoded = @core.DataFragSubmessage::from_submessage(
-    @core.Submessage::new(DataFrag, data_frag.flags(), payload),
+    @core.Submessage::new(DataFrag, data_frag.flags(), payload.exact_view()),
   ).unwrap()
   assert_eq(decoded, data_frag)
 }
@@ -463,10 +501,18 @@ test "RTPS DATA_FRAG payload serialization preserves inline QoS and fields" {
 test "RTPS DATA parser rejects non-positive sequence numbers" {
   let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
-  let zero = @core.DataSubmessage::new(reader_id, writer_id, 0L, b"payload").to_submessage()
+  let zero = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    0L,
+    b"payload".exact_view(),
+  ).to_submessage()
   assert_true(@core.DataSubmessage::from_submessage(zero) is Err(_))
   let negative = @core.DataSubmessage::new(
-    reader_id, writer_id, -1L, b"payload",
+    reader_id,
+    writer_id,
+    -1L,
+    b"payload".exact_view(),
   ).to_submessage()
   assert_true(@core.DataSubmessage::from_submessage(negative) is Err(_))
 }
@@ -484,7 +530,7 @@ test "RTPS DATA_FRAG rejects a high-bit fragment starting number" {
       (1 : Int32).to_uint16(),
       (10 : Int32).to_uint16(),
       10U,
-      b"0123456789",
+      b"0123456789".exact_view(),
     )
     is Err(_),
   )

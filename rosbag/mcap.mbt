@@ -209,22 +209,17 @@ fn validate_rosbag2_metadata(
 ///|
 /// Collect the ROS topics of one MCAP file and index its messages.
 ///
-/// When `file` is provided and its summary can describe the whole data
-/// section, the catalog is built from the summary and message indexes; a
-/// missing or incomplete summary falls back to scanning every record.
-/// Without `file`, every record is scanned sequentially.
+/// When the summary in `file` can describe the whole data section, the catalog
+/// is built from the summary and message indexes; a missing or incomplete
+/// summary falls back to scanning every record.
 pub async fn scan_mcap_catalog(
   reader : @mcap.Reader,
-  file? : @fs.File,
+  file : @fs.File,
 ) -> Result[BagCatalog, @errors.RosError] {
-  match file {
-    Some(file) =>
-      match scan_mcap_catalog_from_summary(reader, file) {
-        Ok(Some(catalog)) => return Ok(catalog)
-        Ok(None) => ()
-        Err(message) => return Err(message)
-      }
-    None => ()
+  match scan_mcap_catalog_from_summary(reader, file) {
+    Ok(Some(catalog)) => return Ok(catalog)
+    Ok(None) => ()
+    Err(message) => return Err(message)
   }
   if reader.profile() != "ros2" {
     return Err(@errors.RosError::unsupported("MCAP profile must be ros2"))
@@ -318,10 +313,10 @@ pub async fn scan_mcap_catalog(
 ///
 /// Returns `Ok(None)` when the summary is absent or cannot describe the whole
 /// data section, including when a Data End record, chunk coverage, or Message
-/// Index coverage is missing, so the caller can fall back to
-/// `scan_mcap_catalog`. Malformed summary records, chunk indexes, and
-/// mismatches between summary and data records are returned as errors.
-pub async fn scan_mcap_catalog_from_summary(
+/// Index coverage is missing, so `scan_mcap_catalog` can fall back to scanning
+/// every record. Malformed summary records, chunk indexes, and mismatches
+/// between summary and data records are returned as errors.
+async fn scan_mcap_catalog_from_summary(
   reader : @mcap.Reader,
   file : @fs.File,
 ) -> Result[BagCatalog?, @errors.RosError] {
@@ -936,16 +931,9 @@ pub fn BagMessage::log_time_ns(self : BagMessage) -> UInt64 {
 }
 
 ///|
-/// Raw serialized CDR payload. The payload is copied out of the bytes read for
-/// this message; use `BagMessage::payload_view` to read it without copying.
-pub fn BagMessage::payload(self : BagMessage) -> Bytes {
-  self.payload.to_owned()
-}
-
-///|
 /// Raw serialized CDR payload without copying. The view keeps the bytes read
 /// for this message alive, so a long-lived view also keeps that payload in
 /// memory.
-pub fn BagMessage::payload_view(self : BagMessage) -> BytesView {
+pub fn BagMessage::payload(self : BagMessage) -> BytesView {
   self.payload
 }

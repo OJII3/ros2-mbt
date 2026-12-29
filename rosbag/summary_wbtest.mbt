@@ -414,25 +414,28 @@ async fn write_bag_summary_mcap(
 }
 
 ///|
-async fn scan_sequential_catalog(path : String) -> BagCatalog {
+async fn scan_catalog_result(
+  path : String,
+) -> Result[BagCatalog, @errors.RosError] {
   let handle = @fs.open(path, mode=ReadOnly) catch {
     _ => fail("could not open test MCAP file")
   }
+  defer handle.close()
   let reader = @mcap.Reader::new(handle).unwrap()
-  let catalog = scan_mcap_catalog(reader).unwrap()
-  handle.close()
-  catalog
+  scan_mcap_catalog(reader, handle)
 }
 
 ///|
-async fn scan_summary_catalog(path : String) -> BagCatalog? {
-  let handle = @fs.open(path, mode=ReadOnly) catch {
-    _ => fail("could not open test MCAP file")
-  }
-  let reader = @mcap.Reader::new(handle).unwrap()
-  let catalog = scan_mcap_catalog_from_summary(reader, handle).unwrap()
-  handle.close()
-  catalog
+async fn scan_catalog_file(path : String) -> BagCatalog {
+  scan_catalog_result(path).unwrap()
+}
+
+///|
+async fn write_sequential_mcap(
+  path : String,
+  options : BagSummaryOptions,
+) -> Unit {
+  write_bag_summary_mcap(path, { ..options, include_summary: false, })
 }
 
 ///|
@@ -450,48 +453,13 @@ async test "summary catalog matches sequential scan and reads indexed payloads" 
   let path = join_bag_path(directory, "summary.mcap")
   defer cleanup_bag_summary(path, directory)
   write_bag_summary_mcap(path, bag_summary_options())
-  let sequential = scan_sequential_catalog(path)
-  let indexed = scan_summary_catalog(path).unwrap()
-  assert_eq(indexed.topics.length(), sequential.topics.length())
-  for index in 0..<sequential.topics.length() {
-    assert_eq(indexed.topics[index].name, sequential.topics[index].name)
-    assert_eq(
-      indexed.topics[index].type_name,
-      sequential.topics[index].type_name,
-    )
-    assert_eq(
-      indexed.topics[index].type_hash,
-      sequential.topics[index].type_hash,
-    )
-    assert_eq(
-      indexed.topics[index].qos_profiles,
-      sequential.topics[index].qos_profiles,
-    )
-  }
-  assert_eq(indexed.message_count, sequential.message_count)
-  assert_eq(indexed.first_log_time_ns, sequential.first_log_time_ns)
-  assert_eq(indexed.message_start_time_ns, sequential.message_start_time_ns)
-  assert_eq(indexed.message_end_time_ns, sequential.message_end_time_ns)
-  assert_eq(indexed.topic_message_counts, sequential.topic_message_counts)
-  assert_eq(indexed.messages.length(), sequential.messages.length())
-  for index in 0..<sequential.messages.length() {
-    assert_eq(
-      indexed.messages[index].topic_index,
-      sequential.messages[index].topic_index,
-    )
-    assert_eq(
-      indexed.messages[index].log_time_ns,
-      sequential.messages[index].log_time_ns,
-    )
-    assert_eq(
-      indexed.messages[index].payload_offset,
-      sequential.messages[index].payload_offset,
-    )
-    assert_eq(
-      indexed.messages[index].payload_length,
-      sequential.messages[index].payload_length,
-    )
-  }
+  let sequential_directory = @fs.tmpdir(prefix="ros2-mbt-bag-summary")
+  let sequential_path = join_bag_path(sequential_directory, "sequential.mcap")
+  defer cleanup_bag_summary(sequential_path, sequential_directory)
+  write_sequential_mcap(sequential_path, bag_summary_options())
+  let indexed = scan_catalog_file(path)
+  let sequential = scan_catalog_file(sequential_path)
+  assert_bag_catalog_matches(indexed, sequential)
   let recording = scan_bag(path).unwrap()
   assert_eq(recording.message_count(), 4UL)
   assert_eq(recording.first_log_time_ns(), Some(1_000_000_000UL))
@@ -512,7 +480,7 @@ async test "summary catalog matches sequential scan and reads indexed payloads" 
   while true {
     match source.next().unwrap() {
       None => break
-      Some(message) => payloads.push(message.payload())
+      Some(message) => payloads.push(message.payload().to_owned())
     }
   }
   assert_eq(payloads, [b"a1", b"b1", b"a2", b"b2"])
@@ -526,7 +494,9 @@ async test "summary catalog falls back when the summary is absent or incomplete"
   defer cleanup_bag_summary(path, directory)
   let options = { ..bag_summary_options(), include_statistics: false, }
   write_bag_summary_mcap(path, options)
-  assert_true(scan_summary_catalog(path) is None)
+  let catalog = scan_catalog_file(path)
+  assert_eq(catalog.message_count, 4UL)
+  assert_eq(catalog.first_log_time_ns, Some(1_000_000_000UL))
   let recording = scan_bag(path).unwrap()
   assert_eq(recording.message_count(), 4UL)
   assert_eq(recording.first_log_time_ns(), Some(1_000_000_000UL))
@@ -536,7 +506,9 @@ async test "summary catalog falls back when the summary is absent or incomplete"
   defer cleanup_bag_summary(path2, directory2)
   let options = { ..bag_summary_options(), include_summary: false, }
   write_bag_summary_mcap(path2, options)
-  assert_true(scan_summary_catalog(path2) is None)
+  let catalog2 = scan_catalog_file(path2)
+  assert_eq(catalog2.message_count, 4UL)
+  assert_eq(catalog2.first_log_time_ns, Some(1_000_000_000UL))
   let recording2 = scan_bag(path2).unwrap()
   assert_eq(recording2.message_count(), 4UL)
   assert_eq(recording2.first_log_time_ns(), Some(1_000_000_000UL))
@@ -651,8 +623,12 @@ async test "summary catalog follows data channel order with chunk records" {
     reverse_summary_channels: true,
   }
   write_bag_summary_mcap(path, options)
-  let sequential = scan_sequential_catalog(path)
-  let indexed = scan_summary_catalog(path).unwrap()
+  let sequential_directory = @fs.tmpdir(prefix="ros2-mbt-bag-summary")
+  let sequential_path = join_bag_path(sequential_directory, "sequential.mcap")
+  defer cleanup_bag_summary(sequential_path, sequential_directory)
+  write_sequential_mcap(sequential_path, options)
+  let indexed = scan_catalog_file(path)
+  let sequential = scan_catalog_file(sequential_path)
   assert_bag_catalog_matches(indexed, sequential)
   assert_eq(indexed.topics.map(fn(topic) { topic.name }), ["/first", "/second"])
   let recording = scan_bag(path).unwrap()
@@ -664,7 +640,7 @@ async test "summary catalog follows data channel order with chunk records" {
   while true {
     match source.next().unwrap() {
       None => break
-      Some(message) => payloads.push(message.payload())
+      Some(message) => payloads.push(message.payload().to_owned())
     }
   }
   assert_eq(payloads, [b"a1", b"b1", b"a2", b"b2"])
@@ -678,7 +654,9 @@ async test "summary catalog falls back when chunk message index coverage is inco
   defer cleanup_bag_summary(path, directory)
   let options = { ..bag_summary_options(), omit_message_index_entry: true, }
   write_bag_summary_mcap(path, options)
-  assert_true(scan_summary_catalog(path) is None)
+  let catalog = scan_catalog_file(path)
+  assert_eq(catalog.message_count, 4UL)
+  assert_eq(catalog.first_log_time_ns, Some(1_000_000_000UL))
   let recording = scan_bag(path).unwrap()
   assert_eq(recording.message_count(), 4UL)
   assert_eq(recording.first_log_time_ns(), Some(1_000_000_000UL))
@@ -695,7 +673,9 @@ async test "summary catalog falls back when the summary omits a chunk channel" {
     omit_summary_channel: true,
   }
   write_bag_summary_mcap(path, options)
-  assert_true(scan_summary_catalog(path) is None)
+  let catalog = scan_catalog_file(path)
+  assert_eq(catalog.message_count, 4UL)
+  assert_eq(catalog.first_log_time_ns, Some(1_000_000_000UL))
   let recording = scan_bag(path).unwrap()
   assert_eq(recording.message_count(), 4UL)
   assert_eq(recording.first_log_time_ns(), Some(1_000_000_000UL))
@@ -767,13 +747,16 @@ async test "summary catalog rejects corrupted trailing magic" {
 }
 
 ///|
-async test "summary catalog gives up when the data end record is missing" {
+async test "catalog scan rejects a file without the data end record" {
   let directory = @fs.tmpdir(prefix="ros2-mbt-bag-summary")
   let path = join_bag_path(directory, "no_data_end.mcap")
   defer cleanup_bag_summary(path, directory)
   let options = { ..bag_summary_options(), omit_data_end: true, }
   write_bag_summary_mcap(path, options)
-  assert_true(scan_summary_catalog(path) is None)
+  match scan_catalog_result(path) {
+    Ok(_) => fail("expected a missing data end error")
+    Err(error) => assert_eq(error.kind(), InvalidData)
+  }
 }
 
 ///|

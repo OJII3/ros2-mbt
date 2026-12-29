@@ -93,7 +93,7 @@ async fn write_playback_test_mcap(
 }
 
 ///|
-async test "play_view matches play topics and payloads" {
+async test "play passes payload views and topics" {
   let directory = @fs.tmpdir(prefix="ros2-mbt-playback-view")
   defer cleanup_test_bag(directory)
   let path = join_bag_path(directory, "single.mcap")
@@ -102,38 +102,24 @@ async test "play_view matches play topics and payloads" {
     ("/second", 1_500_000_000UL, b"b1"),
     ("/first", 2_000_000_000UL, b"a2"),
   ])
-  let bytes_events : Array[String] = []
+  let events : Array[String] = []
+  let payloads : Array[Bytes] = []
   let recording = scan_bag(path).unwrap()
-  let bytes_count = play(recording, [], 1000U, fn() { 0L }, fn(_) { Ok(()) }, fn(
+  let count = play(recording, [], 1000U, fn() { 0L }, fn(_) { Ok(()) }, fn(
     topic,
     payload,
   ) {
-    bytes_events.push(topic + ":" + @utf8.decode_lossy(payload))
+    events.push(topic + ":" + @utf8.decode_lossy(payload))
+    payloads.push(payload.to_owned())
     Ok(())
   }).unwrap()
-  let view_events : Array[String] = []
-  let view_payloads : Array[Bytes] = []
-  let view_recording = scan_bag(path).unwrap()
-  let view_count = play_view(
-    view_recording,
-    [],
-    1000U,
-    fn() { 0L },
-    fn(_) { Ok(()) },
-    fn(topic, payload) {
-      view_events.push(topic + ":" + @utf8.decode_lossy(payload))
-      view_payloads.push(payload.to_owned())
-      Ok(())
-    },
-  ).unwrap()
-  assert_eq(view_count, bytes_count)
-  assert_eq(view_events, bytes_events)
-  assert_eq(view_payloads, [b"a1", b"b1", b"a2"])
-  assert_eq(bytes_events, ["/first:a1", "/second:b1", "/first:a2"])
+  assert_eq(count, 3UL)
+  assert_eq(payloads, [b"a1", b"b1", b"a2"])
+  assert_eq(events, ["/first:a1", "/second:b1", "/first:a2"])
 }
 
 ///|
-async test "play_source_view passes views and closes the source" {
+async test "play_source passes views and closes the source" {
   let directory = @fs.tmpdir(prefix="ros2-mbt-playback-source-view")
   defer cleanup_test_bag(directory)
   let path = join_bag_path(directory, "single.mcap")
@@ -145,7 +131,7 @@ async test "play_source_view passes views and closes the source" {
   let source = recording.open_source([]).unwrap()
   let first_log_time_ns = recording.first_log_time_ns().unwrap()
   let events : Array[String] = []
-  let count = play_source_view(
+  let count = play_source(
     source,
     first_log_time_ns,
     1000U,
@@ -160,7 +146,7 @@ async test "play_source_view passes views and closes the source" {
   assert_eq(events, ["/first:a1", "/second:b2"])
   assert_true(source.is_exhausted())
   let failing_source = recording.open_source([]).unwrap()
-  let failed = play_source_view(
+  let failed = play_source(
     failing_source,
     first_log_time_ns,
     1000U,
@@ -176,13 +162,13 @@ async test "play_source_view passes views and closes the source" {
 }
 
 ///|
-async test "play_view adds playback context to publish errors" {
+async test "play adds playback context to publish errors" {
   let directory = @fs.tmpdir(prefix="ros2-mbt-playback-view-error")
   defer cleanup_test_bag(directory)
   let path = join_bag_path(directory, "single.mcap")
   write_playback_test_mcap(path, [("/first", 1_000_000_000UL, b"a1")])
   let recording = scan_bag(path).unwrap()
-  let result = play_view(recording, [], 1000U, fn() { 0L }, fn(_) { Ok(()) }, fn(
+  let result = play(recording, [], 1000U, fn() { 0L }, fn(_) { Ok(()) }, fn(
     _,
     _,
   ) {
@@ -202,7 +188,7 @@ async test "play_view adds playback context to publish errors" {
 }
 
 ///|
-async test "play_with_selection_view plays only the selected topics" {
+async test "play_with_selection plays only the selected topics" {
   let directory = @fs.tmpdir(prefix="ros2-mbt-playback-selection-view")
   defer cleanup_test_bag(directory)
   let path = join_bag_path(directory, "single.mcap")
@@ -214,7 +200,7 @@ async test "play_with_selection_view plays only the selected topics" {
   let recording = scan_bag(path).unwrap()
   let selection = recording.select_topics(["/second"]).unwrap()
   let events : Array[String] = []
-  let count = play_with_selection_view(
+  let count = play_with_selection(
     recording,
     selection,
     1000U,
@@ -230,16 +216,14 @@ async test "play_with_selection_view plays only the selected topics" {
 }
 
 ///|
-async test "play_view rejects a zero playback rate" {
+async test "play rejects a zero playback rate" {
   let directory = @fs.tmpdir(prefix="ros2-mbt-playback-zero-rate")
   defer cleanup_test_bag(directory)
   let path = join_bag_path(directory, "single.mcap")
   write_playback_test_mcap(path, [("/first", 1_000_000_000UL, b"a1")])
   let recording = scan_bag(path).unwrap()
   match
-    play_view(recording, [], 0U, fn() { 0L }, fn(_) { Ok(()) }, fn(_, _) {
-      Ok(())
-    }) {
+    play(recording, [], 0U, fn() { 0L }, fn(_) { Ok(()) }, fn(_, _) { Ok(()) }) {
     Ok(_) => fail("expected a zero playback rate to be rejected")
     Err(error) => {
       assert_eq(error.kind(), InvalidArgument)
@@ -249,7 +233,7 @@ async test "play_view rejects a zero playback rate" {
 }
 
 ///|
-async test "play_view propagates sleep errors without publishing later messages" {
+async test "play propagates sleep errors without publishing later messages" {
   let directory = @fs.tmpdir(prefix="ros2-mbt-playback-sleep-error")
   defer cleanup_test_bag(directory)
   let path = join_bag_path(directory, "single.mcap")
@@ -260,7 +244,7 @@ async test "play_view propagates sleep errors without publishing later messages"
   let recording = scan_bag(path).unwrap()
   let published : Array[String] = []
   let sleeps : Array[Int32] = []
-  let result = play_view(
+  let result = play(
     recording,
     [],
     1000U,
@@ -286,7 +270,7 @@ async test "play_view propagates sleep errors without publishing later messages"
 }
 
 ///|
-async test "play_source_view rejects a zero playback rate and closes the source" {
+async test "play_source rejects a zero playback rate and closes the source" {
   let directory = @fs.tmpdir(prefix="ros2-mbt-playback-source-zero-rate")
   defer cleanup_test_bag(directory)
   let path = join_bag_path(directory, "single.mcap")
@@ -295,14 +279,12 @@ async test "play_source_view rejects a zero playback rate and closes the source"
   let first_log_time_ns = recording.first_log_time_ns().unwrap()
   let source = recording.open_source([]).unwrap()
   match
-    play_source_view(
-      source,
-      first_log_time_ns,
-      0U,
-      fn() { 0L },
-      fn(_) { Ok(()) },
-      fn(_, _) { Ok(()) },
+    play_source(source, first_log_time_ns, 0U, fn() { 0L }, fn(_) { Ok(()) }, fn(
+      _,
+      _,
     ) {
+      Ok(())
+    }) {
     Ok(_) => fail("expected a zero playback rate to be rejected")
     Err(error) => {
       assert_eq(error.kind(), InvalidArgument)

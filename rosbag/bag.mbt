@@ -107,7 +107,7 @@ async fn scan_bag_file(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let catalog = match scan_mcap_catalog(reader, file~) {
+  let catalog = match scan_mcap_catalog(reader, file) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

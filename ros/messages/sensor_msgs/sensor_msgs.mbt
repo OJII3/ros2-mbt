@@ -190,7 +190,7 @@ pub fn Imu::to_cdr_bytes(self : Imu) -> Result[Bytes, @errors.RosError] {
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -447,7 +447,7 @@ pub fn LaserScan::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -645,7 +645,7 @@ pub fn Image::to_cdr_bytes(self : Image) -> Result[Bytes, @errors.RosError] {
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -783,7 +783,7 @@ pub fn CompressedImage::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -957,7 +957,7 @@ pub fn JointState::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -1122,7 +1122,7 @@ pub fn PointField::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -1274,7 +1274,7 @@ pub fn NavSatStatus::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -1417,7 +1417,7 @@ pub fn RegionOfInterest::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -1714,7 +1714,7 @@ pub fn CameraInfo::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -1992,7 +1992,7 @@ pub fn PointCloud2::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -2280,7 +2280,7 @@ pub fn NavSatFix::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|

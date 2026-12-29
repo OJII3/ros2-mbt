@@ -15,7 +15,10 @@ test "bench best-effort reader sequential DATA receive" (b : @bench.T) {
   b.bench(fn() {
     sequence += 1L
     let data = @core.DataSubmessage::new(
-      reader_id, writer_id, sequence, payload,
+      reader_id,
+      writer_id,
+      sequence,
+      payload.exact_view(),
     )
     ignore(reader.accept_data(data).unwrap())
     reader.prune_best_effort_receive_state(sequence)
@@ -34,7 +37,10 @@ test "bench best-effort reader sequential DATA receive with fragments" (
   b.bench(fn() {
     sequence += 1L
     let data = @core.DataSubmessage::new(
-      reader_id, writer_id, sequence, payload,
+      reader_id,
+      writer_id,
+      sequence,
+      payload.exact_view(),
     )
     ignore(reader.accept_data(data).unwrap())
     reader.prune_best_effort_receive_state(sequence)
@@ -46,7 +52,7 @@ test "bench best-effort reader sequential DATA receive with fragments" (
       1U.to_uint16(),
       4U.to_uint16(),
       8U,
-      b"abcd",
+      b"abcd".exact_view(),
     ).unwrap()
     ignore(reader.accept_best_effort_fragment(fragment).unwrap())
     b.keep(reader.retained_sample_count())

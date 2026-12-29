@@ -5,7 +5,7 @@ test "Cyclone DDS service payload header round trips" {
   body_writer.write_i64(3L)
   let client_id = 9L.reinterpret_as_uint64()
   let header = @endpoints.RosServicePayloadHeader::new(client_id, 12L)
-  let encoded = header.to_cdr_payload(body_writer.to_bytes()).unwrap()
+  let encoded = header.to_cdr_payload(body_writer.to_bytes().unwrap()).unwrap()
   assert_eq(encoded.length(), 36)
   assert_eq(encoded[0], 0)
   assert_eq(encoded[1], 1)
@@ -16,7 +16,7 @@ test "Cyclone DDS service payload header round trips" {
     encoded,
   ).unwrap()
   assert_eq(decoded_header, header)
-  assert_eq(decoded_body, body_writer.to_bytes())
+  assert_eq(decoded_body, body_writer.to_bytes().unwrap())
 }
 
 ///|

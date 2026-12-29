@@ -13,7 +13,7 @@ test "best effort fragment completions keep bounded sample history" {
         (1 : Int32).to_uint16(),
         (1 : Int32).to_uint16(),
         2U,
-        b"a",
+        b"a".exact_view(),
       ).unwrap()
       let result = reader.accept_best_effort_fragment(fragment).unwrap()
       assert_eq(result is Some(_), number == 2)
@@ -42,7 +42,7 @@ test "best-effort eviction ignores remaining fragments of the evicted sample" {
       1U.to_uint16(),
       4U.to_uint16(),
       8U,
-      b"abcd",
+      b"abcd".exact_view(),
     ).unwrap()
     assert_eq(reader.accept_best_effort_fragment(fragment), Ok(None))
   }
@@ -55,7 +55,7 @@ test "best-effort eviction ignores remaining fragments of the evicted sample" {
     1U.to_uint16(),
     4U.to_uint16(),
     8U,
-    b"abcd",
+    b"abcd".exact_view(),
   ).unwrap()
   assert_eq(reader.accept_best_effort_fragment(fifth), Ok(None))
   assert_eq(reader.fragments.length(), 4)
@@ -69,7 +69,7 @@ test "best-effort eviction ignores remaining fragments of the evicted sample" {
     1U.to_uint16(),
     4U.to_uint16(),
     8U,
-    b"efgh",
+    b"efgh".exact_view(),
   ).unwrap()
   let completed = reader.accept_best_effort_fragment(second_fragment).unwrap()
   assert_true(completed is Some(_))
@@ -82,7 +82,7 @@ test "best-effort eviction ignores remaining fragments of the evicted sample" {
     1U.to_uint16(),
     4U.to_uint16(),
     8U,
-    b"abcd",
+    b"abcd".exact_view(),
   ).unwrap()
   assert_eq(reader.accept_best_effort_fragment(late), Ok(None))
   assert_eq(reader.fragments.length(), 3)
@@ -101,7 +101,7 @@ test "reliable reader rejects oversized fragmented samples before allocation" {
     1U.to_uint16(),
     4U.to_uint16(),
     (RELIABLE_READER_MAX_FRAGMENTED_SAMPLE_SIZE + 1).reinterpret_as_uint(),
-    b"abcd",
+    b"abcd".exact_view(),
   ).unwrap()
   assert_eq(reader.accept_data_frag(oversized), Ok(None))
   assert_eq(reader.fragments.length(), 0)
@@ -120,7 +120,7 @@ test "reliable reader rejects fragmented samples with too many fragments" {
     1U.to_uint16(),
     1U.to_uint16(),
     2U * 1024U * 1024U,
-    b"a",
+    b"a".exact_view(),
   ).unwrap()
   assert_eq(reader.accept_data_frag(fragment), Ok(None))
   assert_eq(reader.fragments.length(), 0)
@@ -140,7 +140,7 @@ test "reliable reader bounds the number of incomplete fragmented samples" {
       1U.to_uint16(),
       4U.to_uint16(),
       8U,
-      b"abcd",
+      b"abcd".exact_view(),
     ).unwrap()
     assert_eq(reader.accept_data_frag(fragment), Ok(None))
   }
@@ -153,7 +153,7 @@ test "reliable reader bounds the number of incomplete fragmented samples" {
     1U.to_uint16(),
     4U.to_uint16(),
     8U,
-    b"abcd",
+    b"abcd".exact_view(),
   ).unwrap()
   assert_eq(reader.accept_data_frag(extra), Ok(None))
   assert_eq(reader.fragments.length(), RELIABLE_READER_MAX_FRAGMENTED_SAMPLES)
@@ -169,7 +169,7 @@ test "reliable reader bounds received sequence history and marks out-of-window d
       reader_id,
       writer_id,
       sequence.to_int64(),
-      b"payload",
+      b"payload".exact_view(),
     )
     assert_eq(reader.accept_data(data), Ok(Accepted))
   }
@@ -181,18 +181,25 @@ test "reliable reader bounds received sequence history and marks out-of-window d
   assert_true(reader.has_received_sequence(1L))
   assert_eq(
     reader.accept_data(
-      DataSubmessage::new(reader_id, writer_id, 1L, b"old duplicate"),
+      DataSubmessage::new(
+        reader_id,
+        writer_id,
+        1L,
+        b"old duplicate".exact_view(),
+      ),
     ),
     Ok(Duplicate),
   )
   assert_eq(
     reader.accept_data(
-      DataSubmessage::new(reader_id, writer_id, 700L, b"duplicate"),
+      DataSubmessage::new(reader_id, writer_id, 700L, b"duplicate".exact_view()),
     ),
     Ok(Duplicate),
   )
   assert_eq(
-    reader.accept_data(DataSubmessage::new(reader_id, writer_id, 701L, b"new")),
+    reader.accept_data(
+      DataSubmessage::new(reader_id, writer_id, 701L, b"new".exact_view()),
+    ),
     Ok(Accepted),
   )
   assert_eq(reader.sample_count(), 701)
@@ -239,7 +246,7 @@ test "best-effort duplicate pending fragment does not evict other samples" {
       1U.to_uint16(),
       4U.to_uint16(),
       8U,
-      b"abcd",
+      b"abcd".exact_view(),
     ).unwrap()
     assert_eq(reader.accept_best_effort_fragment(fragment), Ok(None))
   }
@@ -251,7 +258,7 @@ test "best-effort duplicate pending fragment does not evict other samples" {
     1U.to_uint16(),
     4U.to_uint16(),
     8U,
-    b"abcd",
+    b"abcd".exact_view(),
   ).unwrap()
   assert_eq(reader.accept_best_effort_fragment(duplicate), Ok(None))
   assert_eq(reader.incomplete_fragment_sequences(), [1L, 2L, 3L, 4L])

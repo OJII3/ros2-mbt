@@ -132,7 +132,7 @@ pub fn InfoTimestampSubmessage::to_payload(
 pub fn InfoTimestampSubmessage::to_submessage(
   self : InfoTimestampSubmessage,
 ) -> Submessage {
-  Submessage::new(InfoTimestamp, self.flags, self.to_payload())
+  Submessage::new(InfoTimestamp, self.flags, self.to_payload().exact_view())
 }
 
 ///|

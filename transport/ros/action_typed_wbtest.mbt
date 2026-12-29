@@ -105,7 +105,7 @@ fn[T] test_action_message_type(
     fn(value) {
       let writer = @cdr.Writer::new()
       match write(value, writer) {
-        Ok(_) => Ok(writer.to_bytes())
+        Ok(_) => writer.to_bytes()
         Err(message) => Err(message)
       }
     },

@@ -30,7 +30,7 @@ fn[T] assert_message_contract(
     Ok(_) => ()
     Err(message) => fail(message.to_string())
   }
-  assert_eq(writer.to_bytes(), payload)
+  assert_eq(writer.to_bytes().unwrap(), payload)
   let reader = match @cdr.Reader::from_bytes(payload) {
     Ok(value) => value
     Err(message) => return fail(message.to_string())
@@ -46,7 +46,7 @@ fn[T] assert_message_contract(
     Ok(_) => ()
     Err(message) => fail(message.to_string())
   }
-  assert_eq(support_writer.to_bytes(), payload)
+  assert_eq(support_writer.to_bytes().unwrap(), payload)
   let support_reader = match @cdr.Reader::from_bytes(payload) {
     Ok(value) => value
     Err(message) => return fail(message.to_string())
@@ -873,5 +873,7 @@ async test "all built-in message schemas load and decode matching messages" {
   assert_eq(uuid_schema.root().type_name(), "UUID")
   let uuid_writer = @cdr.Writer::new()
   uuid_writer.write_byte_array(Bytes::make(16, 0))
-  assert_true(@dynamic.decode(uuid_schema, uuid_writer.to_bytes()) is Ok(_))
+  assert_true(
+    @dynamic.decode(uuid_schema, uuid_writer.to_bytes().unwrap()) is Ok(_),
+  )
 }

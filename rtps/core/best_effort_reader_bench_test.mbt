@@ -12,7 +12,7 @@ test "bench best-effort reader state 512 DATA messages" (b : @bench.T) {
       reader_id,
       writer_id,
       (index + 1).to_int64(),
-      payload,
+      payload.exact_view(),
     )
     let message = @core.Message::new(
       @core.Header::new(prefix, @core.VendorId::new(1, 15)),

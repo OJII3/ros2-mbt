@@ -9,7 +9,12 @@ test "reliable reader creates an ACKNACK for missing samples" {
     Err(message) => fail(message.to_string())
   }
   let reader = @core.ReliableDataReader::new(reader_id, writer_id)
-  let first = @core.DataSubmessage::new(reader_id, writer_id, 1L, b"first")
+  let first = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    1L,
+    b"first".exact_view(),
+  )
   match reader.accept_data(first) {
     Ok(_) => ()
     Err(message) => fail(message.to_string())
@@ -31,13 +36,18 @@ test "reliable reader creates an ACKNACK for missing samples" {
   assert_eq(acknack.count(), 1U)
   assert_true(
     reader.accept_data(
-      @core.DataSubmessage::new(reader_id, writer_id, 2L, b"second"),
+      @core.DataSubmessage::new(
+        reader_id,
+        writer_id,
+        2L,
+        b"second".exact_view(),
+      ),
     )
     is Ok(_),
   )
   assert_true(
     reader.accept_data(
-      @core.DataSubmessage::new(reader_id, writer_id, 3L, b"third"),
+      @core.DataSubmessage::new(reader_id, writer_id, 3L, b"third".exact_view()),
     )
     is Ok(_),
   )
@@ -73,7 +83,7 @@ test "reliable reader limits ACKNACK to the first missing window" {
           reader_id,
           writer_id,
           (offset + 1).to_int64(),
-          b"received",
+          b"received".exact_view(),
         ),
       )
       is Ok(_),
@@ -116,7 +126,7 @@ test "reliable reader accepts DATA with an unknown reader ID" {
     @core.EntityId::unknown(),
     writer_id,
     1L,
-    b"multicast payload",
+    b"multicast payload".exact_view(),
   )
   assert_true(reader.accept_data(data) is Ok(_))
   assert_eq(reader.sample_count(), 1)
@@ -153,7 +163,7 @@ test "reliable reader reassembles DATA_FRAG samples out of order" {
     (1 : Int32).to_uint16(),
     (4 : Int32).to_uint16(),
     10U,
-    b"ij",
+    b"ij".exact_view(),
   ).unwrap()
   let first_fragment = @core.DataFragSubmessage::new(
     reader_id,
@@ -163,7 +173,7 @@ test "reliable reader reassembles DATA_FRAG samples out of order" {
     (1 : Int32).to_uint16(),
     (4 : Int32).to_uint16(),
     10U,
-    b"abcd",
+    b"abcd".exact_view(),
   ).unwrap()
   let second_fragment = @core.DataFragSubmessage::new(
     reader_id,
@@ -173,7 +183,7 @@ test "reliable reader reassembles DATA_FRAG samples out of order" {
     (1 : Int32).to_uint16(),
     (4 : Int32).to_uint16(),
     10U,
-    b"efgh",
+    b"efgh".exact_view(),
   ).unwrap()
   assert_eq(reader.accept_data_frag(final_fragment), Ok(None))
   assert_eq(reader.accept_data_frag(first_fragment), Ok(None))
@@ -183,7 +193,7 @@ test "reliable reader reassembles DATA_FRAG samples out of order" {
     Err(message) => fail(message.to_string())
   }
   assert_eq(data.writer_sequence_number(), 9L)
-  assert_eq(data.serialized_payload(), b"abcdefghij")
+  assert_eq(data.serialized_payload().to_owned(), b"abcdefghij")
   assert_eq(reader.sample_count(), 1)
   assert_eq(reader.incomplete_fragment_sequences().length(), 0)
 }
@@ -213,7 +223,7 @@ test "reliable reader reassembles a large sample received in reverse order" {
       1U.to_uint16(),
       fragment_size.to_uint16(),
       sample_size.reinterpret_as_uint(),
-      payload[offset:offset + fragment_size].to_owned(),
+      payload[offset:offset + fragment_size].to_owned().exact_view(),
     ).unwrap()
     completed = reader.accept_data_frag(fragment).unwrap()
     index -= 1
@@ -222,7 +232,7 @@ test "reliable reader reassembles a large sample received in reverse order" {
     Some(value) => value
     None => fail("the reverse-ordered DATA_FRAGs did not complete the sample")
   }
-  assert_eq(data.serialized_payload(), payload)
+  assert_eq(data.serialized_payload().to_owned(), payload)
   assert_eq(reader.incomplete_fragment_sequences().length(), 0)
 }
 
@@ -239,7 +249,7 @@ test "reliable reader preserves KEY flag when reassembling DATA_FRAG" {
     1U.to_uint16(),
     2U.to_uint16(),
     4U,
-    b"ab",
+    b"ab".exact_view(),
   ).unwrap()
   let second = @core.DataFragSubmessage::new(
     reader_id,
@@ -249,17 +259,17 @@ test "reliable reader preserves KEY flag when reassembling DATA_FRAG" {
     1U.to_uint16(),
     2U.to_uint16(),
     4U,
-    b"cd",
+    b"cd".exact_view(),
   ).unwrap()
   let first_key = @core.Submessage::new(
     DataFrag,
     first.flags() | @core.DATA_FRAG_FLAG_KEY,
-    first.to_payload(),
+    first.to_payload().exact_view(),
   )
   let second_key = @core.Submessage::new(
     DataFrag,
     second.flags() | @core.DATA_FRAG_FLAG_KEY,
-    second.to_payload(),
+    second.to_payload().exact_view(),
   )
   let decoded_first = @core.DataFragSubmessage::from_submessage(first_key).unwrap()
   let decoded_second = @core.DataFragSubmessage::from_submessage(second_key).unwrap()
@@ -270,7 +280,7 @@ test "reliable reader preserves KEY flag when reassembling DATA_FRAG" {
     Err(message) => fail(message.to_string())
   }
   assert_true((data.flags() & @core.DATA_FLAG_KEY) != 0)
-  assert_eq(data.serialized_payload(), b"abcd")
+  assert_eq(data.serialized_payload().to_owned(), b"abcd")
 }
 
 ///|
@@ -286,7 +296,7 @@ test "reliable reader requests missing DATA_FRAGs" {
     (1 : Int32).to_uint16(),
     (4 : Int32).to_uint16(),
     10U,
-    b"abcd",
+    b"abcd".exact_view(),
   ).unwrap()
   assert_eq(reader.accept_data_frag(first_fragment), Ok(None))
   let heartbeat = @core.HeartbeatFragSubmessage::new(
@@ -346,15 +356,19 @@ test "standard DATA_FRAG flags distinguish serialized data from key" {
       1U.to_uint16(),
       4U.to_uint16(),
       4U,
-      b"data",
+      b"data".exact_view(),
     ).unwrap()
     assert_eq(fragment.flags(), 0x01)
     let decoded = @core.DataFragSubmessage::from_submessage(
-      @core.Submessage::new(DataFrag, flags.to_byte(), fragment.to_payload()),
+      @core.Submessage::new(
+        DataFrag,
+        flags.to_byte(),
+        fragment.to_payload().exact_view(),
+      ),
     ).unwrap()
     let data = reader.accept_data_frag(decoded).unwrap().unwrap()
     assert_eq((data.flags() & @core.DATA_FLAG_KEY) != 0, key)
-    assert_eq(data.serialized_payload(), b"data")
+    assert_eq(data.serialized_payload().to_owned(), b"data")
   }
 }
 
@@ -366,12 +380,21 @@ test "ACKNACK skips enormous GAP prefixes without overflowing the final sequence
   let last = @spec.RTPS_MAX_SEQUENCE_NUMBER
   ignore(
     reader
-    .accept_data(@core.DataSubmessage::new(reader_id, writer_id, 1L, b"first"))
+    .accept_data(
+      @core.DataSubmessage::new(reader_id, writer_id, 1L, b"first".exact_view()),
+    )
     .unwrap(),
   )
   ignore(
     reader
-    .accept_data(@core.DataSubmessage::new(reader_id, writer_id, last, b"last"))
+    .accept_data(
+      @core.DataSubmessage::new(
+        reader_id,
+        writer_id,
+        last,
+        b"last".exact_view(),
+      ),
+    )
     .unwrap(),
   )
   reader
@@ -430,7 +453,12 @@ test "late retransmission below the duplicate window is accepted and not acknowl
   let reader = @core.ReliableDataReader::new(reader_id, writer_id)
   assert_eq(
     reader.accept_data(
-      @core.DataSubmessage::new(reader_id, writer_id, 300L, b"late high"),
+      @core.DataSubmessage::new(
+        reader_id,
+        writer_id,
+        300L,
+        b"late high".exact_view(),
+      ),
     ),
     Ok(Accepted),
   )
@@ -444,14 +472,24 @@ test "late retransmission below the duplicate window is accepted and not acknowl
   assert_eq(reader.acknowledged_through(), 0L)
   assert_eq(
     reader.accept_data(
-      @core.DataSubmessage::new(reader_id, writer_id, 1L, b"late retransmit"),
+      @core.DataSubmessage::new(
+        reader_id,
+        writer_id,
+        1L,
+        b"late retransmit".exact_view(),
+      ),
     ),
     Ok(Accepted),
   )
   assert_eq(reader.sample_count(), 2)
   assert_eq(
     reader.accept_data(
-      @core.DataSubmessage::new(reader_id, writer_id, 1L, b"duplicate"),
+      @core.DataSubmessage::new(
+        reader_id,
+        writer_id,
+        1L,
+        b"duplicate".exact_view(),
+      ),
     ),
     Ok(Duplicate),
   )
@@ -464,13 +502,18 @@ test "retired received sequences stay covered without hiding earlier holes" {
   let reader = @core.ReliableDataReader::new(reader_id, writer_id)
   assert_eq(
     reader.accept_data(
-      @core.DataSubmessage::new(reader_id, writer_id, 1L, b"first"),
+      @core.DataSubmessage::new(reader_id, writer_id, 1L, b"first".exact_view()),
     ),
     Ok(Accepted),
   )
   assert_eq(
     reader.accept_data(
-      @core.DataSubmessage::new(reader_id, writer_id, 300L, b"later"),
+      @core.DataSubmessage::new(
+        reader_id,
+        writer_id,
+        300L,
+        b"later".exact_view(),
+      ),
     ),
     Ok(Accepted),
   )
@@ -482,7 +525,12 @@ test "retired received sequences stay covered without hiding earlier holes" {
   assert_eq(reader.acknowledged_through(), 1L)
   assert_eq(
     reader.accept_data(
-      @core.DataSubmessage::new(reader_id, writer_id, 1L, b"duplicate"),
+      @core.DataSubmessage::new(
+        reader_id,
+        writer_id,
+        1L,
+        b"duplicate".exact_view(),
+      ),
     ),
     Ok(Duplicate),
   )
@@ -495,13 +543,18 @@ test "reliable reader rejects non-positive DATA sequence numbers" {
   let reader = @core.ReliableDataReader::new(reader_id, writer_id)
   assert_true(
     reader.accept_data(
-      @core.DataSubmessage::new(reader_id, writer_id, 0L, b"zero"),
+      @core.DataSubmessage::new(reader_id, writer_id, 0L, b"zero".exact_view()),
     )
     is Err(_),
   )
   assert_true(
     reader.accept_data(
-      @core.DataSubmessage::new(reader_id, writer_id, -5L, b"negative"),
+      @core.DataSubmessage::new(
+        reader_id,
+        writer_id,
+        -5L,
+        b"negative".exact_view(),
+      ),
     )
     is Err(_),
   )
@@ -515,7 +568,7 @@ test "reliable reader plans an ACKNACK without changing state" {
   let reader = @core.ReliableDataReader::new(reader_id, writer_id)
   assert_eq(
     reader.accept_data(
-      @core.DataSubmessage::new(reader_id, writer_id, 1L, b"first"),
+      @core.DataSubmessage::new(reader_id, writer_id, 1L, b"first".exact_view()),
     ),
     Ok(Accepted),
   )
@@ -583,7 +636,12 @@ test "reliable reader plans NACK_FRAG windows without changing state" {
   ignore(
     reader
     .accept_data(
-      @core.DataSubmessage::new(reader_id, writer_id, 10L, b"sample"),
+      @core.DataSubmessage::new(
+        reader_id,
+        writer_id,
+        10L,
+        b"sample".exact_view(),
+      ),
     )
     .unwrap(),
   )
@@ -612,7 +670,12 @@ test "singular NACK_FRAG wrapper advances one count for a large HEARTBEAT_FRAG" 
   ignore(
     reader
     .accept_data(
-      @core.DataSubmessage::new(reader_id, writer_id, 10L, b"sample"),
+      @core.DataSubmessage::new(
+        reader_id,
+        writer_id,
+        10L,
+        b"sample".exact_view(),
+      ),
     )
     .unwrap(),
   )

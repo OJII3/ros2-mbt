@@ -10,7 +10,7 @@ test "CDR numeric arrays round trip" {
   writer.write_f32_sequence([9.5F])
   writer.write_i32_sequence([10, 11])
   writer.write_u32_sequence([12U, 13U])
-  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let reader = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_eq(reader.read_u8().unwrap(), 7)
   assert_eq(reader.read_f64_array(3).unwrap(), [1.5, -2.25, 3.0])
   assert_eq(reader.read_f32_array(2).unwrap(), [0.5F, -1.25F])
@@ -41,16 +41,16 @@ test "CDR numeric arrays decode big-endian payloads" {
 test "CDR numeric arrays reject truncated or negative lengths" {
   let writer = @cdr.Writer::new()
   writer.write_f64_array([1.0, 2.0])
-  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let reader = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_true(reader.read_f64_array(3) is Err(_))
 
-  let negative = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let negative = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_true(negative.read_f64_array(-1) is Err(_))
 
   let writer = @cdr.Writer::new()
   writer.write_u32(3U)
   writer.write_f64_array([1.0, 2.0])
-  let truncated = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let truncated = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_true(truncated.read_f64_sequence() is Err(_))
 }
 
@@ -84,7 +84,7 @@ test "CDR numeric arrays round trip at bulk threshold" {
   writer.write_i32_array(large_i32)
   writer.write_u32_array(small_u32)
   writer.write_u32_array(large_u32)
-  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let reader = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_eq(reader.read_f64_array(31).unwrap(), small_f64)
   assert_eq(reader.read_f64_array(32).unwrap(), large_f64)
   assert_eq(reader.read_f32_array(31).unwrap(), small_f32)
@@ -125,7 +125,7 @@ test "CDR numeric array bulk writers encode little-endian bytes" {
   writer.write_f32_array(f32_values)
   writer.write_i32_array(i32_values)
   writer.write_u32_array(u32_values)
-  let bytes = writer.to_bytes()
+  let bytes = writer.to_bytes().unwrap()
   assert_eq(bytes.length(), 4 + 32 * 8 + 32 * 4 * 3)
   assert_cdr_bytes_at(bytes, 4, b"\x00\x00\x00\x00\x00\x00\xF8\x3F")
   assert_cdr_bytes_at(bytes, 12, b"\x00\x00\x00\x00\x00\x00\x02\xC0")

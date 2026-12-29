@@ -41,8 +41,10 @@ const SINK_BUFFER_FLUSH_THRESHOLD : Int32 = 4096
 pub type WriterSink = (BytesView) -> Result[Unit, @errors.RosError]
 
 ///|
-/// The writer starts with a CDR encapsulation header, so `to_bytes()` returns
-/// a complete ROS 2 serialized payload rather than only the serialized body.
+/// The writer starts with a CDR encapsulation header, so buffer mode's
+/// `to_bytes()` returns a complete ROS 2 serialized payload rather than only
+/// the serialized body. A sink writer streams its payload through `flush` and
+/// `finish` and does not retain it for `to_bytes()`.
 pub struct Writer {
   priv current : @buffer.Buffer
   priv mut chunks : Array[Bytes]?
@@ -217,23 +219,27 @@ fn Writer::flush_current(self : Writer) -> Unit {
 }
 
 ///|
-/// The writer stays usable after this call, so the result is a copy of the
-/// buffered data.
+/// Returns a copy of the encoded bytes in buffer mode. The writer stays usable
+/// after this call, so writes made after it are included in later calls.
 ///
-/// In sink mode this always returns empty bytes. Bytes still buffered in the
-/// writer are delivered only by `flush`/`finish`; use those to obtain sink
-/// errors instead.
-pub fn Writer::to_bytes(self : Writer) -> Bytes {
+/// In sink mode the stream is delivered only through `flush` or `finish`, so
+/// this returns `InvalidState` instead of exposing buffered bytes. Use
+/// `flush`/`finish` to obtain the sink result.
+pub fn Writer::to_bytes(self : Writer) -> Result[Bytes, @errors.RosError] {
   if self.sink is Some(_) {
-    return b""
+    return Err(
+      @errors.RosError::invalid_state(
+        "a CDR writer with a sink does not buffer its output; use flush or finish to deliver the stream",
+      ),
+    )
   }
   let total = self.length()
   if total == 0 {
-    return b""
+    return Ok(b"")
   }
   let chunks = match self.chunks {
     Some(chunks) => chunks
-    None => return self.current.to_bytes()
+    None => return Ok(self.current.to_bytes())
   }
   let output = FixedArray::make(total, b'\x00')
   let mut offset = 0
@@ -245,7 +251,7 @@ pub fn Writer::to_bytes(self : Writer) -> Bytes {
     let tail = self.current.to_bytes()
     output.blit_from_bytesview(offset, tail.exact_view())
   }
-  Bytes::from_array(output.exact_view())
+  Ok(Bytes::from_array(output.exact_view()))
 }
 
 ///|

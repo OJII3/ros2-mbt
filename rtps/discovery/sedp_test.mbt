@@ -318,7 +318,7 @@ test "SEDP decodes PL_CDR_BE endpoint fields and QoS" {
     @core.EntityId::new(b"rdr", @discovery.ENTITYID_SEDP_PUBLICATIONS_READER).unwrap(),
     @core.EntityId::new(b"wrt", @discovery.ENTITYID_SEDP_PUBLICATIONS_WRITER).unwrap(),
     1L,
-    serialized_payload,
+    serialized_payload.exact_view(),
   )
   assert_eq(
     @discovery.SedpEndpointData::from_data_submessage(Publication, data)
@@ -337,9 +337,12 @@ test "SEDP extracts an endpoint GUID from key-only data" {
   let endpoint_guid = @core.Guid::new(prefix, endpoint_id)
   let reader_id = @core.EntityId::new(b"rea", 0xC7).unwrap()
   let writer_id = @core.EntityId::new(b"wri", 0xC2).unwrap()
-  let data = @core.DataSubmessage::new(reader_id, writer_id, 2L, b"").with_key(
-    endpoint_guid.to_bytes(),
-  )
+  let data = @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    2L,
+    b"".exact_view(),
+  ).with_key(endpoint_guid.to_bytes().exact_view())
   assert_eq(
     @discovery.SedpEndpointData::endpoint_guid_from_key_data(data).unwrap(),
     endpoint_guid,
@@ -1077,7 +1080,7 @@ test "SEDP DATA accepts an unencapsulated ParameterList" {
     reader_id,
     writer_id,
     1L,
-    encoded[4:].to_owned(),
+    encoded[4:].to_owned().exact_view(),
   )
   let decoded = @discovery.SedpEndpointData::from_data_submessage(
     Publication,

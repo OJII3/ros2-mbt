@@ -32,33 +32,10 @@ pub extend DataFragSubmessage with Eq::{not_equal, equal}
 pub extend DataFragSubmessage with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-pub fn DataFragSubmessage::new(
-  reader_id : EntityId,
-  writer_id : EntityId,
-  writer_sequence_number : Int64,
-  fragment_starting_number : UInt32,
-  fragments_in_submessage : UInt16,
-  fragment_size : UInt16,
-  sample_size : UInt32,
-  serialized_payload : Bytes,
-) -> Result[DataFragSubmessage, @errors.RosError] {
-  DataFragSubmessage::new_view(
-    reader_id,
-    writer_id,
-    writer_sequence_number,
-    fragment_starting_number,
-    fragments_in_submessage,
-    fragment_size,
-    sample_size,
-    serialized_payload.exact_view(),
-  )
-}
-
-///|
 /// Store `serialized_payload` as a view without copying it. The view keeps the
 /// backing bytes alive, and later changes to those bytes are visible through
-/// `serialized_payload_view` and `to_payload`.
-pub fn DataFragSubmessage::new_view(
+/// `serialized_payload` and `to_payload`.
+pub fn DataFragSubmessage::new(
   reader_id : EntityId,
   writer_id : EntityId,
   writer_sequence_number : Int64,
@@ -177,16 +154,9 @@ pub fn DataFragSubmessage::inline_qos(self : DataFragSubmessage) -> Bytes {
 }
 
 ///|
-pub fn DataFragSubmessage::serialized_payload(
-  self : DataFragSubmessage,
-) -> Bytes {
-  self.serialized_payload.to_owned()
-}
-
-///|
 /// Return the stored payload view without copying it. The returned view shares
 /// the backing bytes with this submessage and keeps them alive.
-pub fn DataFragSubmessage::serialized_payload_view(
+pub fn DataFragSubmessage::serialized_payload(
   self : DataFragSubmessage,
 ) -> BytesView {
   self.serialized_payload
@@ -231,7 +201,7 @@ pub fn DataFragSubmessage::to_payload(self : DataFragSubmessage) -> Bytes {
 pub fn DataFragSubmessage::to_submessage(
   self : DataFragSubmessage,
 ) -> Submessage {
-  Submessage::new(DataFrag, self.flags, self.to_payload())
+  Submessage::new(DataFrag, self.flags, self.to_payload().exact_view())
 }
 
 ///|
@@ -336,7 +306,7 @@ pub fn DataFragSubmessage::from_submessage(
     payload_offset = inline_qos_offset + consumed
   }
   let result = match
-    DataFragSubmessage::new_view(
+    DataFragSubmessage::new(
       reader_id,
       writer_id,
       sequence_number,

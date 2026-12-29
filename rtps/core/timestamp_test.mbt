@@ -24,7 +24,7 @@ test "RTPS INFO_TS supports big-endian timestamps" {
   let submessage = @core.Submessage::new(
     InfoTimestamp,
     0,
-    b"\xFF\xFF\xFF\xFE\x12\x34\x56\x78",
+    b"\xFF\xFF\xFF\xFE\x12\x34\x56\x78".exact_view(),
   )
   let decoded = match
     @core.InfoTimestampSubmessage::from_submessage(submessage) {
@@ -62,13 +62,13 @@ test "RTPS INFO_TS invalidation has no timestamp body" {
 test "RTPS INFO_TS rejects invalid body lengths" {
   assert_true(
     @core.InfoTimestampSubmessage::from_submessage(
-      @core.Submessage::new(InfoTimestamp, 0x01, b"short"),
+      @core.Submessage::new(InfoTimestamp, 0x01, b"short".exact_view()),
     )
     is Err(_),
   )
   assert_true(
     @core.InfoTimestampSubmessage::from_submessage(
-      @core.Submessage::new(InfoTimestamp, 0x03, b"\x00"),
+      @core.Submessage::new(InfoTimestamp, 0x03, b"\x00".exact_view()),
     )
     is Err(_),
   )

@@ -15,7 +15,7 @@ fn bench_scalar_array_payload() -> Bytes {
   for _ in 0..<256 {
     writer.write_f64(1.5)
   }
-  writer.to_bytes()
+  writer.to_bytes().unwrap()
 }
 
 ///|
@@ -40,7 +40,7 @@ fn bench_nested_array_payload() -> Bytes {
     writer.write_f64(1.5)
     writer.write_f64(2.5)
   }
-  writer.to_bytes()
+  writer.to_bytes().unwrap()
 }
 
 ///|

@@ -244,14 +244,14 @@ async test "runtime discovers peers and delivers pub/sub samples" {
       assert_eq(publisher.topic_name(), "/runtime_chatter")
       assert_eq(publisher.type_name(), "std_msgs/msg/String")
       assert_eq(subscription.topic_name(), "/runtime_chatter")
-      publisher.publish(b"hello runtime").unwrap()
+      publisher.publish(b"hello runtime".exact_view()).unwrap()
       let sample = @async.with_timeout(5000, async fn() { subscription.take() })
         .unwrap()
         .unwrap()
       assert_eq(sample, b"hello runtime")
       let backing = b"\x00\x00hello view"
       publisher
-      .publish_view(backing.exact_view(start=2, end=backing.length()))
+      .publish(backing.exact_view(start=2, end=backing.length()))
       .unwrap()
       let view_sample = @async.with_timeout(5000, async fn() {
           subscription.take()
@@ -601,7 +601,7 @@ async test "runtime direct run followed by take succeeds when the task starts pr
       group.spawn_bg(no_wait=true) <| () => { subscriber_participant.run() }
       group.spawn_bg(no_wait=true) <| () => {
         if runtime_wait_for_pubsub_match(publisher, subscription, 5000) {
-          publisher.publish(b"direct").unwrap()
+          publisher.publish(b"direct".exact_view()).unwrap()
         } else {
           fail("the direct-run participants did not match")
         }
@@ -694,7 +694,7 @@ async test "runtime driver wakes on publish effects before the next deadline" {
       assert_true(runtime_wait_for_pubsub_match(publisher, subscription, 5000))
       assert_true(runtime_wait_for_deadline_gap(publisher_participant, 800L))
       let started = @async.now()
-      publisher.publish(b"wake").unwrap()
+      publisher.publish(b"wake".exact_view()).unwrap()
       let sample = @async.with_timeout(500, async fn() { subscription.take() })
         .unwrap()
         .unwrap()
@@ -767,7 +767,7 @@ async test "runtime internal transient-local endpoints publish and subscribe" {
       runtime_test_assert_unique_local_endpoint_guids(publisher_participant)
       runtime_test_assert_unique_local_endpoint_guids(subscriber_participant)
       assert_true(runtime_wait_for_pubsub_match(publisher, subscription, 5000))
-      publisher.publish(b"internal status").unwrap()
+      publisher.publish(b"internal status".exact_view()).unwrap()
       let sample = @async.with_timeout(5000, async fn() { subscription.take() })
         .unwrap()
         .unwrap()
@@ -964,7 +964,9 @@ async fn runtime_test_cancel_driver_flushes(
           runtime_wait_for_pubsub_match(publisher, subscription, 5000),
         )
         for _ in 0..<sample_count {
-          publisher.publish(b"runtime cancellation sample").unwrap()
+          publisher
+          .publish(b"runtime cancellation sample".exact_view())
+          .unwrap()
         }
         if pause_before_cancel {
           @async.pause()
@@ -1067,7 +1069,7 @@ async test "runtime surfaces sample events and subscription overflow endpoint er
       ignore(publisher_participant.take_events())
       ignore(subscriber_participant.take_events())
       for _ in 0..<70 {
-        publisher.publish(b"overflow").unwrap()
+        publisher.publish(b"overflow".exact_view()).unwrap()
       }
       let deadline = @async.now() + 5000L
       let mut overflow_error = false
@@ -1238,7 +1240,7 @@ async test "runtime handle GIDs and subscription sample metadata match graph and
       }
       assert_true(found_publisher)
       assert_true(found_subscription)
-      publisher.publish(b"meta").unwrap()
+      publisher.publish(b"meta".exact_view()).unwrap()
       let taken = match
         @async.with_timeout(5000, async fn() { subscription.take_with_info() }) {
         Ok(Some(value)) => value
@@ -1502,7 +1504,7 @@ async test "runtime wait set waits on guard conditions and subscriptions" {
       assert_false(empty.subscription_ready(0))
       group.spawn_bg(no_wait=true) <| () => {
         @async.sleep(50)
-        publisher.publish(b"ready").unwrap()
+        publisher.publish(b"ready".exact_view()).unwrap()
       }
       let ready = set.wait(timeout_ms=5000).unwrap()
       assert_true(ready.subscription_ready(0))
@@ -1555,7 +1557,7 @@ async test "runtime transient-local user topics replay the last payload" {
           ),
         )
         .unwrap()
-      publisher.publish(b"retained").unwrap()
+      publisher.publish(b"retained".exact_view()).unwrap()
       let subscription = subscriber_participant
         .create_subscription(
           @rmw.SubscriptionOptions::new(
@@ -2140,7 +2142,7 @@ async test "runtime interleaves handle operations with driver datagram processin
     assert_true(matched)
     let payloads : Array[Bytes] = [b"one", b"two", b"three", b"four", b"five"]
     for payload in payloads {
-      publisher.publish(payload).unwrap()
+      publisher.publish(payload.exact_view()).unwrap()
       ignore(runtime_test_pump_datagrams(talker, listener))
       match subscription.try_take() {
         Ok(Some(sample)) => assert_eq(sample, payload)

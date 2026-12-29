@@ -252,7 +252,7 @@ fn MessageDefinition::generate_code(
   output += "  if self.write_cdr(writer) is Err(message) {\n"
   output += "    return Err(message)\n"
   output += "  }\n"
-  output += "  Ok(writer.to_bytes())\n}\n\n"
+  output += "  writer.to_bytes()\n}\n\n"
   output += "///|\n"
   output += "pub fn " +
     moon_name +

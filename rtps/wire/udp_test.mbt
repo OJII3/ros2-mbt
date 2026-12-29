@@ -137,7 +137,7 @@ async test "UDP sends and receives one RTPS message" {
   }
   let header = @core.Header::new(prefix, @core.VendorId::new(1, 15))
   let message = @core.Message::new(header)
-  message.add(@core.Submessage::new(Data, 0x05, b"payload"))
+  message.add(@core.Submessage::new(Data, 0x05, b"payload".exact_view()))
   let receiver = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()
   defer receiver.close()
   let sender = @wire.Udp::bind(@wire.udp_ipv4_addr(0x7F000001U, 0)).unwrap()

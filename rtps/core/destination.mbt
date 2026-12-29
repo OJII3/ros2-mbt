@@ -48,7 +48,7 @@ pub fn InfoDestinationSubmessage::to_payload(
 pub fn InfoDestinationSubmessage::to_submessage(
   self : InfoDestinationSubmessage,
 ) -> Submessage {
-  Submessage::new(InfoDestination, self.flags, self.to_payload())
+  Submessage::new(InfoDestination, self.flags, self.to_payload().exact_view())
 }
 
 ///|

@@ -91,7 +91,8 @@ test "ParameterValue rejects truncated and malformed payloads" {
   unknown_writer.write_u32(0U)
   unknown_writer.write_u32(0U)
   assert_true(
-    RosParameterValue::from_cdr_bytes(unknown_writer.to_bytes()) is Err(_),
+    RosParameterValue::from_cdr_bytes(unknown_writer.to_bytes().unwrap())
+    is Err(_),
   )
   let invalid_bool_bytes = payload.to_array()
   invalid_bool_bytes[5] = 2
@@ -112,7 +113,8 @@ test "ParameterValue rejects truncated and malformed payloads" {
   malformed_array.write_u32(0U)
   malformed_array.write_u32(0U)
   assert_true(
-    RosParameterValue::from_cdr_bytes(malformed_array.to_bytes()) is Err(_),
+    RosParameterValue::from_cdr_bytes(malformed_array.to_bytes().unwrap())
+    is Err(_),
   )
 }
 
@@ -136,7 +138,7 @@ test "Parameter descriptor and result messages round trip" {
   assert_eq(descriptor.integer_range(), Some(integer_range))
   let writer = @cdr.Writer::new()
   descriptor.write_cdr(writer).unwrap()
-  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let reader = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_eq(RosParameterDescriptor::read_cdr(reader).unwrap(), descriptor)
   assert_true(reader.remaining_is_zero_filled())
 
@@ -214,6 +216,6 @@ test "Parameter descriptor rejects malformed bounded ranges" {
   writer.write_f64(0.0)
   writer.write_f64(0.0)
   writer.write_u32(0U)
-  let reader = @cdr.Reader::from_bytes(writer.to_bytes()).unwrap()
+  let reader = @cdr.Reader::from_bytes(writer.to_bytes().unwrap()).unwrap()
   assert_true(RosParameterDescriptor::read_cdr(reader) is Err(_))
 }

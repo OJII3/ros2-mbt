@@ -252,7 +252,7 @@ pub fn[T] RosNodePublisher::publish(
   if self.ensure_active() is Err(message) {
     return Err(message)
   }
-  self.state.handle.publish(payload)
+  self.state.handle.publish(payload.exact_view())
 }
 
 ///|
@@ -267,7 +267,7 @@ pub fn[T] RosNodePublisher::publish_view(
   if self.ensure_active() is Err(message) {
     return Err(message)
   }
-  self.state.handle.publish_view(payload)
+  self.state.handle.publish(payload)
 }
 
 ///|

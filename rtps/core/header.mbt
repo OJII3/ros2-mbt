@@ -251,19 +251,10 @@ pub extend Submessage with Eq::{not_equal, equal}
 pub extend Submessage with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-pub fn Submessage::new(
-  id : SubmessageId,
-  flags : Byte,
-  payload : Bytes,
-) -> Submessage {
-  Submessage::new_view(id, flags, payload.exact_view())
-}
-
-///|
 /// Store `payload` as a view without copying it. The view keeps the backing
-/// bytes alive, and later changes to those bytes are visible through
-/// `payload_view` and `to_bytes`.
-pub fn Submessage::new_view(
+/// bytes alive, and later changes to those bytes are visible through `payload`
+/// and `to_bytes`.
+pub fn Submessage::new(
   id : SubmessageId,
   flags : Byte,
   payload : BytesView,
@@ -287,14 +278,9 @@ pub fn Submessage::flags(self : Submessage) -> Byte {
 }
 
 ///|
-pub fn Submessage::payload(self : Submessage) -> Bytes {
-  self.payload.to_owned()
-}
-
-///|
 /// Return the stored payload view without copying it. The returned view shares
 /// the backing bytes with this submessage and keeps them alive.
-pub fn Submessage::payload_view(self : Submessage) -> BytesView {
+pub fn Submessage::payload(self : Submessage) -> BytesView {
   self.payload
 }
 

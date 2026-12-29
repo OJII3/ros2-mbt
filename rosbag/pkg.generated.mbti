@@ -8,27 +8,19 @@ import {
 }
 
 // Values
-pub async fn play(BagRecording, Array[String], UInt32, () -> Int64, async (Int32) -> Result[Unit, @errors.RosError], async (String, Bytes) -> Result[Unit, @errors.RosError]) -> Result[UInt64, @errors.RosError]
+pub async fn play(BagRecording, Array[String], UInt32, () -> Int64, async (Int32) -> Result[Unit, @errors.RosError], async (String, BytesView) -> Result[Unit, @errors.RosError]) -> Result[UInt64, @errors.RosError]
 
 pub async fn play_repeatedly(Bool, async () -> Result[UInt64, @errors.RosError], async (UInt64) -> Unit) -> Result[UInt64, @errors.RosError]
 
-pub async fn play_source(BagMessageSource, UInt64, UInt32, () -> Int64, async (Int32) -> Result[Unit, @errors.RosError], async (String, Bytes) -> Result[Unit, @errors.RosError]) -> Result[UInt64, @errors.RosError]
+pub async fn play_source(BagMessageSource, UInt64, UInt32, () -> Int64, async (Int32) -> Result[Unit, @errors.RosError], async (String, BytesView) -> Result[Unit, @errors.RosError]) -> Result[UInt64, @errors.RosError]
 
-pub async fn play_source_view(BagMessageSource, UInt64, UInt32, () -> Int64, async (Int32) -> Result[Unit, @errors.RosError], async (String, BytesView) -> Result[Unit, @errors.RosError]) -> Result[UInt64, @errors.RosError]
-
-pub async fn play_view(BagRecording, Array[String], UInt32, () -> Int64, async (Int32) -> Result[Unit, @errors.RosError], async (String, BytesView) -> Result[Unit, @errors.RosError]) -> Result[UInt64, @errors.RosError]
-
-pub async fn play_with_selection(BagRecording, BagTopicSelection, UInt32, () -> Int64, async (Int32) -> Result[Unit, @errors.RosError], async (String, Bytes) -> Result[Unit, @errors.RosError]) -> Result[UInt64, @errors.RosError]
-
-pub async fn play_with_selection_view(BagRecording, BagTopicSelection, UInt32, () -> Int64, async (Int32) -> Result[Unit, @errors.RosError], async (String, BytesView) -> Result[Unit, @errors.RosError]) -> Result[UInt64, @errors.RosError]
+pub async fn play_with_selection(BagRecording, BagTopicSelection, UInt32, () -> Int64, async (Int32) -> Result[Unit, @errors.RosError], async (String, BytesView) -> Result[Unit, @errors.RosError]) -> Result[UInt64, @errors.RosError]
 
 pub fn playback_target_ms(UInt64, UInt64, UInt32) -> Result[Int64, @errors.RosError]
 
 pub async fn scan_bag(String) -> Result[BagRecording, @errors.RosError]
 
-pub async fn scan_mcap_catalog(@mcap.Reader, file? : @fs.File) -> Result[BagCatalog, @errors.RosError]
-
-pub async fn scan_mcap_catalog_from_summary(@mcap.Reader, @fs.File) -> Result[BagCatalog?, @errors.RosError]
+pub async fn scan_mcap_catalog(@mcap.Reader, @fs.File) -> Result[BagCatalog, @errors.RosError]
 
 // Errors
 
@@ -48,8 +40,7 @@ pub struct BagMessage {
   // private fields
 }
 pub fn BagMessage::log_time_ns(Self) -> UInt64
-pub fn BagMessage::payload(Self) -> Bytes
-pub fn BagMessage::payload_view(Self) -> BytesView
+pub fn BagMessage::payload(Self) -> BytesView
 pub fn BagMessage::topic_name(Self) -> String
 
 pub struct BagMessageSource {

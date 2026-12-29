@@ -93,26 +93,14 @@ pub fn DataWriterState::set_next_sequence_number(
 /// Build DATA or DATA_FRAG messages for the current sequence number.
 ///
 /// `timestamp_ns` optionally attaches an INFO_TS with the original Unix epoch
-/// write time.
+/// write time. The payload is not copied: the returned messages retain the
+/// view's backing bytes, and a subview keeps the whole backing buffer alive.
 pub fn DataWriterState::messages_for_write(
-  self : DataWriterState,
-  serialized_payload : Bytes,
-  timestamp_ns? : Int64,
-) -> Result[Array[Message], @errors.RosError] {
-  self.messages_for_write_view(serialized_payload.exact_view(), timestamp_ns?)
-}
-
-///|
-/// Build DATA or DATA_FRAG messages from a payload view without copying it.
-/// The returned messages retain the view's backing bytes; a subview keeps the
-/// whole backing buffer alive. Errors and timestamp behavior match
-/// `messages_for_write`.
-pub fn DataWriterState::messages_for_write_view(
   self : DataWriterState,
   serialized_payload : BytesView,
   timestamp_ns? : Int64,
 ) -> Result[Array[Message], @errors.RosError] {
-  self.messages_for_write_at_view(
+  self.messages_for_write_at(
     self.next_sequence_number,
     serialized_payload,
     timestamp_ns?,
@@ -120,22 +108,10 @@ pub fn DataWriterState::messages_for_write_view(
 }
 
 ///|
-/// Errors and timestamp behavior match `messages_for_write`.
+/// Errors and timestamp behavior match `messages_for_write`. The payload is not
+/// copied: the returned messages retain the view's backing bytes, and a subview
+/// keeps the whole backing buffer alive.
 pub fn DataWriterState::messages_for_write_at(
-  self : DataWriterState,
-  sequence_number : Int64,
-  serialized_payload : Bytes,
-  timestamp_ns? : Int64,
-) -> Result[Array[Message], @errors.RosError] {
-  self.messages_for_write_at_view(
-    sequence_number,
-    serialized_payload.exact_view(),
-    timestamp_ns?,
-  )
-}
-
-///|
-pub fn DataWriterState::messages_for_write_at_view(
   self : DataWriterState,
   sequence_number : Int64,
   serialized_payload : BytesView,
@@ -155,7 +131,7 @@ pub fn DataWriterState::messages_for_write_at_view(
       ),
     )
   }
-  let data = DataSubmessage::new_view(
+  let data = DataSubmessage::new(
     self.reader_id,
     self.writer_id,
     sequence_number,

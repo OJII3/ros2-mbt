@@ -117,7 +117,7 @@ pub fn RosActionGoalInfo::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -229,7 +229,7 @@ pub fn RosActionGoalStatus::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -336,7 +336,7 @@ pub fn RosActionGoalStatusArray::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -419,7 +419,7 @@ pub fn RosCancelGoalRequest::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -546,7 +546,7 @@ pub fn RosCancelGoalResponse::to_cdr_bytes(
   if self.write_cdr(writer) is Err(message) {
     return Err(message)
   }
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|

@@ -15,7 +15,7 @@ fn limits_test_fragment(
     (1 : Int32).to_uint16(),
     fragment_size.to_uint16(),
     size,
-    Bytes::from_array(Array::make(fragment_size, 0)),
+    Bytes::from_array(Array::make(fragment_size, 0)).exact_view(),
   ).unwrap()
 }
 

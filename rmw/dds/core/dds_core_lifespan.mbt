@@ -93,7 +93,7 @@ fn core_publisher_sample_bytes(
   payload : BytesView,
   related_sample_identity : @rtps_core.SampleIdentity?,
 ) -> Int32 {
-  let data = @rtps_core.DataSubmessage::new_view(
+  let data = @rtps_core.DataSubmessage::new(
     @rtps_core.EntityId::unknown(),
     publisher.endpoint_guid.entity_id(),
     1L,

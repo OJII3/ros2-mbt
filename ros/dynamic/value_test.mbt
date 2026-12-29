@@ -63,7 +63,7 @@ async test "dynamic decode rejects huge scalar sequence with a short payload" {
   let schema = malformed_scalar_array_schema()
   let writer = @cdr.Writer::new()
   writer.write_u32(1_000_000U)
-  match @dynamic.decode(schema, writer.to_bytes()) {
+  match @dynamic.decode(schema, writer.to_bytes().unwrap()) {
     Ok(_) => fail("expected truncated scalar sequence error")
     Err(error) => {
       assert_eq(error.kind(), InvalidData)
@@ -77,7 +77,7 @@ async test "dynamic decode rejects huge string sequence with a short payload" {
   let schema = malformed_string_array_schema()
   let writer = @cdr.Writer::new()
   writer.write_u32(1_000_000U)
-  match @dynamic.decode(schema, writer.to_bytes()) {
+  match @dynamic.decode(schema, writer.to_bytes().unwrap()) {
     Ok(_) => fail("expected truncated string sequence error")
     Err(error) => {
       assert_eq(error.kind(), InvalidData)
@@ -92,7 +92,7 @@ async test "dynamic decode rejects huge nested sequence with a short payload" {
   let writer = @cdr.Writer::new()
   writer.write_u32(1_000_000U)
   writer.write_f64(1.0)
-  match @dynamic.decode(schema, writer.to_bytes()) {
+  match @dynamic.decode(schema, writer.to_bytes().unwrap()) {
     Ok(_) => fail("expected truncated nested sequence error")
     Err(error) => {
       assert_eq(error.kind(), InvalidData)
@@ -175,7 +175,7 @@ async test "dynamic decode reads fixed and bounded primitive arrays" {
   writer.write_u32(2U)
   writer.write_bounded_string("hi", 5).unwrap()
   writer.write_bounded_string("ok", 5).unwrap()
-  let value = @dynamic.decode(schema, writer.to_bytes()).unwrap()
+  let value = @dynamic.decode(schema, writer.to_bytes().unwrap()).unwrap()
   let yaml = @dynamic.to_yaml(value).unwrap()
   assert_eq(
     yaml, "prefix: 7\nf64_fixed: [1.5, -2.25]\nf32_values: [0.5, -1.25]\ni32_bounded: [-1, 2]\nu32_fixed: [4, 5, 6]\nlabels: [\"hi\", \"ok\"]\n",
@@ -211,7 +211,7 @@ async test "dynamic decode rejects bounded sequence overflow and truncated fixed
   let writer = @cdr.Writer::new()
   writer.write_u32(3U)
   writer.write_i32_array([1, 2, 3])
-  match @dynamic.decode(bounded_schema, writer.to_bytes()) {
+  match @dynamic.decode(bounded_schema, writer.to_bytes().unwrap()) {
     Ok(_) => fail("expected bounded sequence overflow")
     Err(error) => {
       assert_eq(error.kind(), CapacityExceeded)
@@ -228,7 +228,7 @@ async test "dynamic decode rejects bounded sequence overflow and truncated fixed
   ]).unwrap()
   let writer = @cdr.Writer::new()
   writer.write_f64_array([1.0, 2.0])
-  match @dynamic.decode(fixed_schema, writer.to_bytes()) {
+  match @dynamic.decode(fixed_schema, writer.to_bytes().unwrap()) {
     Ok(_) => fail("expected truncated fixed array error")
     Err(error) => {
       assert_eq(error.kind(), InvalidData)
@@ -248,7 +248,7 @@ async test "dynamic decode enforces bounded string fields in arrays" {
   let writer = @cdr.Writer::new()
   writer.write_u32(1U)
   writer.write_string("long")
-  match @dynamic.decode(schema, writer.to_bytes()) {
+  match @dynamic.decode(schema, writer.to_bytes().unwrap()) {
     Ok(_) => fail("expected bounded string error")
     Err(error) => {
       assert_eq(error.kind(), CapacityExceeded)
@@ -269,12 +269,12 @@ async test "dynamic decode defers missing nested definitions for empty arrays" {
   ]).unwrap()
   let empty_writer = @cdr.Writer::new()
   empty_writer.write_u32(0U)
-  let value = @dynamic.decode(schema, empty_writer.to_bytes()).unwrap()
+  let value = @dynamic.decode(schema, empty_writer.to_bytes().unwrap()).unwrap()
   assert_eq(@dynamic.to_yaml(value).unwrap(), "items: []\n")
   let non_empty_writer = @cdr.Writer::new()
   non_empty_writer.write_u32(1U)
   non_empty_writer.write_f64(1.0)
-  match @dynamic.decode(schema, non_empty_writer.to_bytes()) {
+  match @dynamic.decode(schema, non_empty_writer.to_bytes().unwrap()) {
     Ok(_) => fail("expected missing nested definition error")
     Err(error) => {
       assert_eq(error.kind(), NotFound)
@@ -298,7 +298,7 @@ async test "dynamic decode reads nested message arrays with mixed field shapes" 
   writer.write_u32(2U)
   writer.write_i32_array([3, 4])
   writer.write_bounded_string("ok", 4).unwrap()
-  let value = @dynamic.decode(schema, writer.to_bytes()).unwrap()
+  let value = @dynamic.decode(schema, writer.to_bytes().unwrap()).unwrap()
   assert_eq(
     @dynamic.to_yaml(value).unwrap(),
     "items:\n  - pair: [1.5, -2.25]\n    counts: [3, 4]\n    name: \"ok\"\n",
@@ -327,7 +327,7 @@ async test "dynamic to_yaml truncates scalar arrays at the explicit item limit" 
   let writer = @cdr.Writer::new()
   writer.write_u32(4U)
   writer.write_i32_array([1, 2, 3, 4])
-  let value = @dynamic.decode(schema, writer.to_bytes()).unwrap()
+  let value = @dynamic.decode(schema, writer.to_bytes().unwrap()).unwrap()
   assert_eq(
     @dynamic.to_yaml(value, max_items=2).unwrap(),
     "values: [1, 2, ...]\n",
@@ -350,7 +350,7 @@ async test "dynamic to_yaml truncates block sequences at the explicit item limit
   let writer = @cdr.Writer::new()
   writer.write_u32(3U)
   writer.write_i32_array([1, 2, 3])
-  let value = @dynamic.decode(schema, writer.to_bytes()).unwrap()
+  let value = @dynamic.decode(schema, writer.to_bytes().unwrap()).unwrap()
   assert_eq(
     @dynamic.to_yaml(value, max_items=2).unwrap(),
     "items:\n  - x: 1\n  - x: 2\n  - ...\n",
@@ -364,7 +364,7 @@ async test "dynamic to_yaml rejects a negative item limit" {
   let writer = @cdr.Writer::new()
   writer.write_u32(1U)
   writer.write_i32_array([1])
-  let value = @dynamic.decode(schema, writer.to_bytes()).unwrap()
+  let value = @dynamic.decode(schema, writer.to_bytes().unwrap()).unwrap()
   match @dynamic.to_yaml(value, max_items=-1) {
     Err(error) => {
       assert_eq(error.kind(), InvalidArgument)
@@ -401,7 +401,7 @@ async test "dynamic decode rejects nesting deeper than 128 message levels" {
   let schema = @schema.resolve_message_schema(root, sources).unwrap()
   let writer = @cdr.Writer::new()
   writer.write_i32(1)
-  match @dynamic.decode(schema, writer.to_bytes()) {
+  match @dynamic.decode(schema, writer.to_bytes().unwrap()) {
     Ok(_) => fail("expected a nesting depth error")
     Err(error) => {
       assert_eq(error.kind(), CapacityExceeded)

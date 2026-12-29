@@ -1344,7 +1344,10 @@ pub fn SedpEndpointData::to_data_submessage(
   }
   Ok(
     @core.DataSubmessage::new(
-      reader_id, writer_id, writer_sequence_number, payload,
+      reader_id,
+      writer_id,
+      writer_sequence_number,
+      payload.exact_view(),
     ),
   )
 }
@@ -1356,8 +1359,13 @@ pub fn SedpEndpointData::to_dispose_data_submessage(
   writer_id : @core.EntityId,
   writer_sequence_number : Int64,
 ) -> @core.DataSubmessage {
-  @core.DataSubmessage::new(reader_id, writer_id, writer_sequence_number, b"")
-  .with_key(self.endpoint_guid.to_bytes())
+  @core.DataSubmessage::new(
+    reader_id,
+    writer_id,
+    writer_sequence_number,
+    b"".exact_view(),
+  )
+  .with_key(self.endpoint_guid.to_bytes().exact_view())
   .with_status_info(@core.STATUS_INFO_DISPOSED | @core.STATUS_INFO_UNREGISTERED)
 }
 
@@ -1367,7 +1375,7 @@ pub fn SedpEndpointData::from_data_submessage(
   data : @core.DataSubmessage,
 ) -> Result[SedpEndpointData, @errors.RosError] {
   let parameters = match
-    @core.ParameterList::from_data_bytes(data.serialized_payload()) {
+    @core.ParameterList::from_data_bytes(data.serialized_payload().to_owned()) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -1385,7 +1393,7 @@ pub fn SedpEndpointData::endpoint_guid_from_key_data(
       ),
     )
   }
-  @core.Guid::from_bytes(data.serialized_payload())
+  @core.Guid::from_bytes(data.serialized_payload().to_owned())
 }
 
 ///|

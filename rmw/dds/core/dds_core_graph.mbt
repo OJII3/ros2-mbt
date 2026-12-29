@@ -147,7 +147,7 @@ fn DdsCore::replay_pending_publishers(
             }
             if sample.sequence_number == state.next_sequence_number() {
               let prepared = match
-                state.prepare_write_at_view(
+                state.prepare_write_at(
                   sample.sequence_number,
                   sample.payload,
                   related_sample_identity?=sample.related_sample_identity,
@@ -181,7 +181,7 @@ fn DdsCore::replay_pending_publishers(
             }
             if sample.sequence_number == state.next_sequence_number() {
               let messages = match
-                state.messages_for_write_at_view(
+                state.messages_for_write_at(
                   sample.sequence_number,
                   sample.payload,
                   timestamp_ns~,

@@ -35,7 +35,7 @@ test "bench reliable writer prepare 1 MiB payload" (b : @bench.T) {
   let writer = reliable_writer_bench_state(reader_id, writer_id)
   let payload = Bytes::make(1024 * 1024, 0x2A)
   b.bench(fn() {
-    let prepared = writer.prepare_write(payload).unwrap()
+    let prepared = writer.prepare_write(payload.exact_view()).unwrap()
     b.keep(prepared)
   })
 }
@@ -48,11 +48,11 @@ test "bench reliable writer publish 1 MiB payload with 4-sample history" (
   let writer = reliable_writer_bench_state(reader_id, writer_id)
   let payload = Bytes::make(1024 * 1024, 0x2A)
   for _ in 0..<4 {
-    let prepared = writer.prepare_write(payload).unwrap()
+    let prepared = writer.prepare_write(payload.exact_view()).unwrap()
     writer.commit_write(prepared).unwrap()
   }
   b.bench(fn() {
-    let prepared = writer.prepare_write(payload).unwrap()
+    let prepared = writer.prepare_write(payload.exact_view()).unwrap()
     writer.commit_write(prepared).unwrap()
     b.keep(writer.history_bytes())
   })
@@ -66,7 +66,7 @@ test "bench reliable writer history_bytes with 4 retained 1 MiB samples" (
   let writer = reliable_writer_bench_state(reader_id, writer_id)
   let payload = Bytes::make(1024 * 1024, 0x2A)
   for _ in 0..<4 {
-    let prepared = writer.prepare_write(payload).unwrap()
+    let prepared = writer.prepare_write(payload.exact_view()).unwrap()
     writer.commit_write(prepared).unwrap()
   }
   b.bench(fn() { b.keep(writer.history_bytes()) })
@@ -94,7 +94,7 @@ fn reliable_writer_large_history(
   }
   let writer = @core.ReliableDataWriterState::new(config).unwrap()
   for _ in 0..<1024 {
-    let prepared = writer.prepare_write(b"sample").unwrap()
+    let prepared = writer.prepare_write(b"sample".exact_view()).unwrap()
     writer.commit_write(prepared).unwrap()
   }
   writer

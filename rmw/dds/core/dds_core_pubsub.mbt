@@ -1088,29 +1088,19 @@ fn core_publisher_history_retain(
 }
 
 ///|
-/// Publish one serialized payload through every matched remote subscription.
+/// Publish one serialized payload view through every matched remote
+/// subscription.
 ///
 /// The shared publisher sequence number advances once per call even when no
 /// subscription matches. Reliable targets retain the sample for retransmission
 /// and schedule a HEARTBEAT deadline; best-effort targets emit DATA only.
 ///
-/// `now_ms` becomes the source timestamp of the sample.
+/// `now_ms` becomes the source timestamp of the sample. The payload is not
+/// copied: transient-local history retains the view, and reliable targets
+/// retain it in RTPS writer state for retransmission even for volatile
+/// publishers. Pass an exact view of the payload; a subview keeps its entire
+/// backing buffer alive.
 pub fn DdsCore::publish(
-  self : DdsCore,
-  id : UInt64,
-  payload : Bytes,
-  now_ms : Int64,
-) -> Result[Unit, @errors.RosError] {
-  self.publish_view(id, payload.exact_view(), now_ms)
-}
-
-///|
-/// Publish one serialized payload view. Behavior and errors match `publish`.
-/// The payload is not copied: transient-local history retains the view, and
-/// reliable targets retain it in RTPS writer state for retransmission even for
-/// volatile publishers. Pass an exact view of the payload; a subview keeps its
-/// entire backing buffer alive.
-pub fn DdsCore::publish_view(
   self : DdsCore,
   id : UInt64,
   payload : BytesView,
@@ -1180,7 +1170,7 @@ fn DdsCore::publish_at(
     let entry = match target.writer {
       Reliable(state) => {
         let value = match
-          state.prepare_write_at_view(
+          state.prepare_write_at(
             sequence_number,
             payload,
             related_sample_identity?,
@@ -1193,11 +1183,7 @@ fn DdsCore::publish_at(
       }
       BestEffort(state) => {
         let messages = match
-          state.messages_for_write_at_view(
-            sequence_number,
-            payload,
-            timestamp_ns~,
-          ) {
+          state.messages_for_write_at(sequence_number, payload, timestamp_ns~) {
           Ok(value) => value
           Err(message) => return Err(message)
         }
@@ -1798,7 +1784,10 @@ fn DdsCore::deliver_subscription_sample(
 ) -> Result[Bool, @errors.RosError] {
   match subscription.role {
     Graph => {
-      match self.handle_graph_subscription_sample(data.serialized_payload()) {
+      match
+        self.handle_graph_subscription_sample(
+          data.serialized_payload().to_owned(),
+        ) {
         Ok(_) => ()
         Err(message) => return Err(message)
       }
@@ -1840,7 +1829,7 @@ fn DdsCore::deliver_subscription_sample(
       } else {
         self.enqueue_sample(
           subscription,
-          data.serialized_payload(),
+          data.serialized_payload().to_owned(),
           info,
           expires_at_ns,
         )

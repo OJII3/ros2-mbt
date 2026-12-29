@@ -552,7 +552,11 @@ pub async fn RosActionClient::get_result_payload(
   }
   let request_writer = @cdr.Writer::new()
   request_writer.write_byte_array(goal.goal_id())
-  self.request_get_result_payload(request_writer.to_bytes())
+  let request = match request_writer.to_bytes() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  self.request_get_result_payload(request)
 }
 
 ///|
@@ -705,7 +709,7 @@ pub async fn RosActionClient::receive_goal_feedback_payload(
   }
   let writer = @cdr.Writer::new()
   writer.write_byte_array(feedback_payload)
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -873,7 +877,7 @@ fn ros_action_send_goal_request(
   let writer = @cdr.Writer::new()
   writer.write_byte_array(goal_id)
   writer.write_byte_array(serialized_goal[4:].to_owned())
-  Ok(writer.to_bytes())
+  writer.to_bytes()
 }
 
 ///|
@@ -883,7 +887,10 @@ test "action SendGoal request wraps a generated goal payload" {
   ])
   let goal_writer = @cdr.Writer::new()
   goal_writer.write_i32(6)
-  let request = ros_action_send_goal_request(goal_id, goal_writer.to_bytes()).unwrap()
+  let request = ros_action_send_goal_request(
+    goal_id,
+    goal_writer.to_bytes().unwrap(),
+  ).unwrap()
   assert_eq(
     request,
     Bytes::from_array([
@@ -900,7 +907,7 @@ test "action SendGoal request rejects invalid IDs and CDR encapsulations" {
   ])
   let goal_writer = @cdr.Writer::new()
   goal_writer.write_i32(6)
-  let goal = goal_writer.to_bytes()
+  let goal = goal_writer.to_bytes().unwrap()
   assert_true(
     ros_action_send_goal_request(Bytes::from_array([1]), goal) is Err(_),
   )
