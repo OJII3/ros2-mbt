@@ -15,11 +15,16 @@ fmt-check:
 check:
     moon check
 
-# Native release tests compile generated C with optimization enabled and are
-# much slower to build. Debug native linking needs the pinned toolchain
-# (https://github.com/moonbitlang/moonbit-docs/issues/1322).
+# Debug native linking needs the pinned toolchain:
+# https://github.com/moonbitlang/moonbit-docs/issues/1322
+
+# Run native tests in debug mode (fast to compile).
 test:
     moon test --target native
+
+# Run native tests with optimization enabled (much slower to build).
+test-release:
+    moon test --target native --release
 
 # Run native release benchmarks.
 bench:

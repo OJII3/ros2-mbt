@@ -48,6 +48,26 @@ jobs:
       - name: Verify project
         run: nix develop --command just verify
 
+  moonbit-test-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@31.11.3
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: |
+            extra-substituters = https://ros.cachix.org https://attic.iid.ciirc.cvut.cz/ros
+            extra-trusted-public-keys = ros.cachix.org-1:dSyZxI8geDCJrwgvCOHDoAfOm5sV1wCPjBkKL+38Rvo= ros:JR95vUYsShSqfA1VTYoFt1Nz6uXasm5QrcOsgry9f6Q=
+
+      - name: Test native release build
+        run: nix develop --command just test-release
+
   rmw-tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -124,7 +144,7 @@ jobs:
       image_source: build
 
   promote-main-image:
-    needs: [moonbit-verify, rmw-tests, test-published-image]
+    needs: [moonbit-verify, moonbit-test-release, rmw-tests, test-published-image]
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
