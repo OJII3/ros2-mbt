@@ -45,6 +45,9 @@ jobs:
       - name: Verify project
         run: nix develop --command just verify
 
+      - name: Test native release build
+        run: nix develop --command just test-release
+
       - name: Build Nix package
         run: nix build .#ros2-mbt
 

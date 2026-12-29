@@ -343,6 +343,12 @@ Run formatting, type checking, and native tests:
 just verify
 ```
 
+Run native tests with optimizations enabled (much slower to build):
+
+```sh
+just test-release
+```
+
 Run native release benchmarks:
 
 ```sh
