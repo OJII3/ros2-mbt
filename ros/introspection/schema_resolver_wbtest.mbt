@@ -93,3 +93,25 @@ test "schema resolution accepts qualified nested type references" {
     is Some(_),
   )
 }
+
+///|
+test "message schema type hash resolves external packages without MoonBit imports" {
+  let root = @names.RosTypeIdentity::new("demo_msgs", "msg", "Pose").unwrap()
+  let sources = [
+    @rosidl.MessageSource::new(
+      "demo_msgs", "msg", "Pose", "geometry_msgs/msg/Vector3 position",
+    ).unwrap(),
+    @rosidl.MessageSource::new(
+      "geometry_msgs", "msg", "Vector3", "float64 x\nfloat64 y\nfloat64 z",
+    ).unwrap(),
+  ]
+  let schema = resolve_message_schema(root, sources).unwrap()
+  assert_true(
+    schema.find(
+      @names.RosTypeIdentity::new("geometry_msgs", "msg", "Vector3").unwrap(),
+    )
+    is Some(_),
+  )
+  let hash = message_schema_type_hash(root, sources).unwrap()
+  assert_true(hash.has_prefix("RIHS01_"))
+}

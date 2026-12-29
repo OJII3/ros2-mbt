@@ -818,7 +818,7 @@ fn DdsCore::request_impl(
   let used_sequence = match
     self.publish_at(
       client.request_publisher_id,
-      wire_payload,
+      wire_payload.exact_view(),
       now_ms,
       related_sample_identity?=related,
     ) {
@@ -1151,7 +1151,7 @@ pub fn DdsCore::respond(
       match
         self.publish_at(
           server.response_publisher_id,
-          payload,
+          payload.exact_view(),
           now_ms,
           related_sample_identity=related,
         ) {
@@ -1168,7 +1168,12 @@ pub fn DdsCore::respond(
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      match self.publish_at(server.response_publisher_id, wrapped, now_ms) {
+      match
+        self.publish_at(
+          server.response_publisher_id,
+          wrapped.exact_view(),
+          now_ms,
+        ) {
         Ok(_) => ()
         Err(message) => return Err(message)
       }

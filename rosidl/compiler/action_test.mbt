@@ -78,21 +78,28 @@ test "ROS workspace generates action codecs with nested imports and hashes" {
   .unwrap()
   workspace
   .add_import(
-    @compiler.MessageImport::new("std_msgs", "std_msgs/msg", "std").unwrap(),
+    @compiler.MessageImport::new("std_msgs", "std_msgs/msg")
+    .unwrap()
+    .with_moon_alias("std")
+    .unwrap(),
   )
   .unwrap()
   workspace
   .add_import(
     @compiler.MessageImport::new(
-      "unique_identifier_msgs", "unique_identifier_msgs/msg", "unique",
-    ).unwrap(),
+      "unique_identifier_msgs", "unique_identifier_msgs/msg",
+    )
+    .unwrap()
+    .with_moon_alias("unique")
+    .unwrap(),
   )
   .unwrap()
   workspace
   .add_import(
-    @compiler.MessageImport::new(
-      "builtin_interfaces", "builtin_interfaces/msg", "builtin",
-    ).unwrap(),
+    @compiler.MessageImport::new("builtin_interfaces", "builtin_interfaces/msg")
+    .unwrap()
+    .with_moon_alias("builtin")
+    .unwrap(),
   )
   .unwrap()
   let generated = workspace
@@ -149,15 +156,19 @@ test "ROS action protocol message hashes match Jazzy Fibonacci" {
   workspace
   .add_import(
     @compiler.MessageImport::new(
-      "unique_identifier_msgs", "unique_identifier_msgs/msg", "unique",
-    ).unwrap(),
+      "unique_identifier_msgs", "unique_identifier_msgs/msg",
+    )
+    .unwrap()
+    .with_moon_alias("unique")
+    .unwrap(),
   )
   .unwrap()
   workspace
   .add_import(
-    @compiler.MessageImport::new(
-      "builtin_interfaces", "builtin_interfaces/msg", "builtin",
-    ).unwrap(),
+    @compiler.MessageImport::new("builtin_interfaces", "builtin_interfaces/msg")
+    .unwrap()
+    .with_moon_alias("builtin")
+    .unwrap(),
   )
   .unwrap()
   let generated = workspace
@@ -253,16 +264,22 @@ test "ROS CancelGoal request and response hashes match their nested messages" {
   assert_true(
     workspace.add_import(
       @compiler.MessageImport::new(
-        "unique_identifier_msgs", "unique_identifier_msgs/msg", "unique",
-      ).unwrap(),
+        "unique_identifier_msgs", "unique_identifier_msgs/msg",
+      )
+      .unwrap()
+      .with_moon_alias("unique")
+      .unwrap(),
     )
     is Ok(_),
   )
   assert_true(
     workspace.add_import(
       @compiler.MessageImport::new(
-        "builtin_interfaces", "builtin_interfaces/msg", "builtin",
-      ).unwrap(),
+        "builtin_interfaces", "builtin_interfaces/msg",
+      )
+      .unwrap()
+      .with_moon_alias("builtin")
+      .unwrap(),
     )
     is Ok(_),
   )
@@ -270,7 +287,7 @@ test "ROS CancelGoal request and response hashes match their nested messages" {
     "action_msgs",
     "CancelGoal",
     "GoalInfo goal_info\n---\nint8 return_code\nGoalInfo[] goals_canceling",
-    nested_types=[@compiler.MessageTypeReference::new("GoalInfo", "GoalInfo")],
+    nested_types=[@compiler.MessageTypeReference::new("GoalInfo")],
   ).unwrap()
   let request_hash = match
     workspace.type_hash_for_definition(service.request()) {
@@ -318,16 +335,20 @@ test "ROS Jazzy GoalStatusArray hash includes its nested message definitions" {
   }
   workspace
   .add_import(
-    @compiler.MessageImport::new(
-      "builtin_interfaces", "builtin_interfaces/msg", "builtin",
-    ).unwrap(),
+    @compiler.MessageImport::new("builtin_interfaces", "builtin_interfaces/msg")
+    .unwrap()
+    .with_moon_alias("builtin")
+    .unwrap(),
   )
   .unwrap()
   workspace
   .add_import(
     @compiler.MessageImport::new(
-      "unique_identifier_msgs", "unique_identifier_msgs/msg", "unique",
-    ).unwrap(),
+      "unique_identifier_msgs", "unique_identifier_msgs/msg",
+    )
+    .unwrap()
+    .with_moon_alias("unique")
+    .unwrap(),
   )
   .unwrap()
   let hash = match

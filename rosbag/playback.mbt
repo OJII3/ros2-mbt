@@ -40,6 +40,26 @@ pub async fn play(
   sleep_ms : async (Int32) -> Result[Unit, @errors.RosError],
   publish : async (String, Bytes) -> Result[Unit, @errors.RosError],
 ) -> Result[UInt64, @errors.RosError] {
+  play_view(recording, requested_topics, rate_milli, now_ms, sleep_ms, async fn(
+    topic,
+    payload,
+  ) {
+    publish(topic, payload.to_owned())
+  })
+}
+
+///|
+/// Play the recording while passing each payload as a view of the per-message
+/// read buffer. The view keeps that buffer alive; callers that need an owned
+/// payload must copy it. Errors, pacing, and source closing match `play`.
+pub async fn play_view(
+  recording : BagRecording,
+  requested_topics : Array[String],
+  rate_milli : UInt32,
+  now_ms : () -> Int64,
+  sleep_ms : async (Int32) -> Result[Unit, @errors.RosError],
+  publish : async (String, BytesView) -> Result[Unit, @errors.RosError],
+) -> Result[UInt64, @errors.RosError] {
   if rate_milli == 0U {
     return Err(
       @errors.RosError::invalid_argument("playback rate must be positive"),
@@ -49,7 +69,7 @@ pub async fn play(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  play_with_selection(
+  play_with_selection_view(
     recording, selection, rate_milli, now_ms, sleep_ms, publish,
   )
 }
@@ -62,6 +82,26 @@ pub async fn play_with_selection(
   now_ms : () -> Int64,
   sleep_ms : async (Int32) -> Result[Unit, @errors.RosError],
   publish : async (String, Bytes) -> Result[Unit, @errors.RosError],
+) -> Result[UInt64, @errors.RosError] {
+  play_with_selection_view(recording, selection, rate_milli, now_ms, sleep_ms, async fn(
+    topic,
+    payload,
+  ) {
+    publish(topic, payload.to_owned())
+  })
+}
+
+///|
+/// Play the selected topics while passing each payload as a view of the
+/// per-message read buffer. Errors, pacing, and source closing match
+/// `play_with_selection`.
+pub async fn play_with_selection_view(
+  recording : BagRecording,
+  selection : BagTopicSelection,
+  rate_milli : UInt32,
+  now_ms : () -> Int64,
+  sleep_ms : async (Int32) -> Result[Unit, @errors.RosError],
+  publish : async (String, BytesView) -> Result[Unit, @errors.RosError],
 ) -> Result[UInt64, @errors.RosError] {
   if rate_milli == 0U {
     return Err(
@@ -79,7 +119,9 @@ pub async fn play_with_selection(
       return Ok(0UL)
     }
   }
-  play_source(source, first_log_time_ns, rate_milli, now_ms, sleep_ms, publish)
+  play_source_view(
+    source, first_log_time_ns, rate_milli, now_ms, sleep_ms, publish,
+  )
 }
 
 ///|
@@ -91,6 +133,25 @@ pub async fn play_source(
   now_ms : () -> Int64,
   sleep_ms : async (Int32) -> Result[Unit, @errors.RosError],
   publish : async (String, Bytes) -> Result[Unit, @errors.RosError],
+) -> Result[UInt64, @errors.RosError] {
+  play_source_view(source, first_log_time_ns, rate_milli, now_ms, sleep_ms, async fn(
+    topic,
+    payload,
+  ) {
+    publish(topic, payload.to_owned())
+  })
+}
+
+///|
+/// Play one source while passing each payload as a view of the per-message read
+/// buffer. The source is closed before returning.
+pub async fn play_source_view(
+  source : BagMessageSource,
+  first_log_time_ns : UInt64,
+  rate_milli : UInt32,
+  now_ms : () -> Int64,
+  sleep_ms : async (Int32) -> Result[Unit, @errors.RosError],
+  publish : async (String, BytesView) -> Result[Unit, @errors.RosError],
 ) -> Result[UInt64, @errors.RosError] {
   defer source.close()
   if rate_milli == 0U {
@@ -132,7 +193,7 @@ pub async fn play_source(
             Err(error) => return Err(error)
           }
         }
-        match publish(message.topic_name(), message.payload()) {
+        match publish(message.topic_name(), message.payload_view()) {
           Ok(_) => published += 1UL
           Err(error) =>
             return Err(

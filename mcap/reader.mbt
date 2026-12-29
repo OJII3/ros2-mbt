@@ -217,6 +217,21 @@ fn Cursor::finish(self : Cursor) -> Result[Unit, @errors.RosError] {
 }
 
 ///|
+fn u32_length_to_int(
+  value : UInt32,
+  context : String,
+) -> Result[Int32, @errors.RosError] {
+  if value > 0x7FFFFFFFU {
+    return Err(
+      @errors.RosError::capacity_exceeded(
+        "MCAP " + context + " exceeds the supported size limit",
+      ),
+    )
+  }
+  Ok(value.reinterpret_as_int())
+}
+
+///|
 async fn read_exactly(
   source : &@io.BinaryReader,
   count : Int32,
@@ -405,28 +420,77 @@ pub fn Reader::resolve_channel(
 }
 
 ///|
-fn Reader::observe_schema(
-  self : Reader,
+fn schema_equal(a : Schema, b : Schema) -> Bool {
+  a.id == b.id &&
+  a.name == b.name &&
+  a.encoding == b.encoding &&
+  a.data == b.data
+}
+
+///|
+fn channel_equal(a : Channel, b : Channel) -> Bool {
+  a.id == b.id &&
+  a.schema_id == b.schema_id &&
+  a.topic == b.topic &&
+  a.message_encoding == b.message_encoding &&
+  a.metadata == b.metadata
+}
+
+///|
+fn merge_schema_record(
+  schemas : Map[UInt16, Schema],
   schema : Schema,
 ) -> Result[Unit, @errors.RosError] {
   if schema.id == 0U.to_uint16() {
     return Ok(())
   }
-  match self.schemas.get(schema.id) {
-    Some(existing) if existing.name != schema.name ||
-      existing.encoding != schema.encoding ||
-      existing.data != schema.data =>
-      Err(
-        @errors.RosError::invalid_data(
-          "MCAP schema ID is reused with different contents",
-        ),
-      )
-    Some(_) => Ok(())
+  match schemas.get(schema.id) {
+    Some(existing) =>
+      if !schema_equal(existing, schema) {
+        Err(
+          @errors.RosError::invalid_data(
+            "MCAP schema ID is reused with different contents",
+          ),
+        )
+      } else {
+        Ok(())
+      }
     None => {
-      self.schemas.set(schema.id, schema)
+      schemas.set(schema.id, schema)
       Ok(())
     }
   }
+}
+
+///|
+fn merge_channel_record(
+  channels : Map[UInt16, Channel],
+  channel : Channel,
+) -> Result[Unit, @errors.RosError] {
+  match channels.get(channel.id) {
+    Some(existing) =>
+      if !channel_equal(existing, channel) {
+        Err(
+          @errors.RosError::invalid_data(
+            "MCAP channel ID is reused with different contents",
+          ),
+        )
+      } else {
+        Ok(())
+      }
+    None => {
+      channels.set(channel.id, channel)
+      Ok(())
+    }
+  }
+}
+
+///|
+fn Reader::observe_schema(
+  self : Reader,
+  schema : Schema,
+) -> Result[Unit, @errors.RosError] {
+  merge_schema_record(self.schemas, schema)
 }
 
 ///|
@@ -440,22 +504,116 @@ fn Reader::observe_channel(
       @errors.RosError::not_found("MCAP channel references a missing schema"),
     )
   }
-  match self.channels.get(channel.id) {
-    Some(existing) if existing.schema_id != channel.schema_id ||
-      existing.topic != channel.topic ||
-      existing.message_encoding != channel.message_encoding ||
-      existing.metadata != channel.metadata =>
-      Err(
-        @errors.RosError::invalid_data(
-          "MCAP channel ID is reused with different contents",
-        ),
-      )
-    Some(_) => Ok(())
-    None => {
-      self.channels.set(channel.id, channel)
-      Ok(())
-    }
+  merge_channel_record(self.channels, channel)
+}
+
+///|
+fn parse_schema_record(payload : BytesView) -> Result[Schema, @errors.RosError] {
+  let cursor = Cursor::new(payload)
+  let id = match cursor.read_u16() {
+    Ok(value) => value
+    Err(message) => return Err(message)
   }
+  let name = match cursor.read_string() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let encoding = match cursor.read_string() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let data_length = match cursor.read_u32() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let data_length = match u32_length_to_int(data_length, "schema data") {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let data = match cursor.take(data_length) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if cursor.finish() is Err(message) {
+    return Err(message)
+  }
+  Ok({ id, name, encoding, data, })
+}
+
+///|
+fn parse_channel_record(
+  payload : BytesView,
+) -> Result[Channel, @errors.RosError] {
+  let cursor = Cursor::new(payload)
+  let id = match cursor.read_u16() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let schema_id = match cursor.read_u16() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let topic = match cursor.read_string() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let message_encoding = match cursor.read_string() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let metadata_length = match cursor.read_u32() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let metadata_length = match
+    u32_length_to_int(metadata_length, "channel metadata") {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let metadata_bytes = match cursor.take_view(metadata_length) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if cursor.finish() is Err(message) {
+    return Err(message)
+  }
+  let metadata = match parse_string_map(metadata_bytes) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok({ id, schema_id, topic, message_encoding, metadata, })
+}
+
+///|
+fn parse_metadata_record(
+  payload : BytesView,
+) -> Result[Metadata, @errors.RosError] {
+  let cursor = Cursor::new(payload)
+  let name = match cursor.read_string() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let metadata_length = match cursor.read_u32() {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let metadata_length = match
+    u32_length_to_int(metadata_length, "metadata entries") {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  let metadata_bytes = match cursor.take_view(metadata_length) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  if cursor.finish() is Err(message) {
+    return Err(message)
+  }
+  let entries = match parse_string_map(metadata_bytes) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok({ name, entries, })
 }
 
 ///|
@@ -468,74 +626,19 @@ fn Reader::parse_record(
   let cursor = Cursor::new(payload)
   match opcode {
     0x03 => {
-      let id = match cursor.read_u16() {
+      let schema = match parse_schema_record(payload) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      let name = match cursor.read_string() {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      let encoding = match cursor.read_string() {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      let data_length = match cursor.read_u32() {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      let data = match cursor.take(data_length.reinterpret_as_int()) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      if cursor.finish() is Err(message) {
-        return Err(message)
-      }
-      let schema = Schema::{ id, name, encoding, data, }
       if self.observe_schema(schema) is Err(message) {
         return Err(message)
       }
       Ok(Some(Schema(schema)))
     }
     0x04 => {
-      let id = match cursor.read_u16() {
+      let channel = match parse_channel_record(payload) {
         Ok(value) => value
         Err(message) => return Err(message)
-      }
-      let schema_id = match cursor.read_u16() {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      let topic = match cursor.read_string() {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      let message_encoding = match cursor.read_string() {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      let metadata_length = match cursor.read_u32() {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      let metadata_bytes = match
-        cursor.take_view(metadata_length.reinterpret_as_int()) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      if cursor.finish() is Err(message) {
-        return Err(message)
-      }
-      let metadata = match parse_string_map(metadata_bytes) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      let channel = Channel::{
-        id,
-        schema_id,
-        topic,
-        message_encoding,
-        metadata,
       }
       if self.observe_channel(channel) is Err(message) {
         return Err(message)
@@ -585,27 +688,11 @@ fn Reader::parse_record(
       )
     }
     0x0C => {
-      let name = match cursor.read_string() {
+      let metadata = match parse_metadata_record(payload) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      let metadata_length = match cursor.read_u32() {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      let metadata_bytes = match
-        cursor.take_view(metadata_length.reinterpret_as_int()) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      if cursor.finish() is Err(message) {
-        return Err(message)
-      }
-      let entries = match parse_string_map(metadata_bytes) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-      Ok(Some(Metadata({ name, entries, })))
+      Ok(Some(Metadata(metadata)))
     }
     0x0F => {
       if cursor.take_view(4) is Err(message) {

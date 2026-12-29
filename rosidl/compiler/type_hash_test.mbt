@@ -89,7 +89,7 @@ test "ROS workspace type hash includes sorted nested message descriptions" {
 test "ROS primitive type hash rejects unresolved nested fields" {
   let definition = match
     @compiler.parse_message("demo_msgs", "msg", "Pose", "Vector3 position", nested_types=[
-      @compiler.MessageTypeReference::new("Vector3", "Vector3"),
+      @compiler.MessageTypeReference::new("Vector3"),
     ]) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
@@ -103,7 +103,7 @@ test "ROS service generation reports an unresolvable type hash" {
     "demo_msgs",
     "Transform",
     "Vector3 input\n---\nVector3 output",
-    nested_types=[@compiler.MessageTypeReference::new("Vector3", "Vector3")],
+    nested_types=[@compiler.MessageTypeReference::new("Vector3")],
   ).unwrap()
   let error = match service.generate_moonbit() {
     Ok(_) => fail("generating a nested service without a workspace must fail")
@@ -124,7 +124,7 @@ test "ROS workspace service hash includes nested request and response types" {
     "demo_msgs",
     "Transform",
     "Vector3 input\n---\nVector3 output",
-    nested_types=[@compiler.MessageTypeReference::new("Vector3", "Vector3")],
+    nested_types=[@compiler.MessageTypeReference::new("Vector3")],
   ).unwrap()
   assert_eq(
     workspace.service_type_hash(service),
@@ -146,7 +146,7 @@ test "ROS workspace generates nested service codecs and type hashes" {
   .unwrap()
   let source = "Vector3 input\n---\nVector3 output"
   let service = @compiler.parse_service("demo_msgs", "Transform", source, nested_types=[
-    @compiler.MessageTypeReference::new("Vector3", "Vector3"),
+    @compiler.MessageTypeReference::new("Vector3"),
   ]).unwrap()
   let request_hash = workspace
     .type_hash_for_definition(service.request())
@@ -205,7 +205,10 @@ test "ROS workspace service generation imports external nested message types" {
   .unwrap()
   workspace
   .add_import(
-    @compiler.MessageImport::new("std_msgs", "std_msgs/msg", "std").unwrap(),
+    @compiler.MessageImport::new("std_msgs", "std_msgs/msg")
+    .unwrap()
+    .with_moon_alias("std")
+    .unwrap(),
   )
   .unwrap()
   let generated = workspace
@@ -291,9 +294,7 @@ test "ROS parameter service request and response RIHS01 hashes" {
     "rcl_interfaces",
     "GetParameters",
     "string[] names\n---\nParameterValue[] values",
-    nested_types=[
-      @compiler.MessageTypeReference::new("ParameterValue", "ParameterValue"),
-    ],
+    nested_types=[@compiler.MessageTypeReference::new("ParameterValue")],
   ).unwrap()
   assert_eq(
     workspace.type_hash_for_definition(service.request()),
@@ -312,10 +313,8 @@ test "ROS parameter service request and response RIHS01 hashes" {
     "SetParameters",
     "Parameter[] parameters\n---\nSetParametersResult[] results",
     nested_types=[
-      @compiler.MessageTypeReference::new("Parameter", "Parameter"),
-      @compiler.MessageTypeReference::new(
-        "SetParametersResult", "SetParametersResult",
-      ),
+      @compiler.MessageTypeReference::new("Parameter"),
+      @compiler.MessageTypeReference::new("SetParametersResult"),
     ],
   ).unwrap()
   assert_eq(
@@ -335,10 +334,8 @@ test "ROS parameter service request and response RIHS01 hashes" {
     "SetParametersAtomically",
     "Parameter[] parameters\n---\nSetParametersResult result",
     nested_types=[
-      @compiler.MessageTypeReference::new("Parameter", "Parameter"),
-      @compiler.MessageTypeReference::new(
-        "SetParametersResult", "SetParametersResult",
-      ),
+      @compiler.MessageTypeReference::new("Parameter"),
+      @compiler.MessageTypeReference::new("SetParametersResult"),
     ],
   ).unwrap()
   assert_eq(
@@ -357,11 +354,7 @@ test "ROS parameter service request and response RIHS01 hashes" {
     "rcl_interfaces",
     "DescribeParameters",
     "string[] names\n---\nParameterDescriptor[] descriptors",
-    nested_types=[
-      @compiler.MessageTypeReference::new(
-        "ParameterDescriptor", "ParameterDescriptor",
-      ),
-    ],
+    nested_types=[@compiler.MessageTypeReference::new("ParameterDescriptor")],
   ).unwrap()
   assert_eq(
     workspace.type_hash_for_definition(describe_service.request()),
@@ -379,11 +372,7 @@ test "ROS parameter service request and response RIHS01 hashes" {
     "rcl_interfaces",
     "ListParameters",
     "string[] prefixes\nuint64 depth\n---\nListParametersResult result",
-    nested_types=[
-      @compiler.MessageTypeReference::new(
-        "ListParametersResult", "ListParametersResult",
-      ),
-    ],
+    nested_types=[@compiler.MessageTypeReference::new("ListParametersResult")],
   ).unwrap()
   assert_eq(
     workspace.type_hash_for_definition(list_service.request()),

@@ -463,7 +463,7 @@ pub fn DataSubmessage::fragment_data(
   self : DataSubmessage,
   fragment_size : Int32,
 ) -> Result[Array[DataFragSubmessage], @errors.RosError] {
-  let payload = self.serialized_payload()
+  let payload = self.serialized_payload_view()
   let fragment_count = match
     validated_fragment_count(payload.length(), fragment_size) {
     Ok(value) => value
@@ -479,7 +479,7 @@ pub fn DataSubmessage::fragment_data(
     let offset = range.offset
     let length = range.length
     let fragment = match
-      DataFragSubmessage::new(
+      DataFragSubmessage::new_view(
         self.reader_id(),
         self.writer_id(),
         self.writer_sequence_number(),
@@ -487,7 +487,7 @@ pub fn DataSubmessage::fragment_data(
         (1 : Int32).to_uint16(),
         fragment_size.to_uint16(),
         payload.length().reinterpret_as_uint(),
-        payload[offset:offset + length].to_owned(),
+        payload.exact_view(start=offset, end=offset + length),
       ) {
       Ok(value) => value
       Err(message) => return Err(message)

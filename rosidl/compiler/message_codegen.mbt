@@ -68,7 +68,7 @@ fn ServiceDefinition::generate_code(
     response +
     "\n///|\n" +
     "pub const " +
-    moon_message_type_name(self.service_name) +
+    rosidl_moon_constant_type_name(self.service_name) +
     "_TYPE_HASH : String = \"" +
     service_type_hash +
     "\"\n",

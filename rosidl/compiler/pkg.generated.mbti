@@ -106,10 +106,11 @@ pub struct MessageImport {
 pub fn MessageImport::equal(Self, Self) -> Bool
 pub fn MessageImport::moon_alias(Self) -> String
 pub fn MessageImport::moon_package_path(Self) -> String
-pub fn MessageImport::new(String, String, String) -> Result[Self, @errors.RosError]
+pub fn MessageImport::new(String, String) -> Result[Self, @errors.RosError]
 pub fn MessageImport::not_equal(Self, Self) -> Bool
 pub fn MessageImport::ros_package_name(Self) -> String
 pub fn MessageImport::to_repr(Self) -> @debug.Repr
+pub fn MessageImport::with_moon_alias(Self, String) -> Result[Self, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
 pub struct MessageSource {
@@ -130,10 +131,11 @@ pub struct MessageTypeReference {
 }
 pub fn MessageTypeReference::equal(Self, Self) -> Bool
 pub fn MessageTypeReference::moon_name(Self) -> String
-pub fn MessageTypeReference::new(String, String) -> Self
+pub fn MessageTypeReference::new(String) -> Self
 pub fn MessageTypeReference::not_equal(Self, Self) -> Bool
 pub fn MessageTypeReference::ros_name(Self) -> String
 pub fn MessageTypeReference::to_repr(Self) -> @debug.Repr
+pub fn MessageTypeReference::with_moon_name(Self, String) -> Result[Self, @errors.RosError]
 
 pub struct MessageWorkspace {
   // private fields

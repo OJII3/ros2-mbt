@@ -148,11 +148,11 @@ fn qos_profile_uses_transient_local(profile : String) -> Bool {
 fn publish_bag_message(
   publishers : Array[BagPlaybackPublisher],
   topic_name : String,
-  payload : Bytes,
+  payload : BytesView,
 ) -> Result[Unit, @errors.RosError] {
   for target in publishers {
     if target.topic_name == topic_name {
-      return target.publisher.publish(payload)
+      return target.publisher.publish_view(payload)
     }
   }
   Err(
@@ -200,7 +200,7 @@ async fn play_bag_pass(
   rate_milli : UInt32,
   publishers : Array[BagPlaybackPublisher],
 ) -> Result[UInt64, @errors.RosError] {
-  @rosbag.play_with_selection(
+  @rosbag.play_with_selection_view(
     recording,
     selection,
     rate_milli,

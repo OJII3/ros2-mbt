@@ -173,6 +173,7 @@ pub fn[T] RosNodePublisher::cancel(Self[T]) -> Result[Unit, @errors.RosError]
 pub fn[T] RosNodePublisher::is_active(Self[T]) -> Bool
 pub fn[T] RosNodePublisher::pending_sample_count(Self[T]) -> Int32
 pub fn[T] RosNodePublisher::publish(Self[T], T) -> Result[Unit, @errors.RosError]
+pub fn[T] RosNodePublisher::publish_view(Self[T], BytesView) -> Result[Unit, @errors.RosError]
 pub fn[T] RosNodePublisher::qos(Self[T]) -> @rmw.Qos
 pub fn[T] RosNodePublisher::subscriber_count(Self[T]) -> Int32
 pub fn[T] RosNodePublisher::topic_name(Self[T]) -> String

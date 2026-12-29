@@ -2093,7 +2093,7 @@ rmw_ret_t rmw_wait(
     }
   }
   int32_t ret = mbt_rmw_cmd_run(cmd);
-  if (ret == MBT_RET_ERROR) {
+  if (ret != MBT_RET_OK && ret != MBT_RET_TIMEOUT) {
     mbt_set_cmd_error(cmd);
   }
   if (ret == MBT_RET_OK || ret == MBT_RET_TIMEOUT) {

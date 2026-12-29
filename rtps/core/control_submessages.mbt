@@ -376,7 +376,7 @@ fn reliability_append_i64(bytes : Array[Byte], value : Int64) -> Unit {
 
 ///|
 fn reliability_read_i64(
-  input : Bytes,
+  input : BytesView,
   offset : Int32,
   little_endian : Bool,
 ) -> Int64 {

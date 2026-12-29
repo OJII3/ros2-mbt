@@ -1101,6 +1101,21 @@ pub fn DdsCore::publish(
   payload : Bytes,
   now_ms : Int64,
 ) -> Result[Unit, @errors.RosError] {
+  self.publish_view(id, payload.exact_view(), now_ms)
+}
+
+///|
+/// Publish one serialized payload view. Behavior and errors match `publish`.
+/// The payload is not copied: transient-local history retains the view, and
+/// reliable targets retain it in RTPS writer state for retransmission even for
+/// volatile publishers. Pass an exact view of the payload; a subview keeps its
+/// entire backing buffer alive.
+pub fn DdsCore::publish_view(
+  self : DdsCore,
+  id : UInt64,
+  payload : BytesView,
+  now_ms : Int64,
+) -> Result[Unit, @errors.RosError] {
   match self.publish_at(id, payload, now_ms) {
     Ok(_) => Ok(())
     Err(message) => Err(message)
@@ -1115,7 +1130,7 @@ pub fn DdsCore::publish(
 fn DdsCore::publish_at(
   self : DdsCore,
   id : UInt64,
-  payload : Bytes,
+  payload : BytesView,
   now_ms : Int64,
   related_sample_identity? : @rtps_core.SampleIdentity,
 ) -> Result[Int64, @errors.RosError] {
@@ -1165,7 +1180,7 @@ fn DdsCore::publish_at(
     let entry = match target.writer {
       Reliable(state) => {
         let value = match
-          state.prepare_write_at(
+          state.prepare_write_at_view(
             sequence_number,
             payload,
             related_sample_identity?,
@@ -1178,7 +1193,11 @@ fn DdsCore::publish_at(
       }
       BestEffort(state) => {
         let messages = match
-          state.messages_for_write_at(sequence_number, payload, timestamp_ns~) {
+          state.messages_for_write_at_view(
+            sequence_number,
+            payload,
+            timestamp_ns~,
+          ) {
           Ok(value) => value
           Err(message) => return Err(message)
         }

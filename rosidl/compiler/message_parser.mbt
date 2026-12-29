@@ -428,7 +428,7 @@ fn rosidl_type_reference_name(value : String) -> Bool {
 
 ///|
 fn rosidl_moon_type_reference_name(value : String) -> Bool {
-  if rosidl_identifier(value) {
+  if rosidl_moon_type_name_is_valid(value) {
     return true
   }
   let parts = value.split(".").collect()
@@ -439,8 +439,8 @@ fn rosidl_moon_type_reference_name(value : String) -> Bool {
   if package_alias.length() <= 1 || package_alias[0] != '@' {
     return false
   }
-  rosidl_identifier(package_alias[1:].to_owned()) &&
-  rosidl_identifier(parts[1].to_owned())
+  rosidl_moon_alias_is_valid(package_alias[1:].to_owned()) &&
+  rosidl_moon_type_name_is_valid(parts[1].to_owned())
 }
 
 ///|

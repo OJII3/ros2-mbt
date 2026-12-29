@@ -185,7 +185,7 @@ fn parameter_normalize_data_representation(value : Bytes) -> Bytes {
   if value.length() < 4 {
     return value
   }
-  let count = read_u32_with_endianness(value, 0, false).reinterpret_as_int()
+  let count = read_u32_with_endianness(value.exact_view(), 0, false).reinterpret_as_int()
   let normalized = parameter_normalize_u32_words(value, 0, 1)
   if count < 0 || count > (value.length() - 4) / 2 {
     return normalized
@@ -297,12 +297,19 @@ pub fn ParameterList::to_cdr_bytes(self : ParameterList) -> Bytes {
 pub fn ParameterList::from_bytes(
   input : Bytes,
 ) -> Result[(ParameterList, Int32), @errors.RosError] {
+  ParameterList::from_bytes_view(input.exact_view())
+}
+
+///|
+fn ParameterList::from_bytes_view(
+  input : BytesView,
+) -> Result[(ParameterList, Int32), @errors.RosError] {
   ParameterList::from_bytes_with_endianness(input, true)
 }
 
 ///|
 fn ParameterList::from_bytes_with_endianness(
-  input : Bytes,
+  input : BytesView,
   little_endian : Bool,
 ) -> Result[(ParameterList, Int32), @errors.RosError] {
   ParameterList::from_bytes_with_endianness_range(
@@ -315,7 +322,7 @@ fn ParameterList::from_bytes_with_endianness(
 
 ///|
 fn ParameterList::from_bytes_with_endianness_range(
-  input : Bytes,
+  input : BytesView,
   start : Int32,
   end : Int32,
   little_endian : Bool,
@@ -367,7 +374,8 @@ pub fn ParameterList::from_cdr_bytes(
       ),
     )
   }
-  let encapsulation_id = read_u16_with_endianness(input, 0, false)
+  let view = input.exact_view()
+  let encapsulation_id = read_u16_with_endianness(view, 0, false)
   if !is_pl_cdr_encapsulation_id(encapsulation_id) {
     return Err(
       @errors.RosError::unsupported(
@@ -376,7 +384,7 @@ pub fn ParameterList::from_cdr_bytes(
     )
   }
   let little_endian = encapsulation_id == PL_CDR_LE_ENCAPSULATION_ID
-  let body = bytes_from(input, 4, input.length() - 4)
+  let body = view.exact_view(start=4, end=view.length())
   match ParameterList::from_bytes_with_endianness(body, little_endian) {
     Ok((parameters, _)) => Ok(parameters)
     Err(message) => Err(message)
@@ -390,10 +398,12 @@ pub fn ParameterList::from_data_bytes(
   input : Bytes,
 ) -> Result[ParameterList, @errors.RosError] {
   if input.length() >= 4 &&
-    is_pl_cdr_encapsulation_id(read_u16_with_endianness(input, 0, false)) {
+    is_pl_cdr_encapsulation_id(
+      read_u16_with_endianness(input.exact_view(), 0, false),
+    ) {
     return ParameterList::from_cdr_bytes(input)
   }
-  match ParameterList::from_bytes(input) {
+  match ParameterList::from_bytes_view(input.exact_view()) {
     Ok((parameters, _)) => Ok(parameters)
     Err(message) => Err(message)
   }

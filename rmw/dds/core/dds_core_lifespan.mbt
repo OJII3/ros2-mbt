@@ -90,10 +90,10 @@ fn core_lifespan_cutoff_ns(now_ms : Int64, lifespan_ns : Int64) -> Int64 {
 ///|
 fn core_publisher_sample_bytes(
   publisher : CorePublisher,
-  payload : Bytes,
+  payload : BytesView,
   related_sample_identity : @rtps_core.SampleIdentity?,
 ) -> Int32 {
-  let data = @rtps_core.DataSubmessage::new(
+  let data = @rtps_core.DataSubmessage::new_view(
     @rtps_core.EntityId::unknown(),
     publisher.endpoint_guid.entity_id(),
     1L,

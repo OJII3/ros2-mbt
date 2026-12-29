@@ -632,7 +632,7 @@ test "ROS message parser rejects malformed bounded string types" {
 ///|
 test "ROS message generator handles nested message fields" {
   let nested_types : Array[@compiler.MessageTypeReference] = [
-    @compiler.MessageTypeReference::new("geometry_msgs/msg/Vector3", "Vector3"),
+    @compiler.MessageTypeReference::new("geometry_msgs/msg/Vector3"),
   ]
   let definition = match
     @compiler.parse_message(
@@ -703,13 +703,12 @@ test "ROS message workspace resolves local dependencies in dependency order" {
 
 ///|
 test "ROS message workspace generates qualified external imports" {
-  let mapping = match
-    @compiler.MessageImport::new(
-      "geometry_msgs", "vendor/geometry_msgs/msg", "geometry",
-    ) {
-    Ok(value) => value
-    Err(message) => fail(message.to_string())
-  }
+  let mapping = @compiler.MessageImport::new(
+      "geometry_msgs", "vendor/geometry_msgs/msg",
+    )
+    .unwrap()
+    .with_moon_alias("geometry")
+    .unwrap()
   let vector = match
     @compiler.MessageSource::new(
       "geometry_msgs", "msg", "Vector3", "float64 x\nfloat64 y\nfloat64 z",
@@ -759,9 +758,10 @@ test "ROS message generation reports an unresolvable type hash" {
   let workspace = @compiler.MessageWorkspace::new()
   workspace
   .add_import(
-    @compiler.MessageImport::new(
-      "geometry_msgs", "vendor/geometry_msgs/msg", "geometry",
-    ).unwrap(),
+    @compiler.MessageImport::new("geometry_msgs", "vendor/geometry_msgs/msg")
+    .unwrap()
+    .with_moon_alias("geometry")
+    .unwrap(),
   )
   .unwrap()
   workspace.add_source(pose).unwrap()
@@ -781,7 +781,7 @@ test "ROS message generation reports an unresolvable type hash" {
     "msg",
     "Pose",
     "Vector3 position",
-    nested_types=[@compiler.MessageTypeReference::new("Vector3", "Vector3")],
+    nested_types=[@compiler.MessageTypeReference::new("Vector3")],
   ).unwrap()
   let standalone_error = match definition.generate_moonbit() {
     Ok(_) => fail("generating a nested message without a workspace must fail")
@@ -792,7 +792,7 @@ test "ROS message generation reports an unresolvable type hash" {
 }
 
 ///|
-test "ROS message workspace rejects missing imports and cycles" {
+test "ROS message workspace resolves without imports but codegen requires them" {
   let missing = match
     @compiler.MessageSource::new(
       "demo_msgs", "msg", "Pose", "geometry_msgs/Vector3 position\n",
@@ -805,6 +805,8 @@ test "ROS message workspace rejects missing imports and cycles" {
     Ok(_) => ()
     Err(message) => fail(message.to_string())
   }
+  assert_true(missing_workspace.resolve("demo_msgs", "msg", "Pose") is Ok(_))
+  assert_true(missing_workspace.dependency_order("demo_msgs", "msg") is Ok(_))
   assert_true(
     missing_workspace.generate_message_moonbit("demo_msgs", "msg", "Pose")
     is Err(_),
@@ -855,7 +857,7 @@ test "ROS message parser rejects unsupported definitions" {
     @compiler.parse_message("demo", "msg", "Bad", "bool INVALID=2") is Err(_),
   )
   let nested_types : Array[@compiler.MessageTypeReference] = [
-    @compiler.MessageTypeReference::new("Vector3", "Vector3"),
+    @compiler.MessageTypeReference::new("Vector3"),
   ]
   assert_true(
     @compiler.parse_message(
@@ -888,4 +890,206 @@ test "ROS message generator emits capacity hints for all field kinds" {
     scalar_generated.contains("let writer = @cdr.Writer::with_capacity(12 + 4)"),
   )
   assert_false(scalar_generated.contains("let writer = @cdr.Writer::new()"))
+}
+
+///|
+test "ROS message type references derive and override their MoonBit name" {
+  assert_eq(
+    @compiler.MessageTypeReference::new("Vector3").moon_name(),
+    "Vector3",
+  )
+  assert_eq(
+    @compiler.MessageTypeReference::new("geometry_msgs/msg/Vector3").moon_name(),
+    "Vector3",
+  )
+  assert_eq(
+    @compiler.MessageTypeReference::new("demo/msg/String").moon_name(),
+    "StringMessage",
+  )
+  assert_eq(
+    @compiler.MessageTypeReference::new("demo/msg/type").moon_name(),
+    "TypeMessage",
+  )
+  let custom = @compiler.MessageTypeReference::new("geometry_msgs/msg/Vector3")
+    .with_moon_name("@geometry.Vector3")
+    .unwrap()
+  assert_eq(custom.moon_name(), "@geometry.Vector3")
+  assert_eq(custom.ros_name(), "geometry_msgs/msg/Vector3")
+  assert_eq(
+    @compiler.MessageTypeReference::new("Vector3")
+    .with_moon_name("Vector3")
+    .unwrap()
+    .moon_name(),
+    "Vector3",
+  )
+  for
+    invalid_name in [
+      "foo", "type", "_Foo", "@_.Type", "not valid", "String", "@cdr.Vector3", "@geometry.string",
+    ] {
+    assert_true(
+      @compiler.MessageTypeReference::new("Vector3").with_moon_name(
+        invalid_name,
+      )
+      is Err(_),
+    )
+  }
+}
+
+///|
+test "ROS message imports derive MoonBit aliases and accept real module paths" {
+  let default = @compiler.MessageImport::new(
+    "std_msgs", "OJII3/ros2-mbt/ros/messages/std_msgs",
+  ).unwrap()
+  assert_eq(default.moon_alias(), "std_msgs")
+  let keyword = @compiler.MessageImport::new("type", "demo/type").unwrap()
+  assert_eq(keyword.moon_alias(), "type_pkg")
+  let hyphen = @compiler.MessageImport::new(
+    "demo-msgs", "OJII3/ros2-mbt/ros/messages/demo_msgs",
+  ).unwrap()
+  assert_eq(hyphen.moon_alias(), "demo_msgs")
+  let cdr = @compiler.MessageImport::new("cdr", "demo/cdr").unwrap()
+  assert_eq(cdr.moon_alias(), "cdr_pkg")
+  let errors = @compiler.MessageImport::new("errors", "demo/errors").unwrap()
+  assert_eq(errors.moon_alias(), "errors_pkg")
+  let message_type = @compiler.MessageImport::new(
+    "message_type", "demo/message_type",
+  ).unwrap()
+  assert_eq(message_type.moon_alias(), "message_type_pkg")
+  let debug = @compiler.MessageImport::new("debug", "demo/debug").unwrap()
+  assert_eq(debug.moon_alias(), "debug_pkg")
+  let bench = @compiler.MessageImport::new("bench", "demo/bench").unwrap()
+  assert_eq(bench.moon_alias(), "bench_pkg")
+  assert_true(@compiler.MessageImport::new("_", "demo/underscore") is Err(_))
+  assert_true(
+    @compiler.MessageImport::new("_demo", "demo/underscore") is Err(_),
+  )
+  assert_true(@compiler.MessageImport::new("9demo", "demo/digits") is Err(_))
+  let custom = @compiler.MessageImport::new(
+      "geometry_msgs", "vendor/geometry_msgs/msg",
+    )
+    .unwrap()
+    .with_moon_alias("geometry")
+    .unwrap()
+  assert_eq(custom.moon_alias(), "geometry")
+  let base = @compiler.MessageImport::new(
+    "geometry_msgs", "vendor/geometry_msgs/msg",
+  ).unwrap()
+  for
+    invalid_alias in [
+      "type", "bench", "cdr", "debug", "errors", "message_type", "_", "9alias", "not valid",
+    ] {
+    assert_true(base.with_moon_alias(invalid_alias) is Err(_))
+  }
+  assert_true(@compiler.MessageImport::new("demo", "bad path/msg") is Err(_))
+  assert_true(
+    @compiler.MessageImport::new("demo", "OJII3/ros2-mbt/ros/messages/demo")
+    is Ok(_),
+  )
+}
+
+///|
+test "ROS workspace resolves external references without MoonBit imports" {
+  let workspace = @compiler.MessageWorkspace::new()
+  workspace
+  .add_source(
+    @compiler.MessageSource::new(
+      "geometry_msgs", "msg", "Vector3", "float64 x\nfloat64 y\nfloat64 z",
+    ).unwrap(),
+  )
+  .unwrap()
+  workspace
+  .add_source(
+    @compiler.MessageSource::new(
+      "demo_msgs", "msg", "Pose", "geometry_msgs/msg/Vector3 position",
+    ).unwrap(),
+  )
+  .unwrap()
+  let definition = workspace.resolve("demo_msgs", "msg", "Pose").unwrap()
+  assert_eq(definition.nested_types().length(), 1)
+  assert_eq(definition.nested_types()[0].moon_name(), "Vector3")
+  let ordered = workspace.dependency_order("demo_msgs", "msg").unwrap()
+  assert_eq(ordered.length(), 1)
+  assert_eq(ordered[0].type_name(), "Pose")
+  let hash = workspace.type_hash("demo_msgs", "msg", "Pose").unwrap()
+  assert_true(hash.has_prefix("RIHS01_"))
+  assert_true(
+    workspace.generate_message_moonbit("demo_msgs", "msg", "Pose") is Err(_),
+  )
+}
+
+///|
+test "ROS message codegen qualifies external references with the derived alias" {
+  let workspace = @compiler.MessageWorkspace::new()
+  workspace
+  .add_source(
+    @compiler.MessageSource::new(
+      "geometry_msgs", "msg", "Vector3", "float64 x\nfloat64 y\nfloat64 z",
+    ).unwrap(),
+  )
+  .unwrap()
+  workspace
+  .add_source(
+    @compiler.MessageSource::new(
+      "demo_msgs", "msg", "Pose", "geometry_msgs/msg/Vector3 position",
+    ).unwrap(),
+  )
+  .unwrap()
+  workspace
+  .add_import(
+    @compiler.MessageImport::new(
+      "geometry_msgs", "OJII3/ros2-mbt/ros/messages/geometry_msgs",
+    ).unwrap(),
+  )
+  .unwrap()
+  let generated = workspace
+    .generate_message_moonbit("demo_msgs", "msg", "Pose")
+    .unwrap()
+  assert_true(
+    generated.contains(
+      "\"OJII3/ros2-mbt/ros/messages/geometry_msgs\" @geometry_msgs",
+    ),
+  )
+  assert_true(generated.contains("position : @geometry_msgs.Vector3"))
+  assert_true(generated.contains("@geometry_msgs.Vector3::read_cdr(reader)"))
+}
+
+///|
+test "ROS service type hash constants avoid message constant collisions" {
+  let workspace = @compiler.MessageWorkspace::new()
+  let generated = workspace
+    .generate_service_moonbit("demo", "type", "int32 a\n---\nint32 b")
+    .unwrap()
+  assert_true(generated.contains("pub struct Type_Request"))
+  assert_true(
+    generated.contains("pub const TypeService_TYPE_HASH : String = \"RIHS01_"),
+  )
+  assert_false(generated.contains("TypeMessage_TYPE_HASH"))
+  let upper = workspace
+    .generate_service_moonbit("demo", "AddTwoInts", "int32 a\n---\nint32 b")
+    .unwrap()
+  assert_true(
+    upper.contains("pub const AddTwoInts_TYPE_HASH : String = \"RIHS01_"),
+  )
+  let underscored = workspace
+    .generate_service_moonbit("demo", "_Foo", "int32 a\n---\nint32 b")
+    .unwrap()
+  assert_true(underscored.contains("pub struct Foo_Request"))
+  assert_true(
+    underscored.contains("pub const FooService_TYPE_HASH : String = \"RIHS01_"),
+  )
+}
+
+///|
+test "ROS message workspace reports missing imports with the package name" {
+  let pose = @compiler.MessageSource::new(
+    "demo_msgs", "msg", "Pose", "geometry_msgs/Vector3 position",
+  ).unwrap()
+  let workspace = @compiler.MessageWorkspace::new()
+  workspace.add_source(pose).unwrap()
+  let error = match workspace.generate_moonbit("demo_msgs", "msg") {
+    Ok(_) => fail("generating a message without its import must fail")
+    Err(message) => message
+  }
+  assert_eq(error.kind(), NotFound)
+  assert_true(error.to_string().contains("geometry_msgs"))
 }

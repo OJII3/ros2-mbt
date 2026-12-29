@@ -198,7 +198,7 @@ pub fn SubmessageId::from_byte(
 pub struct Submessage {
   id : SubmessageId
   flags : Byte
-  payload : Bytes
+  priv payload : BytesView
 }
 
 ///|
@@ -256,6 +256,18 @@ pub fn Submessage::new(
   flags : Byte,
   payload : Bytes,
 ) -> Submessage {
+  Submessage::new_view(id, flags, payload.exact_view())
+}
+
+///|
+/// Store `payload` as a view without copying it. The view keeps the backing
+/// bytes alive, and later changes to those bytes are visible through
+/// `payload_view` and `to_bytes`.
+pub fn Submessage::new_view(
+  id : SubmessageId,
+  flags : Byte,
+  payload : BytesView,
+) -> Submessage {
   { id, flags, payload, }
 }
 
@@ -272,6 +284,18 @@ pub fn Submessage::id(self : Submessage) -> SubmessageId {
 ///|
 pub fn Submessage::flags(self : Submessage) -> Byte {
   self.flags
+}
+
+///|
+pub fn Submessage::payload(self : Submessage) -> Bytes {
+  self.payload.to_owned()
+}
+
+///|
+/// Return the stored payload view without copying it. The returned view shares
+/// the backing bytes with this submessage and keeps them alive.
+pub fn Submessage::payload_view(self : Submessage) -> BytesView {
+  self.payload
 }
 
 ///|
@@ -295,30 +319,28 @@ pub fn Submessage::to_bytes(
   } else {
     bytes.unsafe_write_uint16_be(2, payload_length.to_uint16())
   }
-  bytes.blit_from_bytes(
-    SUBMESSAGE_HEADER_LENGTH,
-    self.payload,
-    0,
-    payload_length,
-  )
+  bytes.blit_from_bytesview(SUBMESSAGE_HEADER_LENGTH, self.payload)
   Ok(Bytes::from_array(bytes.unsafe_view(start=0, end=length)))
 }
 
 ///|
-fn bytes_from(input : Bytes, start : Int32, length : Int32) -> Bytes {
-  input[start:start + length].to_owned()
+fn bytes_from(input : BytesView, start : Int32, length : Int32) -> Bytes {
+  input.exact_view(start~, end=start + length).to_owned()
 }
 
 ///|
+/// Parse one submessage while keeping a view into `input`. The payload is not
+/// copied: later changes to the underlying input bytes are reflected by the
+/// submessage, and the submessage keeps the entire input buffer alive.
 pub fn Submessage::from_bytes(
   input : Bytes,
 ) -> Result[(Submessage, Int32), @errors.RosError] {
-  Submessage::from_bytes_at(input, 0)
+  Submessage::from_bytes_at(input.exact_view(), 0)
 }
 
 ///|
 fn Submessage::from_bytes_at(
-  input : Bytes,
+  input : BytesView,
   offset : Int32,
 ) -> Result[(Submessage, Int32), @errors.RosError] {
   if input.length() - offset < SUBMESSAGE_HEADER_LENGTH {
@@ -354,7 +376,10 @@ fn Submessage::from_bytes_at(
       {
         id,
         flags,
-        payload: input[payload_start:payload_start + payload_length].to_owned(),
+        payload: input.exact_view(
+          start=payload_start,
+          end=payload_start + payload_length,
+        ),
       },
       total_length,
     ),

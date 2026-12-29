@@ -41,7 +41,7 @@ fn append_u16_le(bytes : Array[Byte], value : UInt16) -> Unit {
 
 ///|
 fn read_u16_with_endianness(
-  input : Bytes,
+  input : BytesView,
   offset : Int32,
   little_endian : Bool,
 ) -> UInt16 {
@@ -54,13 +54,13 @@ fn read_u16_with_endianness(
 }
 
 ///|
-fn read_u32_le(input : Bytes, offset : Int32) -> UInt32 {
+fn read_u32_le(input : BytesView, offset : Int32) -> UInt32 {
   read_u32_with_endianness(input, offset, true)
 }
 
 ///|
 fn read_u32_with_endianness(
-  input : Bytes,
+  input : BytesView,
   offset : Int32,
   little_endian : Bool,
 ) -> UInt32 {

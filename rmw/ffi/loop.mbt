@@ -212,7 +212,7 @@ priv struct ClientState {
 ///|
 priv struct EventState {
   node_id : Int64
-  kind : Int32
+  kind : EventKind
   entity_id : Int64
   mut last_count : Int32
   mut total_count : Int32

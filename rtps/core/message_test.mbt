@@ -47,7 +47,7 @@ test "RTPS message inserts PAD before an unaligned following submessage" {
   assert_eq(decoded.submessages().length(), 3)
   assert_eq(decoded.submessages()[0].id(), InfoTimestamp)
   assert_eq(decoded.submessages()[1].id(), Pad)
-  assert_eq(decoded.submessages()[1].payload.length(), 1)
+  assert_eq(decoded.submessages()[1].payload_view().length(), 1)
   assert_eq(decoded.submessages()[2].id(), Data)
 }
 
@@ -112,16 +112,16 @@ test "RTPS message pads every unaligned non-final submessage" {
   let decoded = @core.Message::from_bytes(encoded).unwrap()
   let submessages = decoded.submessages()
   assert_eq(submessages.length(), 7)
-  assert_eq(submessages[0].payload, b"a")
+  assert_eq(submessages[0].payload(), b"a")
   assert_eq(submessages[1].id(), Pad)
-  assert_eq(submessages[1].payload.length(), 3)
-  assert_eq(submessages[2].payload, b"bc")
+  assert_eq(submessages[1].payload_view().length(), 3)
+  assert_eq(submessages[2].payload(), b"bc")
   assert_eq(submessages[3].id(), Pad)
-  assert_eq(submessages[3].payload.length(), 2)
-  assert_eq(submessages[4].payload, b"def")
+  assert_eq(submessages[3].payload_view().length(), 2)
+  assert_eq(submessages[4].payload(), b"def")
   assert_eq(submessages[5].id(), Pad)
-  assert_eq(submessages[5].payload.length(), 1)
-  assert_eq(submessages[6].payload, b"g")
+  assert_eq(submessages[5].payload_view().length(), 1)
+  assert_eq(submessages[6].payload(), b"g")
 }
 
 ///|

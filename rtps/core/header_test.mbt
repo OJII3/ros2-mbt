@@ -49,7 +49,7 @@ test "RTPS submessage round trip" {
   assert_eq(consumed, encoded.length())
   assert_eq(decoded.id, Data)
   assert_eq(decoded.flags.to_int(), 1)
-  assert_eq(decoded.payload, b"payload")
+  assert_eq(decoded.payload(), b"payload")
 }
 
 ///|
@@ -103,5 +103,5 @@ test "RTPS final submessage with zero length consumes the remainder" {
   }
   assert_eq(message.submessages().length(), 1)
   assert_eq(message.submessages()[0].id(), Data)
-  assert_eq(message.submessages()[0].payload.length(), 20)
+  assert_eq(message.submessages()[0].payload_view().length(), 20)
 }

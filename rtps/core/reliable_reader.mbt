@@ -94,7 +94,7 @@ fn ReliableFragmentedSample::accept_fragment(
   let count = fragment.fragments_in_submessage().to_int()
   let last = starting + count - 1
   let total = self.received.length()
-  let payload = fragment.serialized_payload()
+  let payload = fragment.serialized_payload_view()
   let payload_offset = (starting - 1) * self.fragment_size
   let max_payload_length = self.fragment_size * count
   if starting < 1 ||
@@ -117,7 +117,7 @@ fn ReliableFragmentedSample::accept_fragment(
   if self.inline_qos.length() == 0 && fragment.inline_qos().length() > 0 {
     self.inline_qos = fragment.inline_qos()
   }
-  self.payload.blit_from_bytes(payload_offset, payload, 0, payload.length())
+  self.payload.blit_from_bytesview(payload_offset, payload)
   for offset in 0..<count {
     let index = starting - 1 + offset
     if !self.received[index] {
@@ -146,7 +146,7 @@ fn ReliableFragmentedSample::to_data(
     Bytes::from_array(self.payload.exact_view()),
   )
   let data = if (self.data_flags & DATA_FLAG_KEY) != 0 {
-    data.with_key(data.serialized_payload())
+    data.with_key_view(data.serialized_payload_view())
   } else {
     data
   }

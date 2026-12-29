@@ -249,6 +249,16 @@ async test "runtime discovers peers and delivers pub/sub samples" {
         .unwrap()
         .unwrap()
       assert_eq(sample, b"hello runtime")
+      let backing = b"\x00\x00hello view"
+      publisher
+      .publish_view(backing.exact_view(start=2, end=backing.length()))
+      .unwrap()
+      let view_sample = @async.with_timeout(5000, async fn() {
+          subscription.take()
+        })
+        .unwrap()
+        .unwrap()
+      assert_eq(view_sample, b"hello view")
       assert_eq(subscription.matched_publication_count().unwrap(), 1)
       subscription.close().unwrap()
       subscription.close().unwrap()

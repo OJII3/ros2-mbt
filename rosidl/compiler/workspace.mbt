@@ -69,15 +69,18 @@ pub extend MessageImport with Eq::{not_equal, equal}
 pub extend MessageImport with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
+/// The MoonBit alias defaults to an identifier derived from the ROS package
+/// name: invalid characters become `_`, and a name that would collide with a
+/// MoonBit keyword, prelude name, or fixed generated alias gets a `_pkg`
+/// suffix. ROS package names must start with an ASCII letter.
 pub fn MessageImport::new(
   ros_package_name : String,
   moon_package_path : String,
-  moon_alias : String,
 ) -> Result[MessageImport, @errors.RosError] {
-  if !rosidl_identifier(ros_package_name) {
+  if !rosidl_ros_package_name(ros_package_name) {
     return Err(
       @errors.RosError::invalid_argument(
-        "ROS import package names must be identifiers",
+        "ROS import package names must be valid package names",
       ),
     )
   }
@@ -88,14 +91,28 @@ pub fn MessageImport::new(
       ),
     )
   }
-  if !rosidl_identifier(moon_alias) {
+  Ok({
+    ros_package_name,
+    moon_package_path,
+    moon_alias: rosidl_moon_alias_for_package(ros_package_name),
+  })
+}
+
+///|
+/// Replace the derived MoonBit alias. The alias must be a MoonBit identifier
+/// that is not a keyword, prelude name, fixed generated alias, or `_`.
+pub fn MessageImport::with_moon_alias(
+  self : MessageImport,
+  moon_alias : String,
+) -> Result[MessageImport, @errors.RosError] {
+  if !rosidl_moon_alias_is_valid(moon_alias) {
     return Err(
       @errors.RosError::invalid_argument(
-        "MoonBit import aliases must be identifiers",
+        "MoonBit import aliases must be identifiers that are not MoonBit reserved names or fixed aliases",
       ),
     )
   }
-  Ok({ ros_package_name, moon_package_path, moon_alias, })
+  Ok({ ..self, moon_alias, })
 }
 
 ///|
@@ -335,28 +352,18 @@ fn MessageWorkspace::reference_for(
         ),
       )
     }
-    return Ok(
-      MessageTypeReference::new(
-        type_name,
-        moon_message_type_name(referenced_type),
-      ),
-    )
+    return Ok(MessageTypeReference::new(type_name))
   }
-  let mapping = match self.import_for(resolved_package) {
-    Some(value) => value
-    None =>
-      return Err(
-        @errors.RosError::not_found(
-          "missing MoonBit import for ROS package: " + resolved_package,
-        ),
-      )
+  match self.import_for(resolved_package) {
+    Some(mapping) => {
+      let moon_name = "@" +
+        mapping.moon_alias +
+        "." +
+        moon_message_type_name(referenced_type)
+      MessageTypeReference::new(type_name).with_moon_name(moon_name)
+    }
+    None => Ok(MessageTypeReference::new(type_name))
   }
-  Ok(
-    MessageTypeReference::new(
-      type_name,
-      "@" + mapping.moon_alias + "." + moon_message_type_name(referenced_type),
-    ),
-  )
 }
 
 ///|
@@ -409,16 +416,6 @@ fn MessageWorkspace::local_dependencies(
       }
       if !rosidl_workspace_contains_index(dependencies, dependency) {
         dependencies.push(dependency)
-      }
-    } else {
-      match self.import_for(resolved_package) {
-        Some(_) => ()
-        None =>
-          return Err(
-            @errors.RosError::not_found(
-              "missing MoonBit import for ROS package: " + resolved_package,
-            ),
-          )
       }
     }
   }
@@ -549,11 +546,96 @@ fn rosidl_package_path(value : String) -> Bool {
     return false
   }
   for part in parts {
-    if !rosidl_identifier(part.to_owned()) {
+    if !rosidl_package_path_segment(part.to_owned()) {
       return false
     }
   }
   true
+}
+
+///|
+/// Module paths may contain uppercase letters and hyphens, as in the
+/// `OJII3/ros2-mbt` module path itself.
+fn rosidl_package_path_segment(value : String) -> Bool {
+  let bytes = @utf8.encode(value)
+  if bytes.length() == 0 {
+    return false
+  }
+  for index in 0..<bytes.length() {
+    let byte = bytes[index]
+    let is_letter = (byte >= 65 && byte <= 90) ||
+      (byte >= 97 && byte <= 122) ||
+      byte == 95
+    let is_digit = byte >= 48 && byte <= 57
+    if index == 0 {
+      if !is_letter && !is_digit {
+        return false
+      }
+    } else if !is_letter && !is_digit && byte != 45 {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// ROS package names must start with an ASCII letter and may contain letters,
+/// digits, underscores, and hyphens.
+fn rosidl_ros_package_name(value : String) -> Bool {
+  let bytes = @utf8.encode(value)
+  if bytes.length() == 0 {
+    return false
+  }
+  for index in 0..<bytes.length() {
+    let byte = bytes[index]
+    let is_letter = (byte >= 65 && byte <= 90) ||
+      (byte >= 97 && byte <= 122) ||
+      byte == 95
+    let is_ascii_letter = (byte >= 65 && byte <= 90) ||
+      (byte >= 97 && byte <= 122)
+    let is_digit = byte >= 48 && byte <= 57
+    if index == 0 {
+      if !is_ascii_letter {
+        return false
+      }
+    } else if !is_letter && !is_digit && byte != 45 {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn rosidl_moon_alias_for_package(ros_package_name : String) -> String {
+  let bytes = @utf8.encode(ros_package_name)
+  let output : Array[Byte] = []
+  for index in 0..<bytes.length() {
+    let byte = bytes[index]
+    let is_letter = (byte >= 65 && byte <= 90) ||
+      (byte >= 97 && byte <= 122) ||
+      byte == 95
+    let is_digit = byte >= 48 && byte <= 57
+    if is_letter || (index > 0 && is_digit) {
+      output.push(byte)
+    } else if index == 0 && is_digit {
+      output.push(b'_')
+      output.push(byte)
+    } else {
+      output.push(b'_')
+    }
+  }
+  let moon_alias = if output.length() == 0 {
+    "_"
+  } else {
+    @utf8.decode(Bytes::from_array(output)) catch {
+      _ => "_"
+    }
+  }
+  if !rosidl_moon_alias_is_valid(moon_alias) {
+    moon_alias + "_pkg"
+  } else {
+    moon_alias
+  }
 }
 
 ///|

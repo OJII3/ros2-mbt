@@ -2055,3 +2055,195 @@ test "DdsCore applies its heartbeat interval to the discovery engine" {
   assert_eq(core.next_deadline_ms(), Some(250L))
   core.close(1000L).unwrap()
 }
+
+///|
+fn core_test_publish_view_backing(core : DdsCore, pub_id : UInt64) -> Unit {
+  let backing = Bytes::make(1024, 0x5A)
+  core
+  .publish_view(pub_id, backing.exact_view(start=100, end=356), 1000L)
+  .unwrap()
+}
+
+///|
+test "DdsCore publish_view retains transient-local backing after the source scope ends" {
+  let multicast = @rtps_core.ddsi_default_spdp_multicast_locator(0U).unwrap()
+  let publisher_peer = transient_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    multicast,
+  )
+  let existing_peer = transient_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    multicast,
+  )
+  let late_prefix = @rtps_core.GuidPrefix::from_array([
+    21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+  ]).unwrap()
+  let late_peer = transient_test_peer(late_prefix, 3U, multicast)
+  let peers = [publisher_peer, existing_peer, late_peer]
+  for peer in peers {
+    peer.core.start(0L).unwrap()
+  }
+  transient_test_pump(peers, 0L)
+  let qos = @rmw.Qos::transient_local(depth=1)
+  let pub_id = publisher_peer.core
+    .create_publisher(
+      @rmw.PublisherOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      0L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 0L)
+  let existing_id = existing_peer.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      0L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 0L)
+  assert_eq(
+    publisher_peer.core.publisher_matched_subscription_count(pub_id).unwrap(),
+    1,
+  )
+  core_test_publish_view_backing(publisher_peer.core, pub_id)
+  transient_test_pump(peers, 1000L)
+  let expected = Bytes::make(256, 0x5A)
+  assert_eq(
+    existing_peer.core.subscription_queue_length(existing_id, 1000L).unwrap(),
+    1,
+  )
+  assert_eq(
+    core_test_take_now(existing_peer.core, existing_id, 1000L),
+    Some(expected),
+  )
+  let late_id = late_peer.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      1000L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 1000L)
+  assert_eq(
+    publisher_peer.core.publisher_matched_subscription_count(pub_id).unwrap(),
+    2,
+  )
+  assert_eq(
+    late_peer.core.subscription_queue_length(late_id, 1000L).unwrap(),
+    1,
+  )
+  assert_eq(core_test_take_now(late_peer.core, late_id, 1000L), Some(expected))
+  publisher_peer.core.close(3000L).unwrap()
+  existing_peer.core.close(3000L).unwrap()
+  late_peer.core.close(3000L).unwrap()
+}
+
+///|
+test "DdsCore publish_view fans out fragmented payloads to multiple destinations" {
+  let multicast = @rtps_core.ddsi_default_spdp_multicast_locator(0U).unwrap()
+  let publisher_peer = transient_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    multicast,
+  )
+  let first_peer = transient_test_peer(
+    core_test_subscriber_prefix(),
+    2U,
+    multicast,
+  )
+  let second_prefix = @rtps_core.GuidPrefix::from_array([
+    21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+  ]).unwrap()
+  let second_peer = transient_test_peer(second_prefix, 3U, multicast)
+  let peers = [publisher_peer, first_peer, second_peer]
+  for peer in peers {
+    peer.core.start(0L).unwrap()
+  }
+  transient_test_pump(peers, 0L)
+  let qos = @rmw.Qos::reliable(depth=4)
+  let pub_id = publisher_peer.core
+    .create_publisher(
+      @rmw.PublisherOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      0L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 0L)
+  let first_id = first_peer.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      0L,
+    )
+    .unwrap()
+  let second_id = second_peer.core
+    .create_subscription(
+      @rmw.SubscriptionOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      0L,
+    )
+    .unwrap()
+  transient_test_pump(peers, 0L)
+  assert_eq(
+    publisher_peer.core.publisher_matched_subscription_count(pub_id).unwrap(),
+    2,
+  )
+  let backing = Bytes::make(3000, 0x7A)
+  let expected = backing[10:2990].to_owned()
+  publisher_peer.core
+  .publish_view(pub_id, backing.exact_view(start=10, end=2990), 1000L)
+  .unwrap()
+  transient_test_pump(peers, 1000L)
+  assert_eq(
+    first_peer.core.subscription_queue_length(first_id, 1000L).unwrap(),
+    1,
+  )
+  assert_eq(
+    core_test_take_now(first_peer.core, first_id, 1000L),
+    Some(expected),
+  )
+  assert_eq(
+    second_peer.core.subscription_queue_length(second_id, 1000L).unwrap(),
+    1,
+  )
+  assert_eq(
+    core_test_take_now(second_peer.core, second_id, 1000L),
+    Some(expected),
+  )
+  publisher_peer.core.close(3000L).unwrap()
+  first_peer.core.close(3000L).unwrap()
+  second_peer.core.close(3000L).unwrap()
+}
+
+///|
+test "DdsCore publish_view reports closed, missing, and history-limit errors" {
+  let peer = transient_test_peer(
+    core_test_publisher_prefix(),
+    1U,
+    core_test_discovery_locator(2U),
+  )
+  let qos = @rmw.Qos::new(Reliable, TransientLocal, KeepAll, 0)
+  let pub_id = peer.core
+    .create_publisher(
+      @rmw.PublisherOptions::new("/chatter", "std_msgs/msg/String", "", qos),
+      0L,
+    )
+    .unwrap()
+  match peer.core.publish_view(pub_id + 1000UL, b"missing", 0L) {
+    Ok(_) => fail("publishing to an unknown publisher must fail")
+    Err(error) => assert_eq(error.kind(), NotFound)
+  }
+  let limit = @rtps_core.RELIABLE_WRITER_DEFAULT_MAX_HISTORY_BYTES
+  let backing = Bytes::make(limit + 16, 0x11)
+  match
+    peer.core.publish_view(
+      pub_id,
+      backing.exact_view(start=8, end=8 + limit + 1),
+      0L,
+    ) {
+    Ok(_) => fail("publishing beyond the history byte limit must fail")
+    Err(error) => assert_eq(error.kind(), CapacityExceeded)
+  }
+  assert_eq(peer.core.publisher_next_sequence_number(pub_id).unwrap(), 1L)
+  peer.core.close(1000L).unwrap()
+  match peer.core.publish_view(pub_id, b"closed", 1000L) {
+    Ok(_) => fail("publishing on a closed core must fail")
+    Err(error) => assert_eq(error.kind(), InvalidState)
+  }
+}

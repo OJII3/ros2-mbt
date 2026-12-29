@@ -76,7 +76,7 @@ pub fn InfoDestinationSubmessage::from_submessage(
       @errors.RosError::protocol("an RTPS INFO_DST body must be 12 bytes"),
     )
   }
-  let guid_prefix = match GuidPrefix::new(submessage.payload) {
+  let guid_prefix = match GuidPrefix::new(submessage.payload.to_owned()) {
     Ok(value) => value
     Err(message) => return Err(message)
   }

@@ -88,7 +88,7 @@ fn DdsCore::publish_ros_graph_info(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  match self.publish_at(publication_id, payload, now_ms) {
+  match self.publish_at(publication_id, payload.exact_view(), now_ms) {
     Ok(_) => ()
     Err(message) => return Err(message)
   }
@@ -147,7 +147,7 @@ fn DdsCore::replay_pending_publishers(
             }
             if sample.sequence_number == state.next_sequence_number() {
               let prepared = match
-                state.prepare_write_at(
+                state.prepare_write_at_view(
                   sample.sequence_number,
                   sample.payload,
                   related_sample_identity?=sample.related_sample_identity,
@@ -181,7 +181,7 @@ fn DdsCore::replay_pending_publishers(
             }
             if sample.sequence_number == state.next_sequence_number() {
               let messages = match
-                state.messages_for_write_at(
+                state.messages_for_write_at_view(
                   sample.sequence_number,
                   sample.payload,
                   timestamp_ns~,

@@ -17,7 +17,7 @@ priv enum CoreWriter {
 ///|
 priv struct CorePublisherSample {
   sequence_number : Int64
-  payload : Bytes
+  payload : BytesView
   write_time_ms : Int64
   bytes : Int32
   related_sample_identity : @rtps_core.SampleIdentity?

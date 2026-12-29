@@ -99,7 +99,20 @@ pub fn DataWriterState::messages_for_write(
   serialized_payload : Bytes,
   timestamp_ns? : Int64,
 ) -> Result[Array[Message], @errors.RosError] {
-  self.messages_for_write_at(
+  self.messages_for_write_view(serialized_payload.exact_view(), timestamp_ns?)
+}
+
+///|
+/// Build DATA or DATA_FRAG messages from a payload view without copying it.
+/// The returned messages retain the view's backing bytes; a subview keeps the
+/// whole backing buffer alive. Errors and timestamp behavior match
+/// `messages_for_write`.
+pub fn DataWriterState::messages_for_write_view(
+  self : DataWriterState,
+  serialized_payload : BytesView,
+  timestamp_ns? : Int64,
+) -> Result[Array[Message], @errors.RosError] {
+  self.messages_for_write_at_view(
     self.next_sequence_number,
     serialized_payload,
     timestamp_ns?,
@@ -112,6 +125,20 @@ pub fn DataWriterState::messages_for_write_at(
   self : DataWriterState,
   sequence_number : Int64,
   serialized_payload : Bytes,
+  timestamp_ns? : Int64,
+) -> Result[Array[Message], @errors.RosError] {
+  self.messages_for_write_at_view(
+    sequence_number,
+    serialized_payload.exact_view(),
+    timestamp_ns?,
+  )
+}
+
+///|
+pub fn DataWriterState::messages_for_write_at_view(
+  self : DataWriterState,
+  sequence_number : Int64,
+  serialized_payload : BytesView,
   timestamp_ns? : Int64,
 ) -> Result[Array[Message], @errors.RosError] {
   if sequence_number < 1L {
@@ -128,7 +155,7 @@ pub fn DataWriterState::messages_for_write_at(
       ),
     )
   }
-  let data = DataSubmessage::new(
+  let data = DataSubmessage::new_view(
     self.reader_id,
     self.writer_id,
     sequence_number,

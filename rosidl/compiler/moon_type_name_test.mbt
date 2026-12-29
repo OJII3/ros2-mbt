@@ -21,8 +21,42 @@ test "ROS type names without a MoonBit collision are kept" {
 
 ///|
 test "ROS type names colliding with MoonBit keywords get a Message suffix" {
-  assert_eq(@compiler.moon_message_type_name("type"), "typeMessage")
-  assert_eq(@compiler.moon_message_type_name("match"), "matchMessage")
+  assert_eq(@compiler.moon_message_type_name("type"), "TypeMessage")
+  assert_eq(@compiler.moon_message_type_name("match"), "MatchMessage")
+}
+
+///|
+test "ROS type names colliding with MoonBit prelude traits get a Message suffix" {
+  assert_eq(@compiler.moon_message_type_name("Eq"), "EqMessage")
+  assert_eq(@compiler.moon_message_type_name("Debug"), "DebugMessage")
+  assert_eq(@compiler.moon_message_type_name("Show"), "ShowMessage")
+  assert_eq(@compiler.moon_message_type_name("Hash"), "HashMessage")
+  assert_eq(@compiler.moon_message_type_name("Compare"), "CompareMessage")
+}
+
+///|
+test "ROS type names colliding with MoonBit integer aliases get a Message suffix" {
+  assert_eq(@compiler.moon_message_type_name("Int16"), "Int16Message")
+  assert_eq(@compiler.moon_message_type_name("Int32"), "Int32Message")
+  assert_eq(@compiler.moon_message_type_name("UInt16"), "UInt16Message")
+  assert_eq(@compiler.moon_message_type_name("UInt32"), "UInt32Message")
+  assert_eq(@compiler.moon_message_type_name("int32"), "Int32Message")
+}
+
+///|
+test "ROS type names are capitalized into valid MoonBit type names" {
+  assert_eq(@compiler.moon_message_type_name("pose"), "Pose")
+  assert_eq(@compiler.moon_message_type_name("string"), "StringMessage")
+}
+
+///|
+test "ROS type names with leading underscores derive valid MoonBit type names" {
+  assert_eq(@compiler.moon_message_type_name("_Foo"), "Foo")
+  assert_eq(@compiler.moon_message_type_name("__pose"), "Pose")
+  assert_eq(@compiler.moon_message_type_name("_String"), "StringMessage")
+  assert_eq(@compiler.moon_message_type_name("_type"), "TypeMessage")
+  assert_eq(@compiler.moon_message_type_name("_"), "Message")
+  assert_eq(@compiler.moon_message_type_name("__"), "Message")
 }
 
 ///|
@@ -50,4 +84,13 @@ test "generated String message uses the collision-free MoonBit name" {
   assert_true(generated.contains("StringMessage::read_cdr(reader)"))
   assert_false(generated.contains("pub struct String {"))
   assert_false(generated.contains("String::read_cdr"))
+}
+
+///|
+test "generated message for a leading-underscore type uses a valid name" {
+  let definition = @compiler.parse_message("demo", "msg", "_Foo", "int32 value").unwrap()
+  let generated = definition.generate_moonbit().unwrap()
+  assert_true(generated.contains("pub struct Foo {"))
+  assert_true(generated.contains("pub fn Foo::new("))
+  assert_true(generated.contains("pub const Foo_TYPE_HASH : String = "))
 }

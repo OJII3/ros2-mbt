@@ -205,7 +205,7 @@ async test "generated message modules match their .msg sources" {
   workspace
   .add_import(
     @compiler.MessageImport::new(
-      "builtin_interfaces", "ros/messages/builtin_interfaces", "builtin_interfaces",
+      "builtin_interfaces", "ros/messages/builtin_interfaces",
     ).unwrap(),
   )
   .unwrap()

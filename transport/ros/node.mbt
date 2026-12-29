@@ -256,6 +256,21 @@ pub fn[T] RosNodePublisher::publish(
 }
 
 ///|
+/// Publish a serialized payload view directly, bypassing the message encoder.
+/// The view is not copied and its backing bytes may be retained by the
+/// publisher, so pass an exact view; a subview may keep the entire backing
+/// buffer alive.
+pub fn[T] RosNodePublisher::publish_view(
+  self : RosNodePublisher[T],
+  payload : BytesView,
+) -> Result[Unit, @errors.RosError] {
+  if self.ensure_active() is Err(message) {
+    return Err(message)
+  }
+  self.state.handle.publish_view(payload)
+}
+
+///|
 /// Create a subscription whose callback is driven by `Executor::spin`.
 pub fn[T] RosNode::create_subscription(
   self : RosNode,

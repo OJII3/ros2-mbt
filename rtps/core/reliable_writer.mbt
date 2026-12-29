@@ -558,7 +558,7 @@ fn ReliableDataWriterState::prepare_data_internal(
   let fragment_count = if fragmented {
     match
       validated_fragment_count(
-        data.serialized_payload().length(),
+        data.serialized_payload_view().length(),
         self.fragment_size,
       ) {
       Ok(value) => value
@@ -610,7 +610,24 @@ pub fn ReliableDataWriterState::prepare_write(
   related_sample_identity? : SampleIdentity,
   timestamp_ns? : Int64,
 ) -> Result[ReliablePreparedWrite, @errors.RosError] {
-  self.prepare_write_at(
+  self.prepare_write_view(
+    serialized_payload.exact_view(),
+    related_sample_identity?,
+    timestamp_ns?,
+  )
+}
+
+///|
+/// Like `prepare_write`, but takes a payload view. The prepared write and any
+/// committed history entry retain the view's backing bytes; a subview keeps the
+/// whole backing buffer alive. Behavior and errors match `prepare_write`.
+pub fn ReliableDataWriterState::prepare_write_view(
+  self : ReliableDataWriterState,
+  serialized_payload : BytesView,
+  related_sample_identity? : SampleIdentity,
+  timestamp_ns? : Int64,
+) -> Result[ReliablePreparedWrite, @errors.RosError] {
+  self.prepare_write_at_view(
     self.next_sequence_number,
     serialized_payload,
     related_sample_identity?,
@@ -632,6 +649,26 @@ pub fn ReliableDataWriterState::prepare_write_at(
   related_sample_identity? : SampleIdentity,
   timestamp_ns? : Int64,
 ) -> Result[ReliablePreparedWrite, @errors.RosError] {
+  self.prepare_write_at_view(
+    sequence_number,
+    serialized_payload.exact_view(),
+    related_sample_identity?,
+    timestamp_ns?,
+  )
+}
+
+///|
+/// Like `prepare_write_at`, but takes a payload view. The prepared write and
+/// any committed history entry retain the view's backing bytes; a subview keeps
+/// the whole backing buffer alive. Behavior and errors match
+/// `prepare_write_at`.
+pub fn ReliableDataWriterState::prepare_write_at_view(
+  self : ReliableDataWriterState,
+  sequence_number : Int64,
+  serialized_payload : BytesView,
+  related_sample_identity? : SampleIdentity,
+  timestamp_ns? : Int64,
+) -> Result[ReliablePreparedWrite, @errors.RosError] {
   if sequence_number < 1L {
     return Err(
       @errors.RosError::protocol(
@@ -639,7 +676,7 @@ pub fn ReliableDataWriterState::prepare_write_at(
       ),
     )
   }
-  let data = DataSubmessage::new(
+  let data = DataSubmessage::new_view(
     self.reader_id,
     self.writer_id,
     sequence_number,
@@ -831,7 +868,7 @@ fn ReliableDataWriterState::fragment_message_for_entry(
   fragment_number : Int32,
 ) -> Result[Message, @errors.RosError] {
   let data = entry.data
-  let payload = data.serialized_payload()
+  let payload = data.serialized_payload_view()
   let range = match
     validated_fragment_range(
       fragment_number - 1,
@@ -844,7 +881,7 @@ fn ReliableDataWriterState::fragment_message_for_entry(
   let offset = range.offset
   let length = range.length
   let fragment = match
-    DataFragSubmessage::new(
+    DataFragSubmessage::new_view(
       data.reader_id(),
       data.writer_id(),
       data.writer_sequence_number(),
@@ -852,7 +889,7 @@ fn ReliableDataWriterState::fragment_message_for_entry(
       1U.to_uint16(),
       entry.fragment_size.to_uint16(),
       payload.length().reinterpret_as_uint(),
-      payload[offset:offset + length].to_owned(),
+      payload.exact_view(start=offset, end=offset + length),
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
