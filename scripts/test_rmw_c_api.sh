@@ -44,6 +44,9 @@ c++ -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter \
   -lrmw_fastrtps_standalone_mbt -lrmw -lrcutils -lrosidl_runtime_c \
   -lrosidl_typesupport_cpp -lstd_msgs__rosidl_typesupport_cpp \
   -lstd_msgs__rosidl_generator_c \
+  -lexample_interfaces__rosidl_typesupport_c \
+  -lexample_interfaces__rosidl_typesupport_cpp \
+  -lexample_interfaces__rosidl_generator_c \
   -lpthread -ldl \
   -o "$test_binary"
 

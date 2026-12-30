@@ -99,7 +99,7 @@ fn ros_action_status_qos() -> @rmw.Qos {
 ///|
 async fn RosActionClient::wait_ready(
   self : RosActionClient,
-  predicate : () -> Bool,
+  predicate : () -> Result[Bool, @errors.RosError],
   deadline : Int64,
   timeout_ms : Int32,
 ) -> Result[Unit, @errors.RosError] {
@@ -115,7 +115,7 @@ async fn RosActionClient::wait_ready(
         !self.cancel_goal_client.is_active() ||
         !self.feedback_subscription.is_active() ||
         !self.status_subscription.is_active() {
-        return true
+        return Ok(true)
       }
       predicate()
     },
@@ -144,8 +144,21 @@ async fn RosActionClient::wait_for_send_goal_and_feedback_status_ready(
   let status_subscription = self.status_subscription
   self.wait_ready(
     fn() {
-      ros_client_has_bidirectional_match(send_goal_client) &&
-      ros_subscription_matched(feedback_subscription) &&
+      let matched = match ros_client_has_bidirectional_match(send_goal_client) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      if !matched {
+        return Ok(false)
+      }
+      let feedback_matched = match
+        ros_subscription_matched(feedback_subscription) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      if !feedback_matched {
+        return Ok(false)
+      }
       ros_subscription_matched(status_subscription)
     },
     deadline,
@@ -173,6 +186,7 @@ fn RosActionClient::create(
         action.send_goal_service(),
         type_hashes.send_goal_request(),
         type_hashes.send_goal_response(),
+        service_type_hash="",
       ),
     ) {
     Ok(value) => value
@@ -184,6 +198,7 @@ fn RosActionClient::create(
         action.get_result_service(),
         type_hashes.get_result_request(),
         type_hashes.get_result_response(),
+        service_type_hash="",
       ),
     ) {
     Ok(value) => value
@@ -198,6 +213,7 @@ fn RosActionClient::create(
         action.cancel_goal_service(),
         type_hashes.cancel_goal_request(),
         type_hashes.cancel_goal_response(),
+        service_type_hash="",
       ),
     ) {
     Ok(value) => value

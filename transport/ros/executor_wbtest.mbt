@@ -53,7 +53,7 @@ async test "executor delivers pub/sub across nodes and multiple subscriptions" {
       test_wait_executor_running(executor)
       assert_true(
         test_wait_until(fn() {
-          publisher.subscriber_count() >= 2 &&
+          publisher.subscriber_count().unwrap() >= 2 &&
           test_subscription_matched(subscription_a) &&
           test_subscription_matched(subscription_b)
         }),
@@ -167,8 +167,8 @@ async test "executor processes a sample that arrives during a callback pass" {
       test_wait_executor_running(executor)
       assert_true(
         test_wait_until(fn() {
-          publisher_a.subscriber_count() > 0 &&
-          publisher_b.subscriber_count() > 0 &&
+          publisher_a.subscriber_count().unwrap() > 0 &&
+          publisher_b.subscriber_count().unwrap() > 0 &&
           test_subscription_matched(subscription_a) &&
           test_subscription_matched(subscription_b)
         }),
@@ -246,7 +246,7 @@ async test "executor timer callback can take directly from a subscription" {
       test_wait_executor_running(executor)
       assert_true(
         test_wait_until(fn() {
-          publisher.subscriber_count() > 0 &&
+          publisher.subscriber_count().unwrap() > 0 &&
           test_subscription_matched(subscription)
         }),
       )
@@ -314,7 +314,7 @@ async test "async take receives samples while the executor is spinning" {
       test_wait_executor_running(executor)
       assert_true(
         test_wait_until(fn() {
-          publisher.subscriber_count() > 0 &&
+          publisher.subscriber_count().unwrap() > 0 &&
           test_subscription_matched(subscription)
         }),
       )
@@ -453,7 +453,7 @@ async test "executor records subscription callback errors and keeps spinning" {
       test_wait_executor_running(executor)
       assert_true(
         test_wait_until(fn() {
-          publisher.subscriber_count() > 0 &&
+          publisher.subscriber_count().unwrap() > 0 &&
           test_subscription_matched(subscription)
         }),
       )
@@ -527,7 +527,7 @@ async test "executor stops on callback errors when configured to stop" {
       test_wait_executor_running(executor)
       assert_true(
         test_wait_until(fn() {
-          publisher.subscriber_count() > 0 &&
+          publisher.subscriber_count().unwrap() > 0 &&
           test_subscription_matched(subscription)
         }),
       )
@@ -761,7 +761,7 @@ async test "executor pass bounds samples per subscription and reports remaining 
       assert_true(
         test_wait_until_with_timeout(
           fn() {
-            publisher.subscriber_count() >= 2 &&
+            publisher.subscriber_count().unwrap() >= 2 &&
             test_subscription_matched(subscription_a) &&
             test_subscription_matched(subscription_b)
           },
@@ -848,7 +848,7 @@ async test "executor runs due timers before draining subscriptions" {
       spawn_node_driver(listener, group)
       assert_true(
         test_wait_until(fn() {
-          publisher.subscriber_count() > 0 &&
+          publisher.subscriber_count().unwrap() > 0 &&
           test_subscription_matched(subscription)
         }),
       )
@@ -927,7 +927,7 @@ async test "executor shutdown cancels a slow callback" {
       test_wait_executor_running(executor)
       assert_true(
         test_wait_until(fn() {
-          publisher.subscriber_count() > 0 &&
+          publisher.subscriber_count().unwrap() > 0 &&
           test_subscription_matched(subscription)
         }),
       )
@@ -999,7 +999,7 @@ async test "executor callback can opt out of shutdown cancellation" {
       test_wait_executor_running(executor)
       assert_true(
         test_wait_until(fn() {
-          publisher.subscriber_count() > 0 &&
+          publisher.subscriber_count().unwrap() > 0 &&
           test_subscription_matched(subscription)
         }),
       )
@@ -1132,7 +1132,7 @@ async test "cancelled subscription leaves the executor scan and the rest keeps w
       test_wait_executor_running(executor)
       assert_true(
         test_wait_until(fn() {
-          publisher.subscriber_count() >= 2 &&
+          publisher.subscriber_count().unwrap() >= 2 &&
           test_subscription_matched(cancelled) &&
           test_subscription_matched(live)
         }),
@@ -1320,7 +1320,7 @@ async test "executor service handler serves a request" {
   @async.with_timeout(10000, async fn() {
     let server_node = test_node(71U, "/executor_service_handler", "server")
     let client_node = test_node(71U, "/executor_service_handler", "client")
-    let service_type = test_add_two_ints_service_type()
+    let service_type = test_add_two_ints_service_type(service_type_hash="")
     let executor = Executor::new()
     executor.add_node(server_node).unwrap()
     executor.add_node(client_node).unwrap()
@@ -1400,7 +1400,7 @@ async test "RosNodePublisher::publish_view delivers the same payload as publish"
       test_wait_executor_running(executor)
       assert_true(
         test_wait_until(fn() {
-          publisher.subscriber_count() >= 1 &&
+          publisher.subscriber_count().unwrap() >= 1 &&
           test_subscription_matched(subscription)
         }),
       )
@@ -1436,7 +1436,7 @@ async test "executor service handler errors reach callback errors" {
     let client_node = test_node(
       72U, "/executor_service_handler_error", "client",
     )
-    let service_type = test_add_two_ints_service_type()
+    let service_type = test_add_two_ints_service_type(service_type_hash="")
     let executor = Executor::new()
     executor.add_node(server_node).unwrap()
     executor.add_node(client_node).unwrap()

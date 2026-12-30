@@ -212,13 +212,13 @@ pub fn[T] RosNodePublisher::cancel(
 /// inactive.
 pub fn[T] RosNodePublisher::subscriber_count(
   self : RosNodePublisher[T],
-) -> Int32 {
+) -> Result[Int32, @errors.RosError] {
   if !self.is_active() {
-    return 0
+    return Ok(0)
   }
   match self.state.handle.subscriber_count() {
-    Ok(count) => count
-    Err(_) => 0
+    Ok(count) => Ok(count)
+    Err(message) => Err(message)
   }
 }
 
@@ -227,13 +227,13 @@ pub fn[T] RosNodePublisher::subscriber_count(
 /// inactive.
 pub fn[T] RosNodePublisher::pending_sample_count(
   self : RosNodePublisher[T],
-) -> Int32 {
+) -> Result[Int32, @errors.RosError] {
   if !self.is_active() {
-    return 0
+    return Ok(0)
   }
   match self.state.handle.history_length() {
-    Ok(count) => count
-    Err(_) => 0
+    Ok(count) => Ok(count)
+    Err(message) => Err(message)
   }
 }
 

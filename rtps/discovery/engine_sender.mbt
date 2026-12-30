@@ -242,13 +242,13 @@ fn DiscoverySender::heartbeats_for_writer(
   self : DiscoverySender,
   writer : @core.ReliableDataWriterState,
   remotes : Array[SpdpParticipantData],
-) -> Array[DiscoveryOutput] {
+) -> Result[Array[DiscoveryOutput], @errors.RosError] {
   let messages = match writer.heartbeat_messages() {
     Ok(value) => value
-    Err(_) => return []
+    Err(message) => return Err(message)
   }
   if messages.length() == 0 {
-    return []
+    return Ok([])
   }
   let outputs : Array[DiscoveryOutput] = []
   for remote in remotes {
@@ -268,7 +268,7 @@ fn DiscoverySender::heartbeats_for_writer(
     }
   }
   writer.commit_heartbeat()
-  outputs
+  Ok(outputs)
 }
 
 ///|
@@ -277,15 +277,16 @@ pub fn DiscoverySender::announce_sedp(
   endpoint : SedpEndpointData,
   remotes : Array[SpdpParticipantData],
   dispose : Bool,
-) -> Result[Array[DiscoveryOutput], @errors.RosError] {
+) -> Result[Array[DiscoveryOutput], DiscoverySendFailure] {
   let kind = endpoint.kind()
   let writer = self.writer(kind)
   if writer.sequence_exhausted() {
-    return Err(
-      @errors.RosError::capacity_exceeded(
+    return Err({
+      outputs: [],
+      error: @errors.RosError::capacity_exceeded(
         "the SEDP sequence number space is exhausted",
       ),
-    )
+    })
   }
   let sequence = writer.next_sequence_number()
   let data = if dispose {
@@ -303,23 +304,27 @@ pub fn DiscoverySender::announce_sedp(
         vendor_id=self.participant.vendor_id(),
       ) {
       Ok(value) => value
-      Err(message) => return Err(message)
+      Err(message) => return Err({ outputs: [], error: message, })
     }
   }
   let prepared = match writer.prepare_data(data, key=endpoint.endpoint_guid()) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => return Err({ outputs: [], error: message, })
   }
   let messages = match writer.messages_for_prepared(prepared) {
     Ok(value) => value
-    Err(message) => return Err(message)
+    Err(message) => return Err({ outputs: [], error: message, })
   }
   match writer.commit_write(prepared) {
     Ok(_) => ()
-    Err(message) => return Err(message)
+    Err(message) => return Err({ outputs: [], error: message, })
   }
   let outputs = self.data_outputs(messages, remotes)
-  for heartbeat in self.heartbeats_for_writer(writer, remotes) {
+  let heartbeats = match self.heartbeats_for_writer(writer, remotes) {
+    Ok(value) => value
+    Err(message) => return Err({ outputs, error: message, })
+  }
+  for heartbeat in heartbeats {
     outputs.push(heartbeat)
   }
   Ok(outputs)
@@ -503,14 +508,26 @@ pub fn sender_control_counts(
 pub fn DiscoverySender::heartbeats(
   self : DiscoverySender,
   remotes : Array[SpdpParticipantData],
-) -> Array[DiscoveryOutput] {
+) -> Result[Array[DiscoveryOutput], DiscoverySendFailure] {
   let outputs : Array[DiscoveryOutput] = []
+  let mut first_error : @errors.RosError? = None
   for writer in self.writers {
-    for heartbeat in self.heartbeats_for_writer(writer.state, remotes) {
-      outputs.push(heartbeat)
+    match self.heartbeats_for_writer(writer.state, remotes) {
+      Ok(heartbeats) =>
+        for heartbeat in heartbeats {
+          outputs.push(heartbeat)
+        }
+      Err(message) =>
+        match first_error {
+          None => first_error = Some(message)
+          Some(_) => ()
+        }
     }
   }
-  outputs
+  match first_error {
+    Some(error) => Err({ outputs, error, })
+    None => Ok(outputs)
+  }
 }
 
 ///|
@@ -519,37 +536,54 @@ pub fn DiscoverySender::heartbeats(
 pub fn DiscoverySender::replay_sedp(
   self : DiscoverySender,
   remote : SpdpParticipantData,
-) -> Result[Array[DiscoveryOutput], @errors.RosError] {
+) -> Result[Array[DiscoveryOutput], DiscoverySendFailure] {
   if remote.participant_guid() == self.participant.participant_guid() {
     return Ok([])
   }
   let destinations = self.metatraffic_locators(remote)
   if destinations.length() == 0 {
-    return Err(
-      @errors.RosError::not_found(
+    return Err({
+      outputs: [],
+      error: @errors.RosError::not_found(
         "the remote participant has no supported metatraffic locators",
       ),
-    )
+    })
   }
   let outputs : Array[DiscoveryOutput] = []
+  let mut first_error : @errors.RosError? = None
   for writer in self.writers {
-    let messages = match writer.state.history_messages() {
-      Ok(value) => value
-      Err(message) => return Err(message)
+    match writer.state.history_messages() {
+      Ok(messages) =>
+        for destination in destinations {
+          for message in messages {
+            outputs.push({
+              message: message.with_destination_guid_prefix(
+                remote.participant_guid().prefix(),
+              ),
+              destination,
+            })
+          }
+        }
+      Err(message) =>
+        match first_error {
+          None => first_error = Some(message)
+          Some(_) => ()
+        }
     }
-    for destination in destinations {
-      for message in messages {
-        outputs.push({
-          message: message.with_destination_guid_prefix(
-            remote.participant_guid().prefix(),
-          ),
-          destination,
-        })
-      }
-    }
-    for heartbeat in self.heartbeats_for_writer(writer.state, [remote]) {
-      outputs.push(heartbeat)
+    match self.heartbeats_for_writer(writer.state, [remote]) {
+      Ok(heartbeats) =>
+        for heartbeat in heartbeats {
+          outputs.push(heartbeat)
+        }
+      Err(message) =>
+        match first_error {
+          None => first_error = Some(message)
+          Some(_) => ()
+        }
     }
   }
-  Ok(outputs)
+  match first_error {
+    Some(error) => Err({ outputs, error, })
+    None => Ok(outputs)
+  }
 }

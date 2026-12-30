@@ -24,7 +24,7 @@ test "sender heartbeat bounds require ordered non-empty retained writes" {
   let sender = engine_test_new().sender
   let kind = SedpEndpointKind::Publication
   assert_true(sender.writer(kind).retained_sequence_bounds() is None)
-  assert_eq(sender.heartbeats([]).length(), 0)
+  assert_eq(sender.heartbeats([]).unwrap().length(), 0)
   let first = engine_test_endpoint(sender.participant, 1)
   let second = engine_test_endpoint(sender.participant, 2)
   ignore(sender.announce_sedp(first, [], false).unwrap())

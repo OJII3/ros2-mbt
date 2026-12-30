@@ -291,14 +291,24 @@ async test "runtime service request, response, and call" {
       let service = server_participant
         .create_service(
           @rmw.ServiceOptions::new(
-            "/runtime_add", "example_interfaces/srv/AddTwoInts", "", "", qos,
+            "/runtime_add",
+            "example_interfaces/srv/AddTwoInts",
+            "",
+            "",
+            qos,
+            service_type_hash="",
           ),
         )
         .unwrap()
       let client = client_participant
         .create_client(
           @rmw.ServiceOptions::new(
-            "/runtime_add", "example_interfaces/srv/AddTwoInts", "", "", qos,
+            "/runtime_add",
+            "example_interfaces/srv/AddTwoInts",
+            "",
+            "",
+            qos,
+            service_type_hash="",
           ),
         )
         .unwrap()
@@ -546,7 +556,7 @@ async test "runtime new_ddsi spawns the driver into a supplied task group" {
         group~,
       ).unwrap()
       @async.pause()
-      assert_true(participant.is_driver_started())
+      assert_true(participant.is_driver_running())
       let qos = @rmw.Qos::reliable(depth=4)
       let subscription = participant
         .create_subscription(
@@ -811,7 +821,7 @@ async test "runtime close completes cleanup after cancellation and can rebind po
     participant.close().unwrap()
     assert_true(participant.is_closed())
     assert_true(!participant.is_driver_running())
-    assert_true(!participant.is_driver_started())
+    assert_eq(participant.driver_state(), Stopped)
     let rebound = runtime_test_participant(
       runtime_test_prefix(221),
       "/runtime_cancel_close",
@@ -1126,6 +1136,7 @@ async test "runtime service request requires a match and raw wait timeout does n
         "",
         "",
         @rmw.Qos::services_default(),
+        service_type_hash="",
       )
       let client = client_participant.create_client(options).unwrap()
       match client.request(b"unmatched") {
@@ -1288,6 +1299,7 @@ async test "runtime service GIDs and request and response metadata" {
         "",
         "",
         @rmw.Qos::services_default(),
+        service_type_hash="",
       )
       let service = server_participant.create_service(options).unwrap()
       let client = client_participant.create_client(options).unwrap()
@@ -1299,12 +1311,12 @@ async test "runtime service GIDs and request and response metadata" {
         .graph()
         .clients_info_by_service("/runtime_meta_service")
       assert_eq(clients.length(), 1)
-      assert_eq(clients[0].writer_gid(), client.gid().to_bytes())
+      assert_eq(clients[0].writer_gid(), Some(client.gid().to_bytes()))
       let services = server_participant
         .graph()
         .services_info_by_service("/runtime_meta_service")
       assert_eq(services.length(), 1)
-      assert_eq(services[0].writer_gid(), service.gid().to_bytes())
+      assert_eq(services[0].writer_gid(), Some(service.gid().to_bytes()))
       let waitset = WaitSet::new()
       assert_eq(waitset.add_service(service), 0)
       assert_eq(waitset.add_client(client), 0)
@@ -1382,6 +1394,7 @@ async test "runtime relaxed request succeeds without a matched server" {
         "",
         "",
         @rmw.Qos::services_default(),
+        service_type_hash="",
       )
       let client = client_participant.create_client(options).unwrap()
       assert_eq(client.matched_server_count().unwrap(), 0)
@@ -1599,6 +1612,7 @@ async test "runtime service request expiry reports timeout and drops a late resp
         "",
         "",
         @rmw.Qos::services_default(),
+        service_type_hash="",
       )
       let service = server_participant.create_service(options).unwrap()
       let client = client_participant.create_client(options).unwrap()
@@ -1668,6 +1682,7 @@ async test "runtime driver stop wakes blocked waiters with InvalidState" {
           "",
           "",
           @rmw.Qos::services_default(),
+          service_type_hash="",
         ),
       )
       .unwrap()
@@ -1679,6 +1694,7 @@ async test "runtime driver stop wakes blocked waiters with InvalidState" {
           "",
           "",
           @rmw.Qos::services_default(),
+          service_type_hash="",
         ),
       )
       .unwrap()
@@ -1690,6 +1706,7 @@ async test "runtime driver stop wakes blocked waiters with InvalidState" {
           "",
           "",
           @rmw.Qos::services_default(),
+          service_type_hash="",
         ),
       )
       .unwrap()
@@ -1908,6 +1925,7 @@ async test "runtime reference queries reject closed handles with InvalidState" {
     "",
     "",
     @rmw.Qos::services_default(),
+    service_type_hash="",
   )
   let client = participant.create_client(service_options).unwrap()
   let service = participant.create_service(service_options).unwrap()

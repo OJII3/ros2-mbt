@@ -260,11 +260,6 @@ pub fn ServiceEndpointInfo::name(self : ServiceEndpointInfo) -> String {
 }
 
 ///|
-pub fn ServiceEndpointInfo::service_name(self : ServiceEndpointInfo) -> String {
-  self.name
-}
-
-///|
 pub fn ServiceEndpointInfo::type_name(self : ServiceEndpointInfo) -> String {
   self.type_name
 }
@@ -276,20 +271,20 @@ pub fn ServiceEndpointInfo::type_hash(self : ServiceEndpointInfo) -> String {
 }
 
 ///|
-pub fn ServiceEndpointInfo::reader_gid(self : ServiceEndpointInfo) -> Bytes {
+pub fn ServiceEndpointInfo::reader_gid(self : ServiceEndpointInfo) -> Bytes? {
   if self.endpoint_gids.length() > 0 {
-    self.endpoint_gids[0]
+    Some(self.endpoint_gids[0])
   } else {
-    Bytes::from_array([])
+    None
   }
 }
 
 ///|
-pub fn ServiceEndpointInfo::writer_gid(self : ServiceEndpointInfo) -> Bytes {
+pub fn ServiceEndpointInfo::writer_gid(self : ServiceEndpointInfo) -> Bytes? {
   if self.endpoint_gids.length() > 1 {
-    self.endpoint_gids[1]
+    Some(self.endpoint_gids[1])
   } else {
-    Bytes::from_array([])
+    None
   }
 }
 
@@ -302,15 +297,16 @@ pub fn ServiceEndpointInfo::endpoint_gids(
 }
 
 ///|
-/// Return the first endpoint QoS profile, or the ROS default profile when no
-/// profile is stored.
-pub fn ServiceEndpointInfo::qos(self : ServiceEndpointInfo) -> Qos {
+/// Return the first endpoint QoS profile, or `None` when no profile is stored.
+pub fn ServiceEndpointInfo::qos(self : ServiceEndpointInfo) -> Qos? {
   if self.qos_profiles.length() > 0 {
-    self.qos_profiles[0].with_data_representation(
-      self.qos_profiles[0].data_representation(),
+    Some(
+      self.qos_profiles[0].with_data_representation(
+        self.qos_profiles[0].data_representation(),
+      ),
     )
   } else {
-    Qos::default()
+    None
   }
 }
 

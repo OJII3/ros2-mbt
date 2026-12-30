@@ -172,6 +172,7 @@ pub using @discovery {
   type DiscoveryEngine,
   type DiscoveryEvent,
   type DiscoveryOutput,
+  type DiscoverySendFailure,
   type DiscoverySender,
   type ParticipantEvent,
   type SedpEndpointData,

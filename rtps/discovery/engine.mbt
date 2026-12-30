@@ -5,6 +5,15 @@ pub(all) struct DiscoveryOutput {
 }
 
 ///|
+/// Discovery outputs produced before a send failed. Callers can still deliver
+/// `outputs` while reporting `error`, so one failed writer never drops the
+/// messages produced by the others.
+pub(all) struct DiscoverySendFailure {
+  outputs : Array[DiscoveryOutput]
+  error : @errors.RosError
+}
+
+///|
 pub(all) enum DiscoveryEvent {
   Participant(SpdpParticipantData)
   Publication(SedpEndpointData)
@@ -97,12 +106,18 @@ pub fn DiscoveryEngine::advance(
       _ => ()
     }
   }
-  let outgoing = if result.heartbeat_due {
-    self.sender.heartbeats(self.state.spdp.participants_for_read())
-  } else {
-    []
+  let mut outgoing : Array[DiscoveryOutput] = []
+  let errors : Array[@errors.RosError] = []
+  if result.heartbeat_due {
+    match self.sender.heartbeats(self.state.spdp.participants_for_read()) {
+      Ok(value) => outgoing = value
+      Err(failure) => {
+        outgoing = failure.outputs
+        errors.push(failure.error)
+      }
+    }
   }
-  { outgoing, events: result.events, errors: [], }
+  { outgoing, events: result.events, errors, }
 }
 
 ///|
@@ -134,7 +149,7 @@ pub fn DiscoveryEngine::announce_sedp(
   endpoint : SedpEndpointData,
   remotes : Array[SpdpParticipantData],
   dispose : Bool,
-) -> Result[Array[DiscoveryOutput], @errors.RosError] {
+) -> Result[Array[DiscoveryOutput], DiscoverySendFailure] {
   let result = self.sender.announce_sedp(endpoint, remotes, dispose)
   if result is Ok(_) {
     self.state = self.state.schedule_initial_heartbeat()
@@ -163,6 +178,6 @@ fn discovery_guid_prefix_is_unknown(prefix : @core.GuidPrefix) -> Bool {
 pub fn DiscoveryEngine::replay_sedp(
   self : DiscoveryEngine,
   remote : SpdpParticipantData,
-) -> Result[Array[DiscoveryOutput], @errors.RosError] {
+) -> Result[Array[DiscoveryOutput], DiscoverySendFailure] {
   self.sender.replay_sedp(remote)
 }

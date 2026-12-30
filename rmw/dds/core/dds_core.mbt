@@ -298,6 +298,7 @@ pub fn DdsCore::on_deadline(
   let mut first_error : @errors.RosError? = None
   self.expire_lifespan(now_ms)
   let effects = self.engine.advance(now_ms)
+  let rejected = effects.errors
   match self.apply_discovery_effects(effects, now_ms) {
     Ok(_) => ()
     Err(message) =>
@@ -305,6 +306,12 @@ pub fn DdsCore::on_deadline(
         None => first_error = Some(message)
         Some(_) => ()
       }
+  }
+  if rejected.length() > 0 {
+    match first_error {
+      None => first_error = Some(rejected[0])
+      Some(_) => ()
+    }
   }
   match self.next_spdp_announce_ms {
     Some(deadline) if now_ms >= deadline => {

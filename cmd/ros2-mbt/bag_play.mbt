@@ -139,9 +139,13 @@ fn create_bag_publishers(
 
 ///|
 fn qos_profile_uses_transient_local(profile : String) -> Bool {
-  profile.contains("transient_local") ||
-  profile.contains("TRANSIENT_LOCAL") ||
-  profile.contains("durability: 1")
+  for raw in profile.split("\n") {
+    let line = raw.trim()
+    if line == "durability: transient_local" || line == "durability: 1" {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -169,26 +173,38 @@ const BAG_DRAIN_TIMEOUT_MS : Int64 = 10_000
 const BAG_DRAIN_POLL_MS : Int32 = 25
 
 ///|
-fn pending_bag_messages(publishers : Array[BagPlaybackPublisher]) -> Int32 {
+fn pending_bag_messages(
+  publishers : Array[BagPlaybackPublisher],
+) -> Result[Int32, @errors.RosError] {
   let mut pending = 0
   for target in publishers {
-    pending += target.publisher.pending_sample_count()
+    let count = match target.publisher.pending_sample_count() {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    pending += count
   }
-  pending
+  Ok(pending)
 }
 
 ///|
 async fn drain_bag_publishers(
   publishers : Array[BagPlaybackPublisher],
 ) -> Result[Unit, @errors.RosError] {
-  let mut pending = pending_bag_messages(publishers)
+  let mut pending = match pending_bag_messages(publishers) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
   if pending == 0 {
     return Ok(())
   }
   let deadline_ms = @async.now() + BAG_DRAIN_TIMEOUT_MS
   while pending > 0 && @async.now() < deadline_ms {
     @async.sleep(BAG_DRAIN_POLL_MS)
-    pending = pending_bag_messages(publishers)
+    pending = match pending_bag_messages(publishers) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
   }
   Ok(())
 }

@@ -224,6 +224,27 @@ test "create node rejects out-of-range domain and flags" {
 }
 
 ///|
+test "decoders reject invalid UTF-8 strings" {
+  let create_node = fake_source(OP_CREATE_NODE)
+  create_node.in_str[0] = b"\xff"
+  assert_invalid_argument(create_node)
+
+  let publisher = fake_source(OP_CREATE_PUBLISHER)
+  set_qos_fields(publisher, 1, @c_api.QosFields::from_qos(@rmw.Qos::default()))
+  publisher.in_str[0] = b"/\xc3\x28"
+  assert_invalid_argument(publisher)
+
+  let service = fake_source(OP_CREATE_SERVICE)
+  set_qos_fields(
+    service,
+    1,
+    @c_api.QosFields::from_qos(@rmw.Qos::services_default()),
+  )
+  service.in_str[4] = b"\x80"
+  assert_invalid_argument(service)
+}
+
+///|
 test "decode destroy node and shutdown context" {
   let destroy = fake_source(OP_DESTROY_NODE)
   destroy.args[0] = 3L
@@ -552,7 +573,6 @@ test "decode create event and reject invalid enums" {
       assert_eq(args.node_id, 30L)
       assert_eq(args.entity_id, 31L)
       assert_true(args.kind is EventPublisher)
-      assert_true(args.event_type is EventPublicationMatched)
     }
     _ => fail("expected CreateEvent")
   }
@@ -563,10 +583,7 @@ test "decode create event and reject invalid enums" {
   subscription.args[2] = 32L
   subscription.args[3] = 5L
   match decode_ok(subscription) {
-    CreateEvent(args) => {
-      assert_true(args.kind is EventSubscription)
-      assert_true(args.event_type is EventSubscriptionMatched)
-    }
+    CreateEvent(args) => assert_true(args.kind is EventSubscription)
     _ => fail("expected CreateEvent")
   }
 
@@ -786,13 +803,10 @@ test "decode wait arrays and timeout" {
 }
 
 ///|
-test "unknown opcode preserves the unsupported fallback" {
+test "unknown opcode is rejected" {
   let source = fake_source(99)
   source.args[0] = 123L
-  match decode_ok(source) {
-    UnknownOp => ()
-    _ => fail("expected UnknownOp")
-  }
+  assert_eq(decode_err(source).kind(), Unsupported)
 }
 
 ///|
@@ -818,7 +832,7 @@ async test "handle_command reports unknown and undecodable commands" {
     let state = RmwState::new()
     let unknown = test_cmd_new(99)
     handle_command(state, group, unknown)
-    assert_eq(test_cmd_run(unknown), RET_ERROR)
+    assert_eq(test_cmd_run(unknown), RET_UNSUPPORTED)
     assert_eq(pop_command(), unknown)
     test_cmd_free(unknown)
 
@@ -828,4 +842,43 @@ async test "handle_command reports unknown and undecodable commands" {
     assert_eq(pop_command(), bad_event)
     test_cmd_free(bad_event)
   })
+}
+
+///|
+async test "event current count propagates entity count errors" {
+  let participant = @runtime.DdsParticipant::new_ddsi(
+    "/test", "event_error_node",
+  ).unwrap()
+  let publisher = participant
+    .create_publisher(
+      @rmw.PublisherOptions::new(
+        "/event_error_topic",
+        "std_msgs/msg/String",
+        "",
+        @rmw.Qos::reliable(depth=4),
+      ),
+    )
+    .unwrap()
+  let state = RmwState::new()
+  state.publishers.set(7L, { node_id: 1L, handle: publisher, closed: false, })
+  let event = EventState::{
+    node_id: 1L,
+    kind: EventPublisher,
+    entity_id: 7L,
+    last_count: 0,
+    total_count: 0,
+    closed: false,
+  }
+  state.events.set(8L, event)
+  // Closing the participant leaves the state entry open while the handle's
+  // count query fails; the event APIs must surface that error.
+  participant.close().unwrap()
+  match event_current_count(state, event) {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("event_current_count must propagate count errors")
+  }
+  match event_is_ready(state, 8L) {
+    Err(error) => assert_eq(error.kind(), InvalidState)
+    Ok(_) => fail("event_is_ready must propagate count errors")
+  }
 }

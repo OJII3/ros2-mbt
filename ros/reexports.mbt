@@ -53,12 +53,7 @@ pub using @discovery {
 }
 
 ///|
-pub using @std_msgs {
-  Header_TYPE_HASH,
-  STD_MSGS_STRING_TYPE_HASH,
-  type Header,
-  type StringMessage,
-}
+pub using @std_msgs {Header_TYPE_HASH, type Header, type StringMessage}
 
 ///|
 pub using @builtin_interfaces {

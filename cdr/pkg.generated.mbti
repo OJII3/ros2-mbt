@@ -55,7 +55,6 @@ pub struct Writer {
   // private fields
 }
 pub fn Writer::align_to(Self, Int32) -> Unit
-pub fn Writer::finish(Self) -> Result[Unit, @errors.RosError]
 pub fn Writer::flush(Self) -> Result[Unit, @errors.RosError]
 pub fn Writer::length(Self) -> Int32
 pub fn Writer::new() -> Self

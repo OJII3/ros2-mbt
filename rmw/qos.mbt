@@ -325,14 +325,6 @@ pub fn Qos::default() -> Qos {
 }
 
 ///|
-/// The ROS 2 system default profile.
-///
-/// ROS 2's actual `SYSTEM_DEFAULT` QoS profile is implementation-defined.
-pub fn Qos::system_default() -> Qos {
-  Qos::default()
-}
-
-///|
 pub fn Qos::reliable(depth~ : Int32 = 10) -> Qos {
   Qos::new(Reliable, Volatile, KeepLast, depth)
 }

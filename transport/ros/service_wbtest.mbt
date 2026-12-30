@@ -3,7 +3,7 @@ async test "service client/server call over runtime handles" {
   @async.with_timeout(10000, async fn() {
     let server_node = test_node(20U, "/service", "server")
     let client_node = test_node(20U, "/service", "client")
-    let service_type = test_add_two_ints_service_type()
+    let service_type = test_add_two_ints_service_type(service_type_hash="")
     let executor = Executor::new()
     executor.add_node(server_node).unwrap()
     executor.add_node(client_node).unwrap()
@@ -45,7 +45,7 @@ async test "service raw request, take_request, respond, and validation" {
   @async.with_timeout(10000, async fn() {
     let server_node = test_node(21U, "/service_raw", "server")
     let client_node = test_node(21U, "/service_raw", "client")
-    let service_type = test_add_two_ints_service_type()
+    let service_type = test_add_two_ints_service_type(service_type_hash="")
     let executor = Executor::new()
     executor.add_node(server_node).unwrap()
     executor.add_node(client_node).unwrap()
@@ -59,8 +59,12 @@ async test "service raw request, take_request, respond, and validation" {
       test_wait_executor_running(executor)
       let server = server_node.create_service_server_for(service_type).unwrap()
       let client = client_node.create_service_client_for(service_type).unwrap()
-      assert_true(test_wait_until(fn() { client.matched_server_count() > 0 }))
-      assert_true(test_wait_until(fn() { server.matched_client_count() > 0 }))
+      assert_true(
+        test_wait_until(fn() { client.matched_server_count().unwrap() > 0 }),
+      )
+      assert_true(
+        test_wait_until(fn() { server.matched_client_count().unwrap() > 0 }),
+      )
       let token = client.request(b"raw request").unwrap()
       let mut taken : (Bytes, @rmw.RequestToken)? = None
       assert_true(
@@ -126,7 +130,7 @@ async test "service raw request, take_request, respond, and validation" {
 async test "service call times out without a matched server" {
   @async.with_timeout(10000, async fn() {
     let node = test_node(22U, "/service_timeout", "client")
-    let service_type = test_add_two_ints_service_type()
+    let service_type = test_add_two_ints_service_type(service_type_hash="")
     let executor = Executor::new()
     executor.add_node(node).unwrap()
     let mut spin_done = false
@@ -164,7 +168,7 @@ async test "service call times out waiting for a response" {
   @async.with_timeout(10000, async fn() {
     let server_node = test_node(27U, "/service_response_timeout", "server")
     let client_node = test_node(27U, "/service_response_timeout", "client")
-    let service_type = test_add_two_ints_service_type()
+    let service_type = test_add_two_ints_service_type(service_type_hash="")
     let executor = Executor::new()
     executor.add_node(server_node).unwrap()
     executor.add_node(client_node).unwrap()
@@ -180,7 +184,9 @@ async test "service call times out waiting for a response" {
       let client = client_node
         .create_service_client_for(service_type, timeout_ms=100)
         .unwrap()
-      assert_true(test_wait_until(fn() { client.matched_server_count() > 0 }))
+      assert_true(
+        test_wait_until(fn() { client.matched_server_count().unwrap() > 0 }),
+      )
       let started = @async.now()
       match client.call(service_type, { a: 1L, b: 2L, }) {
         Ok(_) => fail("the service call succeeded without a response")
@@ -204,7 +210,7 @@ async test "service call times out waiting for a response" {
 async test "service call wakes when the client closes" {
   @async.with_timeout(10000, async fn() {
     let node = test_node(23U, "/service_close", "client")
-    let service_type = test_add_two_ints_service_type()
+    let service_type = test_add_two_ints_service_type(service_type_hash="")
     let executor = Executor::new()
     executor.add_node(node).unwrap()
     let mut spin_done = false
@@ -266,7 +272,7 @@ async test "service client waits when only the request side matches" {
   @async.with_timeout(15000, async fn() {
     let client_node = test_node(24U, "/service_request_only", "client")
     let probe_node = test_node(24U, "/service_request_only", "probe")
-    let service_type = test_add_two_ints_service_type()
+    let service_type = test_add_two_ints_service_type(service_type_hash="")
     let service = service_type.service()
     let executor = Executor::new()
     executor.add_node(client_node).unwrap()
@@ -305,7 +311,7 @@ async test "service client waits when only the request side matches" {
           }
         }),
       )
-      assert_eq(client.matched_server_count(), 0)
+      assert_eq(client.matched_server_count(), Ok(0))
       raw_request_result = client.request(b"raw request")
       call_result = client.call(service_type, { a: 1L, b: 2L, })
       ignore(client.close())
@@ -338,7 +344,7 @@ async test "service server ignores requests until the response side matches" {
     let server_node = test_node(25U, "/service_response_only", "server")
     let client_node = test_node(25U, "/service_response_only", "client")
     let probe_node = test_node(25U, "/service_response_only", "probe")
-    let service_type = test_add_two_ints_service_type()
+    let service_type = test_add_two_ints_service_type(service_type_hash="")
     let service = service_type.service()
     let executor = Executor::new()
     executor.add_node(server_node).unwrap()
@@ -376,12 +382,14 @@ async test "service server ignores requests until the response side matches" {
           }
         }),
       )
-      assert_eq(server.matched_client_count(), 0)
+      assert_eq(server.matched_client_count(), Ok(0))
       probe_publisher.publish(b"raw request").unwrap()
       @async.sleep(100)
       unmatched_take = server.take_request()
       let client = client_node.create_service_client_for(service_type).unwrap()
-      assert_true(test_wait_until(fn() { server.matched_client_count() > 0 }))
+      assert_true(
+        test_wait_until(fn() { server.matched_client_count().unwrap() > 0 }),
+      )
       matched_take = server.take_request()
       ignore(client.close())
       ignore(server.close())
@@ -410,7 +418,7 @@ async test "service call timeout cancels the token and a late response does not 
   @async.with_timeout(10000, async fn() {
     let server_node = test_node(28U, "/service_late_response", "server")
     let client_node = test_node(28U, "/service_late_response", "client")
-    let service_type = test_add_two_ints_service_type()
+    let service_type = test_add_two_ints_service_type(service_type_hash="")
     let executor = Executor::new()
     executor.add_node(server_node).unwrap()
     executor.add_node(client_node).unwrap()
@@ -434,8 +442,12 @@ async test "service call timeout cancels the token and a late response does not 
       let client = client_node
         .create_service_client_for(service_type, timeout_ms=200)
         .unwrap()
-      assert_true(test_wait_until(fn() { client.matched_server_count() > 0 }))
-      assert_true(test_wait_until(fn() { server.matched_client_count() > 0 }))
+      assert_true(
+        test_wait_until(fn() { client.matched_server_count().unwrap() > 0 }),
+      )
+      assert_true(
+        test_wait_until(fn() { server.matched_client_count().unwrap() > 0 }),
+      )
       group.spawn_bg() <| () => {
         let (_, first_token) = server.receive_request_for(service_type).unwrap()
         @async.sleep(400)
@@ -471,7 +483,7 @@ async test "service respond failure keeps the pending request for a retry" {
   @async.with_timeout(10000, async fn() {
     let server_node = test_node(29U, "/service_respond_retry", "server")
     let client_node = test_node(29U, "/service_respond_retry", "client")
-    let service_type = test_add_two_ints_service_type()
+    let service_type = test_add_two_ints_service_type(service_type_hash="")
     let executor = Executor::new()
     executor.add_node(server_node).unwrap()
     executor.add_node(client_node).unwrap()
@@ -485,8 +497,12 @@ async test "service respond failure keeps the pending request for a retry" {
       test_wait_executor_running(executor)
       let server = server_node.create_service_server_for(service_type).unwrap()
       let client = client_node.create_service_client_for(service_type).unwrap()
-      assert_true(test_wait_until(fn() { client.matched_server_count() > 0 }))
-      assert_true(test_wait_until(fn() { server.matched_client_count() > 0 }))
+      assert_true(
+        test_wait_until(fn() { client.matched_server_count().unwrap() > 0 }),
+      )
+      assert_true(
+        test_wait_until(fn() { server.matched_client_count().unwrap() > 0 }),
+      )
       let _token = client.request(b"raw request").unwrap()
       let mut taken : (Bytes, @rmw.RequestToken)? = None
       assert_true(
@@ -502,7 +518,9 @@ async test "service respond failure keeps the pending request for a retry" {
       )
       let (_, server_token) = taken.unwrap()
       client.close().unwrap()
-      assert_true(test_wait_until(fn() { server.matched_client_count() == 0 }))
+      assert_true(
+        test_wait_until(fn() { server.matched_client_count().unwrap() == 0 }),
+      )
       match server.respond(server_token, b"response") {
         Err(error) => assert_eq(error.kind(), InvalidState)
         Ok(_) => fail("responding without a matched client must fail")
@@ -510,7 +528,9 @@ async test "service respond failure keeps the pending request for a retry" {
       let retry_client = client_node
         .create_service_client_for(service_type)
         .unwrap()
-      assert_true(test_wait_until(fn() { server.matched_client_count() > 0 }))
+      assert_true(
+        test_wait_until(fn() { server.matched_client_count().unwrap() > 0 }),
+      )
       server.respond(server_token, b"response").unwrap()
       match server.respond(server_token, b"response again") {
         Err(error) => assert_eq(error.kind(), InvalidArgument)
@@ -534,7 +554,7 @@ async test "service server discard_request releases a taken request token" {
   @async.with_timeout(10000, async fn() {
     let server_node = test_node(30U, "/service_discard", "server")
     let client_node = test_node(30U, "/service_discard", "client")
-    let service_type = test_add_two_ints_service_type()
+    let service_type = test_add_two_ints_service_type(service_type_hash="")
     let executor = Executor::new()
     executor.add_node(server_node).unwrap()
     executor.add_node(client_node).unwrap()
@@ -548,8 +568,12 @@ async test "service server discard_request releases a taken request token" {
       test_wait_executor_running(executor)
       let server = server_node.create_service_server_for(service_type).unwrap()
       let client = client_node.create_service_client_for(service_type).unwrap()
-      assert_true(test_wait_until(fn() { client.matched_server_count() > 0 }))
-      assert_true(test_wait_until(fn() { server.matched_client_count() > 0 }))
+      assert_true(
+        test_wait_until(fn() { client.matched_server_count().unwrap() > 0 }),
+      )
+      assert_true(
+        test_wait_until(fn() { server.matched_client_count().unwrap() > 0 }),
+      )
       let _token = client.request(b"discard request").unwrap()
       let mut taken : (Bytes, @rmw.RequestToken)? = None
       assert_true(
@@ -613,7 +637,7 @@ async test "service server rejects a take while the pending queue is full withou
   @async.with_timeout(10000, async fn() {
     let server_node = test_node(37U, "/service_pending_full", "server")
     let client_node = test_node(37U, "/service_pending_full", "client")
-    let service_type = test_add_two_ints_service_type()
+    let service_type = test_add_two_ints_service_type(service_type_hash="")
     let executor = Executor::new()
     executor.add_node(server_node).unwrap()
     executor.add_node(client_node).unwrap()
@@ -627,8 +651,12 @@ async test "service server rejects a take while the pending queue is full withou
       test_wait_executor_running(executor)
       let server = server_node.create_service_server_for(service_type).unwrap()
       let client = client_node.create_service_client_for(service_type).unwrap()
-      assert_true(test_wait_until(fn() { client.matched_server_count() > 0 }))
-      assert_true(test_wait_until(fn() { server.matched_client_count() > 0 }))
+      assert_true(
+        test_wait_until(fn() { client.matched_server_count().unwrap() > 0 }),
+      )
+      assert_true(
+        test_wait_until(fn() { server.matched_client_count().unwrap() > 0 }),
+      )
       let _capacity_token = client.request(b"capacity request").unwrap()
       for index in 0..<64 {
         let token = @rmw.RequestToken::new(
@@ -676,7 +704,7 @@ async test "service receive_request_for discards an undecodable request" {
   @async.with_timeout(10000, async fn() {
     let server_node = test_node(38U, "/service_decode_discard", "server")
     let client_node = test_node(38U, "/service_decode_discard", "client")
-    let service_type = test_add_two_ints_service_type()
+    let service_type = test_add_two_ints_service_type(service_type_hash="")
     let executor = Executor::new()
     executor.add_node(server_node).unwrap()
     executor.add_node(client_node).unwrap()
@@ -690,8 +718,12 @@ async test "service receive_request_for discards an undecodable request" {
       test_wait_executor_running(executor)
       let server = server_node.create_service_server_for(service_type).unwrap()
       let client = client_node.create_service_client_for(service_type).unwrap()
-      assert_true(test_wait_until(fn() { client.matched_server_count() > 0 }))
-      assert_true(test_wait_until(fn() { server.matched_client_count() > 0 }))
+      assert_true(
+        test_wait_until(fn() { client.matched_server_count().unwrap() > 0 }),
+      )
+      assert_true(
+        test_wait_until(fn() { server.matched_client_count().unwrap() > 0 }),
+      )
       let _bad_token = client.request(b"\xff\xff\xff").unwrap()
       match server.receive_request_for(service_type) {
         Err(error) => assert_eq(error.kind(), InvalidData)

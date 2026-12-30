@@ -68,6 +68,7 @@ fn RosActionServer::create(
         action.send_goal_service(),
         type_hashes.send_goal_request(),
         type_hashes.send_goal_response(),
+        service_type_hash="",
       ),
     ) {
     Ok(value) => value
@@ -79,6 +80,7 @@ fn RosActionServer::create(
         action.get_result_service(),
         type_hashes.get_result_request(),
         type_hashes.get_result_response(),
+        service_type_hash="",
       ),
     ) {
     Ok(value) => value
@@ -93,6 +95,7 @@ fn RosActionServer::create(
         action.cancel_goal_service(),
         type_hashes.cancel_goal_request(),
         type_hashes.cancel_goal_response(),
+        service_type_hash="",
       ),
     ) {
     Ok(value) => value
@@ -263,8 +266,10 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(
   if self.ensure_action_type(action_type) is Err(message) {
     return Err(message)
   }
-  if !ros_service_server_has_bidirectional_match(self.send_goal_server) {
-    return Ok(None)
+  match ros_service_server_has_bidirectional_match(self.send_goal_server) {
+    Ok(true) => ()
+    Ok(false) => return Ok(None)
+    Err(message) => return Err(message)
   }
   if self.send_goal_pending.is_full() {
     return Err(
@@ -312,8 +317,10 @@ pub fn RosActionServer::take_send_goal_request_payload(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  if !ros_service_server_has_bidirectional_match(self.send_goal_server) {
-    return Ok(None)
+  match ros_service_server_has_bidirectional_match(self.send_goal_server) {
+    Ok(true) => ()
+    Ok(false) => return Ok(None)
+    Err(message) => return Err(message)
   }
   if self.send_goal_pending.is_full() {
     return Err(
@@ -555,8 +562,10 @@ pub fn RosActionServer::take_get_result_request_payload(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  if !ros_service_server_has_bidirectional_match(self.get_result_server) {
-    return Ok(None)
+  match ros_service_server_has_bidirectional_match(self.get_result_server) {
+    Ok(true) => ()
+    Ok(false) => return Ok(None)
+    Err(message) => return Err(message)
   }
   if self.get_result_pending.is_full() {
     return Err(
@@ -651,8 +660,10 @@ pub fn RosActionServer::take_cancel_goal_request(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  if !ros_service_server_has_bidirectional_match(self.cancel_goal_server) {
-    return Ok(None)
+  match ros_service_server_has_bidirectional_match(self.cancel_goal_server) {
+    Ok(true) => ()
+    Ok(false) => return Ok(None)
+    Err(message) => return Err(message)
   }
   if self.cancel_goal_pending.is_full() {
     return Err(

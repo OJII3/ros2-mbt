@@ -20,11 +20,6 @@ fn RmwState::alloc_id(self : RmwState) -> Int64 {
 }
 
 ///|
-fn decode_bytes(bytes : Bytes) -> String {
-  @utf8.decode_lossy(bytes)
-}
-
-///|
 fn set_error(cmd : Int64, message : String) -> Unit {
   cmd_set_error(cmd, @utf8.encode(message))
 }
@@ -679,49 +674,56 @@ fn cmd_client_matched_count(
 }
 
 ///|
-fn event_current_count(state : RmwState, event : EventState) -> Int32? {
+fn event_current_count(
+  state : RmwState,
+  event : EventState,
+) -> Result[Int32?, @errors.RosError] {
   if event.closed {
-    return None
+    return Ok(None)
   }
   match event.kind {
     EventPublisher =>
       match state.publishers.get(event.entity_id) {
         Some(publisher) =>
           if publisher.closed {
-            None
+            Ok(None)
           } else {
             match publisher.handle.subscriber_count() {
-              Ok(count) => Some(count)
-              Err(_) => None
+              Ok(count) => Ok(Some(count))
+              Err(error) => Err(error)
             }
           }
-        None => None
+        None => Ok(None)
       }
     EventSubscription =>
       match state.subscriptions.get(event.entity_id) {
         Some(subscription) =>
           if subscription.closed {
-            None
+            Ok(None)
           } else {
             match subscription.handle.matched_publication_count() {
-              Ok(count) => Some(count)
-              Err(_) => None
+              Ok(count) => Ok(Some(count))
+              Err(error) => Err(error)
             }
           }
-        None => None
+        None => Ok(None)
       }
   }
 }
 
 ///|
-fn event_is_ready(state : RmwState, event_id : Int64) -> Bool {
+fn event_is_ready(
+  state : RmwState,
+  event_id : Int64,
+) -> Result[Bool, @errors.RosError] {
   match state.events.get(event_id) {
     Some(event) =>
       match event_current_count(state, event) {
-        Some(current) => current != event.last_count
-        None => false
+        Ok(Some(current)) => Ok(current != event.last_count)
+        Ok(None) => Ok(false)
+        Err(error) => Err(error)
       }
-    None => false
+    None => Ok(false)
   }
 }
 
@@ -735,7 +737,6 @@ fn cmd_create_event(
   cmd : Int64,
   args : CreateEventArgs,
 ) -> Unit {
-  ignore(args.event_type)
   match state.nodes.get(args.node_id) {
     Some(node) =>
       if node.closed {
@@ -756,9 +757,13 @@ fn cmd_create_event(
     closed: false,
   }
   let count = match event_current_count(state, event) {
-    Some(value) => value
-    None => {
+    Ok(Some(value)) => value
+    Ok(None) => {
       fail_message(cmd, "the event entity is not available")
+      return
+    }
+    Err(error) => {
+      fail_command(cmd, error)
       return
     }
   }
@@ -790,7 +795,7 @@ fn cmd_take_event(state : RmwState, cmd : Int64, args : TakeEventArgs) -> Unit {
   match state.events.get(args.event_id) {
     Some(event) =>
       match event_current_count(state, event) {
-        Some(current) =>
+        Ok(Some(current)) =>
           if current != event.last_count {
             let delta = current - event.last_count
             let increase = if delta > 0 { delta } else { 0 }
@@ -804,7 +809,11 @@ fn cmd_take_event(state : RmwState, cmd : Int64, args : TakeEventArgs) -> Unit {
           } else {
             cmd_set_out_i64(cmd, 0, 0L)
           }
-        None => cmd_set_out_i64(cmd, 0, 0L)
+        Ok(None) => cmd_set_out_i64(cmd, 0, 0L)
+        Err(error) => {
+          fail_command(cmd, error)
+          return
+        }
       }
     None => {
       fail_message(cmd, "unknown event")
@@ -1386,7 +1395,13 @@ async fn run_wait_with_events(
   while true {
     let event_ready : Array[Bool] = []
     for id in event_ids {
-      event_ready.push(event_is_ready(state, id))
+      match event_is_ready(state, id) {
+        Ok(ready) => event_ready.push(ready)
+        Err(error) => {
+          fail_command(cmd, error)
+          return
+        }
+      }
     }
     let check = match waitset.wait(timeout_ms=0) {
       Ok(result) => result
@@ -1438,8 +1453,13 @@ async fn run_wait_with_events(
         if result.timed_out() {
           let mut ready_now = false
           for id in event_ids {
-            if event_is_ready(state, id) {
-              ready_now = true
+            match event_is_ready(state, id) {
+              Ok(true) => ready_now = true
+              Ok(false) => ()
+              Err(error) => {
+                fail_command(cmd, error)
+                return
+              }
             }
           }
           if !ready_now {
@@ -1516,7 +1536,6 @@ async fn handle_command(
     CreateEvent(args) => cmd_create_event(state, cmd, args)
     DestroyEvent(args) => cmd_destroy_event(state, cmd, args)
     TakeEvent(args) => cmd_take_event(state, cmd, args)
-    UnknownOp => fail_message(cmd, "unsupported RMW command")
   }
 }
 

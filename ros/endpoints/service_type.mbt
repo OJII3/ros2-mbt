@@ -11,7 +11,7 @@ pub fn[Req, Res] RosServiceType::new(
   service : RosService,
   request_type : @message_type.RosMessageType[Req],
   response_type : @message_type.RosMessageType[Res],
-  service_type_hash~ : String = "",
+  service_type_hash~ : String,
 ) -> Result[RosServiceType[Req, Res], @errors.RosError] {
   if request_type.identity() != service.request_identity() {
     return Err(
@@ -45,8 +45,8 @@ pub fn[Req, Res] RosServiceType::from_name(
   service_name : String,
   request_type : @message_type.RosMessageType[Req],
   response_type : @message_type.RosMessageType[Res],
+  service_type_hash~ : String,
   interface_namespace~ : String = "srv",
-  service_type_hash~ : String = "",
 ) -> Result[RosServiceType[Req, Res], @errors.RosError] {
   let service = match
     RosService::from_name(

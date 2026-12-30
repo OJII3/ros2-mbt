@@ -158,8 +158,8 @@ test "Graph queries mirror rmw graph operations" {
   assert_eq(clients.length(), 1)
   assert_eq(clients[0].kind(), Client)
   assert_eq(clients[0].node_name(), "talker")
-  assert_eq(clients[0].reader_gid(), test_gid(4))
-  assert_eq(clients[0].writer_gid(), test_gid(5))
+  assert_eq(clients[0].reader_gid(), Some(test_gid(4)))
+  assert_eq(clients[0].writer_gid(), Some(test_gid(5)))
   assert_eq(clients[0].endpoint_gids(), [test_gid(4), test_gid(5)])
   let servers = graph.services_info_by_service("/add_two_ints")
   assert_eq(servers.length(), 1)
@@ -339,8 +339,8 @@ test "Graph service replacement matches either side and ignores empty removals" 
   assert_eq(graph.service_endpoints().length(), 1)
   assert_eq(graph.count_clients("/service_c"), 0)
   assert_eq(graph.count_clients("/service_d"), 1)
-  assert_eq(graph.service_endpoints()[0].reader_gid(), test_gid(4))
-  assert_eq(graph.service_endpoints()[0].writer_gid(), test_gid(1))
+  assert_eq(graph.service_endpoints()[0].reader_gid(), Some(test_gid(4)))
+  assert_eq(graph.service_endpoints()[0].writer_gid(), Some(test_gid(1)))
   let endpoints_before = graph.endpoints()
   let services_before = graph.service_endpoints()
   let nodes_before = graph.node_names()
@@ -810,9 +810,9 @@ test "ServiceEndpointInfo supports one-endpoint services and defensive copies" {
   assert_eq(info.endpoint_gids().length(), 1)
   assert_eq(info.qos_profiles().length(), 1)
   assert_eq(info.qos_profiles()[0], Qos::reliable())
-  assert_eq(info.reader_gid(), test_gid(1))
-  assert_eq(info.writer_gid(), test_empty_gid())
-  assert_eq(info.qos(), Qos::reliable())
+  assert_eq(info.reader_gid(), Some(test_gid(1)))
+  assert_eq(info.writer_gid(), None)
+  assert_eq(info.qos(), Some(Qos::reliable()))
 
   let returned_gids = info.endpoint_gids()
   returned_gids.clear()
@@ -820,7 +820,7 @@ test "ServiceEndpointInfo supports one-endpoint services and defensive copies" {
   returned_profiles.clear()
   assert_eq(info.endpoint_gids().length(), 1)
   assert_eq(info.qos_profiles().length(), 1)
-  assert_eq(info.reader_gid(), test_gid(1))
+  assert_eq(info.reader_gid(), Some(test_gid(1)))
 
   let graph = Graph::new().add_service_endpoint(info).unwrap()
   assert_eq(graph.count_services("/one_endpoint"), 1)
@@ -843,11 +843,11 @@ test "ServiceEndpointInfo default accessors when metadata is empty" {
     [],
     [],
   )
-  assert_eq(info.reader_gid(), test_empty_gid())
-  assert_eq(info.writer_gid(), test_empty_gid())
+  assert_eq(info.reader_gid(), None)
+  assert_eq(info.writer_gid(), None)
   assert_eq(info.endpoint_gids().length(), 0)
   assert_eq(info.qos_profiles().length(), 0)
-  assert_eq(info.qos(), Qos::default())
+  assert_eq(info.qos(), None)
 }
 
 ///|

@@ -32,6 +32,7 @@ fn core_service_test_options() -> @rmw.ServiceOptions {
     "",
     "",
     @rmw.Qos::services_default(),
+    service_type_hash="",
   )
 }
 
@@ -534,6 +535,7 @@ test "DdsCore service options and unknown ids are validated" {
     "",
     "",
     @rmw.Qos::reliable(depth=4),
+    service_type_hash="",
   )
   match peer.core.create_client(bad_qos, 0L) {
     Err(error) => assert_eq(error.kind(), Unsupported)
@@ -545,6 +547,7 @@ test "DdsCore service options and unknown ids are validated" {
     "",
     "",
     @rmw.Qos::new(Reliable, Volatile, KeepLast, 1000),
+    service_type_hash="",
   )
   match peer.core.create_client(parameters_options, 0L) {
     Ok(_) => ()
@@ -557,6 +560,7 @@ test "DdsCore service options and unknown ids are validated" {
     "not-a-rihs01-hash",
     "",
     @rmw.Qos::services_default(),
+    service_type_hash="",
   )
   match peer.core.create_service(bad_hash, 0L) {
     Err(error) => assert_eq(error.kind(), InvalidArgument)
@@ -568,6 +572,7 @@ test "DdsCore service options and unknown ids are validated" {
     "",
     "",
     @rmw.Qos::services_default(),
+    service_type_hash="",
   )
   match peer.core.create_client(bad_type, 0L) {
     Err(error) => assert_eq(error.kind(), InvalidArgument)
@@ -579,6 +584,7 @@ test "DdsCore service options and unknown ids are validated" {
     "",
     "",
     @rmw.Qos::services_default(),
+    service_type_hash="",
   )
   match peer.core.create_service(bad_name, 0L) {
     Err(error) => assert_eq(error.kind(), InvalidArgument)
@@ -1098,7 +1104,12 @@ test "DdsCore service endpoints accept finite lifespan and keep profile limits" 
     @rmw.Duration::from_seconds(1),
   )
   let options = @rmw.ServiceOptions::new(
-    "/finite_lifespan_service", "example_interfaces/srv/AddTwoInts", "", "", qos,
+    "/finite_lifespan_service",
+    "example_interfaces/srv/AddTwoInts",
+    "",
+    "",
+    qos,
+    service_type_hash="",
   )
   let client_id = client.core.create_client(options, 0L).unwrap()
   let service_id = server.core.create_service(options, 0L).unwrap()
@@ -1120,6 +1131,7 @@ test "DdsCore service endpoints accept finite lifespan and keep profile limits" 
     "",
     "",
     @rmw.Qos::services_default().with_depth(11),
+    service_type_hash="",
   )
   match server.core.create_service(bad_options, 0L) {
     Err(error) => assert_eq(error.kind(), Unsupported)
@@ -1152,7 +1164,12 @@ test "DdsCore service finite lifespan drops expired requests and responses" {
     @rmw.Duration::from_seconds(1),
   )
   let options = @rmw.ServiceOptions::new(
-    "/finite_lifespan_service", "example_interfaces/srv/AddTwoInts", "", "", qos,
+    "/finite_lifespan_service",
+    "example_interfaces/srv/AddTwoInts",
+    "",
+    "",
+    qos,
+    service_type_hash="",
   )
   let client_id = client.core.create_client(options, 0L).unwrap()
   let service_id = server.core.create_service(options, 0L).unwrap()
@@ -1216,7 +1233,12 @@ test "DdsCore service lifespan prunes queues at query time and schedules deadlin
     @rmw.Duration::new(0UL, 500_000_000UL),
   )
   let options = @rmw.ServiceOptions::new(
-    "/finite_lifespan_service", "example_interfaces/srv/AddTwoInts", "", "", qos,
+    "/finite_lifespan_service",
+    "example_interfaces/srv/AddTwoInts",
+    "",
+    "",
+    qos,
+    service_type_hash="",
   )
   let client_id = client.core.create_client(options, 0L).unwrap()
   let service_id = server.core.create_service(options, 0L).unwrap()

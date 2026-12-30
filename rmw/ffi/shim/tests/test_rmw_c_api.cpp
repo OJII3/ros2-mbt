@@ -19,6 +19,8 @@
 #include <std_msgs/msg/string.h>
 #include <std_msgs/msg/string.hpp>
 
+#include <example_interfaces/srv/add_two_ints.hpp>
+
 namespace
 {
 
@@ -52,6 +54,12 @@ const rosidl_message_type_support_t * string_type_support()
     rosidl_typesupport_cpp, std_msgs, msg, String)();
 }
 
+const rosidl_service_type_support_t * add_two_ints_type_support()
+{
+  return ROSIDL_TYPESUPPORT_INTERFACE__SERVICE_SYMBOL_NAME(
+    rosidl_typesupport_cpp, example_interfaces, srv, AddTwoInts)();
+}
+
 rmw_qos_profile_t explicit_qos()
 {
   rmw_qos_profile_t qos = rmw_qos_profile_default;
@@ -59,20 +67,115 @@ rmw_qos_profile_t explicit_qos()
   return qos;
 }
 
+void check_qos_rejected_by_creation_apis(
+  rmw_node_t * node,
+  const rosidl_message_type_support_t * ts,
+  const rosidl_service_type_support_t * service_ts,
+  const char * name,
+  const rmw_qos_profile_t & qos)
+{
+  rmw_publisher_options_t publisher_options = rmw_get_default_publisher_options();
+  rmw_publisher_t * publisher = rmw_create_publisher(
+    node, ts, name, &qos, &publisher_options);
+  CHECK(publisher == nullptr);
+  if (publisher != nullptr) {
+    CHECK_RMW(rmw_destroy_publisher(node, publisher));
+  } else {
+    rcutils_reset_error();
+  }
+
+  rmw_subscription_options_t subscription_options =
+    rmw_get_default_subscription_options();
+  rmw_subscription_t * subscription = rmw_create_subscription(
+    node, ts, name, &qos, &subscription_options);
+  CHECK(subscription == nullptr);
+  if (subscription != nullptr) {
+    CHECK_RMW(rmw_destroy_subscription(node, subscription));
+  } else {
+    rcutils_reset_error();
+  }
+
+  rmw_service_t * service = rmw_create_service(
+    node, service_ts, name, &qos);
+  CHECK(service == nullptr);
+  if (service != nullptr) {
+    CHECK_RMW(rmw_destroy_service(node, service));
+  } else {
+    rcutils_reset_error();
+  }
+
+  rmw_client_t * client = rmw_create_client(
+    node, service_ts, name, &qos);
+  CHECK(client == nullptr);
+  if (client != nullptr) {
+    CHECK_RMW(rmw_destroy_client(node, client));
+  } else {
+    rcutils_reset_error();
+  }
+}
+
 void test_qos_normalization(
   rmw_node_t * node,
-  const rosidl_message_type_support_t * ts)
+  const rosidl_message_type_support_t * ts,
+  const rosidl_service_type_support_t * service_ts)
 {
-  rmw_qos_profile_t qos = rmw_qos_profile_default;
-  qos.reliability = static_cast<rmw_qos_reliability_policy_t>(99);
-  qos.durability = static_cast<rmw_qos_durability_policy_t>(77);
-  qos.history = static_cast<rmw_qos_history_policy_t>(55);
-  qos.depth = 0;
+  rmw_publisher_options_t publisher_options = rmw_get_default_publisher_options();
+
+  rmw_qos_profile_t unknown = rmw_qos_profile_default;
+  unknown.reliability = static_cast<rmw_qos_reliability_policy_t>(99);
+  unknown.durability = static_cast<rmw_qos_durability_policy_t>(77);
+  unknown.history = static_cast<rmw_qos_history_policy_t>(55);
+  unknown.liveliness = static_cast<rmw_qos_liveliness_policy_t>(44);
+  check_qos_rejected_by_creation_apis(
+    node, ts, service_ts, "/qos_unknown_policy", unknown);
+
+  rmw_qos_profile_t bad_reliability = rmw_qos_profile_default;
+  bad_reliability.reliability =
+    static_cast<rmw_qos_reliability_policy_t>(99);
+  check_qos_rejected_by_creation_apis(
+    node, ts, service_ts, "/qos_bad_reliability", bad_reliability);
+
+  rmw_qos_profile_t bad_durability = rmw_qos_profile_default;
+  bad_durability.durability =
+    static_cast<rmw_qos_durability_policy_t>(77);
+  check_qos_rejected_by_creation_apis(
+    node, ts, service_ts, "/qos_bad_durability", bad_durability);
+
+  rmw_qos_profile_t bad_history = rmw_qos_profile_default;
+  bad_history.history = static_cast<rmw_qos_history_policy_t>(55);
+  check_qos_rejected_by_creation_apis(
+    node, ts, service_ts, "/qos_bad_history", bad_history);
+
+  rmw_qos_profile_t bad_liveliness = rmw_qos_profile_default;
+  bad_liveliness.liveliness =
+    static_cast<rmw_qos_liveliness_policy_t>(44);
+  check_qos_rejected_by_creation_apis(
+    node, ts, service_ts, "/qos_bad_liveliness", bad_liveliness);
+
+  rmw_qos_profile_t best_available_reliability = rmw_qos_profile_default;
+  best_available_reliability.reliability =
+    RMW_QOS_POLICY_RELIABILITY_BEST_AVAILABLE;
+  check_qos_rejected_by_creation_apis(
+    node, ts, service_ts, "/qos_best_available_reliability",
+    best_available_reliability);
+
+  rmw_qos_profile_t best_available_durability = rmw_qos_profile_default;
+  best_available_durability.durability =
+    RMW_QOS_POLICY_DURABILITY_BEST_AVAILABLE;
+  check_qos_rejected_by_creation_apis(
+    node, ts, service_ts, "/qos_best_available_durability",
+    best_available_durability);
+
+  rmw_qos_profile_t best_available_liveliness = rmw_qos_profile_default;
+  best_available_liveliness.liveliness =
+    RMW_QOS_POLICY_LIVELINESS_BEST_AVAILABLE;
+  check_qos_rejected_by_creation_apis(
+    node, ts, service_ts, "/qos_best_available_liveliness",
+    best_available_liveliness);
+
+  rmw_qos_profile_t qos = rmw_qos_profile_system_default;
   qos.lifespan.sec = 5;
   qos.lifespan.nsec = 7;
-  qos.liveliness = static_cast<rmw_qos_liveliness_policy_t>(44);
-  qos.avoid_ros_namespace_conventions = false;
-  rmw_publisher_options_t publisher_options = rmw_get_default_publisher_options();
   rmw_publisher_t * publisher = rmw_create_publisher(
     node, ts, "/qos_normalization", &qos, &publisher_options);
   CHECK(publisher != nullptr);
@@ -94,12 +197,13 @@ void test_qos_normalization(
   CHECK(!actual.avoid_ros_namespace_conventions);
   CHECK_RMW(rmw_destroy_publisher(node, publisher));
 
-  qos.avoid_ros_namespace_conventions = true;
-  rmw_publisher_t * rejected = rmw_create_publisher(
-    node, ts, "/qos_avoid_namespace", &qos, &publisher_options);
-  CHECK(rejected == nullptr);
-  if (rejected != nullptr) {
-    CHECK_RMW(rmw_destroy_publisher(node, rejected));
+  rmw_qos_profile_t avoid = explicit_qos();
+  avoid.avoid_ros_namespace_conventions = true;
+  rmw_publisher_t * rejected_avoid = rmw_create_publisher(
+    node, ts, "/qos_avoid_namespace", &avoid, &publisher_options);
+  CHECK(rejected_avoid == nullptr);
+  if (rejected_avoid != nullptr) {
+    CHECK_RMW(rmw_destroy_publisher(node, rejected_avoid));
   } else {
     rcutils_reset_error();
   }
@@ -192,6 +296,46 @@ void test_qos_compatibility()
       pub, sub, &compatibility, reason, sizeof(reason)));
   CHECK(compatibility == RMW_QOS_COMPATIBILITY_OK);
   CHECK(reason[0] == '\0');
+
+  rmw_qos_profile_t invalid_pub = explicit_qos();
+  invalid_pub.reliability = static_cast<rmw_qos_reliability_policy_t>(99);
+  compatibility = RMW_QOS_COMPATIBILITY_OK;
+  reason[0] = 'x';
+  CHECK(
+    rmw_qos_profile_check_compatible(
+      invalid_pub, explicit_qos(), &compatibility, reason, sizeof(reason)) ==
+    RMW_RET_INVALID_ARGUMENT);
+  rcutils_reset_error();
+
+  rmw_qos_profile_t invalid_sub = explicit_qos();
+  invalid_sub.durability = static_cast<rmw_qos_durability_policy_t>(77);
+  compatibility = RMW_QOS_COMPATIBILITY_OK;
+  reason[0] = 'x';
+  CHECK(
+    rmw_qos_profile_check_compatible(
+      explicit_qos(), invalid_sub, &compatibility, reason, sizeof(reason)) ==
+    RMW_RET_INVALID_ARGUMENT);
+  rcutils_reset_error();
+
+  invalid_pub = explicit_qos();
+  invalid_pub.history = static_cast<rmw_qos_history_policy_t>(55);
+  compatibility = RMW_QOS_COMPATIBILITY_OK;
+  reason[0] = 'x';
+  CHECK(
+    rmw_qos_profile_check_compatible(
+      invalid_pub, explicit_qos(), &compatibility, reason, sizeof(reason)) ==
+    RMW_RET_INVALID_ARGUMENT);
+  rcutils_reset_error();
+
+  invalid_sub = explicit_qos();
+  invalid_sub.liveliness = static_cast<rmw_qos_liveliness_policy_t>(44);
+  compatibility = RMW_QOS_COMPATIBILITY_OK;
+  reason[0] = 'x';
+  CHECK(
+    rmw_qos_profile_check_compatible(
+      explicit_qos(), invalid_sub, &compatibility, reason, sizeof(reason)) ==
+    RMW_RET_INVALID_ARGUMENT);
+  rcutils_reset_error();
 }
 
 void test_wait_timeout_and_guard_wake(
@@ -606,14 +750,17 @@ int main()
 
   const rosidl_message_type_support_t * ts = string_type_support();
   CHECK(ts != nullptr);
+  const rosidl_service_type_support_t * service_ts =
+    add_two_ints_type_support();
+  CHECK(service_ts != nullptr);
   rmw_node_t * node = rmw_create_node(&context, "c_api_node", "/test");
   CHECK(node != nullptr);
-  if (node == nullptr || ts == nullptr) {
+  if (node == nullptr || ts == nullptr || service_ts == nullptr) {
     rcutils_reset_error();
     return 1;
   }
 
-  test_qos_normalization(node, ts);
+  test_qos_normalization(node, ts, service_ts);
   test_qos_compatibility();
   test_declared_capabilities(node, ts);
 

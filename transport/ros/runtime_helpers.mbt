@@ -15,7 +15,7 @@ fn ros_service_options(
   service : @ros_endpoints.RosService,
   request_type_hash : String,
   response_type_hash : String,
-  service_type_hash~ : String = "",
+  service_type_hash~ : String,
 ) -> @rmw.ServiceOptions {
   @rmw.ServiceOptions::new(
     service.ros_name(),
@@ -58,7 +58,7 @@ fn ros_topic_subscription_options(
 ///|
 async fn ros_wait_for_graph_condition(
   participant : @runtime.DdsParticipant,
-  predicate : () -> Bool,
+  predicate : () -> Result[Bool, @errors.RosError],
   timeout_ms : Int32,
 ) -> Result[Unit, @errors.RosError] {
   if timeout_ms <= 0 {
@@ -68,9 +68,26 @@ async fn ros_wait_for_graph_condition(
       ),
     )
   }
-  match participant.wait_for_graph(fn(_graph) { predicate() }, timeout_ms~) {
-    Ok(_) => Ok(())
-    Err(message) => Err(message)
+  let mut predicate_error : @errors.RosError? = None
+  let result = participant.wait_for_graph(
+    fn(_graph) {
+      match predicate() {
+        Ok(value) => value
+        Err(message) => {
+          predicate_error = Some(message)
+          true
+        }
+      }
+    },
+    timeout_ms~,
+  )
+  match predicate_error {
+    Some(message) => Err(message)
+    None =>
+      match result {
+        Ok(_) => Ok(())
+        Err(message) => Err(message)
+      }
   }
 }
 
@@ -89,7 +106,7 @@ async fn ros_wait_for_client_ready(
     participant,
     fn() {
       if !client.is_active() {
-        return true
+        return Ok(true)
       }
       ros_client_has_bidirectional_match(client)
     },
@@ -132,7 +149,7 @@ fn ros_operation_timeout_error(
 ///|
 async fn ros_wait_for_graph_condition_until(
   participant : @runtime.DdsParticipant,
-  predicate : () -> Bool,
+  predicate : () -> Result[Bool, @errors.RosError],
   deadline : Int64,
   timeout_ms : Int32,
   label : String,
@@ -173,28 +190,32 @@ async fn ros_receive_response_until(
 }
 
 ///|
-fn ros_client_has_bidirectional_match(client : @runtime.ClientHandle) -> Bool {
+fn ros_client_has_bidirectional_match(
+  client : @runtime.ClientHandle,
+) -> Result[Bool, @errors.RosError] {
   match client.matched_server_count() {
-    Ok(count) => count > 0
-    Err(_) => false
+    Ok(count) => Ok(count > 0)
+    Err(message) => Err(message)
   }
 }
 
 ///|
 fn ros_service_server_has_bidirectional_match(
   server : @runtime.ServiceHandle,
-) -> Bool {
+) -> Result[Bool, @errors.RosError] {
   match server.matched_client_count() {
-    Ok(count) => count > 0
-    Err(_) => false
+    Ok(count) => Ok(count > 0)
+    Err(message) => Err(message)
   }
 }
 
 ///|
-fn ros_subscription_matched(subscription : @runtime.SubscriptionHandle) -> Bool {
+fn ros_subscription_matched(
+  subscription : @runtime.SubscriptionHandle,
+) -> Result[Bool, @errors.RosError] {
   match subscription.matched_publication_count() {
-    Ok(count) => count > 0
-    Err(_) => false
+    Ok(count) => Ok(count > 0)
+    Err(message) => Err(message)
   }
 }
 
@@ -211,10 +232,7 @@ async fn ros_wait_for_service_server_ready(
     }
     match server.matched_client_count() {
       Ok(count) => if count > 0 { return Ok(()) }
-      Err(_) =>
-        return Err(
-          @errors.RosError::invalid_state("the ROS service server is closed"),
-        )
+      Err(message) => return Err(message)
     }
     if participant.is_closed() {
       return Err(
@@ -233,10 +251,7 @@ async fn ros_wait_for_service_server_ready(
     }
     match server.matched_client_count() {
       Ok(count) => if count > 0 { return Ok(()) }
-      Err(_) =>
-        return Err(
-          @errors.RosError::invalid_state("the ROS service server is closed"),
-        )
+      Err(message) => return Err(message)
     }
     participant.wait_for_change(version)
   } nobreak {
