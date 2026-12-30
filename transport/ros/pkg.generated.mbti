@@ -171,11 +171,11 @@ pub struct RosNodePublisher[T] {
 }
 pub fn[T] RosNodePublisher::cancel(Self[T]) -> Result[Unit, @errors.RosError]
 pub fn[T] RosNodePublisher::is_active(Self[T]) -> Bool
-pub fn[T] RosNodePublisher::pending_sample_count(Self[T]) -> Int32
+pub fn[T] RosNodePublisher::pending_sample_count(Self[T]) -> Result[Int32, @errors.RosError]
 pub fn[T] RosNodePublisher::publish(Self[T], T) -> Result[Unit, @errors.RosError]
 pub fn[T] RosNodePublisher::publish_view(Self[T], BytesView) -> Result[Unit, @errors.RosError]
 pub fn[T] RosNodePublisher::qos(Self[T]) -> @rmw.Qos
-pub fn[T] RosNodePublisher::subscriber_count(Self[T]) -> Int32
+pub fn[T] RosNodePublisher::subscriber_count(Self[T]) -> Result[Int32, @errors.RosError]
 pub fn[T] RosNodePublisher::topic_name(Self[T]) -> String
 pub fn[T] RosNodePublisher::type_hash(Self[T]) -> String
 pub fn[T] RosNodePublisher::type_name(Self[T]) -> String
@@ -208,7 +208,7 @@ pub async fn[Req, Res] RosServiceClient::call(Self, @endpoints.RosServiceType[Re
 pub fn RosServiceClient::cancel_request(Self, @rmw.RequestToken) -> Result[Unit, @errors.RosError]
 pub fn RosServiceClient::close(Self) -> Result[Unit, @errors.RosError]
 pub fn RosServiceClient::is_open(Self) -> Bool
-pub fn RosServiceClient::matched_server_count(Self) -> Int32
+pub fn RosServiceClient::matched_server_count(Self) -> Result[Int32, @errors.RosError]
 pub async fn RosServiceClient::receive_response(Self, @rmw.RequestToken, timeout_ms? : Int32) -> Result[Bytes, @errors.RosError]
 pub fn RosServiceClient::request(Self, Bytes) -> Result[@rmw.RequestToken, @errors.RosError]
 pub fn RosServiceClient::service(Self) -> @endpoints.RosService
@@ -221,7 +221,7 @@ pub struct RosServiceServer {
 pub fn RosServiceServer::close(Self) -> Result[Unit, @errors.RosError]
 pub fn RosServiceServer::discard_request(Self, @rmw.RequestToken) -> Result[Unit, @errors.RosError]
 pub fn RosServiceServer::is_open(Self) -> Bool
-pub fn RosServiceServer::matched_client_count(Self) -> Int32
+pub fn RosServiceServer::matched_client_count(Self) -> Result[Int32, @errors.RosError]
 pub async fn RosServiceServer::receive_request(Self) -> Result[(Bytes, @rmw.RequestToken), @errors.RosError]
 pub async fn[Req, Res] RosServiceServer::receive_request_for(Self, @endpoints.RosServiceType[Req, Res]) -> Result[(Req, @rmw.RequestToken), @errors.RosError]
 pub fn RosServiceServer::respond(Self, @rmw.RequestToken, Bytes) -> Result[Unit, @errors.RosError]

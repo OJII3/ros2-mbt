@@ -102,8 +102,8 @@ pub fn[Req, Res] RosServiceType::decode_request(Self[Req, Res], Bytes) -> Result
 pub fn[Req, Res] RosServiceType::decode_response(Self[Req, Res], Bytes) -> Result[Res, @errors.RosError]
 pub fn[Req, Res] RosServiceType::encode_request(Self[Req, Res], Req) -> Result[Bytes, @errors.RosError]
 pub fn[Req, Res] RosServiceType::encode_response(Self[Req, Res], Res) -> Result[Bytes, @errors.RosError]
-pub fn[Req, Res] RosServiceType::from_name(String, String, String, @message_type.RosMessageType[Req], @message_type.RosMessageType[Res], interface_namespace? : String, service_type_hash? : String) -> Result[Self[Req, Res], @errors.RosError]
-pub fn[Req, Res] RosServiceType::new(RosService, @message_type.RosMessageType[Req], @message_type.RosMessageType[Res], service_type_hash? : String) -> Result[Self[Req, Res], @errors.RosError]
+pub fn[Req, Res] RosServiceType::from_name(String, String, String, @message_type.RosMessageType[Req], @message_type.RosMessageType[Res], service_type_hash~ : String, interface_namespace? : String) -> Result[Self[Req, Res], @errors.RosError]
+pub fn[Req, Res] RosServiceType::new(RosService, @message_type.RosMessageType[Req], @message_type.RosMessageType[Res], service_type_hash~ : String) -> Result[Self[Req, Res], @errors.RosError]
 pub fn[Req, Res] RosServiceType::request_type(Self[Req, Res]) -> @message_type.RosMessageType[Req]
 pub fn[Req, Res] RosServiceType::response_type(Self[Req, Res]) -> @message_type.RosMessageType[Res]
 pub fn[Req, Res] RosServiceType::service(Self[Req, Res]) -> RosService

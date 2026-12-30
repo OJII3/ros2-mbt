@@ -24,12 +24,12 @@ const SINK_BUFFER_FLUSH_THRESHOLD : Int32 = 4096
 /// - The first delivered chunk starts with the CDR encapsulation header.
 /// - Chunk boundaries are arbitrary and unrelated to CDR field boundaries.
 /// - Empty chunks are never delivered.
-/// - The final bytes of the stream are not delivered until `flush` or
-///   `finish`; intermediate chunks may be delivered while writing.
+/// - The final bytes of the stream are not delivered until `flush`;
+///   intermediate chunks may be delivered while writing.
 /// - The view is only valid for the duration of the call; call `to_owned()`
 ///   to keep it.
 /// - The first `Err` returned by the sink is latched: no further chunks are
-///   delivered and later `flush`/`finish` calls return that same error.
+///   delivered and later `flush` calls return that same error.
 /// - If encoding fails after some bytes were delivered (for example a
 ///   generated `write_cdr` returns Err), the sink may already have received a
 ///   prefix of the payload, so the caller must discard the stream.
@@ -44,7 +44,7 @@ pub type WriterSink = (BytesView) -> Result[Unit, @errors.RosError]
 /// The writer starts with a CDR encapsulation header, so buffer mode's
 /// `to_bytes()` returns a complete ROS 2 serialized payload rather than only
 /// the serialized body. A sink writer streams its payload through `flush` and
-/// `finish` and does not retain it for `to_bytes()`.
+/// does not retain it for `to_bytes()`.
 pub struct Writer {
   priv current : @buffer.Buffer
   priv mut chunks : Array[Bytes]?
@@ -222,14 +222,14 @@ fn Writer::flush_current(self : Writer) -> Unit {
 /// Returns a copy of the encoded bytes in buffer mode. The writer stays usable
 /// after this call, so writes made after it are included in later calls.
 ///
-/// In sink mode the stream is delivered only through `flush` or `finish`, so
+/// In sink mode the stream is delivered only through `flush`, so
 /// this returns `InvalidState` instead of exposing buffered bytes. Use
-/// `flush`/`finish` to obtain the sink result.
+/// `flush` to obtain the sink result.
 pub fn Writer::to_bytes(self : Writer) -> Result[Bytes, @errors.RosError] {
   if self.sink is Some(_) {
     return Err(
       @errors.RosError::invalid_state(
-        "a CDR writer with a sink does not buffer its output; use flush or finish to deliver the stream",
+        "a CDR writer with a sink does not buffer its output; use flush to deliver the stream",
       ),
     )
   }
@@ -257,9 +257,10 @@ pub fn Writer::to_bytes(self : Writer) -> Result[Bytes, @errors.RosError] {
 ///|
 /// In sink mode, delivers buffered bytes to the sink and returns the latched
 /// sink error, if any. Once the sink returns Err, that error is latched: no
-/// further chunks are delivered and later `flush`/`finish` calls return the
+/// further chunks are delivered and later `flush` calls return the
 /// same error. In buffer mode this is a no-op that returns Ok and leaves the
-/// data readable via `to_bytes`.
+/// data readable via `to_bytes`. The writer remains usable afterwards; writes
+/// made after `flush` need another `flush` to reach the sink.
 pub fn Writer::flush(self : Writer) -> Result[Unit, @errors.RosError] {
   if self.sink is Some(_) {
     self.flush_current()
@@ -268,17 +269,6 @@ pub fn Writer::flush(self : Writer) -> Result[Unit, @errors.RosError] {
     }
   }
   Ok(())
-}
-
-///|
-/// In sink mode, flushes buffered bytes to the sink and returns the latched
-/// sink error. Once the sink returns Err, that error is latched: no further
-/// chunks are delivered and later `flush`/`finish` calls return the same error.
-/// In buffer mode this is a no-op returning Ok. The writer remains usable
-/// afterwards; writes made after `finish` need another `finish`/`flush` to
-/// reach the sink.
-pub fn Writer::finish(self : Writer) -> Result[Unit, @errors.RosError] {
-  self.flush()
 }
 
 ///|

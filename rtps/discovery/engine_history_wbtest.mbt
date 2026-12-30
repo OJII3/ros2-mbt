@@ -134,7 +134,7 @@ test "sender supports IPv4 after unsupported unicast locators and multicast fall
     for output in sender.replay_sedp(remote).unwrap() {
       assert_eq(output.destination, v4)
     }
-    for output in sender.heartbeats([remote]) {
+    for output in sender.heartbeats([remote]).unwrap() {
       assert_eq(output.destination, v4)
     }
   }
@@ -177,7 +177,13 @@ test "repeated endpoint updates keep bounded history and endpoint admission is a
   )
   let extra = engine_test_endpoint(sender.participant, 3)
   let sequence = sender.next_sedp_sequence_number(Publication)
-  assert_true(sender.announce_sedp(extra, [], false) is Err(_))
+  match sender.announce_sedp(extra, [], false) {
+    Err(failure) => {
+      assert_eq(failure.outputs.length(), 0)
+      assert_eq(failure.error.kind(), CapacityExceeded)
+    }
+    Ok(_) => fail("an endpoint beyond the history limit must be rejected")
+  }
   assert_eq(sender.next_sedp_sequence_number(Publication), sequence)
   ignore(sender.announce_sedp(endpoint, [], true).unwrap())
   assert_eq(
@@ -301,7 +307,10 @@ test "sparse compacted history advertises whole GAP intervals to every peer" {
   let kind = SedpEndpointKind::Publication
   for peer in [history_test_remote(1), history_test_remote(2)] {
     for
-      outputs in [sender.replay_sedp(peer).unwrap(), sender.heartbeats([peer])] {
+      outputs in [
+        sender.replay_sedp(peer).unwrap(),
+        sender.heartbeats([peer]).unwrap(),
+      ] {
       let mut gaps = 0
       for output in outputs {
         for submessage in output.message.submessages() {
@@ -361,6 +370,12 @@ test "last SEDP sequence is admitted once even though next sequence cannot advan
     sender.writers[0].state.history_sequence_numbers()[0],
     @spec.RTPS_MAX_SEQUENCE_NUMBER,
   )
-  assert_true(sender.announce_sedp(endpoint, [], false) is Err(_))
+  match sender.announce_sedp(endpoint, [], false) {
+    Err(failure) => {
+      assert_eq(failure.outputs.length(), 0)
+      assert_eq(failure.error.kind(), CapacityExceeded)
+    }
+    Ok(_) => fail("a write after sequence exhaustion must be rejected")
+  }
   assert_eq(sender.writers[0].state.history_length(), 1)
 }

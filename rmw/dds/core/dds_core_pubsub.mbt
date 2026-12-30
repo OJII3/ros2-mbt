@@ -617,11 +617,16 @@ fn DdsCore::announce_local_endpoint(
   dispose : Bool,
 ) -> Result[Unit, @errors.RosError] {
   let remotes = self.engine.participants()
-  let outputs = match self.engine.announce_sedp(endpoint, remotes, dispose) {
-    Ok(value) => value
-    Err(message) => return Err(message)
+  match self.engine.announce_sedp(endpoint, remotes, dispose) {
+    Ok(outputs) => self.apply_discovery_outputs(outputs)
+    Err(failure) => {
+      match self.apply_discovery_outputs(failure.outputs) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+      Err(failure.error)
+    }
   }
-  self.apply_discovery_outputs(outputs)
 }
 
 ///|

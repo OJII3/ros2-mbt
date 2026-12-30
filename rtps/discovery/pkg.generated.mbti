@@ -136,7 +136,7 @@ pub struct DiscoveryEngine {
   // private fields
 }
 pub fn DiscoveryEngine::advance(Self, Int64) -> DiscoveryEffects
-pub fn DiscoveryEngine::announce_sedp(Self, SedpEndpointData, Array[SpdpParticipantData], Bool) -> Result[Array[DiscoveryOutput], @errors.RosError]
+pub fn DiscoveryEngine::announce_sedp(Self, SedpEndpointData, Array[SpdpParticipantData], Bool) -> Result[Array[DiscoveryOutput], DiscoverySendFailure]
 pub fn DiscoveryEngine::announce_spdp(Self, Bool) -> Result[Array[DiscoveryOutput], @errors.RosError]
 pub fn DiscoveryEngine::new(DiscoveryEndpointConfig, policy? : DiscoveryPolicy) -> Result[Self, @errors.RosError]
 pub fn DiscoveryEngine::next_deadline(Self) -> Int64?
@@ -144,7 +144,7 @@ pub fn DiscoveryEngine::next_sedp_sequence_number(Self, SedpEndpointKind) -> Int
 pub fn DiscoveryEngine::next_sequence_number(Self) -> Int64
 pub fn DiscoveryEngine::participants(Self) -> Array[SpdpParticipantData]
 pub fn DiscoveryEngine::receive(Self, @core.Message, @core.Locator, Int64) -> DiscoveryEffects
-pub fn DiscoveryEngine::replay_sedp(Self, SpdpParticipantData) -> Result[Array[DiscoveryOutput], @errors.RosError]
+pub fn DiscoveryEngine::replay_sedp(Self, SpdpParticipantData) -> Result[Array[DiscoveryOutput], DiscoverySendFailure]
 
 pub(all) enum DiscoveryEvent {
   Participant(SpdpParticipantData)
@@ -194,17 +194,22 @@ pub(all) struct DiscoveryPolicy {
 }
 pub fn DiscoveryPolicy::default() -> Self
 
+pub(all) struct DiscoverySendFailure {
+  outputs : Array[DiscoveryOutput]
+  error : @errors.RosError
+}
+
 pub struct DiscoverySender {
   // private fields
 }
-pub fn DiscoverySender::announce_sedp(Self, SedpEndpointData, Array[SpdpParticipantData], Bool) -> Result[Array[DiscoveryOutput], @errors.RosError]
+pub fn DiscoverySender::announce_sedp(Self, SedpEndpointData, Array[SpdpParticipantData], Bool) -> Result[Array[DiscoveryOutput], DiscoverySendFailure]
 pub fn DiscoverySender::announce_spdp(Self, Bool) -> Result[Array[DiscoveryOutput], @errors.RosError]
 pub fn DiscoverySender::forget_remote_participant(Self, @core.GuidPrefix) -> Unit
-pub fn DiscoverySender::heartbeats(Self, Array[SpdpParticipantData]) -> Array[DiscoveryOutput]
+pub fn DiscoverySender::heartbeats(Self, Array[SpdpParticipantData]) -> Result[Array[DiscoveryOutput], DiscoverySendFailure]
 pub fn DiscoverySender::new(DiscoveryEndpointConfig, policy? : DiscoveryPolicy) -> Result[Self, @errors.RosError]
 pub fn DiscoverySender::next_sedp_sequence_number(Self, SedpEndpointKind) -> Int64
 pub fn DiscoverySender::next_sequence_number(Self) -> Int64
-pub fn DiscoverySender::replay_sedp(Self, SpdpParticipantData) -> Result[Array[DiscoveryOutput], @errors.RosError]
+pub fn DiscoverySender::replay_sedp(Self, SpdpParticipantData) -> Result[Array[DiscoveryOutput], DiscoverySendFailure]
 pub fn DiscoverySender::retransmit_acknack(Self, @core.GuidPrefix, @core.AckNackSubmessage, @core.Locator) -> Result[Array[DiscoveryOutput], @errors.RosError]
 pub fn DiscoverySender::retransmit_nackfrag(Self, @core.GuidPrefix, @core.NackFragSubmessage, @core.Locator) -> Result[Array[DiscoveryOutput], @errors.RosError]
 

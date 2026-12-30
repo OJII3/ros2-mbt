@@ -289,6 +289,8 @@ pub using @discovery {type DiscoveryEvent}
 
 pub using @discovery {type DiscoveryOutput}
 
+pub using @discovery {type DiscoverySendFailure}
+
 pub using @discovery {type DiscoverySender}
 
 pub using @core {type EntityId}

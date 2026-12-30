@@ -98,7 +98,10 @@ fn DiscoveryEngine::replay_participant_sedp(
             for output in outputs {
               outgoing.push(output)
             }
-          Err(_) => ()
+          Err(failure) =>
+            for output in failure.outputs {
+              outgoing.push(output)
+            }
         }
       }
     ParticipantRemoved(_) => ()

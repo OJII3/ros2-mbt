@@ -143,6 +143,7 @@ fn create_parameter_service_client(
       service.service,
       service.request_type_hash,
       service.response_type_hash,
+      service_type_hash="",
     ),
   )
 }

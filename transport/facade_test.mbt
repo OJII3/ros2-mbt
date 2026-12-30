@@ -36,6 +36,7 @@ test "transport facade re-exports RMW contracts and data types" {
     "",
     "",
     @transport.Qos::services_default(),
+    service_type_hash="",
   )
   assert_eq(service_options.service_name(), "/svc")
   let token = @transport.RequestToken::new(b"token")

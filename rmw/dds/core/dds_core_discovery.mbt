@@ -142,13 +142,19 @@ fn DdsCore::replay_sedp_to_participant(
   if already_replayed {
     return Ok(())
   }
-  let outputs = match self.engine.replay_sedp(participant) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  match self.apply_discovery_outputs(outputs) {
-    Ok(_) => ()
-    Err(message) => return Err(message)
+  match self.engine.replay_sedp(participant) {
+    Ok(outputs) =>
+      match self.apply_discovery_outputs(outputs) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+    Err(failure) => {
+      match self.apply_discovery_outputs(failure.outputs) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+      return Err(failure.error)
+    }
   }
   match existing_index {
     Some(index) =>

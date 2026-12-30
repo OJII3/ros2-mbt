@@ -11,12 +11,6 @@ test "QoS presets mirror ROS 2 profiles" {
   assert_eq(default.data_representation(), [DATA_REPRESENTATION_XCDR1])
   assert_true(default.validate() is Ok(_))
 
-  let system_default = Qos::system_default()
-  assert_eq(system_default.reliability(), default.reliability())
-  assert_eq(system_default.durability(), default.durability())
-  assert_eq(system_default.history(), default.history())
-  assert_eq(system_default.depth(), default.depth())
-
   let sensor = Qos::sensor_data()
   assert_eq(sensor.reliability(), BestEffort)
   assert_eq(sensor.durability(), Volatile)

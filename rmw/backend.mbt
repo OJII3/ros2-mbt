@@ -117,7 +117,7 @@ pub fn ServiceOptions::new(
   request_type_hash : String,
   response_type_hash : String,
   qos : Qos,
-  service_type_hash~ : String = "",
+  service_type_hash~ : String,
 ) -> ServiceOptions {
   {
     service_name,

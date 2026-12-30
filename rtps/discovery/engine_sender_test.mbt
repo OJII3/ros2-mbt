@@ -249,7 +249,7 @@ test "lost discovery samples repair through periodic full history heartbeat and 
       }
     }
   }
-  let periodic = sender.heartbeats([remote])
+  let periodic = sender.heartbeats([remote]).unwrap()
   let source = remote.metatraffic_unicast_locators()[0]
   let prefix = remote.participant_guid().prefix()
   let mut recovered_fragment_sample = false

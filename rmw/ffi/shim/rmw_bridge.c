@@ -220,8 +220,13 @@ static int64_t mbt_clamp_depth(size_t depth)
   return (int64_t)depth;
 }
 
-static void mbt_normalize_qos(const rmw_qos_profile_t *in, mbt_qos_fields_t *out)
+static bool mbt_normalize_qos(const rmw_qos_profile_t *in, mbt_qos_fields_t *out)
 {
+  /* RMW_QOS_POLICY_*_BEST_AVAILABLE is not implemented: reliability and
+   * durability define it as value 4, liveliness as value 5, and history has no
+   * BEST_AVAILABLE enumerator. It is not normalized to a default policy: the
+   * default branch of every switch below rejects it, together with any other
+   * unknown policy value. */
   memset(out, 0, sizeof(*out));
   bool def = false;
   int32_t reliability;
@@ -232,10 +237,13 @@ static void mbt_normalize_qos(const rmw_qos_profile_t *in, mbt_qos_fields_t *out
     case RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT:
       reliability = RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT;
       break;
-    default:
+    case RMW_QOS_POLICY_RELIABILITY_SYSTEM_DEFAULT:
+    case RMW_QOS_POLICY_RELIABILITY_UNKNOWN:
       reliability = RMW_QOS_POLICY_RELIABILITY_RELIABLE;
       def = true;
       break;
+    default:
+      return false;
   }
   int32_t durability;
   switch (in->durability) {
@@ -245,10 +253,13 @@ static void mbt_normalize_qos(const rmw_qos_profile_t *in, mbt_qos_fields_t *out
     case RMW_QOS_POLICY_DURABILITY_VOLATILE:
       durability = RMW_QOS_POLICY_DURABILITY_VOLATILE;
       break;
-    default:
+    case RMW_QOS_POLICY_DURABILITY_SYSTEM_DEFAULT:
+    case RMW_QOS_POLICY_DURABILITY_UNKNOWN:
       durability = RMW_QOS_POLICY_DURABILITY_VOLATILE;
       def = true;
       break;
+    default:
+      return false;
   }
   int32_t history;
   switch (in->history) {
@@ -258,10 +269,13 @@ static void mbt_normalize_qos(const rmw_qos_profile_t *in, mbt_qos_fields_t *out
     case RMW_QOS_POLICY_HISTORY_KEEP_ALL:
       history = RMW_QOS_POLICY_HISTORY_KEEP_ALL;
       break;
-    default:
+    case RMW_QOS_POLICY_HISTORY_SYSTEM_DEFAULT:
+    case RMW_QOS_POLICY_HISTORY_UNKNOWN:
       history = RMW_QOS_POLICY_HISTORY_KEEP_LAST;
       def = true;
       break;
+    default:
+      return false;
   }
   int32_t liveliness;
   switch (in->liveliness) {
@@ -274,14 +288,18 @@ static void mbt_normalize_qos(const rmw_qos_profile_t *in, mbt_qos_fields_t *out
     case RMW_QOS_POLICY_LIVELINESS_MANUAL_BY_TOPIC:
       liveliness = RMW_QOS_POLICY_LIVELINESS_MANUAL_BY_TOPIC;
       break;
-    default:
+    case RMW_QOS_POLICY_LIVELINESS_SYSTEM_DEFAULT:
+    case RMW_QOS_POLICY_LIVELINESS_UNKNOWN:
       liveliness = RMW_QOS_POLICY_LIVELINESS_AUTOMATIC;
       def = true;
       break;
+    default:
+      return false;
   }
   int64_t depth = mbt_clamp_depth(in->depth);
   if (history == RMW_QOS_POLICY_HISTORY_KEEP_LAST && depth == 0) {
     depth = 10;
+    def = true;
   }
   out->fields[MBT_QOS_RELIABILITY] = reliability;
   out->fields[MBT_QOS_DURABILITY] = durability;
@@ -296,6 +314,7 @@ static void mbt_normalize_qos(const rmw_qos_profile_t *in, mbt_qos_fields_t *out
   out->fields[MBT_QOS_LEASE_NSEC] = (int64_t)in->liveliness_lease_duration.nsec;
   out->fields[MBT_QOS_AVOID] = in->avoid_ros_namespace_conventions ? 1 : 0;
   out->saw_default_or_unknown = def;
+  return true;
 }
 
 static void mbt_fields_to_profile(const int64_t *fields, rmw_qos_profile_t *out)
@@ -866,7 +885,7 @@ static bool mbt_resolve_localhost_only(rmw_localhost_only_t requested)
   if (rcutils_get_env("ROS_LOCALHOST_ONLY", &env) != NULL || env == NULL) {
     return false;
   }
-  return strcmp(env, "1") == 0 || strcmp(env, "true") == 0;
+  return strcmp(env, "1") == 0;
 }
 
 rmw_ret_t rmw_init(const rmw_init_options_t *options, rmw_context_t *context)
@@ -1084,7 +1103,9 @@ static bool mbt_fill_qos_args(
   rmw_qos_profile_t *actual)
 {
   mbt_qos_fields_t fields;
-  mbt_normalize_qos(qos, &fields);
+  if (!mbt_normalize_qos(qos, &fields)) {
+    return false;
+  }
   for (int32_t i = 0; i < MBT_QOS_FIELD_COUNT; i++) {
     cmd->args[base + i] = fields.fields[i];
   }
@@ -1129,7 +1150,11 @@ rmw_publisher_t * rmw_create_publisher(
   }
   rmw_qos_profile_t actual_qos;
   cmd->args[0] = node_wrapper->id;
-  mbt_fill_qos_args(cmd, 1, qos_profile, &actual_qos);
+  if (!mbt_fill_qos_args(cmd, 1, qos_profile, &actual_qos)) {
+    mbt_rmw_cmd_free(cmd);
+    RMW_SET_ERROR_MSG("unsupported QoS policy value");
+    return NULL;
+  }
   cmd->in_str[0] = topic_name;
   cmd->in_str[1] = type_name;
   cmd->in_str[2] = type_hash != NULL ? type_hash : "";
@@ -1237,7 +1262,11 @@ rmw_subscription_t * rmw_create_subscription(
   }
   rmw_qos_profile_t actual_qos;
   cmd->args[0] = node_wrapper->id;
-  mbt_fill_qos_args(cmd, 1, qos_policies, &actual_qos);
+  if (!mbt_fill_qos_args(cmd, 1, qos_policies, &actual_qos)) {
+    mbt_rmw_cmd_free(cmd);
+    RMW_SET_ERROR_MSG("unsupported QoS policy value");
+    return NULL;
+  }
   cmd->in_str[0] = topic_name;
   cmd->in_str[1] = type_name;
   cmd->in_str[2] = type_hash != NULL ? type_hash : "";
@@ -2214,7 +2243,14 @@ rmw_service_t * rmw_create_service(
   }
   rmw_qos_profile_t actual_qos;
   cmd->args[0] = node_wrapper->id;
-  mbt_fill_qos_args(cmd, 1, qos_profile, &actual_qos);
+  if (!mbt_fill_qos_args(cmd, 1, qos_profile, &actual_qos)) {
+    mbt_rmw_cmd_free(cmd);
+    rcutils_allocator_t allocator = rcutils_get_default_allocator();
+    allocator.deallocate(service->service_name, allocator.state);
+    free(service);
+    RMW_SET_ERROR_MSG("unsupported QoS policy value");
+    return NULL;
+  }
   cmd->in_str[0] = service_name;
   cmd->in_str[1] = type_name;
   cmd->in_str[2] = request_hash != NULL ? request_hash : "";
@@ -2368,7 +2404,14 @@ rmw_client_t * rmw_create_client(
   }
   rmw_qos_profile_t actual_qos;
   cmd->args[0] = node_wrapper->id;
-  mbt_fill_qos_args(cmd, 1, qos_policies, &actual_qos);
+  if (!mbt_fill_qos_args(cmd, 1, qos_policies, &actual_qos)) {
+    mbt_rmw_cmd_free(cmd);
+    rcutils_allocator_t allocator = rcutils_get_default_allocator();
+    allocator.deallocate(client->service_name, allocator.state);
+    free(client);
+    RMW_SET_ERROR_MSG("unsupported QoS policy value");
+    return NULL;
+  }
   cmd->in_str[0] = service_name;
   cmd->in_str[1] = type_name;
   cmd->in_str[2] = request_hash != NULL ? request_hash : "";
@@ -3296,8 +3339,12 @@ rmw_ret_t rmw_qos_profile_check_compatible(
   }
   mbt_qos_fields_t pub;
   mbt_qos_fields_t sub;
-  mbt_normalize_qos(&publisher_profile, &pub);
-  mbt_normalize_qos(&subscription_profile, &sub);
+  if (!mbt_normalize_qos(&publisher_profile, &pub) ||
+    !mbt_normalize_qos(&subscription_profile, &sub))
+  {
+    RMW_SET_ERROR_MSG("unsupported QoS policy value");
+    return RMW_RET_INVALID_ARGUMENT;
+  }
   bool error = false;
   bool warning = pub.saw_default_or_unknown || sub.saw_default_or_unknown;
   size_t offset = 0;

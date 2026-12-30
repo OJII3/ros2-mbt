@@ -459,11 +459,6 @@ pub fn DdsParticipant::driver_state(self : DdsParticipant) -> DriverState {
 /// Return whether the participant driver is currently running. A driver that
 /// was spawned but has not entered `run()` yet reports `false`; use
 /// `driver_state` to distinguish `Spawned` from `Stopped` or `NotSpawned`.
-pub fn DdsParticipant::is_driver_started(self : DdsParticipant) -> Bool {
-  self.shared.driver_state == Running
-}
-
-///|
 pub fn DdsParticipant::is_driver_running(self : DdsParticipant) -> Bool {
   self.shared.driver_state == Running
 }

@@ -177,7 +177,7 @@ async test "built-in schema hashes match generated message type hashes" {
       @sensor_msgs.RegionOfInterest_TYPE_HASH,
     ),
     ("std_msgs/msg/Header", @std_msgs.Header_TYPE_HASH),
-    ("std_msgs/msg/String", @std_msgs.STD_MSGS_STRING_TYPE_HASH),
+    ("std_msgs/msg/String", @std_msgs.StringMessage_TYPE_HASH),
   ]
   let loader = @schema.SchemaLoader::new()
   for (type_path, expected_type_hash) in cases {
@@ -215,7 +215,7 @@ async test "loader rejects a mismatched or malformed advertised type hash" {
   let schema = match
     loader.load_message_schema_for(
       identity,
-      expected_type_hash=@std_msgs.STD_MSGS_STRING_TYPE_HASH,
+      expected_type_hash=@std_msgs.StringMessage_TYPE_HASH,
     ) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
@@ -228,7 +228,7 @@ async test "loader rejects a mismatched or malformed advertised type hash" {
       assert_eq(error.kind(), InvalidData)
       assert_true(error.message().contains("type hash mismatch"))
       assert_true(error.message().contains(wrong_hash))
-      assert_true(error.message().contains(@std_msgs.STD_MSGS_STRING_TYPE_HASH))
+      assert_true(error.message().contains(@std_msgs.StringMessage_TYPE_HASH))
     }
     Ok(_) => fail("expected mismatched type hash to fail")
   }

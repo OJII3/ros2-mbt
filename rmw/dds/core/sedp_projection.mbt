@@ -35,7 +35,6 @@ fn validate_ros_sedp_qos(
 }
 
 ///|
-#warnings("-unused_default_value")
 pub fn ros_topic_to_sedp(
   topic : @ros_endpoints.RosTopic,
   kind : @rtps_discovery.SedpEndpointKind,
@@ -92,7 +91,6 @@ fn sedp_topic_endpoint(
 }
 
 ///|
-#warnings("-unused_optional_argument-unused_default_value")
 pub fn ros_service_request_to_sedp(
   service : @ros_endpoints.RosService,
   kind : @rtps_discovery.SedpEndpointKind,
@@ -115,7 +113,6 @@ pub fn ros_service_request_to_sedp(
 }
 
 ///|
-#warnings("-unused_optional_argument-unused_default_value")
 pub fn ros_service_response_to_sedp(
   service : @ros_endpoints.RosService,
   kind : @rtps_discovery.SedpEndpointKind,

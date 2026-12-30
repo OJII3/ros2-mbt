@@ -145,10 +145,12 @@ pub fn RosServiceClient::is_open(self : RosServiceClient) -> Bool {
 }
 
 ///|
-pub fn RosServiceClient::matched_server_count(self : RosServiceClient) -> Int32 {
+pub fn RosServiceClient::matched_server_count(
+  self : RosServiceClient,
+) -> Result[Int32, @errors.RosError] {
   match self.handle.matched_server_count() {
-    Ok(count) => count
-    Err(_) => 0
+    Ok(count) => Ok(count)
+    Err(message) => Err(message)
   }
 }
 
@@ -239,12 +241,15 @@ pub fn RosServiceClient::request(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  if !ros_client_has_bidirectional_match(self.handle) {
-    return Err(
-      @errors.RosError::invalid_state(
-        "the ROS service client has no matched server",
-      ),
-    )
+  match ros_client_has_bidirectional_match(self.handle) {
+    Ok(true) => ()
+    Ok(false) =>
+      return Err(
+        @errors.RosError::invalid_state(
+          "the ROS service client has no matched server",
+        ),
+      )
+    Err(message) => return Err(message)
   }
   self.handle.request(serialized_request)
 }
@@ -301,10 +306,12 @@ pub fn RosServiceServer::is_open(self : RosServiceServer) -> Bool {
 }
 
 ///|
-pub fn RosServiceServer::matched_client_count(self : RosServiceServer) -> Int32 {
+pub fn RosServiceServer::matched_client_count(
+  self : RosServiceServer,
+) -> Result[Int32, @errors.RosError] {
   match self.handle.matched_client_count() {
-    Ok(count) => count
-    Err(_) => 0
+    Ok(count) => Ok(count)
+    Err(message) => Err(message)
   }
 }
 
@@ -425,8 +432,10 @@ pub fn RosServiceServer::take_request(
   if self.ensure_open() is Err(message) {
     return Err(message)
   }
-  if !ros_service_server_has_bidirectional_match(self.handle) {
-    return Ok(None)
+  match ros_service_server_has_bidirectional_match(self.handle) {
+    Ok(true) => ()
+    Ok(false) => return Ok(None)
+    Err(message) => return Err(message)
   }
   self.accept_taken_request(fn() { self.handle.try_take_request() }, fn(
     payload,
@@ -455,8 +464,10 @@ pub fn[Req, Res] RosServiceServer::take_request_for(
       ),
     )
   }
-  if !ros_service_server_has_bidirectional_match(self.handle) {
-    return Ok(None)
+  match ros_service_server_has_bidirectional_match(self.handle) {
+    Ok(true) => ()
+    Ok(false) => return Ok(None)
+    Err(message) => return Err(message)
   }
   self.accept_taken_request(fn() { self.handle.try_take_request() }, fn(
     payload,

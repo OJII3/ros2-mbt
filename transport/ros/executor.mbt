@@ -465,8 +465,10 @@ async fn Executor::process_ready(
         state.active &&
         !state.direct_take &&
         !executor_node_unavailable(node) {
-        if subscription_may_have_queued_samples(state) {
-          more_work = true
+        match subscription_may_have_queued_samples(state) {
+          Ok(true) => more_work = true
+          Ok(false) => ()
+          Err(message) => return Err(message)
         }
       }
     }
@@ -480,8 +482,10 @@ async fn Executor::process_ready(
         if !state.active || state.direct_take {
           continue
         }
-        if subscription_may_have_queued_samples(state) {
-          more_work = true
+        match subscription_may_have_queued_samples(state) {
+          Ok(true) => more_work = true
+          Ok(false) => ()
+          Err(message) => return Err(message)
         }
       }
     }
@@ -492,10 +496,10 @@ async fn Executor::process_ready(
 ///|
 fn subscription_may_have_queued_samples(
   state : RosNodeSubscriptionState,
-) -> Bool {
+) -> Result[Bool, @errors.RosError] {
   match state.handle.queue_length() {
-    Ok(length) => length > 0
-    Err(_) => true
+    Ok(length) => Ok(length > 0)
+    Err(message) => Err(message)
   }
 }
 

@@ -70,7 +70,6 @@ pub fn DdsParticipant::graph_change_version(Self) -> UInt64
 pub fn DdsParticipant::graph_snapshot(Self) -> @OJII3/ros2-mbt/rmw/dds/core.GraphSnapshot
 pub fn DdsParticipant::is_closed(Self) -> Bool
 pub fn DdsParticipant::is_driver_running(Self) -> Bool
-pub fn DdsParticipant::is_driver_started(Self) -> Bool
 pub fn DdsParticipant::last_endpoint_error(Self) -> @errors.RosError?
 pub fn DdsParticipant::last_send_error(Self) -> @errors.RosError?
 pub fn DdsParticipant::local_user_locator(Self) -> @OJII3/ros2-mbt/rtps/core.Locator?

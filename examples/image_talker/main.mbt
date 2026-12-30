@@ -107,7 +107,11 @@ async fn main {
         match settle_deadline_ms {
           Some(deadline) => if now < deadline { return Ok(()) }
           None => {
-            if publisher.subscriber_count() == 0 {
+            let subscriber_count = match publisher.subscriber_count() {
+              Ok(value) => value
+              Err(message) => return Err(message)
+            }
+            if subscriber_count == 0 {
               if now - started_ms >= IMAGE_SUBSCRIBER_TIMEOUT_MS {
                 eprintln("IMAGE_TALKER_TIMEOUT waiting for a subscriber")
                 executor.shutdown()
@@ -121,15 +125,18 @@ async fn main {
         streaming = true
       }
       if next_index >= IMAGE_COUNT {
-        if publisher.pending_sample_count() <= 0 {
+        let pending_samples = match publisher.pending_sample_count() {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
+        if pending_samples <= 0 {
           eprintln(done_message)
           executor.shutdown()
           return Ok(())
         }
         if now - linger_started_ms >= IMAGE_LINGER_TIMEOUT_MS {
           eprintln(
-            "IMAGE_TALKER_LINGER_TIMEOUT pending=" +
-            publisher.pending_sample_count().to_string(),
+            "IMAGE_TALKER_LINGER_TIMEOUT pending=" + pending_samples.to_string(),
           )
           eprintln(done_message)
           executor.shutdown()

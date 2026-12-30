@@ -11,18 +11,18 @@ fn add_topic_endpoint(
   topics : Array[TopicSummary],
   endpoint : @rtps.SedpEndpointData,
   include_hidden_topics : Bool,
-) -> Unit {
+) -> Result[Unit, @errors.RosError] {
   let ros_name = match @ros.dds_topic_to_ros_name(endpoint.topic_name()) {
     Ok(value) => value
-    Err(_) => return
+    Err(_) => return Ok(())
   }
   if !include_hidden_topics && ros_name.is_hidden() {
-    return
+    return Ok(())
   }
   let ros_name = ros_name.value()
   let type_name = match @ros.dds_type_to_ros_type(endpoint.type_name()) {
     Ok(identity) => identity.to_type_path()
-    Err(_) => endpoint.type_name()
+    Err(_) => return Ok(())
   }
   for topic in topics {
     if topic.ros_name == ros_name {
@@ -33,7 +33,7 @@ fn add_topic_endpoint(
         Publication => topic.publishers += 1
         Subscription => topic.subscriptions += 1
       }
-      return
+      return Ok(())
     }
   }
   let summary = TopicSummary::{
@@ -47,19 +47,26 @@ fn add_topic_endpoint(
     Subscription => summary.subscriptions = 1
   }
   topics.push(summary)
+  Ok(())
 }
 
 ///|
 fn topic_summaries(
   graph : @dds_core.RosDiscoveryGraph,
   include_hidden_topics : Bool,
-) -> Array[TopicSummary] {
+) -> Result[Array[TopicSummary], @errors.RosError] {
   let topics : Array[TopicSummary] = []
   for publication in graph.publications() {
-    add_topic_endpoint(topics, publication, include_hidden_topics)
+    match add_topic_endpoint(topics, publication, include_hidden_topics) {
+      Ok(_) => ()
+      Err(message) => return Err(message)
+    }
   }
   for subscription in graph.subscriptions() {
-    add_topic_endpoint(topics, subscription, include_hidden_topics)
+    match add_topic_endpoint(topics, subscription, include_hidden_topics) {
+      Ok(_) => ()
+      Err(message) => return Err(message)
+    }
   }
   topics.sort_by(fn(left, right) {
     left.ros_name.lexical_compare(right.ros_name)
@@ -67,7 +74,7 @@ fn topic_summaries(
   for topic in topics {
     topic.type_names.sort_by(fn(left, right) { left.lexical_compare(right) })
   }
-  topics
+  Ok(topics)
 }
 
 ///|
@@ -138,15 +145,15 @@ async fn run_topic_list(
 ) -> Result[Unit, @errors.RosError] {
   with_cli_session(spin_time_ms, async fn(cli) {
     @async.pause()
-    print_topic_summaries(
+    let topics = match
       topic_summaries(
         cli.participant.ros_discovery_graph(),
         include_hidden_topics,
-      ),
-      show_types,
-      verbose,
-      count_topics,
-    )
+      ) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    print_topic_summaries(topics, show_types, verbose, count_topics)
     Ok(())
   })
 }

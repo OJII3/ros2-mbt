@@ -57,7 +57,12 @@ test "typed ROS service descriptor validates and encodes both messages" {
   let request_type = add_two_ints_request_type()
   let response_type = add_two_ints_response_type()
   let service_type = @endpoints.RosServiceType::from_name(
-    "/add_two_ints", "example_interfaces", "AddTwoInts", request_type, response_type,
+    "/add_two_ints",
+    "example_interfaces",
+    "AddTwoInts",
+    request_type,
+    response_type,
+    service_type_hash="",
   ).unwrap()
   assert_eq(service_type.service().ros_name(), "/add_two_ints")
   assert_eq(service_type.request_type().type_name(), "AddTwoInts_Request")
@@ -71,7 +76,12 @@ test "typed ROS service descriptor validates and encodes both messages" {
     "/add_two_ints", "example_interfaces", "AddTwoInts",
   ).unwrap()
   assert_eq(
-    @endpoints.RosServiceType::new(descriptor, request_type, response_type)
+    @endpoints.RosServiceType::new(
+      descriptor,
+      request_type,
+      response_type,
+      service_type_hash="",
+    )
     .unwrap()
     .service(),
     descriptor,
@@ -86,21 +96,36 @@ test "typed ROS service descriptor rejects mismatched message identities" {
   let request_type = add_two_ints_request_type()
   let response_type = add_two_ints_response_type()
   assert_true(
-    @endpoints.RosServiceType::new(descriptor, response_type, request_type)
+    @endpoints.RosServiceType::new(
+      descriptor,
+      response_type,
+      request_type,
+      service_type_hash="",
+    )
     is Err(_),
   )
   let wrong_namespace = add_two_ints_message_type(
     "msg", "AddTwoInts_Request", "RIHS01_0000000000000000000000000000000000000000000000000000000000000013",
   )
   assert_true(
-    @endpoints.RosServiceType::new(descriptor, wrong_namespace, response_type)
+    @endpoints.RosServiceType::new(
+      descriptor,
+      wrong_namespace,
+      response_type,
+      service_type_hash="",
+    )
     is Err(_),
   )
   let wrong_name = add_two_ints_message_type(
     "srv", "Other_Request", "RIHS01_0000000000000000000000000000000000000000000000000000000000000014",
   )
   assert_true(
-    @endpoints.RosServiceType::new(descriptor, wrong_name, response_type)
+    @endpoints.RosServiceType::new(
+      descriptor,
+      wrong_name,
+      response_type,
+      service_type_hash="",
+    )
     is Err(_),
   )
   let wrong_package = @message_type.RosMessageType::from_parts(
@@ -114,7 +139,12 @@ test "typed ROS service descriptor rejects mismatched message identities" {
     fn(reader) { request_type.read_body(reader) },
   ).unwrap()
   assert_true(
-    @endpoints.RosServiceType::new(descriptor, wrong_package, response_type)
+    @endpoints.RosServiceType::new(
+      descriptor,
+      wrong_package,
+      response_type,
+      service_type_hash="",
+    )
     is Err(_),
   )
 }
@@ -134,7 +164,12 @@ test "typed ROS service descriptor carries and validates the service type hash" 
   ).unwrap()
   assert_eq(service_type.service_type_hash(), service_hash)
   let unhashed = @endpoints.RosServiceType::from_name(
-    "/add_two_ints", "example_interfaces", "AddTwoInts", request_type, response_type,
+    "/add_two_ints",
+    "example_interfaces",
+    "AddTwoInts",
+    request_type,
+    response_type,
+    service_type_hash="",
   ).unwrap()
   assert_eq(unhashed.service_type_hash(), "")
 

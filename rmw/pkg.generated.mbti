@@ -151,7 +151,6 @@ pub fn Qos::reliability(Self) -> Reliability
 pub fn Qos::reliable(depth? : Int32) -> Self
 pub fn Qos::sensor_data() -> Self
 pub fn Qos::services_default() -> Self
-pub fn Qos::system_default() -> Self
 pub fn Qos::transient_local(depth? : Int32) -> Self
 pub fn Qos::validate(Self) -> Result[Unit, @errors.RosError]
 pub fn Qos::with_avoid_ros_namespace_conventions(Self, Bool) -> Self
@@ -189,13 +188,12 @@ pub fn ServiceEndpointInfo::new(String, String, EndpointKind, String, String, St
 pub fn ServiceEndpointInfo::node(Self) -> NodeInfo
 pub fn ServiceEndpointInfo::node_name(Self) -> String
 pub fn ServiceEndpointInfo::node_namespace(Self) -> String
-pub fn ServiceEndpointInfo::qos(Self) -> Qos
+pub fn ServiceEndpointInfo::qos(Self) -> Qos?
 pub fn ServiceEndpointInfo::qos_profiles(Self) -> Array[Qos]
-pub fn ServiceEndpointInfo::reader_gid(Self) -> Bytes
-pub fn ServiceEndpointInfo::service_name(Self) -> String
+pub fn ServiceEndpointInfo::reader_gid(Self) -> Bytes?
 pub fn ServiceEndpointInfo::type_hash(Self) -> String
 pub fn ServiceEndpointInfo::type_name(Self) -> String
-pub fn ServiceEndpointInfo::writer_gid(Self) -> Bytes
+pub fn ServiceEndpointInfo::writer_gid(Self) -> Bytes?
 
 #derive(Eq, @debug.Debug)
 pub struct ServiceInfo {
@@ -209,7 +207,7 @@ pub fn ServiceInfo::types(Self) -> Array[String]
 pub struct ServiceOptions {
   // private fields
 }
-pub fn ServiceOptions::new(String, String, String, String, Qos, service_type_hash? : String) -> Self
+pub fn ServiceOptions::new(String, String, String, String, Qos, service_type_hash~ : String) -> Self
 pub fn ServiceOptions::qos(Self) -> Qos
 pub fn ServiceOptions::request_type_hash(Self) -> String
 pub fn ServiceOptions::response_type_hash(Self) -> String

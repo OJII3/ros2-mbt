@@ -76,7 +76,7 @@ struct TestAddTwoIntsResponse {
 
 ///|
 fn test_add_two_ints_service_type(
-  service_type_hash~ : String = "",
+  service_type_hash~ : String,
 ) -> @ros_endpoints.RosServiceType[
   TestAddTwoIntsRequest,
   TestAddTwoIntsResponse,

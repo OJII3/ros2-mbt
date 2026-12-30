@@ -1993,6 +1993,7 @@ test "DdsCore fixes the subscription routing role at registration" {
     "",
     "",
     @rmw.Qos::services_default(),
+    service_type_hash="",
   )
   let client_id = peer.core.create_client(options, 0L).unwrap()
   let server_id = peer.core.create_service(options, 0L).unwrap()

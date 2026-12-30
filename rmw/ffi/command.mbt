@@ -246,25 +246,6 @@ fn NodeServiceKind::decode(
 }
 
 ///|
-/// `kind` slot of the node-wide graph queries. The C shim sends 0 for
-/// `MBT_OP_GRAPH_NODE_NAMES`, `MBT_OP_GRAPH_TOPICS`, and
-/// `MBT_OP_GRAPH_SERVICES`; other values are rejected instead of ignored.
-priv enum GraphListKind {
-  GraphListAll
-}
-
-///|
-fn GraphListKind::decode(
-  raw : Int64,
-) -> Result[GraphListKind, @errors.RosError] {
-  if raw == 0L {
-    Ok(GraphListAll)
-  } else {
-    Err(invalid_command_value("graph list kind", raw))
-  }
-}
-
-///|
 /// Selects one of the five wait arrays carried by `MBT_OP_WAIT`.
 priv enum WaitListKind {
   WaitSubscriptions
@@ -504,7 +485,6 @@ priv struct CreateEventArgs {
   node_id : Int64
   kind : EventKind
   entity_id : Int64
-  event_type : EventType
 }
 
 ///|
@@ -519,8 +499,7 @@ priv struct TakeEventArgs {
 
 ///|
 /// Decoded RMW command. Each variant carries the typed arguments of one
-/// opcode; `UnknownOp` preserves the existing fallback for opcodes the loop
-/// does not implement.
+/// opcode. Opcodes the loop does not implement are rejected during decoding.
 priv enum Command {
   CreateNode(CreateNodeArgs)
   DestroyNode(DestroyNodeArgs)
@@ -556,12 +535,22 @@ priv enum Command {
   CreateEvent(CreateEventArgs)
   DestroyEvent(DestroyEventArgs)
   TakeEvent(TakeEventArgs)
-  UnknownOp
 }
 
 ///|
-fn decode_string(source : &CommandSource, slot : Int32) -> String {
-  decode_bytes(source.in_str(slot))
+fn decode_string(
+  source : &CommandSource,
+  slot : Int32,
+) -> Result[String, @errors.RosError] {
+  let decoded = @utf8.decode(source.in_str(slot)) catch {
+    _ =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          "invalid UTF-8 in RMW command string",
+        ),
+      )
+  }
+  Ok(decoded)
 }
 
 ///|
@@ -650,12 +639,20 @@ fn decode_create_node(
         ),
       )
   }
+  let name = match decode_string(source, 0) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let node_namespace = match decode_string(source, 1) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
   Ok({
     context_id,
     domain_id: domain_raw.to_uint(),
     localhost_only,
-    name: decode_string(source, 0),
-    node_namespace: decode_string(source, 1),
+    name,
+    node_namespace,
   })
 }
 
@@ -668,13 +665,19 @@ fn decode_create_publisher(
     Ok(value) => value
     Err(error) => return Err(error)
   }
-  Ok({
-    node_id,
-    qos,
-    topic: decode_string(source, 0),
-    type_name: decode_string(source, 1),
-    type_hash: decode_string(source, 2),
-  })
+  let topic = match decode_string(source, 0) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let type_name = match decode_string(source, 1) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let type_hash = match decode_string(source, 2) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  Ok({ node_id, qos, topic, type_name, type_hash, })
 }
 
 ///|
@@ -686,13 +689,19 @@ fn decode_create_subscription(
     Ok(value) => value
     Err(error) => return Err(error)
   }
-  Ok({
-    node_id,
-    qos,
-    topic: decode_string(source, 0),
-    type_name: decode_string(source, 1),
-    type_hash: decode_string(source, 2),
-  })
+  let topic = match decode_string(source, 0) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let type_name = match decode_string(source, 1) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let type_hash = match decode_string(source, 2) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  Ok({ node_id, qos, topic, type_name, type_hash, })
 }
 
 ///|
@@ -764,11 +773,9 @@ fn decode_wait(source : &CommandSource) -> Result[WaitArgs, @errors.RosError] {
 fn decode_graph_query_node(
   source : &CommandSource,
 ) -> Result[Int64, @errors.RosError] {
-  let kind = match GraphListKind::decode(source.arg(1)) {
-    Ok(value) => value
-    Err(error) => return Err(error)
+  if source.arg(1) != 0L {
+    return Err(invalid_command_value("graph list kind", source.arg(1)))
   }
-  ignore(kind)
   Ok(source.arg(0))
 }
 
@@ -781,7 +788,11 @@ fn decode_topic_endpoints(
     Ok(value) => value
     Err(error) => return Err(error)
   }
-  Ok({ node_id, kind, topic: decode_string(source, 0), })
+  let topic = match decode_string(source, 0) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  Ok({ node_id, kind, topic, })
 }
 
 ///|
@@ -793,7 +804,11 @@ fn decode_count_endpoints(
     Ok(value) => value
     Err(error) => return Err(error)
   }
-  Ok({ node_id, kind, name: decode_string(source, 0), })
+  let name = match decode_string(source, 0) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  Ok({ node_id, kind, name, })
 }
 
 ///|
@@ -805,12 +820,15 @@ fn decode_topics_by_node(
     Ok(value) => value
     Err(error) => return Err(error)
   }
-  Ok({
-    node_id,
-    kind,
-    node_name: decode_string(source, 0),
-    node_namespace: decode_string(source, 1),
-  })
+  let node_name = match decode_string(source, 0) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let node_namespace = match decode_string(source, 1) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  Ok({ node_id, kind, node_name, node_namespace, })
 }
 
 ///|
@@ -822,12 +840,15 @@ fn decode_services_by_node(
     Ok(value) => value
     Err(error) => return Err(error)
   }
-  Ok({
-    node_id,
-    kind,
-    node_name: decode_string(source, 0),
-    node_namespace: decode_string(source, 1),
-  })
+  let node_name = match decode_string(source, 0) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let node_namespace = match decode_string(source, 1) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  Ok({ node_id, kind, node_name, node_namespace, })
 }
 
 ///|
@@ -839,14 +860,34 @@ fn decode_create_service(
     Ok(value) => value
     Err(error) => return Err(error)
   }
+  let service_name = match decode_string(source, 0) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let type_name = match decode_string(source, 1) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let request_hash = match decode_string(source, 2) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let response_hash = match decode_string(source, 3) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let service_hash = match decode_string(source, 4) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
   Ok({
     node_id,
     qos,
-    service_name: decode_string(source, 0),
-    type_name: decode_string(source, 1),
-    request_hash: decode_string(source, 2),
-    response_hash: decode_string(source, 3),
-    service_hash: decode_string(source, 4),
+    service_name,
+    type_name,
+    request_hash,
+    response_hash,
+    service_hash,
   })
 }
 
@@ -859,14 +900,34 @@ fn decode_create_client(
     Ok(value) => value
     Err(error) => return Err(error)
   }
+  let service_name = match decode_string(source, 0) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let type_name = match decode_string(source, 1) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let request_hash = match decode_string(source, 2) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let response_hash = match decode_string(source, 3) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
+  let service_hash = match decode_string(source, 4) {
+    Ok(value) => value
+    Err(error) => return Err(error)
+  }
   Ok({
     node_id,
     qos,
-    service_name: decode_string(source, 0),
-    type_name: decode_string(source, 1),
-    request_hash: decode_string(source, 2),
-    response_hash: decode_string(source, 3),
-    service_hash: decode_string(source, 4),
+    service_name,
+    type_name,
+    request_hash,
+    response_hash,
+    service_hash,
   })
 }
 
@@ -892,7 +953,7 @@ fn decode_create_event(
   if !supported {
     return Err(@errors.RosError::unsupported("unsupported event type"))
   }
-  Ok({ node_id, kind, entity_id, event_type, })
+  Ok({ node_id, kind, entity_id, })
 }
 
 ///|
@@ -993,6 +1054,6 @@ fn Command::decode(
       map_command(decode_create_event(source), fn(args) { CreateEvent(args) })
     OP_DESTROY_EVENT => Ok(DestroyEvent({ event_id: source.arg(0), }))
     OP_TAKE_EVENT => Ok(TakeEvent({ event_id: source.arg(0), }))
-    _ => Ok(UnknownOp)
+    _ => Err(@errors.RosError::unsupported("unsupported RMW command"))
   }
 }
