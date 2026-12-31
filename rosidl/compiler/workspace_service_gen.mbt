@@ -1,7 +1,4 @@
 ///|
-/// Generate request and response codecs for one service definition.
-/// Nested message types are resolved from the workspace and their package
-/// imports and RIHS01 hashes are emitted with the generated codecs.
 /// The result is `Err` when a hash cannot be resolved, for example when a
 /// nested message source is missing from the workspace.
 pub fn MessageWorkspace::generate_service_moonbit(

@@ -166,7 +166,6 @@ pub fn RosDiscoveryGraph::participants(
 }
 
 ///|
-/// Return the vendor ID of the participant owning an endpoint GUID prefix.
 pub fn RosDiscoveryGraph::participant_vendor_id(
   self : RosDiscoveryGraph,
   participant_guid : @rtps_core.Guid,

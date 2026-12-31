@@ -60,8 +60,7 @@ pub fn SampleIdentity::to_bytes(self : SampleIdentity) -> Bytes {
 }
 
 ///|
-/// Parse a CDR little-endian SampleIdentity value without an encapsulation
-/// header.
+/// Parse the CDR little-endian SampleIdentity value without an encapsulation header (same layout as to_bytes).
 pub fn SampleIdentity::from_bytes(
   input : Bytes,
 ) -> Result[SampleIdentity, @errors.RosError] {

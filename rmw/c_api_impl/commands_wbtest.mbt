@@ -538,11 +538,11 @@ test "decode request and response commands" {
 }
 
 ///|
-test "decode guard commands and ignored context id" {
+test "decode guard commands ignore create context id" {
   let create = fake_source(OP_CREATE_GUARD)
   create.args[0] = 24L
   match decode_ok(create) {
-    CreateGuard(args) => assert_eq(args.context_id, 24L)
+    CreateGuard => ()
     _ => fail("expected CreateGuard")
   }
 
@@ -870,8 +870,6 @@ async test "event current count propagates entity count errors" {
     closed: false,
   }
   state.events.set(8L, event)
-  // Closing the participant leaves the state entry open while the handle's
-  // count query fails; the event APIs must surface that error.
   participant.close().unwrap()
   match event_current_count(state, event) {
     Err(error) => assert_eq(error.kind(), InvalidState)

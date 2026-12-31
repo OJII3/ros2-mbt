@@ -20,7 +20,6 @@ pub extend Defaulted with @moonbitlang/core/debug.Debug::{to_repr}
 pub const Defaulted_TYPE_HASH : String = "RIHS01_8c05e4b03f35bfc30cddde6bcdae4947d3693b5a2a5ffcb8ae62608c7bb76565"
 
 ///|
-/// Return the ROS message identity and CDR codecs for this type.
 /// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, `OJII3/ros2-mbt/ros/message_type` as `@message_type`, and `moonbitlang/core/debug` for the derived `Debug` implementation.
 pub fn Defaulted::type_support() -> Result[
   @message_type.RosMessageType[Defaulted],

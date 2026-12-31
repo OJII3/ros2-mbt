@@ -67,17 +67,13 @@ pub struct Summary {
 /// A top-level data section record that affects channel order or chunk
 /// placement. Schema and Metadata records are not included.
 pub enum DataSectionEntry {
-  /// A Schema record with this schema ID.
   Schema(UInt16)
-  /// A Channel record with this channel ID.
   Channel(UInt16)
   /// A Chunk record starting at this absolute file offset.
   Chunk(Int64)
 }
 
 ///|
-/// One Schema, Channel, Message, or Metadata record inside a chunk in file
-/// order.
 pub enum ChunkEntry {
   SchemaRecord(Schema)
   ChannelRecord(Channel)
@@ -95,9 +91,7 @@ pub struct DataIndex {
   channels : Map[UInt16, Channel]
   /// Top-level Metadata records in file order.
   metadata : Array[Metadata]
-  /// Number of top-level Chunk records.
   chunk_count : UInt32
-  /// Number of Message records outside chunks.
   unchunked_message_count : UInt64
   /// Top-level Channel and Chunk records in file order.
   entries : Array[DataSectionEntry]
@@ -114,8 +108,6 @@ pub struct IndexedMessage {
 }
 
 ///|
-/// The header and Message Index records of one chunk, together with its
-/// messages and supporting records in file order.
 pub struct ChunkData {
   /// Absolute file offset of the chunk's uncompressed records data.
   records_offset : Int64

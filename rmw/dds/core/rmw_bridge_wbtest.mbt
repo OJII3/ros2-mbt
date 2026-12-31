@@ -407,6 +407,200 @@ test "rmw graph pairs service endpoints by related GUID and fallback identity" {
 }
 
 ///|
+test "rmw service response pairing rejects malformed and mismatched related GUIDs" {
+  let prefix = @rtps_core.GuidPrefix::from_array([
+    153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
+  ]).unwrap()
+  let service = @ros_endpoints.RosService::from_name(
+    "/pairing_service", "example_interfaces", "Pairing",
+  ).unwrap()
+  let request_guid = bridge_test_guid(prefix, 0x03)
+  let other_request_guid = bridge_test_guid(prefix, 0x05)
+  let malformed_guid = bridge_test_guid(prefix, 0x04)
+  let mismatched_guid = bridge_test_guid(prefix, 0x06)
+  let valid_guid = bridge_test_guid(prefix, 0x07)
+  let request = ros_service_request_to_sedp(service, Publication, request_guid).unwrap()
+  let malformed_response = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    malformed_guid,
+  ).unwrap()
+  malformed_response.add_parameter(
+    @rtps_core.Parameter::new(
+      @rtps_core.PID_RELATED_ENTITY_GUID,
+      Bytes::from_array([1, 2, 3]),
+    ),
+  )
+  let mismatched_response = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    mismatched_guid,
+    related_endpoint=other_request_guid,
+  ).unwrap()
+  let valid_response = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    valid_guid,
+  ).unwrap()
+  assert_true(
+    rmw_find_service_response(request, [malformed_response], []) is None,
+  )
+  assert_true(
+    rmw_find_service_response(request, [mismatched_response], []) is None,
+  )
+  assert_true(
+    rmw_find_service_response(
+      request,
+      [malformed_response, mismatched_response],
+      [],
+    )
+    is None,
+  )
+  let paired = rmw_find_service_response(
+    request,
+    [malformed_response, mismatched_response, valid_response],
+    [],
+  ).unwrap()
+  assert_eq(paired.endpoint_guid(), valid_guid)
+  let malformed_request = ros_service_request_to_sedp(
+    service,
+    Publication,
+    request_guid,
+  ).unwrap()
+  malformed_request.add_parameter(
+    @rtps_core.Parameter::new(
+      @rtps_core.PID_RELATED_ENTITY_GUID,
+      Bytes::from_array([1, 2, 3]),
+    ),
+  )
+  assert_true(
+    rmw_find_service_response(malformed_request, [valid_response], []) is None,
+  )
+}
+
+///|
+test "rmw service response pairing rejects unresolvable request relations" {
+  let prefix = @rtps_core.GuidPrefix::from_array([
+    165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176,
+  ]).unwrap()
+  let service = @ros_endpoints.RosService::from_name(
+    "/unresolvable_service", "example_interfaces", "Unresolvable",
+  ).unwrap()
+  let request_guid = bridge_test_guid(prefix, 0x03)
+  let response_guid = bridge_test_guid(prefix, 0x04)
+  let missing_response_guid = bridge_test_guid(prefix, 0x05)
+  let other_request_guid = bridge_test_guid(prefix, 0x06)
+  let fallback_response = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    response_guid,
+  ).unwrap()
+  let request_with_missing_relation = ros_service_request_to_sedp(
+    service,
+    Publication,
+    request_guid,
+    related_endpoint=missing_response_guid,
+  ).unwrap()
+  assert_true(
+    rmw_find_service_response(
+      request_with_missing_relation,
+      [fallback_response],
+      [],
+    )
+    is None,
+  )
+  let request = ros_service_request_to_sedp(
+    service,
+    Publication,
+    request_guid,
+    related_endpoint=response_guid,
+  ).unwrap()
+  let mismatched_response = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    response_guid,
+    related_endpoint=other_request_guid,
+  ).unwrap()
+  assert_true(
+    rmw_find_service_response(request, [mismatched_response], []) is None,
+  )
+  let malformed_response = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    response_guid,
+  ).unwrap()
+  malformed_response.add_parameter(
+    @rtps_core.Parameter::new(
+      @rtps_core.PID_RELATED_ENTITY_GUID,
+      Bytes::from_array([1, 2, 3]),
+    ),
+  )
+  assert_true(
+    rmw_find_service_response(request, [malformed_response], []) is None,
+  )
+  let linked_response = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    response_guid,
+    related_endpoint=request_guid,
+  ).unwrap()
+  let paired = rmw_find_service_response(request, [linked_response], []).unwrap()
+  assert_eq(paired.endpoint_guid(), response_guid)
+}
+
+///|
+test "rmw service response pairing picks the first unused response in GUID order" {
+  let prefix = @rtps_core.GuidPrefix::from_array([
+    177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188,
+  ]).unwrap()
+  let service = @ros_endpoints.RosService::from_name(
+    "/ordered_service", "example_interfaces", "Ordered",
+  ).unwrap()
+  let low_guid = bridge_test_guid(prefix, 0x03)
+  let high_guid = bridge_test_guid(prefix, 0x04)
+  let request_guid = bridge_test_guid(prefix, 0x05)
+  let request = ros_service_request_to_sedp(service, Publication, request_guid).unwrap()
+  let low_response = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    low_guid,
+  ).unwrap()
+  let high_response = ros_service_response_to_sedp(
+    service,
+    Subscription,
+    high_guid,
+  ).unwrap()
+  let first = rmw_find_service_response(
+    request,
+    [low_response, high_response],
+    [],
+  ).unwrap()
+  assert_eq(first.endpoint_guid(), low_guid)
+  let second = rmw_find_service_response(
+    request,
+    [low_response, high_response],
+    [low_guid.to_bytes()],
+  ).unwrap()
+  assert_eq(second.endpoint_guid(), high_guid)
+  let low_first = rmw_graph_from_endpoints([], [
+    request, low_response, high_response,
+  ]).graph()
+  let high_first = rmw_graph_from_endpoints([], [
+    request, high_response, low_response,
+  ]).graph()
+  assert_eq(low_first.clients_info_by_service("/ordered_service").length(), 1)
+  assert_eq(high_first.clients_info_by_service("/ordered_service").length(), 1)
+  assert_eq(
+    low_first.clients_info_by_service("/ordered_service")[0].reader_gid(),
+    Some(low_guid.to_bytes()),
+  )
+  assert_eq(
+    high_first.clients_info_by_service("/ordered_service")[0].reader_gid(),
+    Some(low_guid.to_bytes()),
+  )
+}
+
+///|
 test "DDS service identity helpers decode request and response endpoints" {
   let prefix = @rtps_core.GuidPrefix::from_array([
     33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44,

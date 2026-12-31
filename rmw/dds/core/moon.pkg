@@ -1,5 +1,3 @@
-// Every dependency of rmw/dds/core points downwards; only rmw/dds/runtime and
-// cmd/ros2-mbt depend on this package, so the graph has no cycle.
 import {
   "moonbitlang/core/buffer",
   "OJII3/ros2-mbt/errors",

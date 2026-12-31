@@ -176,8 +176,6 @@ fn event_affects_graph(event : @dds_core.Event) -> Bool {
 }
 
 ///|
-/// Shared state between the participant handle, its endpoint handles, and the
-/// driver task.
 priv struct RuntimeShared {
   core : @dds_core.DdsCore
   core_gate : @async.Mutex
@@ -245,8 +243,7 @@ fn RuntimeShared::record_endpoint_error(
 }
 
 ///|
-/// Must be called from inside a `with_core_locked` section.
-fn RuntimeShared::push_event(
+fn RuntimeShared::push_event_locked(
   self : RuntimeShared,
   event : @dds_core.Event,
 ) -> Unit {
@@ -280,17 +277,15 @@ fn RuntimeShared::record_dropped_event(
 }
 
 ///|
-/// Must be called from inside a `with_core_locked` section.
-fn RuntimeShared::record_participant_error(
+fn RuntimeShared::record_participant_error_locked(
   self : RuntimeShared,
   error : @errors.RosError,
 ) -> Unit {
-  self.push_event(EndpointError(0UL, error))
+  self.push_event_locked(EndpointError(0UL, error))
   self.notify()
 }
 
 ///|
-/// Must be called from inside a `with_core_locked` section.
 fn RuntimeShared::drain_core_locked(self : RuntimeShared) -> Unit {
   let mut changed = false
   let mut graph_changed = false
@@ -308,7 +303,7 @@ fn RuntimeShared::drain_core_locked(self : RuntimeShared) -> Unit {
       if event_affects_graph(event) {
         graph_changed = true
       }
-      self.push_event(event)
+      self.push_event_locked(event)
     }
   }
   if changed {
@@ -320,8 +315,7 @@ fn RuntimeShared::drain_core_locked(self : RuntimeShared) -> Unit {
 }
 
 ///|
-/// Must be called from inside a `with_core_locked` section.
-fn RuntimeShared::drain_core_after_error(self : RuntimeShared) -> Unit {
+fn RuntimeShared::drain_core_after_error_locked(self : RuntimeShared) -> Unit {
   let effects = self.core.take_effects()
   if effects.length() > 0 {
     for effect in effects {
@@ -336,7 +330,7 @@ fn RuntimeShared::drain_core_after_error(self : RuntimeShared) -> Unit {
       if event_affects_graph(event) {
         graph_changed = true
       }
-      self.push_event(event)
+      self.push_event_locked(event)
     }
     self.change.notify()
     if graph_changed {

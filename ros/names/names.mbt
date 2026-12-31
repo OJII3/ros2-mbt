@@ -128,8 +128,6 @@ pub fn RosName::is_hidden(self : RosName) -> Bool {
 }
 
 ///|
-/// Normalization only adds the leading `/`; the tokens validated by `new` are
-/// kept unchanged.
 pub fn RosName::normalize(self : RosName) -> RosName {
   if self.is_absolute() {
     self
@@ -139,11 +137,6 @@ pub fn RosName::normalize(self : RosName) -> RosName {
 }
 
 ///|
-/// The name is normalized to its absolute form before the prefix is applied, so
-/// `chatter` and `/chatter` both map to `rt/chatter`. `dds_topic_to_ros_name`
-/// inverts the `Topic` form and returns the normalized absolute name, so
-/// `dds_topic_to_ros_name(name.to_dds_topic_name(Topic)) == Ok(name.normalize())`
-/// for every valid `RosName`.
 pub fn RosName::to_dds_topic_name(
   self : RosName,
   kind : DdsTopicKind,
@@ -385,11 +378,6 @@ pub fn RosTypeReference::resolve_in_scope(
 }
 
 ///|
-/// Resolve this reference when the owner defines no action-scoped types.
-///
-/// Equivalent to `resolve_in_scope` with a predicate that always returns
-/// `false`. Callers that resolve fields of an `action` definition should use
-/// `resolve_in_scope` instead.
 pub fn RosTypeReference::resolve(
   self : RosTypeReference,
   owner_package_name : String,
@@ -435,8 +423,6 @@ pub extend RosTypeHash with Eq::{not_equal, equal}
 pub extend RosTypeHash with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Return whether a string has the canonical `RIHS01_` plus 64 lowercase
-/// hexadecimal digits form.
 pub fn ros_type_hash_is_valid(value : String) -> Bool {
   let bytes = @utf8.encode(value)
   if bytes.length() != RIHS01_PREFIX.length() + TYPE_HASH_HEX_LENGTH {
@@ -479,8 +465,7 @@ pub fn RosTypeHash::value(self : RosTypeHash) -> String {
 }
 
 ///|
-/// The name is validated and normalized to its absolute form, so `chatter` and
-/// `/chatter` map to the same DDS name. Invalid names return `InvalidArgument`.
+/// Invalid names return `InvalidArgument`.
 pub fn ros_name_to_dds(
   name : String,
   kind : DdsTopicKind,
@@ -512,12 +497,10 @@ pub fn ros_service_response_to_dds(
 }
 
 ///|
-/// Convert an `rt/`-prefixed DDS topic name back to a ROS name.
-///
 /// The returned name is always absolute and equals the normalized form of the
-/// ROS name that produced `dds_name` through `to_dds_topic_name(Topic)`, so the
-/// conversion round-trips. A name without the `rt/` prefix, an empty topic part,
-/// or an invalid identifier is rejected with `InvalidArgument`.
+/// ROS name that produced `dds_name` through `to_dds_topic_name(Topic)`.
+/// A name without the `rt/` prefix, an empty topic part, or an invalid
+/// identifier is rejected with `InvalidArgument`.
 pub fn dds_topic_to_ros_name(
   dds_name : String,
 ) -> Result[RosName, @errors.RosError] {

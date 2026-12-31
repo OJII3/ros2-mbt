@@ -33,9 +33,6 @@ pub struct BagMessage {
 }
 
 ///|
-/// The selection is built once by `BagRecording::select_topics`; message
-/// sources test membership against its precomputed set instead of re-scanning
-/// the requested topic list for every message.
 pub struct BagTopicSelection {
   priv all : Bool
   priv names : Set[String]
@@ -308,14 +305,6 @@ pub async fn scan_mcap_catalog(
 }
 
 ///|
-/// Build a catalog from the MCAP summary and message indexes without scanning
-/// message payloads.
-///
-/// Returns `Ok(None)` when the summary is absent or cannot describe the whole
-/// data section, including when a Data End record, chunk coverage, or Message
-/// Index coverage is missing, so `scan_mcap_catalog` can fall back to scanning
-/// every record. Malformed summary records, chunk indexes, and mismatches
-/// between summary and data records are returned as errors.
 async fn scan_mcap_catalog_from_summary(
   reader : @mcap.Reader,
   file : @fs.File,
@@ -758,9 +747,7 @@ pub fn McapMessageSource::is_exhausted(self : McapMessageSource) -> Bool {
 }
 
 ///|
-/// Total payload bytes this source has read from the file. A source bound to a
-/// subset of topics only reads the payloads of those topics, so the count
-/// stays below the size of the file's message data.
+/// Total payload bytes this source has read from the file.
 pub fn McapMessageSource::payload_bytes_read(
   self : McapMessageSource,
 ) -> UInt64 {
@@ -847,13 +834,12 @@ pub fn BagCatalog::topics(self : BagCatalog) -> Array[BagTopic] {
 }
 
 ///|
-/// Number of messages in the catalog.
 pub fn BagCatalog::message_count(self : BagCatalog) -> UInt64 {
   self.message_count
 }
 
 ///|
-/// Earliest message log time in the catalog, or `None` when it has no messages.
+/// Same value as `message_start_time_ns`.
 pub fn BagCatalog::first_log_time_ns(self : BagCatalog) -> UInt64? {
   self.first_log_time_ns
 }

@@ -297,7 +297,6 @@ pub fn ReliableReaderSessionState::commit_plan(
 }
 
 ///|
-/// Plan the response to one RTPS message and commit it immediately.
 pub fn ReliableReaderSessionState::process_message(
   self : ReliableReaderSessionState,
   message : Message,

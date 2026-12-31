@@ -32,8 +32,6 @@ pub struct Duration {
 }
 
 ///|
-/// Create a duration from seconds and nanoseconds.
-///
 /// Use `Duration::is_valid` to reject invalid durations. Constructors keep
 /// the raw components so that malformed values can be represented and
 /// diagnosed by validation.
@@ -269,14 +267,8 @@ pub fn Qos::avoid_ros_namespace_conventions(self : Qos) -> Bool {
 }
 
 ///|
-/// Validate a QoS profile.
-///
 /// The rules are defined once in `rmw/contracts` and are shared with the DDS SEDP
 /// projection, so a profile accepted here is accepted by the DDS backend.
-/// KEEP_LAST requires a positive depth, durations must be finite or the
-/// infinite sentinel, and the data representation set must be non-empty and
-/// contain only representations this library implements. Only XCDR1 is
-/// implemented; XCDR2 is a known representation rejected as unsupported.
 pub fn Qos::validate(self : Qos) -> Result[Unit, @errors.RosError] {
   let reliability : UInt32 = match self.reliability {
     BestEffort => @qos.QOS_RELIABILITY_BEST_EFFORT

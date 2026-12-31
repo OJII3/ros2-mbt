@@ -1,7 +1,6 @@
 ///|
 
 ///|
-/// Return the `geometry_msgs/msg/Vector3` wire identity and codecs.
 pub fn Vector3::type_support() -> Result[
   @message_type.RosMessageType[Vector3],
   @errors.RosError,
@@ -19,7 +18,6 @@ pub fn Vector3::type_support() -> Result[
 }
 
 ///|
-/// Return the `geometry_msgs/msg/Twist` wire identity and codecs.
 pub fn Twist::type_support() -> Result[
   @message_type.RosMessageType[Twist],
   @errors.RosError,
@@ -37,7 +35,6 @@ pub fn Twist::type_support() -> Result[
 }
 
 ///|
-/// Return the `geometry_msgs/msg/Point` wire identity and codecs.
 pub fn Point::type_support() -> Result[
   @message_type.RosMessageType[Point],
   @errors.RosError,
@@ -55,7 +52,6 @@ pub fn Point::type_support() -> Result[
 }
 
 ///|
-/// Return the `geometry_msgs/msg/Quaternion` wire identity and codecs.
 pub fn Quaternion::type_support() -> Result[
   @message_type.RosMessageType[Quaternion],
   @errors.RosError,
@@ -73,7 +69,6 @@ pub fn Quaternion::type_support() -> Result[
 }
 
 ///|
-/// Return the `geometry_msgs/msg/Pose` wire identity and codecs.
 pub fn Pose::type_support() -> Result[
   @message_type.RosMessageType[Pose],
   @errors.RosError,
@@ -91,7 +86,6 @@ pub fn Pose::type_support() -> Result[
 }
 
 ///|
-/// Return the `geometry_msgs/msg/Transform` wire identity and codecs.
 pub fn Transform::type_support() -> Result[
   @message_type.RosMessageType[Transform],
   @errors.RosError,
@@ -109,7 +103,6 @@ pub fn Transform::type_support() -> Result[
 }
 
 ///|
-/// Return the `geometry_msgs/msg/TransformStamped` wire identity and codecs.
 pub fn TransformStamped::type_support() -> Result[
   @message_type.RosMessageType[TransformStamped],
   @errors.RosError,
@@ -127,7 +120,6 @@ pub fn TransformStamped::type_support() -> Result[
 }
 
 ///|
-/// Return the `geometry_msgs/msg/PoseStamped` wire identity and codecs.
 pub fn PoseStamped::type_support() -> Result[
   @message_type.RosMessageType[PoseStamped],
   @errors.RosError,
@@ -145,7 +137,6 @@ pub fn PoseStamped::type_support() -> Result[
 }
 
 ///|
-/// Return the `geometry_msgs/msg/PoseWithCovariance` wire identity and codecs.
 pub fn PoseWithCovariance::type_support() -> Result[
   @message_type.RosMessageType[PoseWithCovariance],
   @errors.RosError,
@@ -163,7 +154,6 @@ pub fn PoseWithCovariance::type_support() -> Result[
 }
 
 ///|
-/// Return the `geometry_msgs/msg/TwistWithCovariance` wire identity and codecs.
 pub fn TwistWithCovariance::type_support() -> Result[
   @message_type.RosMessageType[TwistWithCovariance],
   @errors.RosError,

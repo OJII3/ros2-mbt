@@ -205,8 +205,6 @@ fn copy_qos_profiles(profiles : Array[Qos]) -> Array[Qos] {
 }
 
 ///|
-/// Create service endpoint metadata.
-///
 /// `kind` must be `Client` or `Service`. `endpoint_gids` contains one or two
 /// GIDs in ROS reader/writer order and `qos_profiles` contains one QoS profile
 /// per GID. Both arrays and their elements are copied defensively.
@@ -543,8 +541,6 @@ pub fn Graph::new() -> Graph {
 }
 
 ///|
-/// Return a new graph with the node inserted or replaced.
-///
 /// A node with the same name and namespace is replaced.
 pub fn Graph::add_node(
   self : Graph,
@@ -576,8 +572,6 @@ pub fn Graph::remove_node(
 }
 
 ///|
-/// Return a new graph with the topic endpoint inserted or replaced.
-///
 /// The endpoint GID must be exactly 16 bytes and `kind` must be `Publisher` or
 /// `Subscription`; service endpoints must be added through
 /// `add_service_endpoint`. An endpoint with the same GID replaces the existing
@@ -594,8 +588,6 @@ pub fn Graph::add_endpoint(
 }
 
 ///|
-/// Return a new graph with the service endpoint inserted or replaced.
-///
 /// `kind` must be `Client` or `Service`, the endpoint must carry one or two
 /// GIDs, every GID must be exactly 16 bytes, and `qos_profiles` must contain
 /// one profile per GID. Every existing service endpoint sharing any GID with

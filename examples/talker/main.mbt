@@ -1,5 +1,4 @@
 ///|
-/// `ROS2_MBT_TALKER_PUBLISH_UNTIL_STOP=1` keeps publishing until stopped.
 async fn main {
   let config = match @config.load() {
     Ok(value) => value

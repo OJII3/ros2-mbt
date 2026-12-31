@@ -297,7 +297,7 @@ std::unique_ptr<MessageEntry> build_service_member_entry(
   return entry;
 }
 
-}  // namespace
+}
 
 extern "C"
 {
@@ -583,4 +583,4 @@ int mbt_ts_service_response(const mbt_ts_service_t * handle, mbt_ts_message_t * 
   return 0;
 }
 
-}  // extern "C"
+}

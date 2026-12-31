@@ -661,7 +661,6 @@ pub fn MessageWorkspace::service_type_hash(
 }
 
 ///|
-/// This also accepts generated service request/response types.
 pub fn MessageWorkspace::type_hash_for_definition(
   self : MessageWorkspace,
   root : MessageDefinition,

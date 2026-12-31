@@ -1,5 +1,4 @@
 ///|
-/// The four-byte entity identifier within an RTPS GUID.
 #derive(Eq, Debug)
 pub struct EntityId {
   key : Bytes

@@ -77,8 +77,6 @@ fn rosidl_moon_starts_with_uppercase(value : String) -> Bool {
 }
 
 ///|
-/// MoonBit type names must start with an uppercase ASCII letter and must not
-/// collide with a prelude type, prelude trait, or keyword.
 fn rosidl_moon_type_name_is_valid(name : String) -> Bool {
   rosidl_moon_starts_with_uppercase(name) &&
   rosidl_identifier(name) &&
@@ -86,8 +84,6 @@ fn rosidl_moon_type_name_is_valid(name : String) -> Bool {
 }
 
 ///|
-/// Import aliases share the identifier rules, and must not shadow the aliases
-/// the generated code uses for its own support packages.
 fn rosidl_moon_alias_is_valid(moon_alias : String) -> Bool {
   if !rosidl_identifier(moon_alias) || moon_alias == "_" {
     return false
@@ -125,11 +121,6 @@ pub fn moon_message_type_name(ros_type_name : String) -> String {
 }
 
 ///|
-/// Name the constant generated for a ROS service's synthetic type hash. Unlike
-/// a message type name, it has no MoonBit type to collide with, so only the
-/// capitalization is applied. A service whose ROS name does not start with an
-/// uppercase letter gets a `Service` suffix so its constant cannot collide
-/// with the constant of a message with the same derived name.
 fn rosidl_moon_constant_type_name(ros_type_name : String) -> String {
   let stripped = rosidl_moon_strip_leading_underscores(ros_type_name)
   let name = rosidl_moon_capitalize(stripped)

@@ -15,7 +15,6 @@ fn rosidl_type_hash_error(
 }
 
 ///|
-/// Generate request and response codecs for one service definition.
 /// The request, response, and synthetic service type hashes are emitted as
 /// `<Name>_TYPE_HASH` constants, so the result is `Err` with `InvalidState`
 /// when one of them cannot be resolved; nested request or response fields
@@ -281,7 +280,6 @@ fn MessageDefinition::generate_type_support(
 ) -> String {
   let moon_name = moon_message_type_name(self.type_name)
   "///|\n" +
-  "/// Return the ROS message identity and CDR codecs for this type.\n" +
   "/// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, `OJII3/ros2-mbt/ros/message_type` as `@message_type`, and `moonbitlang/core/debug` for the derived `Debug` implementation.\n" +
   "pub fn " +
   moon_name +

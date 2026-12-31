@@ -15,7 +15,6 @@ pub extend StringMessage with @moonbitlang/core/debug.Debug::{to_repr}
 pub const StringMessage_TYPE_HASH : String = "RIHS01_df668c740482bbd48fb39d76a70dfd4bd59db1288021743503259e948f6b1a18"
 
 ///|
-/// Return the ROS message identity and CDR codecs for this type.
 /// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, `OJII3/ros2-mbt/ros/message_type` as `@message_type`, and `moonbitlang/core/debug` for the derived `Debug` implementation.
 pub fn StringMessage::type_support() -> Result[
   @message_type.RosMessageType[StringMessage],
@@ -120,7 +119,6 @@ pub extend Header with @moonbitlang/core/debug.Debug::{to_repr}
 pub const Header_TYPE_HASH : String = "RIHS01_f49fb3ae2cf070f793645ff749683ac6b06203e41c891e17701b1cb597ce6a01"
 
 ///|
-/// Return the ROS message identity and CDR codecs for this type.
 /// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, `OJII3/ros2-mbt/ros/message_type` as `@message_type`, and `moonbitlang/core/debug` for the derived `Debug` implementation.
 pub fn Header::type_support() -> Result[
   @message_type.RosMessageType[Header],

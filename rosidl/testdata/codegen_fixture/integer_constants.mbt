@@ -15,7 +15,6 @@ pub extend IntegerConstants with @moonbitlang/core/debug.Debug::{to_repr}
 pub const IntegerConstants_TYPE_HASH : String = "RIHS01_6c45fd022ab7348d2e02156b94b09284f96f6cafe32aef56e454c213d435ddb6"
 
 ///|
-/// Return the ROS message identity and CDR codecs for this type.
 /// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, `OJII3/ros2-mbt/ros/message_type` as `@message_type`, and `moonbitlang/core/debug` for the derived `Debug` implementation.
 pub fn IntegerConstants::type_support() -> Result[
   @message_type.RosMessageType[IntegerConstants],

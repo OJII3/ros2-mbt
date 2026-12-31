@@ -1429,7 +1429,6 @@ rmw_ret_t rmw_publisher_assert_liveliness(const rmw_publisher_t * publisher)
     return RMW_RET_ERROR;
   }
   if (wrapper->qos.liveliness == RMW_QOS_POLICY_LIVELINESS_AUTOMATIC) {
-    /* Automatic liveliness is asserted by the middleware itself. */
     return RMW_RET_OK;
   }
   RMW_SET_ERROR_MSG("the DDS backend cannot assert manual liveliness");

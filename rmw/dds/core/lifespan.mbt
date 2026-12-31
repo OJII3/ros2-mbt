@@ -42,8 +42,6 @@ fn core_ns_deadline_ms(deadline_ns : Int64) -> Int64 {
 }
 
 ///|
-/// Return the SEDP lifespan duration in nanoseconds, or `None` for the DDS
-/// infinite sentinel.
 fn core_sedp_lifespan_ns(qos : @rtps_discovery.SedpQos) -> Int64? {
   let seconds = qos.lifespan_seconds()
   let fraction = qos.lifespan_fraction()
@@ -222,8 +220,6 @@ fn DdsCore::expire_publisher_lifespan(
 }
 
 ///|
-/// Whether any open local endpoint has a finite lifespan and therefore needs
-/// sample expiry work.
 fn core_has_finite_lifespan(self : DdsCore) -> Bool {
   for publisher in self.publishers {
     match publisher.lifespan_ns {
@@ -241,8 +237,6 @@ fn core_has_finite_lifespan(self : DdsCore) -> Bool {
 }
 
 ///|
-/// Remove samples whose lifespan elapsed at `now_ms` from publisher histories,
-/// remote target histories, subscription queues, and service queues.
 fn DdsCore::expire_lifespan(self : DdsCore, now_ms : Int64) -> Unit {
   if !core_has_finite_lifespan(self) {
     return

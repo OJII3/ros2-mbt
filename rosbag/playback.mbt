@@ -59,11 +59,7 @@ pub async fn play(
 }
 
 ///|
-/// Play the selected topics, passing each payload as a `BytesView` of the
-/// per-message read buffer. The view owns a reference to its backing buffer,
-/// so it stays readable after the callback returns; it does not alias later
-/// messages. Callers that need an owned payload must copy it with
-/// `to_owned()`. Errors, pacing, and source closing match `play`.
+/// Payload view lifetime, errors, pacing, and source closing match `play`.
 pub async fn play_with_selection(
   recording : BagRecording,
   selection : BagTopicSelection,
@@ -92,11 +88,7 @@ pub async fn play_with_selection(
 }
 
 ///|
-/// Play one source, passing each payload as a `BytesView` of the per-message
-/// read buffer. The view owns a reference to its backing buffer, so it stays
-/// readable after the callback returns; it does not alias later messages.
-/// Callers that need an owned payload must copy it with `to_owned()`. The
-/// source is closed before returning.
+/// Payload view lifetime matches `play`. The source is closed before returning.
 pub async fn play_source(
   source : BagMessageSource,
   first_log_time_ns : UInt64,

@@ -17,8 +17,6 @@ pub extend Value with Eq::{not_equal, equal}
 pub extend Value with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-/// Decodes one CDR-encoded ROS message body into a `Value`.
-///
 /// The root schema must be an object; the decoded value mirrors the declared
 /// field order. The payload must be a complete message body with no non-zero
 /// trailing bytes. Nesting deeper than 128 message levels and sequences longer

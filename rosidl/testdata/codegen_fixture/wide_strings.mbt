@@ -17,7 +17,6 @@ pub extend WideStrings with @moonbitlang/core/debug.Debug::{to_repr}
 pub const WideStrings_TYPE_HASH : String = "RIHS01_50e40758e6627308224cb9408d673b3feae849efd98a771dc02977d7cfc156fb"
 
 ///|
-/// Return the ROS message identity and CDR codecs for this type.
 /// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, `OJII3/ros2-mbt/ros/message_type` as `@message_type`, and `moonbitlang/core/debug` for the derived `Debug` implementation.
 pub fn WideStrings::type_support() -> Result[
   @message_type.RosMessageType[WideStrings],

@@ -77,4 +77,4 @@ int mbt_ts_service_response(const mbt_ts_service_t * handle, mbt_ts_message_t * 
 }
 #endif
 
-#endif  // RMW_SHIM_TYPE_SUPPORT_H_
+#endif

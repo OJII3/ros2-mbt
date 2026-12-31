@@ -149,7 +149,7 @@ fn runtime_test_push_event(
   event : @dds_core.Event,
 ) -> Unit {
   participant.shared.with_core_locked(fn() {
-    participant.shared.push_event(event)
+    participant.shared.push_event_locked(event)
   })
 }
 
@@ -186,7 +186,7 @@ async fn runtime_test_pump_datagrams(
               @async.now(),
             ) {
             Ok(_) => ()
-            Err(error) => target.shared.record_participant_error(error)
+            Err(error) => target.shared.record_participant_error_locked(error)
           }
           target.shared.drain_core_locked()
         })

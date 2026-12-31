@@ -15,7 +15,6 @@ pub extend FloatConstants with @moonbitlang/core/debug.Debug::{to_repr}
 pub const FloatConstants_TYPE_HASH : String = "RIHS01_e5ac9507e3551d45f170b1d75b549fd841ebf60ab29bfefb40333639692cab11"
 
 ///|
-/// Return the ROS message identity and CDR codecs for this type.
 /// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, `OJII3/ros2-mbt/ros/message_type` as `@message_type`, and `moonbitlang/core/debug` for the derived `Debug` implementation.
 pub fn FloatConstants::type_support() -> Result[
   @message_type.RosMessageType[FloatConstants],

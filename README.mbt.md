@@ -3,9 +3,7 @@
 Native ROS 2 interoperability for MoonBit.
 
 `ros2-mbt` lets MoonBit programs communicate with ROS 2 nodes directly over
-DDS/RTPS, without linking against a ROS 2 client library. It provides the
-building blocks for ROS 2 topics, services, actions, parameters, discovery,
-and serialization.
+DDS/RTPS, without linking against a ROS 2 client library.
 
 > **Status:** `0.18.0` — experimental. APIs and interoperability coverage may
 > change before `1.0.0`.
@@ -26,17 +24,6 @@ import {
   "OJII3/ros2-mbt/transport",
 }
 ```
-
-`transport` is the curated backend-neutral facade for the high-level node,
-executor, and endpoint APIs and the ROS and RMW types used by their public
-signatures. The DDS-specific `create_ddsi_node`, `spawn_node_driver`, and
-`take_node_endpoint_errors` helpers are not re-exported; import `transport/runtime`
-directly for them or explicit DDS settings. CDR codec types and serialization
-internals are not re-exported either; import `cdr` directly. The `ros` facade
-re-exports the data-model, endpoint, discovery, and built-in message APIs, but
-schema loading, dynamic decoding, and introspection are imported from
-`ros/schema`, `ros/dynamic`, and `ros/introspection`. `rtps` re-exports
-`rtps/core` and `rtps/discovery`; import `rtps/wire` and `rtps/contracts` directly.
 
 The DDS backend is split into `rmw/dds/core`, a pure deterministic state machine
 with injected time, identities, locators, and effect outputs, and
@@ -300,8 +287,6 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 
 ## Known limitations
 
-- The API is experimental and may change between minor releases before 1.0.
-- Only the native backend is supported by the transport layer.
 - ROS graph interoperability is partial. Service graph entries are paired from
   discovered request/response endpoints and carry the service-level type hash
   advertised in `sertypehash=` USER_DATA. Local entries are populated when the
@@ -328,78 +313,6 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 - Not every ROS 2 message type or QoS combination has been tested.
 - `ros/schema` and `ros/dynamic` decode messages and format YAML; dynamic
   message encoding is not implemented.
-
-## Repository layout
-
-- `cdr`: CDR/XCDR1 serialization; `cdr/padding` holds the alignment contract.
-- `duration`, `qos`: proof-enabled formal timing and QoS contracts.
-- `errors`, `config`: shared error types and environment configuration.
-- `rtps`: RTPS protocol stack. `rtps/core` is the state machine,
-  `rtps/discovery` implements SEDP/SPDP, `rtps/wire` is the UDP transport, and
-  `rtps/contracts` holds spec-derived contracts; the `rtps` facade re-exports
-  `rtps/core` and `rtps/discovery`.
-- `rmw`: RMW interfaces and QoS; `rmw/contracts` holds the formal contracts;
-  `rmw/dds/core` is the pure DDS state machine; `rmw/dds/runtime` is the async
-  driver; `rmw/dds/discovery` maps ROS discovery info to SEDP; `rmw/c_api`
-  declares the MoonBit-side C ABI; `rmw/c_api_impl` is the `foreign_library`
-  implementation with its C shim under `rmw/c_api_impl/shim`.
-- `ros`: ROS data model. `ros/messages/*` holds one `<package>.mbt` per
-  message package, plus `type_support.mbt` where type support is kept separate
-  (`builtin_interfaces` and `std_msgs` keep it in `<package>.mbt`);
-  `ros/message_type` holds type support and traits; `ros/names` handles name
-  mangling; `ros/endpoints` defines endpoint types; `ros/schema` loads built-in
-  schemas; `ros/introspection` resolves schemas; `ros/dynamic` decodes messages
-  dynamically; the `ros` facade re-exports the data model.
-- `rosidl`: IDL compiler; `rosidl/message_sources` contains `.msg` inputs;
-  `rosidl/testdata` holds codegen fixtures and goldens used by tests.
-- `transport`: high-level facade; `transport/runtime` is the async
-  DDS-backed node, executor, service, action, and parameter runtime.
-- `rosbag`, `mcap`: ROS 2 MCAP bag reading and playback.
-- `cmd/ros2-mbt`: CLI executable; the directory name is the installed command
-  name `ros2-mbt`.
-- `examples`: runnable examples and `examples/example_interfaces`.
-- `packaging/ament/rmw_fastrtps_standalone_mbt`: ament/CMake package for the
-  RMW C ABI implementation.
-
-### Naming conventions
-
-Package directories are `snake_case`, except the executable package directory,
-which is the CLI command name. Files inside a package are named by role:
-`type_support.mbt` where type support is kept separate, `*_test.mbt` for
-black-box tests, `*_wbtest.mbt` for white-box tests, `*_bench_test.mbt` and
-`*_bench_wbtest.mbt` for benchmarks, and `*.mbtp` for proof models.
-Proof-enabled packages (`proof_enabled = true`) are formal contracts:
-`duration`, `qos`, `rmw/contracts`, `rtps/contracts`, and `cdr/padding`.
-
-## Development
-
-```sh
-nix develop
-```
-
-Run formatting, type checking, and native tests:
-
-```sh
-just verify
-```
-
-Run native tests with optimizations enabled (much slower to build):
-
-```sh
-just test-release
-```
-
-Run native release benchmarks:
-
-```sh
-just bench
-```
-
-Run the full ROS 2 interoperability suite in Podman:
-
-```sh
-just interop-podman
-```
 
 ## License
 

@@ -1,5 +1,4 @@
 ///|
-/// Return the `rmw_dds_common/msg/Gid` wire identity and codecs.
 pub fn Gid::type_support() -> Result[
   @message_type.RosMessageType[Gid],
   @errors.RosError,
@@ -17,7 +16,6 @@ pub fn Gid::type_support() -> Result[
 }
 
 ///|
-/// Return the `rmw_dds_common/msg/NodeEntitiesInfo` wire identity and codecs.
 pub fn NodeEntitiesInfo::type_support() -> Result[
   @message_type.RosMessageType[NodeEntitiesInfo],
   @errors.RosError,
@@ -35,8 +33,6 @@ pub fn NodeEntitiesInfo::type_support() -> Result[
 }
 
 ///|
-/// Return the `rmw_dds_common/msg/ParticipantEntitiesInfo` wire identity and
-/// codecs.
 pub fn ParticipantEntitiesInfo::type_support() -> Result[
   @message_type.RosMessageType[ParticipantEntitiesInfo],
   @errors.RosError,
