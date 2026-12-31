@@ -1,7 +1,6 @@
 ///|
 /// Generate an action's goal, result, feedback, SendGoal/GetResult wrapper,
-/// and feedback-message codecs. Nested message types are resolved from the
-/// workspace and their package imports and RIHS01 hashes are emitted.
+/// and feedback-message codecs.
 /// The result is `Err` when a hash cannot be resolved, for example when a
 /// nested message source is missing from the workspace.
 /// Action services, status messages, and goal lifecycle are separate layers.

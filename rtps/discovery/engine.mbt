@@ -121,7 +121,6 @@ pub fn DiscoveryEngine::advance(
 }
 
 ///|
-/// Return the next SPDP sequence number without consuming it.
 pub fn DiscoveryEngine::next_sequence_number(self : DiscoveryEngine) -> Int64 {
   self.sender.next_sequence_number()
 }
@@ -135,7 +134,6 @@ pub fn DiscoveryEngine::announce_spdp(
 }
 
 ///|
-/// Return the next SEDP sequence number for `kind` without consuming it.
 pub fn DiscoveryEngine::next_sedp_sequence_number(
   self : DiscoveryEngine,
   kind : SedpEndpointKind,

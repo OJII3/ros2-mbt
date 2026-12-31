@@ -783,7 +783,7 @@ pub fn DdsParticipant::create_publisher(
     let id = match shared.core.create_publisher(options, @async.now()) {
       Ok(value) => value
       Err(message) => {
-        shared.drain_core_after_error()
+        shared.drain_core_after_error_locked()
         return Err(message)
       }
     }
@@ -827,7 +827,7 @@ pub fn DdsParticipant::create_subscription(
     let id = match shared.core.create_subscription(options, @async.now()) {
       Ok(value) => value
       Err(message) => {
-        shared.drain_core_after_error()
+        shared.drain_core_after_error_locked()
         return Err(message)
       }
     }
@@ -869,7 +869,7 @@ pub fn DdsParticipant::create_client(
     let id = match shared.core.create_client(options, @async.now()) {
       Ok(value) => value
       Err(message) => {
-        shared.drain_core_after_error()
+        shared.drain_core_after_error_locked()
         return Err(message)
       }
     }
@@ -917,7 +917,7 @@ pub fn DdsParticipant::create_service(
     let id = match shared.core.create_service(options, @async.now()) {
       Ok(value) => value
       Err(message) => {
-        shared.drain_core_after_error()
+        shared.drain_core_after_error_locked()
         return Err(message)
       }
     }
@@ -952,8 +952,7 @@ pub fn DdsParticipant::create_service(
 }
 
 ///|
-/// Must be called from inside a `with_core_locked` section.
-fn RuntimeShared::allocate_internal_entity_id(
+fn RuntimeShared::allocate_internal_entity_id_locked(
   self : RuntimeShared,
   kind : Byte,
 ) -> Result[@rtps_core.EntityId, @errors.RosError] {
@@ -988,7 +987,6 @@ fn RuntimeShared::allocate_internal_entity_id(
 }
 
 ///|
-/// Create an internal publisher with explicit DDS topic and type names.
 pub fn DdsParticipant::create_internal_publisher(
   self : DdsParticipant,
   dds_topic_name : String,
@@ -1007,7 +1005,7 @@ pub fn DdsParticipant::create_internal_publisher(
   }
   let shared = self.shared
   let created = shared.with_core_locked(fn() {
-    let entity_id = match shared.allocate_internal_entity_id(0x03) {
+    let entity_id = match shared.allocate_internal_entity_id_locked(0x03) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -1022,7 +1020,7 @@ pub fn DdsParticipant::create_internal_publisher(
       ) {
       Ok(value) => value
       Err(message) => {
-        shared.drain_core_after_error()
+        shared.drain_core_after_error_locked()
         return Err(message)
       }
     }
@@ -1050,7 +1048,6 @@ pub fn DdsParticipant::create_internal_publisher(
 }
 
 ///|
-/// Create an internal subscription with explicit DDS topic and type names.
 pub fn DdsParticipant::create_internal_subscription(
   self : DdsParticipant,
   dds_topic_name : String,
@@ -1069,7 +1066,7 @@ pub fn DdsParticipant::create_internal_subscription(
   }
   let shared = self.shared
   let created = shared.with_core_locked(fn() {
-    let entity_id = match shared.allocate_internal_entity_id(0x04) {
+    let entity_id = match shared.allocate_internal_entity_id_locked(0x04) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -1084,7 +1081,7 @@ pub fn DdsParticipant::create_internal_subscription(
       ) {
       Ok(value) => value
       Err(message) => {
-        shared.drain_core_after_error()
+        shared.drain_core_after_error_locked()
         return Err(message)
       }
     }

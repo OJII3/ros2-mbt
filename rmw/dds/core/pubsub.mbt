@@ -306,8 +306,6 @@ fn core_validate_internal_type_hash(
 }
 
 ///|
-/// Register an internal publisher with an explicit DDS topic/type identity,
-/// QoS, and entity id.
 pub fn DdsCore::create_internal_publisher(
   self : DdsCore,
   dds_topic_name : String,
@@ -355,8 +353,6 @@ pub fn DdsCore::create_internal_publisher(
 }
 
 ///|
-/// Register an internal subscription with an explicit DDS topic/type identity,
-/// QoS, and entity id.
 pub fn DdsCore::create_internal_subscription(
   self : DdsCore,
   dds_topic_name : String,
@@ -1118,10 +1114,6 @@ pub fn DdsCore::publish(
 }
 
 ///|
-/// Publish one serialized payload and return the RTPS sequence number used.
-///
-/// `related_sample_identity` attaches the DDS-RPC request identity to reliable
-/// targets. Service endpoints use it for inline request/response correlation.
 fn DdsCore::publish_at(
   self : DdsCore,
   id : UInt64,

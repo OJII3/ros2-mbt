@@ -1,7 +1,5 @@
 ///|
 /// Generate all message definitions in one ROS package in dependency order.
-/// External nested types become qualified `@alias.Type` references and their
-/// import declarations are emitted before the generated definitions.
 /// Every definition carries its RIHS01 type hash, so the result is `Err` when
 /// a nested message source needed for a hash is missing from the workspace.
 pub fn MessageWorkspace::generate_moonbit(

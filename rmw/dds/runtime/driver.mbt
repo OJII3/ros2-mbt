@@ -40,7 +40,7 @@ async fn RuntimeShared::receive_loop(
           return
         }
         self.with_core_locked(fn() {
-          self.record_participant_error(
+          self.record_participant_error_locked(
             @errors.RosError::wrap(
               @errors.RosError::from_error(Io, err),
               Io,
@@ -132,7 +132,9 @@ async fn RuntimeShared::flush_outbox(
     }
     match first_error {
       Some(error) => {
-        self.with_core_locked(fn() { self.record_participant_error(error) })
+        self.with_core_locked(fn() {
+          self.record_participant_error_locked(error)
+        })
         Err(error)
       }
       None => Ok(())
@@ -155,7 +157,7 @@ async fn RuntimeShared::process_datagram(
         now,
       ) {
       Ok(_) => ()
-      Err(error) => self.record_participant_error(error)
+      Err(error) => self.record_participant_error_locked(error)
     }
     self.drain_core_locked()
   })
@@ -182,7 +184,7 @@ async fn RuntimeShared::coordinator_loop(self : RuntimeShared) -> Unit {
       if due {
         match self.core.on_deadline(now) {
           Ok(_) => ()
-          Err(error) => self.record_participant_error(error)
+          Err(error) => self.record_participant_error_locked(error)
         }
       }
       self.drain_core_locked()

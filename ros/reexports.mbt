@@ -1,10 +1,4 @@
 ///|
-/// Convenience facade re-exporting the public ROS data-model, message, and
-/// endpoint APIs from the canonical `ros/*` subpackages. Canonical subpackages
-/// remain importable directly when a narrower dependency is preferred;
-/// schema loading and dynamic decoding live in `ros/schema` and `ros/dynamic`.
-
-///|
 pub using @errors {type ErrorKind, type RosError}
 
 ///|

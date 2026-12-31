@@ -729,7 +729,7 @@ void test_entity_lifecycle(
   }
 }
 
-}  // namespace
+}
 
 int main()
 {

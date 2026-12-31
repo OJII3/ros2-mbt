@@ -140,10 +140,7 @@ async test "bridge.h protocol numbers match the MoonBit constants" {
   let prefixes = [
     "MBT_OP_", "MBT_RET_", "MBT_TAKE_", "MBT_RECORD_", "MBT_EVENT_",
   ]
-  // Constants the C shim defines without a MoonBit counterpart. The loop only
-  // ever completes commands with RET_OK or the failure codes it maps from
-  // errors, so it never produces MBT_RET_BAD_ALLOC.
-  let unpaired = ["MBT_RET_BAD_ALLOC"]
+  let c_shim_only_constants = ["MBT_RET_BAD_ALLOC"]
   for entry in constants {
     let name = entry.0
     let mut protocol = false
@@ -152,7 +149,7 @@ async test "bridge.h protocol numbers match the MoonBit constants" {
         protocol = true
       }
     }
-    if protocol && !unpaired.contains(name) {
+    if protocol && !c_shim_only_constants.contains(name) {
       let mut covered = false
       for pair in pairs {
         if pair.1 == name {

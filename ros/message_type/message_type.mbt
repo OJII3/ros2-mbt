@@ -1,9 +1,4 @@
 ///|
-/// A ROS message's wire identity and CDR codecs.
-///
-/// The descriptor keeps the validated ROS interface identity, RIHS01 type
-/// hash, and both standalone and stream-aligned codecs together so an endpoint
-/// can advertise and serialize the same message type.
 pub struct RosMessageType[T] {
   priv identity : @names.RosTypeIdentity
   priv type_hash : @names.RosTypeHash

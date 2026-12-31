@@ -8,9 +8,7 @@ container_name=ros2-mbt-ci
 ros_domain_id=${ROS_DOMAIN_ID:-42}
 discovery_range=${ROS_AUTOMATIC_DISCOVERY_RANGE:-SUBNET}
 stage=${1:-all}
-# A stable source timestamp lets MoonBit reuse a cached build for repeated
-# runs of the same commit without treating unchanged files as modified.
-source_mtime=$(git -C "$repo_dir" log -1 --format=%ct 2>/dev/null || date +%s)
+build_cache_source_mtime=$(git -C "$repo_dir" log -1 --format=%ct 2>/dev/null || date +%s)
 
 if ! command -v podman >/dev/null 2>&1; then
   echo "Podman not found; install Podman and initialize its machine on macOS" >&2
@@ -34,9 +32,7 @@ start_container() {
       "$repo_dir/podman/ros2-jazzy"
   fi
 
-  # Keep the container build directory across starts. A host directory is
-  # used when the caller provides one for CI caching; otherwise a named
-  # volume avoids root-owned files appearing inside the repository.
+  # Named volume avoids root-owned files in the repository (Podman root mapping).
   local build_mount
   if [[ -n "$build_cache_dir" ]]; then
     mkdir -p "$build_cache_dir"
@@ -57,7 +53,7 @@ start_container() {
     --entrypoint /bin/bash \
     "$image" -lc 'while :; do sleep 3600; done'
 
-  podman exec --env SOURCE_MTIME="$source_mtime" \
+  podman exec --env SOURCE_MTIME="$build_cache_source_mtime" \
     "$container_name" /bin/bash -lc '
     set -euo pipefail
     set +u
@@ -104,10 +100,6 @@ run_in_container() {
   "
 }
 
-# moon.mod currently declares no dependencies, so the container skips
-# dependency resolution and .mooncakes is excluded from the source copy.
-# Restore `moon update` (and .mooncakes mtime normalization) if dependencies
-# are added.
 run_all() {
   trap stop_container EXIT
   start_container

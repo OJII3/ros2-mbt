@@ -8,7 +8,6 @@ pub struct MessageSource {
 }
 
 ///|
-/// Create a source descriptor without parsing its contents yet.
 pub fn MessageSource::new(
   package_name : String,
   interface_namespace : String,
@@ -554,8 +553,6 @@ fn rosidl_package_path(value : String) -> Bool {
 }
 
 ///|
-/// Module paths may contain uppercase letters and hyphens, as in the
-/// `OJII3/ros2-mbt` module path itself.
 fn rosidl_package_path_segment(value : String) -> Bool {
   let bytes = @utf8.encode(value)
   if bytes.length() == 0 {
@@ -579,8 +576,6 @@ fn rosidl_package_path_segment(value : String) -> Bool {
 }
 
 ///|
-/// ROS package names must start with an ASCII letter and may contain letters,
-/// digits, underscores, and hyphens.
 fn rosidl_ros_package_name(value : String) -> Bool {
   let bytes = @utf8.encode(value)
   if bytes.length() == 0 {

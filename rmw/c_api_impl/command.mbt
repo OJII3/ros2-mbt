@@ -1,6 +1,4 @@
 ///|
-/// Read-only view of one FFI command. The production implementation wraps the
-/// C bridge accessors; tests supply an array-backed implementation.
 priv trait CommandSource {
   fn op(Self) -> Int32
   fn arg(Self, Int32) -> Int64
@@ -104,7 +102,6 @@ impl CommandSource for BridgeCommandSource with fn wait_event_id(self, index) {
 const MAX_DOMAIN_ID : Int64 = 232L
 
 ///|
-/// Error for a command slot whose value is not part of the wire protocol.
 fn invalid_command_value(name : String, raw : Int64) -> @errors.RosError {
   @errors.RosError::invalid_argument(
     "unsupported " + name + " value in RMW command: " + raw.to_string(),
@@ -112,8 +109,6 @@ fn invalid_command_value(name : String, raw : Int64) -> @errors.RosError {
 }
 
 ///|
-/// Narrow a wire argument to the 32-bit field it feeds, rejecting values that
-/// would otherwise be silently truncated.
 fn narrow_int32(raw : Int64, name : String) -> Result[Int32, @errors.RosError] {
   if raw < -2_147_483_648L || raw > 2_147_483_647L {
     Err(
@@ -127,7 +122,6 @@ fn narrow_int32(raw : Int64, name : String) -> Result[Int32, @errors.RosError] {
 }
 
 ///|
-/// Event kind sent with `MBT_OP_CREATE_EVENT` (`MBT_EVENT_KIND_*`).
 priv enum EventKind {
   EventPublisher
   EventSubscription
@@ -145,7 +139,6 @@ fn EventKind::decode(raw : Int64) -> Result[EventKind, @errors.RosError] {
 }
 
 ///|
-/// Event type sent with `MBT_OP_CREATE_EVENT` (`MBT_EVENT_TYPE_*`).
 priv enum EventType {
   EventSubscriptionMatched
   EventPublicationMatched
@@ -163,9 +156,6 @@ fn EventType::decode(raw : Int64) -> Result[EventType, @errors.RosError] {
 }
 
 ///|
-/// `kind` slot of `MBT_OP_TOPIC_ENDPOINTS`. The C shim sends 0 for
-/// `rmw_get_publishers_info_by_topic` and 1 for
-/// `rmw_get_subscriptions_info_by_topic`.
 priv enum TopicEndpointKind {
   TopicEndpointPublisher
   TopicEndpointSubscription
@@ -183,8 +173,6 @@ fn TopicEndpointKind::decode(
 }
 
 ///|
-/// `kind` slot of `MBT_OP_COUNT_ENDPOINTS`. The C shim sends 0..3 from
-/// `mbt_count_endpoints`.
 priv enum CountEndpointKind {
   CountPublisher
   CountSubscriber
@@ -206,9 +194,6 @@ fn CountEndpointKind::decode(
 }
 
 ///|
-/// `kind` slot of `MBT_OP_TOPICS_BY_NODE`. The C shim sends 0 for
-/// `rmw_get_publisher_names_and_types_by_node` and 1 for
-/// `rmw_get_subscriber_names_and_types_by_node`.
 priv enum NodeTopicKind {
   NodePublisher
   NodeSubscription
@@ -226,9 +211,6 @@ fn NodeTopicKind::decode(
 }
 
 ///|
-/// `kind` slot of `MBT_OP_SERVICES_BY_NODE`. The C shim sends 0 for
-/// `rmw_get_service_names_and_types_by_node` and 1 for
-/// `rmw_get_client_names_and_types_by_node`.
 priv enum NodeServiceKind {
   NodeService
   NodeClient
@@ -246,7 +228,6 @@ fn NodeServiceKind::decode(
 }
 
 ///|
-/// Selects one of the five wait arrays carried by `MBT_OP_WAIT`.
 priv enum WaitListKind {
   WaitSubscriptions
   WaitGuards
@@ -332,11 +313,6 @@ priv struct DestroySubscriptionArgs {
 ///|
 priv struct TakeArgs {
   subscription_id : Int64
-}
-
-///|
-priv struct CreateGuardArgs {
-  context_id : Int64
 }
 
 ///|
@@ -498,8 +474,6 @@ priv struct TakeEventArgs {
 }
 
 ///|
-/// Decoded RMW command. Each variant carries the typed arguments of one
-/// opcode. Opcodes the loop does not implement are rejected during decoding.
 priv enum Command {
   CreateNode(CreateNodeArgs)
   DestroyNode(DestroyNodeArgs)
@@ -509,7 +483,7 @@ priv enum Command {
   CreateSubscription(CreateSubscriptionArgs)
   DestroySubscription(DestroySubscriptionArgs)
   Take(TakeArgs)
-  CreateGuard(CreateGuardArgs)
+  CreateGuard
   DestroyGuard(DestroyGuardArgs)
   TriggerGuard(TriggerGuardArgs)
   Wait(WaitArgs)
@@ -705,12 +679,6 @@ fn decode_create_subscription(
 }
 
 ///|
-/// Shared empty array for wait lists that carry no ids. `MBT_OP_WAIT` is on the
-/// wakeup hot path, so lists with a zero count reuse this array instead of
-/// allocating a fresh one; decoded `WaitArgs` lists are read-only.
-let empty_wait_ids : Array[Int64] = []
-
-///|
 fn decode_wait_ids(
   source : &CommandSource,
   kind : WaitListKind,
@@ -722,7 +690,7 @@ fn decode_wait_ids(
     )
   }
   if count == 0 {
-    return Ok(empty_wait_ids)
+    return Ok([])
   }
   Ok(Array::makei(count, fn(i) { wait_list_id(source, kind, i) }))
 }
@@ -991,7 +959,7 @@ fn Command::decode(
     OP_DESTROY_SUBSCRIPTION =>
       Ok(DestroySubscription({ subscription_id: source.arg(0), }))
     OP_TAKE => Ok(Take({ subscription_id: source.arg(0), }))
-    OP_CREATE_GUARD => Ok(CreateGuard({ context_id: source.arg(0), }))
+    OP_CREATE_GUARD => Ok(CreateGuard)
     OP_DESTROY_GUARD => Ok(DestroyGuard({ guard_id: source.arg(0), }))
     OP_TRIGGER_GUARD => Ok(TriggerGuard({ guard_id: source.arg(0), }))
     OP_WAIT => map_command(decode_wait(source), fn(args) { Wait(args) })

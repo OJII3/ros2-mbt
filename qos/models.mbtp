@@ -30,7 +30,6 @@ predicate qos_rank_compatible_model(
 }
 
 ///|
-/// Every data representation in the prefix `[0, n)` is XCDR1 or XCDR2.
 predicate data_representation_prefix_valid_model(
   xs : FixedArray[UInt16],
   n : Int32,

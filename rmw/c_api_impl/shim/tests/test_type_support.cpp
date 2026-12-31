@@ -429,7 +429,7 @@ void test_rejected_typesupport()
   std::printf("ok: non-Fast-RTPS typesupport is rejected\n");
 }
 
-}  // namespace
+}
 
 int main()
 {

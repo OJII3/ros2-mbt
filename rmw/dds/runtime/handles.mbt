@@ -43,7 +43,7 @@ fn publisher_publish_impl(
     let result = shared.core.publish(self.id, payload, @async.now())
     match result {
       Ok(_) => shared.drain_core_locked()
-      Err(_) => shared.drain_core_after_error()
+      Err(_) => shared.drain_core_after_error_locked()
     }
     result
   })
@@ -383,8 +383,6 @@ pub struct ClientHandle {
 }
 
 ///|
-/// Return `InvalidState` when the service client handle or its participant is
-/// closed.
 fn ClientHandle::ensure_active(
   self : ClientHandle,
 ) -> Result[Unit, @errors.RosError] {
@@ -422,7 +420,7 @@ fn client_request_impl(
     }
     match result {
       Ok(_) => shared.drain_core_locked()
-      Err(_) => shared.drain_core_after_error()
+      Err(_) => shared.drain_core_after_error_locked()
     }
     result
   })
@@ -814,8 +812,6 @@ pub struct ServiceHandle {
 }
 
 ///|
-/// Return `InvalidState` when the service server handle or its participant is
-/// closed.
 fn ServiceHandle::ensure_active(
   self : ServiceHandle,
 ) -> Result[Unit, @errors.RosError] {
@@ -908,7 +904,7 @@ fn service_respond_impl(
     let result = shared.core.respond(self.id, request, payload, @async.now())
     match result {
       Ok(_) => shared.drain_core_locked()
-      Err(_) => shared.drain_core_after_error()
+      Err(_) => shared.drain_core_after_error_locked()
     }
     result
   })

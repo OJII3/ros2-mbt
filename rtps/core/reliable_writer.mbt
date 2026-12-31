@@ -394,7 +394,7 @@ pub fn ReliableDataWriterState::retains_sequence(
 }
 
 ///|
-/// Return the first and last retained sequence numbers, if history is non-empty.
+/// Returns (first, last) retained sequence numbers, or None when history is empty.
 pub fn ReliableDataWriterState::retained_sequence_bounds(
   self : ReliableDataWriterState,
 ) -> (Int64, Int64)? {

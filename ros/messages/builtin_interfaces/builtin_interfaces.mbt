@@ -16,7 +16,6 @@ pub extend Time with @moonbitlang/core/debug.Debug::{to_repr}
 pub const Time_TYPE_HASH : String = "RIHS01_b106235e25a4c5ed35098aa0a61a3ee9c9b18d197f398b0e4206cea9acf9c197"
 
 ///|
-/// Return the ROS message identity and CDR codecs for this type.
 /// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, `OJII3/ros2-mbt/ros/message_type` as `@message_type`, and `moonbitlang/core/debug` for the derived `Debug` implementation.
 pub fn Time::type_support() -> Result[
   @message_type.RosMessageType[Time],
@@ -126,7 +125,6 @@ pub extend Duration with @moonbitlang/core/debug.Debug::{to_repr}
 pub const Duration_TYPE_HASH : String = "RIHS01_e8d009f659816f758b75334ee1a9ca5b5c0b859843261f14c7f937349599d93b"
 
 ///|
-/// Return the ROS message identity and CDR codecs for this type.
 /// The generated package must import `OJII3/ros2-mbt/cdr` as `@cdr`, `OJII3/ros2-mbt/errors` as `@errors`, `OJII3/ros2-mbt/ros/message_type` as `@message_type`, and `moonbitlang/core/debug` for the derived `Debug` implementation.
 pub fn Duration::type_support() -> Result[
   @message_type.RosMessageType[Duration],

@@ -4,9 +4,6 @@ fn dds_fraction_to_ns(fraction : UInt32) -> UInt64 {
 }
 
 ///|
-/// The DDS infinite sentinel `(0x7FFFFFFF, 0xFFFFFFFF)` maps to
-/// `rmw::Duration::infinite()`. A DDS `(0, 0)` duration is read back as
-/// `rmw::Duration::unspecified()`.
 fn dds_duration_to_rmw(
   seconds : Int32,
   fraction : UInt32,
@@ -602,7 +599,6 @@ fn rmw_used_guid(used : Array[Bytes], gid : Bytes) -> Bool {
 }
 
 ///|
-/// Return the PID_RELATED_ENTITY_GUID of a service endpoint, if present.
 pub fn related_endpoint_guid(
   endpoint : @rtps_discovery.SedpEndpointData,
 ) -> Result[@rtps_core.Guid?, @errors.RosError] {
@@ -642,18 +638,6 @@ fn rmw_service_response_matches_request(
 }
 
 ///|
-/// Find the response endpoint paired with a service request endpoint.
-///
-/// The primary lookup uses PID_RELATED_ENTITY_GUID from the request endpoint
-/// and requires the response endpoint kind (reads pair with writes) and
-/// service identity to match. Both sides' PID_RELATED_ENTITY_GUID must agree:
-/// when the response carries a relation, it must be well-formed and point back
-/// to the request. When the relation is present but malformed or does not
-/// resolve to a valid response, no pair is produced. Only when the request's
-/// PID_RELATED_ENTITY_GUID is absent does the lookup fall back to selecting the
-/// first unused response with the same service name, type, and expected kind
-/// deterministically by endpoint GUID; a response whose own relation is
-/// malformed or points to a different request is skipped.
 fn rmw_find_service_response(
   request : @rtps_discovery.SedpEndpointData,
   responses : Array[@rtps_discovery.SedpEndpointData],

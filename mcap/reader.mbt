@@ -11,34 +11,27 @@ const MCAP_MAX_STRING_BYTES : Int32 = 1_048_576
 const MCAP_PEEK_RECORD_MAX_BYTES : Int32 = 64 * 1024
 
 ///|
-/// An MCAP Schema record: the message definition that a channel refers to.
 pub struct Schema {
   /// Unique within the file. A Schema record with ID 0 is invalid and ignored
   /// by the reader.
   id : UInt16
-  /// Schema name, for ROS 2 recordings a type such as `std_msgs/msg/String`.
   name : String
-  /// Schema encoding such as `ros2msg` or `ros2idl`.
   encoding : String
   data : Bytes
 }
 
 ///|
-/// An MCAP Channel record: one encoded stream of messages on a topic.
 pub struct Channel {
   id : UInt16
   /// ID of the schema that message payloads on this channel follow. Zero
   /// means the channel has no schema.
   schema_id : UInt16
-  /// Topic name, for ROS 2 recordings a name such as `/chatter`.
   topic : String
-  /// Message encoding, `cdr` for ROS 2 recordings.
   message_encoding : String
   metadata : Array[(String, String)]
 }
 
 ///|
-/// An MCAP Message record.
 pub struct Message {
   channel_id : UInt16
   /// Publisher sequence number, or zero when the recorder does not track one.
@@ -57,15 +50,13 @@ pub struct Message {
 }
 
 ///|
-/// An MCAP Metadata record: arbitrary key/value pairs under a name.
 pub struct Metadata {
-  /// Name of the metadata record, `rosbag2` for rosbag2 recording metadata.
   name : String
   entries : Array[(String, String)]
 }
 
 ///|
-/// One MCAP record. Unknown record types are skipped by the reader.
+/// Unknown MCAP record types are skipped by the reader.
 pub enum Record {
   Schema(Schema)
   Channel(Channel)
@@ -900,7 +891,12 @@ fn next_record_in_chunk(
 }
 
 ///|
-/// Read the next record. Unknown MCAP records are skipped.
+fn own_peeked(view : BytesView) -> Bytes {
+  view.to_owned()
+}
+
+///|
+/// Read the next record.
 ///
 /// A `Record::Message` payload is a view of the bytes read from the file. The
 /// view keeps its backing bytes alive, so it stays valid after later calls;
@@ -979,11 +975,8 @@ pub async fn Reader::next_record(
                     let payload = record_view.unsafe_view(start=9, end=total)
                     let payload_offset = self.position + 9L
                     if opcode == 0x06 {
-                      // `peek_exactly` returns a view that the next read
-                      // invalidates, so the chunk is copied once and its
-                      // records are views.
-                      let owned = payload.to_owned()
-                      let parsed_chunk = parse_chunk(owned.exact_view())
+                      let chunk_bytes = own_peeked(payload)
+                      let parsed_chunk = parse_chunk(chunk_bytes.exact_view())
                       if drop_record_bytes(self.source, total) is Err(message) {
                         return Err(message)
                       }
@@ -999,14 +992,11 @@ pub async fn Reader::next_record(
                         Err(message) => return Err(message)
                       }
                     }
-                    // `peek_exactly` returns a view that the next read
-                    // invalidates, so a message payload is copied before it is
-                    // parsed.
                     let parsed = if opcode == 0x05 {
-                      let owned = payload.to_owned()
+                      let message_bytes = own_peeked(payload)
                       self.parse_record(
                         opcode,
-                        owned.exact_view(),
+                        message_bytes.exact_view(),
                         payload_offset,
                       )
                     } else {

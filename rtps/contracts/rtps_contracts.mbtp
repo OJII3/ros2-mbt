@@ -23,7 +23,8 @@ fn proof_bv_of_uint(value : UInt32) -> ProofBV32 = "of_int"
 fn proof_bv_nth(value : ProofBV32, index : Int32) -> Bool = "nth"
 
 ///|
-/// RTPS bitmap bit order is MSB-first within each 32-bit word.
+/// RTPS bitmap bit order is MSB-first within each 32-bit word
+/// (RTPS 2.3 §9.4.2.6 SequenceNumberSet, §9.4.2.11 FragmentNumberSet).
 predicate bitmap_word_bit_model(word : UInt32, bit_index : Int32) {
   0 <= bit_index && bit_index < 32 &&
   proof_bv_nth(proof_bv_of_uint(word), 31 - bit_index)

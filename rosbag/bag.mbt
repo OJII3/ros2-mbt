@@ -475,14 +475,12 @@ pub fn BagRecording::topics(self : BagRecording) -> Array[BagTopic] {
 }
 
 ///|
-/// Return the earliest recorded log time across the recording, if any file
-/// contained messages.
+/// Same value as `message_start_time_ns`.
 pub fn BagRecording::first_log_time_ns(self : BagRecording) -> UInt64? {
   self.first_log_time_ns
 }
 
 ///|
-/// Number of messages across all files in the recording.
 pub fn BagRecording::message_count(self : BagRecording) -> UInt64 {
   self.message_count
 }
@@ -701,7 +699,7 @@ pub fn BagMessageSource::first_log_time_ns(self : BagMessageSource) -> UInt64? {
 }
 
 ///|
-/// Close the current file handle. Closing is idempotent.
+/// Closing is idempotent.
 pub fn BagMessageSource::close(self : BagMessageSource) -> Unit {
   if !self.closed {
     self.closed = true

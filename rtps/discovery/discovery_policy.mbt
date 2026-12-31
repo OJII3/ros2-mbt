@@ -4,7 +4,6 @@
 /// Times are milliseconds on the clock the caller passes to `advance`; the
 /// capacities are the units named by each field.
 pub(all) struct DiscoveryPolicy {
-  /// Delay between the periodic SEDP heartbeats the engine schedules.
   heartbeat_interval_ms : Int64
   /// Lifetime of a remote SEDP writer seen before its participant is known.
   unknown_writer_lifetime_ms : Int64
@@ -12,18 +11,14 @@ pub(all) struct DiscoveryPolicy {
   spdp_fragment_lifetime_ms : Int64
   /// Maximum number of remote receive writers (SEDP plus SPDP fragments).
   max_receive_writers : Int32
-  /// Largest discovery sample accepted from the network, in bytes.
   max_sample_bytes : UInt32
-  /// Largest number of fragments a discovery sample may use.
   max_fragments : Int32
-  /// Largest number of incomplete discovery samples held at once.
   max_incomplete_samples : Int32
   /// Largest aggregate reassembly budget for incomplete discovery samples, in
   /// bytes including eight bytes per fragment-presence slot.
   max_fragment_bytes : Int32
   /// Retained per-endpoint sequence numbers per SEDP reader.
   max_endpoint_sequences : Int32
-  /// Retained SPDP writer sequence numbers.
   max_spdp_writer_sequences : Int32
   /// SEDP DATA fragment size in bytes.
   fragment_size : Int32

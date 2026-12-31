@@ -1,7 +1,4 @@
 ///|
-/// Pure DDS/ROS state machine: discovery, matching, reliable/best-effort
-/// pub/sub, and bounded queues. The caller owns sockets, clocks, and tasks.
-///
 /// The core keeps no clock of its own. Every entry point that depends on time
 /// takes `now_ms` as a required argument and uses only the value of that call:
 /// the caller passes its current time in milliseconds, and the core expects the
@@ -149,8 +146,6 @@ pub fn DdsCore::is_started(self : DdsCore) -> Bool {
 }
 
 ///|
-/// Return the locator the driver should advertise for the discovery socket,
-/// if the participant has a metatraffic unicast locator.
 pub fn DdsCore::local_discovery_locator(self : DdsCore) -> @rtps_core.Locator? {
   let locators = self.config.participant.metatraffic_unicast_locators()
   if locators.length() == 0 {
@@ -161,7 +156,6 @@ pub fn DdsCore::local_discovery_locator(self : DdsCore) -> @rtps_core.Locator? {
 }
 
 ///|
-/// Return the locator the driver should advertise for the user socket.
 pub fn DdsCore::local_user_locator(self : DdsCore) -> @rtps_core.Locator? {
   if self.user_locators.length() == 0 {
     None
@@ -513,8 +507,8 @@ pub fn DdsCore::graph(self : DdsCore) -> @rmw.Graph {
 }
 
 ///|
-/// The graph matches `graph`. A failure to synthesize the local
-/// `ParticipantEntitiesInfo` sample is counted as `LocalEntities`.
+/// A failure to synthesize the local `ParticipantEntitiesInfo` sample is
+/// counted as `LocalEntities`.
 pub fn DdsCore::graph_snapshot(self : DdsCore) -> GraphSnapshot {
   let diagnostics = GraphDiagnostics::new()
   let participants = self.discovery_graph.ros_participants()

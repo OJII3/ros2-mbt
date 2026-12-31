@@ -58,10 +58,6 @@ pub fn InfoTimestampSubmessage::from_unix_ns(
 }
 
 ///|
-/// Prepend an INFO_TS submessage carrying `timestamp_ns` to `message`.
-///
-/// When the timestamp cannot be represented the message is returned unchanged
-/// so receivers fall back to the reception timestamp.
 fn message_with_info_timestamp(
   message : Message,
   timestamp_ns : Int64,

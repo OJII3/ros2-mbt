@@ -1,5 +1,4 @@
 ///|
-/// Paths are relative to the module root.
 struct GenerationTarget {
   package_name : String
   interface_namespace : String

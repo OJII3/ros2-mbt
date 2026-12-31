@@ -9,8 +9,6 @@ pub(all) struct DdsiParticipantConfig {
 }
 
 ///|
-/// The returned participant advertises both unicast and domain multicast
-/// metatraffic/user-data locators and all six standard builtin endpoint bits.
 pub fn new_ddsi_participant(
   config : DdsiParticipantConfig,
 ) -> Result[SpdpParticipantData, @errors.RosError] {

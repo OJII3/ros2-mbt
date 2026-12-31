@@ -1,5 +1,4 @@
 ///|
-/// Return the `nav_msgs/msg/Odometry` wire identity and codecs.
 pub fn Odometry::type_support() -> Result[
   @message_type.RosMessageType[Odometry],
   @errors.RosError,
@@ -17,7 +16,6 @@ pub fn Odometry::type_support() -> Result[
 }
 
 ///|
-/// Return the `nav_msgs/msg/Path` wire identity and codecs.
 pub fn Path::type_support() -> Result[
   @message_type.RosMessageType[Path],
   @errors.RosError,
@@ -35,7 +33,6 @@ pub fn Path::type_support() -> Result[
 }
 
 ///|
-/// Return the `nav_msgs/msg/MapMetaData` wire identity and codecs.
 pub fn MapMetaData::type_support() -> Result[
   @message_type.RosMessageType[MapMetaData],
   @errors.RosError,
@@ -53,7 +50,6 @@ pub fn MapMetaData::type_support() -> Result[
 }
 
 ///|
-/// Return the `nav_msgs/msg/OccupancyGrid` wire identity and codecs.
 pub fn OccupancyGrid::type_support() -> Result[
   @message_type.RosMessageType[OccupancyGrid],
   @errors.RosError,

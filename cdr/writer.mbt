@@ -5,6 +5,9 @@ pub const CDR_LE : UInt16 = 0x0001
 pub const ENCAPSULATION_LENGTH : Int32 = 4
 
 ///|
+const CDR_LE_ENCAPSULATION_HEADER : Bytes = b"\x00\x01\x00\x00"
+
+///|
 const CDR_ZERO_PADDING : Bytes = b"\x00\x00\x00\x00\x00\x00\x00\x00"
 
 ///|
@@ -60,12 +63,7 @@ fn Writer::with_header(
   deferred_capacity : Int32,
   sink : WriterSink?,
 ) -> Writer {
-  // The encapsulation header itself is written in network byte order. The
-  // CDR body that follows is little-endian.
-  buffer.write_byte(0)
-  buffer.write_byte(1)
-  buffer.write_byte(0)
-  buffer.write_byte(0)
+  buffer.write_bytesview(CDR_LE_ENCAPSULATION_HEADER)
   {
     current: buffer,
     chunks: None,
@@ -93,20 +91,11 @@ pub fn Writer::with_capacity(size_hint : Int32) -> Writer {
 }
 
 ///|
-/// Creates a writer that delivers encoded chunks to `sink` as the stream is
-/// written. See `WriterSink` for the delivery, error, and discard contract.
 pub fn Writer::with_sink(sink : WriterSink) -> Writer {
   Writer::with_header(Buffer(capacity=WRITER_INITIAL_CAPACITY), 0, Some(sink))
 }
 
 ///|
-/// `size_hint` only sizes the internal scalar buffer, since bulk data is
-/// delivered to the sink as it is written.
-///
-/// When encoding fails after some bytes were delivered (for example a generated
-/// `write_cdr` returns Err), the sink may already have received a prefix of the
-/// payload, so the caller must discard the stream. See `WriterSink` for the
-/// full delivery contract.
 pub fn Writer::with_capacity_and_sink(
   size_hint : Int32,
   sink : WriterSink,
@@ -135,8 +124,6 @@ fn Writer::align(self : Writer, alignment : Int32) -> Unit {
     alignment
   if remainder != 0 {
     let padding = alignment - remainder
-    // Reserve room for the padding plus the up-to-8-byte scalar that may
-    // follow, so the buffered chunk stays within the soft bound.
     self.flush_before(padding + 8)
     let mut remaining = padding
     while remaining > 0 {
@@ -156,9 +143,6 @@ fn Writer::align(self : Writer, alignment : Int32) -> Unit {
 }
 
 ///|
-/// Flush the pending scalar buffer to the sink before appending `additional`
-/// bytes, so buffered chunks stay within the soft bound. Buffer mode keeps
-/// everything in memory, so this is a no-op there.
 fn Writer::flush_before(self : Writer, additional : Int32) -> Unit {
   if self.sink is Some(_) &&
     self.current.length() > 0 &&
@@ -173,8 +157,6 @@ fn Writer::is_sink_latched(self : Writer) -> Bool {
 }
 
 ///|
-/// Advance the stream position without encoding or delivering bytes. Used once
-/// a sink failure is latched, where only length accounting still matters.
 fn Writer::skip_bulk_bytes(self : Writer, length : Int32) -> Unit {
   self.flush_current()
   self.prefix_length += length
@@ -188,9 +170,6 @@ fn Writer::push_chunk(self : Writer, chunk : Bytes) -> Unit {
   self.prefix_length += chunk.length()
   match self.sink {
     Some(sink) =>
-      // The first sink failure is latched; later writes still advance the
-      // stream position so alignment stays deterministic, but nothing else is
-      // delivered to the sink.
       if self.sink_error is None {
         if sink(chunk.exact_view()) is Err(error) {
           self.sink_error = Some(error)
@@ -405,9 +384,6 @@ pub fn Writer::write_byte_array_view(
 }
 
 ///|
-/// Write an already encoded bulk field. Buffer mode keeps the existing
-/// append-to-current behavior; sink mode flushes pending scalars first and
-/// then hands the bulk bytes to the sink.
 fn Writer::write_bulk_bytes(self : Writer, value : Bytes) -> Unit {
   match self.sink {
     None => self.current.write_bytesview(value)
@@ -459,7 +435,6 @@ pub fn Writer::write_byte_sequence_view(
 }
 
 ///|
-/// Include the terminating NUL byte.
 pub fn Writer::write_string(self : Writer, value : String) -> Unit {
   let encoded = @utf8.encode(value)
   self.write_encoded_string(encoded)

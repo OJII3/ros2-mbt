@@ -68,11 +68,6 @@ fn complete_take_error(cmd : Int64, error : @errors.RosError) -> Unit {
 }
 
 ///|
-/// Resolve the IPv4 address and multicast interface for a new DDS
-/// participant. `localhost_only` pins both to loopback and ignores the
-/// environment. Otherwise the values come from `ROS2_MBT_IP` and
-/// `ROS2_MBT_MULTICAST_IP`, and a malformed address fails the node creation
-/// instead of falling back to loopback.
 fn resolve_network(
   localhost_only : Bool,
 ) -> Result[(UInt32, UInt32), @errors.RosError] {
@@ -728,10 +723,6 @@ fn event_is_ready(
 }
 
 ///|
-/// Create an event that reports match count changes. Decoding already rejects
-/// unknown kinds and event types and enforces the supported pairing:
-/// `EventPublicationMatched` for `EventPublisher` and
-/// `EventSubscriptionMatched` for `EventSubscription`.
 fn cmd_create_event(
   state : RmwState,
   cmd : Int64,
@@ -824,14 +815,7 @@ fn cmd_take_event(state : RmwState, cmd : Int64, args : TakeEventArgs) -> Unit {
 }
 
 ///|
-fn cmd_create_guard(
-  state : RmwState,
-  cmd : Int64,
-  args : CreateGuardArgs,
-) -> Unit {
-  // The C shim sends the owning context id in args[0]. Guard conditions are
-  // global in this RMW, so the id is decoded but not stored.
-  ignore(args.context_id)
+fn cmd_create_guard(state : RmwState, cmd : Int64) -> Unit {
   let condition = @runtime.GuardCondition::new()
   let id = state.alloc_id()
   state.guards.set(id, { condition, closed: false, })
@@ -1510,7 +1494,7 @@ async fn handle_command(
     CreateSubscription(args) => cmd_create_subscription(state, cmd, args)
     DestroySubscription(args) => cmd_destroy_subscription(state, cmd, args)
     Take(args) => cmd_take(state, cmd, args)
-    CreateGuard(args) => cmd_create_guard(state, cmd, args)
+    CreateGuard => cmd_create_guard(state, cmd)
     DestroyGuard(args) => cmd_destroy_guard(state, cmd, args)
     TriggerGuard(args) => cmd_trigger_guard(state, cmd, args)
     Wait(args) => handle_wait(state, group, cmd, args)

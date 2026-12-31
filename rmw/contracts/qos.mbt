@@ -31,8 +31,6 @@ pub fn data_representation_is_supported(value : UInt16) -> Bool {
 }
 
 ///|
-/// Return whether the set contains at least one data representation that this
-/// library can encode and decode.
 pub fn contains_supported_data_representation(xs : FixedArray[UInt16]) -> Bool {
   @qos.contains_supported_data_representation(xs)
 }

@@ -1,5 +1,4 @@
 ///|
-/// Opaque 32-bit bit-vector carrier imported from the proof model.
 #proof_external("bv.BV32", "t")
 pub type ProofBV32
 

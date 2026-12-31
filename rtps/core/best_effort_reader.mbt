@@ -27,7 +27,7 @@ pub fn DataReaderState::new(config : RtpsReaderStateConfig) -> DataReaderState {
 }
 
 ///|
-/// Upper bound on samples that `handle_message` may deliver for `message`.
+/// Upper bound on samples that handle_message may deliver for message.
 pub fn DataReaderState::incoming_sample_upper_bound(
   self : DataReaderState,
   message : Message,

@@ -1,6 +1,5 @@
 ///|
-/// A resolved ROS message definition: its ROS type identity plus the fields in
-/// declaration order.
+/// The fields are in declaration order.
 #derive(Eq, Debug)
 pub struct SchemaMessage {
   priv identity : @names.RosTypeIdentity

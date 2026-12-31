@@ -486,8 +486,6 @@ pub fn SpdpParticipantData::from_cdr_bytes(
 }
 
 ///|
-/// `default_domain_id` is used when PID_DOMAIN_ID is omitted by the remote
-/// implementation and defaults to domain 0.
 pub fn SpdpParticipantData::from_data_submessage(
   data : @core.DataSubmessage,
   default_domain_id~ : UInt32 = 0U,

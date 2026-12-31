@@ -35,8 +35,6 @@ pub fn Reader::from_view(bytes : BytesView) -> Result[Reader, @errors.RosError] 
       ),
     )
   }
-  // The final two bytes are encapsulation options. Cyclone DDS sets one of
-  // these option bits for otherwise ordinary little-endian CDR payloads.
   if bytes[0] != 0 || (bytes[1] != 0 && bytes[1] != 1) {
     return Err(
       @errors.RosError::unsupported(
@@ -48,8 +46,6 @@ pub fn Reader::from_view(bytes : BytesView) -> Result[Reader, @errors.RosError] 
 }
 
 ///|
-/// Bytes consumed from the start of the payload, including the encapsulation
-/// header.
 pub fn Reader::offset(self : Reader) -> Int32 {
   self.offset
 }
@@ -316,7 +312,6 @@ pub fn Reader::read_byte_sequence(
 }
 
 ///|
-/// Remove the terminating NUL byte.
 pub fn Reader::read_string(self : Reader) -> Result[String, @errors.RosError] {
   let saved = self.offset
   let start = self.aligned_offset(4)

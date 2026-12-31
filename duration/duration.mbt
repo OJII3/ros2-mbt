@@ -86,8 +86,6 @@ pub fn DurationMatch::from_state(
 }
 
 ///|
-/// Build a duration match value for a remote wire value.
-///
 /// The DDS infinite sentinel is ambiguous on the wire because ROS 2 also
 /// encodes an unspecified duration as that sentinel, so it maps to
 /// `AmbiguousInfinite`.
@@ -104,9 +102,6 @@ pub fn DurationMatch::from_remote_state(
 }
 
 ///|
-/// Return whether an offered duration match satisfies a requested duration
-/// match.
-///
 /// The pair is compatible when some resolution of the ambiguous states is
 /// compatible.
 pub fn DurationMatch::matches_offered(
