@@ -98,13 +98,17 @@ test "best-effort writer state fragments payloads over the datagram budget" {
 
 ///|
 test "best-effort writer state reports an exhausted sequence space" {
-  let writer = best_effort_writer_test_state(@spec.RTPS_MAX_SEQUENCE_NUMBER)
+  let writer = best_effort_writer_test_state(
+    @rtps_contracts.RTPS_MAX_SEQUENCE_NUMBER,
+  )
   assert_true(writer.messages_for_write(b"payload".exact_view()) is Err(_))
-  assert_true(writer.commit_write_at(@spec.RTPS_MAX_SEQUENCE_NUMBER) is Err(_))
+  assert_true(
+    writer.commit_write_at(@rtps_contracts.RTPS_MAX_SEQUENCE_NUMBER) is Err(_),
+  )
   let writer = best_effort_writer_test_state(1L)
   assert_true(
     writer.messages_for_write_at(
-      @spec.RTPS_MAX_SEQUENCE_NUMBER,
+      @rtps_contracts.RTPS_MAX_SEQUENCE_NUMBER,
       b"payload".exact_view(),
     )
     is Err(_),

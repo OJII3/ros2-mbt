@@ -1,9 +1,9 @@
 import {
   "moonbitlang/core/debug",
   "OJII3/ros2-mbt/rtps/core",
-  "OJII3/ros2-mbt/rtps/spec",
-  "OJII3/ros2-mbt/duration/spec" @duration_spec,
-  "OJII3/ros2-mbt/qos/spec" @qos_spec,
+  "OJII3/ros2-mbt/rtps/contracts" @rtps_contracts,
+  "OJII3/ros2-mbt/duration",
+  "OJII3/ros2-mbt/qos",
   "moonbitlang/core/encoding/utf8",
   "OJII3/ros2-mbt/errors",
 }

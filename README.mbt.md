@@ -30,13 +30,13 @@ import {
 `transport` is the curated backend-neutral facade for the high-level node,
 executor, and endpoint APIs and the ROS and RMW types used by their public
 signatures. The DDS-specific `create_ddsi_node`, `spawn_node_driver`, and
-`take_node_endpoint_errors` helpers are not re-exported; import `transport/ros`
+`take_node_endpoint_errors` helpers are not re-exported; import `transport/runtime`
 directly for them or explicit DDS settings. CDR codec types and serialization
 internals are not re-exported either; import `cdr` directly. The `ros` facade
 re-exports the data-model, endpoint, discovery, and built-in message APIs, but
 schema loading, dynamic decoding, and introspection are imported from
 `ros/schema`, `ros/dynamic`, and `ros/introspection`. `rtps` re-exports
-`rtps/core` and `rtps/discovery`; import `rtps/wire` and `rtps/spec` directly.
+`rtps/core` and `rtps/discovery`; import `rtps/wire` and `rtps/contracts` directly.
 
 The DDS backend is split into `rmw/dds/core`, a pure deterministic state machine
 with injected time, identities, locators, and effect outputs, and
@@ -46,16 +46,16 @@ layers, never in the `rmw` contract or the pure core. These are MoonBit-native
 abstractions used by this library's DDS backend and by the loadable ROS 2 `rmw`
 C ABI implementation described next.
 
-An experimental loadable ROS 2 `rmw` C ABI implementation lives in `rmw/ffi`;
+An experimental loadable ROS 2 `rmw` C ABI implementation lives in `rmw/c_api_impl`;
 see [RMW C ABI scope](#rmw-c-abi-scope) for the supported subset.
 
-The ament package in `ros2/rmw_fastrtps_standalone_mbt` wraps the same C ABI
+The ament package in `packaging/ament/rmw_fastrtps_standalone_mbt` wraps the same C ABI
 shim as a ROS 2 middleware package. In a ROS 2 Jazzy environment with the
 MoonBit toolchain on `PATH`, build and install it with
-`cmake -S ros2/rmw_fastrtps_standalone_mbt -B build/rmw -DCMAKE_INSTALL_PREFIX=<prefix>`
+`cmake -S packaging/ament/rmw_fastrtps_standalone_mbt -B build/rmw -DCMAKE_INSTALL_PREFIX=<prefix>`
 followed by `cmake --build build/rmw --parallel` and
-`cmake --install build/rmw`, or with `colcon build --base-paths ros2`; the
-CMake project runs `moon build --release --target native rmw/ffi` itself unless
+`cmake --install build/rmw`, or with `colcon build --base-paths packaging/ament`; the
+CMake project runs `moon build --release --target native rmw/c_api_impl` itself unless
 a prebuilt archive is passed with
 `-DMOONBIT_RMW_ARCHIVE=/path/to/libmoonbit_rmw.a`. Then load it
 with `source <prefix>/share/rmw_fastrtps_standalone_mbt/local_setup.bash` and
@@ -188,8 +188,8 @@ arguments, `3` for a missing resource, and `1` for every other failure.
 `transport.RosNode` groups publishers, subscriptions, and timers.
 `RosNode::new` creates a node with the default backend settings (domain 0,
 loopback IP 127.0.0.1, and an automatically selected participant id). For
-explicit DDS settings, import `transport/ros` and call
-`@transport_ros.create_ddsi_node`; when `participant_id` is omitted, an
+explicit DDS settings, import `transport/runtime` as `@transport_runtime` and
+call `@transport_runtime.create_ddsi_node`; when `participant_id` is omitted, an
 available ID is selected automatically. Explicit participant IDs must be
 unique for each participant on the same host and domain. Endpoints default to
 reliable, volatile QoS and can be configured with `@rmw.Qos`.
@@ -221,18 +221,16 @@ async main {
 ```
 
 To configure the DDS domain, IP address, participant id, or multicast
-interface, import `transport/ros` and call
-`@transport_ros.create_ddsi_node("/demo", "talker", domain_id=..., ip=...)`
-instead of `RosNode::new`. Give `transport/ros` an explicit `@transport_ros`
-alias when the `ros` facade is also imported, because its default alias is
-`@ros`:
+interface, import `transport/runtime` as `@transport_runtime` and call
+`@transport_runtime.create_ddsi_node("/demo", "talker", domain_id=..., ip=...)`
+instead of `RosNode::new`:
 
 ```moonbit nocheck
 ///|
 import {
   "OJII3/ros2-mbt/ros",
   "OJII3/ros2-mbt/transport",
-  "OJII3/ros2-mbt/transport/ros" @transport_ros,
+  "OJII3/ros2-mbt/transport/runtime" @transport_runtime,
 }
 ```
 
@@ -243,7 +241,7 @@ can therefore be served by the executor, but service clients and action
 clients and servers are not driven by it and must be awaited from a task of
 their own. A node can belong to only one executor at a time. Applications that
 do not use an executor can start the driver directly with
-`@transport_ros.spawn_node_driver(node, group)`. Callback errors are recorded
+`@transport_runtime.spawn_node_driver(node, group)`. Callback errors are recorded
 by default and can be retrieved with `Executor::take_callback_errors()`;
 `Executor::set_callback_error_policy(Stop)` restores stop-on-error behavior.
 Shutdown cancels a running callback unless it opts out with
@@ -261,8 +259,8 @@ profile (reliable, volatile, keep-last depth 1000), with any lifespan; other
 service QoS profiles fail to create. KEEP_ALL publisher
 histories and subscriptions are bounded and report `CapacityExceeded` on
 overflow. QoS compatibility follows the ROS 2 offered/requested rules defined
-once in `qos/spec` and proved with `moon prove`; deadline and liveliness lease
-durations use the three-state match model in `duration/spec`. Endpoints also
+once in `qos` and proved with `moon prove`; deadline and liveliness lease
+durations use the three-state match model in `duration`. Endpoints also
 match by RIHS01 type hash: when both sides have a hash they must be equal, and
 a missing hash matches any.
 
@@ -330,6 +328,48 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 - Not every ROS 2 message type or QoS combination has been tested.
 - `ros/schema` and `ros/dynamic` decode messages and format YAML; dynamic
   message encoding is not implemented.
+
+## Repository layout
+
+- `cdr`: CDR/XCDR1 serialization; `cdr/padding` holds the alignment contract.
+- `duration`, `qos`: proof-enabled formal timing and QoS contracts.
+- `errors`, `config`: shared error types and environment configuration.
+- `rtps`: RTPS protocol stack. `rtps/core` is the state machine,
+  `rtps/discovery` implements SEDP/SPDP, `rtps/wire` is the UDP transport, and
+  `rtps/contracts` holds spec-derived contracts; the `rtps` facade re-exports
+  `rtps/core` and `rtps/discovery`.
+- `rmw`: RMW interfaces and QoS; `rmw/contracts` holds the formal contracts;
+  `rmw/dds/core` is the pure DDS state machine; `rmw/dds/runtime` is the async
+  driver; `rmw/dds/discovery` maps ROS discovery info to SEDP; `rmw/c_api`
+  declares the MoonBit-side C ABI; `rmw/c_api_impl` is the `foreign_library`
+  implementation with its C shim under `rmw/c_api_impl/shim`.
+- `ros`: ROS data model. `ros/messages/*` holds one `<package>.mbt` per
+  message package, plus `type_support.mbt` where type support is kept separate
+  (`builtin_interfaces` and `std_msgs` keep it in `<package>.mbt`);
+  `ros/message_type` holds type support and traits; `ros/names` handles name
+  mangling; `ros/endpoints` defines endpoint types; `ros/schema` loads built-in
+  schemas; `ros/introspection` resolves schemas; `ros/dynamic` decodes messages
+  dynamically; the `ros` facade re-exports the data model.
+- `rosidl`: IDL compiler; `rosidl/message_sources` contains `.msg` inputs;
+  `rosidl/testdata` holds codegen fixtures and goldens used by tests.
+- `transport`: high-level facade; `transport/runtime` is the async
+  DDS-backed node, executor, service, action, and parameter runtime.
+- `rosbag`, `mcap`: ROS 2 MCAP bag reading and playback.
+- `cmd/ros2-mbt`: CLI executable; the directory name is the installed command
+  name `ros2-mbt`.
+- `examples`: runnable examples and `examples/example_interfaces`.
+- `packaging/ament/rmw_fastrtps_standalone_mbt`: ament/CMake package for the
+  RMW C ABI implementation.
+
+### Naming conventions
+
+Package directories are `snake_case`, except the executable package directory,
+which is the CLI command name. Files inside a package are named by role:
+`type_support.mbt` where type support is kept separate, `*_test.mbt` for
+black-box tests, `*_wbtest.mbt` for white-box tests, `*_bench_test.mbt` and
+`*_bench_wbtest.mbt` for benchmarks, and `*.mbtp` for proof models.
+Proof-enabled packages (`proof_enabled = true`) are formal contracts:
+`duration`, `qos`, `rmw/contracts`, `rtps/contracts`, and `cdr/padding`.
 
 ## Development
 

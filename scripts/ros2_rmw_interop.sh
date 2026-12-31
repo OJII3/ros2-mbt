@@ -393,7 +393,7 @@ for resource in packages rmw_typesupport rmw_typesupport_c rmw_typesupport_cpp; 
   fi
 done
 
-expected_symbols=$(LC_ALL=C sort "$repo_root/rmw/ffi/shim/rmw_symbols.txt")
+expected_symbols=$(LC_ALL=C sort "$repo_root/rmw/c_api_impl/shim/rmw_symbols.txt")
 exported_symbols=$(
   nm -D --defined-only "$library" |
     awk '{print $NF}' |
@@ -401,7 +401,7 @@ exported_symbols=$(
     LC_ALL=C sort
 )
 if [[ "$exported_symbols" != "$expected_symbols" ]]; then
-  echo "exported rmw_* symbols do not match rmw/ffi/shim/rmw_symbols.txt" >&2
+  echo "exported rmw_* symbols do not match rmw/c_api_impl/shim/rmw_symbols.txt" >&2
   diff -u <(printf '%s\n' "$expected_symbols") <(printf '%s\n' "$exported_symbols") >&2 || true
   exit 1
 fi

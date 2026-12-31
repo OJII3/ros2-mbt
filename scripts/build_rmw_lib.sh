@@ -60,7 +60,7 @@ fi
 moon_output=$(
   cd "$repo_root" &&
     MOON_CC_WRAPPER="$moon_cc_wrapper" \
-      moon build --release --target native --output-json rmw/ffi
+      moon build --release --target native --output-json rmw/c_api_impl
 )
 moon_library=$(
   python3 -c '
@@ -77,7 +77,7 @@ for line in sys.stdin:
         continue
     if (
         message.get("$message_type") == "artifact"
-        and message.get("package") == "OJII3/ros2-mbt/rmw/ffi"
+        and message.get("package") == "OJII3/ros2-mbt/rmw/c_api_impl"
         and message.get("target_backend") == "native"
         and message.get("path", "").endswith(".a")
     ):
@@ -86,7 +86,7 @@ for line in sys.stdin:
 ' <<<"$moon_output"
 )
 if [[ -z "$moon_library" ]]; then
-  echo "moon build did not report the rmw/ffi foreign library archive" >&2
+  echo "moon build did not report the rmw/c_api_impl foreign library archive" >&2
   printf '%s\n' "$moon_output" >&2
   exit 1
 fi
@@ -103,24 +103,24 @@ include_flags+=("-I$moon_include")
 
 cc -fPIC -O2 -std=gnu11 -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter \
   "${include_flags[@]}" \
-  -c "$repo_root/rmw/ffi/shim/rmw_shim.c" \
+  -c "$repo_root/rmw/c_api_impl/shim/rmw_shim.c" \
   -o "$shim_object"
 
 cc -fPIC -O2 -std=gnu11 -fvisibility=default -Wall -Wextra -Wno-unused-parameter \
   "${include_flags[@]}" \
-  -c "$repo_root/rmw/ffi/shim/rmw_bridge.c" \
+  -c "$repo_root/rmw/c_api_impl/shim/rmw_bridge.c" \
   -o "$bridge_object"
 
 c++ -fPIC -O2 -std=c++17 -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter \
   "${include_flags[@]}" \
-  -c "$repo_root/rmw/ffi/shim/type_support.cpp" \
+  -c "$repo_root/rmw/c_api_impl/shim/type_support.cpp" \
   -o "$type_support_object"
 
 mkdir -p "$out_prefix/lib"
 library="$out_prefix/lib/librmw_fastrtps_standalone_mbt.so"
 c++ -shared -fPIC \
   -Wl,-soname,librmw_fastrtps_standalone_mbt.so \
-  -Wl,--version-script="$repo_root/rmw/ffi/shim/rmw.map" \
+  -Wl,--version-script="$repo_root/rmw/c_api_impl/shim/rmw.map" \
   -Wl,--whole-archive "$moon_library" -Wl,--no-whole-archive \
   "$shim_object" "$bridge_object" "$type_support_object" \
   "${lib_flags[@]}" -lrmw -lrcutils -lrosidl_runtime_c \
@@ -129,7 +129,7 @@ c++ -shared -fPIC \
   -lpthread -lm -ldl \
   -o "$library"
 
-expected=$(LC_ALL=C sort "$repo_root/rmw/ffi/shim/rmw_symbols.txt")
+expected=$(LC_ALL=C sort "$repo_root/rmw/c_api_impl/shim/rmw_symbols.txt")
 exported=$(
   nm -D --defined-only "$library" |
     awk '{print $NF}' |

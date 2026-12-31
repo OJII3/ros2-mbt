@@ -339,7 +339,7 @@ pub fn DataSubmessage::from_submessage(
     12,
     little_endian,
   )
-  if !@spec.sequence_number_is_valid(sequence_number) {
+  if !@rtps_contracts.sequence_number_is_valid(sequence_number) {
     return Err(
       @errors.RosError::protocol(
         "an RTPS DATA sequence number must be positive",

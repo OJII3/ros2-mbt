@@ -32,7 +32,7 @@ pub fn HeartbeatFragSubmessage::new(
   last_fragment_number : UInt32,
   count : UInt32,
 ) -> Result[HeartbeatFragSubmessage, @errors.RosError] {
-  if !@spec.sequence_number_is_valid(writer_sequence_number) ||
+  if !@rtps_contracts.sequence_number_is_valid(writer_sequence_number) ||
     last_fragment_number < 1U {
     return Err(
       @errors.RosError::protocol(
@@ -214,14 +214,15 @@ fn NackFragSubmessage::new_owned(
   bitmap : Array[UInt32],
   count : UInt32,
 ) -> Result[NackFragSubmessage, @errors.RosError] {
-  if !@spec.sequence_number_is_valid(writer_sequence_number) || bitmap_base < 1U {
+  if !@rtps_contracts.sequence_number_is_valid(writer_sequence_number) ||
+    bitmap_base < 1U {
     return Err(
       @errors.RosError::protocol(
         "an RTPS NACK_FRAG sequence number must be positive",
       ),
     )
   }
-  if num_bits > @spec.RTPS_MAX_BITMAP_BITS_U32 {
+  if num_bits > @rtps_contracts.RTPS_MAX_BITMAP_BITS_U32 {
     return Err(
       @errors.RosError::capacity_exceeded(
         "an RTPS NACK_FRAG bitmap cannot exceed 256 bits",
@@ -363,7 +364,7 @@ pub fn NackFragSubmessage::from_submessage(
     little_endian,
   )
   let num_bits = read_u32_with_endianness(submessage.payload, 20, little_endian)
-  if num_bits > @spec.RTPS_MAX_BITMAP_BITS_U32 {
+  if num_bits > @rtps_contracts.RTPS_MAX_BITMAP_BITS_U32 {
     return Err(
       @errors.RosError::capacity_exceeded(
         "an RTPS NACK_FRAG bitmap cannot exceed 256 bits",
@@ -413,14 +414,16 @@ fn validated_fragment_count(
       ),
     )
   }
-  if !@spec.fragment_size_is_valid(fragment_size) {
+  if !@rtps_contracts.fragment_size_is_valid(fragment_size) {
     return Err(
       @errors.RosError::invalid_argument(
         "an RTPS fragment size must be between 1 and 65535 bytes",
       ),
     )
   }
-  let count = @spec.fragment_count_validated(payload_length, fragment_size)
+  let count = @rtps_contracts.fragment_count_validated(
+    payload_length, fragment_size,
+  )
   if count > 65535 {
     return Err(
       @errors.RosError::capacity_exceeded(
@@ -443,16 +446,18 @@ fn validated_fragment_range(
   payload_length : Int32,
   fragment_size : Int32,
 ) -> Result[FragmentRange, @errors.RosError] {
-  let count = @spec.fragment_count_validated(payload_length, fragment_size)
+  let count = @rtps_contracts.fragment_count_validated(
+    payload_length, fragment_size,
+  )
   if index < 0 || index >= count {
     return Err(
       @errors.RosError::protocol("an RTPS fragment index is out of range"),
     )
   }
-  let offset = @spec.fragment_offset_validated(
+  let offset = @rtps_contracts.fragment_offset_validated(
     index, payload_length, fragment_size,
   )
-  let length = @spec.fragment_length_validated(
+  let length = @rtps_contracts.fragment_length_validated(
     index, payload_length, fragment_size,
   )
   Ok({ offset, length, })

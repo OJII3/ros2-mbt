@@ -435,7 +435,7 @@ fn compare_service_endpoints(
 fn validate_topic_endpoint(
   endpoint : EndpointInfo,
 ) -> Result[Unit, @errors.RosError] {
-  if !@spec.gid_is_valid(endpoint.gid.length()) {
+  if !@rmw_contracts.gid_is_valid(endpoint.gid.length()) {
     return Err(
       @errors.RosError::invalid_argument(
         "a ROS topic endpoint GID must be exactly 16 bytes",
@@ -467,7 +467,7 @@ fn validate_service_endpoint(
       )
   }
   let gid_count = endpoint.endpoint_gids.length()
-  if !@spec.service_endpoint_shape_valid(
+  if !@rmw_contracts.service_endpoint_shape_valid(
       gid_count,
       endpoint.qos_profiles.length(),
     ) {
@@ -486,7 +486,7 @@ fn validate_service_endpoint(
     }
   }
   for gid in endpoint.endpoint_gids {
-    if !@spec.gid_is_valid(gid.length()) {
+    if !@rmw_contracts.gid_is_valid(gid.length()) {
       return Err(
         @errors.RosError::invalid_argument(
           "a ROS service endpoint GID must be exactly 16 bytes",
@@ -499,7 +499,7 @@ fn validate_service_endpoint(
 
 ///|
 fn validate_graph_gid(gid : Bytes) -> Result[Unit, @errors.RosError] {
-  if !@spec.gid_is_valid(gid.length()) {
+  if !@rmw_contracts.gid_is_valid(gid.length()) {
     Err(
       @errors.RosError::invalid_argument(
         "a ROS graph endpoint GID must be exactly 16 bytes",

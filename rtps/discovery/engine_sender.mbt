@@ -225,7 +225,7 @@ pub fn DiscoverySender::announce_spdp(
       )
     })
   }
-  if self.next_sequence == @spec.RTPS_MAX_SEQUENCE_NUMBER {
+  if self.next_sequence == @rtps_contracts.RTPS_MAX_SEQUENCE_NUMBER {
     self.sequence_exhausted = true
   } else {
     self.next_sequence += 1L

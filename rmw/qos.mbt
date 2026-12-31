@@ -81,7 +81,7 @@ pub fn Duration::is_infinite(self : Duration) -> Bool {
 
 ///|
 pub fn Duration::is_valid(self : Duration) -> Bool {
-  @spec.duration_is_valid(self.sec, self.nsec)
+  @rmw_contracts.duration_is_valid(self.sec, self.nsec)
 }
 
 ///|
@@ -271,7 +271,7 @@ pub fn Qos::avoid_ros_namespace_conventions(self : Qos) -> Bool {
 ///|
 /// Validate a QoS profile.
 ///
-/// The rules are defined once in `rmw/spec` and are shared with the DDS SEDP
+/// The rules are defined once in `rmw/contracts` and are shared with the DDS SEDP
 /// projection, so a profile accepted here is accepted by the DDS backend.
 /// KEEP_LAST requires a positive depth, durations must be finite or the
 /// infinite sentinel, and the data representation set must be non-empty and
@@ -279,24 +279,24 @@ pub fn Qos::avoid_ros_namespace_conventions(self : Qos) -> Bool {
 /// implemented; XCDR2 is a known representation rejected as unsupported.
 pub fn Qos::validate(self : Qos) -> Result[Unit, @errors.RosError] {
   let reliability : UInt32 = match self.reliability {
-    BestEffort => @qos_spec.QOS_RELIABILITY_BEST_EFFORT
-    Reliable => @qos_spec.QOS_RELIABILITY_RELIABLE
+    BestEffort => @qos.QOS_RELIABILITY_BEST_EFFORT
+    Reliable => @qos.QOS_RELIABILITY_RELIABLE
   }
   let durability : UInt32 = match self.durability {
-    Volatile => @qos_spec.QOS_DURABILITY_VOLATILE
-    TransientLocal => @qos_spec.QOS_DURABILITY_TRANSIENT_LOCAL
+    Volatile => @qos.QOS_DURABILITY_VOLATILE
+    TransientLocal => @qos.QOS_DURABILITY_TRANSIENT_LOCAL
   }
   let history : UInt32 = match self.history {
-    KeepLast => @qos_spec.QOS_HISTORY_KEEP_LAST
-    KeepAll => @qos_spec.QOS_HISTORY_KEEP_ALL
+    KeepLast => @qos.QOS_HISTORY_KEEP_LAST
+    KeepAll => @qos.QOS_HISTORY_KEEP_ALL
   }
   let liveliness : UInt32 = match self.liveliness {
-    Automatic => @qos_spec.QOS_LIVELINESS_AUTOMATIC
-    ManualByNode => @qos_spec.QOS_LIVELINESS_MANUAL_BY_PARTICIPANT
-    ManualByTopic => @qos_spec.QOS_LIVELINESS_MANUAL_BY_TOPIC
+    Automatic => @qos.QOS_LIVELINESS_AUTOMATIC
+    ManualByNode => @qos.QOS_LIVELINESS_MANUAL_BY_PARTICIPANT
+    ManualByTopic => @qos.QOS_LIVELINESS_MANUAL_BY_TOPIC
   }
-  @spec.validate_qos(
-    @spec.QosFields::new(
+  @rmw_contracts.validate_qos(
+    @rmw_contracts.QosFields::new(
       reliability~,
       durability~,
       history~,
@@ -350,27 +350,27 @@ pub fn Qos::services_default() -> Qos {
 }
 
 ///|
-fn qos_match_profile(qos : Qos) -> @qos_spec.QosMatchProfile {
-  let reliability : @qos_spec.QosReliability = match qos.reliability {
+fn qos_match_profile(qos : Qos) -> @qos.QosMatchProfile {
+  let reliability : @qos.QosReliability = match qos.reliability {
     BestEffort => BestEffort
     Reliable => Reliable
   }
-  let durability : @qos_spec.QosDurability = match qos.durability {
+  let durability : @qos.QosDurability = match qos.durability {
     Volatile => Volatile
     TransientLocal => TransientLocal
   }
-  let liveliness : @qos_spec.QosLiveliness = match qos.liveliness {
+  let liveliness : @qos.QosLiveliness = match qos.liveliness {
     Automatic => Automatic
     ManualByNode => ManualByParticipant
     ManualByTopic => ManualByTopic
   }
-  @qos_spec.QosMatchProfile::new(
+  @qos.QosMatchProfile::new(
     reliability,
     durability,
     liveliness,
     FixedArray::from_array(qos.data_representation),
-    @spec.duration_match(qos.deadline.sec(), qos.deadline.nsec()),
-    @spec.duration_match(
+    @rmw_contracts.duration_match(qos.deadline.sec(), qos.deadline.nsec()),
+    @rmw_contracts.duration_match(
       qos.liveliness_lease_duration.sec(),
       qos.liveliness_lease_duration.nsec(),
     ),
@@ -380,7 +380,7 @@ fn qos_match_profile(qos : Qos) -> @qos_spec.QosMatchProfile {
 ///|
 /// Check whether this offered QoS satisfies a requested QoS.
 ///
-/// The offered/requested predicates are defined once in `qos/spec`: the
+/// The offered/requested predicates are defined once in `qos`: the
 /// reliability, durability, and liveliness kinds use the DDS total order
 /// (offered must be at least as strong as requested), and the data
 /// representation sets must intersect. Deadline and liveliness lease durations

@@ -45,7 +45,7 @@ pub fn DataFragSubmessage::new(
   sample_size : UInt32,
   serialized_payload : BytesView,
 ) -> Result[DataFragSubmessage, @errors.RosError] {
-  if !@spec.sequence_number_is_valid(writer_sequence_number) ||
+  if !@rtps_contracts.sequence_number_is_valid(writer_sequence_number) ||
     fragment_starting_number < 1U {
     return Err(
       @errors.RosError::protocol(
@@ -53,7 +53,7 @@ pub fn DataFragSubmessage::new(
       ),
     )
   }
-  if !@spec.data_frag_range_valid(
+  if !@rtps_contracts.data_frag_range_valid(
       fragment_starting_number.to_int64(),
       fragments_in_submessage.to_int64(),
       fragment_size.to_int64(),

@@ -13,7 +13,7 @@ async fn main {
     ) ==
     Some("1")
   let node = match
-    @transport_ros.create_ddsi_node(
+    @transport_runtime.create_ddsi_node(
       "/demo",
       "moon_talker",
       domain_id=config.domain_id,

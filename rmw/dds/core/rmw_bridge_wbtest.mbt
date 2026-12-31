@@ -334,13 +334,13 @@ test "rmw graph builds from endpoints and participant info" {
     sub_guid,
     qos=@rtps_discovery.SedpQos::reliable(depth=3),
   ).unwrap()
-  let participant_gid = @ros_discovery.gid_from_guid(
+  let participant_gid = @dds_discovery.gid_from_guid(
     bridge_test_guid(prefix, 0xC1),
   ).unwrap()
   let info = @rmw_dds_common.ParticipantEntitiesInfo::new(participant_gid)
   let node = @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker")
-  node.add_writer_gid(@ros_discovery.gid_from_guid(pub_guid).unwrap())
-  node.add_reader_gid(@ros_discovery.gid_from_guid(sub_guid).unwrap())
+  node.add_writer_gid(@dds_discovery.gid_from_guid(pub_guid).unwrap())
+  node.add_reader_gid(@dds_discovery.gid_from_guid(sub_guid).unwrap())
   info.add_node(node)
 
   let rmw_graph = rmw_graph_from_endpoints([info], [subscription, publication]).graph()
@@ -384,13 +384,13 @@ test "rmw graph pairs service endpoints by related GUID and fallback identity" {
     Subscription,
     reply_guid,
   ).unwrap()
-  let participant_gid = @ros_discovery.gid_from_guid(
+  let participant_gid = @dds_discovery.gid_from_guid(
     bridge_test_guid(prefix, 0xC1),
   ).unwrap()
   let info = @rmw_dds_common.ParticipantEntitiesInfo::new(participant_gid)
   let node = @rmw_dds_common.NodeEntitiesInfo::new("/demo", "fallback_client")
-  node.add_writer_gid(@ros_discovery.gid_from_guid(request_guid).unwrap())
-  node.add_reader_gid(@ros_discovery.gid_from_guid(reply_guid).unwrap())
+  node.add_writer_gid(@dds_discovery.gid_from_guid(request_guid).unwrap())
+  node.add_reader_gid(@dds_discovery.gid_from_guid(reply_guid).unwrap())
   info.add_node(node)
 
   let rmw_graph = rmw_graph_from_endpoints([info], [

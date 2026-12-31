@@ -124,7 +124,7 @@ pub fn DataWriterState::messages_for_write_at(
       ),
     )
   }
-  if sequence_number == @spec.RTPS_MAX_SEQUENCE_NUMBER {
+  if sequence_number == @rtps_contracts.RTPS_MAX_SEQUENCE_NUMBER {
     return Err(
       @errors.RosError::capacity_exceeded(
         "the best-effort writer sequence number space is exhausted",
@@ -178,7 +178,7 @@ pub fn DataWriterState::commit_write_at(
       ),
     )
   }
-  if sequence_number == @spec.RTPS_MAX_SEQUENCE_NUMBER {
+  if sequence_number == @rtps_contracts.RTPS_MAX_SEQUENCE_NUMBER {
     return Err(
       @errors.RosError::capacity_exceeded(
         "the best-effort writer sequence number space is exhausted",

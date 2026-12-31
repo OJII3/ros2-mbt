@@ -1,5 +1,5 @@
 import {
-  "OJII3/ros2-mbt/rtps/spec",
+  "OJII3/ros2-mbt/rtps/contracts" @rtps_contracts,
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
   "OJII3/ros2-mbt/errors",

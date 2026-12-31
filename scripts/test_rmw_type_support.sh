@@ -45,9 +45,9 @@ mkdir -p "$out_dir"
 test_binary="$out_dir/test_rmw_type_support"
 c++ -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter \
   "${include_flags[@]}" \
-  -I"$repo_root/rmw/ffi/shim" \
-  "$repo_root/rmw/ffi/shim/type_support.cpp" \
-  "$repo_root/rmw/ffi/shim/tests/test_type_support.cpp" \
+  -I"$repo_root/rmw/c_api_impl/shim" \
+  "$repo_root/rmw/c_api_impl/shim/type_support.cpp" \
+  "$repo_root/rmw/c_api_impl/shim/tests/test_type_support.cpp" \
   "${lib_flags[@]}" "${rpath_flags[@]}" \
   -lfastcdr -lrosidl_runtime_c -lrcutils \
   -lrosidl_typesupport_fastrtps_c -lrosidl_typesupport_fastrtps_cpp \
