@@ -101,7 +101,7 @@ fn SpdpState::receive_sample(
       }
       let seconds = participant.lease_seconds()
       let nanoseconds = participant.lease_nanoseconds()
-      if !@spec.duration_is_valid(seconds, nanoseconds) {
+      if !@rtps_contracts.duration_is_valid(seconds, nanoseconds) {
         return (self, [])
       }
       let deadline = discovery_spdp_lease_milliseconds(participant).map(fn(
@@ -131,10 +131,10 @@ fn discovery_spdp_lease_milliseconds(
 ) -> Int64? {
   let seconds = participant.lease_seconds()
   let nanoseconds = participant.lease_nanoseconds()
-  if @spec.duration_is_infinite(seconds, nanoseconds) {
+  if @rtps_contracts.duration_is_infinite(seconds, nanoseconds) {
     None
   } else {
-    Some(@spec.duration_milliseconds(seconds, nanoseconds))
+    Some(@rtps_contracts.duration_milliseconds(seconds, nanoseconds))
   }
 }
 

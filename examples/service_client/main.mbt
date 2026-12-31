@@ -82,7 +82,7 @@ async fn main {
     }
   }
   let node = match
-    @transport_ros.create_ddsi_node(
+    @transport_runtime.create_ddsi_node(
       "/demo",
       "moon_add_two_ints_client",
       domain_id=config.domain_id,

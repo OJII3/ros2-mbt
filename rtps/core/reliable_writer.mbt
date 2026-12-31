@@ -820,7 +820,7 @@ pub fn ReliableDataWriterState::commit_write(
     None => ()
   }
   self.max_committed_sequence = sequence_number
-  if sequence_number == @spec.RTPS_MAX_SEQUENCE_NUMBER {
+  if sequence_number == @rtps_contracts.RTPS_MAX_SEQUENCE_NUMBER {
     self.sequence_exhausted = true
   } else {
     self.next_sequence_number = sequence_number + 1L
@@ -1032,7 +1032,7 @@ fn ReliableDataWriterState::gap_for_missing_sequence(
     end = start
   }
   if end <= sequence_number {
-    if sequence_number < @spec.RTPS_MAX_SEQUENCE_NUMBER {
+    if sequence_number < @rtps_contracts.RTPS_MAX_SEQUENCE_NUMBER {
       end = sequence_number + 1L
     } else if start <= sequence_number {
       end = sequence_number
@@ -1285,7 +1285,7 @@ pub fn ReliableDataWriterState::plan_acknack(
       continue
     }
     if acknack.bitmap_base() >
-      @spec.RTPS_MAX_SEQUENCE_NUMBER - offset.to_int64() {
+      @rtps_contracts.RTPS_MAX_SEQUENCE_NUMBER - offset.to_int64() {
       continue
     }
     let sequence = acknack.bitmap_base() + offset.to_int64()
@@ -1331,7 +1331,7 @@ pub fn ReliableDataWriterState::plan_acknack(
       continue
     }
     if acknack.bitmap_base() >
-      @spec.RTPS_MAX_SEQUENCE_NUMBER - offset.to_int64() {
+      @rtps_contracts.RTPS_MAX_SEQUENCE_NUMBER - offset.to_int64() {
       continue
     }
     let sequence = acknack.bitmap_base() + offset.to_int64()

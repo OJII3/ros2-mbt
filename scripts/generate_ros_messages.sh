@@ -7,10 +7,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ROSIDL_WRITE_GENERATED=1 moon test \
-  -p OJII3/ros2-mbt/rosidl/codegen_golden \
+  -p OJII3/ros2-mbt/rosidl/testdata/codegen_golden \
   --target native
 
 moon fmt \
   ros/messages/builtin_interfaces \
   ros/messages/std_msgs \
-  rosidl/codegen_fixture
+  rosidl/testdata/codegen_fixture

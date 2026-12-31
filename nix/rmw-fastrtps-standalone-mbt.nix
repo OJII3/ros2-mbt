@@ -33,7 +33,7 @@ let
   };
 
   rmwArchive = moon2nix.buildMoonPackage {
-    name = "ros2-mbt-rmw-ffi";
+    name = "ros2-mbt-rmw-c-api-impl";
     inherit version;
 
     inherit src moonRegistryIndex;
@@ -42,7 +42,7 @@ let
       inherit version;
       preferred-target = "native";
     };
-    moonFlags = [ "rmw/ffi" ];
+    moonFlags = [ "rmw/c_api_impl" ];
     doCheck = false;
     env = {
       MOON_CC_WRAPPER = "${src}/scripts/moon-cc-fpic.sh";
@@ -51,9 +51,9 @@ let
     installPhase = ''
       runHook preInstall
       mkdir -p $out/lib
-      archive="$TMP/_build/native/release/build/rmw/ffi/ffi.a"
+      archive="$TMP/_build/native/release/build/rmw/c_api_impl/c_api_impl.a"
       if [ ! -f "$archive" ]; then
-        echo "moon build did not produce the rmw/ffi archive" >&2
+        echo "moon build did not produce the rmw/c_api_impl archive" >&2
         exit 1
       fi
       install -Dm644 "$archive" $out/lib/libmoonbit_rmw.a
@@ -69,7 +69,7 @@ buildRosPackage {
   postPatch = ''
     sed -i -E 's#<version>[^<]*</version>#<version>${version}</version>#' package.xml
   '';
-  sourceRoot = "source/ros2/rmw_fastrtps_standalone_mbt";
+  sourceRoot = "source/packaging/ament/rmw_fastrtps_standalone_mbt";
 
   buildType = "ament_cmake";
   nativeBuildInputs = [ ament-cmake ];

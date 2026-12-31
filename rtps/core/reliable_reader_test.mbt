@@ -377,7 +377,7 @@ test "ACKNACK skips enormous GAP prefixes without overflowing the final sequence
   let reader_id = @core.EntityId::new(b"rdr", 0xC7).unwrap()
   let writer_id = @core.EntityId::new(b"wrt", 0xC2).unwrap()
   let reader = @core.ReliableDataReader::new(reader_id, writer_id)
-  let last = @spec.RTPS_MAX_SEQUENCE_NUMBER
+  let last = @rtps_contracts.RTPS_MAX_SEQUENCE_NUMBER
   ignore(
     reader
     .accept_data(

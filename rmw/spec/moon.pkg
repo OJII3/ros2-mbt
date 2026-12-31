@@ -1,7 +1,0 @@
-import {
-  "OJII3/ros2-mbt/duration/spec" @duration_spec,
-  "OJII3/ros2-mbt/qos/spec" @qos_spec,
-  "OJII3/ros2-mbt/errors",
-}
-
-proof_enabled = true

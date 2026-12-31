@@ -281,7 +281,7 @@ pub fn SedpQos::with_liveliness_unspecified_lease(
 
 ///|
 fn sedp_duration_is_valid(seconds : Int32, nanoseconds : UInt32) -> Bool {
-  @spec.duration_is_valid(seconds, nanoseconds)
+  @rtps_contracts.duration_is_valid(seconds, nanoseconds)
 }
 
 ///|
@@ -894,7 +894,7 @@ fn sedp_duration_state(
   unspecified : Bool,
   seconds : Int32,
   fraction : UInt32,
-) -> @duration_spec.DurationState {
+) -> @duration.DurationState {
   if unspecified || (seconds == 0 && fraction == 0U) {
     Unspecified
   } else if seconds == SEDP_QOS_DURATION_INFINITE_SECONDS &&
@@ -917,7 +917,7 @@ pub(all) enum SedpQosOrigin {
 }
 
 ///|
-fn sedp_reliability(value : UInt32) -> @qos_spec.QosReliability {
+fn sedp_reliability(value : UInt32) -> @qos.QosReliability {
   if value == RELIABILITY_RELIABLE {
     Reliable
   } else {
@@ -926,7 +926,7 @@ fn sedp_reliability(value : UInt32) -> @qos_spec.QosReliability {
 }
 
 ///|
-fn sedp_durability(value : UInt32) -> @qos_spec.QosDurability {
+fn sedp_durability(value : UInt32) -> @qos.QosDurability {
   if value == DURABILITY_PERSISTENT {
     Persistent
   } else if value == DURABILITY_TRANSIENT {
@@ -939,7 +939,7 @@ fn sedp_durability(value : UInt32) -> @qos_spec.QosDurability {
 }
 
 ///|
-fn sedp_liveliness(value : UInt32) -> @qos_spec.QosLiveliness {
+fn sedp_liveliness(value : UInt32) -> @qos.QosLiveliness {
   if value == LIVELINESS_MANUAL_BY_TOPIC {
     ManualByTopic
   } else if value == LIVELINESS_MANUAL_BY_PARTICIPANT {
@@ -955,17 +955,17 @@ fn sedp_duration_match(
   seconds : Int32,
   fraction : UInt32,
   origin : SedpQosOrigin,
-) -> @duration_spec.DurationMatch {
+) -> @duration.DurationMatch {
   let state = sedp_duration_state(unspecified, seconds, fraction)
   match origin {
     Local =>
-      @duration_spec.DurationMatch::from_state(
+      @duration.DurationMatch::from_state(
         state,
         seconds.to_uint64(),
         fraction.to_uint64(),
       )
     Remote =>
-      @duration_spec.DurationMatch::from_remote_state(
+      @duration.DurationMatch::from_remote_state(
         state,
         seconds.to_uint64(),
         fraction.to_uint64(),
@@ -981,7 +981,7 @@ fn sedp_qos_matchable(self : SedpQos) -> Bool {
   ) &&
   self.durability <= DURABILITY_PERSISTENT &&
   self.liveliness <= LIVELINESS_MANUAL_BY_TOPIC &&
-  @qos_spec.data_representation_is_valid(
+  @qos.data_representation_is_valid(
     FixedArray::from_array(self.data_representation),
   )
 }
@@ -990,8 +990,8 @@ fn sedp_qos_matchable(self : SedpQos) -> Bool {
 fn sedp_qos_match_profile(
   self : SedpQos,
   origin : SedpQosOrigin,
-) -> @qos_spec.QosMatchProfile {
-  @qos_spec.QosMatchProfile::new(
+) -> @qos.QosMatchProfile {
+  @qos.QosMatchProfile::new(
     sedp_reliability(self.reliability),
     sedp_durability(self.durability),
     sedp_liveliness(self.liveliness),
@@ -1016,7 +1016,7 @@ fn sedp_qos_match_profile(
 ///
 /// This is the single QoS matching function: reliability, durability, and
 /// liveliness use the DDS offered/requested total order, deadline and
-/// liveliness lease use the shared duration match rule in `duration/spec`, and
+/// liveliness lease use the shared duration match rule in `duration`, and
 /// the data representations must intersect. Lifespan is not compared.
 ///
 /// The origin of each profile decides how an infinite wire value is treated. A

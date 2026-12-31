@@ -1,6 +1,6 @@
 import {
   "moonbitlang/core/hashmap",
   "OJII3/ros2-mbt/errors",
-  "OJII3/ros2-mbt/rmw/spec",
-  "OJII3/ros2-mbt/qos/spec" @qos_spec,
+  "OJII3/ros2-mbt/rmw/contracts" @rmw_contracts,
+  "OJII3/ros2-mbt/qos",
 }

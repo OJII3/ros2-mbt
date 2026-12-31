@@ -6,7 +6,7 @@ import {
   "OJII3/ros2-mbt/ros/messages/action_msgs",
   "OJII3/ros2-mbt/ros/messages/rcl_interfaces",
   "OJII3/ros2-mbt/ros/names" @ros_names,
-  "OJII3/ros2-mbt/transport/ros" @ros_transport,
+  "OJII3/ros2-mbt/transport/runtime" @transport_runtime,
 }
 
 supported_targets = "native"

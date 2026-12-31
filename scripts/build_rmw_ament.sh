@@ -21,7 +21,7 @@ fi
 build_dir="$out_prefix/build"
 install_dir="$out_prefix/install"
 
-cmake -S "$repo_root/ros2/rmw_fastrtps_standalone_mbt" \
+cmake -S "$repo_root/packaging/ament/rmw_fastrtps_standalone_mbt" \
   -B "$build_dir" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$install_dir" \

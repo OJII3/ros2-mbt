@@ -450,7 +450,7 @@ pub fn SpdpParticipantData::from_parameter_list(
       ),
     )
   }
-  if !@spec.duration_is_valid(lease_seconds, lease_nanoseconds) {
+  if !@rtps_contracts.duration_is_valid(lease_seconds, lease_nanoseconds) {
     return Err(
       @errors.RosError::protocol("SPDP participant lease duration is invalid"),
     )

@@ -10,8 +10,8 @@ fn sedp_qos_duration_fields(
 fn validate_ros_sedp_qos(
   qos : @rtps_discovery.SedpQos,
 ) -> Result[Unit, @errors.RosError] {
-  @rmw_spec.validate_qos(
-    @rmw_spec.QosFields::new(
+  @rmw_contracts.validate_qos(
+    @rmw_contracts.QosFields::new(
       reliability=qos.reliability(),
       durability=qos.durability(),
       history=qos.history(),

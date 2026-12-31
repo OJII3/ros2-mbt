@@ -1,0 +1,33 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "OJII3/ros2-mbt/duration"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum DurationMatch {
+  Unspecified
+  Finite(UInt64, UInt64)
+  Infinite
+  AmbiguousInfinite
+}
+pub fn DurationMatch::from_remote_state(DurationState, UInt64, UInt64) -> Self
+pub fn DurationMatch::from_state(DurationState, UInt64, UInt64) -> Self
+pub fn DurationMatch::matches_offered(Self, Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DurationState {
+  Unspecified
+  Finite
+  Infinite
+}
+
+// Type aliases
+
+// Traits

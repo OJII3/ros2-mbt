@@ -35,7 +35,7 @@ pub fn HeartbeatSubmessage::new(
   last_sequence_number : Int64,
   count : UInt32,
 ) -> Result[HeartbeatSubmessage, @errors.RosError] {
-  if !@spec.heartbeat_range_is_valid(
+  if !@rtps_contracts.heartbeat_range_is_valid(
       first_sequence_number, last_sequence_number,
     ) {
     return Err(
@@ -175,7 +175,7 @@ fn GapSubmessage::new_owned(
       ),
     )
   }
-  if gap_list_num_bits > @spec.RTPS_MAX_BITMAP_BITS_U32 {
+  if gap_list_num_bits > @rtps_contracts.RTPS_MAX_BITMAP_BITS_U32 {
     return Err(
       @errors.RosError::capacity_exceeded(
         "an RTPS GAP bitmap cannot exceed 256 bits",
@@ -183,7 +183,7 @@ fn GapSubmessage::new_owned(
     )
   }
   let words = ReadOnlyArray::from_array(gap_list_bitmap)
-  if !@spec.gap_layout_valid(
+  if !@rtps_contracts.gap_layout_valid(
       gap_start,
       gap_list_base,
       gap_list_num_bits,
@@ -250,7 +250,7 @@ pub fn GapSubmessage::contains_sequence(
   self : GapSubmessage,
   sequence_number : Int64,
 ) -> Bool {
-  @spec.gap_contains_sequence(
+  @rtps_contracts.gap_contains_sequence(
     self.gap_start,
     self.gap_list_base,
     self.gap_list_num_bits,
@@ -295,7 +295,7 @@ fn AckNackSubmessage::new_owned(
       ),
     )
   }
-  if num_bits > @spec.RTPS_MAX_BITMAP_BITS_U32 {
+  if num_bits > @rtps_contracts.RTPS_MAX_BITMAP_BITS_U32 {
     return Err(
       @errors.RosError::capacity_exceeded(
         "an RTPS ACKNACK bitmap cannot exceed 256 bits",
@@ -523,7 +523,7 @@ pub fn AckNackSubmessage::from_submessage(
   let little_endian = (submessage.flags() & ACKNACK_FLAG_LITTLE_ENDIAN) != 0
   let bitmap_base = reliability_read_i64(submessage.payload, 8, little_endian)
   let num_bits = read_u32_with_endianness(submessage.payload, 16, little_endian)
-  if num_bits > @spec.RTPS_MAX_BITMAP_BITS_U32 {
+  if num_bits > @rtps_contracts.RTPS_MAX_BITMAP_BITS_U32 {
     return Err(
       @errors.RosError::capacity_exceeded(
         "an RTPS ACKNACK bitmap cannot exceed 256 bits",
@@ -628,7 +628,7 @@ pub fn GapSubmessage::from_submessage(
     24,
     little_endian,
   )
-  if gap_list_num_bits > @spec.RTPS_MAX_BITMAP_BITS_U32 {
+  if gap_list_num_bits > @rtps_contracts.RTPS_MAX_BITMAP_BITS_U32 {
     return Err(
       @errors.RosError::capacity_exceeded(
         "an RTPS GAP bitmap cannot exceed 256 bits",

@@ -19,7 +19,7 @@ pub fn SampleIdentity::new(
   writer_guid : Guid,
   sequence_number : Int64,
 ) -> Result[SampleIdentity, @errors.RosError] {
-  if !@spec.sample_identity_sequence_is_valid(sequence_number) {
+  if !@rtps_contracts.sample_identity_sequence_is_valid(sequence_number) {
     return Err(
       @errors.RosError::protocol(
         "an RTPS sample identity sequence number is invalid",

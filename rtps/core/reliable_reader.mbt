@@ -21,13 +21,13 @@ pub const BEST_EFFORT_READER_MAX_FRAGMENTED_BYTES : Int32 = 16 * 1024 * 1024
 ///|
 /// Number of recently received sequence numbers retained above the current
 /// highest sequence for duplicate detection (the RTPS ACKNACK window width).
-pub const RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW : Int32 = @spec.RTPS_MAX_BITMAP_BITS
+pub const RELIABLE_READER_RECEIVED_SEQUENCE_WINDOW : Int32 = @rtps_contracts.RTPS_MAX_BITMAP_BITS
 
 ///|
-pub const RELIABLE_READER_MAX_GAP_RANGES : Int32 = @spec.RTPS_MAX_BITMAP_BITS
+pub const RELIABLE_READER_MAX_GAP_RANGES : Int32 = @rtps_contracts.RTPS_MAX_BITMAP_BITS
 
 ///|
-const RELIABLE_READER_MAX_RETIRED_RECEIVED_RANGES : Int32 = @spec.RTPS_MAX_BITMAP_BITS
+const RELIABLE_READER_MAX_RETIRED_RECEIVED_RANGES : Int32 = @rtps_contracts.RTPS_MAX_BITMAP_BITS
 
 ///|
 #derive(Eq, Debug)
@@ -709,7 +709,7 @@ pub fn ReliableDataReader::accept_data(
     )
   }
   let sequence = data.writer_sequence_number()
-  if !@spec.sequence_number_is_valid(sequence) {
+  if !@rtps_contracts.sequence_number_is_valid(sequence) {
     return Err(
       @errors.RosError::protocol(
         "an RTPS DATA sequence number must be positive",
@@ -910,7 +910,7 @@ fn ReliableDataReader::plan_nackfrags_for_heartbeat_frag_with_count(
   let mut count = first_count
   while bitmap_base <= last_fragment {
     let remaining = last_fragment - bitmap_base + 1U
-    let num_bits = @spec.nackfrag_window_bits(remaining)
+    let num_bits = @rtps_contracts.nackfrag_window_bits(remaining)
     let word_count = (num_bits + 31) / 32
     let bitmap : Array[UInt32] = []
     for _ in 0..<word_count {
@@ -951,10 +951,10 @@ fn ReliableDataReader::plan_nackfrags_for_heartbeat_frag_with_count(
     result.push(nackfrag)
     count += 1U
     if (limit is Some(max_messages) && result.length() >= max_messages) ||
-      remaining <= @spec.RTPS_MAX_BITMAP_BITS_U32 {
+      remaining <= @rtps_contracts.RTPS_MAX_BITMAP_BITS_U32 {
       break
     }
-    bitmap_base += @spec.RTPS_MAX_BITMAP_BITS_U32
+    bitmap_base += @rtps_contracts.RTPS_MAX_BITMAP_BITS_U32
   }
   Ok({
     acknacks: [],
@@ -1143,14 +1143,14 @@ fn ReliableDataReader::acknack_response(
       let remaining = last_sequence_number - value
       (
         value,
-        if remaining >= (@spec.RTPS_MAX_BITMAP_BITS - 1).to_int64() {
-          @spec.RTPS_MAX_BITMAP_BITS
+        if remaining >= (@rtps_contracts.RTPS_MAX_BITMAP_BITS - 1).to_int64() {
+          @rtps_contracts.RTPS_MAX_BITMAP_BITS
         } else {
           remaining.to_int() + 1
         },
       )
     }
-    None if last_sequence_number == @spec.RTPS_MAX_SEQUENCE_NUMBER =>
+    None if last_sequence_number == @rtps_contracts.RTPS_MAX_SEQUENCE_NUMBER =>
       (last_sequence_number, 1)
     None => (last_sequence_number + 1L, 0)
   }

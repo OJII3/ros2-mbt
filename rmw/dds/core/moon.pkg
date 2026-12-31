@@ -3,15 +3,15 @@
 import {
   "moonbitlang/core/buffer",
   "OJII3/ros2-mbt/errors",
-  "OJII3/ros2-mbt/ros/discovery" @ros_discovery,
+  "OJII3/ros2-mbt/rmw/dds/discovery" @dds_discovery,
   "OJII3/ros2-mbt/ros/endpoints" @ros_endpoints,
   "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
   "OJII3/ros2-mbt/ros/names",
   "OJII3/ros2-mbt/rmw",
-  "OJII3/ros2-mbt/rmw/spec" @rmw_spec,
+  "OJII3/ros2-mbt/rmw/contracts" @rmw_contracts,
   "OJII3/ros2-mbt/rtps/core" @rtps_core,
   "OJII3/ros2-mbt/rtps/discovery" @rtps_discovery,
-  "OJII3/ros2-mbt/rtps/spec" @rtps_spec,
+  "OJII3/ros2-mbt/rtps/contracts" @rtps_contracts,
 }
 
 import {

@@ -158,7 +158,7 @@ pub fn rmw_qos_from_sedp(
       ),
     )
   }
-  if !@rmw_spec.contains_supported_data_representation(
+  if !@rmw_contracts.contains_supported_data_representation(
       FixedArray::from_array(representations),
     ) {
     return Err(

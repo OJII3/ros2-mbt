@@ -39,7 +39,7 @@ rpath_flags+=("-Wl,-rpath,$out_dir/lib")
 test_binary="$out_dir/test_rmw_c_api"
 c++ -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter \
   "${include_flags[@]}" \
-  "$repo_root/rmw/ffi/shim/tests/test_rmw_c_api.cpp" \
+  "$repo_root/rmw/c_api_impl/shim/tests/test_rmw_c_api.cpp" \
   "${lib_flags[@]}" "${rpath_flags[@]}" \
   -lrmw_fastrtps_standalone_mbt -lrmw -lrcutils -lrosidl_runtime_c \
   -lrosidl_typesupport_cpp -lstd_msgs__rosidl_typesupport_cpp \

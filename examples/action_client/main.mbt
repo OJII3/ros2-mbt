@@ -140,7 +140,7 @@ async fn main {
     }
   }
   let node = match
-    @transport_ros.create_ddsi_node(
+    @transport_runtime.create_ddsi_node(
       "/demo",
       "moon_fibonacci_action_client",
       domain_id=config.domain_id,
@@ -170,7 +170,7 @@ async fn main {
         Err(message) => return Err(message)
       }
       @async.sleep(ACTION_CLIENT_DISCOVERY_SETTLE_MS)
-      let goal_id = match @transport_ros.generate_action_goal_id() {
+      let goal_id = match @transport_runtime.generate_action_goal_id() {
         Ok(value) => value
         Err(message) => return Err(message)
       }

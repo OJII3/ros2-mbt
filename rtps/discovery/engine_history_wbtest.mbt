@@ -357,18 +357,18 @@ test "last SEDP sequence is admitted once even though next sequence cannot advan
   let sender = engine_test_new().sender
   sender
   .writer(Publication)
-  .set_next_sequence_number(@spec.RTPS_MAX_SEQUENCE_NUMBER)
+  .set_next_sequence_number(@rtps_contracts.RTPS_MAX_SEQUENCE_NUMBER)
   .unwrap()
   let endpoint = engine_test_endpoint(sender.participant, 1)
   assert_true(sender.announce_sedp(endpoint, [], false) is Ok(_))
   assert_eq(
     sender.next_sedp_sequence_number(Publication),
-    @spec.RTPS_MAX_SEQUENCE_NUMBER,
+    @rtps_contracts.RTPS_MAX_SEQUENCE_NUMBER,
   )
   assert_eq(sender.writers[0].state.history_length(), 1)
   assert_eq(
     sender.writers[0].state.history_sequence_numbers()[0],
-    @spec.RTPS_MAX_SEQUENCE_NUMBER,
+    @rtps_contracts.RTPS_MAX_SEQUENCE_NUMBER,
   )
   match sender.announce_sedp(endpoint, [], false) {
     Err(failure) => {
