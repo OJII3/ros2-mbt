@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/errors"
 
 import {
@@ -24,9 +24,7 @@ pub(all) enum ErrorKind {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct RosError {
-  // private fields
-}
+type RosError
 pub fn RosError::capacity_exceeded(String) -> Self
 pub fn RosError::cause(Self) -> Self?
 pub fn RosError::context(Self) -> String?

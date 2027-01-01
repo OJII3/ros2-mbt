@@ -1,9 +1,9 @@
 ///|
 /// The fields are in declaration order.
 #derive(Eq, Debug)
-pub struct SchemaMessage {
-  priv identity : @names.RosTypeIdentity
-  priv fields : Array[@rosidl.MessageField]
+struct SchemaMessage {
+  identity : @names.RosTypeIdentity
+  fields : Array[@rosidl.MessageField]
 }
 
 ///|
@@ -48,10 +48,10 @@ pub fn SchemaMessage::fields_view(
 
 ///|
 /// A message and every message definition reachable from it.
-pub struct MessageSchema {
-  priv root : SchemaMessage
-  priv definitions : Array[SchemaMessage]
-  priv by_identity : Map[String, SchemaMessage]
+struct MessageSchema {
+  root : SchemaMessage
+  definitions : Array[SchemaMessage]
+  by_identity : Map[String, SchemaMessage]
 }
 
 ///|

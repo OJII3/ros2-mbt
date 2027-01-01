@@ -1,6 +1,6 @@
 ///|
-pub struct FibonacciGoal {
-  priv order : Int32
+struct FibonacciGoal {
+  order : Int32
 }
 
 ///|
@@ -14,8 +14,8 @@ pub fn FibonacciGoal::order(self : FibonacciGoal) -> Int32 {
 }
 
 ///|
-pub struct FibonacciResult {
-  priv sequence : Array[Int32]
+struct FibonacciResult {
+  sequence : Array[Int32]
 }
 
 ///|
@@ -29,8 +29,8 @@ pub fn FibonacciResult::sequence(self : FibonacciResult) -> Array[Int32] {
 }
 
 ///|
-pub struct FibonacciFeedback {
-  priv sequence : Array[Int32]
+struct FibonacciFeedback {
+  sequence : Array[Int32]
 }
 
 ///|

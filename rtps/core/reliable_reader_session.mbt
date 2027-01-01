@@ -1,8 +1,8 @@
 ///|
-pub struct ReliableReaderSessionOutcome {
-  priv control_messages : Array[Message]
-  priv accepted_heartbeats : Array[(HeartbeatSubmessage, Locator)]
-  priv error : @errors.RosError?
+struct ReliableReaderSessionOutcome {
+  control_messages : Array[Message]
+  accepted_heartbeats : Array[(HeartbeatSubmessage, Locator)]
+  error : @errors.RosError?
 }
 
 ///|
@@ -34,13 +34,13 @@ pub fn ReliableReaderSessionOutcome::error(
 /// destinations, and drains accepted samples and heartbeats. `plan_message`
 /// plus `commit_plan` is the same pipeline with the reader's control counts
 /// and acknowledged bound applied only after the caller sent the messages.
-pub struct ReliableReaderSessionState {
-  priv guid_prefix : GuidPrefix
-  priv vendor_id : VendorId
-  priv destinations : Array[Locator]
-  priv writer_prefix : GuidPrefix
-  priv state : ReliableDataReader
-  priv mut pending_samples : Array[(DataSubmessage, Locator)]
+struct ReliableReaderSessionState {
+  guid_prefix : GuidPrefix
+  vendor_id : VendorId
+  destinations : Array[Locator]
+  writer_prefix : GuidPrefix
+  state : ReliableDataReader
+  mut pending_samples : Array[(DataSubmessage, Locator)]
 }
 
 ///|
@@ -141,11 +141,11 @@ fn ReliableReaderSessionState::accept_sample_submessage(
 /// Accepted samples are already queued when the plan is built. A plan that is
 /// never committed leaves the reader able to plan the same control messages
 /// again, so a caller that fails to send can drop the plan.
-pub struct ReliableReaderSessionPlan {
-  priv control_messages : Array[Message]
-  priv accepted_heartbeats : Array[(HeartbeatSubmessage, Locator)]
-  priv error : @errors.RosError?
-  priv controls : Array[ReliableReaderControlPlan]
+struct ReliableReaderSessionPlan {
+  control_messages : Array[Message]
+  accepted_heartbeats : Array[(HeartbeatSubmessage, Locator)]
+  error : @errors.RosError?
+  controls : Array[ReliableReaderControlPlan]
 }
 
 ///|

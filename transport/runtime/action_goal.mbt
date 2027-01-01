@@ -17,8 +17,8 @@
 /// republish a status without a transition. Any other change is rejected with
 /// `InvalidState`; an unknown status code or a goal ID that is not 16 bytes is
 /// rejected with `InvalidArgument`.
-pub struct RosActionGoalTable {
-  priv goals : Array[RosActionGoalEntry]
+struct RosActionGoalTable {
+  goals : Array[RosActionGoalEntry]
 }
 
 ///|

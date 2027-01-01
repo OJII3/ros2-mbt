@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/cdr"
 
 import {
@@ -15,9 +15,7 @@ pub const ENCAPSULATION_LENGTH : Int32 = 4
 // Errors
 
 // Types and methods
-pub struct Reader {
-  // private fields
-}
+type Reader
 pub fn Reader::from_bytes(Bytes) -> Result[Self, @errors.RosError]
 pub fn Reader::from_view(BytesView) -> Result[Self, @errors.RosError]
 pub fn Reader::offset(Self) -> Int32
@@ -51,9 +49,7 @@ pub fn Reader::remaining(Self) -> Int32
 pub fn Reader::remaining_is_zero_filled(Self) -> Bool
 pub fn Reader::remaining_is_zero_padding(Self, Int32) -> Bool
 
-pub struct Writer {
-  // private fields
-}
+type Writer
 pub fn Writer::align_to(Self, Int32) -> Unit
 pub fn Writer::flush(Self) -> Result[Unit, @errors.RosError]
 pub fn Writer::length(Self) -> Int32

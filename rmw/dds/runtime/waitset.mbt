@@ -2,9 +2,9 @@
 /// A trigger is latched: `trigger` sets the condition and wakes waiters, and
 /// the next wait that observes it reports it ready and clears the latch.
 /// Triggering an already triggered condition is idempotent.
-pub struct GuardCondition {
-  priv mut triggered : Bool
-  priv change : ChangeSignal
+struct GuardCondition {
+  mut triggered : Bool
+  change : ChangeSignal
 }
 
 ///|
@@ -43,11 +43,11 @@ pub fn GuardCondition::is_closed(self : GuardCondition) -> Bool {
 /// Entity readiness is level-triggered: an entity whose queue is non-empty is
 /// ready on every call until its queue is drained. Guard condition readiness is
 /// latched: the wait that observes a trigger clears it.
-pub struct WaitSet {
-  priv mut subscriptions : Array[SubscriptionHandle]
-  priv mut services : Array[ServiceHandle]
-  priv mut clients : Array[ClientHandle]
-  priv mut guard_conditions : Array[GuardCondition]
+struct WaitSet {
+  mut subscriptions : Array[SubscriptionHandle]
+  mut services : Array[ServiceHandle]
+  mut clients : Array[ClientHandle]
+  mut guard_conditions : Array[GuardCondition]
 }
 
 ///|
@@ -119,12 +119,12 @@ pub fn WaitSet::guard_condition_count(self : WaitSet) -> Int32 {
 
 ///|
 #derive(Eq, Debug)
-pub struct WaitSetResult {
-  priv subscriptions : Array[Bool]
-  priv services : Array[Bool]
-  priv clients : Array[Bool]
-  priv guard_conditions : Array[Bool]
-  priv timed_out : Bool
+struct WaitSetResult {
+  subscriptions : Array[Bool]
+  services : Array[Bool]
+  clients : Array[Bool]
+  guard_conditions : Array[Bool]
+  timed_out : Bool
 }
 
 ///|

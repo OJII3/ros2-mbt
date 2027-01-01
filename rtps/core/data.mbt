@@ -242,6 +242,7 @@ pub fn DataSubmessage::to_payload_length(self : DataSubmessage) -> Int32 {
 }
 
 ///|
+#trust_unsafe
 pub fn DataSubmessage::to_payload(self : DataSubmessage) -> Bytes {
   let inline_qos_length = self.inline_qos.length()
   let serialized_payload_length = self.serialized_payload.length()

@@ -18,10 +18,10 @@ priv struct CachedSchema {
 /// Native ROS message schema loader with cached source reads and parsed
 /// schemas. Create one loader and reuse it to avoid repeating filesystem I/O
 /// and `.msg` parsing across schema lookups.
-pub struct SchemaLoader {
-  priv prefixes : Array[String]
-  priv source_cache : Map[String, @rosidl.MessageSource]
-  priv schema_cache : Map[String, CachedSchema]
+struct SchemaLoader {
+  prefixes : Array[String]
+  source_cache : Map[String, @rosidl.MessageSource]
+  schema_cache : Map[String, CachedSchema]
 }
 
 ///|

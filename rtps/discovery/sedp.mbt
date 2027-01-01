@@ -83,34 +83,34 @@ pub fn SedpEndpointKind::from_builtin_writer_id(
 
 ///|
 #derive(Eq, Debug)
-pub struct SedpEndpointData {
-  priv kind : SedpEndpointKind
-  priv endpoint_guid : @core.Guid
-  priv participant_guid : @core.Guid
-  priv topic_name : String
-  priv type_name : String
-  priv unicast_locators : Array[@core.Locator]
-  priv multicast_locators : Array[@core.Locator]
-  priv extra_parameters : Array[@core.Parameter]
+struct SedpEndpointData {
+  kind : SedpEndpointKind
+  endpoint_guid : @core.Guid
+  participant_guid : @core.Guid
+  topic_name : String
+  type_name : String
+  unicast_locators : Array[@core.Locator]
+  multicast_locators : Array[@core.Locator]
+  extra_parameters : Array[@core.Parameter]
 }
 
 ///|
 #derive(Eq, Debug)
-pub struct SedpQos {
-  priv reliability : UInt32
-  priv durability : UInt32
-  priv history : UInt32
-  priv depth : Int32
-  priv data_representation : Array[UInt16]
-  priv deadline_seconds : Int32
-  priv deadline_fraction : UInt32
-  priv deadline_unspecified : Bool
-  priv lifespan_seconds : Int32
-  priv lifespan_fraction : UInt32
-  priv liveliness : UInt32
-  priv liveliness_lease_seconds : Int32
-  priv liveliness_lease_fraction : UInt32
-  priv liveliness_lease_unspecified : Bool
+struct SedpQos {
+  reliability : UInt32
+  durability : UInt32
+  history : UInt32
+  depth : Int32
+  data_representation : Array[UInt16]
+  deadline_seconds : Int32
+  deadline_fraction : UInt32
+  deadline_unspecified : Bool
+  lifespan_seconds : Int32
+  lifespan_fraction : UInt32
+  liveliness : UInt32
+  liveliness_lease_seconds : Int32
+  liveliness_lease_fraction : UInt32
+  liveliness_lease_unspecified : Bool
 }
 
 ///|

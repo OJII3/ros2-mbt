@@ -39,47 +39,47 @@ pub fn MessageFieldCollection::sequence_bound(
 
 ///|
 #derive(Eq, Debug)
-pub struct MessageField {
-  priv type_name : String
-  priv name : String
-  priv collection : MessageFieldCollection
-  priv string_upper_bound : Int32?
-  priv default_value : String?
+struct MessageField {
+  type_name : String
+  name : String
+  collection : MessageFieldCollection
+  string_upper_bound : Int32?
+  default_value : String?
 }
 
 ///|
 #derive(Eq, Debug)
-pub struct MessageTypeReference {
-  priv ros_name : String
-  priv moon_name : String
+struct MessageTypeReference {
+  ros_name : String
+  moon_name : String
 }
 
 ///|
 #derive(Eq, Debug)
-pub struct MessageConstant {
-  priv type_name : String
-  priv name : String
-  priv value : String
+struct MessageConstant {
+  type_name : String
+  name : String
+  value : String
 }
 
 ///|
 #derive(Eq, Debug)
-pub struct MessageDefinition {
-  priv package_name : String
-  priv interface_namespace : String
-  priv type_name : String
-  priv fields : Array[MessageField]
-  priv constants : Array[MessageConstant]
-  priv nested_types : Array[MessageTypeReference]
+struct MessageDefinition {
+  package_name : String
+  interface_namespace : String
+  type_name : String
+  fields : Array[MessageField]
+  constants : Array[MessageConstant]
+  nested_types : Array[MessageTypeReference]
 }
 
 ///|
 #derive(Eq, Debug)
-pub struct ServiceDefinition {
-  priv package_name : String
-  priv service_name : String
-  priv request : MessageDefinition
-  priv response : MessageDefinition
+struct ServiceDefinition {
+  package_name : String
+  service_name : String
+  request : MessageDefinition
+  response : MessageDefinition
 }
 
 ///|

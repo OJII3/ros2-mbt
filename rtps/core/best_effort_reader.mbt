@@ -1,10 +1,10 @@
 ///|
-pub struct DataReaderState {
-  priv reader_id : EntityId
-  priv writer_id : EntityId
-  priv writer_prefix : GuidPrefix?
-  priv participant_prefix : GuidPrefix?
-  priv state : ReliableDataReader
+struct DataReaderState {
+  reader_id : EntityId
+  writer_id : EntityId
+  writer_prefix : GuidPrefix?
+  participant_prefix : GuidPrefix?
+  state : ReliableDataReader
 }
 
 ///|

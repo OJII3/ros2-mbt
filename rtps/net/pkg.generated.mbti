@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/rtps/net"
 
 import {
@@ -42,9 +42,7 @@ pub(all) enum RtpsDatagram {
   Malformed(@errors.RosError)
 }
 
-pub struct Udp {
-  // private fields
-}
+type Udp
 pub async fn Udp::bind(@socket.Addr) -> Result[Self, @errors.RosError]
 pub fn Udp::close(Self) -> Unit
 pub async fn Udp::ddsi_spdp_multicast(UInt32, interface_addr? : @socket.IpAddr) -> Result[Self, @errors.RosError]

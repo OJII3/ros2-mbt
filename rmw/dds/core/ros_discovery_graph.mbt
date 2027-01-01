@@ -82,9 +82,9 @@ fn RosDiscoveryState::ros_participants(
 }
 
 ///|
-pub struct RosDiscoveryGraph {
-  priv discovery : @rtps_discovery.DiscoveryGraph
-  priv ros : RosDiscoveryState
+struct RosDiscoveryGraph {
+  discovery : @rtps_discovery.DiscoveryGraph
+  ros : RosDiscoveryState
 }
 
 ///|

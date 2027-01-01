@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/ros/message_type"
 
 import {
@@ -13,9 +13,7 @@ import {
 // Errors
 
 // Types and methods
-pub struct RosMessageType[T] {
-  // private fields
-}
+type RosMessageType[T]
 pub fn[T] RosMessageType::decode(Self[T], Bytes) -> Result[T, @errors.RosError]
 pub fn[T] RosMessageType::encode(Self[T], T) -> Result[Bytes, @errors.RosError]
 pub fn[T] RosMessageType::from_parts(String, String, String, String, (T) -> Result[Bytes, @errors.RosError], (Bytes) -> Result[T, @errors.RosError], (T, @cdr.Writer) -> Result[Unit, @errors.RosError], (@cdr.Reader) -> Result[T, @errors.RosError]) -> Result[Self[T], @errors.RosError]

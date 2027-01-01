@@ -23,11 +23,11 @@ pub(all) enum CallbackErrorSource {
 
 ///|
 #derive(Eq, Debug)
-pub struct CallbackError {
-  priv source : CallbackErrorSource
-  priv node_namespace : String
-  priv node_name : String
-  priv error : @errors.RosError
+struct CallbackError {
+  source : CallbackErrorSource
+  node_namespace : String
+  node_name : String
+  error : @errors.RosError
 }
 
 ///|
@@ -77,15 +77,15 @@ const EXECUTOR_SAMPLES_PER_SUBSCRIPTION : Int32 = 8
 /// that loses that race is cancelled; callbacks that must finish cleanup can
 /// wrap that work in `@async.protect_from_cancel`. Callbacks still run one at a
 /// time.
-pub struct Executor {
-  priv nodes : Array[RosNode]
-  priv handlers : Array[RosExecutorHandler]
-  priv mut running : Bool
-  priv mut ready : Bool
-  priv mut shutdown_requested : Bool
-  priv mut shutdown_signal : @dds_runtime.ChangeSignal
-  priv mut callback_error_policy : CallbackErrorPolicy
-  priv mut callback_errors : Array[CallbackError]
+struct Executor {
+  nodes : Array[RosNode]
+  handlers : Array[RosExecutorHandler]
+  mut running : Bool
+  mut ready : Bool
+  mut shutdown_requested : Bool
+  mut shutdown_signal : @dds_runtime.ChangeSignal
+  mut callback_error_policy : CallbackErrorPolicy
+  mut callback_errors : Array[CallbackError]
 }
 
 ///|

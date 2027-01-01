@@ -1,11 +1,11 @@
 ///|
-pub struct RosMessageType[T] {
-  priv identity : @names.RosTypeIdentity
-  priv type_hash : @names.RosTypeHash
-  priv encoder : (T) -> Result[Bytes, @errors.RosError]
-  priv decoder : (Bytes) -> Result[T, @errors.RosError]
-  priv body_encoder : (T, @cdr.Writer) -> Result[Unit, @errors.RosError]
-  priv body_decoder : (@cdr.Reader) -> Result[T, @errors.RosError]
+struct RosMessageType[T] {
+  identity : @names.RosTypeIdentity
+  type_hash : @names.RosTypeHash
+  encoder : (T) -> Result[Bytes, @errors.RosError]
+  decoder : (Bytes) -> Result[T, @errors.RosError]
+  body_encoder : (T, @cdr.Writer) -> Result[Unit, @errors.RosError]
+  body_decoder : (@cdr.Reader) -> Result[T, @errors.RosError]
 }
 
 ///|

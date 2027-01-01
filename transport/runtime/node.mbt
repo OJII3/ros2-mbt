@@ -1,19 +1,19 @@
 ///|
 /// The participant driver is not started here; `Executor::spin` starts it, or
 /// `spawn_node_driver` can start it directly without an executor.
-pub struct RosNode {
-  priv participant : @dds_runtime.DdsParticipant
-  priv publishers : Array[RosNodePublisherState]
-  priv subscriptions : Array[RosNodeSubscriptionState]
-  priv timers : Array[RosNodeTimerState]
-  priv service_clients : Array[RosServiceClient]
-  priv service_servers : Array[RosServiceServer]
-  priv action_clients : Array[RosActionClient]
-  priv action_servers : Array[RosActionServer]
-  priv parameter_clients : Array[RosParameterClient]
-  priv mut executor_attached : Bool
-  priv mut closed : Bool
-  priv timer_changes : @dds_runtime.ChangeSignal
+struct RosNode {
+  participant : @dds_runtime.DdsParticipant
+  publishers : Array[RosNodePublisherState]
+  subscriptions : Array[RosNodeSubscriptionState]
+  timers : Array[RosNodeTimerState]
+  service_clients : Array[RosServiceClient]
+  service_servers : Array[RosServiceServer]
+  action_clients : Array[RosActionClient]
+  action_servers : Array[RosActionServer]
+  parameter_clients : Array[RosParameterClient]
+  mut executor_attached : Bool
+  mut closed : Bool
+  timer_changes : @dds_runtime.ChangeSignal
 }
 
 ///|
@@ -38,14 +38,14 @@ priv struct RosNodeTimerState {
 }
 
 ///|
-pub struct RosNodePublisher[T] {
-  priv node : RosNode
-  priv state : RosNodePublisherState
-  priv encoder : (T) -> Result[Bytes, @errors.RosError]
-  priv topic_name : String
-  priv type_name : String
-  priv type_hash : String
-  priv qos : @rmw.Qos
+struct RosNodePublisher[T] {
+  node : RosNode
+  state : RosNodePublisherState
+  encoder : (T) -> Result[Bytes, @errors.RosError]
+  topic_name : String
+  type_name : String
+  type_hash : String
+  qos : @rmw.Qos
 }
 
 ///|
@@ -53,21 +53,21 @@ pub struct RosNodePublisher[T] {
 /// the runtime subscription queue. Once `take` is used on a handle, the
 /// executor stops draining that handle through its callback so direct takes
 /// are not stolen.
-pub struct RosSubscriptionHandle {
-  priv node : RosNode
-  priv state : RosNodeSubscriptionState
-  priv topic_name : String
-  priv type_name : String
-  priv type_hash : String
-  priv qos : @rmw.Qos
+struct RosSubscriptionHandle {
+  node : RosNode
+  state : RosNodeSubscriptionState
+  topic_name : String
+  type_name : String
+  type_hash : String
+  qos : @rmw.Qos
 }
 
 ///|
 /// Timer deadlines are managed by `Executor::spin`; cancelling a timer wakes
 /// the executor loop.
-pub struct RosTimerHandle {
-  priv node : RosNode
-  priv state : RosNodeTimerState
+struct RosTimerHandle {
+  node : RosNode
+  state : RosNodeTimerState
 }
 
 ///|

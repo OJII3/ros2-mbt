@@ -1,7 +1,7 @@
 ///|
-pub struct AddTwoIntsRequest {
-  priv a : Int64
-  priv b : Int64
+struct AddTwoIntsRequest {
+  a : Int64
+  b : Int64
 }
 
 ///|
@@ -95,8 +95,8 @@ pub fn AddTwoIntsRequest::type_support() -> Result[
 }
 
 ///|
-pub struct AddTwoIntsResponse {
-  priv sum : Int64
+struct AddTwoIntsResponse {
+  sum : Int64
 }
 
 ///|

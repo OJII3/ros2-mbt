@@ -9,10 +9,10 @@ pub fn udp_ipv4_addr(ip : UInt32, port : Int32) -> @socket.Addr {
 }
 
 ///|
-pub struct Udp {
-  priv server : @socket.UdpServer
-  priv receive_buffer : FixedArray[Byte]
-  priv send_lock : @async.Mutex
+struct Udp {
+  server : @socket.UdpServer
+  receive_buffer : FixedArray[Byte]
+  send_lock : @async.Mutex
 }
 
 ///|

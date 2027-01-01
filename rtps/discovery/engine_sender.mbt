@@ -1,5 +1,5 @@
 ///|
-struct DiscoveryWriter {
+priv struct DiscoveryWriter {
   kind : SedpEndpointKind
   state : @core.ReliableDataWriterState
 }
@@ -9,15 +9,15 @@ struct DiscoveryWriter {
 /// values, independently of whether the caller succeeds in sending them.
 /// SEDP history is transient-local: acknowledgements from one remote reader
 /// never discard samples needed by other readers or late joiners.
-pub struct DiscoverySender {
-  priv policy : DiscoveryPolicy
-  priv participant : SpdpParticipantData
-  priv reader_id : @core.EntityId
-  priv writer_id : @core.EntityId
-  priv destination : @core.Locator
-  priv mut next_sequence : Int64
-  priv mut sequence_exhausted : Bool
-  priv writers : Array[DiscoveryWriter]
+struct DiscoverySender {
+  policy : DiscoveryPolicy
+  participant : SpdpParticipantData
+  reader_id : @core.EntityId
+  writer_id : @core.EntityId
+  destination : @core.Locator
+  mut next_sequence : Int64
+  mut sequence_exhausted : Bool
+  writers : Array[DiscoveryWriter]
 }
 
 ///|

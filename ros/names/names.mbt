@@ -22,8 +22,8 @@ pub const TYPE_HASH_HEX_LENGTH : Int32 = 64
 
 ///|
 #derive(Eq, Debug)
-pub struct RosName {
-  priv value : String
+struct RosName {
+  value : String
 }
 
 ///|
@@ -162,10 +162,10 @@ pub fn RosName::to_dds_service_response_name(self : RosName) -> String {
 
 ///|
 #derive(Eq, Debug)
-pub struct RosTypeIdentity {
-  priv package_name : String
-  priv interface_namespace : String
-  priv type_name : String
+struct RosTypeIdentity {
+  package_name : String
+  interface_namespace : String
+  type_name : String
 }
 
 ///|
@@ -279,10 +279,10 @@ pub fn RosTypeIdentity::with_type_name(
 
 ///|
 #derive(Eq, Debug)
-pub struct RosTypeReference {
-  priv package_name : String?
-  priv interface_namespace : String?
-  priv type_name : String
+struct RosTypeReference {
+  package_name : String?
+  interface_namespace : String?
+  type_name : String
 }
 
 ///|
@@ -412,8 +412,8 @@ pub fn RosTypeReference::type_name(self : RosTypeReference) -> String {
 
 ///|
 #derive(Eq, Debug)
-pub struct RosTypeHash {
-  priv value : String
+struct RosTypeHash {
+  value : String
 }
 
 ///|

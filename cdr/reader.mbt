@@ -13,10 +13,10 @@ pub const CDR_BE : UInt16 = 0x0000
 /// - On `Ok`, the position is just past the decoded value, including any
 ///   alignment padding before it.
 /// - On `Err`, the position is exactly what it was before the call.
-pub struct Reader {
-  priv bytes : BytesView
-  priv mut offset : Int32
-  priv little_endian : Bool
+struct Reader {
+  bytes : BytesView
+  mut offset : Int32
+  little_endian : Bool
 }
 
 ///|
@@ -62,6 +62,7 @@ fn[T] Reader::fail_and_restore(
 
 ///|
 #inline
+#trust_unsafe
 fn cdr_reader_read_u16(
   input : BytesView,
   offset : Int32,
@@ -76,6 +77,7 @@ fn cdr_reader_read_u16(
 
 ///|
 #inline
+#trust_unsafe
 fn cdr_reader_read_u32(
   input : BytesView,
   offset : Int32,
@@ -90,6 +92,7 @@ fn cdr_reader_read_u32(
 
 ///|
 #inline
+#trust_unsafe
 fn cdr_reader_read_u64(
   input : BytesView,
   offset : Int32,
@@ -269,6 +272,7 @@ pub fn Reader::read_f64(self : Reader) -> Result[Double, @errors.RosError] {
 }
 
 ///|
+#trust_unsafe
 pub fn Reader::read_byte_array(
   self : Reader,
   length : Int32,
@@ -282,6 +286,7 @@ pub fn Reader::read_byte_array(
 }
 
 ///|
+#trust_unsafe
 pub fn Reader::read_byte_array_to_array(
   self : Reader,
   length : Int32,
@@ -312,6 +317,7 @@ pub fn Reader::read_byte_sequence(
 }
 
 ///|
+#trust_unsafe
 pub fn Reader::read_string(self : Reader) -> Result[String, @errors.RosError] {
   let saved = self.offset
   let start = self.aligned_offset(4)

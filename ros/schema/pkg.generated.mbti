@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/ros/schema"
 
 import {
@@ -24,9 +24,7 @@ pub fn validate_message_type_hash(String, String, String) -> Result[Unit, @error
 // Errors
 
 // Types and methods
-pub struct SchemaLoader {
-  // private fields
-}
+type SchemaLoader
 pub async fn SchemaLoader::load_message_schema(Self, String, expected_type_hash? : String) -> Result[@model.MessageSchema, @errors.RosError]
 pub async fn SchemaLoader::load_message_schema_for(Self, @names.RosTypeIdentity, expected_type_hash? : String) -> Result[@model.MessageSchema, @errors.RosError]
 pub fn SchemaLoader::new() -> Self

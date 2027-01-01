@@ -3,23 +3,23 @@
 /// match wait and the response wait; on failure or timeout `call` cancels the
 /// issued request token. Raw `request` requires a bidirectionally matched
 /// server; waiting for that match is the caller's responsibility.
-pub struct RosServiceClient {
-  priv participant : @dds_runtime.DdsParticipant
-  priv service : @ros_endpoints.RosService
-  priv handle : @dds_runtime.ClientHandle
-  priv timeout_ms : Int32
-  priv mut closed : Bool
+struct RosServiceClient {
+  participant : @dds_runtime.DdsParticipant
+  service : @ros_endpoints.RosService
+  handle : @dds_runtime.ClientHandle
+  timeout_ms : Int32
+  mut closed : Bool
 }
 
 ///|
-pub struct RosServiceServer {
-  priv participant : @dds_runtime.DdsParticipant
-  priv service : @ros_endpoints.RosService
-  priv handle : @dds_runtime.ServiceHandle
-  priv pending : RosPendingServiceRequests
-  priv mut closed : Bool
-  priv mut node_namespace : String
-  priv mut node_name : String
+struct RosServiceServer {
+  participant : @dds_runtime.DdsParticipant
+  service : @ros_endpoints.RosService
+  handle : @dds_runtime.ServiceHandle
+  pending : RosPendingServiceRequests
+  mut closed : Bool
+  mut node_namespace : String
+  mut node_name : String
 }
 
 ///|

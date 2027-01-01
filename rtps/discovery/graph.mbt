@@ -1,8 +1,8 @@
 ///|
-pub struct DiscoveryGraph {
-  priv mut participants : Array[SpdpParticipantData]
-  priv mut publications : Array[SedpEndpointData]
-  priv mut subscriptions : Array[SedpEndpointData]
+struct DiscoveryGraph {
+  mut participants : Array[SpdpParticipantData]
+  mut publications : Array[SedpEndpointData]
+  mut subscriptions : Array[SedpEndpointData]
 }
 
 ///|

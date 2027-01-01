@@ -66,11 +66,11 @@ pub(all) enum Event {
 /// INFO_TS submessage that applies to the sample when one is present; otherwise
 /// it equals the reception timestamp.
 #derive(Eq, Debug)
-pub struct SampleInfo {
-  priv writer_gid : @rtps_core.Guid
-  priv sequence_number : Int64
-  priv source_timestamp_ns : Int64
-  priv reception_timestamp_ns : Int64
+struct SampleInfo {
+  writer_gid : @rtps_core.Guid
+  sequence_number : Int64
+  source_timestamp_ns : Int64
+  reception_timestamp_ns : Int64
 }
 
 ///|
@@ -105,9 +105,9 @@ pub fn SampleInfo::reception_timestamp_ns(self : SampleInfo) -> Int64 {
 
 ///|
 #derive(Eq, Debug)
-pub struct RequestId {
-  priv writer_gid : @rtps_core.Guid
-  priv sequence_number : Int64
+struct RequestId {
+  writer_gid : @rtps_core.Guid
+  sequence_number : Int64
 }
 
 ///|
@@ -130,9 +130,9 @@ pub fn RequestId::sequence_number(self : RequestId) -> Int64 {
 
 ///|
 #derive(Eq, Debug)
-pub struct SubscriptionSample {
-  priv payload : Bytes
-  priv info : SampleInfo
+struct SubscriptionSample {
+  payload : Bytes
+  info : SampleInfo
 }
 
 ///|
@@ -147,9 +147,9 @@ pub fn SubscriptionSample::info(self : SubscriptionSample) -> SampleInfo {
 
 ///|
 #derive(Eq, Debug)
-pub struct ServiceRequestSample {
-  priv request : @rmw.ServiceRequest
-  priv info : SampleInfo
+struct ServiceRequestSample {
+  request : @rmw.ServiceRequest
+  info : SampleInfo
 }
 
 ///|
@@ -173,10 +173,10 @@ pub fn ServiceRequestSample::request_id(
 
 ///|
 #derive(Eq, Debug)
-pub struct ServiceResponse {
-  priv payload : Bytes
-  priv request_id : RequestId
-  priv sample_info : SampleInfo
+struct ServiceResponse {
+  payload : Bytes
+  request_id : RequestId
+  sample_info : SampleInfo
 }
 
 ///|

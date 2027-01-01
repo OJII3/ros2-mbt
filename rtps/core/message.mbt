@@ -1,8 +1,8 @@
 ///|
 #derive(Eq, Debug)
-pub struct Message {
-  priv header : Header
-  priv submessages : Array[Submessage]
+struct Message {
+  header : Header
+  submessages : Array[Submessage]
 }
 
 ///|
@@ -75,6 +75,7 @@ pub fn Message::destination_contexts(
 }
 
 ///|
+#trust_unsafe
 pub fn Message::to_bytes(self : Message) -> Result[Bytes, @errors.RosError] {
   let mut capacity = HEADER_LENGTH
   for index in 0..<self.submessages.length() {

@@ -139,8 +139,8 @@ pub fn Parameter::value(self : Parameter) -> Bytes {
 }
 
 ///|
-pub struct ParameterList {
-  priv values : Array[Parameter]
+struct ParameterList {
+  values : Array[Parameter]
 }
 
 ///|

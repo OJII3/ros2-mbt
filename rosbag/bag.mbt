@@ -1,12 +1,12 @@
 ///|
-pub struct BagRecording {
-  priv files : Array[BagRecordingFile]
-  priv topics : Array[BagTopic]
-  priv first_log_time_ns : UInt64?
-  priv message_count : UInt64
-  priv message_start_time_ns : UInt64?
-  priv message_end_time_ns : UInt64?
-  priv topic_message_counts : Array[UInt64]
+struct BagRecording {
+  files : Array[BagRecordingFile]
+  topics : Array[BagTopic]
+  first_log_time_ns : UInt64?
+  message_count : UInt64
+  message_start_time_ns : UInt64?
+  message_end_time_ns : UInt64?
+  topic_message_counts : Array[UInt64]
 }
 
 ///|
@@ -684,13 +684,13 @@ async fn open_mcap_file_source(
 }
 
 ///|
-pub struct BagMessageSource {
-  priv recording : BagRecording
-  priv selection : BagTopicSelection
-  priv mut current : McapMessageSource?
-  priv mut next_file_index : Int32
-  priv mut closed : Bool
-  priv mut exhausted : Bool
+struct BagMessageSource {
+  recording : BagRecording
+  selection : BagTopicSelection
+  mut current : McapMessageSource?
+  mut next_file_index : Int32
+  mut closed : Bool
+  mut exhausted : Bool
 }
 
 ///|

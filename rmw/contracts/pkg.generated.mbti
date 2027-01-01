@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/rmw/contracts"
 
 import {
@@ -28,9 +28,7 @@ pub fn validate_qos(QosFields) -> Result[Unit, @errors.RosError]
 // Errors
 
 // Types and methods
-pub struct QosFields {
-  // private fields
-}
+type QosFields
 pub fn QosFields::new(reliability~ : UInt32, durability~ : UInt32, history~ : UInt32, depth~ : Int32, liveliness~ : UInt32, deadline~ : (Int64, Int64), lifespan~ : (Int64, Int64), liveliness_lease~ : (Int64, Int64), data_representation~ : FixedArray[UInt16]) -> Self
 
 // Type aliases

@@ -121,16 +121,16 @@ fn parameter_service_prefix(
 /// not wait for discovery or a running participant driver. Every operation
 /// uses `timeout_ms` as a deadline for both the bidirectional client/server
 /// match wait and the response wait.
-pub struct RosParameterClient {
-  priv participant : @dds_runtime.DdsParticipant
-  priv timeout_ms : Int32
-  priv get_client : @dds_runtime.ClientHandle
-  priv get_parameter_types_client : @dds_runtime.ClientHandle
-  priv set_client : @dds_runtime.ClientHandle
-  priv set_atomically_client : @dds_runtime.ClientHandle
-  priv list_client : @dds_runtime.ClientHandle
-  priv describe_client : @dds_runtime.ClientHandle
-  priv mut closed : Bool
+struct RosParameterClient {
+  participant : @dds_runtime.DdsParticipant
+  timeout_ms : Int32
+  get_client : @dds_runtime.ClientHandle
+  get_parameter_types_client : @dds_runtime.ClientHandle
+  set_client : @dds_runtime.ClientHandle
+  set_atomically_client : @dds_runtime.ClientHandle
+  list_client : @dds_runtime.ClientHandle
+  describe_client : @dds_runtime.ClientHandle
+  mut closed : Bool
 }
 
 ///|

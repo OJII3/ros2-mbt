@@ -1,9 +1,9 @@
 ///|
-pub struct RosServiceType[Req, Res] {
-  priv service : RosService
-  priv request_type : @message_type.RosMessageType[Req]
-  priv response_type : @message_type.RosMessageType[Res]
-  priv service_type_hash : String
+struct RosServiceType[Req, Res] {
+  service : RosService
+  request_type : @message_type.RosMessageType[Req]
+  response_type : @message_type.RosMessageType[Res]
+  service_type_hash : String
 }
 
 ///|

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/ros/endpoints"
 
 import {
@@ -14,9 +14,7 @@ pub fn ros_service_payload_from_cdr(Bytes) -> Result[(RosServicePayloadHeader, B
 // Errors
 
 // Types and methods
-pub struct RosAction {
-  // private fields
-}
+type RosAction
 pub fn RosAction::action_identity(Self) -> @names.RosTypeIdentity
 pub fn RosAction::action_name(Self) -> String
 pub fn RosAction::cancel_goal_service(Self) -> RosService
@@ -49,9 +47,7 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::goal_type(Self[GoalMsg, R
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::new(RosAction, @message_type.RosMessageType[GoalMsg], @message_type.RosMessageType[ResultMsg], @message_type.RosMessageType[FeedbackMsg]) -> Result[Self[GoalMsg, ResultMsg, FeedbackMsg], @errors.RosError]
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::result_type(Self[GoalMsg, ResultMsg, FeedbackMsg]) -> @message_type.RosMessageType[ResultMsg]
 
-pub struct RosActionTypeHashes {
-  // private fields
-}
+type RosActionTypeHashes
 pub fn RosActionTypeHashes::cancel_goal_request(Self) -> String
 pub fn RosActionTypeHashes::cancel_goal_response(Self) -> String
 pub fn RosActionTypeHashes::feedback(Self) -> String
@@ -64,9 +60,7 @@ pub fn RosActionTypeHashes::send_goal_response(Self) -> String
 pub fn RosActionTypeHashes::status(Self) -> String
 
 #derive(Eq, @debug.Debug)
-pub struct RosService {
-  // private fields
-}
+type RosService
 pub fn RosService::dds_request_name(Self) -> String
 pub fn RosService::dds_request_type_name(Self) -> String
 pub fn RosService::dds_response_name(Self) -> String
@@ -95,9 +89,7 @@ pub fn RosServicePayloadHeader::sequence_number(Self) -> Int64
 pub fn RosServicePayloadHeader::to_cdr_payload(Self, Bytes) -> Result[Bytes, @errors.RosError]
 pub fn RosServicePayloadHeader::to_repr(Self) -> @debug.Repr
 
-pub struct RosServiceType[Req, Res] {
-  // private fields
-}
+type RosServiceType[Req, Res]
 pub fn[Req, Res] RosServiceType::decode_request(Self[Req, Res], Bytes) -> Result[Req, @errors.RosError]
 pub fn[Req, Res] RosServiceType::decode_response(Self[Req, Res], Bytes) -> Result[Res, @errors.RosError]
 pub fn[Req, Res] RosServiceType::encode_request(Self[Req, Res], Req) -> Result[Bytes, @errors.RosError]
@@ -110,9 +102,7 @@ pub fn[Req, Res] RosServiceType::service(Self[Req, Res]) -> RosService
 pub fn[Req, Res] RosServiceType::service_type_hash(Self[Req, Res]) -> String
 
 #derive(Eq, @debug.Debug)
-pub struct RosTopic {
-  // private fields
-}
+type RosTopic
 pub fn RosTopic::dds_name(Self) -> String
 pub fn RosTopic::dds_type_name(Self) -> String
 pub fn RosTopic::equal(Self, Self) -> Bool
@@ -129,9 +119,7 @@ pub fn RosTopic::to_repr(Self) -> @debug.Repr
 pub fn RosTopic::type_identity(Self) -> @names.RosTypeIdentity
 pub fn RosTopic::type_name(Self) -> String
 
-pub struct RosTopicType[T] {
-  // private fields
-}
+type RosTopicType[T]
 pub fn[T] RosTopicType::decode(Self[T], Bytes) -> Result[T, @errors.RosError]
 pub fn[T] RosTopicType::encode(Self[T], T) -> Result[Bytes, @errors.RosError]
 pub fn[T] RosTopicType::from_name(String, @message_type.RosMessageType[T]) -> Result[Self[T], @errors.RosError]

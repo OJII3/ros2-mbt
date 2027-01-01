@@ -74,16 +74,16 @@ pub enum Record {
 /// A Schema or Channel ID that reappears with different contents is an error,
 /// and a Channel must refer to a schema and a Message to a channel that were
 /// already read.
-pub struct Reader {
-  priv source : &@io.BinaryReader
-  priv profile : String
-  priv mut chunk : BytesView?
-  priv mut chunk_offset : Int32
-  priv mut chunk_data_offset : Int64
-  priv mut position : Int64
-  priv mut ended : Bool
-  priv schemas : Map[UInt16, Schema]
-  priv channels : Map[UInt16, Channel]
+struct Reader {
+  source : &@io.BinaryReader
+  profile : String
+  mut chunk : BytesView?
+  mut chunk_offset : Int32
+  mut chunk_data_offset : Int64
+  mut position : Int64
+  mut ended : Bool
+  schemas : Map[UInt16, Schema]
+  channels : Map[UInt16, Channel]
 }
 
 ///|
@@ -103,6 +103,7 @@ fn Cursor::remaining(self : Cursor) -> Int32 {
 }
 
 ///|
+#trust_unsafe
 fn Cursor::take_view(
   self : Cursor,
   count : Int32,
@@ -138,6 +139,7 @@ fn Cursor::read_u8(self : Cursor) -> Result[Byte, @errors.RosError] {
 }
 
 ///|
+#trust_unsafe
 fn Cursor::read_u16(self : Cursor) -> Result[UInt16, @errors.RosError] {
   if self.remaining() < 2 {
     return Err(@errors.RosError::invalid_data("truncated MCAP record"))
@@ -148,6 +150,7 @@ fn Cursor::read_u16(self : Cursor) -> Result[UInt16, @errors.RosError] {
 }
 
 ///|
+#trust_unsafe
 fn Cursor::read_u32(self : Cursor) -> Result[UInt32, @errors.RosError] {
   if self.remaining() < 4 {
     return Err(@errors.RosError::invalid_data("truncated MCAP record"))
@@ -158,6 +161,7 @@ fn Cursor::read_u32(self : Cursor) -> Result[UInt32, @errors.RosError] {
 }
 
 ///|
+#trust_unsafe
 fn Cursor::read_u64(self : Cursor) -> Result[UInt64, @errors.RosError] {
   if self.remaining() < 8 {
     return Err(@errors.RosError::invalid_data("truncated MCAP record"))
@@ -250,6 +254,7 @@ async fn read_exactly(
 }
 
 ///|
+#trust_unsafe
 async fn read_raw_record(
   source : &@io.BinaryReader,
 ) -> Result[(Byte, Bytes), @errors.RosError] {
@@ -836,6 +841,7 @@ fn crc32_tables() -> FixedArray[FixedArray[UInt32]] {
 let crc32_lookup : FixedArray[FixedArray[UInt32]] = crc32_tables()
 
 ///|
+#trust_unsafe
 fn crc32(bytes : BytesView) -> UInt32 {
   let mut crc = 0xFFFFFFFFU
   let length = bytes.length()
@@ -901,6 +907,7 @@ fn own_peeked(view : BytesView) -> Bytes {
 /// A `Record::Message` payload is a view of the bytes read from the file. The
 /// view keeps its backing bytes alive, so it stays valid after later calls;
 /// reading a message never copies its payload.
+#trust_unsafe
 pub async fn Reader::next_record(
   self : Reader,
 ) -> Result[Record?, @errors.RosError] {

@@ -1,15 +1,15 @@
 ///|
 /// A local publisher handle. Core updates are synchronous; outgoing datagrams
 /// are queued in the runtime FIFO outbox and sent by the participant driver.
-pub struct PublisherHandle {
-  priv participant : DdsParticipant
-  priv id : UInt64
-  priv gid : @rtps_core.Guid
-  priv topic_name : String
-  priv type_name : String
-  priv type_hash : String
-  priv qos : @rmw.Qos
-  priv mut closed : Bool
+struct PublisherHandle {
+  participant : DdsParticipant
+  id : UInt64
+  gid : @rtps_core.Guid
+  topic_name : String
+  type_name : String
+  type_hash : String
+  qos : @rmw.Qos
+  mut closed : Bool
 }
 
 ///|
@@ -155,15 +155,15 @@ pub fn PublisherHandle::is_active(self : PublisherHandle) -> Bool {
 }
 
 ///|
-pub struct SubscriptionHandle {
-  priv participant : DdsParticipant
-  priv id : UInt64
-  priv gid : @rtps_core.Guid
-  priv topic_name : String
-  priv type_name : String
-  priv type_hash : String
-  priv qos : @rmw.Qos
-  priv mut closed : Bool
+struct SubscriptionHandle {
+  participant : DdsParticipant
+  id : UInt64
+  gid : @rtps_core.Guid
+  topic_name : String
+  type_name : String
+  type_hash : String
+  qos : @rmw.Qos
+  mut closed : Bool
 }
 
 ///|
@@ -369,17 +369,17 @@ pub fn SubscriptionHandle::is_active(self : SubscriptionHandle) -> Bool {
 }
 
 ///|
-pub struct ClientHandle {
-  priv participant : DdsParticipant
-  priv id : UInt64
-  priv request_writer_gid : @rtps_core.Guid
-  priv response_reader_gid : @rtps_core.Guid
-  priv service_name : String
-  priv type_name : String
-  priv request_type_hash : String
-  priv response_type_hash : String
-  priv qos : @rmw.Qos
-  priv mut closed : Bool
+struct ClientHandle {
+  participant : DdsParticipant
+  id : UInt64
+  request_writer_gid : @rtps_core.Guid
+  response_reader_gid : @rtps_core.Guid
+  service_name : String
+  type_name : String
+  request_type_hash : String
+  response_type_hash : String
+  qos : @rmw.Qos
+  mut closed : Bool
 }
 
 ///|
@@ -798,17 +798,17 @@ pub fn request_token_sequence_number(token : @rmw.RequestToken) -> Int64? {
 }
 
 ///|
-pub struct ServiceHandle {
-  priv participant : DdsParticipant
-  priv id : UInt64
-  priv request_reader_gid : @rtps_core.Guid
-  priv response_writer_gid : @rtps_core.Guid
-  priv service_name : String
-  priv type_name : String
-  priv request_type_hash : String
-  priv response_type_hash : String
-  priv qos : @rmw.Qos
-  priv mut closed : Bool
+struct ServiceHandle {
+  participant : DdsParticipant
+  id : UInt64
+  request_reader_gid : @rtps_core.Guid
+  response_writer_gid : @rtps_core.Guid
+  service_name : String
+  type_name : String
+  request_type_hash : String
+  response_type_hash : String
+  qos : @rmw.Qos
+  mut closed : Bool
 }
 
 ///|

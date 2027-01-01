@@ -19,12 +19,12 @@ const EXECUTOR_HANDLER_WORK_PER_PASS : Int32 = 8
 /// stops polling that handler for the rest of the pass. A handler that loses
 /// the shutdown race is cancelled like any other callback; cleanup that must
 /// finish can wrap it in `@async.protect_from_cancel`.
-pub struct RosExecutorHandler {
-  priv name : String
-  priv source : CallbackErrorSource
-  priv node_namespace : String
-  priv node_name : String
-  priv poll : async () -> Result[Bool, @errors.RosError]
+struct RosExecutorHandler {
+  name : String
+  source : CallbackErrorSource
+  node_namespace : String
+  node_name : String
+  poll : async () -> Result[Bool, @errors.RosError]
 }
 
 ///|
