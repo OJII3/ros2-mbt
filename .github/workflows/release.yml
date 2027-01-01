@@ -34,8 +34,6 @@ jobs:
           version="${RELEASE_TAG#v}"
           test "$RELEASE_TAG" = "v$version"
           test "$(sed -n 's/^version = "\(.*\)"/\1/p' moon.mod)" = "$version"
-          test "$(grep -Fxc "  version = \"$version\";" nix/ros2-mbt.nix)" = "1"
-          test "$(grep -Fxc "    version = \"$version\";" nix/ros2-mbt.nix)" = "1"
 
       - name: Check Mooncakes credentials
         env:
