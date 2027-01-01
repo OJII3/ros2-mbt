@@ -22,10 +22,10 @@ fn DdsCore::local_participant_entities_info(
   }
   let node = @rmw_dds_common.NodeEntitiesInfo::new(node_namespace, node_name)
   for endpoint in self.local_endpoints {
-    if endpoint.topic_name() == @dds_discovery.ROS_DISCOVERY_INFO_TOPIC_NAME {
+    if endpoint.topic_name() == @ros_discovery.ROS_DISCOVERY_INFO_TOPIC_NAME {
       continue
     }
-    let gid = match @dds_discovery.gid_from_guid(endpoint.endpoint_guid()) {
+    let gid = match @ros_discovery.gid_from_guid(endpoint.endpoint_guid()) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
@@ -35,7 +35,7 @@ fn DdsCore::local_participant_entities_info(
     }
   }
   let participant_gid = match
-    @dds_discovery.gid_from_guid(self.participant_guid()) {
+    @ros_discovery.gid_from_guid(self.participant_guid()) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -283,7 +283,7 @@ pub fn DdsCore::set_node_identity(
   let publication_entity_id = match
     @rtps_core.EntityId::new(
       b"gph",
-      @dds_discovery.ROS_GRAPH_PUBLICATION_ENTITY_KIND,
+      @ros_discovery.ROS_GRAPH_PUBLICATION_ENTITY_KIND,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -291,7 +291,7 @@ pub fn DdsCore::set_node_identity(
   let subscription_entity_id = match
     @rtps_core.EntityId::new(
       b"gph",
-      @dds_discovery.ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND,
+      @ros_discovery.ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND,
     ) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -300,7 +300,7 @@ pub fn DdsCore::set_node_identity(
   let publication_guid = @rtps_core.Guid::new(prefix, publication_entity_id)
   let subscription_guid = @rtps_core.Guid::new(prefix, subscription_entity_id)
   let publication = match
-    @dds_discovery.ros_discovery_info_to_sedp(Publication, publication_guid) {
+    @ros_discovery.ros_discovery_info_to_sedp(Publication, publication_guid) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -308,7 +308,7 @@ pub fn DdsCore::set_node_identity(
     publication.add_unicast_locator(locator)
   }
   let subscription = match
-    @dds_discovery.ros_discovery_info_to_sedp(Subscription, subscription_guid) {
+    @ros_discovery.ros_discovery_info_to_sedp(Subscription, subscription_guid) {
     Ok(value) => value
     Err(message) => return Err(message)
   }
@@ -330,7 +330,7 @@ pub fn DdsCore::set_node_identity(
       publication.topic_name(),
       publication.type_name(),
       publication_qos,
-      Some(@dds_discovery.ROS_DISCOVERY_INFO_TYPE_HASH),
+      Some(@ros_discovery.ROS_DISCOVERY_INFO_TYPE_HASH),
       publication_guid,
       false,
       publication,
@@ -348,7 +348,7 @@ pub fn DdsCore::set_node_identity(
       subscription.topic_name(),
       subscription.type_name(),
       subscription_qos,
-      Some(@dds_discovery.ROS_DISCOVERY_INFO_TYPE_HASH),
+      Some(@ros_discovery.ROS_DISCOVERY_INFO_TYPE_HASH),
       subscription_guid,
       false,
       Graph,

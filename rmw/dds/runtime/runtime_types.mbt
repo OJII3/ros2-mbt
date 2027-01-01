@@ -97,10 +97,10 @@ pub fn EndpointErrorInfo::error(self : EndpointErrorInfo) -> @errors.RosError {
 
 ///|
 priv struct RuntimeSockets {
-  spdp : @rtps_wire.Udp
-  multicast : @rtps_wire.Udp
-  user : @rtps_wire.Udp
-  discovery_send : @rtps_wire.Udp
+  spdp : @rtps_net.Udp
+  multicast : @rtps_net.Udp
+  user : @rtps_net.Udp
+  discovery_send : @rtps_net.Udp
 }
 
 ///|

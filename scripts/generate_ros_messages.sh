@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Regenerate the shipped and fixture MoonBit message modules from the .msg
-# sources under rosidl/message_sources. Run inside the development shell:
+# sources: production sources live under rosidl/message_sources, and demo
+# fixture sources live under rosidl/testdata/message_sources. Run inside the
+# development shell:
 #   nix develop --command bash scripts/generate_ros_messages.sh
 set -euo pipefail
 

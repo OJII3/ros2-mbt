@@ -1,7 +1,7 @@
 import {
   "moonbitlang/core/debug",
   "OJII3/ros2-mbt/cdr",
-  "OJII3/ros2-mbt/ros/introspection",
+  "OJII3/ros2-mbt/ros/schema/model" @schema_model,
   "OJII3/ros2-mbt/ros/names",
   "OJII3/ros2-mbt/errors",
 }

@@ -28,7 +28,7 @@ async test "dynamic decode rejects trailing garbage after the message" {
 }
 
 ///|
-fn malformed_scalar_array_schema() -> @introspection.MessageSchema {
+fn malformed_scalar_array_schema() -> @schema_model.MessageSchema {
   let root = @names.RosTypeIdentity::new("test_msgs", "msg", "ScalarArray").unwrap()
   @schema.resolve_message_schema(root, [
     @rosidl.MessageSource::new(
@@ -38,7 +38,7 @@ fn malformed_scalar_array_schema() -> @introspection.MessageSchema {
 }
 
 ///|
-fn malformed_string_array_schema() -> @introspection.MessageSchema {
+fn malformed_string_array_schema() -> @schema_model.MessageSchema {
   let root = @names.RosTypeIdentity::new("test_msgs", "msg", "StringArray").unwrap()
   @schema.resolve_message_schema(root, [
     @rosidl.MessageSource::new(
@@ -48,7 +48,7 @@ fn malformed_string_array_schema() -> @introspection.MessageSchema {
 }
 
 ///|
-fn malformed_nested_array_schema() -> @introspection.MessageSchema {
+fn malformed_nested_array_schema() -> @schema_model.MessageSchema {
   let root = @names.RosTypeIdentity::new("test_msgs", "msg", "NestedArray").unwrap()
   @schema.resolve_message_schema(root, [
     @rosidl.MessageSource::new(
@@ -152,7 +152,7 @@ async test "dynamic rcl_interfaces schemas use ROS field names" {
 }
 
 ///|
-fn primitive_array_schema() -> @introspection.MessageSchema {
+fn primitive_array_schema() -> @schema_model.MessageSchema {
   let root = @names.RosTypeIdentity::new("test_msgs", "msg", "PrimitiveArrays").unwrap()
   @schema.resolve_message_schema(root, [
     @rosidl.MessageSource::new(
@@ -309,7 +309,7 @@ async test "dynamic decode reads nested message arrays with mixed field shapes" 
 fn sequence_schema(
   type_name : String,
   field_type : String,
-) -> @introspection.MessageSchema {
+) -> @schema_model.MessageSchema {
   let root = @names.RosTypeIdentity::new("test_msgs", "msg", type_name).unwrap()
   @schema.resolve_message_schema(root, [
     @rosidl.MessageSource::new(

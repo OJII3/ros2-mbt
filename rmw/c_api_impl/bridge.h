@@ -6,7 +6,7 @@
  * record kinds, and event kinds/types are named constants in
  * rmw/c_api_impl/loop.mbt that rmw/c_api_impl/protocol_test.mbt checks against
  * this header. Command argument slots, QoS field positions, and record field
- * positions are implicit indices in rmw/c_api_impl/command.mbt and
+ * positions are implicit indices in rmw/c_api_impl/command_decode.mbt and
  * rmw/c_api_impl/commands.mbt.
  */
 #ifndef MBT_RMW_BRIDGE_H_

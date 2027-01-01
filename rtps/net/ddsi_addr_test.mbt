@@ -1,6 +1,6 @@
 ///|
 test "DDSI-RTPS default SPDP multicast address" {
-  let address = match @wire.ddsi_default_spdp_multicast_addr(0) {
+  let address = match @net.ddsi_default_spdp_multicast_addr(0) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
@@ -10,15 +10,15 @@ test "DDSI-RTPS default SPDP multicast address" {
 
 ///|
 test "DDSI-RTPS default IPv4 addresses" {
-  let spdp = match @wire.ddsi_default_spdp_unicast_addr(0, 0, 0x7F000001U) {
+  let spdp = match @net.ddsi_default_spdp_unicast_addr(0, 0, 0x7F000001U) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let user = match @wire.ddsi_default_user_unicast_addr(0, 0, 0x7F000001U) {
+  let user = match @net.ddsi_default_user_unicast_addr(0, 0, 0x7F000001U) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }
-  let multicast = match @wire.ddsi_default_user_multicast_addr(0) {
+  let multicast = match @net.ddsi_default_user_multicast_addr(0) {
     Ok(value) => value
     Err(message) => fail(message.to_string())
   }

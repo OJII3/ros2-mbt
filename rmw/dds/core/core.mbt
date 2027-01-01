@@ -525,7 +525,7 @@ pub fn DdsCore::graph_snapshot(self : DdsCore) -> GraphSnapshot {
     endpoints.push(endpoint)
   }
   for endpoint in self.local_endpoints {
-    if endpoint.topic_name() == @dds_discovery.ROS_DISCOVERY_INFO_TOPIC_NAME {
+    if endpoint.topic_name() == @ros_discovery.ROS_DISCOVERY_INFO_TOPIC_NAME {
       continue
     }
     let gid = endpoint.endpoint_guid()

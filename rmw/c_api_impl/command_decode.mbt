@@ -564,7 +564,7 @@ fn decode_qos(
     Ok(value) => value
     Err(error) => return Err(error)
   }
-  let fields = @c_api.QosFields::{
+  let fields = @c_api_support.QosFields::{
     reliability,
     durability,
     history,
@@ -728,7 +728,7 @@ fn decode_wait(source : &CommandSource) -> Result[WaitArgs, @errors.RosError] {
     Err(error) => return Err(error)
   }
   Ok({
-    timeout_ms: @c_api.wait_timeout_ms(sec, nsec),
+    timeout_ms: @c_api_support.wait_timeout_ms(sec, nsec),
     subscriptions,
     guards,
     services,

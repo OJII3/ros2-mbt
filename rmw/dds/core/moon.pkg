@@ -1,7 +1,7 @@
 import {
   "moonbitlang/core/buffer",
   "OJII3/ros2-mbt/errors",
-  "OJII3/ros2-mbt/rmw/dds/discovery" @dds_discovery,
+  "OJII3/ros2-mbt/rmw/dds/ros_discovery",
   "OJII3/ros2-mbt/ros/endpoints" @ros_endpoints,
   "OJII3/ros2-mbt/ros/messages/rmw_dds_common",
   "OJII3/ros2-mbt/ros/names",

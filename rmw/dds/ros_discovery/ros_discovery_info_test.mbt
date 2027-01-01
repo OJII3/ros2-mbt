@@ -23,7 +23,7 @@ fn discovery_topic_test_parameter(
 ///|
 test "ROS discovery topic uses the standard DDS identity and writer QoS" {
   let endpoint = match
-    @discovery.ros_discovery_info_to_sedp(
+    @ros_discovery.ros_discovery_info_to_sedp(
       Publication,
       discovery_topic_test_guid(0xC2),
     ) {
@@ -37,7 +37,7 @@ test "ROS discovery topic uses the standard DDS identity and writer QoS" {
   )
   assert_eq(
     endpoint.type_hash(),
-    Ok(Some(@discovery.ROS_DISCOVERY_INFO_TYPE_HASH)),
+    Ok(Some(@ros_discovery.ROS_DISCOVERY_INFO_TYPE_HASH)),
   )
   assert_eq(
     discovery_topic_test_parameter(endpoint, @rtps_core.PID_RELIABILITY).value(),
@@ -60,7 +60,7 @@ test "ROS discovery topic uses the standard DDS identity and writer QoS" {
 ///|
 test "ROS discovery topic uses keep-all for the reader" {
   let endpoint = match
-    @discovery.ros_discovery_info_to_sedp(
+    @ros_discovery.ros_discovery_info_to_sedp(
       Subscription,
       discovery_topic_test_guid(0xC7),
     ) {

@@ -74,7 +74,7 @@ fn resolve_network(
   if localhost_only {
     return Ok((0x7F000001U, 0x7F000001U))
   }
-  let config = match @config.load() {
+  let config = match @env_config.load() {
     Ok(value) => value
     Err(error) => return Err(error)
   }
@@ -895,7 +895,7 @@ fn cmd_subscription_count(
 
 ///|
 fn emit_qos_record(cmd : Int64, qos : @rmw.Qos) -> Unit {
-  let fields = @c_api.QosFields::from_qos(qos)
+  let fields = @c_api_support.QosFields::from_qos(qos)
   record_i64(cmd, 1, fields.reliability.to_int64())
   record_i64(cmd, 2, fields.durability.to_int64())
   record_i64(cmd, 3, fields.history.to_int64())

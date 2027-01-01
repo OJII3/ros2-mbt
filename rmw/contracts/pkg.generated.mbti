@@ -2,8 +2,8 @@
 package "OJII3/ros2-mbt/rmw/contracts"
 
 import {
-  "OJII3/ros2-mbt/duration",
   "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/qos/duration",
 }
 
 // Values

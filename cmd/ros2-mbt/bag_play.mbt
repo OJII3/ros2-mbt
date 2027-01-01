@@ -313,7 +313,7 @@ async fn run_bag_play(
     Ok(value) => value
     Err(message) => return Err(message)
   }
-  let config = match @config.load() {
+  let config = match @env_config.load() {
     Ok(value) => value
     Err(message) => return Err(message)
   }

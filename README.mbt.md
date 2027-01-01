@@ -247,7 +247,7 @@ service QoS profiles fail to create. KEEP_ALL publisher
 histories and subscriptions are bounded and report `CapacityExceeded` on
 overflow. QoS compatibility follows the ROS 2 offered/requested rules defined
 once in `qos` and proved with `moon prove`; deadline and liveliness lease
-durations use the three-state match model in `duration`. Endpoints also
+durations use the three-state match model in `qos/duration`. Endpoints also
 match by RIHS01 type hash: when both sides have a hash they must be equal, and
 a missing hash matches any.
 

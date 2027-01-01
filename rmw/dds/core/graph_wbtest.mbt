@@ -104,10 +104,10 @@ test "RosDiscoveryGraph ingests SEDP and ROS discovery samples" {
     1,
   )
   let info = @rmw_dds_common.ParticipantEntitiesInfo::new(
-    @dds_discovery.gid_from_guid(participant_guid).unwrap(),
+    @ros_discovery.gid_from_guid(participant_guid).unwrap(),
   )
   let node = @rmw_dds_common.NodeEntitiesInfo::new("/demo", "talker")
-  node.add_writer_gid(@dds_discovery.gid_from_guid(publication_guid).unwrap())
+  node.add_writer_gid(@ros_discovery.gid_from_guid(publication_guid).unwrap())
   info.add_node(node)
   graph.ingest_ros_discovery_info(info)
   assert_eq(graph.ros_participant_count(), 1)
@@ -157,9 +157,9 @@ test "DdsCore set_node_identity registers graph endpoints and rejects a second i
   for endpoint in endpoints {
     assert_eq(
       endpoint.topic_name(),
-      @dds_discovery.ROS_DISCOVERY_INFO_TOPIC_NAME,
+      @ros_discovery.ROS_DISCOVERY_INFO_TOPIC_NAME,
     )
-    assert_eq(endpoint.type_name(), @dds_discovery.ROS_DISCOVERY_INFO_TYPE_NAME)
+    assert_eq(endpoint.type_name(), @ros_discovery.ROS_DISCOVERY_INFO_TYPE_NAME)
     let qos = endpoint.qos().unwrap()
     assert_eq(qos.reliability(), @rtps_discovery.RELIABILITY_RELIABLE)
     assert_eq(qos.durability(), @rtps_discovery.DURABILITY_TRANSIENT_LOCAL)
@@ -180,11 +180,11 @@ test "DdsCore set_node_identity registers graph endpoints and rejects a second i
     }
   }
   assert_eq(publication_key, b"gph")
-  assert_eq(publication_kind, @dds_discovery.ROS_GRAPH_PUBLICATION_ENTITY_KIND)
+  assert_eq(publication_kind, @ros_discovery.ROS_GRAPH_PUBLICATION_ENTITY_KIND)
   assert_eq(subscription_key, b"gph")
   assert_eq(
     subscription_kind,
-    @dds_discovery.ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND,
+    @ros_discovery.ROS_GRAPH_SUBSCRIPTION_ENTITY_KIND,
   )
   match peer.core.set_node_identity("/demo", "other", 0L) {
     Err(error) => assert_eq(error.kind(), InvalidState)

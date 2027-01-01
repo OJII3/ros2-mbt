@@ -3,10 +3,10 @@ pkgtype(kind: "foreign_library")
 supported_targets = "native"
 
 import {
-  "OJII3/ros2-mbt/config",
+  "OJII3/ros2-mbt/env_config",
   "OJII3/ros2-mbt/errors",
   "OJII3/ros2-mbt/rmw",
-  "OJII3/ros2-mbt/rmw/c_api",
+  "OJII3/ros2-mbt/rmw/c_api_support",
   "OJII3/ros2-mbt/rmw/dds/runtime",
   "moonbitlang/core/async",
   "moonbitlang/core/async/raw_fd",

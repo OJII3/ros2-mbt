@@ -1,5 +1,5 @@
 ///|
-fn bench_scalar_array_schema() -> @introspection.MessageSchema {
+fn bench_scalar_array_schema() -> @schema_model.MessageSchema {
   let root = @names.RosTypeIdentity::new("bench_msgs", "msg", "ScalarArray").unwrap()
   @schema.resolve_message_schema(root, [
     @rosidl.MessageSource::new(
@@ -19,7 +19,7 @@ fn bench_scalar_array_payload() -> Bytes {
 }
 
 ///|
-fn bench_nested_array_schema() -> @introspection.MessageSchema {
+fn bench_nested_array_schema() -> @schema_model.MessageSchema {
   let root = @names.RosTypeIdentity::new("bench_msgs", "msg", "NestedArray").unwrap()
   @schema.resolve_message_schema(root, [
     @rosidl.MessageSource::new(

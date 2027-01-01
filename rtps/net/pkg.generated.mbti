@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "OJII3/ros2-mbt/rtps/wire"
+package "OJII3/ros2-mbt/rtps/net"
 
 import {
   "OJII3/ros2-mbt/errors",
