@@ -172,11 +172,11 @@ arguments, `3` for a missing resource, and `1` for every other failure.
 
 ## Web bridge (MoQ)
 
-`ros2-mbt bridge` connects ROS 2 topics to a [moq-mbt](https://github.com/OJII3/moq-mbt)
+`ros2-mbt-bridge` connects ROS 2 topics to a [moq-mbt](https://github.com/OJII3/moq-mbt)
 relay (Draft 22) so browser WebTransport clients can subscribe to ROS data and
-publish CDR back to ROS. The `bridge` package depends on
-`OJII3/moq-mbt@0.15.0`; native builds link `libmsquic` and OpenSSL, which the
-Nix dev shells include.
+publish CDR back to ROS. The Nix package installs both `ros2-mbt` and
+`ros2-mbt-bridge`. The `bridge` package depends on `OJII3/moq-mbt@0.15.0`;
+native builds link `libmsquic` and OpenSSL, which the Nix dev shells include.
 
 From a moq-mbt checkout, start a relay that accepts raw QUIC and WebTransport
 on the same port (the `src/cmd/relay_server` path is in moq-mbt, not ros2-mbt):
@@ -194,7 +194,7 @@ configured namespace: `/chatter` becomes namespace `ros2`, track `chatter`;
 Every sample is one MoQ Object in its own group:
 
 ```sh
-ros2-mbt bridge --relay 127.0.0.1:4443 --namespace ros2 \
+ros2-mbt-bridge --relay 127.0.0.1:4443 --namespace ros2 \
   --topic /chatter --format json --tls-fingerprint "$FP"
 ```
 
@@ -212,7 +212,7 @@ Forward MoQ Objects and datagrams to ROS as raw CDR. The ROS topic is
 subscription on that topic after `--discovery-ms` (default 1000 ms):
 
 ```sh
-ros2-mbt bridge --relay 127.0.0.1:4443 --namespace ros2 \
+ros2-mbt-bridge --relay 127.0.0.1:4443 --namespace ros2 \
   --track robot/status --tls-fingerprint "$FP"
 ```
 

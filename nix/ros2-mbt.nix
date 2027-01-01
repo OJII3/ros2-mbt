@@ -26,7 +26,7 @@ moon2nix.buildMoonPackage {
     };
   };
   inherit moonRegistryIndex;
-  moonFlags = [ "cmd/ros2-mbt" ];
+  moonFlags = [ "cmd/ros2-mbt" "cmd/ros2-mbt-bridge" ];
   doCheck = false;
   buildInputs = [ pkgs.libmsquic pkgs.openssl ];
 

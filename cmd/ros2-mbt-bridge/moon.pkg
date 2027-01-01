@@ -1,0 +1,15 @@
+import {
+  "moonbitlang/core/argparse",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "OJII3/ros2-mbt/bridge",
+  "OJII3/ros2-mbt/errors",
+}
+
+supported_targets = "native"
+
+options(
+  link: { "native": { "cc-link-flags": "-lmsquic -lpthread -lssl -lcrypto" } },
+)
+
+pkgtype(kind: "executable")

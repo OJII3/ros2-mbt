@@ -11,6 +11,40 @@ const DEFAULT_BRIDGE_FORMAT : String = "json"
 const DEFAULT_BRIDGE_DISCOVERY_MS : String = "1000"
 
 ///|
+fn positive_option(
+  matches : @argparse.Matches,
+  name : String,
+  default_value : String,
+) -> Result[Int32, @errors.RosError] {
+  let value = match matches.values.get(name) {
+    Some([value]) => value
+    Some(_) =>
+      return Err(
+        @errors.RosError::invalid_argument(
+          "option --" + name + " must have one value",
+        ),
+      )
+    None => default_value
+  }
+  let parsed = @string.parse_int(value) catch {
+    err =>
+      return Err(
+        @errors.RosError::from_error(InvalidArgument, err).with_context(
+          "option --" + name + " must be a positive integer",
+        ),
+      )
+  }
+  if parsed <= 0 {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "option --" + name + " must be a positive integer",
+      ),
+    )
+  }
+  Ok(parsed)
+}
+
+///|
 fn bridge_option_value(
   matches : @argparse.Matches,
   name : String,
@@ -29,9 +63,14 @@ fn bridge_option_value(
 }
 
 ///|
+fn flag_enabled(matches : @argparse.Matches, name : String) -> Bool {
+  matches.flags.get(name).unwrap_or(false)
+}
+
+///|
 fn bridge_command() -> @argparse.Command {
   Command(
-    "bridge",
+    "ros2-mbt-bridge",
     about="Bridge ROS 2 topics and MoQ tracks for web clients",
     options=[
       OptionArg(
@@ -80,7 +119,7 @@ fn bridge_command() -> @argparse.Command {
 }
 
 ///|
-async fn dispatch_bridge(
+async fn run_bridge_command(
   matches : @argparse.Matches,
 ) -> Result[Unit, @errors.RosError] {
   let relay_text = match matches.values.get("relay") {
@@ -161,4 +200,37 @@ async fn dispatch_bridge(
     discovery_ms,
     trust,
   })
+}
+
+///|
+async fn main {
+  let matches = bridge_command().parse()
+  let result = run_bridge_command(matches)
+  match result {
+    Err(message) => eprintln(error_report(message))
+    Ok(_) => ()
+  }
+  @env.exit(exit_code_for_result(result))
+}
+
+///|
+fn error_report(error : @errors.RosError) -> String {
+  "error: " + error.to_string()
+}
+
+///|
+fn exit_code_for_error(error : @errors.RosError) -> Int32 {
+  match error.kind() {
+    InvalidArgument => 2
+    NotFound => 3
+    _ => 1
+  }
+}
+
+///|
+fn exit_code_for_result(result : Result[Unit, @errors.RosError]) -> Int32 {
+  match result {
+    Ok(_) => 0
+    Err(error) => exit_code_for_error(error)
+  }
 }
