@@ -5,9 +5,6 @@ const DEFAULT_BRIDGE_PATH : String = "/interop"
 const DEFAULT_BRIDGE_NAMESPACE : String = "ros2"
 
 ///|
-const DEFAULT_BRIDGE_FORMAT : String = "cdr"
-
-///|
 const DEFAULT_BRIDGE_DISCOVERY_MS : String = "1000"
 
 ///|
@@ -91,9 +88,6 @@ fn bridge_command() -> @argparse.Command {
         "track",
         about="MoQ track to forward to ROS; repeat --track for multiple tracks.",
       ),
-      OptionArg("format", about="ROS-to-MoQ payload format: cdr or json.", default_values=[
-        DEFAULT_BRIDGE_FORMAT,
-      ]),
       OptionArg(
         "discovery-ms",
         about="Discovery duration in milliseconds before bridging.",
@@ -151,15 +145,6 @@ async fn run_bridge_command(
     Ok(_) => ()
     Err(message) => return Err(message)
   }
-  let format_text = match
-    bridge_option_value(matches, "format", DEFAULT_BRIDGE_FORMAT) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let format = match @bridge.parse_bridge_format(format_text) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
   let discovery_ms = match
     positive_option(matches, "discovery-ms", DEFAULT_BRIDGE_DISCOVERY_MS) {
     Ok(value) => value
@@ -196,7 +181,6 @@ async fn run_bridge_command(
     namespace_field: namespace_value,
     ros_topics,
     moq_tracks,
-    format,
     discovery_ms,
     trust,
   })

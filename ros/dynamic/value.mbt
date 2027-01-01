@@ -1,6 +1,6 @@
 ///|
 #derive(Eq, Debug)
-pub(all) enum Value {
+pub enum Value {
   BoolValue(Bool)
   SignedValue(Int64)
   UnsignedValue(UInt64)

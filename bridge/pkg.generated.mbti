@@ -5,16 +5,10 @@ import {
   "OJII3/moq-mbt/native_transport",
   "OJII3/moq-mbt/protocol",
   "OJII3/ros2-mbt/errors",
-  "OJII3/ros2-mbt/ros/dynamic",
-  "moonbitlang/core/json",
 }
 
 // Values
 pub fn build_trust(Bool, Array[String], Array[String], Bool) -> Result[@native_transport.Trust, @errors.RosError]
-
-pub fn encode_sample_json(String, String, Int64, @dynamic.Value) -> String
-
-pub fn parse_bridge_format(String) -> Result[BridgeFormat, @errors.RosError]
 
 pub fn parse_relay_endpoint(String) -> Result[(String, Int32), @errors.RosError]
 
@@ -28,8 +22,6 @@ pub fn validate_bridge_mappings(String, Array[String], Array[String]) -> Result[
 
 pub fn validate_namespace(String) -> Result[Unit, @errors.RosError]
 
-pub fn value_to_json(@dynamic.Value) -> @json.Json
-
 // Errors
 
 // Types and methods
@@ -40,14 +32,8 @@ pub(all) struct BridgeConfig {
   namespace_field : String
   ros_topics : Array[String]
   moq_tracks : Array[String]
-  format : BridgeFormat
   discovery_ms : Int32
   trust : @native_transport.Trust
-}
-
-pub(all) enum BridgeFormat {
-  Json
-  Cdr
 }
 
 // Type aliases

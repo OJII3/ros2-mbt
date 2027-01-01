@@ -21,11 +21,8 @@ const BRIDGE_MAX_SAMPLES_PER_PUBLISHER : Int32 = 16
 
 ///|
 priv struct RosToMoqState {
-  topic : String
-  type_name : String
   track : @protocol.TrackName
   subscription : @runtime.SubscriptionHandle
-  schema : @schema.MessageSchema?
   queue : Array[Bytes]
   mut request_stream : @session.StreamId?
   mut publish_accepted : Bool
@@ -626,47 +623,17 @@ fn handle_bridge_notice(
 ///|
 fn drain_ros_subscriptions(
   state : BridgeState,
-  format : BridgeFormat,
 ) -> Result[Unit, @errors.RosError] {
   for index in 0..<state.ros_to_moq.length() {
     let publisher = state.ros_to_moq[index]
     let mut drained = 0
     while drained < BRIDGE_MAX_SAMPLES_PER_PUBLISHER {
-      let sample = match publisher.subscription.try_take_with_info() {
+      let payload = match publisher.subscription.try_take() {
         Ok(Some(value)) => value
         Ok(None) => break
         Err(message) => return Err(message)
       }
       drained += 1
-      let payload = match format {
-        Cdr => sample.payload()
-        Json => {
-          let schema = match publisher.schema {
-            Some(value) => value
-            None => continue
-          }
-          let value = match @dynamic.decode(schema, sample.payload()) {
-            Ok(value) => value
-            Err(error) => {
-              eprintln(
-                "bridge: could not decode a sample on " +
-                publisher.topic +
-                ": " +
-                error.to_string(),
-              )
-              continue
-            }
-          }
-          @utf8.encode(
-            encode_sample_json(
-              publisher.topic,
-              publisher.type_name,
-              sample.info().source_timestamp_ns(),
-              value,
-            ),
-          )
-        }
-      }
       enqueue_payload(publisher.queue, payload)
     }
   }
@@ -725,26 +692,6 @@ async fn run_bridge_session(
       Some(value) => value
       None => ""
     }
-    let schema = match config.format {
-      Json => {
-        let identity = match
-          @ros.dds_type_to_ros_type(publication.type_name()) {
-          Ok(value) => value
-          Err(message) => return Err(message)
-        }
-        let loader = @schema.SchemaLoader::new()
-        let schema = match
-          loader.load_message_schema_for(
-            identity,
-            expected_type_hash?=advertised_type_hash,
-          ) {
-          Ok(value) => value
-          Err(message) => return Err(message)
-        }
-        Some(schema)
-      }
-      Cdr => None
-    }
     let options = @rmw.SubscriptionOptions::new(
       ros_topic.ros_name(),
       ros_topic.type_identity().to_type_path(),
@@ -757,11 +704,8 @@ async fn run_bridge_session(
     }
     resources.subscriptions.push(subscription)
     state.ros_to_moq.push({
-      topic: ros_name,
-      type_name: ros_topic.type_identity().to_type_path(),
       track,
       subscription,
-      schema,
       queue: [],
       request_stream: None,
       publish_accepted: false,
@@ -899,7 +843,7 @@ async fn run_bridge_session(
         Err(message) => return Err(message)
       }
     }
-    match drain_ros_subscriptions(state, config.format) {
+    match drain_ros_subscriptions(state) {
       Ok(_) => ()
       Err(message) => return Err(message)
     }
@@ -977,7 +921,6 @@ pub async fn run_bridge(
     namespace_field: config.namespace_field,
     ros_topics,
     moq_tracks: config.moq_tracks,
-    format: config.format,
     discovery_ms: config.discovery_ms,
     trust: config.trust,
   }

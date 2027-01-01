@@ -1,11 +1,4 @@
 ///|
-/// Payload format for ROS-to-MoQ samples.
-pub(all) enum BridgeFormat {
-  Json
-  Cdr
-}
-
-///|
 /// Relay connection and ROS/MoQ mapping settings for `run_bridge`.
 pub(all) struct BridgeConfig {
   relay_host : String
@@ -14,7 +7,6 @@ pub(all) struct BridgeConfig {
   namespace_field : String
   ros_topics : Array[String]
   moq_tracks : Array[String]
-  format : BridgeFormat
   discovery_ms : Int32
   trust : @native_transport.Trust
 }
@@ -99,23 +91,6 @@ pub fn parse_relay_endpoint(
     )
   }
   Ok((host, port))
-}
-
-///|
-/// Parse the ROS-to-MoQ payload format. Only `json` and `cdr` are accepted.
-pub fn parse_bridge_format(
-  text : String,
-) -> Result[BridgeFormat, @errors.RosError] {
-  match text {
-    "json" => Ok(Json)
-    "cdr" => Ok(Cdr)
-    _ =>
-      Err(
-        @errors.RosError::invalid_argument(
-          "unsupported bridge format: " + text + " (expected json or cdr)",
-        ),
-      )
-  }
 }
 
 ///|

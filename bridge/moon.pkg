@@ -1,6 +1,5 @@
 import {
   "moonbitlang/core/async",
-  "moonbitlang/core/double",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/string",
   "OJII3/ros2-mbt/env_config",
@@ -8,8 +7,6 @@ import {
   "OJII3/ros2-mbt/rmw",
   "OJII3/ros2-mbt/rmw/dds/runtime",
   "OJII3/ros2-mbt/ros",
-  "OJII3/ros2-mbt/ros/dynamic",
-  "OJII3/ros2-mbt/ros/schema",
   "OJII3/ros2-mbt/rtps",
   "OJII3/moq-mbt/driver",
   "OJII3/moq-mbt/native_transport",

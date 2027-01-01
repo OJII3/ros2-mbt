@@ -16,7 +16,7 @@ pub fn to_yaml(Value, max_items? : Int32) -> Result[String, @errors.RosError]
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub(all) enum Value {
+pub enum Value {
   BoolValue(Bool)
   SignedValue(Int64)
   UnsignedValue(UInt64)

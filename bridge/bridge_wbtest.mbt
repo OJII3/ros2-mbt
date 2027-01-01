@@ -19,15 +19,6 @@ test "relay endpoint parsing accepts host and bracketed IPv6" {
 }
 
 ///|
-test "bridge format parsing accepts json and cdr only" {
-  assert_true(parse_bridge_format("json") is Ok(Json))
-  assert_true(parse_bridge_format("cdr") is Ok(Cdr))
-  assert_true(parse_bridge_format("JSON") is Err(_))
-  assert_true(parse_bridge_format("xml") is Err(_))
-  assert_true(parse_bridge_format("") is Err(_))
-}
-
-///|
 test "namespace validation rejects empty and reserved fields" {
   assert_eq(validate_namespace("ros2"), Ok(()))
   assert_true(validate_namespace("") is Err(_))
@@ -61,52 +52,6 @@ test "MoQ track names map back to absolute ROS topics" {
   assert_true(ros_topic_for_track("") is Err(_))
   assert_true(ros_topic_for_track("a//b") is Err(_))
   assert_true(ros_topic_for_track("bad topic") is Err(_))
-}
-
-///|
-test "decoded values convert to JSON without truncation" {
-  assert_eq(Json::stringify(value_to_json(BoolValue(true))), "true")
-  assert_eq(
-    Json::stringify(value_to_json(SignedValue(9007199254740993L))),
-    "9007199254740993",
-  )
-  assert_eq(
-    Json::stringify(value_to_json(UnsignedValue(18446744073709551615UL))),
-    "18446744073709551615",
-  )
-  assert_eq(Json::stringify(value_to_json(FloatValue(1.5))), "1.5")
-  assert_eq(
-    Json::stringify(value_to_json(FloatValue(@double.not_a_number))),
-    "null",
-  )
-  assert_eq(
-    Json::stringify(value_to_json(FloatValue(@double.infinity))),
-    "null",
-  )
-  assert_eq(Json::stringify(value_to_json(StringValue("hi"))), "\"hi\"")
-  assert_eq(
-    Json::stringify(
-      value_to_json(ArrayValue([SignedValue(1L), StringValue("x")])),
-    ),
-    "[1,\"x\"]",
-  )
-  assert_eq(
-    Json::stringify(value_to_json(ObjectValue([("a", SignedValue(1L))]))),
-    "{\"a\":1}",
-  )
-}
-
-///|
-test "sample JSON envelope keeps the documented key order" {
-  let json = encode_sample_json(
-    "/chatter",
-    "std_msgs/msg/String",
-    123L,
-    ObjectValue([("data", StringValue("hello"))]),
-  )
-  assert_eq(
-    json, "{\"topic\":\"/chatter\",\"type\":\"std_msgs/msg/String\",\"source_timestamp_ns\":123,\"value\":{\"data\":\"hello\"}}",
-  )
 }
 
 ///|
