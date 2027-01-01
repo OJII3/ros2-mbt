@@ -39,11 +39,11 @@
     "moon-registry": {
       "flake": false,
       "locked": {
-        "lastModified": 1797580848,
-        "narHash": "sha256-T38K/TeoBiWBcAHxdkvm+Oq+xDV7pn2V7rx9F6lrpOo=",
+        "lastModified": 1798837500,
+        "narHash": "sha256-aFjb6RNdLPvbnzPDfO5WNHsIFP3yhVHDD/Bs4Rbn3Q0=",
         "ref": "refs/heads/main",
-        "rev": "22103ac1ed052959a279428016e83352578117ed",
-        "revCount": 32617,
+        "rev": "ee54957ce21dee6a42b18bb238e3ffb62ec61878",
+        "revCount": 37940,
         "type": "git",
         "url": "https://mooncakes.io/git/index"
       },

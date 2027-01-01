@@ -15,12 +15,14 @@ import {
   "OJII3/ros2-mbt/transport",
   "OJII3/ros2-mbt/transport/runtime" @transport_runtime,
   "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/bridge",
 }
 
 supported_targets = "native"
 
 options(
   "allow-experimental-packages": [ "moonbitlang/core/async" ],
+  link: { "native": { "cc-link-flags": "-lmsquic -lpthread -lssl -lcrypto" } },
 )
 
 pkgtype(kind: "executable")

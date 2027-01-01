@@ -1,5 +1,6 @@
 {
   lib,
+  pkgs,
   moon2nix,
   moonRegistryIndex,
 }:
@@ -20,10 +21,14 @@ moon2nix.buildMoonPackage {
     name = "OJII3/ros2-mbt";
     inherit version;
     preferred-target = "native";
+    deps = {
+      "OJII3/moq-mbt" = "0.15.0";
+    };
   };
   inherit moonRegistryIndex;
   moonFlags = [ "cmd/ros2-mbt" ];
   doCheck = false;
+  buildInputs = [ pkgs.libmsquic pkgs.openssl ];
 
   meta = {
     description = "A small DDS/RTPS compatibility layer for MoonBit and ROS 2";

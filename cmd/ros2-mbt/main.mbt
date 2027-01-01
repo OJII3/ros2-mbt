@@ -175,7 +175,12 @@ fn root_command() -> @argparse.Command {
   Command(
     "ros2-mbt",
     about="Small ROS 2 discovery and diagnostics CLI for ros2-mbt.",
-    subcommands=[topic_command(), node_command(), bag_command()],
+    subcommands=[
+      topic_command(),
+      node_command(),
+      bag_command(),
+      bridge_command(),
+    ],
     subcommand_required=true,
   )
 }
@@ -338,6 +343,7 @@ async fn main {
     Some(("topic", topic_matches)) => dispatch_topic(topic_matches)
     Some(("node", node_matches)) => dispatch_node(node_matches)
     Some(("bag", bag_matches)) => dispatch_bag(bag_matches)
+    Some(("bridge", bridge_matches)) => dispatch_bridge(bridge_matches)
     Some((name, _)) =>
       Err(@errors.RosError::invalid_argument("unknown subcommand: " + name))
     None => Err(@errors.RosError::invalid_argument("a subcommand is required"))
