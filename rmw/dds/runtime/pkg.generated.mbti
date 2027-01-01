@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/rmw/dds/runtime"
 
 import {
@@ -14,18 +14,14 @@ pub fn request_token_sequence_number(@rmw.RequestToken) -> Int64?
 // Errors
 
 // Types and methods
-pub struct ChangeSignal {
-  // private fields
-}
+type ChangeSignal
 pub fn ChangeSignal::close(Self) -> Unit
 pub fn ChangeSignal::new() -> Self
 pub fn ChangeSignal::notify(Self) -> Unit
 pub fn ChangeSignal::version(Self) -> UInt64
 pub async fn ChangeSignal::wait_after(Self, UInt64) -> Unit
 
-pub struct ClientHandle {
-  // private fields
-}
+type ClientHandle
 pub async fn ClientHandle::call(Self, Bytes, timeout_ms? : Int32) -> Result[Bytes, @errors.RosError]
 pub fn ClientHandle::cancel_request(Self, @rmw.RequestToken) -> Result[Unit, @errors.RosError]
 pub fn ClientHandle::close(Self) -> Result[Unit, @errors.RosError]
@@ -49,9 +45,7 @@ pub fn ClientHandle::try_receive_response_with_info(Self, @rmw.RequestToken) -> 
 pub fn ClientHandle::type_name(Self) -> String
 pub impl @rmw.Client for ClientHandle
 
-pub struct DdsParticipant {
-  // private fields
-}
+type DdsParticipant
 pub fn DdsParticipant::change_version(Self) -> UInt64
 pub async fn DdsParticipant::close(Self) -> Result[Unit, @errors.RosError]
 pub fn DdsParticipant::create_client(Self, @rmw.ServiceOptions) -> Result[ClientHandle, @errors.RosError]
@@ -98,9 +92,7 @@ pub(all) enum DriverState {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct EndpointErrorInfo {
-  // private fields
-}
+type EndpointErrorInfo
 pub fn EndpointErrorInfo::entity_id(Self) -> UInt64
 pub fn EndpointErrorInfo::error(Self) -> @errors.RosError
 
@@ -117,18 +109,14 @@ pub(all) enum EventKind {
   EndpointError
 }
 
-pub struct GuardCondition {
-  // private fields
-}
+type GuardCondition
 pub fn GuardCondition::close(Self) -> Unit
 pub fn GuardCondition::is_closed(Self) -> Bool
 pub fn GuardCondition::is_triggered(Self) -> Bool
 pub fn GuardCondition::new() -> Self
 pub fn GuardCondition::trigger(Self) -> Unit
 
-pub struct PublisherHandle {
-  // private fields
-}
+type PublisherHandle
 pub fn PublisherHandle::close(Self) -> Result[Unit, @errors.RosError]
 pub fn PublisherHandle::gid(Self) -> @OJII3/ros2-mbt/rtps/core.Guid
 pub fn PublisherHandle::history_length(Self) -> Result[Int32, @errors.RosError]
@@ -141,9 +129,7 @@ pub fn PublisherHandle::type_hash(Self) -> String
 pub fn PublisherHandle::type_name(Self) -> String
 pub impl @rmw.Publisher for PublisherHandle
 
-pub struct ServiceHandle {
-  // private fields
-}
+type ServiceHandle
 pub fn ServiceHandle::close(Self) -> Result[Unit, @errors.RosError]
 pub fn ServiceHandle::discard_request(Self, @rmw.ServiceRequest) -> Result[Unit, @errors.RosError]
 pub fn ServiceHandle::gid(Self) -> @OJII3/ros2-mbt/rtps/core.Guid
@@ -163,9 +149,7 @@ pub fn ServiceHandle::try_take_request_with_info(Self) -> Result[@OJII3/ros2-mbt
 pub fn ServiceHandle::type_name(Self) -> String
 pub impl @rmw.Service for ServiceHandle
 
-pub struct SubscriptionHandle {
-  // private fields
-}
+type SubscriptionHandle
 pub fn SubscriptionHandle::close(Self) -> Result[Unit, @errors.RosError]
 pub fn SubscriptionHandle::gid(Self) -> @OJII3/ros2-mbt/rtps/core.Guid
 pub fn SubscriptionHandle::is_active(Self) -> Bool
@@ -181,9 +165,7 @@ pub fn SubscriptionHandle::type_hash(Self) -> String
 pub fn SubscriptionHandle::type_name(Self) -> String
 pub impl @rmw.Subscription for SubscriptionHandle
 
-pub struct WaitSet {
-  // private fields
-}
+type WaitSet
 pub fn WaitSet::add_client(Self, ClientHandle) -> Int32
 pub fn WaitSet::add_guard_condition(Self, GuardCondition) -> Int32
 pub fn WaitSet::add_service(Self, ServiceHandle) -> Int32
@@ -197,9 +179,7 @@ pub fn WaitSet::subscription_count(Self) -> Int32
 pub async fn WaitSet::wait(Self, timeout_ms? : Int32) -> Result[WaitSetResult, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
-pub struct WaitSetResult {
-  // private fields
-}
+type WaitSetResult
 pub fn WaitSetResult::any_ready(Self) -> Bool
 pub fn WaitSetResult::client_ready(Self, Int32) -> Bool
 pub fn WaitSetResult::guard_condition_ready(Self, Int32) -> Bool

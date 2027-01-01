@@ -74,14 +74,14 @@ pub fn ReliableDataWriterStateConfig::new(
 
 ///|
 /// A sample prepared for a reliable write without mutating writer state.
-pub struct ReliablePreparedWrite {
-  priv data : DataSubmessage
-  priv fragmented : Bool
-  priv fragment_size : Int32
-  priv fragment_count : Int32
-  priv key : Guid?
-  priv bytes : Int32
-  priv timestamp_ns : Int64?
+struct ReliablePreparedWrite {
+  data : DataSubmessage
+  fragmented : Bool
+  fragment_size : Int32
+  fragment_count : Int32
+  key : Guid?
+  bytes : Int32
+  timestamp_ns : Int64?
 }
 
 ///|
@@ -119,14 +119,14 @@ pub fn ReliablePreparedWrite::fragment_count(
 }
 
 ///|
-pub struct ReliableWriterControlPlan {
-  priv handled : Bool
-  priv kind : ReliableWriterControlKind
-  priv control_prefix : GuidPrefix?
-  priv control_reader_id : EntityId
-  priv control_count : UInt32
-  priv discard_before : Int64?
-  priv messages : Array[Message]
+struct ReliableWriterControlPlan {
+  handled : Bool
+  kind : ReliableWriterControlKind
+  control_prefix : GuidPrefix?
+  control_reader_id : EntityId
+  control_count : UInt32
+  discard_before : Int64?
+  messages : Array[Message]
 }
 
 ///|
@@ -163,31 +163,31 @@ priv struct ReliableWriterReaderControl {
 }
 
 ///|
-pub struct ReliableDataWriterState {
-  priv guid_prefix : GuidPrefix
-  priv vendor_id : VendorId
-  priv reader_id : EntityId
-  priv writer_id : EntityId
-  priv expected_reader_prefix : GuidPrefix?
-  priv mut bound_reader_prefix : GuidPrefix?
-  priv mut next_sequence_number : Int64
-  priv mut sequence_exhausted : Bool
-  priv mut max_committed_sequence : Int64
-  priv mut next_heartbeat_count : UInt32
-  priv fragment_size : Int32
-  priv datagram_fit_overhead : Int32
-  priv mut history_policy : ReliableWriterHistoryPolicy
-  priv mut max_history_samples : Int32
-  priv mut max_history_bytes : Int32
-  priv discard_acknowledged_history : Bool
-  priv allow_multiple_reader_prefixes : Bool
-  priv allow_unknown_reader_id : Bool
-  priv track_empty_controls : Bool
-  priv max_reader_controls : Int32
-  priv mut history : Array[ReliableWriterHistoryEntry]
-  priv mut history_total_bytes : Int32
-  priv keyed_history_bytes : Map[Guid, Int32]
-  priv mut controls : Array[ReliableWriterReaderControl]
+struct ReliableDataWriterState {
+  guid_prefix : GuidPrefix
+  vendor_id : VendorId
+  reader_id : EntityId
+  writer_id : EntityId
+  expected_reader_prefix : GuidPrefix?
+  mut bound_reader_prefix : GuidPrefix?
+  mut next_sequence_number : Int64
+  mut sequence_exhausted : Bool
+  mut max_committed_sequence : Int64
+  mut next_heartbeat_count : UInt32
+  fragment_size : Int32
+  datagram_fit_overhead : Int32
+  mut history_policy : ReliableWriterHistoryPolicy
+  mut max_history_samples : Int32
+  mut max_history_bytes : Int32
+  discard_acknowledged_history : Bool
+  allow_multiple_reader_prefixes : Bool
+  allow_unknown_reader_id : Bool
+  track_empty_controls : Bool
+  max_reader_controls : Int32
+  mut history : Array[ReliableWriterHistoryEntry]
+  mut history_total_bytes : Int32
+  keyed_history_bytes : Map[Guid, Int32]
+  mut controls : Array[ReliableWriterReaderControl]
 }
 
 ///|

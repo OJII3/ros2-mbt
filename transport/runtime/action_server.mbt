@@ -1,24 +1,24 @@
 ///|
 /// The server creates its handles immediately and does not wait for a remote
 /// action client to be discovered.
-pub struct RosActionServer {
-  priv action : @ros_endpoints.RosAction
-  priv send_goal_server : @dds_runtime.ServiceHandle
-  priv get_result_server : @dds_runtime.ServiceHandle
-  priv cancel_goal_server : @dds_runtime.ServiceHandle
-  priv feedback_publisher : @dds_runtime.PublisherHandle
-  priv status_publisher : @dds_runtime.PublisherHandle
-  priv send_goal_pending : RosPendingServiceRequests
-  priv get_result_pending : RosPendingServiceRequests
-  priv cancel_goal_pending : RosPendingServiceRequests
-  priv goals : RosActionGoalTable
-  priv mut closed : Bool
+struct RosActionServer {
+  action : @ros_endpoints.RosAction
+  send_goal_server : @dds_runtime.ServiceHandle
+  get_result_server : @dds_runtime.ServiceHandle
+  cancel_goal_server : @dds_runtime.ServiceHandle
+  feedback_publisher : @dds_runtime.PublisherHandle
+  status_publisher : @dds_runtime.PublisherHandle
+  send_goal_pending : RosPendingServiceRequests
+  get_result_pending : RosPendingServiceRequests
+  cancel_goal_pending : RosPendingServiceRequests
+  goals : RosActionGoalTable
+  mut closed : Bool
 }
 
 ///|
-pub struct RosActionSendGoalPayload {
-  priv goal_id : Bytes
-  priv goal_payload : Bytes
+struct RosActionSendGoalPayload {
+  goal_id : Bytes
+  goal_payload : Bytes
 }
 
 ///|
@@ -37,9 +37,9 @@ pub fn RosActionSendGoalPayload::goal_payload(
 }
 
 ///|
-pub struct RosActionSendGoalRequest[GoalMsg] {
-  priv goal_id : Bytes
-  priv goal : GoalMsg
+struct RosActionSendGoalRequest[GoalMsg] {
+  goal_id : Bytes
+  goal : GoalMsg
 }
 
 ///|

@@ -1,4 +1,5 @@
 ///|
+#trust_unsafe
 pub fn Reader::read_f64_array(
   self : Reader,
   length : Int32,
@@ -53,6 +54,7 @@ pub fn Reader::read_f64_sequence(
 }
 
 ///|
+#trust_unsafe
 pub fn Reader::read_f32_array(
   self : Reader,
   length : Int32,
@@ -107,6 +109,7 @@ pub fn Reader::read_f32_sequence(
 }
 
 ///|
+#trust_unsafe
 pub fn Reader::read_i32_array(
   self : Reader,
   length : Int32,
@@ -157,6 +160,7 @@ pub fn Reader::read_i32_sequence(
 }
 
 ///|
+#trust_unsafe
 pub fn Reader::read_u32_array(
   self : Reader,
   length : Int32,
@@ -210,6 +214,7 @@ pub fn Reader::read_u32_sequence(
 const CDR_BULK_ARRAY_THRESHOLD : Int32 = 32
 
 ///|
+#trust_unsafe
 pub fn Writer::write_f64_array(
   self : Writer,
   values : ArrayView[Double],
@@ -249,6 +254,7 @@ pub fn Writer::write_f64_sequence(
 }
 
 ///|
+#trust_unsafe
 pub fn Writer::write_f32_array(
   self : Writer,
   values : ArrayView[Float],
@@ -288,6 +294,7 @@ pub fn Writer::write_f32_sequence(
 }
 
 ///|
+#trust_unsafe
 pub fn Writer::write_i32_array(
   self : Writer,
   values : ArrayView[Int32],
@@ -327,6 +334,7 @@ pub fn Writer::write_i32_sequence(
 }
 
 ///|
+#trust_unsafe
 pub fn Writer::write_u32_array(
   self : Writer,
   values : ArrayView[UInt32],

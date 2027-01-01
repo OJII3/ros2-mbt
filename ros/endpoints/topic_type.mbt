@@ -1,7 +1,7 @@
 ///|
-pub struct RosTopicType[T] {
-  priv topic : RosTopic
-  priv message_type : @message_type.RosMessageType[T]
+struct RosTopicType[T] {
+  topic : RosTopic
+  message_type : @message_type.RosMessageType[T]
 }
 
 ///|

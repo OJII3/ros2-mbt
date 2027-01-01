@@ -3,18 +3,18 @@
 /// participant driver. Each request/response operation uses `timeout_ms` as a
 /// deadline for both the endpoint match wait and the response wait. Feedback
 /// and status subscription waits remain open-ended.
-pub struct RosActionClient {
-  priv participant : @dds_runtime.DdsParticipant
-  priv action : @ros_endpoints.RosAction
-  priv send_goal_client : @dds_runtime.ClientHandle
-  priv get_result_client : @dds_runtime.ClientHandle
-  priv cancel_goal_client : @dds_runtime.ClientHandle
-  priv feedback_subscription : @dds_runtime.SubscriptionHandle
-  priv status_subscription : @dds_runtime.SubscriptionHandle
-  priv timeout_ms : Int32
-  priv mut closed : Bool
-  priv feedback_pending : Array[RosActionFeedbackSample]
-  priv status_pending : Array[RosActionStatusSample]
+struct RosActionClient {
+  participant : @dds_runtime.DdsParticipant
+  action : @ros_endpoints.RosAction
+  send_goal_client : @dds_runtime.ClientHandle
+  get_result_client : @dds_runtime.ClientHandle
+  cancel_goal_client : @dds_runtime.ClientHandle
+  feedback_subscription : @dds_runtime.SubscriptionHandle
+  status_subscription : @dds_runtime.SubscriptionHandle
+  timeout_ms : Int32
+  mut closed : Bool
+  feedback_pending : Array[RosActionFeedbackSample]
+  status_pending : Array[RosActionStatusSample]
 }
 
 ///|
@@ -30,9 +30,9 @@ priv struct RosActionStatusSample {
 }
 
 ///|
-pub struct RosActionGoalHandle {
-  priv goal_id : Bytes
-  priv accepted : Bool
+struct RosActionGoalHandle {
+  goal_id : Bytes
+  accepted : Bool
 }
 
 ///|
@@ -47,9 +47,9 @@ pub fn RosActionGoalHandle::accepted(self : RosActionGoalHandle) -> Bool {
 
 ///|
 /// A typed action result together with its terminal `GoalStatus` code.
-pub struct RosActionResult[ResultMsg] {
-  priv status : Int32
-  priv result : ResultMsg
+struct RosActionResult[ResultMsg] {
+  status : Int32
+  result : ResultMsg
 }
 
 ///|

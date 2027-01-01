@@ -1,12 +1,12 @@
 ///|
-pub struct RosAction {
-  priv ros_name : @names.RosName
-  priv action_identity : @names.RosTypeIdentity
-  priv send_goal_service : RosService
-  priv get_result_service : RosService
-  priv cancel_goal_service : RosService
-  priv feedback_topic : RosTopic
-  priv status_topic : RosTopic
+struct RosAction {
+  ros_name : @names.RosName
+  action_identity : @names.RosTypeIdentity
+  send_goal_service : RosService
+  get_result_service : RosService
+  cancel_goal_service : RosService
+  feedback_topic : RosTopic
+  status_topic : RosTopic
 }
 
 ///|

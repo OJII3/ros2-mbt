@@ -26,9 +26,9 @@ pub const DURATION_INFINITE_NANOSECONDS : UInt64 = 854775807UL
 ///|
 /// A ROS 2 rmw time duration (`rmw_time_t`).
 #derive(Eq, Debug)
-pub struct Duration {
-  priv sec : UInt64
-  priv nsec : UInt64
+struct Duration {
+  sec : UInt64
+  nsec : UInt64
 }
 
 ///|
@@ -121,17 +121,17 @@ pub(all) enum Liveliness {
 /// Mirrors `rmw_qos_profile_t`. `data_representation` is carried as an
 /// extension for middleware endpoint metadata.
 #derive(Eq, Debug)
-pub struct Qos {
-  priv reliability : Reliability
-  priv durability : Durability
-  priv history : History
-  priv depth : Int32
-  priv deadline : Duration
-  priv lifespan : Duration
-  priv liveliness : Liveliness
-  priv liveliness_lease_duration : Duration
-  priv data_representation : Array[UInt16]
-  priv avoid_ros_namespace_conventions : Bool
+struct Qos {
+  reliability : Reliability
+  durability : Durability
+  history : History
+  depth : Int32
+  deadline : Duration
+  lifespan : Duration
+  liveliness : Liveliness
+  liveliness_lease_duration : Duration
+  data_representation : Array[UInt16]
+  avoid_ros_namespace_conventions : Bool
 }
 
 ///|

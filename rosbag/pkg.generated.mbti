@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/rosbag"
 
 import {
@@ -25,9 +25,7 @@ pub async fn scan_mcap_catalog(@mcap.Reader, @fs.File) -> Result[BagCatalog, @er
 // Errors
 
 // Types and methods
-pub struct BagCatalog {
-  // private fields
-}
+type BagCatalog
 pub fn BagCatalog::first_log_time_ns(Self) -> UInt64?
 pub fn BagCatalog::message_count(Self) -> UInt64
 pub fn BagCatalog::message_end_time_ns(Self) -> UInt64?
@@ -36,24 +34,18 @@ pub fn BagCatalog::topic_message_count(Self, String) -> UInt64?
 pub fn BagCatalog::topic_message_counts(Self) -> Array[(String, UInt64)]
 pub fn BagCatalog::topics(Self) -> Array[BagTopic]
 
-pub struct BagMessage {
-  // private fields
-}
+type BagMessage
 pub fn BagMessage::log_time_ns(Self) -> UInt64
 pub fn BagMessage::payload(Self) -> BytesView
 pub fn BagMessage::topic_name(Self) -> String
 
-pub struct BagMessageSource {
-  // private fields
-}
+type BagMessageSource
 pub fn BagMessageSource::close(Self) -> Unit
 pub fn BagMessageSource::first_log_time_ns(Self) -> UInt64?
 pub fn BagMessageSource::is_exhausted(Self) -> Bool
 pub async fn BagMessageSource::next(Self) -> Result[BagMessage?, @errors.RosError]
 
-pub struct BagRecording {
-  // private fields
-}
+type BagRecording
 pub fn BagRecording::file_count(Self) -> Int32
 pub fn BagRecording::first_log_time_ns(Self) -> UInt64?
 pub fn BagRecording::message_count(Self) -> UInt64
@@ -67,25 +59,19 @@ pub fn BagRecording::topic_message_count(Self, String) -> UInt64?
 pub fn BagRecording::topic_message_counts(Self) -> Array[(String, UInt64)]
 pub fn BagRecording::topics(Self) -> Array[BagTopic]
 
-pub struct BagTopic {
-  // private fields
-}
+type BagTopic
 pub fn BagTopic::name(Self) -> String
 pub fn BagTopic::qos_profiles(Self) -> Array[String]
 pub fn BagTopic::type_hash(Self) -> String
 pub fn BagTopic::type_name(Self) -> String
 
-pub struct BagTopicSelection {
-  // private fields
-}
+type BagTopicSelection
 pub fn BagTopicSelection::contains(Self, String) -> Bool
 pub fn BagTopicSelection::is_all(Self) -> Bool
 pub fn BagTopicSelection::names(Self) -> Array[String]
 pub fn BagTopicSelection::topics(Self) -> Array[BagTopic]
 
-pub struct McapMessageSource {
-  // private fields
-}
+type McapMessageSource
 pub fn McapMessageSource::close(Self) -> Unit
 pub fn McapMessageSource::is_exhausted(Self) -> Bool
 pub async fn McapMessageSource::next(Self) -> Result[BagMessage?, @errors.RosError]

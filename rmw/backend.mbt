@@ -5,8 +5,8 @@
 /// discarded, or the server closes. An invalid token reports an error instead
 /// of delivering a stale response.
 #derive(Eq, Debug)
-pub struct RequestToken {
-  priv bytes : Bytes
+struct RequestToken {
+  bytes : Bytes
 }
 
 ///|
@@ -21,11 +21,11 @@ pub fn RequestToken::to_bytes(self : RequestToken) -> Bytes {
 
 ///|
 #derive(Eq, Debug)
-pub struct PublisherOptions {
-  priv topic_name : String
-  priv type_name : String
-  priv type_hash : String
-  priv qos : Qos
+struct PublisherOptions {
+  topic_name : String
+  type_name : String
+  type_hash : String
+  qos : Qos
 }
 
 ///|
@@ -61,11 +61,11 @@ pub fn PublisherOptions::qos(self : PublisherOptions) -> Qos {
 
 ///|
 #derive(Eq, Debug)
-pub struct SubscriptionOptions {
-  priv topic_name : String
-  priv type_name : String
-  priv type_hash : String
-  priv qos : Qos
+struct SubscriptionOptions {
+  topic_name : String
+  type_name : String
+  type_hash : String
+  qos : Qos
 }
 
 ///|
@@ -101,13 +101,13 @@ pub fn SubscriptionOptions::qos(self : SubscriptionOptions) -> Qos {
 
 ///|
 #derive(Eq, Debug)
-pub struct ServiceOptions {
-  priv service_name : String
-  priv type_name : String
-  priv request_type_hash : String
-  priv response_type_hash : String
-  priv service_type_hash : String
-  priv qos : Qos
+struct ServiceOptions {
+  service_name : String
+  type_name : String
+  request_type_hash : String
+  response_type_hash : String
+  service_type_hash : String
+  qos : Qos
 }
 
 ///|

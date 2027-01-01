@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/ros/names"
 
 import {
@@ -43,9 +43,7 @@ pub fn DdsTopicKind::not_equal(Self, Self) -> Bool
 pub fn DdsTopicKind::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
-pub struct RosName {
-  // private fields
-}
+type RosName
 pub fn RosName::equal(Self, Self) -> Bool
 pub fn RosName::is_absolute(Self) -> Bool
 pub fn RosName::is_hidden(Self) -> Bool
@@ -59,9 +57,7 @@ pub fn RosName::to_repr(Self) -> @debug.Repr
 pub fn RosName::value(Self) -> String
 
 #derive(Eq, @debug.Debug)
-pub struct RosTypeHash {
-  // private fields
-}
+type RosTypeHash
 pub fn RosTypeHash::equal(Self, Self) -> Bool
 pub fn RosTypeHash::new(String) -> Result[Self, @errors.RosError]
 pub fn RosTypeHash::not_equal(Self, Self) -> Bool
@@ -69,9 +65,7 @@ pub fn RosTypeHash::to_repr(Self) -> @debug.Repr
 pub fn RosTypeHash::value(Self) -> String
 
 #derive(Eq, @debug.Debug)
-pub struct RosTypeIdentity {
-  // private fields
-}
+type RosTypeIdentity
 pub fn RosTypeIdentity::equal(Self, Self) -> Bool
 pub fn RosTypeIdentity::interface_namespace(Self) -> String
 pub fn RosTypeIdentity::new(String, String, String) -> Result[Self, @errors.RosError]
@@ -86,9 +80,7 @@ pub fn RosTypeIdentity::type_name(Self) -> String
 pub fn RosTypeIdentity::with_type_name(Self, String) -> Result[Self, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
-pub struct RosTypeReference {
-  // private fields
-}
+type RosTypeReference
 pub fn RosTypeReference::equal(Self, Self) -> Bool
 pub fn RosTypeReference::interface_namespace(Self) -> String?
 pub fn RosTypeReference::is_qualified(Self) -> Bool

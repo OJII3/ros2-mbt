@@ -172,6 +172,7 @@ pub fn DataFragSubmessage::to_payload_length(
 }
 
 ///|
+#trust_unsafe
 pub fn DataFragSubmessage::to_payload(self : DataFragSubmessage) -> Bytes {
   let inline_qos_length = self.inline_qos.length()
   let serialized_payload_length = self.serialized_payload.length()

@@ -37,17 +37,19 @@ pub(all) enum ReliableDataAcceptance {
 }
 
 ///|
-pub struct ReliableFragmentedSample {
-  priv reader_id : EntityId
-  priv writer_id : EntityId
-  priv sequence_number : Int64
-  priv data_flags : Byte
-  priv fragment_size : Int32
-  priv sample_size : Int32
-  priv mut inline_qos : Bytes
-  priv payload : FixedArray[Byte]
-  priv received : Array[Bool]
-  priv mut received_count : Int32
+// Re-exported by the rtps package, so this type must remain public.
+#warnings("-missing_priv")
+struct ReliableFragmentedSample {
+  reader_id : EntityId
+  writer_id : EntityId
+  sequence_number : Int64
+  data_flags : Byte
+  fragment_size : Int32
+  sample_size : Int32
+  mut inline_qos : Bytes
+  payload : FixedArray[Byte]
+  received : Array[Bool]
+  mut received_count : Int32
 }
 
 ///|
@@ -163,12 +165,12 @@ fn ReliableFragmentedSample::to_data(
 ///
 /// Planning leaves the reader unchanged, so a caller that fails to send the
 /// planned messages can drop the plan and plan the same response again.
-pub struct ReliableReaderControlPlan {
-  priv acknacks : Array[AckNackSubmessage]
-  priv nackfrags : Array[NackFragSubmessage]
-  priv next_acknack_count : UInt32?
-  priv next_nackfrag_count : UInt32?
-  priv acknowledged_through : Int64?
+struct ReliableReaderControlPlan {
+  acknacks : Array[AckNackSubmessage]
+  nackfrags : Array[NackFragSubmessage]
+  next_acknack_count : UInt32?
+  next_nackfrag_count : UInt32?
+  acknowledged_through : Int64?
 }
 
 ///|
@@ -221,21 +223,21 @@ fn reliable_reader_acknack_plan(
 }
 
 ///|
-pub struct ReliableDataReader {
-  priv reader_id : EntityId
-  priv writer_id : EntityId
-  priv mut next_acknack_count : UInt32
-  priv mut next_nackfrag_count : UInt32
-  priv samples : Array[Int64]
-  priv mut sample_head : Int32
-  priv retired_received : Array[(Int64, Int64)]
-  priv mut gaps : Array[GapSubmessage]
-  priv mut fragments : Array[ReliableFragmentedSample]
-  priv mut fragment_payload_bytes : Int32
-  priv abandoned_fragments : Array[Int64]
-  priv mut acknowledged_through : Int64
-  priv mut max_received_sequence : Int64
-  priv mut accepted_sample_count : Int32
+struct ReliableDataReader {
+  reader_id : EntityId
+  writer_id : EntityId
+  mut next_acknack_count : UInt32
+  mut next_nackfrag_count : UInt32
+  samples : Array[Int64]
+  mut sample_head : Int32
+  retired_received : Array[(Int64, Int64)]
+  mut gaps : Array[GapSubmessage]
+  mut fragments : Array[ReliableFragmentedSample]
+  mut fragment_payload_bytes : Int32
+  abandoned_fragments : Array[Int64]
+  mut acknowledged_through : Int64
+  mut max_received_sequence : Int64
+  mut accepted_sample_count : Int32
 }
 
 ///|

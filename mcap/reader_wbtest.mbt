@@ -154,10 +154,10 @@ async test "reader reports a truncated record header" {
 }
 
 ///|
-pub struct NoPeekReader {
-  priv bytes : Bytes
-  priv mut offset : Int32
-  priv controller : @io.BinaryReaderController
+struct NoPeekReader {
+  bytes : Bytes
+  mut offset : Int32
+  controller : @io.BinaryReaderController
 }
 
 ///|

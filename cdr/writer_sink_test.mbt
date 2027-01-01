@@ -7,6 +7,7 @@ fn sink_collecting(chunks : Array[Bytes]) -> @cdr.WriterSink {
 }
 
 ///|
+#trust_unsafe
 fn concat_chunks(chunks : Array[Bytes]) -> Bytes {
   let mut total = 0
   for chunk in chunks {

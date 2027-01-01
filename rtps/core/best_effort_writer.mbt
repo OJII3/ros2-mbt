@@ -1,11 +1,11 @@
 ///|
-pub struct DataWriterState {
-  priv guid_prefix : GuidPrefix
-  priv vendor_id : VendorId
-  priv reader_id : EntityId
-  priv writer_id : EntityId
-  priv reader_prefix : GuidPrefix?
-  priv mut next_sequence_number : Int64
+struct DataWriterState {
+  guid_prefix : GuidPrefix
+  vendor_id : VendorId
+  reader_id : EntityId
+  writer_id : EntityId
+  reader_prefix : GuidPrefix?
+  mut next_sequence_number : Int64
 }
 
 ///|

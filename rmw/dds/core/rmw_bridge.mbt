@@ -395,8 +395,8 @@ pub(all) enum GraphSkipReason {
 }
 
 ///|
-pub struct GraphDiagnostics {
-  priv skipped : Array[(GraphSkipReason, Int32)]
+struct GraphDiagnostics {
+  skipped : Array[(GraphSkipReason, Int32)]
 }
 
 ///|
@@ -451,9 +451,9 @@ pub fn GraphDiagnostics::reasons(
 }
 
 ///|
-pub struct GraphSnapshot {
-  priv graph : @rmw.Graph
-  priv diagnostics : GraphDiagnostics
+struct GraphSnapshot {
+  graph : @rmw.Graph
+  diagnostics : GraphDiagnostics
 }
 
 ///|

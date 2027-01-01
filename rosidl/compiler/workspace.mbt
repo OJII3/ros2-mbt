@@ -1,10 +1,10 @@
 ///|
 #derive(Eq, Debug)
-pub struct MessageSource {
-  priv package_name : String
-  priv interface_namespace : String
-  priv type_name : String
-  priv source : String
+struct MessageSource {
+  package_name : String
+  interface_namespace : String
+  type_name : String
+  source : String
 }
 
 ///|
@@ -49,10 +49,10 @@ pub fn MessageSource::source(self : MessageSource) -> String {
 
 ///|
 #derive(Eq, Debug)
-pub struct MessageImport {
-  priv ros_package_name : String
-  priv moon_package_path : String
-  priv moon_alias : String
+struct MessageImport {
+  ros_package_name : String
+  moon_package_path : String
+  moon_alias : String
 }
 
 ///|
@@ -130,9 +130,9 @@ pub fn MessageImport::moon_alias(self : MessageImport) -> String {
 }
 
 ///|
-pub struct MessageWorkspace {
-  priv sources : Array[MessageSource]
-  priv imports : Array[MessageImport]
+struct MessageWorkspace {
+  sources : Array[MessageSource]
+  imports : Array[MessageImport]
 }
 
 ///|

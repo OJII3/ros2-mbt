@@ -270,13 +270,13 @@ pub fn representation_intersects(
 /// local states from the ambiguous remote DDS infinite sentinel. Lifespan is
 /// not part of QoS compatibility and is not compared.
 #derive(Eq, Debug)
-pub struct QosMatchProfile {
-  priv reliability : QosReliability
-  priv durability : QosDurability
-  priv liveliness : QosLiveliness
-  priv data_representation : FixedArray[UInt16]
-  priv deadline : @duration.DurationMatch
-  priv liveliness_lease : @duration.DurationMatch
+struct QosMatchProfile {
+  reliability : QosReliability
+  durability : QosDurability
+  liveliness : QosLiveliness
+  data_representation : FixedArray[UInt16]
+  deadline : @duration.DurationMatch
+  liveliness_lease : @duration.DurationMatch
 }
 
 ///|

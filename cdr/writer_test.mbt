@@ -188,6 +188,7 @@ test "CDR writer writes large strings before following fields" {
 }
 
 ///|
+#trust_unsafe
 test "CDR writer rejects lone UTF-16 surrogates" {
   let leading = String::from_array([(0xD800).unsafe_to_char()])
   let trailing = String::from_array([(0xDC00).unsafe_to_char()])

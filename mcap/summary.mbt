@@ -199,6 +199,7 @@ fn checked_add_offset(
 }
 
 ///|
+#trust_unsafe
 async fn read_mcap_footer(
   file : @fs.File,
 ) -> Result[McapFooter?, @errors.RosError] {
@@ -596,6 +597,7 @@ fn parse_metadata_index_record(
 /// contents. A summary that lacks Statistics, Chunk Index, or Channel records
 /// is returned as-is; consumers decide whether it is complete enough to use.
 /// The Footer `summary_crc` and Summary Offset records are not verified.
+#trust_unsafe
 pub async fn read_summary(
   file : @fs.File,
 ) -> Result[Summary?, @errors.RosError] {
@@ -838,6 +840,7 @@ pub async fn read_summary(
 /// Returns `Ok(None)` when a Data End record is not found before EOF or the
 /// end of the data section, so callers can fall back to sequential reading.
 /// Malformed records return `Err`.
+#trust_unsafe
 pub async fn read_data_index(
   file : @fs.File,
 ) -> Result[DataIndex?, @errors.RosError] {
@@ -975,6 +978,7 @@ pub async fn read_data_index(
 /// Fails with `Unsupported` for compressed chunks and `InvalidData` when the
 /// chunk header, chunk index, message index records, or message records are
 /// malformed or disagree with each other.
+#trust_unsafe
 pub async fn read_chunk_data(
   file : @fs.File,
   chunk : ChunkIndex,

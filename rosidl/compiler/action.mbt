@@ -1,11 +1,11 @@
 ///|
 #derive(Eq, Debug)
-pub struct ActionDefinition {
-  priv package_name : String
-  priv action_name : String
-  priv goal : MessageDefinition
-  priv result : MessageDefinition
-  priv feedback : MessageDefinition
+struct ActionDefinition {
+  package_name : String
+  action_name : String
+  goal : MessageDefinition
+  result : MessageDefinition
+  feedback : MessageDefinition
 }
 
 ///|

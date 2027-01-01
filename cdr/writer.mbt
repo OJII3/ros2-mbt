@@ -48,13 +48,13 @@ pub type WriterSink = (BytesView) -> Result[Unit, @errors.RosError]
 /// `to_bytes()` returns a complete ROS 2 serialized payload rather than only
 /// the serialized body. A sink writer streams its payload through `flush` and
 /// does not retain it for `to_bytes()`.
-pub struct Writer {
-  priv current : @buffer.Buffer
-  priv mut chunks : Array[Bytes]?
-  priv mut prefix_length : Int32
-  priv mut deferred_capacity : Int32
-  priv sink : WriterSink?
-  priv mut sink_error : @errors.RosError?
+struct Writer {
+  current : @buffer.Buffer
+  mut chunks : Array[Bytes]?
+  mut prefix_length : Int32
+  mut deferred_capacity : Int32
+  sink : WriterSink?
+  mut sink_error : @errors.RosError?
 }
 
 ///|
@@ -495,6 +495,7 @@ pub fn Writer::write_wstring(
 }
 
 ///|
+#trust_unsafe
 fn Writer::write_utf16_units(self : Writer, units : ArrayView[UInt16]) -> Unit {
   self.write_u32(units.length().reinterpret_as_uint())
   let length = units.length()

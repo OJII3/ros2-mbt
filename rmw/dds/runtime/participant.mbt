@@ -51,13 +51,13 @@ fn runtime_max_ddsi_participant_id(
 /// core state that contains no await point, so it never interleaves with the
 /// driver's datagram processing. Handle operations record outgoing datagrams
 /// in a FIFO outbox; the driver sends them in order.
-pub struct DdsParticipant {
-  priv shared : RuntimeShared
-  priv guid : @rtps_core.Guid
-  priv vendor : @rtps_core.VendorId
-  priv user_locator : @rtps_core.Locator
-  priv node_namespace : String
-  priv node_name : String
+struct DdsParticipant {
+  shared : RuntimeShared
+  guid : @rtps_core.Guid
+  vendor : @rtps_core.VendorId
+  user_locator : @rtps_core.Locator
+  node_namespace : String
+  node_name : String
 }
 
 ///|

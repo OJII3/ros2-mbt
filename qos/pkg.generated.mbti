@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/qos"
 
 import {
@@ -68,9 +68,7 @@ pub(all) enum QosLiveliness {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct QosMatchProfile {
-  // private fields
-}
+type QosMatchProfile
 pub fn QosMatchProfile::compatible_with(Self, Self) -> Bool
 pub fn QosMatchProfile::new(QosReliability, QosDurability, QosLiveliness, FixedArray[UInt16], @duration.DurationMatch, @duration.DurationMatch) -> Self
 

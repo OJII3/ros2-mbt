@@ -1,6 +1,6 @@
 ///|
-pub struct WStringMessage {
-  priv data : String
+struct WStringMessage {
+  data : String
 }
 
 ///|

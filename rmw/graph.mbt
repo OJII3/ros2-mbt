@@ -1,8 +1,8 @@
 ///|
 #derive(Eq, Debug)
-pub struct NodeInfo {
-  priv name : String
-  priv node_namespace : String
+struct NodeInfo {
+  name : String
+  node_namespace : String
 }
 
 ///|
@@ -33,9 +33,9 @@ pub fn NodeInfo::full_name(self : NodeInfo) -> String {
 
 ///|
 #derive(Eq, Debug)
-pub struct TopicInfo {
-  priv name : String
-  priv types : Array[String]
+struct TopicInfo {
+  name : String
+  types : Array[String]
 }
 
 ///|
@@ -55,9 +55,9 @@ pub fn TopicInfo::types(self : TopicInfo) -> Array[String] {
 
 ///|
 #derive(Eq, Debug)
-pub struct ServiceInfo {
-  priv name : String
-  priv types : Array[String]
+struct ServiceInfo {
+  name : String
+  types : Array[String]
 }
 
 ///|
@@ -98,15 +98,15 @@ fn endpoint_kind_rank(kind : EndpointKind) -> Int32 {
 /// Metadata for one discovered ROS topic endpoint (mirrors
 /// `rmw_topic_endpoint_info_t`).
 #derive(Eq, Debug)
-pub struct EndpointInfo {
-  priv node_name : String
-  priv node_namespace : String
-  priv kind : EndpointKind
-  priv name : String
-  priv type_name : String
-  priv type_hash : String
-  priv qos : Qos
-  priv gid : Bytes
+struct EndpointInfo {
+  node_name : String
+  node_namespace : String
+  kind : EndpointKind
+  name : String
+  type_name : String
+  type_hash : String
+  qos : Qos
+  gid : Bytes
 }
 
 ///|
@@ -181,15 +181,15 @@ pub fn EndpointInfo::gid(self : EndpointInfo) -> Bytes {
 /// two-endpoint service stores the reader GID first and the writer GID second,
 /// with matching QoS profiles at the same positions.
 #derive(Eq, Debug)
-pub struct ServiceEndpointInfo {
-  priv node_name : String
-  priv node_namespace : String
-  priv kind : EndpointKind
-  priv name : String
-  priv type_name : String
-  priv type_hash : String
-  priv endpoint_gids : Array[Bytes]
-  priv qos_profiles : Array[Qos]
+struct ServiceEndpointInfo {
+  node_name : String
+  node_namespace : String
+  kind : EndpointKind
+  name : String
+  type_name : String
+  type_hash : String
+  endpoint_gids : Array[Bytes]
+  qos_profiles : Array[Qos]
 }
 
 ///|
@@ -529,10 +529,10 @@ fn service_endpoint_has_gid(
 /// return deterministic, sorted snapshots; ties are broken by endpoint GID
 /// bytes. Collection methods return a new graph value and never mutate an
 /// existing snapshot.
-pub struct Graph {
-  priv nodes : Array[NodeInfo]
-  priv endpoints : Array[EndpointInfo]
-  priv service_endpoints : Array[ServiceEndpointInfo]
+struct Graph {
+  nodes : Array[NodeInfo]
+  endpoints : Array[EndpointInfo]
+  service_endpoints : Array[ServiceEndpointInfo]
 }
 
 ///|
@@ -643,13 +643,13 @@ pub fn Graph::remove_service_endpoint(
 ///
 /// Validation matches `Graph`: a rejected insertion leaves the
 /// builder unchanged and returns the same `InvalidArgument` error.
-pub struct GraphBuilder {
-  priv nodes : Array[NodeInfo]
-  priv node_slots : @moonbitlang/core/hashmap.HashMap[String, Int32]
-  priv endpoints : Array[EndpointInfo]
-  priv endpoint_slots : @moonbitlang/core/hashmap.HashMap[Bytes, Int32]
-  priv service_endpoints : Array[ServiceEndpointInfo?]
-  priv service_slots : @moonbitlang/core/hashmap.HashMap[Bytes, Int32]
+struct GraphBuilder {
+  nodes : Array[NodeInfo]
+  node_slots : @moonbitlang/core/hashmap.HashMap[String, Int32]
+  endpoints : Array[EndpointInfo]
+  endpoint_slots : @moonbitlang/core/hashmap.HashMap[Bytes, Int32]
+  service_endpoints : Array[ServiceEndpointInfo?]
+  service_slots : @moonbitlang/core/hashmap.HashMap[Bytes, Int32]
 }
 
 ///|

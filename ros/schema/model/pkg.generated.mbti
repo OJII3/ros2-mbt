@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/ros/schema/model"
 
 import {
@@ -20,17 +20,13 @@ pub fn validate_message_type_hash(String, String, String) -> Result[Unit, @error
 // Errors
 
 // Types and methods
-pub struct MessageSchema {
-  // private fields
-}
+type MessageSchema
 pub fn MessageSchema::definitions(Self) -> Array[SchemaMessage]
 pub fn MessageSchema::find(Self, @names.RosTypeIdentity) -> SchemaMessage?
 pub fn MessageSchema::root(Self) -> SchemaMessage
 
 #derive(Eq, @debug.Debug)
-pub struct SchemaMessage {
-  // private fields
-}
+type SchemaMessage
 pub fn SchemaMessage::equal(Self, Self) -> Bool
 pub fn SchemaMessage::fields(Self) -> Array[@compiler.MessageField]
 pub fn SchemaMessage::fields_view(Self) -> ArrayView[@compiler.MessageField]

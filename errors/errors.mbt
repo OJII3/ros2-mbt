@@ -29,12 +29,12 @@ pub(all) enum ErrorKind {
 /// compares kind, message, context, cause chain, and the text of any preserved
 /// MoonBit error.
 #derive(Eq, Debug)
-pub struct RosError {
-  priv kind : ErrorKind
-  priv message : String
-  priv context : String?
-  priv cause : RosError?
-  priv source : ErrorSource?
+struct RosError {
+  kind : ErrorKind
+  message : String
+  context : String?
+  cause : RosError?
+  source : ErrorSource?
 }
 
 ///|

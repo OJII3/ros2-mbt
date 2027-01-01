@@ -110,6 +110,7 @@ fn Header::write_to_array(
 }
 
 ///|
+#trust_unsafe
 pub fn Header::to_bytes(self : Header) -> Bytes {
   let bytes = FixedArray::make(HEADER_LENGTH, b'\x00')
   self.write_to_array(bytes, 0)
@@ -285,6 +286,7 @@ pub fn Submessage::payload(self : Submessage) -> BytesView {
 }
 
 ///|
+#trust_unsafe
 pub fn Submessage::to_bytes(
   self : Submessage,
 ) -> Result[Bytes, @errors.RosError] {

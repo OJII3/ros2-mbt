@@ -11,9 +11,9 @@
 /// closes. On the client side the same token is valid until its response is
 /// consumed, the request is cancelled or expires, or the client closes.
 #derive(Eq, Debug)
-pub struct ServiceRequest {
-  priv payload : Bytes
-  priv token : RequestToken
+struct ServiceRequest {
+  payload : Bytes
+  token : RequestToken
 }
 
 ///|

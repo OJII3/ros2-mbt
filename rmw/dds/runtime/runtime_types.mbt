@@ -8,10 +8,10 @@
 /// missed. `wait_after` returns as soon as the version differs from the given
 /// one or the signal is closed. `close` is idempotent and makes every later
 /// wait return immediately.
-pub struct ChangeSignal {
-  priv mut version : UInt64
-  priv changed : @async.Cond
-  priv mut closed : Bool
+struct ChangeSignal {
+  mut version : UInt64
+  changed : @async.Cond
+  mut closed : Bool
 }
 
 ///|
@@ -80,9 +80,9 @@ priv struct InboundDatagram {
 /// id of 0 denotes a participant-level failure such as a receive, send, or
 /// protocol error.
 #derive(Eq, Debug)
-pub struct EndpointErrorInfo {
-  priv entity_id : UInt64
-  priv error : @errors.RosError
+struct EndpointErrorInfo {
+  entity_id : UInt64
+  error : @errors.RosError
 }
 
 ///|

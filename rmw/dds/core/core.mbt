@@ -4,38 +4,38 @@
 /// the caller passes its current time in milliseconds, and the core expects the
 /// value to be monotonic across calls. The result of a call therefore depends
 /// only on its arguments and the current state, never on the calls before it.
-pub struct DdsCore {
-  priv config : DdsCoreConfig
-  priv engine : @rtps_discovery.DiscoveryEngine
-  priv discovery_graph : RosDiscoveryGraph
-  priv local_endpoints : Array[@rtps_discovery.SedpEndpointData]
-  priv publishers : Array[CorePublisher]
-  priv subscriptions : Array[CoreSubscription]
-  priv service_clients : Array[CoreServiceClient]
-  priv service_servers : Array[CoreServiceServer]
-  priv mut effects : Array[Effect]
-  priv mut events : Array[Event]
-  priv mut replayed_sedp : Array[CoreReplayedSedp]
-  priv mut next_effect_id : UInt64
-  priv pending_effects : Map[UInt64, CorePendingEffect]
-  priv mut pending_retries : Array[CorePendingRetry]
-  priv mut next_control_plan_id : UInt64
-  priv mut failed_effect_count : UInt64
-  priv mut last_effect_error : @errors.RosError?
-  priv mut next_id : UInt64
-  priv mut next_entity_key : UInt32
-  priv free_entity_ids : Array[UInt64]
-  priv free_entity_keys : Array[UInt32]
-  priv mut next_spdp_announce_ms : Int64?
-  priv mut started : Bool
-  priv mut closed : Bool
-  priv mut ros_node_namespace : String?
-  priv mut ros_node_name : String?
-  priv mut latest_graph_info : @rmw_dds_common.ParticipantEntitiesInfo?
-  priv mut graph_publication_core_id : UInt64?
-  priv mut graph_subscription_core_id : UInt64?
-  priv user_locators : Array[@rtps_core.Locator]
-  priv mut pending_unmatched : Array[CorePendingUserDatagram]
+struct DdsCore {
+  config : DdsCoreConfig
+  engine : @rtps_discovery.DiscoveryEngine
+  discovery_graph : RosDiscoveryGraph
+  local_endpoints : Array[@rtps_discovery.SedpEndpointData]
+  publishers : Array[CorePublisher]
+  subscriptions : Array[CoreSubscription]
+  service_clients : Array[CoreServiceClient]
+  service_servers : Array[CoreServiceServer]
+  mut effects : Array[Effect]
+  mut events : Array[Event]
+  mut replayed_sedp : Array[CoreReplayedSedp]
+  mut next_effect_id : UInt64
+  pending_effects : Map[UInt64, CorePendingEffect]
+  mut pending_retries : Array[CorePendingRetry]
+  mut next_control_plan_id : UInt64
+  mut failed_effect_count : UInt64
+  mut last_effect_error : @errors.RosError?
+  mut next_id : UInt64
+  mut next_entity_key : UInt32
+  free_entity_ids : Array[UInt64]
+  free_entity_keys : Array[UInt32]
+  mut next_spdp_announce_ms : Int64?
+  mut started : Bool
+  mut closed : Bool
+  mut ros_node_namespace : String?
+  mut ros_node_name : String?
+  mut latest_graph_info : @rmw_dds_common.ParticipantEntitiesInfo?
+  mut graph_publication_core_id : UInt64?
+  mut graph_subscription_core_id : UInt64?
+  user_locators : Array[@rtps_core.Locator]
+  mut pending_unmatched : Array[CorePendingUserDatagram]
 }
 
 ///|

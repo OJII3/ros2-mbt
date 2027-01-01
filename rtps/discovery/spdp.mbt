@@ -23,18 +23,18 @@ pub const ENTITYID_SPDP_BUILTIN_PARTICIPANT_WRITER : Byte = 0xC2
 pub const ENTITYID_SPDP_BUILTIN_PARTICIPANT_READER : Byte = 0xC7
 
 ///|
-pub struct SpdpParticipantData {
-  priv protocol_version : @core.ProtocolVersion
-  priv vendor_id : @core.VendorId
-  priv participant_guid : @core.Guid
-  priv domain_id : UInt32
-  priv lease_seconds : Int32
-  priv lease_nanoseconds : UInt32
-  priv builtin_endpoint_set : UInt32
-  priv metatraffic_unicast_locators : Array[@core.Locator]
-  priv metatraffic_multicast_locators : Array[@core.Locator]
-  priv default_unicast_locators : Array[@core.Locator]
-  priv default_multicast_locators : Array[@core.Locator]
+struct SpdpParticipantData {
+  protocol_version : @core.ProtocolVersion
+  vendor_id : @core.VendorId
+  participant_guid : @core.Guid
+  domain_id : UInt32
+  lease_seconds : Int32
+  lease_nanoseconds : UInt32
+  builtin_endpoint_set : UInt32
+  metatraffic_unicast_locators : Array[@core.Locator]
+  metatraffic_multicast_locators : Array[@core.Locator]
+  default_unicast_locators : Array[@core.Locator]
+  default_multicast_locators : Array[@core.Locator]
 }
 
 ///|

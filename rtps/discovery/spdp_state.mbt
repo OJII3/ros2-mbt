@@ -1,13 +1,13 @@
 ///|
 /// I/O-free SPDP state. Times are nondecreasing milliseconds in the caller's
 /// clock; finite leases expire at (and after) their absolute deadline.
-pub struct SpdpState {
-  priv local_participant : SpdpParticipantData
-  priv participants : Array[SpdpRemoteParticipant]
+struct SpdpState {
+  local_participant : SpdpParticipantData
+  participants : Array[SpdpRemoteParticipant]
 }
 
 ///|
-struct SpdpRemoteParticipant {
+priv struct SpdpRemoteParticipant {
   participant : SpdpParticipantData
   deadline : Int64?
 }

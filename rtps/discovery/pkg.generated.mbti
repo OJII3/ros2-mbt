@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/rtps/discovery"
 
 import {
@@ -132,9 +132,7 @@ pub(all) struct DiscoveryEndpointConfig {
   first_sequence_number : Int64
 }
 
-pub struct DiscoveryEngine {
-  // private fields
-}
+type DiscoveryEngine
 pub fn DiscoveryEngine::advance(Self, Int64) -> DiscoveryEffects
 pub fn DiscoveryEngine::announce_sedp(Self, SedpEndpointData, Array[SpdpParticipantData], Bool) -> Result[Array[DiscoveryOutput], DiscoverySendFailure]
 pub fn DiscoveryEngine::announce_spdp(Self, Bool) -> Result[Array[DiscoveryOutput], @errors.RosError]
@@ -154,9 +152,7 @@ pub(all) enum DiscoveryEvent {
   ParticipantRemoved(@core.Guid)
 }
 
-pub struct DiscoveryGraph {
-  // private fields
-}
+type DiscoveryGraph
 pub fn DiscoveryGraph::find_publications(Self, String, String) -> Array[SedpEndpointData]
 pub fn DiscoveryGraph::find_subscriptions(Self, String, String) -> Array[SedpEndpointData]
 pub fn DiscoveryGraph::ingest(Self, DiscoveryEvent) -> Unit
@@ -199,9 +195,7 @@ pub(all) struct DiscoverySendFailure {
   error : @errors.RosError
 }
 
-pub struct DiscoverySender {
-  // private fields
-}
+type DiscoverySender
 pub fn DiscoverySender::announce_sedp(Self, SedpEndpointData, Array[SpdpParticipantData], Bool) -> Result[Array[DiscoveryOutput], DiscoverySendFailure]
 pub fn DiscoverySender::announce_spdp(Self, Bool) -> Result[Array[DiscoveryOutput], @errors.RosError]
 pub fn DiscoverySender::forget_remote_participant(Self, @core.GuidPrefix) -> Unit
@@ -213,17 +207,13 @@ pub fn DiscoverySender::replay_sedp(Self, SpdpParticipantData) -> Result[Array[D
 pub fn DiscoverySender::retransmit_acknack(Self, @core.GuidPrefix, @core.AckNackSubmessage, @core.Locator) -> Result[Array[DiscoveryOutput], @errors.RosError]
 pub fn DiscoverySender::retransmit_nackfrag(Self, @core.GuidPrefix, @core.NackFragSubmessage, @core.Locator) -> Result[Array[DiscoveryOutput], @errors.RosError]
 
-type DiscoveryWriter
-
 pub(all) enum ParticipantEvent {
   Participant(SpdpParticipantData)
   ParticipantRemoved(@core.Guid)
 }
 
 #derive(Eq, @debug.Debug)
-pub struct SedpEndpointData {
-  // private fields
-}
+type SedpEndpointData
 pub fn SedpEndpointData::add_multicast_locator(Self, @core.Locator) -> Unit
 pub fn SedpEndpointData::add_parameter(Self, @core.Parameter) -> Unit
 pub fn SedpEndpointData::add_unicast_locator(Self, @core.Locator) -> Unit
@@ -269,9 +259,7 @@ pub fn SedpEndpointKind::not_equal(Self, Self) -> Bool
 pub fn SedpEndpointKind::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
-pub struct SedpQos {
-  // private fields
-}
+type SedpQos
 pub fn SedpQos::best_effort(depth? : Int32) -> Self
 pub fn SedpQos::compatible_with(Self, Self) -> Bool
 pub fn SedpQos::compatible_with_peer(Self, Self, SedpQosOrigin, SedpQosOrigin) -> Bool
@@ -313,9 +301,7 @@ pub(all) enum SedpQosOrigin {
   Remote
 }
 
-pub struct SpdpParticipantData {
-  // private fields
-}
+type SpdpParticipantData
 pub fn SpdpParticipantData::add_default_multicast(Self, @core.Locator) -> Unit
 pub fn SpdpParticipantData::add_default_unicast(Self, @core.Locator) -> Unit
 pub fn SpdpParticipantData::add_metatraffic_multicast(Self, @core.Locator) -> Unit
@@ -342,11 +328,7 @@ pub fn SpdpParticipantData::to_message(Self, @core.EntityId, @core.EntityId, Int
 pub fn SpdpParticipantData::to_parameter_list(Self) -> @core.ParameterList
 pub fn SpdpParticipantData::vendor_id(Self) -> @core.VendorId
 
-type SpdpRemoteParticipant
-
-pub struct SpdpState {
-  // private fields
-}
+type SpdpState
 pub fn SpdpState::expire(Self, Int64) -> (Self, Array[ParticipantEvent])
 pub fn SpdpState::new(SpdpParticipantData) -> Self
 pub fn SpdpState::next_deadline(Self) -> Int64?

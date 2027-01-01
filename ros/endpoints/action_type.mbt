@@ -132,15 +132,15 @@ pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionType::decode_result(
 /// the action protocol wraps them in generated request, response,
 /// `FeedbackMessage`, and `GoalStatusArray` types whose hashes cannot be derived
 /// from the payload descriptors alone.
-pub struct RosActionTypeHashes {
-  priv send_goal_request : @names.RosTypeHash
-  priv send_goal_response : @names.RosTypeHash
-  priv get_result_request : @names.RosTypeHash
-  priv get_result_response : @names.RosTypeHash
-  priv cancel_goal_request : @names.RosTypeHash
-  priv cancel_goal_response : @names.RosTypeHash
-  priv feedback : @names.RosTypeHash
-  priv status : @names.RosTypeHash
+struct RosActionTypeHashes {
+  send_goal_request : @names.RosTypeHash
+  send_goal_response : @names.RosTypeHash
+  get_result_request : @names.RosTypeHash
+  get_result_response : @names.RosTypeHash
+  cancel_goal_request : @names.RosTypeHash
+  cancel_goal_response : @names.RosTypeHash
+  feedback : @names.RosTypeHash
+  status : @names.RosTypeHash
 }
 
 ///|

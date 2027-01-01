@@ -1,9 +1,9 @@
 ///|
-pub struct BagTopic {
-  priv name : String
-  priv type_name : String
-  priv type_hash : String
-  priv qos_profiles : Array[String]
+struct BagTopic {
+  name : String
+  type_name : String
+  type_hash : String
+  qos_profiles : Array[String]
 }
 
 ///|
@@ -15,28 +15,28 @@ priv struct BagMessageEntry {
 }
 
 ///|
-pub struct BagCatalog {
-  priv topics : Array[BagTopic]
-  priv first_log_time_ns : UInt64?
-  priv messages : Array[BagMessageEntry]
-  priv message_count : UInt64
-  priv message_start_time_ns : UInt64?
-  priv message_end_time_ns : UInt64?
-  priv topic_message_counts : Array[UInt64]
+struct BagCatalog {
+  topics : Array[BagTopic]
+  first_log_time_ns : UInt64?
+  messages : Array[BagMessageEntry]
+  message_count : UInt64
+  message_start_time_ns : UInt64?
+  message_end_time_ns : UInt64?
+  topic_message_counts : Array[UInt64]
 }
 
 ///|
-pub struct BagMessage {
-  priv topic_name : String
-  priv log_time_ns : UInt64
-  priv payload : BytesView
+struct BagMessage {
+  topic_name : String
+  log_time_ns : UInt64
+  payload : BytesView
 }
 
 ///|
-pub struct BagTopicSelection {
-  priv all : Bool
-  priv names : Set[String]
-  priv topics : Array[BagTopic]
+struct BagTopicSelection {
+  all : Bool
+  names : Set[String]
+  topics : Array[BagTopic]
 }
 
 ///|
@@ -705,14 +705,14 @@ fn valid_ros_message_type(type_name : String) -> Bool {
 /// `BagRecording::open_source`, which reopen the recorded path and verify its
 /// recorded size and modification time. The source owns the open file handle
 /// and closes it on EOF or `close`.
-pub struct McapMessageSource {
-  priv handle : @fs.File
-  priv catalog : BagCatalog
-  priv selection : BagTopicSelection
-  priv mut next_index : Int32
-  priv mut closed : Bool
-  priv mut exhausted : Bool
-  priv mut payload_bytes_read : UInt64
+struct McapMessageSource {
+  handle : @fs.File
+  catalog : BagCatalog
+  selection : BagTopicSelection
+  mut next_index : Int32
+  mut closed : Bool
+  mut exhausted : Bool
+  mut payload_bytes_read : UInt64
 }
 
 ///|

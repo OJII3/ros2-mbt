@@ -42,16 +42,16 @@ pub fn contains_supported_data_representation(xs : FixedArray[UInt16]) -> Bool {
 /// model and raw SEDP QoS parameters are judged by the same rule. Durations are
 /// signed seconds and nanoseconds so that a raw SEDP duration with negative
 /// seconds fails the same rule as a malformed RMW duration.
-pub struct QosFields {
-  priv reliability : UInt32
-  priv durability : UInt32
-  priv history : UInt32
-  priv depth : Int32
-  priv liveliness : UInt32
-  priv deadline : (Int64, Int64)
-  priv lifespan : (Int64, Int64)
-  priv liveliness_lease : (Int64, Int64)
-  priv data_representation : FixedArray[UInt16]
+struct QosFields {
+  reliability : UInt32
+  durability : UInt32
+  history : UInt32
+  depth : Int32
+  liveliness : UInt32
+  deadline : (Int64, Int64)
+  lifespan : (Int64, Int64)
+  liveliness_lease : (Int64, Int64)
+  data_representation : FixedArray[UInt16]
 }
 
 ///|

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/transport/runtime"
 
 import {
@@ -24,9 +24,7 @@ pub fn take_node_endpoint_errors(RosNode) -> Array[@OJII3/ros2-mbt/rmw/dds/runti
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub struct CallbackError {
-  // private fields
-}
+type CallbackError
 pub fn CallbackError::error(Self) -> @errors.RosError
 pub fn CallbackError::node_name(Self) -> String
 pub fn CallbackError::node_namespace(Self) -> String
@@ -46,9 +44,7 @@ pub(all) enum CallbackErrorSource {
   Service(String)
 }
 
-pub struct Executor {
-  // private fields
-}
+type Executor
 pub fn Executor::add_handler(Self, RosExecutorHandler) -> Result[Unit, @errors.RosError]
 pub fn Executor::add_node(Self, RosNode) -> Result[Unit, @errors.RosError]
 pub fn[Req, Res] Executor::add_service_handler(Self, RosServiceServer, @endpoints.RosServiceType[Req, Res], async (Req) -> Result[Res, @errors.RosError]) -> Result[Unit, @errors.RosError]
@@ -61,9 +57,7 @@ pub fn Executor::shutdown(Self) -> Unit
 pub async fn Executor::spin(Self) -> Result[Unit, @errors.RosError]
 pub fn Executor::take_callback_errors(Self) -> Array[CallbackError]
 
-pub struct RosActionClient {
-  // private fields
-}
+type RosActionClient
 pub fn RosActionClient::action(Self) -> @endpoints.RosAction
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::cancel_goal(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg], RosActionGoalHandle) -> Result[@action_msgs.RosCancelGoalResponse, @errors.RosError]
 pub fn RosActionClient::close(Self) -> Result[Unit, @errors.RosError]
@@ -83,15 +77,11 @@ pub async fn RosActionClient::request_send_goal_payload(Self, Bytes) -> Result[B
 pub async fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionClient::send_goal(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg], Bytes, GoalMsg) -> Result[RosActionGoalHandle, @errors.RosError]
 pub async fn RosActionClient::send_goal_payload(Self, Bytes, Bytes) -> Result[RosActionGoalHandle, @errors.RosError]
 
-pub struct RosActionGoalHandle {
-  // private fields
-}
+type RosActionGoalHandle
 pub fn RosActionGoalHandle::accepted(Self) -> Bool
 pub fn RosActionGoalHandle::goal_id(Self) -> Bytes
 
-pub struct RosActionGoalTable {
-  // private fields
-}
+type RosActionGoalTable
 pub fn RosActionGoalTable::clear(Self) -> Unit
 pub fn RosActionGoalTable::length(Self) -> Int32
 pub fn RosActionGoalTable::new() -> Self
@@ -100,28 +90,20 @@ pub fn RosActionGoalTable::status(Self, Bytes) -> Int32?
 pub fn RosActionGoalTable::transition(Self, Bytes, Int32) -> Result[Unit, @errors.RosError]
 pub fn RosActionGoalTable::validate(Self, Bytes, Int32) -> Result[Unit, @errors.RosError]
 
-pub struct RosActionResult[ResultMsg] {
-  // private fields
-}
+type RosActionResult[ResultMsg]
 pub fn[ResultMsg] RosActionResult::result(Self[ResultMsg]) -> ResultMsg
 pub fn[ResultMsg] RosActionResult::status(Self[ResultMsg]) -> Int32
 pub fn[ResultMsg] RosActionResult::succeeded(Self[ResultMsg]) -> Bool
 
-pub struct RosActionSendGoalPayload {
-  // private fields
-}
+type RosActionSendGoalPayload
 pub fn RosActionSendGoalPayload::goal_id(Self) -> Bytes
 pub fn RosActionSendGoalPayload::goal_payload(Self) -> Bytes
 
-pub struct RosActionSendGoalRequest[GoalMsg] {
-  // private fields
-}
+type RosActionSendGoalRequest[GoalMsg]
 pub fn[GoalMsg] RosActionSendGoalRequest::goal(Self[GoalMsg]) -> GoalMsg
 pub fn[GoalMsg] RosActionSendGoalRequest::goal_id(Self[GoalMsg]) -> Bytes
 
-pub struct RosActionServer {
-  // private fields
-}
+type RosActionServer
 pub fn RosActionServer::action(Self) -> @endpoints.RosAction
 pub fn RosActionServer::close(Self) -> Result[Unit, @errors.RosError]
 pub fn RosActionServer::goal_status(Self, Bytes) -> Int32?
@@ -138,15 +120,11 @@ pub fn RosActionServer::take_get_result_request_payload(Self) -> Result[(Bytes, 
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosActionServer::take_send_goal_request(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg]) -> Result[(RosActionSendGoalRequest[GoalMsg], @rmw.RequestToken)?, @errors.RosError]
 pub fn RosActionServer::take_send_goal_request_payload(Self) -> Result[(RosActionSendGoalPayload, @rmw.RequestToken)?, @errors.RosError]
 
-pub struct RosExecutorHandler {
-  // private fields
-}
+type RosExecutorHandler
 pub fn RosExecutorHandler::name(Self) -> String
 pub fn RosExecutorHandler::new(String, async () -> Result[Bool, @errors.RosError]) -> Self
 
-pub struct RosNode {
-  // private fields
-}
+type RosNode
 pub async fn RosNode::close(Self) -> Result[Unit, @errors.RosError]
 pub fn RosNode::create_action_client(Self, @endpoints.RosAction, @endpoints.RosActionTypeHashes, timeout_ms? : Int32) -> Result[RosActionClient, @errors.RosError]
 pub fn[GoalMsg, ResultMsg, FeedbackMsg] RosNode::create_action_client_for(Self, @endpoints.RosActionType[GoalMsg, ResultMsg, FeedbackMsg], @endpoints.RosActionTypeHashes, timeout_ms? : Int32) -> Result[RosActionClient, @errors.RosError]
@@ -165,9 +143,7 @@ pub fn RosNode::create_timer(Self, Int32, async () -> Result[Unit, @errors.RosEr
 pub fn RosNode::graph(Self) -> @rmw.Graph
 pub async fn RosNode::new(String, String) -> Result[Self, @errors.RosError]
 
-pub struct RosNodePublisher[T] {
-  // private fields
-}
+type RosNodePublisher[T]
 pub fn[T] RosNodePublisher::cancel(Self[T]) -> Result[Unit, @errors.RosError]
 pub fn[T] RosNodePublisher::is_active(Self[T]) -> Bool
 pub fn[T] RosNodePublisher::pending_sample_count(Self[T]) -> Result[Int32, @errors.RosError]
@@ -179,9 +155,7 @@ pub fn[T] RosNodePublisher::topic_name(Self[T]) -> String
 pub fn[T] RosNodePublisher::type_hash(Self[T]) -> String
 pub fn[T] RosNodePublisher::type_name(Self[T]) -> String
 
-pub struct RosParameterClient {
-  // private fields
-}
+type RosParameterClient
 pub fn RosParameterClient::close(Self) -> Result[Unit, @errors.RosError]
 pub async fn RosParameterClient::describe_parameter(Self, String) -> Result[@rcl_interfaces.RosParameterDescriptor, @errors.RosError]
 pub async fn RosParameterClient::describe_parameters(Self, Array[String]) -> Result[Array[@rcl_interfaces.RosParameterDescriptor], @errors.RosError]
@@ -200,9 +174,7 @@ pub async fn RosParameterClient::set_parameter_atomically(Self, String, @rcl_int
 pub async fn RosParameterClient::set_parameters(Self, Array[(String, @rcl_interfaces.RosParameterValue)]) -> Result[Array[@rcl_interfaces.RosParameterSetResult], @errors.RosError]
 pub async fn RosParameterClient::set_parameters_atomically(Self, Array[(String, @rcl_interfaces.RosParameterValue)]) -> Result[@rcl_interfaces.RosParameterSetResult, @errors.RosError]
 
-pub struct RosServiceClient {
-  // private fields
-}
+type RosServiceClient
 pub async fn[Req, Res] RosServiceClient::call(Self, @endpoints.RosServiceType[Req, Res], Req) -> Result[Res, @errors.RosError]
 pub fn RosServiceClient::cancel_request(Self, @rmw.RequestToken) -> Result[Unit, @errors.RosError]
 pub fn RosServiceClient::close(Self) -> Result[Unit, @errors.RosError]
@@ -214,9 +186,7 @@ pub fn RosServiceClient::service(Self) -> @endpoints.RosService
 pub fn RosServiceClient::service_name(Self) -> String
 pub fn RosServiceClient::type_name(Self) -> String
 
-pub struct RosServiceServer {
-  // private fields
-}
+type RosServiceServer
 pub fn RosServiceServer::close(Self) -> Result[Unit, @errors.RosError]
 pub fn RosServiceServer::discard_request(Self, @rmw.RequestToken) -> Result[Unit, @errors.RosError]
 pub fn RosServiceServer::is_open(Self) -> Bool
@@ -231,9 +201,7 @@ pub fn RosServiceServer::take_request(Self) -> Result[(Bytes, @rmw.RequestToken)
 pub fn[Req, Res] RosServiceServer::take_request_for(Self, @endpoints.RosServiceType[Req, Res]) -> Result[(Req, @rmw.RequestToken)?, @errors.RosError]
 pub fn RosServiceServer::type_name(Self) -> String
 
-pub struct RosSubscriptionHandle {
-  // private fields
-}
+type RosSubscriptionHandle
 pub fn RosSubscriptionHandle::cancel(Self) -> Result[Unit, @errors.RosError]
 pub fn RosSubscriptionHandle::is_active(Self) -> Bool
 pub fn RosSubscriptionHandle::qos(Self) -> @rmw.Qos
@@ -242,9 +210,7 @@ pub fn RosSubscriptionHandle::topic_name(Self) -> String
 pub fn RosSubscriptionHandle::type_hash(Self) -> String
 pub fn RosSubscriptionHandle::type_name(Self) -> String
 
-pub struct RosTimerHandle {
-  // private fields
-}
+type RosTimerHandle
 pub fn RosTimerHandle::cancel(Self) -> Result[Unit, @errors.RosError]
 pub fn RosTimerHandle::is_active(Self) -> Bool
 

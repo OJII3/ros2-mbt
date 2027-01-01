@@ -394,6 +394,7 @@ fn decode_primitive(
 }
 
 ///|
+#trust_unsafe
 fn decode_primitive_array(
   scalar_type : ScalarType,
   string_bound : Int32?,

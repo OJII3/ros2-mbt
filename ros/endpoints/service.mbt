@@ -1,14 +1,14 @@
 ///|
 #derive(Eq, Debug)
-pub struct RosService {
-  priv ros_name : @names.RosName
-  priv service_identity : @names.RosTypeIdentity
-  priv request_identity : @names.RosTypeIdentity
-  priv response_identity : @names.RosTypeIdentity
-  priv dds_request_name : String
-  priv dds_response_name : String
-  priv dds_request_type_name : String
-  priv dds_response_type_name : String
+struct RosService {
+  ros_name : @names.RosName
+  service_identity : @names.RosTypeIdentity
+  request_identity : @names.RosTypeIdentity
+  response_identity : @names.RosTypeIdentity
+  dds_request_name : String
+  dds_response_name : String
+  dds_request_type_name : String
+  dds_response_type_name : String
 }
 
 ///|

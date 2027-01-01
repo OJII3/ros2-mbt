@@ -82,6 +82,7 @@ pub fn EntityId::kind(self : EntityId) -> Byte {
 }
 
 ///|
+#trust_unsafe
 pub fn EntityId::to_bytes(self : EntityId) -> Bytes {
   let bytes = FixedArray::make(4, b'\x00')
   bytes.blit_from_bytes(0, self.key, 0, 3)

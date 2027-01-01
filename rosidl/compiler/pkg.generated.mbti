@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/rosidl/compiler"
 
 import {
@@ -25,9 +25,7 @@ pub fn parse_service(String, String, String, nested_types? : Array[MessageTypeRe
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub struct ActionDefinition {
-  // private fields
-}
+type ActionDefinition
 pub fn ActionDefinition::action_name(Self) -> String
 pub fn ActionDefinition::equal(Self, Self) -> Bool
 pub fn ActionDefinition::feedback(Self) -> MessageDefinition
@@ -40,9 +38,7 @@ pub fn ActionDefinition::result(Self) -> MessageDefinition
 pub fn ActionDefinition::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
-pub struct MessageConstant {
-  // private fields
-}
+type MessageConstant
 pub fn MessageConstant::equal(Self, Self) -> Bool
 pub fn MessageConstant::name(Self) -> String
 pub fn MessageConstant::new(String, String, String) -> Self
@@ -52,9 +48,7 @@ pub fn MessageConstant::type_name(Self) -> String
 pub fn MessageConstant::value(Self) -> String
 
 #derive(Eq, @debug.Debug)
-pub struct MessageDefinition {
-  // private fields
-}
+type MessageDefinition
 pub fn MessageDefinition::constants(Self) -> Array[MessageConstant]
 pub fn MessageDefinition::equal(Self, Self) -> Bool
 pub fn MessageDefinition::fields(Self) -> Array[MessageField]
@@ -70,9 +64,7 @@ pub fn MessageDefinition::type_name(Self) -> String
 pub fn MessageDefinition::with_constants(Self, Array[MessageConstant]) -> Result[Self, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
-pub struct MessageField {
-  // private fields
-}
+type MessageField
 pub fn MessageField::collection(Self) -> MessageFieldCollection
 pub fn MessageField::default_value(Self) -> String?
 pub fn MessageField::equal(Self, Self) -> Bool
@@ -100,9 +92,7 @@ pub fn MessageFieldCollection::sequence_bound(Self) -> Int32?
 pub fn MessageFieldCollection::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
-pub struct MessageImport {
-  // private fields
-}
+type MessageImport
 pub fn MessageImport::equal(Self, Self) -> Bool
 pub fn MessageImport::moon_alias(Self) -> String
 pub fn MessageImport::moon_package_path(Self) -> String
@@ -113,9 +103,7 @@ pub fn MessageImport::to_repr(Self) -> @debug.Repr
 pub fn MessageImport::with_moon_alias(Self, String) -> Result[Self, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
-pub struct MessageSource {
-  // private fields
-}
+type MessageSource
 pub fn MessageSource::equal(Self, Self) -> Bool
 pub fn MessageSource::interface_namespace(Self) -> String
 pub fn MessageSource::new(String, String, String, String) -> Result[Self, @errors.RosError]
@@ -126,9 +114,7 @@ pub fn MessageSource::to_repr(Self) -> @debug.Repr
 pub fn MessageSource::type_name(Self) -> String
 
 #derive(Eq, @debug.Debug)
-pub struct MessageTypeReference {
-  // private fields
-}
+type MessageTypeReference
 pub fn MessageTypeReference::equal(Self, Self) -> Bool
 pub fn MessageTypeReference::moon_name(Self) -> String
 pub fn MessageTypeReference::new(String) -> Self
@@ -137,9 +123,7 @@ pub fn MessageTypeReference::ros_name(Self) -> String
 pub fn MessageTypeReference::to_repr(Self) -> @debug.Repr
 pub fn MessageTypeReference::with_moon_name(Self, String) -> Result[Self, @errors.RosError]
 
-pub struct MessageWorkspace {
-  // private fields
-}
+type MessageWorkspace
 pub fn MessageWorkspace::add_import(Self, MessageImport) -> Result[Unit, @errors.RosError]
 pub fn MessageWorkspace::add_source(Self, MessageSource) -> Result[Unit, @errors.RosError]
 pub fn MessageWorkspace::dependency_order(Self, String, String) -> Result[Array[MessageSource], @errors.RosError]
@@ -156,9 +140,7 @@ pub fn MessageWorkspace::type_hash(Self, String, String, String) -> Result[Strin
 pub fn MessageWorkspace::type_hash_for_definition(Self, MessageDefinition) -> Result[String, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
-pub struct ServiceDefinition {
-  // private fields
-}
+type ServiceDefinition
 pub fn ServiceDefinition::equal(Self, Self) -> Bool
 pub fn ServiceDefinition::generate_moonbit(Self) -> Result[String, @errors.RosError]
 pub fn ServiceDefinition::new(String, String, MessageDefinition, MessageDefinition) -> Result[Self, @errors.RosError]

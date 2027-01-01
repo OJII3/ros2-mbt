@@ -58,13 +58,13 @@ priv enum DiscoverySpdpAnnouncement {
 ///|
 /// Callers supply nondecreasing milliseconds and decoded messages; no socket,
 /// clock, or async task is retained here.
-pub struct DiscoveryEngine {
-  priv policy : DiscoveryPolicy
-  priv participant : SpdpParticipantData
-  priv reader_id : @core.EntityId
-  priv writer_id : @core.EntityId
-  priv sender : DiscoverySender
-  priv mut state : DiscoveryEngineBookkeeping
+struct DiscoveryEngine {
+  policy : DiscoveryPolicy
+  participant : SpdpParticipantData
+  reader_id : @core.EntityId
+  writer_id : @core.EntityId
+  sender : DiscoverySender
+  mut state : DiscoveryEngineBookkeeping
 }
 
 ///|

@@ -1,10 +1,10 @@
 ///|
 #derive(Eq, Debug)
-pub struct RosTopic {
-  priv ros_name : @names.RosName
-  priv type_identity : @names.RosTypeIdentity
-  priv dds_name : String
-  priv dds_type_name : String
+struct RosTopic {
+  ros_name : @names.RosName
+  type_identity : @names.RosTypeIdentity
+  dds_name : String
+  dds_type_name : String
 }
 
 ///|

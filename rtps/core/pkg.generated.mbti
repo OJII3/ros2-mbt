@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "OJII3/ros2-mbt/rtps/core"
 
 import {
@@ -301,9 +301,7 @@ pub fn DataFragSubmessage::with_inline_qos(Self, Bytes) -> Self
 pub fn DataFragSubmessage::writer_id(Self) -> EntityId
 pub fn DataFragSubmessage::writer_sequence_number(Self) -> Int64
 
-pub struct DataReaderState {
-  // private fields
-}
+type DataReaderState
 pub fn DataReaderState::handle_message(Self, Message) -> Result[DataSubmessage?, @errors.RosError]
 pub fn DataReaderState::incoming_sample_upper_bound(Self, Message) -> Int32
 pub fn DataReaderState::new(RtpsReaderStateConfig) -> Self
@@ -343,9 +341,7 @@ pub fn DataSubmessage::with_status_info(Self, UInt32) -> Self
 pub fn DataSubmessage::writer_id(Self) -> EntityId
 pub fn DataSubmessage::writer_sequence_number(Self) -> Int64
 
-pub struct DataWriterState {
-  // private fields
-}
+type DataWriterState
 pub fn DataWriterState::commit_write(Self) -> Unit
 pub fn DataWriterState::commit_write_at(Self, Int64) -> Result[Unit, @errors.RosError]
 pub fn DataWriterState::messages_for_write(Self, BytesView, timestamp_ns? : Int64) -> Result[Array[Message], @errors.RosError]
@@ -544,9 +540,7 @@ pub fn Locator::to_repr(Self) -> @debug.Repr
 pub fn Locator::udp_v4(Bytes, UInt32) -> Result[Self, @errors.RosError]
 
 #derive(Eq, @debug.Debug)
-pub struct Message {
-  // private fields
-}
+type Message
 pub fn Message::add(Self, Submessage) -> Unit
 pub fn Message::destination_contexts(Self) -> Result[Array[GuidPrefix?], @errors.RosError]
 pub fn Message::equal(Self, Self) -> Bool
@@ -600,9 +594,7 @@ pub fn Parameter::not_equal(Self, Self) -> Bool
 pub fn Parameter::to_repr(Self) -> @debug.Repr
 pub fn Parameter::value(Self) -> Bytes
 
-pub struct ParameterList {
-  // private fields
-}
+type ParameterList
 pub fn ParameterList::add(Self, Parameter) -> Unit
 pub fn ParameterList::from_bytes(Bytes) -> Result[(Self, Int32), @errors.RosError]
 pub fn ParameterList::from_cdr_bytes(Bytes) -> Result[Self, @errors.RosError]
@@ -628,9 +620,7 @@ pub(all) enum ReliableDataAcceptance {
   Duplicate
 }
 
-pub struct ReliableDataReader {
-  // private fields
-}
+type ReliableDataReader
 pub fn ReliableDataReader::accept_best_effort_fragment(Self, DataFragSubmessage) -> Result[DataSubmessage?, @errors.RosError]
 pub fn ReliableDataReader::accept_data(Self, DataSubmessage) -> Result[ReliableDataAcceptance, @errors.RosError]
 pub fn ReliableDataReader::accept_data_frag(Self, DataFragSubmessage) -> Result[DataSubmessage?, @errors.RosError]
@@ -658,9 +648,7 @@ pub fn ReliableDataReader::retained_sample_count(Self) -> Int32
 pub fn ReliableDataReader::sample_count(Self) -> Int32
 pub fn ReliableDataReader::writer_id(Self) -> EntityId
 
-pub struct ReliableDataWriterState {
-  // private fields
-}
+type ReliableDataWriterState
 pub fn ReliableDataWriterState::commit_control_plan(Self, ReliableWriterControlPlan) -> Result[Unit, @errors.RosError]
 pub fn ReliableDataWriterState::commit_heartbeat(Self) -> Unit
 pub fn ReliableDataWriterState::commit_write(Self, ReliablePreparedWrite) -> Result[Unit, @errors.RosError]
@@ -714,43 +702,31 @@ pub(all) struct ReliableDataWriterStateConfig {
 }
 pub fn ReliableDataWriterStateConfig::new(GuidPrefix, VendorId, EntityId, EntityId, Int64) -> Self
 
-pub struct ReliableFragmentedSample {
-  // private fields
-}
+type ReliableFragmentedSample
 
-pub struct ReliablePreparedWrite {
-  // private fields
-}
+type ReliablePreparedWrite
 pub fn ReliablePreparedWrite::data(Self) -> DataSubmessage
 pub fn ReliablePreparedWrite::fragment_count(Self) -> Int32
 pub fn ReliablePreparedWrite::fragmented(Self) -> Bool
 pub fn ReliablePreparedWrite::sample_identity(Self, GuidPrefix) -> Result[SampleIdentity, @errors.RosError]
 pub fn ReliablePreparedWrite::sequence_number(Self) -> Int64
 
-pub struct ReliableReaderControlPlan {
-  // private fields
-}
+type ReliableReaderControlPlan
 pub fn ReliableReaderControlPlan::acknacks(Self) -> Array[AckNackSubmessage]
 pub fn ReliableReaderControlPlan::is_empty(Self) -> Bool
 pub fn ReliableReaderControlPlan::nackfrags(Self) -> Array[NackFragSubmessage]
 
-pub struct ReliableReaderSessionOutcome {
-  // private fields
-}
+type ReliableReaderSessionOutcome
 pub fn ReliableReaderSessionOutcome::accepted_heartbeats(Self) -> Array[(HeartbeatSubmessage, Locator)]
 pub fn ReliableReaderSessionOutcome::control_messages(Self) -> Array[Message]
 pub fn ReliableReaderSessionOutcome::error(Self) -> @errors.RosError?
 
-pub struct ReliableReaderSessionPlan {
-  // private fields
-}
+type ReliableReaderSessionPlan
 pub fn ReliableReaderSessionPlan::accepted_heartbeats(Self) -> Array[(HeartbeatSubmessage, Locator)]
 pub fn ReliableReaderSessionPlan::control_messages(Self) -> Array[Message]
 pub fn ReliableReaderSessionPlan::error(Self) -> @errors.RosError?
 
-pub struct ReliableReaderSessionState {
-  // private fields
-}
+type ReliableReaderSessionState
 pub fn ReliableReaderSessionState::commit_plan(Self, ReliableReaderSessionPlan) -> Unit
 pub fn ReliableReaderSessionState::destinations(Self) -> Array[Locator]
 pub fn ReliableReaderSessionState::drain_pending_samples(Self) -> Array[(DataSubmessage, Locator)]
@@ -773,9 +749,7 @@ pub(all) struct ReliableReaderSessionStateConfig {
   destinations : Array[Locator]
 }
 
-pub struct ReliableWriterControlPlan {
-  // private fields
-}
+type ReliableWriterControlPlan
 pub fn ReliableWriterControlPlan::handled(Self) -> Bool
 pub fn ReliableWriterControlPlan::messages(Self) -> Array[Message]
 
