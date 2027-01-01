@@ -5,7 +5,7 @@ const DEFAULT_BRIDGE_PATH : String = "/interop"
 const DEFAULT_BRIDGE_NAMESPACE : String = "ros2"
 
 ///|
-const DEFAULT_BRIDGE_FORMAT : String = "json"
+const DEFAULT_BRIDGE_FORMAT : String = "cdr"
 
 ///|
 const DEFAULT_BRIDGE_DISCOVERY_MS : String = "1000"
@@ -91,7 +91,7 @@ fn bridge_command() -> @argparse.Command {
         "track",
         about="MoQ track to forward to ROS; repeat --track for multiple tracks.",
       ),
-      OptionArg("format", about="ROS-to-MoQ payload format: json or cdr.", default_values=[
+      OptionArg("format", about="ROS-to-MoQ payload format: cdr or json.", default_values=[
         DEFAULT_BRIDGE_FORMAT,
       ]),
       OptionArg(

@@ -188,24 +188,26 @@ moon run --release --target native src/cmd/relay_server -- \
 FP=$(curl -fsS http://127.0.0.1:8080/certificate.sha256)
 ```
 
-Forward ROS topics to MoQ as JSON. Each ROS topic maps to one MoQ track in the
-configured namespace: `/chatter` becomes namespace `ros2`, track `chatter`;
-`/robot/status` becomes track `robot/status` (the namespace stays one field).
-Every sample is one MoQ Object in its own group:
+Forward ROS topics to MoQ as raw CDR by default. Each ROS topic maps to one
+MoQ track in the configured namespace: `/chatter` becomes namespace `ros2`,
+track `chatter`; `/robot/status` becomes track `robot/status` (the namespace
+stays one field). Every sample is one MoQ Object in its own group:
 
 ```sh
 ros2-mbt-bridge --relay 127.0.0.1:4443 --namespace ros2 \
-  --topic /chatter --format json --tls-fingerprint "$FP"
+  --topic /chatter --tls-fingerprint "$FP"
 ```
 
-The JSON payload is
+The Object payload is the serialized ROS message body (CDR), matching the
+MoQ-to-ROS direction and preserving exact field types and values. Browser
+clients decode it with the topic's ROS schema. Use `--format json` when a
+human-readable payload is preferable; it emits
 `{"topic":"/chatter","type":"std_msgs/msg/String","source_timestamp_ns":123,"value":{"data":"hello"}}`.
-64-bit integers keep their exact decimal form, non-finite floats become
-`null`, and arrays are not truncated. Decoding requires a schema from
-`AMENT_PREFIX_PATH` or the bundled fallback; use `--format cdr` to forward the
-raw CDR payload instead. The JSON text is exact, but browser JavaScript
-`JSON.parse` loses precision for integers above 2^53, so consume 64-bit values
-from the raw JSON text when exactness matters.
+JSON requires a schema from `AMENT_PREFIX_PATH` or the bundled fallback; 64-bit
+integers keep their exact decimal form, non-finite floats become `null`, and
+arrays are not truncated. Browser JavaScript `JSON.parse` loses precision for
+integers above 2^53, so consume 64-bit values from the raw JSON text when
+exactness matters.
 
 Forward MoQ Objects and datagrams to ROS as raw CDR. The ROS topic is
 `"/" + track`; its type is discovered from an existing ROS publication or
@@ -343,7 +345,7 @@ cancel on failure. Outstanding tokens are bounded to 256 per endpoint, and
 | ROS 2 distribution | Jazzy |
 | DDS implementations | Cyclone DDS 11.0.1 and Fast DDS 3.6.2 |
 | ROS 2 interfaces | Selected codecs from `std_msgs`, `builtin_interfaces`, `geometry_msgs`, `sensor_msgs`, `nav_msgs`, `action_msgs`, `rcl_interfaces`, and `rmw_dds_common` |
-| Web bridge | Native MoQ client (`OJII3/moq-mbt` 0.15.0): ROS-to-MoQ JSON or raw CDR, MoQ-to-ROS raw CDR |
+| Web bridge | Native MoQ client (`OJII3/moq-mbt` 0.15.0): ROS-to-MoQ raw CDR (default) or JSON, MoQ-to-ROS raw CDR |
 
 This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 
@@ -376,8 +378,8 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 - `ros/schema` and `ros/dynamic` decode messages and format YAML; dynamic
   message encoding is not implemented.
 - The MoQ bridge does not encode ROS messages dynamically: MoQ-to-ROS forwards
-  raw CDR payloads, and ROS-to-MoQ JSON requires the message schema to be
-  available locally. `--topic` requires an existing ROS publisher at startup,
+  raw CDR payloads, and ROS-to-MoQ JSON (`--format json`) requires the message
+  schema to be available locally. `--topic` requires an existing ROS publisher at startup,
   and `--track` requires an existing ROS publication or subscription on
   `"/" + track`. The bridge does not implement MoQ FETCH or reconnect; a
   dropped session ends the bridge. Each ROS-to-MoQ topic keeps at most 64 queued
