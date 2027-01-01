@@ -1,6 +1,6 @@
 import {
   "OJII3/ros2-mbt/errors",
-  "OJII3/ros2-mbt/rmw/dds/discovery",
+  "OJII3/ros2-mbt/rmw/dds/ros_discovery",
   "OJII3/ros2-mbt/ros/endpoints",
   "OJII3/ros2-mbt/ros/messages/action_msgs",
   "OJII3/ros2-mbt/ros/messages/builtin_interfaces",

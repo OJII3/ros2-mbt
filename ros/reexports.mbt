@@ -38,7 +38,7 @@ pub using @endpoints {
 }
 
 ///|
-pub using @discovery {
+pub using @ros_discovery {
   ROS_DISCOVERY_INFO_TOPIC_NAME,
   ROS_DISCOVERY_INFO_TYPE_HASH,
   ROS_DISCOVERY_INFO_TYPE_NAME,

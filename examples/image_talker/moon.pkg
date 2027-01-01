@@ -1,7 +1,7 @@
 import {
   "OJII3/ros2-mbt/ros",
   "moonbitlang/core/async",
-  "OJII3/ros2-mbt/config",
+  "OJII3/ros2-mbt/env_config",
   "OJII3/ros2-mbt/ros/messages/builtin_interfaces",
   "OJII3/ros2-mbt/ros/messages/sensor_msgs",
   "OJII3/ros2-mbt/ros/messages/std_msgs",

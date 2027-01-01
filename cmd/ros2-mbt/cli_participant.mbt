@@ -21,7 +21,7 @@ async fn CliParticipant::close(
 
 ///|
 async fn new_cli_participant() -> Result[CliParticipant, @errors.RosError] {
-  let config = match @config.load() {
+  let config = match @env_config.load() {
     Ok(value) => value
     Err(message) => return Err(message)
   }

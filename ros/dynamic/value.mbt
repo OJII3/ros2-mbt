@@ -24,7 +24,7 @@ pub extend Value with @moonbitlang/core/debug.Debug::{to_repr}
 /// truncated CDR is rejected with `InvalidData`; nested types missing from the
 /// schema are rejected with `NotFound`.
 pub fn decode(
-  schema : @introspection.MessageSchema,
+  schema : @schema_model.MessageSchema,
   payload : Bytes,
 ) -> Result[Value, @errors.RosError] {
   let reader = match @cdr.Reader::from_bytes(payload) {
@@ -112,7 +112,7 @@ priv struct DecodeField {
 
 ///|
 priv enum DecodeNestedTarget {
-  ResolvedTarget(@introspection.SchemaMessage, Array[DecodeMessage?])
+  ResolvedTarget(@schema_model.SchemaMessage, Array[DecodeMessage?])
   UnresolvedTarget(@errors.RosError)
 }
 
@@ -123,8 +123,8 @@ priv struct DecodeMessage {
 
 ///|
 fn compile_message(
-  schema : @introspection.MessageSchema,
-  definition : @introspection.SchemaMessage,
+  schema : @schema_model.MessageSchema,
+  definition : @schema_model.SchemaMessage,
 ) -> DecodeMessage {
   let fields = definition.fields_view()
   let compiled : Array[DecodeField] = []
@@ -155,8 +155,8 @@ fn compile_message(
 
 ///|
 fn compile_nested_target(
-  schema : @introspection.MessageSchema,
-  owner : @introspection.SchemaMessage,
+  schema : @schema_model.MessageSchema,
+  owner : @schema_model.SchemaMessage,
   type_name : String,
 ) -> DecodeNestedTarget {
   let identity = match
@@ -181,7 +181,7 @@ fn compile_nested_target(
 
 ///|
 fn resolve_nested_message(
-  schema : @introspection.MessageSchema,
+  schema : @schema_model.MessageSchema,
   target : DecodeNestedTarget,
 ) -> DecodeMessage raise DecodeFailure {
   match target {
@@ -214,7 +214,7 @@ fn scalar_element_size(scalar_type : ScalarType) -> Int32? {
 
 ///|
 fn decode_message(
-  schema : @introspection.MessageSchema,
+  schema : @schema_model.MessageSchema,
   definition : DecodeMessage,
   reader : @cdr.Reader,
   depth : Int32,
@@ -240,7 +240,7 @@ fn decode_message(
 
 ///|
 fn decode_field(
-  schema : @introspection.MessageSchema,
+  schema : @schema_model.MessageSchema,
   field : DecodeField,
   reader : @cdr.Reader,
   depth : Int32,
@@ -282,7 +282,7 @@ fn decode_field(
 
 ///|
 fn decode_array(
-  schema : @introspection.MessageSchema,
+  schema : @schema_model.MessageSchema,
   element : DecodeElement,
   reader : @cdr.Reader,
   length : Int32,

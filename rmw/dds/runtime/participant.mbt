@@ -124,8 +124,8 @@ pub async fn DdsParticipant::new_ddsi(
     Err(message) => return Err(message)
   }
   let mut chosen_id = 0U
-  let mut spdp_socket : @rtps_wire.Udp? = None
-  let mut user_socket : @rtps_wire.Udp? = None
+  let mut spdp_socket : @rtps_net.Udp? = None
+  let mut user_socket : @rtps_net.Udp? = None
   match participant_id {
     Some(id) => {
       if id > max_participant_id {
@@ -140,11 +140,11 @@ pub async fn DdsParticipant::new_ddsi(
           ),
         )
       }
-      let spdp = match @rtps_wire.Udp::ddsi_spdp_unicast(domain_id, id, ip) {
+      let spdp = match @rtps_net.Udp::ddsi_spdp_unicast(domain_id, id, ip) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
-      let user = match @rtps_wire.Udp::ddsi_user_unicast(domain_id, id, ip) {
+      let user = match @rtps_net.Udp::ddsi_user_unicast(domain_id, id, ip) {
         Ok(value) => value
         Err(message) => {
           spdp.close()
@@ -159,10 +159,10 @@ pub async fn DdsParticipant::new_ddsi(
       let mut id = 0U
       let mut last_collision : @errors.RosError? = None
       while id <= max_participant_id {
-        let spdp = match @rtps_wire.Udp::ddsi_spdp_unicast(domain_id, id, ip) {
+        let spdp = match @rtps_net.Udp::ddsi_spdp_unicast(domain_id, id, ip) {
           Ok(value) => value
           Err(message) =>
-            if @rtps_wire.udp_bind_error_is_address_in_use(message) {
+            if @rtps_net.udp_bind_error_is_address_in_use(message) {
               last_collision = Some(message)
               id += 1U
               continue
@@ -170,11 +170,11 @@ pub async fn DdsParticipant::new_ddsi(
               return Err(message)
             }
         }
-        let user = match @rtps_wire.Udp::ddsi_user_unicast(domain_id, id, ip) {
+        let user = match @rtps_net.Udp::ddsi_user_unicast(domain_id, id, ip) {
           Ok(value) => value
           Err(message) => {
             spdp.close()
-            if @rtps_wire.udp_bind_error_is_address_in_use(message) {
+            if @rtps_net.udp_bind_error_is_address_in_use(message) {
               last_collision = Some(message)
               id += 1U
               continue
@@ -220,7 +220,7 @@ pub async fn DdsParticipant::new_ddsi(
   }
   let interface_addr = multicast_interface.map(fn(ip) { @socket.IpAddr::v4(ip) })
   let multicast_socket = match
-    @rtps_wire.Udp::ddsi_spdp_multicast(domain_id, interface_addr?) {
+    @rtps_net.Udp::ddsi_spdp_multicast(domain_id, interface_addr?) {
     Ok(value) => value
     Err(message) => {
       spdp.close()
@@ -229,7 +229,7 @@ pub async fn DdsParticipant::new_ddsi(
     }
   }
   let discovery_send_socket = match
-    @rtps_wire.Udp::bind(@rtps_wire.udp_ipv4_addr(0, 0)) {
+    @rtps_net.Udp::bind(@rtps_net.udp_ipv4_addr(0, 0)) {
     Ok(value) => value
     Err(message) => {
       spdp.close()

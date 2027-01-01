@@ -83,7 +83,7 @@ async fn serve_once(
 
 ///|
 async fn main {
-  let config = match @config.load() {
+  let config = match @env_config.load() {
     Ok(value) => value
     Err(message) => {
       println(message.to_string())

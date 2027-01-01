@@ -1,5 +1,5 @@
 import {
-  "OJII3/ros2-mbt/config",
+  "OJII3/ros2-mbt/env_config",
   "OJII3/ros2-mbt/ros",
   "OJII3/ros2-mbt/rmw",
   "OJII3/ros2-mbt/examples/example_interfaces",

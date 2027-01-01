@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "OJII3/ros2-mbt/rmw/c_api"
+package "OJII3/ros2-mbt/rmw/c_api_support"
 
 import {
   "OJII3/ros2-mbt/errors",

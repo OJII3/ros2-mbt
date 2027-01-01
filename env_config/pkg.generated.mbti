@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "OJII3/ros2-mbt/config"
+package "OJII3/ros2-mbt/env_config"
 
 import {
   "OJII3/ros2-mbt/errors",

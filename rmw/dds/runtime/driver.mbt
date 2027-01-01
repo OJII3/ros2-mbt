@@ -23,7 +23,7 @@ const RUNTIME_SEND_BURST_YIELD_MS : Int32 = 1
 ///|
 async fn RuntimeShared::receive_loop(
   self : RuntimeShared,
-  socket : @rtps_wire.Udp,
+  socket : @rtps_net.Udp,
   core_socket : @dds_core.CoreSocket,
 ) -> Unit {
   while true {
@@ -58,7 +58,7 @@ async fn RuntimeShared::receive_loop(
     if bytes.length() == 0 {
       continue
     }
-    let source = match @rtps_wire.ddsi_udp_locator(address) {
+    let source = match @rtps_net.ddsi_udp_locator(address) {
       Ok(value) => value
       Err(_) => continue
     }
@@ -92,13 +92,13 @@ async fn RuntimeShared::flush_outbox(
         let effect = effects[index]
         match effect.kind() {
           SendDatagram(socket, destination, bytes) => {
-            let outcome = match @rtps_wire.udp_locator_to_addr(destination) {
+            let outcome = match @rtps_net.udp_locator_to_addr(destination) {
               Ok(address) => {
                 let target = match socket {
                   Discovery => self.sockets.discovery_send
                   User => self.sockets.user
                 }
-                @rtps_wire.Udp::send_to(target, bytes, address)
+                @rtps_net.Udp::send_to(target, bytes, address)
               }
               Err(error) => Err(error)
             }

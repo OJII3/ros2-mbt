@@ -1,5 +1,5 @@
 ///|
-pub using @introspection {
+pub using @schema_model {
   message_schema_type_hash,
   resolve_message_schema,
   validate_message_schema_type_hash,
@@ -10,7 +10,7 @@ pub using @introspection {
 
 ///|
 priv struct CachedSchema {
-  schema : @introspection.MessageSchema
+  schema : @schema_model.MessageSchema
   type_hash : String
 }
 
@@ -168,7 +168,7 @@ pub async fn SchemaLoader::load_message_schema_for(
   self : SchemaLoader,
   identity : @names.RosTypeIdentity,
   expected_type_hash? : String,
-) -> Result[@introspection.MessageSchema, @errors.RosError] {
+) -> Result[@schema_model.MessageSchema, @errors.RosError] {
   if identity.interface_namespace() != "msg" {
     return Err(
       @errors.RosError::invalid_argument(
@@ -185,12 +185,12 @@ pub async fn SchemaLoader::load_message_schema_for(
         Err(message) => return Err(message)
       }
       let schema = match
-        @introspection.resolve_message_schema(identity, sources) {
+        @schema_model.resolve_message_schema(identity, sources) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
       let type_hash = match
-        @introspection.message_schema_type_hash(identity, sources) {
+        @schema_model.message_schema_type_hash(identity, sources) {
         Ok(value) => value
         Err(message) => return Err(message)
       }
@@ -202,7 +202,7 @@ pub async fn SchemaLoader::load_message_schema_for(
   match expected_type_hash {
     Some(expected) =>
       match
-        @introspection.validate_message_type_hash(
+        @schema_model.validate_message_type_hash(
           key,
           expected,
           cached.type_hash,
@@ -221,7 +221,7 @@ pub async fn SchemaLoader::load_message_schema_for(
 pub async fn load_message_schema_for(
   identity : @names.RosTypeIdentity,
   expected_type_hash? : String,
-) -> Result[@introspection.MessageSchema, @errors.RosError] {
+) -> Result[@schema_model.MessageSchema, @errors.RosError] {
   let loader = SchemaLoader::new()
   loader.load_message_schema_for(identity, expected_type_hash?)
 }
@@ -231,7 +231,7 @@ pub async fn SchemaLoader::load_message_schema(
   self : SchemaLoader,
   type_path : String,
   expected_type_hash? : String,
-) -> Result[@introspection.MessageSchema, @errors.RosError] {
+) -> Result[@schema_model.MessageSchema, @errors.RosError] {
   let identity = match @names.RosTypeIdentity::parse(type_path) {
     Ok(value) => value
     Err(message) => return Err(message)
@@ -243,7 +243,7 @@ pub async fn SchemaLoader::load_message_schema(
 pub async fn load_message_schema(
   type_path : String,
   expected_type_hash? : String,
-) -> Result[@introspection.MessageSchema, @errors.RosError] {
+) -> Result[@schema_model.MessageSchema, @errors.RosError] {
   let loader = SchemaLoader::new()
   loader.load_message_schema(type_path, expected_type_hash?)
 }
