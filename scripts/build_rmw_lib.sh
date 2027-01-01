@@ -57,6 +57,7 @@ if [[ ! -x "$moon_cc_wrapper" ]]; then
   exit 1
 fi
 
+(cd "$repo_root" && moon update >/dev/null)
 moon_output=$(
   cd "$repo_root" &&
     MOON_CC_WRAPPER="$moon_cc_wrapper" \
