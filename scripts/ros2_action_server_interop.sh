@@ -38,9 +38,9 @@ if ! command -v python3 >/dev/null 2>&1 || \
 fi
 
 if command -v moon >/dev/null 2>&1; then
-  moon_build_command=(moon build --release --target native)
+  moon_build_command=(moon build --release --target native examples/action_server)
 else
-  moon_build_command=(nix develop --command moon build --release --target native)
+  moon_build_command=(nix develop --command moon build --release --target native examples/action_server)
 fi
 
 "${moon_build_command[@]}" >"$tmp_dir/moon-build.log" 2>&1
