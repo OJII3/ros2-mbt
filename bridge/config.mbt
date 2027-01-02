@@ -16,7 +16,7 @@ pub(all) struct BridgeConfig {
 ///|
 /// Create a bridge configuration with defaults: relay path `/interop`,
 /// namespace `ros2`, automatic discovery enabled in both directions, a 1000 ms
-/// discovery delay, and system TLS roots.
+/// maximum startup wait for static endpoints, and system TLS roots.
 pub fn BridgeConfig::new(
   relay_host : String,
   relay_port : Int32,
@@ -55,6 +55,30 @@ pub fn validate_namespace(
   namespace_field : String,
 ) -> Result[Unit, @errors.RosError] {
   @bridge_core.validate_namespace(namespace_field)
+}
+
+///|
+/// Validate the MoQ relay path sent in the client SETUP. The path must be
+/// non-empty, must start with `/` or `?`, and must not contain NUL.
+pub fn validate_bridge_path(path : String) -> Result[Unit, @errors.RosError] {
+  if path.length() == 0 {
+    return Err(
+      @errors.RosError::invalid_argument("the MoQ path must not be empty"),
+    )
+  }
+  if !path.has_prefix("/") && !path.has_prefix("?") {
+    return Err(
+      @errors.RosError::invalid_argument(
+        "the MoQ path must start with '/' or '?'",
+      ),
+    )
+  }
+  if path.contains("\u0000") {
+    return Err(
+      @errors.RosError::invalid_argument("the MoQ path must not contain NUL"),
+    )
+  }
+  Ok(())
 }
 
 ///|

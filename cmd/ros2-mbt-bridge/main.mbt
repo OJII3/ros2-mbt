@@ -74,7 +74,7 @@ fn bridge_command() -> @argparse.Command {
         "relay",
         about="MoQ relay endpoint as HOST:PORT or [IPv6]:PORT.",
       ),
-      OptionArg("path", about="MoQ relay path.", default_values=[
+      OptionArg("path", about="MoQ relay path starting with '/' or '?'.", default_values=[
         DEFAULT_BRIDGE_PATH,
       ]),
       OptionArg("namespace", about="MoQ namespace field for bridged tracks.", default_values=[
@@ -90,7 +90,7 @@ fn bridge_command() -> @argparse.Command {
       ),
       OptionArg(
         "discovery-ms",
-        about="Discovery duration in milliseconds before bridging.",
+        about="Maximum startup wait in milliseconds for explicit topic/track endpoints.",
         default_values=[DEFAULT_BRIDGE_DISCOVERY_MS],
       ),
       OptionArg(
@@ -134,6 +134,10 @@ async fn run_bridge_command(
   }
   let path = match bridge_option_value(matches, "path", DEFAULT_BRIDGE_PATH) {
     Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  match @bridge.validate_bridge_path(path) {
+    Ok(_) => ()
     Err(message) => return Err(message)
   }
   let namespace_value = match

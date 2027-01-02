@@ -9,6 +9,16 @@ import {
 }
 
 // Values
+pub const BRIDGE_COMMAND_MAX_RETRIES : Int32 = 3
+
+pub const BRIDGE_COMMAND_TIMEOUT_MS : Int64 = 10000
+
+pub const BRIDGE_GLOBAL_BYTE_LIMIT : Int32 = 67108864
+
+pub const BRIDGE_GLOBAL_PAYLOAD_LIMIT : Int32 = 4096
+
+pub const BRIDGE_MAX_EXPIRED_OPEN_COMMANDS : Int32 = 1024
+
 pub const BRIDGE_MAX_IN_FLIGHT : Int32 = 16
 
 pub const BRIDGE_MAX_MOQ_TO_ROS : Int32 = 1024
@@ -56,6 +66,7 @@ pub fn validate_namespace(String) -> Result[Unit, @errors.RosError]
 // Types and methods
 pub(all) enum BridgeCommand {
   Log(String)
+  AbandonCommand(UInt64)
   Fail(@errors.RosError)
   FailSession(@errors.RosError)
   CreateSubscription(UInt64, Int32, @rmw.SubscriptionOptions)
@@ -140,11 +151,22 @@ pub(all) struct MoqFailure {
   class : MoqFailureClass
   message : String
 }
+pub fn MoqFailure::disposition(Self) -> MoqFailureDisposition
+pub fn MoqFailure::from_session_error(@session.SessionError) -> Self
 
 pub(all) enum MoqFailureClass {
   SubscriptionNotAccepted
   ObjectStreamNotReady
   Other
+  SessionFatal
+  PermanentRejection
+}
+pub fn MoqFailureClass::disposition(Self) -> MoqFailureDisposition
+
+pub(all) enum MoqFailureDisposition {
+  RetryableTopic
+  SessionFatal
+  PermanentRejection
 }
 
 pub(all) enum MoqObjectSendOutcome {
