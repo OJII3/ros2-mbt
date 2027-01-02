@@ -1,0 +1,156 @@
+// Generated file, DON'T EDIT IT
+package "OJII3/ros2-mbt/bridge/core"
+
+import {
+  "OJII3/moq-mbt/protocol",
+  "OJII3/moq-mbt/session",
+  "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/rmw",
+}
+
+// Values
+pub const BRIDGE_MAX_IN_FLIGHT : Int32 = 16
+
+pub const BRIDGE_MAX_MOQ_TO_ROS : Int32 = 1024
+
+pub const BRIDGE_MAX_PENDING_TERMINAL_STREAMS : Int32 = 1024
+
+pub const BRIDGE_MAX_ROS_TO_MOQ : Int32 = 1024
+
+pub const BRIDGE_MAX_SAMPLES_PER_PUBLISHER : Int32 = 16
+
+pub const BRIDGE_QUEUE_LIMIT : Int32 = 64
+
+pub const BRIDGE_RECONNECT_MAX_MS : Int64 = 30000
+
+pub const BRIDGE_RECONNECT_MIN_MS : Int64 = 500
+
+pub const BRIDGE_RENDEZVOUS_TIMEOUT_MS : UInt64 = 10000
+
+pub const BRIDGE_RETRY_DELAY_MS : Int64 = 250
+
+pub const BRIDGE_SHUTDOWN_DRAIN_MS : Int64 = 500
+
+pub const BRIDGE_TOPIC_RETRY_MS : Int64 = 5000
+
+pub const BRIDGE_TOPIC_SCAN_INTERVAL_MS : Int64 = 1000
+
+pub fn normalize_topic(String) -> Result[String, @errors.RosError]
+
+pub fn reconnect_delay_ms(Int32, Int64, Int64) -> Int64
+
+pub fn ros_topic_for_track(String) -> Result[String, @errors.RosError]
+
+pub fn track_name_for_topic(String, String) -> Result[@protocol.TrackName, @errors.RosError]
+
+pub fn validate_namespace(String) -> Result[Unit, @errors.RosError]
+
+// Errors
+
+// Types and methods
+pub(all) enum BridgeCommand {
+  Log(String)
+  Fail(@errors.RosError)
+  CreateSubscription(UInt64, Int32, @rmw.SubscriptionOptions)
+  CloseSubscription(Int32)
+  CreatePublisher(UInt64, Int32, @rmw.PublisherOptions)
+  ClosePublisher(Int32)
+  PollSubscription(UInt64, Int32, Int32)
+  PublishToRos(UInt64, Int32, Array[Bytes])
+  AllocateTrackAlias(UInt64, Int32)
+  PublishTrack(UInt64, Int32, @protocol.TrackName, @session.TrackAlias)
+  SubscribeTrack(UInt64, Int32, @protocol.TrackName, Array[@protocol.MessageParameter])
+  SubscribeTracks(UInt64, @protocol.TrackNamespace)
+  CancelRequest(UInt64, @session.RequestId)
+  AcceptPublication(UInt64, @session.InboundRequest)
+  RejectPublication(UInt64, @session.InboundRequest, @protocol.RequestErrorMessage)
+  AcceptSubscriptionUpdate(UInt64, @session.InboundRequestUpdate, @protocol.RequestOkMessage)
+  OpenObjectGroup(UInt64, Int32, @session.StreamId, Bytes)
+  SendObject(UInt64, @session.ObjectStreamToken, @session.StreamId, Bytes)
+  AbortInFlightObject(@session.ObjectStreamToken, UInt64)
+  AbortUnusedObjectStream(@session.StreamId, UInt64)
+  ReleaseObjectWriter(@session.ObjectStreamToken)
+  ScanDdsGraph(Int64)
+}
+
+type BridgeCore
+pub fn BridgeCore::drain_finished(Self, Int64) -> Bool
+pub fn BridgeCore::handle(Self, BridgeInput) -> Array[BridgeCommand]
+pub fn BridgeCore::is_drain_complete(Self) -> Bool
+pub fn BridgeCore::new(BridgeCoreConfig) -> Self
+pub fn BridgeCore::next_deadline_ms(Self, Int64) -> Int64?
+pub fn BridgeCore::setup_complete(Self) -> Bool
+
+pub(all) struct BridgeCoreConfig {
+  namespace_field : String
+  ros_topics : Array[String]
+  moq_tracks : Array[String]
+  all_topics : Bool
+  all_tracks : Bool
+}
+
+pub(all) enum BridgeInput {
+  Start(Int64, DdsGraphSnapshot)
+  DdsGraphSnapshot(Int64, DdsGraphSnapshot)
+  DdsSubscriptionResult(Int64, UInt64, Result[Unit, @errors.RosError])
+  DdsPublisherResult(Int64, UInt64, Result[Unit, @errors.RosError])
+  SubscriptionPolled(UInt64, Result[Array[Bytes], @errors.RosError])
+  MoqNotice(Int64, @session.SessionNotice, DdsGraphSnapshot?)
+  MoqStreamOpened(Int64, @session.StreamPurpose, @session.StreamId)
+  MoqStatus(Bool, Bool)
+  TrackAliasResult(Int64, UInt64, MoqResult[@session.TrackAlias])
+  PublishTrackResult(Int64, UInt64, MoqResult[@session.RequestId])
+  SubscribeTrackResult(Int64, UInt64, MoqResult[@session.RequestId])
+  SubscribeTracksResult(Int64, UInt64, MoqResult[Unit])
+  ObjectGroupOpened(Int64, UInt64, MoqResult[@session.ObjectStreamToken])
+  ObjectSendResult(Int64, UInt64, MoqObjectSendOutcome)
+  RequestCancelResult(UInt64, MoqResult[Unit])
+  PublicationAcceptResult(UInt64, MoqResult[Unit])
+  PublicationRejectResult(UInt64, MoqResult[Unit])
+  SubscriptionUpdateAcceptResult(UInt64, MoqResult[Unit])
+  UnusedObjectStreamAborted(MoqResult[Unit])
+  MoqToRosPublished(Int64, UInt64, Int32, String?)
+  PollSubscriptions
+  Tick(Int64)
+  DrainTick(Int64)
+  ShutdownRequested(Int64)
+}
+
+pub(all) struct DdsEndpointInfo {
+  topic_name : String
+  type_name : String
+  type_hash : Result[String, @errors.RosError]
+  qos : Result[@rmw.Qos, @errors.RosError]
+}
+
+pub(all) struct DdsGraphSnapshot {
+  publications : Array[DdsEndpointInfo]
+  subscriptions : Array[DdsEndpointInfo]
+}
+
+pub(all) struct MoqFailure {
+  class : MoqFailureClass
+  message : String
+}
+
+pub(all) enum MoqFailureClass {
+  SubscriptionNotAccepted
+  ObjectStreamNotReady
+  Other
+}
+
+pub(all) enum MoqObjectSendOutcome {
+  Sent
+  SendFailed(MoqFailureClass, String)
+  FinishFailed(String)
+}
+
+pub(all) enum MoqResult[T] {
+  Completed(T)
+  Failed(MoqFailure)
+  Skipped
+}
+
+// Type aliases
+
+// Traits
