@@ -47,6 +47,9 @@ fn add_ros_publisher(core : BridgeCore, topic : String) -> Unit {
     terminal: false,
     retry_after_ms: 0L,
     republish_after_ms: 0L,
+    generation: 0UL,
+    object_failure_reported: false,
+    drop_reported: false,
   })
 }
 
@@ -62,6 +65,7 @@ fn add_moq_entry(core : BridgeCore, track_name : String) -> Unit {
     subscribe_after_ms: 0L,
     failure_reported: false,
     drop_reported: false,
+    generation: 0UL,
   })
 }
 
@@ -83,9 +87,11 @@ fn ready_ros_core() -> BridgeCore {
 fn begin_send(core : BridgeCore) -> UInt64 {
   core.in_flight.push({
     publisher_index: 0,
+    generation: 0UL,
     token: ObjectStreamToken(9UL),
     payload: b"payload",
     object_stream: None,
+    deadline_ms: 10L + BRIDGE_OBJECT_TIMEOUT_MS,
   })
   let commands = core.handle(
     MoqStreamOpened(10L, Object(ObjectStreamToken(9UL)), StreamId(6L)),
@@ -148,9 +154,9 @@ test "namespace helper and empty discovery state helpers behave" {
 test "enqueue_payload drops the oldest payload when the queue is full" {
   let queue : Array[Bytes] = []
   for index in 0..<BRIDGE_QUEUE_LIMIT {
-    enqueue_payload(queue, @utf8.encode(index.to_string()))
+    ignore(enqueue_payload(queue, @utf8.encode(index.to_string())))
   }
-  enqueue_payload(queue, b"overflow")
+  ignore(enqueue_payload(queue, b"overflow"))
   assert_eq(queue.length(), BRIDGE_QUEUE_LIMIT)
   assert_eq(queue[0], @utf8.encode("1"))
   assert_eq(queue[queue.length() - 1], b"overflow")
@@ -160,14 +166,14 @@ test "enqueue_payload drops the oldest payload when the queue is full" {
 test "insert_front_bounded keeps the newest payloads at the front" {
   let queue : Array[Bytes] = []
   for index in 0..<BRIDGE_QUEUE_LIMIT {
-    enqueue_payload(queue, @utf8.encode(index.to_string()))
+    ignore(enqueue_payload(queue, @utf8.encode(index.to_string())))
   }
-  insert_front_bounded(queue, b"requeued")
+  ignore(insert_front_bounded(queue, b"requeued"))
   assert_eq(queue.length(), BRIDGE_QUEUE_LIMIT)
   assert_eq(queue[0], b"requeued")
   assert_eq(queue[queue.length() - 1], @utf8.encode("62"))
   let short : Array[Bytes] = []
-  insert_front_bounded(short, b"first")
+  ignore(insert_front_bounded(short, b"first"))
   assert_eq(short.length(), 1)
   assert_eq(short[0], b"first")
 }
@@ -965,9 +971,11 @@ test "stream terminal reset requeues in-flight payload and aborts writer" {
   publisher.queue.push(b"queued")
   core.in_flight.push({
     publisher_index: 0,
+    generation: 0UL,
     token: ObjectStreamToken(9UL),
     payload: b"inflight",
     object_stream: Some(StreamId(6L)),
+    deadline_ms: 100L + BRIDGE_OBJECT_TIMEOUT_MS,
   })
   let notice : @session.SessionNotice = Stream(
     StreamSendFinishedNotice(StreamId(6L), Reset),
@@ -994,9 +1002,11 @@ test "stream terminal completion releases writer without requeue" {
   publisher.queue.push(b"queued")
   core.in_flight.push({
     publisher_index: 0,
+    generation: 0UL,
     token: ObjectStreamToken(9UL),
     payload: b"inflight",
     object_stream: Some(StreamId(6L)),
+    deadline_ms: 100L + BRIDGE_OBJECT_TIMEOUT_MS,
   })
   let notice : @session.SessionNotice = Stream(
     ObjectStreamSendFinishedNotice(StreamId(6L)),
@@ -1052,7 +1062,7 @@ test "send failure requeues payload and classifies retry errors" {
 }
 
 ///|
-test "send and finish failures surface protocol errors after requeue" {
+test "send and finish failures recover per topic without failing the session" {
   let core = ready_ros_core()
   let send_id = begin_send(core)
   let failed = core.handle(
@@ -1060,15 +1070,55 @@ test "send and finish failures surface protocol errors after requeue" {
   )
   assert_eq(failed.length(), 3)
   match failed[2] {
-    Fail(error) =>
+    Log(message) =>
       assert_eq(
-        error.to_string(),
-        "protocol error: could not send a MoQ Object: boom",
+        message, "bridge: could not send a MoQ Object for /chatter: boom",
       )
     _ => assert_true(false)
   }
   assert_eq(core.ros_to_moq[0].queue.length(), 1)
+  assert_eq(core.ros_to_moq[0].retry_after_ms, 850L)
   assert_eq(core.in_flight.length(), 0)
+  assert_true(core.ros_to_moq[0].object_failure_reported)
+
+  let retry_tick = core.handle(Tick(850L))
+  assert_eq(retry_tick.length(), 1)
+  let retry_open_id = match retry_tick[0] {
+    OpenObjectGroup(command_id, _, _, _) => command_id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  ignore(
+    core.handle(
+      ObjectGroupOpened(850L, retry_open_id, Completed(ObjectStreamToken(10UL))),
+    ),
+  )
+  let retry_send = core.handle(
+    MoqStreamOpened(860L, Object(ObjectStreamToken(10UL)), StreamId(7L)),
+  )
+  assert_eq(retry_send.length(), 1)
+  let retry_send_id = match retry_send[0] {
+    SendObject(command_id, _, _, _) => command_id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  let deduplicated = core.handle(
+    ObjectSendResult(860L, retry_send_id, SendFailed(Other, "boom2")),
+  )
+  assert_eq(deduplicated.length(), 2)
+  match deduplicated[0] {
+    AbortInFlightObject(_, _) => ()
+    _ => assert_true(false)
+  }
+  match deduplicated[1] {
+    ReleaseObjectWriter(_) => ()
+    _ => assert_true(false)
+  }
+  assert_eq(core.ros_to_moq[0].retry_after_ms, 1110L)
 
   let finish_core = ready_ros_core()
   let finish_id = begin_send(finish_core)
@@ -1082,14 +1132,14 @@ test "send and finish failures surface protocol errors after requeue" {
     _ => assert_true(false)
   }
   match finish_failed[2] {
-    Fail(error) =>
+    Log(message) =>
       assert_eq(
-        error.to_string(),
-        "protocol error: could not finish a MoQ Object stream: finish",
+        message, "bridge: could not finish a MoQ Object stream for /chatter: finish",
       )
     _ => assert_true(false)
   }
   assert_eq(finish_core.ros_to_moq[0].queue.length(), 1)
+  assert_eq(finish_core.ros_to_moq[0].retry_after_ms, 950L)
   assert_eq(finish_core.in_flight.length(), 0)
 }
 
@@ -1377,4 +1427,607 @@ test "pending subscription and publisher commands prevent duplicate creates" {
       assert_eq(rejected.request_id().to_uint64(), 42UL)
     _ => assert_true(false)
   }
+}
+
+///|
+test "SessionReset keeps DDS entries and requeues a pending OpenObject payload" {
+  let core = BridgeCore::new({
+    namespace_field: "ros2",
+    ros_topics: [],
+    moq_tracks: ["cmd"],
+    all_topics: false,
+    all_tracks: false,
+  })
+  let snapshot = DdsGraphSnapshot::{
+    publications: [],
+    subscriptions: [test_endpoint("/cmd")],
+  }
+  let start = core.handle(Start(0L, snapshot))
+  let publisher_id = match start[0] {
+    CreatePublisher(command_id, _, _) => command_id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  ignore(core.handle(DdsPublisherResult(0L, publisher_id, Ok(()))))
+  let moq_entry = core.moq_to_ros[0]
+  moq_entry.subscribe_after_ms = 500L
+  moq_entry.retry_after_ms = 600L
+  moq_entry.failure_reported = true
+  moq_entry.queue.push(b"moq")
+  let moq_generation = moq_entry.generation
+  add_ros_publisher(core, "/chatter")
+  let publisher = core.ros_to_moq[0]
+  publisher.request_stream = Some(StreamId(5L))
+  publisher.publish_accepted = true
+  publisher.queue.push(b"queued")
+  publisher.queue.push(b"pending")
+  publisher.drop_reported = true
+  publisher.object_failure_reported = true
+  publisher.retry_after_ms = 77L
+  publisher.republish_after_ms = 88L
+  let open_commands = core.handle(Tick(100L))
+  assert_eq(open_commands.length(), 1)
+  let reset = core.handle(SessionReset(200L))
+  assert_eq(reset.length(), 0)
+  assert_eq(core.ros_to_moq.length(), 1)
+  assert_eq(core.moq_to_ros.length(), 1)
+  assert_eq(publisher.queue.length(), 2)
+  assert_eq(publisher.queue[0], b"queued")
+  assert_eq(publisher.queue[1], b"pending")
+  assert_eq(publisher.request_stream, None)
+  assert_true(!publisher.publish_accepted)
+  assert_true(publisher.forwarding_enabled)
+  assert_eq(publisher.retry_after_ms, 0L)
+  assert_eq(publisher.republish_after_ms, 0L)
+  assert_true(!publisher.object_failure_reported)
+  assert_true(!publisher.drop_reported)
+  assert_eq(core.pending_commands.to_array().length(), 0)
+  assert_eq(moq_entry.generation, moq_generation)
+  assert_true(moq_entry.active)
+  assert_eq(moq_entry.queue.length(), 1)
+  assert_eq(moq_entry.subscribe_after_ms, 0L)
+  assert_eq(moq_entry.retry_after_ms, 0L)
+  assert_true(!moq_entry.failure_reported)
+  assert_true(core.setup_complete())
+  let retry = core.handle(Tick(300L))
+  assert_eq(retry.length(), 3)
+  match retry[0] {
+    PublishToRos(_, slot, payloads) => {
+      assert_eq(slot, 0)
+      assert_eq(payloads.length(), 1)
+      assert_eq(payloads[0], b"moq")
+    }
+    _ => assert_true(false)
+  }
+  match retry[1] {
+    AllocateTrackAlias(_, slot) => assert_eq(slot, 0)
+    _ => assert_true(false)
+  }
+  match retry[2] {
+    SubscribeTrack(_, slot, _, _) => assert_eq(slot, 0)
+    _ => assert_true(false)
+  }
+}
+
+///|
+test "SessionReset requeues in-flight and pending SendObject payloads once" {
+  let core = ready_ros_core()
+  let send_id = begin_send(core)
+  let publisher = core.ros_to_moq[0]
+  publisher.object_failure_reported = true
+  let reset = core.handle(SessionReset(1000L))
+  assert_eq(reset.length(), 0)
+  assert_eq(core.in_flight.length(), 0)
+  assert_eq(core.pending_commands.to_array().length(), 0)
+  assert_eq(publisher.queue.length(), 1)
+  assert_eq(publisher.queue[0], b"payload")
+  assert_eq(publisher.request_stream, None)
+  assert_true(!publisher.object_failure_reported)
+  let stale = core.handle(
+    ObjectSendResult(1000L, send_id, SendFailed(Other, "stale")),
+  )
+  assert_eq(stale.length(), 0)
+  assert_eq(publisher.queue.length(), 1)
+}
+
+///|
+test "stale delayed OpenObject result is ignored after slot reuse" {
+  let core = BridgeCore::new(test_core_config())
+  let snapshot = DdsGraphSnapshot::{
+    publications: [test_endpoint("/chatter")],
+    subscriptions: [],
+  }
+  let start = core.handle(Start(0L, snapshot))
+  let subscription_id = match start[0] {
+    CreateSubscription(command_id, _, _) => command_id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  ignore(core.handle(DdsSubscriptionResult(0L, subscription_id, Ok(()))))
+  let old_generation = core.ros_to_moq[0].generation
+  core.ros_to_moq[0].request_stream = Some(StreamId(5L))
+  core.ros_to_moq[0].publish_accepted = true
+  core.ros_to_moq[0].queue.push(b"old")
+  let tick = core.handle(Tick(100L))
+  let open_id = match tick[0] {
+    OpenObjectGroup(command_id, _, _, _) => command_id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  let retired = core.handle(DdsGraphSnapshot(200L, empty_snapshot()))
+  assert_eq(retired.length(), 1)
+  assert_true(core.ros_to_moq[0].terminal)
+  let again = core.handle(DdsGraphSnapshot(300L, snapshot))
+  let new_subscription_id = match again[0] {
+    CreateSubscription(command_id, _, _) => command_id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  ignore(core.handle(DdsSubscriptionResult(300L, new_subscription_id, Ok(()))))
+  assert_true(core.ros_to_moq[0].generation != old_generation)
+  let stale = core.handle(
+    ObjectGroupOpened(400L, open_id, Completed(ObjectStreamToken(9UL))),
+  )
+  assert_eq(stale.length(), 1)
+  match stale[0] {
+    AbortInFlightObject(token, reset_code) => {
+      assert_eq(token.to_uint64(), 9UL)
+      assert_eq(reset_code, @protocol.stream_reset_cancelled)
+    }
+    _ => assert_true(false)
+  }
+  assert_eq(core.in_flight.length(), 0)
+  assert_eq(core.ros_to_moq[0].queue.length(), 0)
+}
+
+///|
+test "MoQ-to-ROS publish requeues unsent payloads ahead of new arrivals" {
+  let core = BridgeCore::new(test_core_config())
+  add_moq_entry(core, "cmd")
+  core.subscribe_requests.set(21UL, 0)
+  let entry = core.moq_to_ros[0]
+  entry.queue.push(b"a")
+  entry.queue.push(b"b")
+  entry.queue.push(b"c")
+  let tick = core.handle(Tick(10L))
+  let publish_id = match tick[0] {
+    PublishToRos(command_id, _, payloads) => {
+      assert_eq(payloads.length(), 3)
+      command_id
+    }
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  assert_eq(entry.queue.length(), 0)
+  entry.queue.push(b"d")
+  entry.queue.push(b"e")
+  let published = core.handle(MoqToRosPublished(20L, publish_id, 1, None))
+  assert_eq(published.length(), 0)
+  assert_eq(entry.queue.length(), 4)
+  assert_eq(entry.queue[0], b"b")
+  assert_eq(entry.queue[1], b"c")
+  assert_eq(entry.queue[2], b"d")
+  assert_eq(entry.queue[3], b"e")
+}
+
+///|
+test "stale MoQ-to-ROS publish result is ignored after generation changes" {
+  let core = BridgeCore::new(test_core_config())
+  add_moq_entry(core, "cmd")
+  core.subscribe_requests.set(21UL, 0)
+  let entry = core.moq_to_ros[0]
+  entry.queue.push(b"a")
+  let tick = core.handle(Tick(10L))
+  let publish_id = match tick[0] {
+    PublishToRos(command_id, _, _) => command_id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  entry.generation = 99UL
+  entry.queue.push(b"b")
+  let stale = core.handle(MoqToRosPublished(20L, publish_id, 1, Some("old")))
+  assert_eq(stale.length(), 0)
+  assert_eq(entry.queue.length(), 1)
+  assert_eq(entry.queue[0], b"b")
+  assert_eq(entry.retry_after_ms, 0L)
+}
+
+///|
+test "enqueue helpers enforce the per-queue byte limit" {
+  let queue : Array[Bytes] = []
+  let half = Bytes::make(BRIDGE_QUEUE_BYTE_LIMIT / 2, 1)
+  assert_true(!enqueue_payload(queue, half))
+  assert_true(!enqueue_payload(queue, half))
+  assert_eq(queue.length(), 2)
+  assert_true(enqueue_payload(queue, half))
+  assert_eq(queue.length(), 2)
+  let oversized = Bytes::make(BRIDGE_QUEUE_BYTE_LIMIT + 1, 2)
+  assert_true(enqueue_payload(queue, oversized))
+  assert_eq(queue.length(), 2)
+  assert_true(insert_front_bounded(queue, oversized))
+  assert_eq(queue.length(), 2)
+  assert_eq(queue[0], half)
+}
+
+///|
+test "ROS-to-MoQ byte overflow logs once per episode and resets when drained" {
+  let core = ready_ros_core()
+  let big = Bytes::make(BRIDGE_QUEUE_BYTE_LIMIT, 0)
+  let poll_commands = core.handle(PollSubscriptions)
+  let poll_id = match poll_commands[0] {
+    PollSubscription(command_id, _, _) => command_id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  let first = core.handle(SubscriptionPolled(poll_id, Ok([big, big])))
+  assert_eq(first.length(), 1)
+  match first[0] {
+    Log(message) =>
+      assert_eq(
+        message, "bridge: dropping the oldest queued ROS-to-MoQ payload for /chatter",
+      )
+    _ => assert_true(false)
+  }
+  assert_true(core.ros_to_moq[0].drop_reported)
+  let poll_commands = core.handle(PollSubscriptions)
+  let poll_id = match poll_commands[0] {
+    PollSubscription(command_id, _, _) => command_id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  let second = core.handle(SubscriptionPolled(poll_id, Ok([big])))
+  assert_eq(second.length(), 0)
+  assert_eq(core.ros_to_moq[0].queue.length(), 1)
+  ignore(core.handle(Tick(100L)))
+  assert_eq(core.ros_to_moq[0].queue.length(), 0)
+  assert_true(!core.ros_to_moq[0].drop_reported)
+}
+
+///|
+test "oversized MoQ-to-ROS payload is dropped and logged once" {
+  let core = BridgeCore::new(test_core_config())
+  add_moq_entry(core, "cmd")
+  core.subscribe_requests.set(21UL, 0)
+  let notice : @session.SessionNotice = Datagram(
+    ObjectDatagramReceivedNotice(
+      RequestId(21UL),
+      @protocol.TrackName::from_utf8_field("ros2", "cmd"),
+      {
+        track_alias: 1UL,
+        group_id: 1UL,
+        object_id: 0UL,
+        publisher_priority: None,
+        end_of_group: false,
+        properties: b"",
+        status: Normal,
+        payload: Bytes::make(BRIDGE_QUEUE_BYTE_LIMIT + 1, 0),
+      },
+    ),
+  )
+  let first = core.handle(MoqNotice(0L, notice, None))
+  assert_eq(first.length(), 1)
+  match first[0] {
+    Log(message) =>
+      assert_eq(
+        message, "bridge: dropping an oversized MoQ-to-ROS payload for cmd",
+      )
+    _ => assert_true(false)
+  }
+  assert_eq(core.moq_to_ros[0].queue.length(), 0)
+  let second = core.handle(MoqNotice(0L, notice, None))
+  assert_eq(second.length(), 0)
+  assert_eq(core.moq_to_ros[0].queue.length(), 0)
+}
+
+///|
+test "in-flight object expires at its deadline and reports the deadline" {
+  let core = ready_ros_core()
+  let publisher = core.ros_to_moq[0]
+  publisher.queue.push(b"payload")
+  let tick = core.handle(Tick(100L))
+  let open_id = match tick[0] {
+    OpenObjectGroup(command_id, _, _, _) => command_id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  assert_eq(core.next_deadline_ms(100L), Some(100L + BRIDGE_OBJECT_TIMEOUT_MS))
+  ignore(
+    core.handle(
+      ObjectGroupOpened(100L, open_id, Completed(ObjectStreamToken(9UL))),
+    ),
+  )
+  assert_eq(core.in_flight.length(), 1)
+  assert_eq(core.next_deadline_ms(100L), Some(100L + BRIDGE_OBJECT_TIMEOUT_MS))
+  let send_commands = core.handle(
+    MoqStreamOpened(200L, Object(ObjectStreamToken(9UL)), StreamId(6L)),
+  )
+  assert_eq(send_commands.length(), 1)
+  assert_eq(core.next_deadline_ms(200L), Some(200L + BRIDGE_OBJECT_TIMEOUT_MS))
+  let deadline = 200L + BRIDGE_OBJECT_TIMEOUT_MS
+  let expired = core.handle(Tick(deadline))
+  assert_eq(expired.length(), 2)
+  match expired[0] {
+    AbortInFlightObject(token, reset_code) => {
+      assert_eq(token.to_uint64(), 9UL)
+      assert_eq(reset_code, @protocol.stream_reset_internal_error)
+    }
+    _ => assert_true(false)
+  }
+  match expired[1] {
+    Log(message) =>
+      assert_true(
+        message.has_prefix("bridge: timed out a MoQ Object stream for /chatter"),
+      )
+    _ => assert_true(false)
+  }
+  assert_eq(core.in_flight.length(), 0)
+  assert_eq(publisher.queue.length(), 1)
+  assert_eq(publisher.queue[0], b"payload")
+  assert_eq(publisher.retry_after_ms, deadline + BRIDGE_RETRY_DELAY_MS)
+  assert_eq(
+    core.next_deadline_ms(deadline),
+    Some(deadline + BRIDGE_RETRY_DELAY_MS),
+  )
+}
+
+///|
+test "pending OpenObject expires and ignores a delayed open result" {
+  let core = ready_ros_core()
+  let publisher = core.ros_to_moq[0]
+  publisher.queue.push(b"payload")
+  let tick = core.handle(Tick(100L))
+  let open_id = match tick[0] {
+    OpenObjectGroup(command_id, _, _, _) => command_id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  let deadline = 100L + BRIDGE_OBJECT_TIMEOUT_MS
+  assert_eq(core.next_deadline_ms(100L), Some(deadline))
+  let expired = core.handle(Tick(deadline))
+  assert_eq(expired.length(), 1)
+  match expired[0] {
+    Log(message) =>
+      assert_true(
+        message.has_prefix(
+          "bridge: timed out opening a MoQ Object stream for /chatter",
+        ),
+      )
+    _ => assert_true(false)
+  }
+  assert_eq(publisher.queue.length(), 1)
+  assert_eq(publisher.queue[0], b"payload")
+  assert_eq(core.pending_commands.to_array().length(), 0)
+  let stale = core.handle(
+    ObjectGroupOpened(deadline, open_id, Completed(ObjectStreamToken(9UL))),
+  )
+  assert_eq(stale.length(), 0)
+  assert_eq(core.in_flight.length(), 0)
+}
+
+///|
+test "open failure Other recovers per topic without failing the session" {
+  let core = ready_ros_core()
+  let publisher = core.ros_to_moq[0]
+  publisher.queue.push(b"payload")
+  let tick = core.handle(Tick(100L))
+  let open_id = match tick[0] {
+    OpenObjectGroup(command_id, _, _, _) => command_id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  let failed = core.handle(
+    ObjectGroupOpened(100L, open_id, Failed({ class: Other, message: "boom", })),
+  )
+  assert_eq(failed.length(), 1)
+  match failed[0] {
+    Log(message) =>
+      assert_eq(
+        message, "bridge: could not open a MoQ Object stream for /chatter: boom",
+      )
+    _ => assert_true(false)
+  }
+  assert_eq(publisher.queue.length(), 1)
+  assert_eq(publisher.queue[0], b"payload")
+  assert_eq(publisher.retry_after_ms, 350L)
+  assert_true(publisher.object_failure_reported)
+}
+
+///|
+test "SessionEndedNotice emits a retryable FailSession command" {
+  let core = BridgeCore::new(test_core_config())
+  let notice : @session.SessionNotice = Lifecycle(
+    SessionEndedNotice(Local(1UL, b"")),
+  )
+  let commands = core.handle(MoqNotice(100L, notice, None))
+  assert_eq(commands.length(), 1)
+  match commands[0] {
+    FailSession(error) =>
+      assert_true(error.to_string().contains("MoQ session ended"))
+    _ => assert_true(false)
+  }
+}
+
+///|
+test "SessionReset requeues pending PublishToRos payloads and preserves drain state" {
+  let core = BridgeCore::new(test_core_config())
+  add_moq_entry(core, "cmd")
+  core.subscribe_requests.set(21UL, 0)
+  let entry = core.moq_to_ros[0]
+  entry.queue.push(b"a")
+  entry.queue.push(b"b")
+  let tick = core.handle(Tick(10L))
+  let publish_id = match tick[0] {
+    PublishToRos(command_id, _, payloads) => {
+      assert_eq(payloads.length(), 2)
+      command_id
+    }
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  entry.queue.push(b"c")
+  entry.drop_reported = true
+  ignore(core.handle(ShutdownRequested(100L)))
+  assert_true(core.shutting_down)
+  let reset = core.handle(SessionReset(200L))
+  assert_eq(reset.length(), 0)
+  assert_true(core.shutting_down)
+  assert_eq(core.shutdown_deadline_ms, 600L)
+  assert_true(core.drain_finished(600L))
+  assert_true(!entry.drop_reported)
+  assert_eq(entry.queue.length(), 3)
+  assert_eq(entry.queue[0], b"a")
+  assert_eq(entry.queue[1], b"b")
+  assert_eq(entry.queue[2], b"c")
+  let stale = core.handle(MoqToRosPublished(200L, publish_id, 2, None))
+  assert_eq(stale.length(), 0)
+  assert_eq(entry.queue.length(), 3)
+}
+
+///|
+test "stale send results release or abort the writer" {
+  let sent_core = ready_ros_core()
+  let sent_id = begin_send(sent_core)
+  sent_core.ros_to_moq[0].generation = 5UL
+  let sent = sent_core.handle(ObjectSendResult(500L, sent_id, Sent))
+  assert_eq(sent.length(), 1)
+  match sent[0] {
+    ReleaseObjectWriter(token) => assert_eq(token.to_uint64(), 9UL)
+    _ => assert_true(false)
+  }
+
+  let failed_core = ready_ros_core()
+  let failed_id = begin_send(failed_core)
+  failed_core.ros_to_moq[0].generation = 5UL
+  let failed = failed_core.handle(
+    ObjectSendResult(500L, failed_id, SendFailed(Other, "stale")),
+  )
+  assert_eq(failed.length(), 1)
+  match failed[0] {
+    AbortInFlightObject(token, reset_code) => {
+      assert_eq(token.to_uint64(), 9UL)
+      assert_eq(reset_code, @protocol.stream_reset_cancelled)
+    }
+    _ => assert_true(false)
+  }
+
+  let finish_core = ready_ros_core()
+  let finish_id = begin_send(finish_core)
+  finish_core.ros_to_moq[0].generation = 5UL
+  let finished = finish_core.handle(
+    ObjectSendResult(500L, finish_id, FinishFailed("stale")),
+  )
+  assert_eq(finished.length(), 1)
+  match finished[0] {
+    AbortInFlightObject(token, reset_code) => {
+      assert_eq(token.to_uint64(), 9UL)
+      assert_eq(reset_code, @protocol.stream_reset_cancelled)
+    }
+    _ => assert_true(false)
+  }
+}
+
+///|
+test "stale publish and poll results are ignored after generation changes" {
+  let alias_core = BridgeCore::new(test_core_config())
+  add_ros_publisher(alias_core, "/chatter")
+  alias_core.ros_to_moq[0].generation = 5UL
+  alias_core.pending_commands.set(1UL, PublishAlias(0, 0UL))
+  let alias_commands = alias_core.handle(
+    TrackAliasResult(100L, 1UL, Completed(TrackAlias(7UL))),
+  )
+  assert_eq(alias_commands.length(), 0)
+  assert_eq(alias_core.pending_commands.to_array().length(), 0)
+
+  let publish_core = BridgeCore::new(test_core_config())
+  add_ros_publisher(publish_core, "/chatter")
+  publish_core.ros_to_moq[0].generation = 5UL
+  publish_core.pending_commands.set(2UL, PublishTrack(0, 0UL))
+  let publish_commands = publish_core.handle(
+    PublishTrackResult(100L, 2UL, Completed(RequestId(11UL))),
+  )
+  assert_eq(publish_commands.length(), 0)
+  assert_eq(publish_core.publish_requests.get(11UL), None)
+
+  let subscribe_core = BridgeCore::new(test_core_config())
+  add_moq_entry(subscribe_core, "cmd")
+  subscribe_core.moq_to_ros[0].generation = 5UL
+  subscribe_core.pending_commands.set(3UL, SubscribeTrack(0, 0UL))
+  let subscribe_commands = subscribe_core.handle(
+    SubscribeTrackResult(100L, 3UL, Completed(RequestId(21UL))),
+  )
+  assert_eq(subscribe_commands.length(), 0)
+  assert_eq(subscribe_core.subscribe_requests.get(21UL), None)
+
+  let poll_core = ready_ros_core()
+  poll_core.ros_to_moq[0].generation = 5UL
+  poll_core.pending_commands.set(4UL, PollSubscription(0, 0UL))
+  let poll_commands = poll_core.handle(SubscriptionPolled(4UL, Ok([b"x"])))
+  assert_eq(poll_commands.length(), 0)
+  assert_eq(poll_core.ros_to_moq[0].queue.length(), 0)
+}
+
+///|
+test "in-flight object times out before its stream opens" {
+  let core = ready_ros_core()
+  let publisher = core.ros_to_moq[0]
+  publisher.queue.push(b"payload")
+  let tick = core.handle(Tick(100L))
+  let open_id = match tick[0] {
+    OpenObjectGroup(command_id, _, _, _) => command_id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  ignore(
+    core.handle(
+      ObjectGroupOpened(100L, open_id, Completed(ObjectStreamToken(9UL))),
+    ),
+  )
+  assert_eq(core.in_flight.length(), 1)
+  let deadline = 100L + BRIDGE_OBJECT_TIMEOUT_MS
+  assert_eq(core.next_deadline_ms(100L), Some(deadline))
+  let expired = core.handle(Tick(deadline))
+  assert_eq(expired.length(), 2)
+  match expired[0] {
+    AbortInFlightObject(token, reset_code) => {
+      assert_eq(token.to_uint64(), 9UL)
+      assert_eq(reset_code, @protocol.stream_reset_internal_error)
+    }
+    _ => assert_true(false)
+  }
+  match expired[1] {
+    Log(message) =>
+      assert_true(
+        message.has_prefix("bridge: timed out a MoQ Object stream for /chatter"),
+      )
+    _ => assert_true(false)
+  }
+  assert_eq(core.in_flight.length(), 0)
+  assert_eq(publisher.queue.length(), 1)
+  assert_eq(publisher.queue[0], b"payload")
 }

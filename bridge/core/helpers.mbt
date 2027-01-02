@@ -111,19 +111,52 @@ fn object_status_is_normal(status : @protocol.ObjectStatus) -> Bool {
 }
 
 ///|
-fn enqueue_payload(queue : Array[Bytes], payload : Bytes) -> Unit {
-  if queue.length() >= BRIDGE_QUEUE_LIMIT {
-    ignore(queue.remove(0))
+fn queue_bytes(queue : Array[Bytes]) -> Int32 {
+  let mut total = 0
+  for payload in queue {
+    total += payload.length()
   }
-  queue.push(payload)
+  total
 }
 
 ///|
-fn insert_front_bounded(queue : Array[Bytes], payload : Bytes) -> Unit {
-  queue.insert(0, payload)
-  if queue.length() > BRIDGE_QUEUE_LIMIT {
-    ignore(queue.remove(queue.length() - 1))
+/// Append `payload` to the back of `queue`, dropping the oldest payloads until
+/// both `BRIDGE_QUEUE_LIMIT` and `BRIDGE_QUEUE_BYTE_LIMIT` are satisfied.
+/// Returns true when at least one payload (including `payload` itself when it
+/// exceeds the byte limit alone) was dropped.
+fn enqueue_payload(queue : Array[Bytes], payload : Bytes) -> Bool {
+  if payload.length() > BRIDGE_QUEUE_BYTE_LIMIT {
+    return true
   }
+  let mut dropped = false
+  while !queue.is_empty() &&
+        (
+          queue.length() >= BRIDGE_QUEUE_LIMIT ||
+          queue_bytes(queue) + payload.length() > BRIDGE_QUEUE_BYTE_LIMIT
+        ) {
+    ignore(queue.remove(0))
+    dropped = true
+  }
+  queue.push(payload)
+  dropped
+}
+
+///|
+/// Insert `payload` at the front of `queue`, trimming the newest payloads from
+/// the back until both `BRIDGE_QUEUE_LIMIT` and `BRIDGE_QUEUE_BYTE_LIMIT` are
+/// satisfied. Returns true when at least one payload was dropped.
+fn insert_front_bounded(queue : Array[Bytes], payload : Bytes) -> Bool {
+  if payload.length() > BRIDGE_QUEUE_BYTE_LIMIT {
+    return true
+  }
+  queue.insert(0, payload)
+  let mut dropped = false
+  while queue.length() > BRIDGE_QUEUE_LIMIT ||
+        queue_bytes(queue) > BRIDGE_QUEUE_BYTE_LIMIT {
+    ignore(queue.remove(queue.length() - 1))
+    dropped = true
+  }
+  dropped
 }
 
 ///|

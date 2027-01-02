@@ -119,3 +119,55 @@ test "BridgeConfig::from_relay parses relay endpoints" {
   assert_eq(config.relay_port, 4443)
   assert_true(BridgeConfig::from_relay("missing-port") is Err(_))
 }
+
+///|
+test "driver wait picks the earliest deadline with the MoQ poll cap" {
+  assert_eq(bridge_wait_ms(1000L, None, None, 10L, None), 10)
+  assert_eq(bridge_wait_ms(1000L, Some(1004L), None, 10L, None), 4)
+  assert_eq(bridge_wait_ms(1000L, None, Some(7L), 10L, None), 7)
+  assert_eq(bridge_wait_ms(1000L, Some(1004L), Some(2L), 10L, None), 2)
+  assert_eq(bridge_wait_ms(1000L, Some(1004L), Some(2L), 10L, Some(1001L)), 1)
+  assert_eq(bridge_wait_ms(1000L, Some(900L), None, 10L, None), 0)
+  assert_eq(bridge_wait_ms(1000L, None, Some(100L), 10L, None), 10)
+  assert_eq(bridge_wait_ms(1000L, None, Some(0L), 10L, None), 0)
+}
+
+///|
+test "client deadline remaining is relative to the monotonic clock" {
+  assert_eq(bridge_client_remaining_ms(None, 5000UL), None)
+  assert_eq(bridge_client_remaining_ms(Some(4000UL), 5000UL), Some(0L))
+  assert_eq(bridge_client_remaining_ms(Some(5000UL), 5000UL), Some(0L))
+  assert_eq(bridge_client_remaining_ms(Some(5007UL), 5000UL), Some(7L))
+  assert_eq(
+    bridge_client_remaining_ms(Some(9223372036854775807UL), 0UL),
+    Some(2147483647L),
+  )
+}
+
+///|
+test "driver polls DDS only on version change, queued samples, or initially" {
+  assert_true(bridge_should_poll_dds(None, 1UL, false))
+  assert_true(bridge_should_poll_dds(Some(1UL), 1UL, true))
+  assert_true(bridge_should_poll_dds(Some(1UL), 2UL, false))
+  assert_true(!bridge_should_poll_dds(Some(1UL), 1UL, false))
+}
+
+///|
+test "missing MoQ session operations are a terminal failure" {
+  match require_operations(None) {
+    Err(Terminal(error)) =>
+      assert_eq(
+        error.to_string(),
+        "invalid state: the MoQ session is not connected",
+      )
+    _ => assert_true(false)
+  }
+}
+
+///|
+test "Fail is terminal while FailSession is retryable" {
+  let error = @errors.RosError::io("session ended")
+  assert_true(failure_command_result(error, false, true) is Err(Terminal(_)))
+  assert_true(failure_command_result(error, true, true) is Err(Retryable(_)))
+  assert_true(failure_command_result(error, true, false) is Ok(_))
+}

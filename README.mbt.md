@@ -215,9 +215,23 @@ Automatic discovery works in both directions:
   mapped to ROS topic `"/" + track`, and its message type must be resolvable
   from an existing ROS publication or subscription on that topic; otherwise the
   publication is rejected with `DOES_NOT_EXIST`. Inbound Objects and datagrams
-  are queued per track with a bounded 64-payload queue (the oldest payload is
-  dropped on overflow) and retried after ROS publish failures. Rejected
-  subscribe requests are logged and retried instead of ending the bridge.
+  are queued per track with a bounded queue of at most 64 payloads and 4 MiB
+  (normal enqueue drops the oldest payloads on overflow, while requeue and
+  front-restore paths trim the newest payloads from the back; drops are logged
+  once per topic until the queue drains) and retried after ROS publish failures.
+  Rejected subscribe requests are logged and retried instead of ending the
+  bridge.
+
+In both directions, a failed MoQ Object open, send, or finish is retried per
+topic after a short delay (requeueing the payload and logging once per failure
+episode) rather than ending the session. In-flight Object streams and pending
+Object opens time out after 10 s, abort the stuck stream, and requeue the
+payload. ROS-to-MoQ queues use the same 64-payload and 4 MiB limits, dropping
+the oldest payloads on enqueue (front-restore paths trim the newest from the
+back), dropping an oversized incoming payload by itself, and logging overflow
+once per topic until the queue drains.
+The driver waits on DDS change notifications and the earliest core or MoQ
+deadline, polling MoQ at least every 10 ms.
 
 Passing `--topic` disables automatic ROS-to-MoQ discovery for that bridge and
 uses only the explicit topic list; passing `--track` likewise disables automatic
@@ -269,12 +283,16 @@ async fn main {
 `BridgeConfig::from_relay("HOST:PORT")` is a shortcut for the same defaults, and
 the `BridgeConfig` fields are public for customization. `run_bridge` creates its
 own DDS participant from the same `ROS2_MBT_*` environment settings as the CLI
-and runs until its async task is cancelled. A failed MoQ session is retried
-with exponential backoff from 500 ms up to 30 s while the DDS participant
-stays alive. Each reconnect attempt also waits `discovery_ms` before
-connecting, so the effective interval is the backoff plus the discovery delay.
-Cancellation drains queued payloads for up to 500 ms and returns `Ok(())`.
-Spawn it in an
+and runs until its async task is cancelled. Retryable MoQ session failures
+(connection loss, session end, or client errors) are retried with exponential
+backoff from 500 ms up to 30 s while the DDS participant stays alive. Setup runs
+once; DDS subscriptions, publishers, and queues are preserved across MoQ
+reconnects, and only MoQ-side state is reset before reconnecting. Each reconnect
+attempt also waits `discovery_ms` before connecting, so the effective interval
+is the backoff plus the discovery delay. Terminal failures (invalid
+configuration, setup errors, and DDS endpoint errors) are returned immediately
+without reconnecting. Cancellation drains queued payloads for up to 500 ms and
+returns `Ok(())`. Spawn it in an
 `@async.with_task_group` to run it alongside other application tasks.
 
 ## Library usage
@@ -425,10 +443,16 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
   encode or decode ROS messages dynamically. `--topic` requires an existing ROS
   publisher at startup, and `--track` requires an existing ROS publication or
   subscription on `"/" + track`. The bridge does not implement MoQ FETCH. It
-  reconnects a dropped MoQ session with exponential backoff. Each ROS-to-MoQ
-  topic and MoQ-to-ROS track keeps at most
-  64 queued payloads and drops the oldest on overflow, and up to 16
-  ROS-to-MoQ objects may be in flight at once (one per publisher). QoS
+  reconnects a dropped MoQ session with exponential backoff while preserving
+  ROS endpoints and queues; setup is not rerun. Terminal configuration, setup,
+  and DDS errors stop the bridge instead of reconnecting. Each ROS-to-MoQ topic
+  and MoQ-to-ROS track keeps at most 64 queued payloads and 4 MiB, dropping the
+  oldest on normal enqueue and trimming the newest from the back when restoring
+  requeued payloads; an incoming payload larger than the byte limit is dropped
+  by itself. Up to 16 ROS-to-MoQ objects may be in flight at once (one per
+  publisher). A failed MoQ Object open, send, or finish is retried per
+  topic without ending the session, and an in-flight Object or pending open
+  that makes no progress for 10 s is aborted and its payload requeued. QoS
   mirroring is partial: the bridge mirrors reliability, durability, history,
   and depth, but not deadline, lifespan, liveliness, or data representation.
 

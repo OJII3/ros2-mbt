@@ -19,6 +19,12 @@ pub const BRIDGE_MAX_ROS_TO_MOQ : Int32 = 1024
 
 pub const BRIDGE_MAX_SAMPLES_PER_PUBLISHER : Int32 = 16
 
+pub const BRIDGE_MOQ_POLL_INTERVAL_MS : Int64 = 10
+
+pub const BRIDGE_OBJECT_TIMEOUT_MS : Int64 = 10000
+
+pub const BRIDGE_QUEUE_BYTE_LIMIT : Int32 = 4194304
+
 pub const BRIDGE_QUEUE_LIMIT : Int32 = 64
 
 pub const BRIDGE_RECONNECT_MAX_MS : Int64 = 30000
@@ -51,6 +57,7 @@ pub fn validate_namespace(String) -> Result[Unit, @errors.RosError]
 pub(all) enum BridgeCommand {
   Log(String)
   Fail(@errors.RosError)
+  FailSession(@errors.RosError)
   CreateSubscription(UInt64, Int32, @rmw.SubscriptionOptions)
   CloseSubscription(Int32)
   CreatePublisher(UInt64, Int32, @rmw.PublisherOptions)
@@ -112,6 +119,7 @@ pub(all) enum BridgeInput {
   MoqToRosPublished(Int64, UInt64, Int32, String?)
   PollSubscriptions
   Tick(Int64)
+  SessionReset(Int64)
   DrainTick(Int64)
   ShutdownRequested(Int64)
 }
