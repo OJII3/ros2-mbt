@@ -167,15 +167,92 @@ test "namespace helper and empty discovery state helpers behave" {
     moq_to_ros: [],
     publish_requests: {},
     subscribe_requests: {},
-    in_flight: None,
+    in_flight: [],
     pending_terminal_streams: {},
     next_publisher: 0,
     reported_conflicts: {},
     auto_topic_retry_after: {},
+    subscribe_tracks_active: false,
+    subscribe_tracks_retry_after_ms: 0L,
+    ros_to_moq_capacity_reported: false,
   }
   assert_eq(find_moq_to_ros_index(state, "chatter"), None)
   assert_eq(find_inactive_moq_to_ros_index(state), None)
   assert_true(!subscribe_requests_has_index(state, 0))
   state.subscribe_requests.set(1UL, 0)
   assert_true(subscribe_requests_has_index(state, 0))
+}
+
+///|
+test "enqueue_payload drops the oldest payload when the queue is full" {
+  let queue : Array[Bytes] = []
+  for index in 0..<BRIDGE_QUEUE_LIMIT {
+    enqueue_payload(queue, @utf8.encode(index.to_string()))
+  }
+  enqueue_payload(queue, b"overflow")
+  assert_eq(queue.length(), BRIDGE_QUEUE_LIMIT)
+  assert_eq(queue[0], @utf8.encode("1"))
+  assert_eq(queue[queue.length() - 1], b"overflow")
+}
+
+///|
+test "insert_front_bounded keeps the newest payloads at the front" {
+  let queue : Array[Bytes] = []
+  for index in 0..<BRIDGE_QUEUE_LIMIT {
+    enqueue_payload(queue, @utf8.encode(index.to_string()))
+  }
+  insert_front_bounded(queue, b"requeued")
+  assert_eq(queue.length(), BRIDGE_QUEUE_LIMIT)
+  assert_eq(queue[0], b"requeued")
+  assert_eq(queue[queue.length() - 1], @utf8.encode("62"))
+  let short : Array[Bytes] = []
+  insert_front_bounded(short, b"first")
+  assert_eq(short.length(), 1)
+  assert_eq(short[0], b"first")
+}
+
+///|
+test "reconnect backoff doubles and caps without overflowing" {
+  assert_eq(reconnect_delay_ms(0, 500L, 30000L), 500L)
+  assert_eq(reconnect_delay_ms(1, 500L, 30000L), 1000L)
+  assert_eq(reconnect_delay_ms(5, 500L, 30000L), 16000L)
+  assert_eq(reconnect_delay_ms(6, 500L, 30000L), 30000L)
+  assert_eq(reconnect_delay_ms(1000, 500L, 30000L), 30000L)
+  assert_eq(
+    reconnect_delay_ms(1000000000, 1L, 9223372036854775807L),
+    9223372036854775807L,
+  )
+  assert_eq(reconnect_delay_ms(-1, 500L, 30000L), 500L)
+  assert_eq(reconnect_delay_ms(3, 1000L, 500L), 500L)
+  assert_eq(reconnect_delay_ms(3, 0L, 500L), 0L)
+}
+
+///|
+test "remove_publish_requests_for_index removes only matching mappings" {
+  let state = BridgeState::{
+    ros_to_moq: [],
+    moq_to_ros: [],
+    publish_requests: {},
+    subscribe_requests: {},
+    in_flight: [],
+    pending_terminal_streams: {},
+    next_publisher: 0,
+    reported_conflicts: {},
+    auto_topic_retry_after: {},
+    subscribe_tracks_active: false,
+    subscribe_tracks_retry_after_ms: 0L,
+    ros_to_moq_capacity_reported: false,
+  }
+  state.publish_requests.set(1UL, 0)
+  state.publish_requests.set(2UL, 1)
+  state.publish_requests.set(3UL, 0)
+  assert_true(publish_requests_has_index(state, 0))
+  assert_true(publish_requests_has_index(state, 1))
+  assert_true(!publish_requests_has_index(state, 2))
+  remove_publish_requests_for_index(state, 0)
+  assert_eq(state.publish_requests.get(1UL), None)
+  assert_eq(state.publish_requests.get(2UL), Some(1))
+  assert_eq(state.publish_requests.get(3UL), None)
+  assert_true(!publish_requests_has_index(state, 0))
+  assert_true(publish_requests_has_index(state, 1))
 }

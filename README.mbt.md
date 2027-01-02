@@ -203,15 +203,21 @@ Automatic discovery works in both directions:
 
 - ROS to MoQ scans ROS publications after startup and then about once per
   second, adding each newly discovered topic as a MoQ track with the same
-  namespace/track mapping. Discovery is add-only: topics that disappear are not
-  removed from the bridge. Topics whose publications advertise more than one
-  message type are skipped and reported once.
+  namespace/track mapping. Topics that disappear from the ROS graph are retired
+  and their subscriptions closed, and automatic ROS-to-MoQ subscriptions are
+  capped at 1024. Topics whose publications advertise more than one message
+  type are skipped and reported once. When a MoQ subscriber leaves or a
+  publication request is rejected, the bridge schedules a fresh `PUBLISH`
+  request and keeps the ROS subscription alive.
 - MoQ to ROS issues `SUBSCRIBE_TRACKS` for `--namespace`. Each MoQ
   publication directly under that namespace (exactly one namespace field equal
   to `--namespace`; tracks with nested namespace fields are rejected) is
   mapped to ROS topic `"/" + track`, and its message type must be resolvable
   from an existing ROS publication or subscription on that topic; otherwise the
-  publication is rejected with `DOES_NOT_EXIST`.
+  publication is rejected with `DOES_NOT_EXIST`. Inbound Objects and datagrams
+  are queued per track with a bounded 64-payload queue (the oldest payload is
+  dropped on overflow) and retried after ROS publish failures. Rejected
+  subscribe requests are logged and retried instead of ending the bridge.
 
 Passing `--topic` disables automatic ROS-to-MoQ discovery for that bridge and
 uses only the explicit topic list; passing `--track` likewise disables automatic
@@ -263,8 +269,13 @@ async fn main {
 `BridgeConfig::from_relay("HOST:PORT")` is a shortcut for the same defaults, and
 the `BridgeConfig` fields are public for customization. `run_bridge` creates its
 own DDS participant from the same `ROS2_MBT_*` environment settings as the CLI
-and runs until the MoQ session ends or its async task is cancelled. Spawn it in
-an `@async.with_task_group` to run it alongside other application tasks.
+and runs until its async task is cancelled. A failed MoQ session is retried
+with exponential backoff from 500 ms up to 30 s while the DDS participant
+stays alive. Each reconnect attempt also waits `discovery_ms` before
+connecting, so the effective interval is the backoff plus the discovery delay.
+Cancellation drains queued payloads for up to 500 ms and returns `Ok(())`.
+Spawn it in an
+`@async.with_task_group` to run it alongside other application tasks.
 
 ## Library usage
 
@@ -413,11 +424,13 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 - The MoQ bridge forwards raw CDR payloads in both directions; it does not
   encode or decode ROS messages dynamically. `--topic` requires an existing ROS
   publisher at startup, and `--track` requires an existing ROS publication or
-  subscription on `"/" + track`. The bridge does not implement MoQ FETCH or
-  reconnect; a dropped session ends the bridge. Each ROS-to-MoQ topic keeps at
-  most 64 queued samples and drops the oldest on overflow. QoS mirroring is
-  partial: the bridge mirrors reliability, durability, history, and depth, but
-  not deadline, lifespan, liveliness, or data representation.
+  subscription on `"/" + track`. The bridge does not implement MoQ FETCH. It
+  reconnects a dropped MoQ session with exponential backoff. Each ROS-to-MoQ
+  topic and MoQ-to-ROS track keeps at most
+  64 queued payloads and drops the oldest on overflow, and up to 16
+  ROS-to-MoQ objects may be in flight at once (one per publisher). QoS
+  mirroring is partial: the bridge mirrors reliability, durability, history,
+  and depth, but not deadline, lifespan, liveliness, or data representation.
 
 ## License
 
