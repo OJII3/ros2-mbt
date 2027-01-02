@@ -5,13 +5,13 @@ Native ROS 2 interoperability for MoonBit.
 `ros2-mbt` lets MoonBit programs communicate with ROS 2 nodes directly over
 DDS/RTPS, without linking against a ROS 2 client library.
 
-> **Status:** `0.18.1` — experimental. APIs and interoperability coverage may
+> **Status:** `0.19.0` — experimental. APIs and interoperability coverage may
 > change before `1.0.0`.
 
 ## Installation
 
 ```sh
-moon add OJII3/ros2-mbt@0.18.1
+moon add OJII3/ros2-mbt@0.19.0
 ```
 
 The library targets MoonBit's native backend. Most applications import the
