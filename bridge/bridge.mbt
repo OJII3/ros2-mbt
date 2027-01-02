@@ -8,6 +8,578 @@ const BRIDGE_NODE_NAME : String = "ros2-mbt-bridge"
 const BRIDGE_MAX_NOTICES_PER_ITERATION : Int32 = 64
 
 ///|
+const BRIDGE_CONNECT_POLL_TIMEOUT_MS : Int32 = 10
+
+///|
+const BRIDGE_CLOSE_STAGE_TIMEOUT_MS : UInt64 = 100UL
+
+///|
+const BRIDGE_CLOSE_POLL_SLEEP_MS : Int32 = 1
+
+///|
+/// Failure from the bridge's cancellable native MoQ client. The variants mirror
+/// moq-mbt's `NativeClientError` while the driver drives the handshake and close
+/// itself so cancellation can interrupt them.
+priv enum CancellableMoqClientError {
+  Connection(String)
+  TransportClosed(Int32)
+  UnsupportedAlpn(String)
+  InvalidSetup(@session.SessionError)
+  Start(@driver.SessionOperationError)
+  DriverFailed(@driver.SessionDriverFailureReason)
+  SessionEnded(@session.SessionEnd)
+  PeerClosed(Int64)
+  Timeout
+}
+
+///|
+fn transport_error_message(error : @native_transport.TransportError) -> String {
+  match error {
+    TransportError(message) => message
+    ConnectionClosed => "connection closed"
+    ServerClosed => "server closed"
+    SendQueueFull => "send queue full"
+    SendTooLarge(length, limit) => "send too large (\{length} > \{limit})"
+    StreamLimitReached => "stream limit reached"
+    DatagramSendUnavailable => "datagram send unavailable"
+    DatagramTooLarge(length, limit) =>
+      "datagram too large (\{length} > \{limit})"
+    DatagramSendQueueFull => "datagram send queue full"
+    DatagramSendAllocationFailed => "datagram send allocation failed"
+    DatagramSendFailed(status) => "datagram send failed (status \{status})"
+  }
+}
+
+///|
+fn transport_failure_message(failure : @session.TransportFailure) -> String {
+  match failure {
+    Closed => "closed"
+    Unavailable => "unavailable"
+    QueueOverflow => "queue overflow"
+    Internal => "internal error"
+    Backend(code) => "backend status \{code}"
+    @session.TransportFailure::.. => "transport failure"
+  }
+}
+
+///|
+fn session_end_message(end : @session.SessionEnd) -> String {
+  match end {
+    Local(code, _reason) => "local close (code \{code})"
+    Peer(code) => "peer close (code \{code})"
+    Transport(failure) =>
+      "transport failure: " + transport_failure_message(failure)
+    @session.SessionEnd::.. => "unknown session end"
+  }
+}
+
+///|
+fn driver_failure_message(
+  reason : @driver.SessionDriverFailureReason,
+) -> String {
+  match reason {
+    SessionError(error) => "session error: " + error.message()
+    Transport(failure) =>
+      "transport failure: " + transport_failure_message(failure)
+    PendingOverflow => "pending queue overflow"
+    @driver.SessionDriverFailureReason::.. => "unknown driver failure"
+  }
+}
+
+///|
+fn CancellableMoqClientError::message(
+  self : CancellableMoqClientError,
+) -> String {
+  match self {
+    Connection(message) => "QUIC connection failed: " + message
+    TransportClosed(status) => "QUIC transport failed (status \{status})"
+    UnsupportedAlpn(alpn) =>
+      "transport negotiated an unsupported MoQ ALPN: " + alpn
+    InvalidSetup(error) => "invalid client setup: " + error.message()
+    Start(error) => "could not start the session: " + error.message()
+    DriverFailed(reason) =>
+      "session driver failed: " + driver_failure_message(reason)
+    SessionEnded(end) => "session ended: " + session_end_message(end)
+    PeerClosed(code) => "connection closed by the peer (code \{code})"
+    Timeout => "timed out waiting for the MoQ SETUP handshake"
+  }
+}
+
+///|
+/// Whether a msquic transport status describes a permanent TLS, certificate,
+/// ALPN/version negotiation, or protocol failure. msquic encodes TLS alerts and
+/// certificate errors at or above `TLS_ERROR_BASE` (200000000); the remaining
+/// values are the POSIX statuses for TLS/handshake/protocol failures on Linux
+/// and macOS. Timeouts, connection refusal, unreachable peers, idle/idle-timeout
+/// closes, and internal/aborted failures stay retryable.
+fn transport_status_is_permanent(status : Int32) -> Bool {
+  if status >= 200000000 {
+    return true
+  }
+  status == 126 || // QUIC_STATUS_TLS_ERROR (ENOKEY)
+  status == 103 ||
+  status == 53 || // QUIC_STATUS_HANDSHAKE_FAILURE
+  status == 92 ||
+  status == 42 || // QUIC_STATUS_ALPN_NEG_FAILURE
+  status == 93 ||
+  status == 43 || // QUIC_STATUS_VER_NEG_ERROR
+  status == 71 ||
+  status == 100 // QUIC_STATUS_PROTOCOL_ERROR
+}
+
+///|
+fn connection_error_is_permanent(message : String) -> Bool {
+  message.contains("certificate") ||
+  message.contains("TLS") ||
+  message.contains("fingerprint") ||
+  message.contains("ALPN") ||
+  message.contains("invalid host or port") ||
+  message.contains("trust")
+}
+
+///|
+fn session_operation_error_is_terminal(
+  error : @driver.SessionOperationError,
+) -> Bool {
+  match error {
+    Session(_) => true
+    Driver(reason) => driver_failure_is_terminal(reason)
+  }
+}
+
+///|
+fn driver_failure_is_terminal(
+  reason : @driver.SessionDriverFailureReason,
+) -> Bool {
+  match reason {
+    SessionError(_) => true
+    PendingOverflow => true
+    Transport(Backend(code)) => transport_status_is_permanent(code.to_int())
+    Transport(_) => false
+    @driver.SessionDriverFailureReason::.. => true
+  }
+}
+
+///|
+fn session_end_is_terminal(end : @session.SessionEnd) -> Bool {
+  match end {
+    Local(_, _) | Peer(_) => false
+    Transport(failure) =>
+      match failure {
+        Backend(code) => transport_status_is_permanent(code.to_int())
+        Closed | Unavailable | QueueOverflow | Internal => false
+        @session.TransportFailure::.. => false
+      }
+    @session.SessionEnd::.. => false
+  }
+}
+
+///|
+fn client_error_is_terminal(error : CancellableMoqClientError) -> Bool {
+  match error {
+    InvalidSetup(_) => true
+    UnsupportedAlpn(_) => true
+    DriverFailed(reason) => driver_failure_is_terminal(reason)
+    Connection(message) => connection_error_is_permanent(message)
+    TransportClosed(status) => transport_status_is_permanent(status)
+    Start(error) => session_operation_error_is_terminal(error)
+    SessionEnded(end) => session_end_is_terminal(end)
+    PeerClosed(_) => true
+    Timeout => false
+  }
+}
+
+///|
+fn client_error_to_ros(
+  error : CancellableMoqClientError,
+  host : String,
+  port : Int32,
+) -> @errors.RosError {
+  let message = "could not connect to the MoQ relay at " +
+    host +
+    ":" +
+    port.to_string() +
+    ": " +
+    error.message()
+  match error {
+    InvalidSetup(_) => @errors.RosError::protocol(message)
+    UnsupportedAlpn(_) => @errors.RosError::unsupported(message)
+    _ => @errors.RosError::io(message)
+  }
+}
+
+///|
+fn connection_abandon_close(connection : @native_transport.Connection) -> Unit {
+  connection.begin_close(error_code=0)
+  ignore(connection.poll_close(@native_transport.monotonic_now_ms(), 0UL))
+  ignore(connection.poll_close(@native_transport.monotonic_now_ms(), 0UL))
+}
+
+///|
+priv struct CancellableMoqClient {
+  connection : @native_transport.Connection
+  pump : @native_transport.QuicSessionPump[@native_transport.Connection]
+  mut notices : Array[@session.SessionNotice]
+  mut opened : Array[(@session.StreamPurpose, @session.StreamId)]
+  clock : () -> UInt64
+  mut close_code : Int64?
+}
+
+///|
+fn CancellableMoqClient::drain(self : CancellableMoqClient) -> Unit {
+  for notice in self.pump.take_notices() {
+    self.notices.push(notice)
+  }
+  for entry in self.pump.take_opened_streams() {
+    self.opened.push(entry)
+  }
+}
+
+///|
+fn CancellableMoqClient::operations(
+  self : CancellableMoqClient,
+) -> @driver.SessionOperations {
+  self.pump.operations()
+}
+
+///|
+fn CancellableMoqClient::next_deadline_ms(
+  self : CancellableMoqClient,
+) -> UInt64? {
+  self.pump.next_deadline_ms()
+}
+
+///|
+fn CancellableMoqClient::tick(self : CancellableMoqClient) -> Unit {
+  self.pump.tick()
+  self.drain()
+}
+
+///|
+fn CancellableMoqClient::take_opened_streams(
+  self : CancellableMoqClient,
+) -> Array[(@session.StreamPurpose, @session.StreamId)] {
+  self.drain()
+  let opened = self.opened
+  self.opened = []
+  opened
+}
+
+///|
+priv enum BridgePumpOutcome {
+  BridgeProgressed
+  BridgeTimedOut
+  BridgeStillInputBackpressured
+}
+
+///|
+fn CancellableMoqClient::driver_error(
+  self : CancellableMoqClient,
+) -> CancellableMoqClientError {
+  match self.pump.failure() {
+    Some(reason) => DriverFailed(reason)
+    None => Connection("driver failed")
+  }
+}
+
+///|
+fn CancellableMoqClient::deliver_event(
+  self : CancellableMoqClient,
+  event : @native_transport.Event,
+) -> Result[Unit, CancellableMoqClientError] {
+  let result = self.pump.handle_transport_event(event)
+  self.drain()
+  match result {
+    DriverFailed => Err(self.driver_error())
+    Backpressure => {
+      let mut progress = true
+      while progress && self.pump.input_backpressured() {
+        progress = false
+        let notices = self.pump.take_notices()
+        if !notices.is_empty() {
+          progress = true
+        }
+        for notice in notices {
+          self.notices.push(notice)
+        }
+        let opened = self.pump.take_opened_streams()
+        if !opened.is_empty() {
+          progress = true
+        }
+        for entry in opened {
+          self.opened.push(entry)
+        }
+        self.pump.pump()
+      }
+      self.drain()
+      if self.pump.failed() {
+        Err(self.driver_error())
+      } else {
+        Ok(())
+      }
+    }
+    Accepted | Closed => Ok(())
+    @driver.DriverReceiveResult::.. =>
+      Err(Connection("unexpected driver receive result"))
+  }
+}
+
+///|
+fn CancellableMoqClient::pump_once(
+  self : CancellableMoqClient,
+  timeout_ms : Int32,
+) -> Result[BridgePumpOutcome, CancellableMoqClientError] {
+  if self.pump.input_backpressured() {
+    self.pump.pump()
+    self.drain()
+    if self.pump.failed() {
+      return Err(self.driver_error())
+    }
+    if !self.notices.is_empty() || !self.opened.is_empty() {
+      return Ok(BridgeProgressed)
+    }
+    if self.pump.input_backpressured() {
+      return Ok(BridgeStillInputBackpressured)
+    }
+  }
+  let event = self.connection.next_event(timeout_ms) catch {
+    error => return Err(Connection(transport_error_message(error)))
+  }
+  match event {
+    Timeout => Ok(BridgeTimedOut)
+    PeerClosed(code) => {
+      self.close_code = Some(code)
+      match self.deliver_event(event) {
+        Ok(_) => Ok(BridgeProgressed)
+        Err(error) => Err(error)
+      }
+    }
+    LocalClosed(code) => {
+      self.close_code = Some(code)
+      match self.deliver_event(event) {
+        Ok(_) => Ok(BridgeProgressed)
+        Err(error) => Err(error)
+      }
+    }
+    _ =>
+      match self.deliver_event(event) {
+        Ok(_) => Ok(BridgeProgressed)
+        Err(error) => Err(error)
+      }
+  }
+}
+
+///|
+fn CancellableMoqClient::next_notice(
+  self : CancellableMoqClient,
+  timeout_ms~ : Int32,
+) -> Result[
+  @native_transport.NativeClientWait[@session.SessionNotice],
+  CancellableMoqClientError,
+] {
+  let deadline : UInt64? = if timeout_ms < 0 {
+    None
+  } else {
+    Some((self.clock)() + timeout_ms.to_uint64())
+  }
+  while true {
+    self.drain()
+    if !self.notices.is_empty() {
+      let value = self.notices.remove(0)
+      return Ok(Value(value))
+    }
+    if self.pump.failed() {
+      return Err(self.driver_error())
+    }
+    if self.pump.is_closed() {
+      return Ok(Ended)
+    }
+    let wait : Int32 = match deadline {
+      None => -1
+      Some(end) => {
+        let now = (self.clock)()
+        if now >= end {
+          0
+        } else {
+          let remaining = end - now
+          if remaining > 2147483647UL {
+            2147483647
+          } else {
+            remaining.to_int()
+          }
+        }
+      }
+    }
+    match self.pump_once(wait) {
+      Ok(BridgeProgressed) => ()
+      Ok(BridgeTimedOut | BridgeStillInputBackpressured) => return Ok(Timeout)
+      Err(error) => return Err(error)
+    }
+  } nobreak {
+    Err(Connection("native client polling loop exited"))
+  }
+}
+
+///|
+async fn CancellableMoqClient::connect_cancellable(
+  host : String,
+  port : Int32,
+  setup : @protocol.Setup,
+  trust~ : @native_transport.Trust,
+) -> Result[CancellableMoqClient, CancellableMoqClientError] {
+  let transport_config = @native_transport.TransportConfig::default()
+  let session_config = @session.SessionConfig::default()
+  let driver_config = @driver.SessionDriverConfig::default()
+  let clock = fn() { @native_transport.monotonic_now_ms() }
+  let connection = @native_transport.Connection::connect_with_trust(
+    host,
+    port,
+    trust~,
+    config=transport_config,
+  ) catch {
+    error => return Err(Connection(transport_error_message(error)))
+  }
+  let mut handoff = false
+  defer (if !handoff { connection_abandon_close(connection) })
+  let handshake_timeout = transport_config.handshake_timeout_ms.to_uint64()
+  let deadline = clock() + handshake_timeout
+  let mut connected = false
+  while !connected {
+    @async.pause()
+    if clock() >= deadline {
+      return Err(Timeout)
+    }
+    let event = connection.next_event(BRIDGE_CONNECT_POLL_TIMEOUT_MS) catch {
+      error => return Err(Connection(transport_error_message(error)))
+    }
+    match event {
+      Connected => connected = true
+      PeerClosed(code) => return Err(PeerClosed(code))
+      TransportClosed(status) => return Err(TransportClosed(status))
+      AllocationFailed => return Err(Connection("transport allocation failed"))
+      _ => ()
+    }
+  }
+  let negotiated_version = connection.negotiated_version() catch {
+    error => return Err(Connection(transport_error_message(error)))
+  }
+  let version = match negotiated_version {
+    Some(value) => value
+    None => {
+      let negotiated = connection.negotiated_alpn() catch {
+        error => return Err(Connection(transport_error_message(error)))
+      }
+      return match negotiated {
+        Some(alpn) => Err(UnsupportedAlpn(@utf8.decode_lossy(alpn)))
+        None => Err(Connection("transport did not report a negotiated ALPN"))
+      }
+    }
+  }
+  let session = match
+    @session.Session::new(Client, version, setup, config=session_config) {
+    Ok(value) => value
+    Err(error) => return Err(InvalidSetup(error))
+  }
+  let pump = @native_transport.QuicSessionPump::new(
+    connection,
+    session,
+    driver_config~,
+    clock~,
+  )
+  let capability = connection.datagram_send_capability() catch {
+    error => return Err(Connection(transport_error_message(error)))
+  }
+  let capability_event = @native_transport.DatagramSendCapability::{
+    enabled: capability.enabled,
+    max_length: capability.max_length,
+  }
+  ignore(
+    pump.handle_transport_event(DatagramSendCapabilityChanged(capability_event)),
+  )
+  let operations = pump.operations()
+  match operations.start() {
+    Ok(_) => ()
+    Err(error) => return Err(Start(error))
+  }
+  let client = CancellableMoqClient::{
+    connection,
+    pump,
+    notices: [],
+    opened: [],
+    clock,
+    close_code: None,
+  }
+  client.drain()
+  let early : Array[@session.SessionNotice] = []
+  let mut handshake_complete = false
+  while !handshake_complete {
+    @async.pause()
+    let now = clock()
+    if now >= deadline {
+      return Err(Timeout)
+    }
+    let remaining = deadline - now
+    let wait : Int32 = if remaining > BRIDGE_CONNECT_POLL_TIMEOUT_MS.to_uint64() {
+      BRIDGE_CONNECT_POLL_TIMEOUT_MS
+    } else {
+      remaining.to_int()
+    }
+    match client.next_notice(timeout_ms=wait) {
+      Ok(Value(notice)) =>
+        match notice {
+          Control(HandshakeCompleteNotice(_)) => handshake_complete = true
+          Lifecycle(SessionEndedNotice(end)) => return Err(SessionEnded(end))
+          _ => early.push(notice)
+        }
+      Ok(Timeout) => ()
+      Ok(Ended) => {
+        let code = match client.close_code {
+          Some(value) => value
+          None => 0L
+        }
+        return Err(PeerClosed(code))
+      }
+      Ok(@native_transport.NativeClientWait::..) => ()
+      Err(error) => return Err(error)
+    }
+  }
+  let remaining_notices = client.notices
+  client.notices = []
+  for notice in early {
+    client.notices.push(notice)
+  }
+  for notice in remaining_notices {
+    client.notices.push(notice)
+  }
+  handoff = true
+  Ok(client)
+}
+
+///|
+async fn CancellableMoqClient::close_bounded(
+  self : CancellableMoqClient,
+) -> Unit {
+  self.pump.begin_close(error_code=0)
+  let started = @native_transport.monotonic_now_ms()
+  let limit_ms = BRIDGE_CLOSE_STAGE_TIMEOUT_MS * 2UL + 100UL
+  let mut released = self.pump.poll_close(
+    started,
+    BRIDGE_CLOSE_STAGE_TIMEOUT_MS,
+  )
+  while !released && @native_transport.monotonic_now_ms() - started < limit_ms {
+    @async.sleep(BRIDGE_CLOSE_POLL_SLEEP_MS)
+    released = self.pump.poll_close(
+      @native_transport.monotonic_now_ms(),
+      BRIDGE_CLOSE_STAGE_TIMEOUT_MS,
+    )
+  }
+  if !released {
+    ignore(self.pump.poll_close(@native_transport.monotonic_now_ms(), 0UL))
+    ignore(self.pump.poll_close(@native_transport.monotonic_now_ms(), 0UL))
+  }
+}
+
+///|
 priv enum SessionFailure {
   Terminal(@errors.RosError)
   Retryable(@errors.RosError)
@@ -39,47 +611,15 @@ fn bridge_setup(config : BridgeConfig) -> @protocol.Setup {
 }
 
 ///|
-fn is_subscription_not_accepted(error : @driver.SessionOperationError) -> Bool {
-  match error {
-    Session(inner) =>
-      match inner {
-        SubscriptionNotAccepted => true
-        _ => false
-      }
-    _ => false
-  }
-}
-
-///|
-fn is_object_stream_not_ready(error : @driver.SessionOperationError) -> Bool {
-  match error {
-    Session(inner) =>
-      match inner {
-        ObjectStreamNotReady => true
-        _ => false
-      }
-    _ => false
-  }
-}
-
-///|
-fn moq_failure_class(
-  error : @driver.SessionOperationError,
-) -> @bridge_core.MoqFailureClass {
-  if is_subscription_not_accepted(error) {
-    SubscriptionNotAccepted
-  } else if is_object_stream_not_ready(error) {
-    ObjectStreamNotReady
-  } else {
-    Other
-  }
-}
-
-///|
 fn moq_failure(
   error : @driver.SessionOperationError,
 ) -> @bridge_core.MoqFailure {
-  { class: moq_failure_class(error), message: error.message(), }
+  match error {
+    Session(inner) => @bridge_core.MoqFailure::from_session_error(inner)
+    Driver(SessionError(inner)) =>
+      @bridge_core.MoqFailure::from_session_error(inner)
+    Driver(_) => { class: Other, message: error.message(), }
+  }
 }
 
 ///|
@@ -157,6 +697,7 @@ priv struct DriverHandles {
   subscriptions : Map[Int32, @runtime.SubscriptionHandle]
   publishers : Map[Int32, @runtime.PublisherHandle]
   writers : Map[UInt64, @driver.SessionObjectGroupWriter]
+  mut deferred : Array[@bridge_core.BridgeCommand]
 }
 
 ///|
@@ -164,7 +705,70 @@ fn DriverHandles::new() -> DriverHandles {
   let subscriptions : Map[Int32, @runtime.SubscriptionHandle] = Map([])
   let publishers : Map[Int32, @runtime.PublisherHandle] = Map([])
   let writers : Map[UInt64, @driver.SessionObjectGroupWriter] = Map([])
-  { subscriptions, publishers, writers, }
+  let deferred : Array[@bridge_core.BridgeCommand] = []
+  { subscriptions, publishers, writers, deferred, }
+}
+
+///|
+fn DriverHandles::defer_command(
+  self : DriverHandles,
+  command : @bridge_core.BridgeCommand,
+) -> Unit {
+  self.deferred.push(command)
+}
+
+///|
+fn DriverHandles::clear_deferred(self : DriverHandles) -> Unit {
+  self.deferred.clear()
+}
+
+///|
+fn DriverHandles::pop_deferred(
+  self : DriverHandles,
+) -> @bridge_core.BridgeCommand? {
+  if self.deferred.is_empty() {
+    return None
+  }
+  Some(self.deferred.remove(0))
+}
+
+///|
+fn command_id_of(command : @bridge_core.BridgeCommand) -> UInt64? {
+  match command {
+    CreateSubscription(id, _, _) => Some(id)
+    PollSubscription(id, _, _) => Some(id)
+    PublishToRos(id, _, _) => Some(id)
+    AllocateTrackAlias(id, _) => Some(id)
+    PublishTrack(id, _, _, _) => Some(id)
+    SubscribeTrack(id, _, _, _) => Some(id)
+    SubscribeTracks(id, _) => Some(id)
+    CancelRequest(id, _) => Some(id)
+    AcceptPublication(id, _) => Some(id)
+    RejectPublication(id, _, _) => Some(id)
+    AcceptSubscriptionUpdate(id, _, _) => Some(id)
+    OpenObjectGroup(id, _, _, _) => Some(id)
+    SendObject(id, _, _, _) => Some(id)
+    CreatePublisher(id, _, _) => Some(id)
+    _ => None
+  }
+}
+
+///|
+fn DriverHandles::abandon_deferred(
+  self : DriverHandles,
+  command_id : UInt64,
+) -> Unit {
+  let remaining : Array[@bridge_core.BridgeCommand] = []
+  for command in self.deferred {
+    let abandoned = match command_id_of(command) {
+      Some(id) => id == command_id
+      None => false
+    }
+    if !abandoned {
+      remaining.push(command)
+    }
+  }
+  self.deferred = remaining
 }
 
 ///|
@@ -220,6 +824,45 @@ fn failure_command_result(
 }
 
 ///|
+priv enum MoqCommandAction {
+  NotMoqCommand
+  Execute
+  Skip
+  Defer
+}
+
+///|
+fn moq_operations_blocked(operations : @driver.SessionOperations?) -> Bool {
+  match operations {
+    Some(ops) => ops.backpressured() || ops.failed()
+    None => false
+  }
+}
+
+///|
+fn moq_command_action(
+  command : @bridge_core.BridgeCommand,
+  blocked : Bool,
+) -> MoqCommandAction {
+  match command {
+    AllocateTrackAlias(_, _)
+    | SubscribeTrack(_, _, _, _)
+    | SubscribeTracks(_, _)
+    | OpenObjectGroup(_, _, _, _) => if blocked { Skip } else { Execute }
+    PublishTrack(_, _, _, _)
+    | CancelRequest(_, _)
+    | AcceptPublication(_, _)
+    | RejectPublication(_, _, _)
+    | AcceptSubscriptionUpdate(_, _, _)
+    | SendObject(_, _, _, _)
+    | AbortInFlightObject(_, _)
+    | AbortUnusedObjectStream(_, _)
+    | ReleaseObjectWriter(_) => if blocked { Defer } else { Execute }
+    _ => NotMoqCommand
+  }
+}
+
+///|
 fn execute_command(
   core : @bridge_core.BridgeCore,
   participant : @runtime.DdsParticipant,
@@ -228,13 +871,67 @@ fn execute_command(
   command : @bridge_core.BridgeCommand,
   stop_on_fail : Bool,
 ) -> Result[Array[@bridge_core.BridgeCommand], SessionFailure] {
+  match moq_command_action(command, moq_operations_blocked(operations)) {
+    Defer => {
+      handles.defer_command(command)
+      return Ok([])
+    }
+    Skip =>
+      match command {
+        AllocateTrackAlias(command_id, _) => {
+          let result : @bridge_core.MoqResult[@session.TrackAlias] = Skipped
+          return Ok(
+            core.handle(TrackAliasResult(@async.now(), command_id, result)),
+          )
+        }
+        SubscribeTrack(command_id, _, _, _) => {
+          let result : @bridge_core.MoqResult[@session.RequestId] = Skipped
+          return Ok(
+            core.handle(SubscribeTrackResult(@async.now(), command_id, result)),
+          )
+        }
+        SubscribeTracks(command_id, _) => {
+          let result : @bridge_core.MoqResult[Unit] = Skipped
+          return Ok(
+            core.handle(SubscribeTracksResult(@async.now(), command_id, result)),
+          )
+        }
+        OpenObjectGroup(command_id, _, _, _) => {
+          let result : @bridge_core.MoqResult[@session.ObjectStreamToken] = Skipped
+          return Ok(
+            core.handle(ObjectGroupOpened(@async.now(), command_id, result)),
+          )
+        }
+        _ => ()
+      }
+    NotMoqCommand | Execute => ()
+  }
   match command {
+    AbandonCommand(command_id) => {
+      handles.abandon_deferred(command_id)
+      Ok([])
+    }
     Log(message) => {
       eprintln(message)
       Ok([])
     }
-    Fail(error) => failure_command_result(error, false, stop_on_fail)
-    FailSession(error) => failure_command_result(error, true, stop_on_fail)
+    Fail(error) => {
+      if !stop_on_fail {
+        eprintln(
+          "bridge: terminal failure during shutdown drain: " + error.to_string(),
+        )
+      }
+      failure_command_result(error, false, stop_on_fail)
+    }
+    FailSession(error) => {
+      if !stop_on_fail {
+        eprintln(
+          "bridge: retryable session failure during shutdown drain: " +
+          error.to_string(),
+        )
+      }
+      failure_command_result(error, true, stop_on_fail)
+    }
     CreateSubscription(command_id, slot, options) => {
       match handles.subscriptions.get(slot) {
         Some(previous) => {
@@ -340,12 +1037,7 @@ fn execute_command(
         Ok(value) => value
         Err(error) => return Err(error)
       }
-      let result : @bridge_core.MoqResult[@session.TrackAlias] = if ops.backpressured() ||
-        ops.failed() {
-        Skipped
-      } else {
-        moq_result(ops.allocate_track_alias())
-      }
+      let result = moq_result(ops.allocate_track_alias())
       Ok(core.handle(TrackAliasResult(@async.now(), command_id, result)))
     }
     PublishTrack(command_id, _slot, track, track_alias) => {
@@ -361,12 +1053,7 @@ fn execute_command(
         Ok(value) => value
         Err(error) => return Err(error)
       }
-      let result : @bridge_core.MoqResult[@session.RequestId] = if ops.backpressured() ||
-        ops.failed() {
-        Skipped
-      } else {
-        moq_result(ops.subscribe_track(track, parameters~))
-      }
+      let result = moq_result(ops.subscribe_track(track, parameters~))
       Ok(core.handle(SubscribeTrackResult(@async.now(), command_id, result)))
     }
     SubscribeTracks(command_id, track_namespace) => {
@@ -374,14 +1061,10 @@ fn execute_command(
         Ok(value) => value
         Err(error) => return Err(error)
       }
-      let result : @bridge_core.MoqResult[Unit] = if ops.backpressured() ||
-        ops.failed() {
-        Skipped
-      } else {
-        match ops.subscribe_tracks(track_namespace) {
-          Ok(_) => Completed(())
-          Err(error) => Failed(moq_failure(error))
-        }
+      let result : @bridge_core.MoqResult[Unit] = match
+        ops.subscribe_tracks(track_namespace) {
+        Ok(_) => Completed(())
+        Err(error) => Failed(moq_failure(error))
       }
       Ok(core.handle(SubscribeTracksResult(@async.now(), command_id, result)))
     }
@@ -422,18 +1105,14 @@ fn execute_command(
         Ok(value) => value
         Err(error) => return Err(error)
       }
-      let result : @bridge_core.MoqResult[@session.ObjectStreamToken] = if ops.backpressured() ||
-        ops.failed() {
-        Skipped
-      } else {
-        match ops.open_next_object_group(stream, end_of_group=true) {
-          Ok(writer) => {
-            let token = writer.token()
-            handles.writers.set(token.to_uint64(), writer)
-            Completed(token)
-          }
-          Err(error) => Failed(moq_failure(error))
+      let result : @bridge_core.MoqResult[@session.ObjectStreamToken] = match
+        ops.open_next_object_group(stream, end_of_group=true) {
+        Ok(writer) => {
+          let token = writer.token()
+          handles.writers.set(token.to_uint64(), writer)
+          Completed(token)
         }
+        Err(error) => Failed(moq_failure(error))
       }
       ignore(payload)
       Ok(core.handle(ObjectGroupOpened(@async.now(), command_id, result)))
@@ -448,7 +1127,7 @@ fn execute_command(
                 Ok(_) => Sent
                 Err(error) => FinishFailed(error.message())
               }
-            Err(error) => SendFailed(moq_failure_class(error), error.message())
+            Err(error) => SendFailed(moq_failure(error).class, error.message())
           }
         None => SendFailed(Other, "the MoQ Object writer is not available")
       }
@@ -526,6 +1205,77 @@ fn dispatch_commands(
 }
 
 ///|
+fn flush_deferred_commands(
+  core : @bridge_core.BridgeCore,
+  participant : @runtime.DdsParticipant,
+  operations : @driver.SessionOperations?,
+  handles : DriverHandles,
+  stop_on_fail : Bool,
+) -> Result[Unit, SessionFailure] {
+  while !moq_operations_blocked(operations) {
+    match handles.pop_deferred() {
+      None => return Ok(())
+      Some(command) =>
+        match
+          dispatch_commands(
+            core,
+            participant,
+            operations,
+            handles,
+            [command],
+            stop_on_fail,
+          ) {
+          Err(error) => return Err(error)
+          Ok(_) => ()
+        }
+    }
+  }
+  Ok(())
+}
+
+///|
+fn apply_abandon_commands(
+  handles : DriverHandles,
+  commands : Array[@bridge_core.BridgeCommand],
+) -> Array[@bridge_core.BridgeCommand] {
+  let remaining : Array[@bridge_core.BridgeCommand] = []
+  for command in commands {
+    match command {
+      AbandonCommand(command_id) => handles.abandon_deferred(command_id)
+      _ => remaining.push(command)
+    }
+  }
+  remaining
+}
+
+///|
+fn dispatch_commands_in_order(
+  core : @bridge_core.BridgeCore,
+  participant : @runtime.DdsParticipant,
+  operations : @driver.SessionOperations?,
+  handles : DriverHandles,
+  commands : Array[@bridge_core.BridgeCommand],
+  stop_on_fail : Bool,
+) -> Result[Unit, SessionFailure] {
+  let remaining = apply_abandon_commands(handles, commands)
+  match
+    flush_deferred_commands(
+      core, participant, operations, handles, stop_on_fail,
+    ) {
+    Err(error) => return Err(error)
+    Ok(_) => ()
+  }
+  match
+    dispatch_commands(
+      core, participant, operations, handles, remaining, stop_on_fail,
+    ) {
+    Err(error) => return Err(error)
+    Ok(_) => ()
+  }
+  flush_deferred_commands(core, participant, operations, handles, stop_on_fail)
+}
+
+///|
 fn notice_snapshot(
   participant : @runtime.DdsParticipant,
   notice : @session.SessionNotice,
@@ -593,7 +1343,7 @@ fn bridge_wait_ms(
 }
 
 ///|
-fn bridge_client_remaining_ms(
+fn remaining_ms_until_deadline(
   deadline_ms : UInt64?,
   now_monotonic_ms : UInt64,
 ) -> Int64? {
@@ -614,10 +1364,8 @@ fn bridge_client_remaining_ms(
 }
 
 ///|
-fn bridge_client_remaining(
-  client : @native_transport.NativeClient[@native_transport.Connection],
-) -> Int64? {
-  bridge_client_remaining_ms(
+fn client_remaining_ms(client : CancellableMoqClient) -> Int64? {
+  remaining_ms_until_deadline(
     client.next_deadline_ms(),
     @native_transport.monotonic_now_ms(),
   )
@@ -635,15 +1383,38 @@ fn handles_any_subscription_has_samples(handles : DriverHandles) -> Bool {
 }
 
 ///|
+fn log_drain_result(result : Result[Unit, SessionFailure]) -> Unit {
+  match result {
+    Ok(_) => ()
+    Err(Terminal(error)) =>
+      eprintln("bridge: error during shutdown drain: " + error.to_string())
+    Err(Retryable(error)) =>
+      eprintln(
+        "bridge: retryable error during shutdown drain: " + error.to_string(),
+      )
+  }
+}
+
+///|
 async fn drain_bridge_on_shutdown(
   participant : @runtime.DdsParticipant,
   core : @bridge_core.BridgeCore,
   operations : @driver.SessionOperations,
-  client : @native_transport.NativeClient[@native_transport.Connection],
+  client : CancellableMoqClient,
   handles : DriverHandles,
 ) -> Unit {
   let started = @async.now()
-  ignore(core.handle(ShutdownRequested(started)))
+  let shutdown_commands = core.handle(ShutdownRequested(started))
+  log_drain_result(
+    dispatch_commands_in_order(
+      core,
+      participant,
+      Some(operations),
+      handles,
+      shutdown_commands,
+      false,
+    ),
+  )
   let deadline_ms = started + @bridge_core.BRIDGE_SHUTDOWN_DRAIN_MS
   while true {
     let version = participant.change_version()
@@ -660,8 +1431,8 @@ async fn drain_bridge_on_shutdown(
               notice_snapshot(participant, notice),
             ),
           )
-          ignore(
-            dispatch_commands(
+          log_drain_result(
+            dispatch_commands_in_order(
               core,
               participant,
               Some(operations),
@@ -671,13 +1442,24 @@ async fn drain_bridge_on_shutdown(
             ),
           )
         }
-        _ => break
+        Ok(Timeout) => break
+        Ok(Ended) => {
+          eprintln("bridge: MoQ session ended during shutdown drain")
+          break
+        }
+        Ok(@native_transport.NativeClientWait::..) => break
+        Err(error) => {
+          eprintln(
+            "bridge: MoQ client error during shutdown drain: " + error.message(),
+          )
+          break
+        }
       }
     }
     for (purpose, stream) in client.take_opened_streams() {
       let commands = core.handle(MoqStreamOpened(@async.now(), purpose, stream))
-      ignore(
-        dispatch_commands(
+      log_drain_result(
+        dispatch_commands_in_order(
           core,
           participant,
           Some(operations),
@@ -688,8 +1470,8 @@ async fn drain_bridge_on_shutdown(
       )
     }
     let poll_commands = core.handle(PollSubscriptions)
-    ignore(
-      dispatch_commands(
+    log_drain_result(
+      dispatch_commands_in_order(
         core,
         participant,
         Some(operations),
@@ -702,8 +1484,8 @@ async fn drain_bridge_on_shutdown(
       core.handle(MoqStatus(operations.backpressured(), operations.failed())),
     )
     let drain_commands = core.handle(DrainTick(@async.now()))
-    ignore(
-      dispatch_commands(
+    log_drain_result(
+      dispatch_commands_in_order(
         core,
         participant,
         Some(operations),
@@ -719,7 +1501,7 @@ async fn drain_bridge_on_shutdown(
     let wait_ms = bridge_wait_ms(
       now_ms,
       core.next_deadline_ms(now_ms),
-      bridge_client_remaining(client),
+      client_remaining_ms(client),
       @bridge_core.BRIDGE_MOQ_POLL_INTERVAL_MS,
       Some(deadline_ms),
     )
@@ -741,23 +1523,40 @@ async fn run_bridge_session(
 ) -> Result[Unit, SessionFailure] {
   let setup = bridge_setup(config)
   let client = match
-    @native_transport.NativeClient::connect(
+    CancellableMoqClient::connect_cancellable(
       config.relay_host,
       config.relay_port,
       setup,
       trust=config.trust,
     ) {
     Ok(value) => value
-    Err(error) =>
-      return Err(
-        Retryable(
-          @errors.RosError::io(
-            "could not connect to the MoQ relay: " + error.message(),
-          ),
-        ),
+    Err(error) => {
+      let ros_error = client_error_to_ros(
+        error,
+        config.relay_host,
+        config.relay_port,
       )
+      return if client_error_is_terminal(error) {
+        Err(Terminal(ros_error))
+      } else {
+        Err(Retryable(ros_error))
+      }
+    }
   }
-  defer client.close()
+  handles.clear_deferred()
+  let result = run_bridge_session_loop(participant, core, handles, client)
+  @async.protect_from_cancel(async fn() { client.close_bounded() })
+  handles.clear_deferred()
+  result
+}
+
+///|
+async fn run_bridge_session_loop(
+  participant : @runtime.DdsParticipant,
+  core : @bridge_core.BridgeCore,
+  handles : DriverHandles,
+  client : CancellableMoqClient,
+) -> Result[Unit, SessionFailure] {
   let operations = client.operations()
   let mut last_poll_version : UInt64? = None
   while true {
@@ -776,7 +1575,7 @@ async fn run_bridge_session(
             ),
           )
           match
-            dispatch_commands(
+            dispatch_commands_in_order(
               core,
               participant,
               Some(operations),
@@ -799,18 +1598,21 @@ async fn run_bridge_session(
         Ok(@native_transport.NativeClientWait::..) => break
         Err(error) => {
           handles.close_writers()
-          return Err(
-            Retryable(
-              @errors.RosError::io("the MoQ client failed: " + error.message()),
-            ),
+          let ros_error = @errors.RosError::io(
+            "the MoQ client failed: " + error.message(),
           )
+          return if client_error_is_terminal(error) {
+            Err(Terminal(ros_error))
+          } else {
+            Err(Retryable(ros_error))
+          }
         }
       }
     }
     for (purpose, stream) in client.take_opened_streams() {
       let commands = core.handle(MoqStreamOpened(@async.now(), purpose, stream))
       match
-        dispatch_commands(
+        dispatch_commands_in_order(
           core,
           participant,
           Some(operations),
@@ -830,7 +1632,7 @@ async fn run_bridge_session(
       last_poll_version = Some(iteration_version)
       let poll_commands = core.handle(PollSubscriptions)
       match
-        dispatch_commands(
+        dispatch_commands_in_order(
           core,
           participant,
           Some(operations),
@@ -850,7 +1652,7 @@ async fn run_bridge_session(
     )
     let tick_commands = core.handle(Tick(@async.now()))
     match
-      dispatch_commands(
+      dispatch_commands_in_order(
         core,
         participant,
         Some(operations),
@@ -868,7 +1670,7 @@ async fn run_bridge_session(
     let wait_ms = bridge_wait_ms(
       now_ms,
       core.next_deadline_ms(now_ms),
-      bridge_client_remaining(client),
+      client_remaining_ms(client),
       @bridge_core.BRIDGE_MOQ_POLL_INTERVAL_MS,
       None,
     )
@@ -908,6 +1710,100 @@ pub async fn BridgeConfig::run(
 }
 
 ///|
+/// Map a normalized absolute ROS topic to its DDS discovery topic name
+/// (`rt/<topic>`), matching `ros_topic_to_dds` for ROS topics.
+fn ros_topic_dds_name(ros_name : String) -> String {
+  if ros_name.has_prefix("/") {
+    "rt/" + ros_name[1:].to_owned()
+  } else {
+    "rt/" + ros_name
+  }
+}
+
+///|
+fn snapshot_has_publication(
+  snapshot : @bridge_core.DdsGraphSnapshot,
+  dds_name : String,
+) -> Bool {
+  for publication in snapshot.publications {
+    if publication.topic_name == dds_name {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn snapshot_has_endpoint(
+  snapshot : @bridge_core.DdsGraphSnapshot,
+  dds_name : String,
+) -> Bool {
+  if snapshot_has_publication(snapshot, dds_name) {
+    return true
+  }
+  for subscription in snapshot.subscriptions {
+    if subscription.topic_name == dds_name {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn all_static_endpoints_present(
+  ros_topics : Array[String],
+  moq_tracks : Array[String],
+  snapshot : @bridge_core.DdsGraphSnapshot,
+) -> Bool {
+  for ros_topic in ros_topics {
+    if !snapshot_has_publication(snapshot, ros_topic_dds_name(ros_topic)) {
+      return false
+    }
+  }
+  for track in moq_tracks {
+    let ros_name = match ros_topic_for_track(track) {
+      Ok(value) => value
+      Err(_) => return false
+    }
+    if !snapshot_has_endpoint(snapshot, ros_topic_dds_name(ros_name)) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+async fn wait_for_static_endpoints_snapshot(
+  participant : @runtime.DdsParticipant,
+  ros_topics : Array[String],
+  moq_tracks : Array[String],
+  timeout_ms : Int32,
+) -> @bridge_core.DdsGraphSnapshot {
+  let deadline = @async.now() + timeout_ms.to_int64()
+  while true {
+    let version = participant.change_version()
+    let snapshot = capture_graph_snapshot(participant)
+    if all_static_endpoints_present(ros_topics, moq_tracks, snapshot) {
+      return snapshot
+    }
+    let now = @async.now()
+    if now >= deadline {
+      return snapshot
+    }
+    let remaining = deadline - now
+    let wait_ms = if remaining > 10L { 10 } else { remaining.to_int() }
+    ignore(
+      @async.any([
+        async fn() { participant.wait_for_change(version) },
+        async fn() { @async.sleep(wait_ms) },
+      ]),
+    )
+  } nobreak {
+    capture_graph_snapshot(participant)
+  }
+}
+
+///|
 /// Run the ROS 2 <-> MoQ bridge. A failed MoQ session is retried with
 /// exponential backoff while the DDS participant stays alive. Cancellation
 /// drains queued payloads for a bounded time and returns `Ok(())`. See
@@ -929,6 +1825,10 @@ pub async fn run_bridge(
     return Err(
       @errors.RosError::invalid_argument("the discovery time must be positive"),
     )
+  }
+  match validate_bridge_path(config.path) {
+    Ok(_) => ()
+    Err(error) => return Err(error)
   }
   if config.relay_host.length() == 0 ||
     config.relay_port <= 0 ||
@@ -997,8 +1897,12 @@ pub async fn run_bridge(
     let mut setup_ok = true
     match
       @async.handle_cancellation(async fn() {
-        @async.sleep(normalized_config.discovery_ms.to_int())
-        let snapshot = capture_graph_snapshot(participant)
+        let snapshot = wait_for_static_endpoints_snapshot(
+          participant,
+          normalized_config.ros_topics,
+          normalized_config.moq_tracks,
+          normalized_config.discovery_ms,
+        )
         let start_commands = core.handle(Start(@async.now(), snapshot))
         match
           dispatch_commands(
@@ -1027,25 +1931,8 @@ pub async fn run_bridge(
     if setup_ok {
       let mut attempt = 0
       let mut session_result : Result[Unit, @errors.RosError] = Ok(())
-      let mut need_discovery_delay = false
       let mut stopped = false
       while !stopped {
-        if need_discovery_delay {
-          match
-            @async.handle_cancellation(async fn() {
-              @async.sleep(normalized_config.discovery_ms.to_int())
-            }) {
-            Some(_) => ()
-            None => {
-              session_result = Ok(())
-              stopped = true
-            }
-          }
-        }
-        if stopped {
-          break
-        }
-        need_discovery_delay = true
         let started = @async.now()
         let outcome = match
           @async.handle_cancellation(async fn() {

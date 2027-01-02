@@ -10,6 +10,19 @@ pub const BRIDGE_QUEUE_LIMIT : Int32 = 64
 pub const BRIDGE_QUEUE_BYTE_LIMIT : Int32 = 4 * 1024 * 1024
 
 ///|
+/// Maximum total payload bytes held by the whole bridge across both directions,
+/// including queued, in-flight, and pending command payloads. A new payload
+/// that would exceed this budget is dropped instead of being enqueued; the
+/// per-slot limits still apply independently.
+pub const BRIDGE_GLOBAL_BYTE_LIMIT : Int32 = 64 * 1024 * 1024
+
+///|
+/// Maximum number of payloads held by the whole bridge across both directions,
+/// including queued, in-flight, and pending command payloads. A new payload
+/// that would exceed this count is dropped.
+pub const BRIDGE_GLOBAL_PAYLOAD_LIMIT : Int32 = 4096
+
+///|
 /// Delay before retrying a MoQ operation or re-opening an object stream, in
 /// milliseconds.
 pub const BRIDGE_RETRY_DELAY_MS : Int64 = 250L
@@ -19,6 +32,17 @@ pub const BRIDGE_RETRY_DELAY_MS : Int64 = 250L
 /// command) may stay open before the bridge aborts it and requeues its
 /// payload, in milliseconds.
 pub const BRIDGE_OBJECT_TIMEOUT_MS : Int64 = 10000L
+
+///|
+/// Maximum time a non-Object pending MoQ command may remain outstanding before
+/// the core drops it and schedules a retry, in milliseconds.
+pub const BRIDGE_COMMAND_TIMEOUT_MS : Int64 = 10000L
+
+///|
+/// Maximum number of times a must-not-drop pending MoQ command (cancel,
+/// publication/subscription responses) is reissued after timing out before the
+/// core treats the repeated timeout as a session failure.
+pub const BRIDGE_COMMAND_MAX_RETRIES : Int32 = 3
 
 ///|
 /// Maximum interval between MoQ session polls while the driver waits for DDS
@@ -57,6 +81,11 @@ pub const BRIDGE_MAX_IN_FLIGHT : Int32 = 16
 ///|
 /// Maximum number of remembered terminal stream ids.
 pub const BRIDGE_MAX_PENDING_TERMINAL_STREAMS : Int32 = 1024
+
+///|
+/// Maximum number of timed-out OpenObject command ids remembered so a late
+/// ObjectGroupOpened result can still abort its writer.
+pub const BRIDGE_MAX_EXPIRED_OPEN_COMMANDS : Int32 = 1024
 
 ///|
 /// Initial reconnect delay after a failed MoQ session, in milliseconds.
@@ -107,6 +136,18 @@ pub(all) enum MoqFailureClass {
   SubscriptionNotAccepted
   ObjectStreamNotReady
   Other
+  SessionFatal
+  PermanentRejection
+}
+
+///|
+pub(all) enum MoqFailureDisposition {
+  /// Retry the operation for the affected topic after a short delay.
+  RetryableTopic
+  /// The MoQ session cannot continue; emit FailSession so the driver reconnects.
+  SessionFatal
+  /// The peer permanently rejected this track or request; stop retrying it and log.
+  PermanentRejection
 }
 
 ///|
@@ -114,6 +155,53 @@ pub(all) enum MoqFailureClass {
 pub(all) struct MoqFailure {
   class : MoqFailureClass
   message : String
+}
+
+///|
+pub fn MoqFailureClass::disposition(
+  self : MoqFailureClass,
+) -> MoqFailureDisposition {
+  match self {
+    SessionFatal => SessionFatal
+    PermanentRejection => PermanentRejection
+    SubscriptionNotAccepted | ObjectStreamNotReady | Other => RetryableTopic
+  }
+}
+
+///|
+pub fn MoqFailure::disposition(self : MoqFailure) -> MoqFailureDisposition {
+  self.class.disposition()
+}
+
+///|
+/// Build a MoqFailure from a moq-mbt SessionError, mapping connection-closing
+/// session errors and local misuse to SessionFatal or PermanentRejection and
+/// transient per-topic conditions to Other (retryable). The driver can use this
+/// for `@driver.SessionOperationError::Session(error)` values.
+pub fn MoqFailure::from_session_error(
+  error : @session.SessionError,
+) -> MoqFailure {
+  let class = match error {
+    SubscriptionNotAccepted => SubscriptionNotAccepted
+    ObjectStreamNotReady => ObjectStreamNotReady
+    Handshake(_)
+    | Decode(_)
+    | SessionClosed
+    | SessionDraining
+    | HandshakeNotComplete => SessionFatal
+    RequestUpdatePending => Other
+    Track(_) => Other
+    Encoding(_) | BufferLimitExceeded => PermanentRejection
+    _ =>
+      match error.disposition() {
+        ConnectionClose(_) => SessionFatal
+        RequestRejected => PermanentRejection
+        LocalMisuse => PermanentRejection
+        EncodeFailure => PermanentRejection
+        _ => Other
+      }
+  }
+  { class, message: error.message(), }
 }
 
 ///|
@@ -209,6 +297,10 @@ pub(all) enum BridgeInput {
 pub(all) enum BridgeCommand {
   /// (message)
   Log(String)
+  /// (command_id) Remove a command that the driver has not executed yet from
+  /// its deferred queue. The core timed out, retired, or reset the pending
+  /// command and will ignore any later result for this id.
+  AbandonCommand(UInt64)
   /// (error)
   Fail(@errors.RosError)
   /// (error) Retryable session failure; the driver reconnects with backoff.

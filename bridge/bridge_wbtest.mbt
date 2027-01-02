@@ -134,12 +134,12 @@ test "driver wait picks the earliest deadline with the MoQ poll cap" {
 
 ///|
 test "client deadline remaining is relative to the monotonic clock" {
-  assert_eq(bridge_client_remaining_ms(None, 5000UL), None)
-  assert_eq(bridge_client_remaining_ms(Some(4000UL), 5000UL), Some(0L))
-  assert_eq(bridge_client_remaining_ms(Some(5000UL), 5000UL), Some(0L))
-  assert_eq(bridge_client_remaining_ms(Some(5007UL), 5000UL), Some(7L))
+  assert_eq(remaining_ms_until_deadline(None, 5000UL), None)
+  assert_eq(remaining_ms_until_deadline(Some(4000UL), 5000UL), Some(0L))
+  assert_eq(remaining_ms_until_deadline(Some(5000UL), 5000UL), Some(0L))
+  assert_eq(remaining_ms_until_deadline(Some(5007UL), 5000UL), Some(7L))
   assert_eq(
-    bridge_client_remaining_ms(Some(9223372036854775807UL), 0UL),
+    remaining_ms_until_deadline(Some(9223372036854775807UL), 0UL),
     Some(2147483647L),
   )
 }
@@ -170,4 +170,213 @@ test "Fail is terminal while FailSession is retryable" {
   assert_true(failure_command_result(error, false, true) is Err(Terminal(_)))
   assert_true(failure_command_result(error, true, true) is Err(Retryable(_)))
   assert_true(failure_command_result(error, true, false) is Ok(_))
+}
+
+///|
+test "bridge path validation requires non-empty path starting with / or ?" {
+  assert_true(validate_bridge_path("/interop") is Ok(_))
+  assert_true(validate_bridge_path("/") is Ok(_))
+  assert_true(validate_bridge_path("?interop=1") is Ok(_))
+  assert_true(validate_bridge_path("") is Err(_))
+  assert_true(validate_bridge_path("interop") is Err(_))
+  assert_true(validate_bridge_path("https://relay/interop") is Err(_))
+  assert_true(validate_bridge_path("/a\u0000b") is Err(_))
+}
+
+///|
+test "MoQ client errors separate terminal failures from retryable ones" {
+  assert_true(client_error_is_terminal(UnsupportedAlpn("h3")))
+  assert_true(client_error_is_terminal(InvalidSetup(HandshakeNotComplete)))
+  assert_true(
+    client_error_is_terminal(
+      Connection(
+        "server certificate verification failed against configured roots (status 1, detail 2)",
+      ),
+    ),
+  )
+  assert_true(client_error_is_terminal(Connection("invalid host or port")))
+  assert_true(
+    client_error_is_terminal(DriverFailed(SessionError(SessionClosed))),
+  )
+  assert_true(
+    client_error_is_terminal(DriverFailed(Transport(Backend(200000298L)))),
+  )
+  assert_true(client_error_is_terminal(TransportClosed(126)))
+  assert_true(client_error_is_terminal(TransportClosed(200000298)))
+  assert_true(client_error_is_terminal(TransportClosed(200000513)))
+  assert_true(client_error_is_terminal(TransportClosed(103)))
+  assert_true(client_error_is_terminal(TransportClosed(53)))
+  assert_true(client_error_is_terminal(TransportClosed(92)))
+  assert_true(client_error_is_terminal(TransportClosed(42)))
+  assert_true(client_error_is_terminal(TransportClosed(71)))
+  assert_true(
+    client_error_is_terminal(SessionEnded(Transport(Backend(200000298L)))),
+  )
+  assert_true(!client_error_is_terminal(Timeout))
+  assert_true(client_error_is_terminal(PeerClosed(1L)))
+  assert_true(!client_error_is_terminal(SessionEnded(Peer(1UL))))
+  assert_true(!client_error_is_terminal(TransportClosed(110)))
+  assert_true(!client_error_is_terminal(TransportClosed(111)))
+  assert_true(!client_error_is_terminal(TransportClosed(113)))
+  assert_true(!client_error_is_terminal(TransportClosed(62)))
+  assert_true(!client_error_is_terminal(DriverFailed(Transport(Backend(110L)))))
+  assert_true(
+    !client_error_is_terminal(Connection("QUIC transport failed (status 1)")),
+  )
+  assert_true(!client_error_is_terminal(DriverFailed(Transport(Unavailable))))
+}
+
+///|
+test "driver session errors use core MoQ failure classification" {
+  let closed = moq_failure(Session(SessionClosed))
+  assert_true(closed.disposition() is SessionFatal)
+  let rejected = moq_failure(Session(TrackNotPublished))
+  assert_true(rejected.disposition() is PermanentRejection)
+  let not_ready = moq_failure(Session(ObjectStreamNotReady))
+  assert_true(not_ready.class is ObjectStreamNotReady)
+  let not_accepted = moq_failure(Session(SubscriptionNotAccepted))
+  assert_true(not_accepted.class is SubscriptionNotAccepted)
+  let driver = moq_failure(Driver(Transport(Unavailable)))
+  assert_true(driver.class is Other)
+  let driver_closed = moq_failure(Driver(SessionError(SessionClosed)))
+  assert_true(driver_closed.disposition() is SessionFatal)
+  let driver_rejected = moq_failure(Driver(SessionError(TrackNotPublished)))
+  assert_true(driver_rejected.disposition() is PermanentRejection)
+  let driver_not_accepted = moq_failure(
+    Driver(SessionError(SubscriptionNotAccepted)),
+  )
+  assert_true(driver_not_accepted.class is SubscriptionNotAccepted)
+}
+
+///|
+test "MoQ command actions respect backpressure" {
+  let track = @protocol.TrackName::from_utf8_field("ros2", "chatter")
+  let track_namespace = @protocol.TrackNamespace::{ fields: [], }
+  let request = @session.InboundRequest::new(RequestId(1UL), StreamId(1L))
+  let update = @session.InboundRequestUpdate::new(
+    RequestId(1UL),
+    RequestId(2UL),
+    StreamId(1L),
+  )
+  let ok_message = @protocol.RequestOkMessage::{
+    parameters: [],
+    properties: b"",
+  }
+  let reject_message = @protocol.RequestErrorMessage::does_not_exist()
+  let skip_commands : Array[@bridge_core.BridgeCommand] = [
+    AllocateTrackAlias(1UL, 0),
+    SubscribeTrack(2UL, 0, track, []),
+    SubscribeTracks(3UL, track_namespace),
+    OpenObjectGroup(4UL, 0, StreamId(1L), b""),
+  ]
+  for command in skip_commands {
+    assert_true(moq_command_action(command, false) is Execute)
+    assert_true(moq_command_action(command, true) is Skip)
+  }
+  let defer_commands : Array[@bridge_core.BridgeCommand] = [
+    PublishTrack(5UL, 0, track, TrackAlias(1UL)),
+    CancelRequest(6UL, RequestId(1UL)),
+    AcceptPublication(7UL, request),
+    RejectPublication(8UL, request, reject_message),
+    AcceptSubscriptionUpdate(9UL, update, ok_message),
+    SendObject(10UL, ObjectStreamToken(1UL), StreamId(1L), b""),
+    AbortInFlightObject(ObjectStreamToken(1UL), 0UL),
+    AbortUnusedObjectStream(StreamId(1L), 0UL),
+    ReleaseObjectWriter(ObjectStreamToken(1UL)),
+  ]
+  for command in defer_commands {
+    assert_true(moq_command_action(command, false) is Execute)
+    assert_true(moq_command_action(command, true) is Defer)
+  }
+  assert_true(moq_command_action(CloseSubscription(0), true) is NotMoqCommand)
+  assert_true(moq_command_action(Log("x"), true) is NotMoqCommand)
+}
+
+///|
+test "driver deferred commands preserve order and clear" {
+  let handles = DriverHandles::new()
+  handles.defer_command(Log("a"))
+  handles.defer_command(Log("b"))
+  match handles.pop_deferred() {
+    Some(Log("a")) => ()
+    _ => assert_true(false)
+  }
+  match handles.pop_deferred() {
+    Some(Log("b")) => ()
+    _ => assert_true(false)
+  }
+  assert_true(handles.deferred.is_empty())
+  handles.defer_command(Log("c"))
+  handles.clear_deferred()
+  assert_true(handles.deferred.is_empty())
+  handles.defer_command(AllocateTrackAlias(7UL, 0))
+  handles.defer_command(AllocateTrackAlias(8UL, 0))
+  handles.abandon_deferred(7UL)
+  assert_eq(handles.deferred.length(), 1)
+  assert_eq(command_id_of(handles.deferred[0]), Some(8UL))
+}
+
+///|
+test "abandon commands remove deferred work before dispatch and preserve order" {
+  let handles = DriverHandles::new()
+  handles.defer_command(AllocateTrackAlias(7UL, 0))
+  handles.defer_command(AllocateTrackAlias(8UL, 0))
+  let commands : Array[@bridge_core.BridgeCommand] = [
+    Log("before"),
+    AbandonCommand(7UL),
+    Log("after"),
+  ]
+  let remaining = apply_abandon_commands(handles, commands)
+  assert_eq(handles.deferred.length(), 1)
+  assert_eq(command_id_of(handles.deferred[0]), Some(8UL))
+  assert_eq(remaining.length(), 2)
+  assert_true(remaining[0] is Log("before"))
+  assert_true(remaining[1] is Log("after"))
+  match handles.pop_deferred() {
+    Some(AllocateTrackAlias(id, _)) => assert_eq(id, 8UL)
+    _ => assert_true(false)
+  }
+  assert_true(handles.pop_deferred() is None)
+}
+
+///|
+fn test_endpoint(topic_name : String) -> @bridge_core.DdsEndpointInfo {
+  {
+    topic_name,
+    type_name: "std_msgs/msg/String",
+    type_hash: Ok(""),
+    qos: Err(@errors.RosError::invalid_state("unused in test")),
+  }
+}
+
+///|
+test "static setup waits for explicit DDS endpoints only" {
+  let empty = @bridge_core.DdsGraphSnapshot::{
+    publications: [],
+    subscriptions: [],
+  }
+  assert_true(all_static_endpoints_present([], [], empty))
+  assert_true(!all_static_endpoints_present(["/chatter"], [], empty))
+  let publications = @bridge_core.DdsGraphSnapshot::{
+    publications: [test_endpoint("rt/chatter")],
+    subscriptions: [],
+  }
+  assert_true(all_static_endpoints_present(["/chatter"], [], publications))
+  assert_true(all_static_endpoints_present([], ["chatter"], publications))
+  assert_true(
+    !all_static_endpoints_present(["/chatter", "/other"], [], publications),
+  )
+  let subscriptions = @bridge_core.DdsGraphSnapshot::{
+    publications: [],
+    subscriptions: [test_endpoint("rt/chatter")],
+  }
+  assert_true(all_static_endpoints_present([], ["chatter"], subscriptions))
+  assert_true(!all_static_endpoints_present(["/chatter"], [], subscriptions))
+  let nested = @bridge_core.DdsGraphSnapshot::{
+    publications: [test_endpoint("rt/robot/status")],
+    subscriptions: [],
+  }
+  assert_true(
+    all_static_endpoints_present(["/robot/status"], ["robot/status"], nested),
+  )
 }

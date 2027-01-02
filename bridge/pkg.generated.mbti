@@ -20,6 +20,8 @@ pub fn track_name_for_topic(String, String) -> Result[@protocol.TrackName, @erro
 
 pub fn validate_bridge_mappings(String, Array[String], Array[String]) -> Result[Array[String], @errors.RosError]
 
+pub fn validate_bridge_path(String) -> Result[Unit, @errors.RosError]
+
 pub fn validate_namespace(String) -> Result[Unit, @errors.RosError]
 
 // Errors

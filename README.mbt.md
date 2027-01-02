@@ -229,15 +229,20 @@ Object opens time out after 10 s, abort the stuck stream, and requeue the
 payload. ROS-to-MoQ queues use the same 64-payload and 4 MiB limits, dropping
 the oldest payloads on enqueue (front-restore paths trim the newest from the
 back), dropping an oversized incoming payload by itself, and logging overflow
-once per topic until the queue drains.
-The driver waits on DDS change notifications and the earliest core or MoQ
-deadline, polling MoQ at least every 10 ms.
+once per topic until the queue drains. The driver waits on DDS change
+notifications and the earliest core or MoQ deadline, polling MoQ at least every
+10 ms.
 
 Passing `--topic` disables automatic ROS-to-MoQ discovery for that bridge and
 uses only the explicit topic list; passing `--track` likewise disables automatic
 MoQ-to-ROS discovery. The direction without explicit entries stays automatic.
 Static `--topic` requires the ROS publisher to exist at startup, and static
-`--track` requires a matching ROS publication or subscription at startup. To
+`--track` requires a matching ROS publication or subscription at startup. The
+bridge waits for those explicit endpoints in DDS discovery up to
+`--discovery-ms` (default 1000 ms) and starts as soon as they appear; if they
+are still missing at the deadline, setup fails with a terminal error naming the
+missing endpoint. Automatic discovery does not wait at startup and continues
+from later DDS graph changes. To
 avoid bidirectional echo loops, automatic topic discovery skips topics that
 already have an active MoQ-to-ROS mapping for the same track, and automatic track
 discovery rejects MoQ publications whose ROS topic is already bridged
@@ -283,16 +288,19 @@ async fn main {
 `BridgeConfig::from_relay("HOST:PORT")` is a shortcut for the same defaults, and
 the `BridgeConfig` fields are public for customization. `run_bridge` creates its
 own DDS participant from the same `ROS2_MBT_*` environment settings as the CLI
-and runs until its async task is cancelled. Retryable MoQ session failures
-(connection loss, session end, or client errors) are retried with exponential
-backoff from 500 ms up to 30 s while the DDS participant stays alive. Setup runs
-once; DDS subscriptions, publishers, and queues are preserved across MoQ
-reconnects, and only MoQ-side state is reset before reconnecting. Each reconnect
-attempt also waits `discovery_ms` before connecting, so the effective interval
-is the backoff plus the discovery delay. Terminal failures (invalid
-configuration, setup errors, and DDS endpoint errors) are returned immediately
-without reconnecting. Cancellation drains queued payloads for up to 500 ms and
-returns `Ok(())`. Spawn it in an
+and runs until its async task is cancelled. The relay path must be non-empty and
+start with `/` or `?`. Retryable MoQ failures (handshake timeout, transient
+connection loss, post-connect session end, or temporary driver failures) are
+retried with exponential backoff from 500 ms up to 30 s while the DDS
+participant stays alive. Setup runs once; DDS subscriptions, publishers, and
+queues are preserved across MoQ reconnects, and only MoQ-side state is reset
+before reconnecting. Reconnects use only the exponential backoff; there is no
+extra discovery delay. Terminal failures (invalid configuration, invalid client
+setup, unsupported ALPN, permanent TLS/certificate errors, a peer close during
+the handshake, and DDS endpoint errors) are returned immediately without
+reconnecting, with the relay endpoint and underlying error in the message.
+Cancellation drains queued payloads for up to 500 ms and then closes the
+connection, returning `Ok(())`. Spawn it in an
 `@async.with_task_group` to run it alongside other application tasks.
 
 ## Library usage
@@ -441,15 +449,18 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
   message encoding is not implemented.
 - The MoQ bridge forwards raw CDR payloads in both directions; it does not
   encode or decode ROS messages dynamically. `--topic` requires an existing ROS
-  publisher at startup, and `--track` requires an existing ROS publication or
-  subscription on `"/" + track`. The bridge does not implement MoQ FETCH. It
+  publisher within `discovery_ms` of startup, and `--track` requires an existing
+  ROS publication or subscription on `"/" + track` within the same bounded wait.
+  The bridge does not implement MoQ FETCH. It
   reconnects a dropped MoQ session with exponential backoff while preserving
-  ROS endpoints and queues; setup is not rerun. Terminal configuration, setup,
-  and DDS errors stop the bridge instead of reconnecting. Each ROS-to-MoQ topic
-  and MoQ-to-ROS track keeps at most 64 queued payloads and 4 MiB, dropping the
+  ROS endpoints and queues; setup is not rerun. Each ROS-to-MoQ topic and
+  MoQ-to-ROS track keeps at most 64 queued payloads and 4 MiB, dropping the
   oldest on normal enqueue and trimming the newest from the back when restoring
   requeued payloads; an incoming payload larger than the byte limit is dropped
-  by itself. Up to 16 ROS-to-MoQ objects may be in flight at once (one per
+  by itself. Across both directions, queued, in-flight, and pending payloads
+  are also bounded to 4096 payloads and 64 MiB total; payloads that would
+  exceed the global budget are dropped. Up to 16 ROS-to-MoQ objects may be in
+  flight at once (one per
   publisher). A failed MoQ Object open, send, or finish is retried per
   topic without ending the session, and an in-flight Object or pending open
   that makes no progress for 10 s is aborted and its payload requeued. QoS
