@@ -1,0 +1,2500 @@
+///|
+priv struct RosToMoqState {
+  topic : String
+  track : @protocol.TrackName
+  dynamic : Bool
+  queue : Array[Bytes]
+  mut request_stream : @session.StreamId?
+  mut publish_accepted : Bool
+  mut forwarding_enabled : Bool
+  mut terminal : Bool
+  mut retry_after_ms : Int64
+  mut republish_after_ms : Int64
+}
+
+///|
+priv struct MoqToRosState {
+  track_name : String
+  track : @protocol.TrackName
+  mut active : Bool
+  dynamic : Bool
+  queue : Array[Bytes]
+  mut retry_after_ms : Int64
+  mut subscribe_after_ms : Int64
+  mut failure_reported : Bool
+  mut drop_reported : Bool
+}
+
+///|
+priv struct InFlightObject {
+  publisher_index : Int32
+  token : @session.ObjectStreamToken
+  payload : Bytes
+  mut object_stream : @session.StreamId?
+}
+
+///|
+priv enum SetupPhase {
+  RosTopics
+  MoqTracks
+  Done
+}
+
+///|
+priv enum PendingCommand {
+  // (slot, ros_name, track, dynamic)
+  SetupSubscription(Int32, String, @protocol.TrackName, Bool)
+  // (slot, track_name, track, dynamic)
+  SetupPublisher(Int32, String, @protocol.TrackName, Bool)
+  // (slot, ros_name, track, publications, conflicted, next_index)
+  DynamicSubscription(
+    Int32,
+    String,
+    @protocol.TrackName,
+    Array[DdsEndpointInfo],
+    Map[String, Bool],
+    Int32,
+  )
+  // (slot, track_name, track, request)
+  PeerPublisherCreate(
+    Int32,
+    String,
+    @protocol.TrackName,
+    @session.InboundRequest,
+  )
+  // (slot, track_name, track, request)
+  PeerPublisherAccept(
+    Int32,
+    String,
+    @protocol.TrackName,
+    @session.InboundRequest,
+  )
+  // (slot)
+  PublishAlias(Int32)
+  // (slot)
+  PublishTrack(Int32)
+  // (slot)
+  SubscribeTrack(Int32)
+  SubscribeTracks
+  // (slot, payload, stream)
+  OpenObject(Int32, Bytes, @session.StreamId)
+  // (slot, token, payload, stream)
+  SendObject(Int32, @session.ObjectStreamToken, Bytes, @session.StreamId)
+  // (topic)
+  CancelRequest(String?)
+  // (index, track_name, request_id)
+  AcceptReusedPublication(Int32, String, UInt64)
+  RejectPublication
+  // (request_id, effective_forwarding)
+  AcceptSubscriptionUpdate(UInt64, Bool)
+  // (slot)
+  PollSubscription(Int32)
+  // (slot)
+  PublishToRos(Int32)
+}
+
+///|
+/// Pure bridge state machine.
+///
+/// The state machine owns queues, retry timers, discovery decisions, and
+/// request/slot mappings. It never holds DDS or MoQ handles, never reads a
+/// clock, and never sleeps; drivers feed events with explicit timestamps and
+/// execute the returned commands.
+struct BridgeCore {
+  config : BridgeCoreConfig
+  ros_to_moq : Array[RosToMoqState]
+  moq_to_ros : Array[MoqToRosState]
+  publish_requests : Map[UInt64, Int32]
+  subscribe_requests : Map[UInt64, Int32]
+  in_flight : Array[InFlightObject]
+  pending_terminal_streams : Map[Int64, Bool]
+  pending_commands : Map[UInt64, PendingCommand]
+  mut next_command_id : UInt64
+  mut next_publisher : Int32
+  reported_conflicts : Map[String, Bool]
+  auto_topic_retry_after : Map[String, Int64]
+  mut subscribe_tracks_active : Bool
+  mut subscribe_tracks_retry_after_ms : Int64
+  mut ros_to_moq_capacity_reported : Bool
+  mut session_backpressured : Bool
+  mut session_failed : Bool
+  mut next_topic_scan_ms : Int64
+  mut setup_phase : SetupPhase
+  mut setup_index : Int32
+  mut setup_snapshot : DdsGraphSnapshot
+  mut shutting_down : Bool
+  mut shutdown_deadline_ms : Int64
+}
+
+///|
+/// Create a bridge state machine with empty queues and no active slots.
+pub fn BridgeCore::new(config : BridgeCoreConfig) -> BridgeCore {
+  {
+    config,
+    ros_to_moq: [],
+    moq_to_ros: [],
+    publish_requests: {},
+    subscribe_requests: {},
+    in_flight: [],
+    pending_terminal_streams: {},
+    pending_commands: {},
+    next_command_id: 1UL,
+    next_publisher: 0,
+    reported_conflicts: {},
+    auto_topic_retry_after: {},
+    subscribe_tracks_active: false,
+    subscribe_tracks_retry_after_ms: 0L,
+    ros_to_moq_capacity_reported: false,
+    session_backpressured: false,
+    session_failed: false,
+    next_topic_scan_ms: 0L,
+    setup_phase: Done,
+    setup_index: 0,
+    setup_snapshot: { publications: [], subscriptions: [], },
+    shutting_down: false,
+    shutdown_deadline_ms: 0L,
+  }
+}
+
+///|
+/// Whether the explicit ROS topic and MoQ track setup has completed.
+pub fn BridgeCore::setup_complete(self : BridgeCore) -> Bool {
+  self.setup_phase is Done
+}
+
+///|
+/// Whether all queued payloads have been sent and no Object stream is open.
+pub fn BridgeCore::is_drain_complete(self : BridgeCore) -> Bool {
+  for publisher in self.ros_to_moq {
+    if !publisher.terminal && !publisher.queue.is_empty() {
+      return false
+    }
+  }
+  for entry in self.moq_to_ros {
+    if entry.active && !entry.queue.is_empty() {
+      return false
+    }
+  }
+  self.in_flight.is_empty()
+}
+
+///|
+/// Whether shutdown draining should stop at `now_ms`: either everything is
+/// drained or the bounded drain deadline has passed.
+pub fn BridgeCore::drain_finished(self : BridgeCore, now_ms : Int64) -> Bool {
+  self.shutting_down &&
+  (self.is_drain_complete() || now_ms >= self.shutdown_deadline_ms)
+}
+
+///|
+/// Earliest future timer deadline in milliseconds on the same monotonic clock
+/// as input events, or `None` when no future timer is scheduled.
+///
+/// Only deadlines strictly after `now_ms` are reported; timers that are
+/// already due are left to the caller to handle immediately. A completed
+/// shutdown drain no longer reports the drain deadline, and a session that is
+/// not shutting down never reports one.
+pub fn BridgeCore::next_deadline_ms(
+  self : BridgeCore,
+  now_ms : Int64,
+) -> Int64? {
+  let mut next : Int64? = None
+  fn consider(next : Int64?, value : Int64, now_ms : Int64) -> Int64? {
+    if value <= now_ms {
+      return next
+    }
+    match next {
+      None => Some(value)
+      Some(current) => if value < current { Some(value) } else { next }
+    }
+  }
+  if self.config.all_topics {
+    next = consider(next, self.next_topic_scan_ms, now_ms)
+  }
+  if self.shutting_down && !self.is_drain_complete() {
+    next = consider(next, self.shutdown_deadline_ms, now_ms)
+  }
+  for publisher in self.ros_to_moq {
+    if publisher.terminal {
+      continue
+    }
+    next = consider(next, publisher.republish_after_ms, now_ms)
+    if !publisher.queue.is_empty() {
+      next = consider(next, publisher.retry_after_ms, now_ms)
+    }
+  }
+  for index in 0..<self.moq_to_ros.length() {
+    let entry = self.moq_to_ros[index]
+    if !entry.active {
+      continue
+    }
+    if !entry.queue.is_empty() {
+      next = consider(next, entry.retry_after_ms, now_ms)
+    }
+    if !entry.dynamic && !subscribe_requests_has_index(self, index) {
+      next = consider(next, entry.subscribe_after_ms, now_ms)
+    }
+  }
+  if self.config.all_tracks && !self.subscribe_tracks_active {
+    next = consider(next, self.subscribe_tracks_retry_after_ms, now_ms)
+  }
+  next
+}
+
+///|
+fn BridgeCore::alloc_command_id(self : BridgeCore) -> UInt64 {
+  let id = self.next_command_id
+  self.next_command_id = self.next_command_id + 1UL
+  id
+}
+
+///|
+fn BridgeCore::has_pending_publish_for_slot(
+  self : BridgeCore,
+  slot : Int32,
+) -> Bool {
+  for (_, pending) in self.pending_commands.to_array() {
+    match pending {
+      PublishAlias(pending_slot) => if pending_slot == slot { return true }
+      PublishTrack(pending_slot) => if pending_slot == slot { return true }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn BridgeCore::has_pending_subscribe_for_slot(
+  self : BridgeCore,
+  slot : Int32,
+) -> Bool {
+  for (_, pending) in self.pending_commands.to_array() {
+    match pending {
+      SubscribeTrack(pending_slot) => if pending_slot == slot { return true }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn BridgeCore::has_pending_subscribe_tracks(self : BridgeCore) -> Bool {
+  for (_, pending) in self.pending_commands.to_array() {
+    match pending {
+      SubscribeTracks => return true
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn BridgeCore::pending_open_count(self : BridgeCore) -> Int32 {
+  let mut count = 0
+  for (_, pending) in self.pending_commands.to_array() {
+    match pending {
+      OpenObject(_, _, _) => count += 1
+      _ => ()
+    }
+  }
+  count
+}
+
+///|
+fn BridgeCore::has_pending_open_for_slot(
+  self : BridgeCore,
+  slot : Int32,
+) -> Bool {
+  for (_, pending) in self.pending_commands.to_array() {
+    match pending {
+      OpenObject(pending_slot, _, _) => if pending_slot == slot { return true }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn BridgeCore::has_pending_poll_for_slot(
+  self : BridgeCore,
+  slot : Int32,
+) -> Bool {
+  for (_, pending) in self.pending_commands.to_array() {
+    match pending {
+      PollSubscription(pending_slot) => if pending_slot == slot { return true }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn BridgeCore::has_pending_publish_to_ros(
+  self : BridgeCore,
+  slot : Int32,
+) -> Bool {
+  for (_, pending) in self.pending_commands.to_array() {
+    match pending {
+      PublishToRos(pending_slot) => if pending_slot == slot { return true }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn BridgeCore::slot_has_pending_subscription(
+  self : BridgeCore,
+  slot : Int32,
+) -> Bool {
+  for (_, pending) in self.pending_commands.to_array() {
+    match pending {
+      SetupSubscription(pending_slot, _, _, _) =>
+        if pending_slot == slot {
+          return true
+        }
+      DynamicSubscription(pending_slot, _, _, _, _, _) =>
+        if pending_slot == slot {
+          return true
+        }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn BridgeCore::has_pending_ros_subscription_topic(
+  self : BridgeCore,
+  ros_name : String,
+) -> Bool {
+  for (_, pending) in self.pending_commands.to_array() {
+    match pending {
+      SetupSubscription(_, pending_topic, _, _) =>
+        if pending_topic == ros_name {
+          return true
+        }
+      DynamicSubscription(_, pending_topic, _, _, _, _) =>
+        if pending_topic == ros_name {
+          return true
+        }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn BridgeCore::has_pending_publisher_for_track(
+  self : BridgeCore,
+  track_name : String,
+) -> Bool {
+  for (_, pending) in self.pending_commands.to_array() {
+    match pending {
+      PeerPublisherCreate(_, pending_track, _, _) =>
+        if pending_track == track_name {
+          return true
+        }
+      PeerPublisherAccept(_, pending_track, _, _) =>
+        if pending_track == track_name {
+          return true
+        }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn BridgeCore::slot_has_pending_publisher(
+  self : BridgeCore,
+  slot : Int32,
+) -> Bool {
+  for (_, pending) in self.pending_commands.to_array() {
+    match pending {
+      SetupPublisher(pending_slot, _, _, _) =>
+        if pending_slot == slot {
+          return true
+        }
+      PeerPublisherCreate(pending_slot, _, _, _) =>
+        if pending_slot == slot {
+          return true
+        }
+      PeerPublisherAccept(pending_slot, _, _, _) =>
+        if pending_slot == slot {
+          return true
+        }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn BridgeCore::next_ros_to_moq_slot(self : BridgeCore) -> Int32? {
+  for index in 0..<self.ros_to_moq.length() {
+    if self.ros_to_moq[index].terminal &&
+      !self.slot_has_pending_subscription(index) {
+      return Some(index)
+    }
+  }
+  let slot = self.ros_to_moq.length()
+  if slot >= BRIDGE_MAX_ROS_TO_MOQ || self.slot_has_pending_subscription(slot) {
+    return None
+  }
+  Some(slot)
+}
+
+///|
+fn BridgeCore::next_moq_to_ros_slot(self : BridgeCore) -> Int32? {
+  for index in 0..<self.moq_to_ros.length() {
+    if !self.moq_to_ros[index].active && !self.slot_has_pending_publisher(index) {
+      return Some(index)
+    }
+  }
+  let slot = self.moq_to_ros.length()
+  if slot >= BRIDGE_MAX_MOQ_TO_ROS || self.slot_has_pending_publisher(slot) {
+    return None
+  }
+  Some(slot)
+}
+
+///|
+fn BridgeCore::store_ros_to_moq(
+  self : BridgeCore,
+  slot : Int32,
+  entry : RosToMoqState,
+) -> Unit {
+  if slot < self.ros_to_moq.length() {
+    self.ros_to_moq[slot] = entry
+  } else {
+    self.ros_to_moq.push(entry)
+  }
+}
+
+///|
+fn BridgeCore::store_moq_to_ros(
+  self : BridgeCore,
+  slot : Int32,
+  entry : MoqToRosState,
+) -> Unit {
+  if slot < self.moq_to_ros.length() {
+    self.moq_to_ros[slot] = entry
+  } else {
+    self.moq_to_ros.push(entry)
+  }
+}
+
+///|
+fn BridgeCore::requeue_if_active(
+  self : BridgeCore,
+  in_flight : InFlightObject,
+) -> Unit {
+  let publisher = self.ros_to_moq[in_flight.publisher_index]
+  if !publisher.terminal {
+    insert_front_bounded(publisher.queue, in_flight.payload)
+  }
+}
+
+///|
+fn BridgeCore::remove_in_flight_for_publisher(
+  self : BridgeCore,
+  publisher_index : Int32,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let mut index = 0
+  while index < self.in_flight.length() {
+    if self.in_flight[index].publisher_index == publisher_index {
+      let in_flight = self.in_flight[index]
+      out.push(ReleaseObjectWriter(in_flight.token))
+      ignore(self.in_flight.remove(index))
+      break
+    }
+    index += 1
+  }
+}
+
+///|
+fn BridgeCore::abort_in_flight_for_publisher(
+  self : BridgeCore,
+  publisher_index : Int32,
+  requeue : Bool,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let mut index = self.in_flight.length() - 1
+  while index >= 0 {
+    let in_flight = self.in_flight[index]
+    if in_flight.publisher_index == publisher_index {
+      out.push(
+        AbortInFlightObject(in_flight.token, @protocol.stream_reset_cancelled),
+      )
+      if requeue {
+        self.requeue_if_active(in_flight)
+      }
+      ignore(self.in_flight.remove(index))
+    }
+    index -= 1
+  }
+}
+
+///|
+fn BridgeCore::reset_publication(
+  self : BridgeCore,
+  index : Int32,
+  now : Int64,
+  delay_ms : Int64,
+  push_out : Bool,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let publisher = self.ros_to_moq[index]
+  if publisher.terminal {
+    return
+  }
+  let already_idle = !publisher.publish_accepted &&
+    publisher.request_stream is None &&
+    publisher.republish_after_ms > 0L
+  publisher.publish_accepted = false
+  publisher.request_stream = None
+  publisher.forwarding_enabled = true
+  remove_publish_requests_for_index(self, index)
+  self.abort_in_flight_for_publisher(index, true, out)
+  if !already_idle || push_out {
+    publisher.republish_after_ms = now + delay_ms
+  }
+}
+
+///|
+fn BridgeCore::emit_cancel_request(
+  self : BridgeCore,
+  request_id : @session.RequestId,
+  topic : String?,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let id = self.alloc_command_id()
+  self.pending_commands.set(id, CancelRequest(topic))
+  out.push(CancelRequest(id, request_id))
+}
+
+///|
+fn BridgeCore::retire_ros_to_moq(
+  self : BridgeCore,
+  index : Int32,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let publisher = self.ros_to_moq[index]
+  out.push(CloseSubscription(index))
+  self.abort_in_flight_for_publisher(index, false, out)
+  publisher.queue.clear()
+  publisher.request_stream = None
+  publisher.publish_accepted = false
+  publisher.terminal = true
+  publisher.retry_after_ms = 0L
+  publisher.republish_after_ms = 0L
+  match publish_request_for_index(self, index) {
+    Some(request_id) =>
+      self.emit_cancel_request(
+        RequestId(request_id),
+        Some(publisher.topic),
+        out,
+      )
+    None => ()
+  }
+  remove_publish_requests_for_index(self, index)
+  self.reported_conflicts.remove(publisher.topic)
+  self.auto_topic_retry_after.remove(publisher.topic)
+}
+
+///|
+fn BridgeCore::emit_reject_publication(
+  self : BridgeCore,
+  request : @session.InboundRequest,
+  error : @protocol.RequestErrorMessage,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let id = self.alloc_command_id()
+  self.pending_commands.set(id, RejectPublication)
+  out.push(RejectPublication(id, request, error))
+}
+
+///|
+fn BridgeCore::emit_accept_publication(
+  self : BridgeCore,
+  request : @session.InboundRequest,
+  pending : PendingCommand,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let id = self.alloc_command_id()
+  self.pending_commands.set(id, pending)
+  out.push(AcceptPublication(id, request))
+}
+
+///|
+fn BridgeCore::handle_stream_terminal(
+  self : BridgeCore,
+  stream : @session.StreamId,
+  reset : Bool,
+  now : Int64,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let mut is_request_stream = false
+  for index in 0..<self.ros_to_moq.length() {
+    let publisher = self.ros_to_moq[index]
+    match publisher.request_stream {
+      Some(value) if value == stream => {
+        is_request_stream = true
+        self.reset_publication(index, now, BRIDGE_RETRY_DELAY_MS, false, out)
+      }
+      _ => ()
+    }
+  }
+  let mut matched_object = false
+  let mut index = 0
+  while index < self.in_flight.length() {
+    let in_flight = self.in_flight[index]
+    match in_flight.object_stream {
+      Some(value) if value == stream => {
+        matched_object = true
+        if reset {
+          out.push(
+            AbortInFlightObject(
+              in_flight.token,
+              @protocol.stream_reset_cancelled,
+            ),
+          )
+          self.requeue_if_active(in_flight)
+        } else {
+          out.push(ReleaseObjectWriter(in_flight.token))
+        }
+        ignore(self.in_flight.remove(index))
+        break
+      }
+      _ => ()
+    }
+    index += 1
+  }
+  if !is_request_stream && !matched_object {
+    if self.pending_terminal_streams.to_array().length() >=
+      BRIDGE_MAX_PENDING_TERMINAL_STREAMS {
+      self.pending_terminal_streams.clear()
+    }
+    self.pending_terminal_streams.set(stream.to_int64(), true)
+  }
+}
+
+///|
+fn BridgeCore::handle_opened_stream(
+  self : BridgeCore,
+  now : Int64,
+  purpose : @session.StreamPurpose,
+  stream : @session.StreamId,
+  out : Array[BridgeCommand],
+) -> Unit {
+  match purpose {
+    Request(request_id) =>
+      match self.publish_requests.get(request_id.to_uint64()) {
+        Some(index) => {
+          let publisher = self.ros_to_moq[index]
+          if publisher.terminal {
+            self.emit_cancel_request(request_id, None, out)
+          } else if self.pending_terminal_streams.get(stream.to_int64())
+            is Some(_) {
+            self.pending_terminal_streams.remove(stream.to_int64())
+            self.reset_publication(
+              index,
+              now,
+              BRIDGE_RETRY_DELAY_MS,
+              false,
+              out,
+            )
+            self.emit_cancel_request(request_id, None, out)
+          } else if publisher.request_stream is None {
+            publisher.request_stream = Some(stream)
+          }
+        }
+        None => self.emit_cancel_request(request_id, None, out)
+      }
+    Object(token) => {
+      let mut matched = false
+      let mut index = 0
+      while index < self.in_flight.length() {
+        let in_flight = self.in_flight[index]
+        if in_flight.token == token {
+          if in_flight.object_stream is None {
+            matched = true
+            if self.pending_terminal_streams.get(stream.to_int64()) is Some(_) {
+              self.pending_terminal_streams.remove(stream.to_int64())
+              out.push(
+                AbortInFlightObject(
+                  in_flight.token,
+                  @protocol.stream_reset_cancelled,
+                ),
+              )
+              self.requeue_if_active(in_flight)
+              self.remove_in_flight_for_publisher(
+                in_flight.publisher_index,
+                out,
+              )
+            } else {
+              in_flight.object_stream = Some(stream)
+              let id = self.alloc_command_id()
+              self.pending_commands.set(
+                id,
+                SendObject(
+                  in_flight.publisher_index,
+                  in_flight.token,
+                  in_flight.payload,
+                  stream,
+                ),
+              )
+              out.push(
+                SendObject(id, in_flight.token, stream, in_flight.payload),
+              )
+            }
+          }
+          break
+        }
+        index += 1
+      }
+      if !matched {
+        out.push(
+          AbortUnusedObjectStream(stream, @protocol.stream_reset_cancelled),
+        )
+      }
+    }
+    _ => ()
+  }
+}
+
+///|
+fn BridgeCore::publisher_has_in_flight(
+  self : BridgeCore,
+  publisher_index : Int32,
+) -> Bool {
+  for in_flight in self.in_flight {
+    if in_flight.publisher_index == publisher_index {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn BridgeCore::publisher_ready_for_object(
+  self : BridgeCore,
+  index : Int32,
+  now : Int64,
+) -> Bool {
+  let publisher = self.ros_to_moq[index]
+  if publisher.terminal ||
+    !publisher.publish_accepted ||
+    !publisher.forwarding_enabled {
+    return false
+  }
+  if now < publisher.retry_after_ms || publisher.queue.is_empty() {
+    return false
+  }
+  if publisher.request_stream is None {
+    return false
+  }
+  !self.publisher_has_in_flight(index)
+}
+
+///|
+fn BridgeCore::start_next_object(
+  self : BridgeCore,
+  now : Int64,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let count = self.ros_to_moq.length()
+  if count == 0 {
+    return
+  }
+  while self.in_flight.length() + self.pending_open_count() <
+        BRIDGE_MAX_IN_FLIGHT &&
+        !self.session_backpressured &&
+        !self.session_failed {
+    let mut selected : Int32? = None
+    for offset in 0..<count {
+      let index = round_robin_index(self.next_publisher, count, offset)
+      if self.publisher_ready_for_object(index, now) &&
+        !self.has_pending_open_for_slot(index) {
+        selected = Some(index)
+        break
+      }
+    }
+    let index = match selected {
+      Some(value) => value
+      None => break
+    }
+    let publisher = self.ros_to_moq[index]
+    let stream = match publisher.request_stream {
+      Some(value) => value
+      None => break
+    }
+    let payload = publisher.queue.remove(0)
+    let id = self.alloc_command_id()
+    self.pending_commands.set(id, OpenObject(index, payload, stream))
+    out.push(OpenObjectGroup(id, index, stream, payload))
+  }
+}
+
+///|
+fn BridgeCore::enqueue_moq_to_ros(
+  self : BridgeCore,
+  request_id : UInt64,
+  payload : Bytes,
+  out : Array[BridgeCommand],
+) -> Unit {
+  if payload.length() == 0 {
+    return
+  }
+  match self.subscribe_requests.get(request_id) {
+    Some(index) => {
+      let entry = self.moq_to_ros[index]
+      if entry.active {
+        if entry.queue.length() >= BRIDGE_QUEUE_LIMIT {
+          ignore(entry.queue.remove(0))
+          if !entry.drop_reported {
+            entry.drop_reported = true
+            out.push(
+              Log(
+                "bridge: dropping the oldest queued MoQ-to-ROS payload for " +
+                entry.track_name,
+              ),
+            )
+          }
+        }
+        entry.queue.push(payload)
+      }
+    }
+    None => ()
+  }
+}
+
+///|
+fn BridgeCore::drain_moq_to_ros(
+  self : BridgeCore,
+  now : Int64,
+  out : Array[BridgeCommand],
+) -> Unit {
+  for index in 0..<self.moq_to_ros.length() {
+    let entry = self.moq_to_ros[index]
+    if !entry.active ||
+      entry.queue.is_empty() ||
+      now < entry.retry_after_ms ||
+      self.has_pending_publish_to_ros(index) {
+      continue
+    }
+    let count = if entry.queue.length() < BRIDGE_MAX_SAMPLES_PER_PUBLISHER {
+      entry.queue.length()
+    } else {
+      BRIDGE_MAX_SAMPLES_PER_PUBLISHER
+    }
+    let payloads : Array[Bytes] = []
+    for payload_index in 0..<count {
+      payloads.push(entry.queue[payload_index])
+    }
+    let id = self.alloc_command_id()
+    self.pending_commands.set(id, PublishToRos(index))
+    out.push(PublishToRos(id, index, payloads))
+  }
+}
+
+///|
+fn BridgeCore::ensure_publications(
+  self : BridgeCore,
+  now : Int64,
+  out : Array[BridgeCommand],
+) -> Unit {
+  for index in 0..<self.ros_to_moq.length() {
+    let publisher = self.ros_to_moq[index]
+    if publisher.terminal ||
+      publisher.publish_accepted ||
+      publisher.request_stream is Some(_) ||
+      publish_requests_has_index(self, index) ||
+      self.has_pending_publish_for_slot(index) ||
+      now < publisher.republish_after_ms {
+      continue
+    }
+    if self.session_backpressured || self.session_failed {
+      break
+    }
+    let id = self.alloc_command_id()
+    self.pending_commands.set(id, PublishAlias(index))
+    out.push(AllocateTrackAlias(id, index))
+  }
+}
+
+///|
+fn BridgeCore::ensure_subscriptions(
+  self : BridgeCore,
+  now : Int64,
+  out : Array[BridgeCommand],
+) -> Unit {
+  for index in 0..<self.moq_to_ros.length() {
+    let entry = self.moq_to_ros[index]
+    if !entry.active ||
+      entry.dynamic ||
+      subscribe_requests_has_index(self, index) ||
+      self.has_pending_subscribe_for_slot(index) ||
+      now < entry.subscribe_after_ms {
+      continue
+    }
+    if self.session_backpressured || self.session_failed {
+      break
+    }
+    let id = self.alloc_command_id()
+    self.pending_commands.set(id, SubscribeTrack(index))
+    out.push(
+      SubscribeTrack(id, index, entry.track, [
+        @protocol.rendezvous_timeout_parameter(BRIDGE_RENDEZVOUS_TIMEOUT_MS),
+      ]),
+    )
+  }
+}
+
+///|
+fn BridgeCore::ensure_subscribe_tracks(
+  self : BridgeCore,
+  now : Int64,
+  out : Array[BridgeCommand],
+) -> Unit {
+  if !self.config.all_tracks || self.subscribe_tracks_active {
+    return
+  }
+  if now < self.subscribe_tracks_retry_after_ms ||
+    self.has_pending_subscribe_tracks() {
+    return
+  }
+  if self.session_backpressured || self.session_failed {
+    return
+  }
+  let id = self.alloc_command_id()
+  self.pending_commands.set(id, SubscribeTracks)
+  out.push(
+    SubscribeTracks(id, track_namespace_for_field(self.config.namespace_field)),
+  )
+}
+
+///|
+fn BridgeCore::poll_subscriptions(
+  self : BridgeCore,
+  out : Array[BridgeCommand],
+) -> Unit {
+  for index in 0..<self.ros_to_moq.length() {
+    let publisher = self.ros_to_moq[index]
+    if publisher.terminal || self.has_pending_poll_for_slot(index) {
+      continue
+    }
+    let id = self.alloc_command_id()
+    self.pending_commands.set(id, PollSubscription(index))
+    out.push(PollSubscription(id, index, BRIDGE_MAX_SAMPLES_PER_PUBLISHER))
+  }
+}
+
+///|
+fn BridgeCore::tick(
+  self : BridgeCore,
+  now : Int64,
+  out : Array[BridgeCommand],
+) -> Unit {
+  self.drain_moq_to_ros(now, out)
+  self.ensure_publications(now, out)
+  self.ensure_subscriptions(now, out)
+  self.ensure_subscribe_tracks(now, out)
+  self.start_next_object(now, out)
+  if self.config.all_topics && now >= self.next_topic_scan_ms {
+    self.next_topic_scan_ms = now + BRIDGE_TOPIC_SCAN_INTERVAL_MS
+    out.push(ScanDdsGraph(now))
+  }
+}
+
+///|
+fn BridgeCore::drain_tick(
+  self : BridgeCore,
+  now : Int64,
+  out : Array[BridgeCommand],
+) -> Unit {
+  self.drain_moq_to_ros(now, out)
+  self.start_next_object(now, out)
+}
+
+///|
+fn BridgeCore::accept_dds_sample(
+  self : BridgeCore,
+  slot : Int32,
+  payload : Bytes,
+) -> Unit {
+  if slot >= 0 && slot < self.ros_to_moq.length() {
+    let publisher = self.ros_to_moq[slot]
+    if !publisher.terminal {
+      enqueue_payload(publisher.queue, payload)
+    }
+  }
+}
+
+///|
+fn BridgeCore::advance_setup(
+  self : BridgeCore,
+  now : Int64,
+  out : Array[BridgeCommand],
+) -> Unit {
+  while true {
+    match self.setup_phase {
+      RosTopics => {
+        if self.setup_index >= self.config.ros_topics.length() {
+          self.setup_phase = MoqTracks
+          self.setup_index = 0
+          continue
+        }
+        let ros_name = self.config.ros_topics[self.setup_index]
+        let track = match
+          track_name_for_topic(self.config.namespace_field, ros_name) {
+          Ok(value) => value
+          Err(error) => {
+            out.push(Fail(error))
+            return
+          }
+        }
+        let publication = match
+          discover_publication(self.setup_snapshot.publications, ros_name) {
+          Ok(value) => value
+          Err(error) => {
+            out.push(Fail(error))
+            return
+          }
+        }
+        let ros_topic = match
+          @ros.RosTopic::from_dds(
+            ros_name,
+            publication.topic_name,
+            publication.type_name,
+          ) {
+          Ok(value) => value
+          Err(error) => {
+            out.push(Fail(error))
+            return
+          }
+        }
+        let qos = match publication.qos {
+          Ok(value) => value
+          Err(error) => {
+            out.push(Fail(error))
+            return
+          }
+        }
+        let type_hash = match publication.type_hash {
+          Ok(value) => value
+          Err(error) => {
+            out.push(Fail(error))
+            return
+          }
+        }
+        let options = @rmw.SubscriptionOptions::new(
+          ros_topic.ros_name(),
+          ros_topic.type_identity().to_type_path(),
+          type_hash,
+          qos,
+        )
+        let slot = match self.next_ros_to_moq_slot() {
+          Some(value) => value
+          None => {
+            out.push(
+              Fail(
+                @errors.RosError::capacity_exceeded(
+                  "too many ROS-to-MoQ subscriptions",
+                ),
+              ),
+            )
+            return
+          }
+        }
+        let id = self.alloc_command_id()
+        self.pending_commands.set(
+          id,
+          SetupSubscription(slot, ros_name, track, false),
+        )
+        self.setup_index += 1
+        out.push(CreateSubscription(id, slot, options))
+        return
+      }
+      MoqTracks => {
+        if self.setup_index >= self.config.moq_tracks.length() {
+          self.setup_phase = Done
+          if self.config.all_topics {
+            let snapshot = self.setup_snapshot
+            self.next_topic_scan_ms = now + BRIDGE_TOPIC_SCAN_INTERVAL_MS
+            self.on_graph_snapshot(now, snapshot, out)
+          }
+          self.setup_snapshot = { publications: [], subscriptions: [], }
+          return
+        }
+        let track_name = self.config.moq_tracks[self.setup_index]
+        let ros_name = match ros_topic_for_track(track_name) {
+          Ok(value) => value
+          Err(error) => {
+            out.push(Fail(error))
+            return
+          }
+        }
+        let endpoint = match
+          discover_topic_endpoint(self.setup_snapshot, ros_name) {
+          Ok(value) => value
+          Err(error) => {
+            out.push(Fail(error))
+            return
+          }
+        }
+        let ros_topic = match
+          @ros.RosTopic::from_dds(
+            ros_name,
+            endpoint.topic_name,
+            endpoint.type_name,
+          ) {
+          Ok(value) => value
+          Err(error) => {
+            out.push(Fail(error))
+            return
+          }
+        }
+        let type_hash = match endpoint.type_hash {
+          Ok(value) => value
+          Err(error) => {
+            out.push(Fail(error))
+            return
+          }
+        }
+        let qos = match endpoint.qos {
+          Ok(value) => value
+          Err(error) => {
+            out.push(Fail(error))
+            return
+          }
+        }
+        let options = @rmw.PublisherOptions::new(
+          ros_topic.ros_name(),
+          ros_topic.type_identity().to_type_path(),
+          type_hash,
+          qos,
+        )
+        let slot = match self.next_moq_to_ros_slot() {
+          Some(value) => value
+          None => {
+            out.push(
+              Fail(
+                @errors.RosError::capacity_exceeded(
+                  "too many MoQ-to-ROS publishers",
+                ),
+              ),
+            )
+            return
+          }
+        }
+        let id = self.alloc_command_id()
+        self.pending_commands.set(
+          id,
+          SetupPublisher(
+            slot,
+            track_name,
+            @protocol.TrackName::from_utf8_field(
+              self.config.namespace_field,
+              track_name,
+            ),
+            false,
+          ),
+        )
+        self.setup_index += 1
+        out.push(CreatePublisher(id, slot, options))
+        return
+      }
+      Done => return
+    }
+  }
+}
+
+///|
+fn BridgeCore::continue_dynamic_discovery(
+  self : BridgeCore,
+  now : Int64,
+  publications : Array[DdsEndpointInfo],
+  conflicted : Map[String, Bool],
+  start_index : Int32,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let mut index = start_index
+  while index < publications.length() {
+    if self.session_backpressured || self.session_failed {
+      return
+    }
+    let publication = publications[index]
+    let ros_name = match @ros.dds_topic_to_ros_name(publication.topic_name) {
+      Ok(name) => name.normalize().value()
+      Err(_) => {
+        index += 1
+        continue
+      }
+    }
+    if conflicted.get(ros_name) is Some(_) {
+      if self.reported_conflicts.get(ros_name) is None {
+        self.reported_conflicts.set(ros_name, true)
+        out.push(
+          Log(
+            "bridge: skipping ROS topic with conflicting message types: " +
+            ros_name,
+          ),
+        )
+      }
+      index += 1
+      continue
+    }
+    if self.has_pending_ros_subscription_topic(ros_name) ||
+      has_ros_topic(self, ros_name) {
+      index += 1
+      continue
+    }
+    match self.auto_topic_retry_after.get(ros_name) {
+      Some(retry_after) =>
+        if now < retry_after {
+          index += 1
+          continue
+        }
+      None => ()
+    }
+    let track = match
+      track_name_for_topic(self.config.namespace_field, ros_name) {
+      Ok(value) => value
+      Err(error) => {
+        self.auto_topic_retry_after.set(ros_name, now + BRIDGE_TOPIC_RETRY_MS)
+        out.push(
+          Log(
+            "bridge: skipping ROS topic " + ros_name + ": " + error.to_string(),
+          ),
+        )
+        index += 1
+        continue
+      }
+    }
+    let track_name = @utf8.decode_lossy(track.name)
+    if find_moq_to_ros_index(self, track_name) is Some(_) ||
+      self.has_pending_publisher_for_track(track_name) {
+      index += 1
+      continue
+    }
+    let ros_topic = match
+      @ros.RosTopic::from_dds(
+        ros_name,
+        publication.topic_name,
+        publication.type_name,
+      ) {
+      Ok(value) => value
+      Err(error) => {
+        self.auto_topic_retry_after.set(ros_name, now + BRIDGE_TOPIC_RETRY_MS)
+        out.push(
+          Log(
+            "bridge: skipping ROS topic " + ros_name + ": " + error.to_string(),
+          ),
+        )
+        index += 1
+        continue
+      }
+    }
+    let qos = match publication.qos {
+      Ok(value) => value
+      Err(error) => {
+        self.auto_topic_retry_after.set(ros_name, now + BRIDGE_TOPIC_RETRY_MS)
+        out.push(
+          Log(
+            "bridge: skipping ROS topic " + ros_name + ": " + error.to_string(),
+          ),
+        )
+        index += 1
+        continue
+      }
+    }
+    let type_hash = match publication.type_hash {
+      Ok(value) => value
+      Err(error) => {
+        self.auto_topic_retry_after.set(ros_name, now + BRIDGE_TOPIC_RETRY_MS)
+        out.push(
+          Log(
+            "bridge: skipping ROS topic " + ros_name + ": " + error.to_string(),
+          ),
+        )
+        index += 1
+        continue
+      }
+    }
+    let slot = match self.next_ros_to_moq_slot() {
+      Some(value) => value
+      None =>
+        if self.ros_to_moq.length() >= BRIDGE_MAX_ROS_TO_MOQ {
+          if !self.ros_to_moq_capacity_reported {
+            self.ros_to_moq_capacity_reported = true
+            out.push(
+              Log(
+                "bridge: skipping ROS topic " +
+                ros_name +
+                ": too many ROS-to-MoQ subscriptions",
+              ),
+            )
+          }
+          index += 1
+          continue
+        } else {
+          return
+        }
+    }
+    let options = @rmw.SubscriptionOptions::new(
+      ros_topic.ros_name(),
+      ros_topic.type_identity().to_type_path(),
+      type_hash,
+      qos,
+    )
+    let id = self.alloc_command_id()
+    self.pending_commands.set(
+      id,
+      DynamicSubscription(
+        slot,
+        ros_name,
+        track,
+        publications,
+        conflicted,
+        index + 1,
+      ),
+    )
+    out.push(CreateSubscription(id, slot, options))
+    return
+  }
+}
+
+///|
+fn BridgeCore::on_graph_snapshot(
+  self : BridgeCore,
+  now : Int64,
+  snapshot : DdsGraphSnapshot,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let types : Map[String, String] = Map([])
+  let conflicted : Map[String, Bool] = Map([])
+  let published : Map[String, Bool] = Map([])
+  for publication in snapshot.publications {
+    let ros_name = match @ros.dds_topic_to_ros_name(publication.topic_name) {
+      Ok(name) => name.normalize().value()
+      Err(_) => continue
+    }
+    published.set(ros_name, true)
+    match types.get(ros_name) {
+      None => types.set(ros_name, publication.type_name)
+      Some(existing) =>
+        if existing != publication.type_name {
+          conflicted.set(ros_name, true)
+        }
+    }
+  }
+  for index in 0..<self.ros_to_moq.length() {
+    let publisher = self.ros_to_moq[index]
+    if publisher.dynamic &&
+      !publisher.terminal &&
+      published.get(publisher.topic) is None {
+      self.retire_ros_to_moq(index, out)
+    }
+  }
+  for (topic, _) in self.reported_conflicts.to_array() {
+    if published.get(topic) is None {
+      self.reported_conflicts.remove(topic)
+    }
+  }
+  for (topic, _) in self.auto_topic_retry_after.to_array() {
+    if published.get(topic) is None {
+      self.auto_topic_retry_after.remove(topic)
+    }
+  }
+  self.continue_dynamic_discovery(
+    now,
+    snapshot.publications,
+    conflicted,
+    0,
+    out,
+  )
+}
+
+///|
+fn BridgeCore::handle_publication_requested(
+  self : BridgeCore,
+  request : @session.InboundRequest,
+  track : @protocol.TrackName,
+  snapshot : DdsGraphSnapshot?,
+  out : Array[BridgeCommand],
+) -> Unit {
+  if !track_matches_namespace(track, self.config.namespace_field) {
+    self.emit_reject_publication(
+      request,
+      @protocol.RequestErrorMessage::does_not_exist(),
+      out,
+    )
+    return
+  }
+  let track_name = @utf8.decode_lossy(track.name)
+  match find_moq_to_ros_index(self, track_name) {
+    Some(index) => {
+      self.emit_accept_publication(
+        request,
+        AcceptReusedPublication(
+          index,
+          track_name,
+          request.request_id().to_uint64(),
+        ),
+        out,
+      )
+      return
+    }
+    None => ()
+  }
+  if self.has_pending_publisher_for_track(track_name) {
+    self.emit_reject_publication(
+      request,
+      @protocol.RequestErrorMessage::does_not_exist(),
+      out,
+    )
+    return
+  }
+  let ros_name = match ros_topic_for_track(track_name) {
+    Ok(value) => value
+    Err(error) => {
+      out.push(
+        Log(
+          "bridge: skipping MoQ track " + track_name + ": " + error.to_string(),
+        ),
+      )
+      self.emit_reject_publication(
+        request,
+        @protocol.RequestErrorMessage::does_not_exist(),
+        out,
+      )
+      return
+    }
+  }
+  if self.has_pending_ros_subscription_topic(ros_name) ||
+    has_ros_topic(self, ros_name) {
+    out.push(
+      Log(
+        "bridge: skipping MoQ track " +
+        track_name +
+        ": ROS topic is already bridged ROS-to-MoQ",
+      ),
+    )
+    self.emit_reject_publication(
+      request,
+      @protocol.RequestErrorMessage::does_not_exist(),
+      out,
+    )
+    return
+  }
+  let snapshot = match snapshot {
+    Some(value) => value
+    None => { publications: [], subscriptions: [], }
+  }
+  let endpoint = match discover_topic_endpoint(snapshot, ros_name) {
+    Ok(value) => value
+    Err(error) => {
+      out.push(
+        Log(
+          "bridge: skipping MoQ track " + track_name + ": " + error.to_string(),
+        ),
+      )
+      self.emit_reject_publication(
+        request,
+        @protocol.RequestErrorMessage::does_not_exist(),
+        out,
+      )
+      return
+    }
+  }
+  let ros_topic = match
+    @ros.RosTopic::from_dds(ros_name, endpoint.topic_name, endpoint.type_name) {
+    Ok(value) => value
+    Err(error) => {
+      out.push(
+        Log(
+          "bridge: skipping MoQ track " + track_name + ": " + error.to_string(),
+        ),
+      )
+      self.emit_reject_publication(
+        request,
+        @protocol.RequestErrorMessage::does_not_exist(),
+        out,
+      )
+      return
+    }
+  }
+  let type_hash = match endpoint.type_hash {
+    Ok(value) => value
+    Err(error) => {
+      out.push(
+        Log(
+          "bridge: skipping MoQ track " + track_name + ": " + error.to_string(),
+        ),
+      )
+      self.emit_reject_publication(
+        request,
+        @protocol.RequestErrorMessage::does_not_exist(),
+        out,
+      )
+      return
+    }
+  }
+  let qos = match endpoint.qos {
+    Ok(value) => value
+    Err(error) => {
+      out.push(
+        Log(
+          "bridge: skipping MoQ track " + track_name + ": " + error.to_string(),
+        ),
+      )
+      self.emit_reject_publication(
+        request,
+        @protocol.RequestErrorMessage::does_not_exist(),
+        out,
+      )
+      return
+    }
+  }
+  let slot = match self.next_moq_to_ros_slot() {
+    Some(index) => index
+    None =>
+      if self.moq_to_ros.length() >= BRIDGE_MAX_MOQ_TO_ROS {
+        out.push(
+          Log(
+            "bridge: skipping MoQ track " +
+            track_name +
+            ": too many MoQ-to-ROS publishers",
+          ),
+        )
+        self.emit_reject_publication(
+          request,
+          @protocol.RequestErrorMessage::excessive_load(),
+          out,
+        )
+        return
+      } else {
+        self.emit_reject_publication(
+          request,
+          @protocol.RequestErrorMessage::does_not_exist(),
+          out,
+        )
+        return
+      }
+  }
+  let options = @rmw.PublisherOptions::new(
+    ros_topic.ros_name(),
+    ros_topic.type_identity().to_type_path(),
+    type_hash,
+    qos,
+  )
+  let id = self.alloc_command_id()
+  self.pending_commands.set(
+    id,
+    PeerPublisherCreate(slot, track_name, track, request),
+  )
+  out.push(CreatePublisher(id, slot, options))
+}
+
+///|
+fn BridgeCore::handle_bridge_notice(
+  self : BridgeCore,
+  notice : @session.SessionNotice,
+  snapshot : DdsGraphSnapshot?,
+  now : Int64,
+  out : Array[BridgeCommand],
+) -> Unit {
+  match notice {
+    Publish(LocalPublishAcceptedNotice(request_id, _, _)) =>
+      match self.publish_requests.get(request_id.to_uint64()) {
+        Some(index) =>
+          if !self.ros_to_moq[index].terminal {
+            self.ros_to_moq[index].publish_accepted = true
+            self.ros_to_moq[index].republish_after_ms = 0L
+          }
+        None => ()
+      }
+    Publish(LocalPublishRejectedNotice(request_id, error)) =>
+      match self.publish_requests.get(request_id.to_uint64()) {
+        Some(index) => {
+          out.push(
+            Log(
+              "bridge: MoQ publish rejected for " +
+              self.ros_to_moq[index].topic +
+              ": \{error.to_repr()}",
+            ),
+          )
+          self.reset_publication(index, now, BRIDGE_TOPIC_RETRY_MS, true, out)
+        }
+        None =>
+          out.push(
+            Log("bridge: MoQ publish request was rejected: \{error.to_repr()}"),
+          )
+      }
+    Subscribe(LocalSubscribeEstablishedNotice(_, _)) => ()
+    Subscribe(LocalSubscribeRejectedNotice(request_id, error)) => {
+      let request_id = request_id.to_uint64()
+      out.push(
+        Log("bridge: MoQ subscribe request was rejected: \{error.to_repr()}"),
+      )
+      match self.subscribe_requests.get(request_id) {
+        Some(index) => {
+          self.subscribe_requests.remove(request_id)
+          let entry = self.moq_to_ros[index]
+          if !entry.dynamic && entry.active {
+            entry.subscribe_after_ms = now + BRIDGE_TOPIC_RETRY_MS
+          }
+        }
+        None => ()
+      }
+    }
+    Subscribe(LocalSubscriptionEndedNotice(request_id, _, _)) => {
+      let request_id = request_id.to_uint64()
+      match self.subscribe_requests.get(request_id) {
+        Some(index) => {
+          self.subscribe_requests.remove(request_id)
+          let entry = self.moq_to_ros[index]
+          if entry.active && !entry.dynamic {
+            entry.subscribe_after_ms = now + BRIDGE_TOPIC_RETRY_MS
+          }
+        }
+        None => self.subscribe_requests.remove(request_id)
+      }
+    }
+    SubscribeTracks(LocalSubscribeTracksEstablishedNotice(_)) => {
+      self.subscribe_tracks_active = true
+      self.subscribe_tracks_retry_after_ms = 0L
+    }
+    SubscribeTracks(LocalSubscribeTracksRejectedNotice(_, error)) => {
+      out.push(
+        Log(
+          "bridge: MoQ subscribe-tracks request was rejected: \{error.to_repr()}",
+        ),
+      )
+      self.subscribe_tracks_active = false
+      self.subscribe_tracks_retry_after_ms = now + BRIDGE_TOPIC_RETRY_MS
+    }
+    Publish(PeerPublicationRequestedNotice(request, track, _, _)) =>
+      self.handle_publication_requested(request, track, snapshot, out)
+    Publish(PeerPublicationEndedNotice(request)) => {
+      let request_id = request.request_id().to_uint64()
+      match self.subscribe_requests.get(request_id) {
+        Some(index) => {
+          self.subscribe_requests.remove(request_id)
+          let entry = self.moq_to_ros[index]
+          if entry.dynamic && !subscribe_requests_has_index(self, index) {
+            out.push(ClosePublisher(index))
+            entry.active = false
+            entry.queue.clear()
+            entry.retry_after_ms = 0L
+            entry.subscribe_after_ms = 0L
+            entry.failure_reported = false
+            entry.drop_reported = false
+          }
+        }
+        None => self.subscribe_requests.remove(request_id)
+      }
+    }
+    Subscribe(
+      PeerSubscriptionUpdateRequestedNotice(update, _, effective_parameters),
+    ) => {
+      let response = @protocol.RequestOkMessage::{
+        parameters: [],
+        properties: b"",
+      }
+      let id = self.alloc_command_id()
+      self.pending_commands.set(
+        id,
+        AcceptSubscriptionUpdate(
+          update.request_id().to_uint64(),
+          @protocol.forward_requested(effective_parameters),
+        ),
+      )
+      out.push(AcceptSubscriptionUpdate(id, update, response))
+    }
+    Publish(PublishStateNotifyReceivedNotice(request_id, message)) =>
+      match self.publish_requests.get(request_id.to_uint64()) {
+        Some(index) =>
+          match forwarding_parameter(message.parameters) {
+            Some(enabled) => self.ros_to_moq[index].forwarding_enabled = enabled
+            None => ()
+          }
+        None => ()
+      }
+    Object(ObjectReceivedNotice(request_id, _, _, _, frames)) =>
+      for frame in frames {
+        if object_status_is_normal(frame.status) {
+          self.enqueue_moq_to_ros(request_id.to_uint64(), frame.payload, out)
+        }
+      }
+    Datagram(ObjectDatagramReceivedNotice(request_id, _, datagram)) =>
+      if object_status_is_normal(datagram.status) {
+        self.enqueue_moq_to_ros(request_id.to_uint64(), datagram.payload, out)
+      }
+    Stream(ObjectStreamSendFinishedNotice(stream)) =>
+      self.handle_stream_terminal(stream, false, now, out)
+    Stream(StreamSendFinishedNotice(stream, completion)) =>
+      self.handle_stream_terminal(stream, completion is Reset, now, out)
+    Stream(StreamDroppedNotice(stream, _)) =>
+      self.handle_stream_terminal(stream, true, now, out)
+    Publish(PublishDoneNotice(request_id, _)) =>
+      match self.publish_requests.get(request_id.to_uint64()) {
+        Some(index) =>
+          self.reset_publication(index, now, BRIDGE_RETRY_DELAY_MS, false, out)
+        None => ()
+      }
+    Lifecycle(SessionEndedNotice(end)) =>
+      out.push(
+        Fail(@errors.RosError::io("MoQ session ended: \{end.to_repr()}")),
+      )
+    _ => ()
+  }
+}
+
+///|
+fn BridgeCore::on_dds_subscription_result(
+  self : BridgeCore,
+  now_ms : Int64,
+  command_id : UInt64,
+  result : Result[Unit, @errors.RosError],
+  out : Array[BridgeCommand],
+) -> Unit {
+  let pending = match self.pending_commands.get(command_id) {
+    Some(value) => value
+    None => return
+  }
+  self.pending_commands.remove(command_id)
+  match pending {
+    SetupSubscription(slot, ros_name, track, dynamic) =>
+      match result {
+        Ok(_) => {
+          self.store_ros_to_moq(slot, {
+            topic: ros_name,
+            track,
+            dynamic,
+            queue: [],
+            request_stream: None,
+            publish_accepted: false,
+            forwarding_enabled: true,
+            terminal: false,
+            retry_after_ms: 0L,
+            republish_after_ms: 0L,
+          })
+          self.advance_setup(now_ms, out)
+        }
+        Err(error) => out.push(Fail(error))
+      }
+    DynamicSubscription(
+      slot,
+      ros_name,
+      track,
+      publications,
+      conflicted,
+      next_index,
+    ) =>
+      match result {
+        Ok(_) => {
+          self.store_ros_to_moq(slot, {
+            topic: ros_name,
+            track,
+            dynamic: true,
+            queue: [],
+            request_stream: None,
+            publish_accepted: false,
+            forwarding_enabled: true,
+            terminal: false,
+            retry_after_ms: 0L,
+            republish_after_ms: 0L,
+          })
+          self.auto_topic_retry_after.remove(ros_name)
+          self.continue_dynamic_discovery(
+            now_ms, publications, conflicted, next_index, out,
+          )
+        }
+        Err(error) => {
+          self.auto_topic_retry_after.set(
+            ros_name,
+            now_ms + BRIDGE_TOPIC_RETRY_MS,
+          )
+          out.push(
+            Log(
+              "bridge: skipping ROS topic " +
+              ros_name +
+              ": " +
+              error.to_string(),
+            ),
+          )
+          self.continue_dynamic_discovery(
+            now_ms, publications, conflicted, next_index, out,
+          )
+        }
+      }
+    _ => ()
+  }
+}
+
+///|
+fn BridgeCore::on_dds_publisher_result(
+  self : BridgeCore,
+  now_ms : Int64,
+  command_id : UInt64,
+  result : Result[Unit, @errors.RosError],
+  out : Array[BridgeCommand],
+) -> Unit {
+  let pending = match self.pending_commands.get(command_id) {
+    Some(value) => value
+    None => return
+  }
+  self.pending_commands.remove(command_id)
+  match pending {
+    SetupPublisher(slot, track_name, track, dynamic) =>
+      match result {
+        Ok(_) => {
+          self.store_moq_to_ros(slot, {
+            track_name,
+            track,
+            active: true,
+            dynamic,
+            queue: [],
+            retry_after_ms: 0L,
+            subscribe_after_ms: 0L,
+            failure_reported: false,
+            drop_reported: false,
+          })
+          self.advance_setup(now_ms, out)
+        }
+        Err(error) => out.push(Fail(error))
+      }
+    PeerPublisherCreate(slot, track_name, track, request) =>
+      match result {
+        Ok(_) =>
+          self.emit_accept_publication(
+            request,
+            PeerPublisherAccept(slot, track_name, track, request),
+            out,
+          )
+        Err(error) => {
+          out.push(
+            Log(
+              "bridge: skipping MoQ track " +
+              track_name +
+              ": " +
+              error.to_string(),
+            ),
+          )
+          self.emit_reject_publication(
+            request,
+            @protocol.RequestErrorMessage::does_not_exist(),
+            out,
+          )
+        }
+      }
+    _ => ()
+  }
+}
+
+///|
+fn BridgeCore::on_poll_result(
+  self : BridgeCore,
+  command_id : UInt64,
+  result : Result[Array[Bytes], @errors.RosError],
+  out : Array[BridgeCommand],
+) -> Unit {
+  let pending = match self.pending_commands.get(command_id) {
+    Some(value) => value
+    None => return
+  }
+  self.pending_commands.remove(command_id)
+  match pending {
+    PollSubscription(slot) =>
+      match result {
+        Ok(payloads) =>
+          for payload in payloads {
+            self.accept_dds_sample(slot, payload)
+          }
+        Err(error) => out.push(Fail(error))
+      }
+    _ => ()
+  }
+}
+
+///|
+fn BridgeCore::on_track_alias_result(
+  self : BridgeCore,
+  now_ms : Int64,
+  command_id : UInt64,
+  result : MoqResult[@session.TrackAlias],
+  out : Array[BridgeCommand],
+) -> Unit {
+  let pending = match self.pending_commands.get(command_id) {
+    Some(value) => value
+    None => return
+  }
+  self.pending_commands.remove(command_id)
+  match pending {
+    PublishAlias(slot) =>
+      if slot < self.ros_to_moq.length() && !self.ros_to_moq[slot].terminal {
+        let publisher = self.ros_to_moq[slot]
+        match result {
+          Completed(track_alias) => {
+            let id = self.alloc_command_id()
+            self.pending_commands.set(id, PublishTrack(slot))
+            out.push(PublishTrack(id, slot, publisher.track, track_alias))
+          }
+          Failed(failure) => {
+            out.push(
+              Log(
+                "bridge: could not allocate a track alias for " +
+                publisher.topic +
+                ": " +
+                failure.message,
+              ),
+            )
+            publisher.republish_after_ms = now_ms + BRIDGE_TOPIC_RETRY_MS
+          }
+          Skipped => ()
+        }
+      }
+    _ => ()
+  }
+}
+
+///|
+fn BridgeCore::on_publish_track_result(
+  self : BridgeCore,
+  now_ms : Int64,
+  command_id : UInt64,
+  result : MoqResult[@session.RequestId],
+  out : Array[BridgeCommand],
+) -> Unit {
+  let pending = match self.pending_commands.get(command_id) {
+    Some(value) => value
+    None => return
+  }
+  self.pending_commands.remove(command_id)
+  match pending {
+    PublishTrack(slot) =>
+      if slot < self.ros_to_moq.length() && !self.ros_to_moq[slot].terminal {
+        let publisher = self.ros_to_moq[slot]
+        match result {
+          Completed(request_id) => {
+            self.publish_requests[request_id.to_uint64()] = slot
+            publisher.republish_after_ms = 0L
+          }
+          Failed(failure) => {
+            out.push(
+              Log(
+                "bridge: could not publish a MoQ track for " +
+                publisher.topic +
+                ": " +
+                failure.message,
+              ),
+            )
+            publisher.republish_after_ms = now_ms + BRIDGE_TOPIC_RETRY_MS
+          }
+          Skipped => ()
+        }
+      }
+    _ => ()
+  }
+}
+
+///|
+fn BridgeCore::on_subscribe_track_result(
+  self : BridgeCore,
+  now_ms : Int64,
+  command_id : UInt64,
+  result : MoqResult[@session.RequestId],
+  out : Array[BridgeCommand],
+) -> Unit {
+  let pending = match self.pending_commands.get(command_id) {
+    Some(value) => value
+    None => return
+  }
+  self.pending_commands.remove(command_id)
+  match pending {
+    SubscribeTrack(slot) =>
+      if slot < self.moq_to_ros.length() {
+        let entry = self.moq_to_ros[slot]
+        if entry.active && !entry.dynamic {
+          match result {
+            Completed(request_id) => {
+              self.subscribe_requests[request_id.to_uint64()] = slot
+              entry.subscribe_after_ms = 0L
+            }
+            Failed(failure) => {
+              out.push(
+                Log(
+                  "bridge: could not subscribe to a MoQ track for " +
+                  entry.track_name +
+                  ": " +
+                  failure.message,
+                ),
+              )
+              entry.subscribe_after_ms = now_ms + BRIDGE_TOPIC_RETRY_MS
+            }
+            Skipped => ()
+          }
+        }
+      }
+    _ => ()
+  }
+}
+
+///|
+fn BridgeCore::on_subscribe_tracks_result(
+  self : BridgeCore,
+  now_ms : Int64,
+  command_id : UInt64,
+  result : MoqResult[Unit],
+  out : Array[BridgeCommand],
+) -> Unit {
+  let pending = match self.pending_commands.get(command_id) {
+    Some(value) => value
+    None => return
+  }
+  self.pending_commands.remove(command_id)
+  match pending {
+    SubscribeTracks =>
+      match result {
+        Completed(_) => {
+          self.subscribe_tracks_active = true
+          self.subscribe_tracks_retry_after_ms = 0L
+        }
+        Failed(failure) => {
+          out.push(
+            Log(
+              "bridge: could not subscribe to MoQ tracks under the namespace: " +
+              failure.message,
+            ),
+          )
+          self.subscribe_tracks_retry_after_ms = now_ms + BRIDGE_TOPIC_RETRY_MS
+        }
+        Skipped => ()
+      }
+    _ => ()
+  }
+}
+
+///|
+fn BridgeCore::on_open_object_result(
+  self : BridgeCore,
+  now_ms : Int64,
+  command_id : UInt64,
+  result : MoqResult[@session.ObjectStreamToken],
+  out : Array[BridgeCommand],
+) -> Unit {
+  let pending = match self.pending_commands.get(command_id) {
+    Some(value) => value
+    None => return
+  }
+  self.pending_commands.remove(command_id)
+  match pending {
+    OpenObject(slot, payload, stream) => {
+      let publisher = self.ros_to_moq[slot]
+      match result {
+        Completed(token) => {
+          self.in_flight.push({
+            publisher_index: slot,
+            token,
+            payload,
+            object_stream: None,
+          })
+          self.next_publisher = round_robin_index(
+            slot,
+            self.ros_to_moq.length(),
+            1,
+          )
+        }
+        Failed(failure) => {
+          publisher.queue.insert(0, payload)
+          match failure.class {
+            SubscriptionNotAccepted => {
+              publisher.forwarding_enabled = false
+              publisher.retry_after_ms = 0L
+            }
+            ObjectStreamNotReady =>
+              publisher.retry_after_ms = now_ms + BRIDGE_RETRY_DELAY_MS
+            Other =>
+              out.push(
+                Fail(
+                  @errors.RosError::protocol(
+                    "could not open a MoQ Object stream: " + failure.message,
+                  ),
+                ),
+              )
+          }
+        }
+        Skipped => publisher.queue.insert(0, payload)
+      }
+      ignore(stream)
+    }
+    _ => ()
+  }
+}
+
+///|
+fn BridgeCore::on_send_object_result(
+  self : BridgeCore,
+  now_ms : Int64,
+  command_id : UInt64,
+  outcome : MoqObjectSendOutcome,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let pending = match self.pending_commands.get(command_id) {
+    Some(value) => value
+    None => return
+  }
+  self.pending_commands.remove(command_id)
+  match pending {
+    SendObject(slot, token, payload, stream) => {
+      ignore(stream)
+      match outcome {
+        Sent => ()
+        SendFailed(class, message) => {
+          out.push(AbortInFlightObject(token, @protocol.stream_reset_cancelled))
+          self.requeue_if_active({
+            publisher_index: slot,
+            token,
+            payload,
+            object_stream: None,
+          })
+          self.remove_in_flight_for_publisher(slot, out)
+          let publisher = self.ros_to_moq[slot]
+          match class {
+            SubscriptionNotAccepted => {
+              publisher.forwarding_enabled = false
+              publisher.retry_after_ms = 0L
+            }
+            ObjectStreamNotReady =>
+              publisher.retry_after_ms = now_ms + BRIDGE_RETRY_DELAY_MS
+            Other =>
+              out.push(
+                Fail(
+                  @errors.RosError::protocol(
+                    "could not send a MoQ Object: " + message,
+                  ),
+                ),
+              )
+          }
+        }
+        FinishFailed(message) => {
+          out.push(
+            AbortInFlightObject(token, @protocol.stream_reset_internal_error),
+          )
+          self.requeue_if_active({
+            publisher_index: slot,
+            token,
+            payload,
+            object_stream: None,
+          })
+          self.remove_in_flight_for_publisher(slot, out)
+          out.push(
+            Fail(
+              @errors.RosError::protocol(
+                "could not finish a MoQ Object stream: " + message,
+              ),
+            ),
+          )
+        }
+      }
+    }
+    _ => ()
+  }
+}
+
+///|
+fn BridgeCore::on_cancel_request_result(
+  self : BridgeCore,
+  command_id : UInt64,
+  result : MoqResult[Unit],
+  out : Array[BridgeCommand],
+) -> Unit {
+  let pending = match self.pending_commands.get(command_id) {
+    Some(value) => value
+    None => return
+  }
+  self.pending_commands.remove(command_id)
+  match pending {
+    CancelRequest(topic) =>
+      match result {
+        Failed(failure) =>
+          match topic {
+            Some(topic) =>
+              out.push(
+                Log(
+                  "bridge: could not cancel a MoQ publish request for " +
+                  topic +
+                  ": " +
+                  failure.message,
+                ),
+              )
+            None =>
+              out.push(
+                Log(
+                  "bridge: could not cancel a MoQ publish request: " +
+                  failure.message,
+                ),
+              )
+          }
+        _ => ()
+      }
+    _ => ()
+  }
+}
+
+///|
+fn BridgeCore::on_publication_accept_result(
+  self : BridgeCore,
+  command_id : UInt64,
+  result : MoqResult[Unit],
+  out : Array[BridgeCommand],
+) -> Unit {
+  let pending = match self.pending_commands.get(command_id) {
+    Some(value) => value
+    None => return
+  }
+  self.pending_commands.remove(command_id)
+  match pending {
+    AcceptReusedPublication(index, track_name, request_id) =>
+      match result {
+        Completed(_) => self.subscribe_requests[request_id] = index
+        Failed(failure) =>
+          out.push(
+            Log(
+              "bridge: could not accept a reused MoQ publication for " +
+              track_name +
+              ": " +
+              failure.message,
+            ),
+          )
+        Skipped => ()
+      }
+    PeerPublisherAccept(slot, track_name, track, request) =>
+      match result {
+        Completed(_) => {
+          self.store_moq_to_ros(slot, {
+            track_name,
+            track,
+            active: true,
+            dynamic: true,
+            queue: [],
+            retry_after_ms: 0L,
+            subscribe_after_ms: 0L,
+            failure_reported: false,
+            drop_reported: false,
+          })
+          self.subscribe_requests[request.request_id().to_uint64()] = slot
+        }
+        Failed(failure) => {
+          out.push(ClosePublisher(slot))
+          out.push(
+            Log(
+              "bridge: could not accept a MoQ publication for " +
+              track_name +
+              ": " +
+              failure.message,
+            ),
+          )
+        }
+        Skipped => ()
+      }
+    _ => ()
+  }
+}
+
+///|
+fn BridgeCore::on_publication_reject_result(
+  self : BridgeCore,
+  command_id : UInt64,
+  result : MoqResult[Unit],
+  out : Array[BridgeCommand],
+) -> Unit {
+  let pending = match self.pending_commands.get(command_id) {
+    Some(value) => value
+    None => return
+  }
+  self.pending_commands.remove(command_id)
+  match pending {
+    RejectPublication =>
+      match result {
+        Failed(failure) =>
+          out.push(
+            Log(
+              "bridge: could not reject a MoQ publication request: " +
+              failure.message,
+            ),
+          )
+        _ => ()
+      }
+    _ => ()
+  }
+}
+
+///|
+fn BridgeCore::on_subscription_update_result(
+  self : BridgeCore,
+  command_id : UInt64,
+  result : MoqResult[Unit],
+  out : Array[BridgeCommand],
+) -> Unit {
+  let pending = match self.pending_commands.get(command_id) {
+    Some(value) => value
+    None => return
+  }
+  self.pending_commands.remove(command_id)
+  match pending {
+    AcceptSubscriptionUpdate(request_id, effective_forwarding) =>
+      match result {
+        Completed(_) =>
+          match self.publish_requests.get(request_id) {
+            Some(index) =>
+              if index < self.ros_to_moq.length() {
+                self.ros_to_moq[index].forwarding_enabled = effective_forwarding
+              }
+            None => ()
+          }
+        Failed(failure) =>
+          out.push(
+            Log(
+              "bridge: could not accept a MoQ subscription update: " +
+              failure.message,
+            ),
+          )
+        Skipped => ()
+      }
+    _ => ()
+  }
+}
+
+///|
+fn BridgeCore::on_moq_to_ros_published(
+  self : BridgeCore,
+  now_ms : Int64,
+  command_id : UInt64,
+  sent : Int32,
+  error : String?,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let pending = match self.pending_commands.get(command_id) {
+    Some(value) => value
+    None => return
+  }
+  self.pending_commands.remove(command_id)
+  match pending {
+    PublishToRos(slot) =>
+      if slot < self.moq_to_ros.length() {
+        let entry = self.moq_to_ros[slot]
+        if entry.active {
+          let sent_count = if sent < 0 {
+            0
+          } else if sent > entry.queue.length() {
+            entry.queue.length()
+          } else {
+            sent
+          }
+          for _ in 0..<sent_count {
+            ignore(entry.queue.remove(0))
+          }
+          if sent_count > 0 {
+            entry.failure_reported = false
+          }
+          match error {
+            Some(message) => {
+              if !entry.failure_reported {
+                entry.failure_reported = true
+                out.push(
+                  Log(
+                    "bridge: could not publish a MoQ Object to ROS: " + message,
+                  ),
+                )
+              }
+              entry.retry_after_ms = now_ms + BRIDGE_RETRY_DELAY_MS
+            }
+            None => ()
+          }
+          if entry.queue.is_empty() {
+            entry.drop_reported = false
+          }
+        }
+      }
+    _ => ()
+  }
+}
+
+///|
+/// Process one input event and return the commands the driver must execute.
+pub fn BridgeCore::handle(
+  self : BridgeCore,
+  input : BridgeInput,
+) -> Array[BridgeCommand] {
+  let out : Array[BridgeCommand] = []
+  match input {
+    Start(now_ms, snapshot) => {
+      self.setup_snapshot = snapshot
+      self.setup_phase = RosTopics
+      self.setup_index = 0
+      self.advance_setup(now_ms, out)
+    }
+    DdsGraphSnapshot(now_ms, snapshot) =>
+      self.on_graph_snapshot(now_ms, snapshot, out)
+    DdsSubscriptionResult(now_ms, command_id, result) =>
+      self.on_dds_subscription_result(now_ms, command_id, result, out)
+    DdsPublisherResult(now_ms, command_id, result) =>
+      self.on_dds_publisher_result(now_ms, command_id, result, out)
+    SubscriptionPolled(command_id, result) =>
+      self.on_poll_result(command_id, result, out)
+    MoqNotice(now_ms, notice, snapshot) =>
+      self.handle_bridge_notice(notice, snapshot, now_ms, out)
+    MoqStreamOpened(now_ms, purpose, stream) =>
+      self.handle_opened_stream(now_ms, purpose, stream, out)
+    MoqStatus(backpressured, failed) => {
+      self.session_backpressured = backpressured
+      self.session_failed = failed
+    }
+    TrackAliasResult(now_ms, command_id, result) =>
+      self.on_track_alias_result(now_ms, command_id, result, out)
+    PublishTrackResult(now_ms, command_id, result) =>
+      self.on_publish_track_result(now_ms, command_id, result, out)
+    SubscribeTrackResult(now_ms, command_id, result) =>
+      self.on_subscribe_track_result(now_ms, command_id, result, out)
+    SubscribeTracksResult(now_ms, command_id, result) =>
+      self.on_subscribe_tracks_result(now_ms, command_id, result, out)
+    ObjectGroupOpened(now_ms, command_id, result) =>
+      self.on_open_object_result(now_ms, command_id, result, out)
+    ObjectSendResult(now_ms, command_id, outcome) =>
+      self.on_send_object_result(now_ms, command_id, outcome, out)
+    RequestCancelResult(command_id, result) =>
+      self.on_cancel_request_result(command_id, result, out)
+    PublicationAcceptResult(command_id, result) =>
+      self.on_publication_accept_result(command_id, result, out)
+    PublicationRejectResult(command_id, result) =>
+      self.on_publication_reject_result(command_id, result, out)
+    SubscriptionUpdateAcceptResult(command_id, result) =>
+      self.on_subscription_update_result(command_id, result, out)
+    UnusedObjectStreamAborted(result) =>
+      match result {
+        Failed(failure) =>
+          out.push(
+            Log(
+              "bridge: could not abort an unused MoQ Object stream: " +
+              failure.message,
+            ),
+          )
+        _ => ()
+      }
+    MoqToRosPublished(now_ms, command_id, sent, error) =>
+      self.on_moq_to_ros_published(now_ms, command_id, sent, error, out)
+    PollSubscriptions => self.poll_subscriptions(out)
+    Tick(now_ms) => self.tick(now_ms, out)
+    DrainTick(now_ms) => self.drain_tick(now_ms, out)
+    ShutdownRequested(now_ms) => {
+      self.shutting_down = true
+      self.shutdown_deadline_ms = now_ms + BRIDGE_SHUTDOWN_DRAIN_MS
+    }
+  }
+  out
+}

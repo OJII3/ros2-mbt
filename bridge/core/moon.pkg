@@ -1,0 +1,12 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+  "OJII3/ros2-mbt/errors",
+  "OJII3/ros2-mbt/rmw",
+  "OJII3/ros2-mbt/ros",
+  "OJII3/moq-mbt/protocol",
+  "OJII3/moq-mbt/session",
+}
+
+supported_targets = "native"
+
+pkgtype(kind: "library")

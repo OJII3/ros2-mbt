@@ -54,19 +54,7 @@ pub fn BridgeConfig::from_relay(
 pub fn validate_namespace(
   namespace_field : String,
 ) -> Result[Unit, @errors.RosError] {
-  if namespace_field.length() == 0 {
-    return Err(
-      @errors.RosError::invalid_argument("the MoQ namespace must not be empty"),
-    )
-  }
-  if namespace_field == "." || namespace_field == ".session" {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "reserved MoQ namespace field: " + namespace_field,
-      ),
-    )
-  }
-  Ok(())
+  @bridge_core.validate_namespace(namespace_field)
 }
 
 ///|
@@ -137,38 +125,13 @@ pub fn track_name_for_topic(
   namespace_field : String,
   ros_topic : String,
 ) -> Result[@protocol.TrackName, @errors.RosError] {
-  match validate_namespace(namespace_field) {
-    Ok(_) => ()
-    Err(message) => return Err(message)
-  }
-  let ros_name = match @ros.RosName::new(ros_topic) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let normalized = ros_name.normalize().value()
-  Ok(
-    @protocol.TrackName::from_utf8_field(
-      namespace_field,
-      normalized[1:].to_owned(),
-    ),
-  )
+  @bridge_core.track_name_for_topic(namespace_field, ros_topic)
 }
 
 ///|
 /// Map a MoQ track name back to the absolute ROS topic `"/" + track`.
 pub fn ros_topic_for_track(track : String) -> Result[String, @errors.RosError] {
-  if track.has_prefix("/") {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "MoQ track name must not start with '/': " + track,
-      ),
-    )
-  }
-  let ros_name = match @ros.RosName::new(track) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  Ok(ros_name.normalize().value())
+  @bridge_core.ros_topic_for_track(track)
 }
 
 ///|
@@ -188,7 +151,7 @@ pub fn validate_bridge_mappings(
   let ros_to_moq_tracks : Map[String, Bool] = Map([])
   let normalized_topics : Array[String] = []
   for topic in ros_topics {
-    let normalized = match normalize_topic(topic) {
+    let normalized = match @bridge_core.normalize_topic(topic) {
       Ok(value) => value
       Err(message) => return Err(message)
     }
