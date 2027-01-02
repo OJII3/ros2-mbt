@@ -108,14 +108,6 @@ fn bridge_command() -> @argparse.Command {
         "tls-system-roots",
         about="Also use system trust roots with --tls-root.",
       ),
-      FlagArg(
-        "no-all-topics",
-        about="Disable automatic ROS topic discovery (enabled by default).",
-      ),
-      FlagArg(
-        "no-all-tracks",
-        about="Disable automatic MoQ track discovery under --namespace (enabled by default).",
-      ),
     ],
   )
 }
@@ -160,24 +152,12 @@ async fn run_bridge_command(
   }
   let raw_topics = matches.values.get("topic").unwrap_or([])
   let moq_tracks = matches.values.get("track").unwrap_or([])
-  let all_topics = !flag_enabled(matches, "no-all-topics") &&
-    raw_topics.is_empty()
-  let all_tracks = !flag_enabled(matches, "no-all-tracks") &&
-    moq_tracks.is_empty()
+  let all_topics = raw_topics.is_empty()
+  let all_tracks = moq_tracks.is_empty()
   let ros_topics = match
     @bridge.validate_bridge_mappings(namespace_value, raw_topics, moq_tracks) {
     Ok(value) => value
     Err(message) => return Err(message)
-  }
-  if ros_topics.is_empty() &&
-    moq_tracks.is_empty() &&
-    !all_topics &&
-    !all_tracks {
-    return Err(
-      @errors.RosError::invalid_argument(
-        "bridge requires at least one of --topic, --track, or an enabled automatic direction",
-      ),
-    )
   }
   let trust = match
     @bridge.build_trust(
