@@ -134,12 +134,12 @@ test "driver wait picks the earliest deadline with the MoQ poll cap" {
 
 ///|
 test "client deadline remaining is relative to the monotonic clock" {
-  assert_eq(bridge_client_remaining_ms(None, 5000UL), None)
-  assert_eq(bridge_client_remaining_ms(Some(4000UL), 5000UL), Some(0L))
-  assert_eq(bridge_client_remaining_ms(Some(5000UL), 5000UL), Some(0L))
-  assert_eq(bridge_client_remaining_ms(Some(5007UL), 5000UL), Some(7L))
+  assert_eq(remaining_ms_until_deadline(None, 5000UL), None)
+  assert_eq(remaining_ms_until_deadline(Some(4000UL), 5000UL), Some(0L))
+  assert_eq(remaining_ms_until_deadline(Some(5000UL), 5000UL), Some(0L))
+  assert_eq(remaining_ms_until_deadline(Some(5007UL), 5000UL), Some(7L))
   assert_eq(
-    bridge_client_remaining_ms(Some(9223372036854775807UL), 0UL),
+    remaining_ms_until_deadline(Some(9223372036854775807UL), 0UL),
     Some(2147483647L),
   )
 }
@@ -249,7 +249,7 @@ test "driver session errors use core MoQ failure classification" {
 }
 
 ///|
-test "MoQ commands are gated consistently under backpressure" {
+test "MoQ command actions respect backpressure" {
   let track = @protocol.TrackName::from_utf8_field("ros2", "chatter")
   let track_namespace = @protocol.TrackNamespace::{ fields: [], }
   let request = @session.InboundRequest::new(RequestId(1UL), StreamId(1L))
@@ -270,8 +270,8 @@ test "MoQ commands are gated consistently under backpressure" {
     OpenObjectGroup(4UL, 0, StreamId(1L), b""),
   ]
   for command in skip_commands {
-    assert_true(moq_gate(command, false) is MoqExecute)
-    assert_true(moq_gate(command, true) is MoqSkip)
+    assert_true(moq_command_action(command, false) is Execute)
+    assert_true(moq_command_action(command, true) is Skip)
   }
   let defer_commands : Array[@bridge_core.BridgeCommand] = [
     PublishTrack(5UL, 0, track, TrackAlias(1UL)),
@@ -285,11 +285,11 @@ test "MoQ commands are gated consistently under backpressure" {
     ReleaseObjectWriter(ObjectStreamToken(1UL)),
   ]
   for command in defer_commands {
-    assert_true(moq_gate(command, false) is MoqExecute)
-    assert_true(moq_gate(command, true) is MoqDefer)
+    assert_true(moq_command_action(command, false) is Execute)
+    assert_true(moq_command_action(command, true) is Defer)
   }
-  assert_true(moq_gate(CloseSubscription(0), true) is MoqNotApplicable)
-  assert_true(moq_gate(Log("x"), true) is MoqNotApplicable)
+  assert_true(moq_command_action(CloseSubscription(0), true) is NotMoqCommand)
+  assert_true(moq_command_action(Log("x"), true) is NotMoqCommand)
 }
 
 ///|
@@ -326,7 +326,7 @@ test "abandon commands remove deferred work before dispatch and preserve order" 
     AbandonCommand(7UL),
     Log("after"),
   ]
-  let remaining = abandon_deferred_in_commands(handles, commands)
+  let remaining = apply_abandon_commands(handles, commands)
   assert_eq(handles.deferred.length(), 1)
   assert_eq(command_id_of(handles.deferred[0]), Some(8UL))
   assert_eq(remaining.length(), 2)
@@ -355,34 +355,28 @@ test "static setup waits for explicit DDS endpoints only" {
     publications: [],
     subscriptions: [],
   }
-  assert_true(required_static_endpoints_present([], [], empty))
-  assert_true(!required_static_endpoints_present(["/chatter"], [], empty))
+  assert_true(all_static_endpoints_present([], [], empty))
+  assert_true(!all_static_endpoints_present(["/chatter"], [], empty))
   let publications = @bridge_core.DdsGraphSnapshot::{
     publications: [test_endpoint("rt/chatter")],
     subscriptions: [],
   }
-  assert_true(required_static_endpoints_present(["/chatter"], [], publications))
-  assert_true(required_static_endpoints_present([], ["chatter"], publications))
+  assert_true(all_static_endpoints_present(["/chatter"], [], publications))
+  assert_true(all_static_endpoints_present([], ["chatter"], publications))
   assert_true(
-    !required_static_endpoints_present(["/chatter", "/other"], [], publications),
+    !all_static_endpoints_present(["/chatter", "/other"], [], publications),
   )
   let subscriptions = @bridge_core.DdsGraphSnapshot::{
     publications: [],
     subscriptions: [test_endpoint("rt/chatter")],
   }
-  assert_true(required_static_endpoints_present([], ["chatter"], subscriptions))
-  assert_true(
-    !required_static_endpoints_present(["/chatter"], [], subscriptions),
-  )
+  assert_true(all_static_endpoints_present([], ["chatter"], subscriptions))
+  assert_true(!all_static_endpoints_present(["/chatter"], [], subscriptions))
   let nested = @bridge_core.DdsGraphSnapshot::{
     publications: [test_endpoint("rt/robot/status")],
     subscriptions: [],
   }
   assert_true(
-    required_static_endpoints_present(
-      ["/robot/status"],
-      ["robot/status"],
-      nested,
-    ),
+    all_static_endpoints_present(["/robot/status"], ["robot/status"], nested),
   )
 }

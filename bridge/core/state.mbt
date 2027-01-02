@@ -188,7 +188,7 @@ pub fn BridgeCore::setup_complete(self : BridgeCore) -> Bool {
 }
 
 ///|
-fn ros_to_moq_is_sendable(publisher : RosToMoqState) -> Bool {
+fn ros_to_moq_publisher_can_send(publisher : RosToMoqState) -> Bool {
   !publisher.terminal &&
   !publisher.rejected &&
   publisher.publish_accepted &&
@@ -202,7 +202,7 @@ fn BridgeCore::discard_unsendable_ros_queues(
   out : Array[BridgeCommand],
 ) -> Unit {
   for publisher in self.ros_to_moq {
-    if !ros_to_moq_is_sendable(publisher) && !publisher.queue.is_empty() {
+    if !ros_to_moq_publisher_can_send(publisher) && !publisher.queue.is_empty() {
       let count = publisher.queue.length()
       publisher.queue.clear()
       out.push(
@@ -223,7 +223,7 @@ fn BridgeCore::discard_unsendable_ros_queues(
 /// open.
 pub fn BridgeCore::is_drain_complete(self : BridgeCore) -> Bool {
   for publisher in self.ros_to_moq {
-    if ros_to_moq_is_sendable(publisher) && !publisher.queue.is_empty() {
+    if ros_to_moq_publisher_can_send(publisher) && !publisher.queue.is_empty() {
       return false
     }
   }
