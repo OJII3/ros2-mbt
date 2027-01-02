@@ -50,8 +50,29 @@
             ];
           };
           moonbit = pkgs.moonbit-bin.latest;
+          # The pinned moon2nix downloads Mooncakes archives from a legacy S3
+          # mirror that now returns 404 for current packages. Fetch the same
+          # archives from the current Mooncakes download host instead.
+          moonPkgs = pkgs.extend (final: prev: {
+            fetchurl =
+              args:
+              prev.fetchurl (
+                if
+                  args ? url
+                  && pkgs.lib.hasPrefix "https://moonbitlang-mooncakes.s3.us-west-2.amazonaws.com/" args.url
+                then
+                  args
+                  // {
+                    url =
+                      "https://download.mooncakes.io/"
+                      + pkgs.lib.removePrefix "https://moonbitlang-mooncakes.s3.us-west-2.amazonaws.com/" args.url;
+                  }
+                else
+                  args
+              );
+          });
           moon2nix = inputs.moon2nix.lib.mkMoon2Nix {
-            inherit pkgs;
+            pkgs = moonPkgs;
             toolchain = moonbit;
           };
           ros2-mbt = pkgs.callPackage ./nix/ros2-mbt.nix {
@@ -72,13 +93,21 @@
 
           devShells = {
             default = pkgs.mkShell {
-              packages = [ moonbit pkgs.just pkgs.z3 ];
+              packages = [
+                moonbit
+                pkgs.just
+                pkgs.z3
+                pkgs.libmsquic
+                pkgs.openssl
+              ];
             };
             ros2 = rosPkgs.mkShell {
               packages = [
                 moonbit
                 pkgs.just
                 pkgs.z3
+                pkgs.libmsquic
+                pkgs.openssl
                 rosPkgs.colcon
                 rosPkgs.coreutils
                 (rosPkgs.rosPackages.jazzy.buildEnv {

@@ -170,6 +170,102 @@ The CLI reports failures on standard error as `error: <kind>: <message>`, where
 `error: invalid argument: ...`), and exits with `0` on success, `2` for invalid
 arguments, `3` for a missing resource, and `1` for every other failure.
 
+## Web bridge (MoQ)
+
+`ros2-mbt-bridge` connects ROS 2 topics to a [moq-mbt](https://github.com/OJII3/moq-mbt)
+relay (Draft 22) so browser WebTransport clients can subscribe to ROS data and
+publish CDR back to ROS. The Nix package installs both `ros2-mbt` and
+`ros2-mbt-bridge`. The `bridge` package depends on `OJII3/moq-mbt@0.15.0`;
+native builds link `libmsquic` and OpenSSL, which the Nix dev shells include.
+
+From a moq-mbt checkout, start a relay that accepts raw QUIC and WebTransport
+on the same port (the `src/cmd/relay_server` path is in moq-mbt, not ros2-mbt):
+
+```sh
+moon run --release --target native src/cmd/relay_server -- \
+  --listen-tls-generate=localhost,127.0.0.1 \
+  --bind=127.0.0.1 --port=4443 --web-http-listen=127.0.0.1:8080
+FP=$(curl -fsS http://127.0.0.1:8080/certificate.sha256)
+```
+
+ROS 2 topics and MoQ tracks are bridged automatically by default. Each ROS
+topic maps to one MoQ track in the configured namespace: `/chatter` becomes
+namespace `ros2`, track `chatter`; `/robot/status` becomes track
+`robot/status` (the namespace stays one field). Every sample is one MoQ Object
+in its own group, and its payload is the serialized ROS message body (CDR),
+matching the MoQ-to-ROS direction and preserving exact field types and values.
+
+```sh
+ros2-mbt-bridge --relay 127.0.0.1:4443 --namespace ros2 --tls-fingerprint "$FP"
+```
+
+Automatic discovery works in both directions:
+
+- ROS to MoQ scans ROS publications after startup and then about once per
+  second, adding each newly discovered topic as a MoQ track with the same
+  namespace/track mapping. Discovery is add-only: topics that disappear are not
+  removed from the bridge. Topics whose publications advertise more than one
+  message type are skipped and reported once.
+- MoQ to ROS issues `SUBSCRIBE_TRACKS` for `--namespace`. Each MoQ
+  publication directly under that namespace (exactly one namespace field equal
+  to `--namespace`; tracks with nested namespace fields are rejected) is
+  mapped to ROS topic `"/" + track`, and its message type must be resolvable
+  from an existing ROS publication or subscription on that topic; otherwise the
+  publication is rejected with `DOES_NOT_EXIST`.
+
+Passing `--topic` disables automatic ROS-to-MoQ discovery for that bridge and
+uses only the explicit topic list; passing `--track` likewise disables automatic
+MoQ-to-ROS discovery. The direction without explicit entries stays automatic.
+Static `--topic` requires the ROS publisher to exist at startup, and static
+`--track` requires a matching ROS publication or subscription at startup. To
+avoid bidirectional echo loops, automatic topic discovery skips topics that
+already have an active MoQ-to-ROS mapping for the same track, and automatic track
+discovery rejects MoQ publications whose ROS topic is already bridged
+ROS-to-MoQ; same-topic bidirectional automatic bridging is therefore skipped.
+
+TLS trust rules match moq-mbt, but the bridge has its own flag names: the
+default is system roots; `--tls-fingerprint HEX` (repeatable) and
+`--tls-root PATH` (repeatable) are mutually exclusive; `--tls-system-roots` is
+a flag that requires at least one root; `--tls-insecure` excludes all other
+trust options and is for loopback development only (moq-mbt's probe CLIs spell
+this `--tls-disable-verify`).
+
+In a browser, connect WebTransport to `https://HOST:PORT/PATH` (for example
+`https://127.0.0.1:4443/interop`) with subprotocol `moqt-22`, then subscribe to
+namespace `ros2` and track `chatter`. A self-signed relay's leaf SHA-256 from
+`/certificate.sha256` is passed through WebTransport's
+`serverCertificateHashes`; `localhost`/`127.0.0.1` is a secure context for local
+testing. See moq-mbt's relay and browser sample documentation for the client
+API.
+
+### Embedding the bridge
+
+The `bridge` package is a normal library package; the CLI only parses flags and
+calls it. Applications can construct a configuration and await `run_bridge` (or
+`config.run()`) from their own async code:
+
+```moonbit nocheck
+///|
+import {
+  "OJII3/ros2-mbt/bridge",
+}
+
+///|
+async fn main {
+  let config = @bridge.BridgeConfig::new("127.0.0.1", 4443)
+  match @bridge.run_bridge(config) {
+    Ok(_) => ()
+    Err(error) => println(error.to_string())
+  }
+}
+```
+
+`BridgeConfig::from_relay("HOST:PORT")` is a shortcut for the same defaults, and
+the `BridgeConfig` fields are public for customization. `run_bridge` creates its
+own DDS participant from the same `ROS2_MBT_*` environment settings as the CLI
+and runs until the MoQ session ends or its async task is cancelled. Spawn it in
+an `@async.with_task_group` to run it alongside other application tasks.
+
 ## Library usage
 
 `transport.RosNode` groups publishers, subscriptions, and timers.
@@ -282,6 +378,7 @@ cancel on failure. Outstanding tokens are bounded to 256 per endpoint, and
 | ROS 2 distribution | Jazzy |
 | DDS implementations | Cyclone DDS 11.0.1 and Fast DDS 3.6.2 |
 | ROS 2 interfaces | Selected codecs from `std_msgs`, `builtin_interfaces`, `geometry_msgs`, `sensor_msgs`, `nav_msgs`, `action_msgs`, `rcl_interfaces`, and `rmw_dds_common` |
+| Web bridge | Native MoQ client (`OJII3/moq-mbt` 0.15.0): ROS-to-MoQ raw CDR, MoQ-to-ROS raw CDR |
 
 This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 
@@ -313,6 +410,14 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
 - Not every ROS 2 message type or QoS combination has been tested.
 - `ros/schema` and `ros/dynamic` decode messages and format YAML; dynamic
   message encoding is not implemented.
+- The MoQ bridge forwards raw CDR payloads in both directions; it does not
+  encode or decode ROS messages dynamically. `--topic` requires an existing ROS
+  publisher at startup, and `--track` requires an existing ROS publication or
+  subscription on `"/" + track`. The bridge does not implement MoQ FETCH or
+  reconnect; a dropped session ends the bridge. Each ROS-to-MoQ topic keeps at
+  most 64 queued samples and drops the oldest on overflow. QoS mirroring is
+  partial: the bridge mirrors reliability, durability, history, and depth, but
+  not deadline, lifespan, liveliness, or data representation.
 
 ## License
 

@@ -86,10 +86,10 @@ fi
 
 if [[ -n "${ROS_DISTRO:-}" || -n "${IN_NIX_SHELL:-}" ]]; then
   moon_command=(moon run --release examples/parameter_client)
-  moon_build_command=(moon build --release --target native)
+  moon_build_command=(moon build --release --target native examples/parameter_client)
 else
   moon_command=(nix develop --command moon run --release examples/parameter_client)
-  moon_build_command=(nix develop --command moon build --release --target native)
+  moon_build_command=(nix develop --command moon build --release --target native examples/parameter_client)
 fi
 
 "${moon_build_command[@]}"

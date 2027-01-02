@@ -72,6 +72,7 @@ start_container() {
       --exclude=target \
       -C /source -cf - . | tar -C /tmp/ros2-mbt -xf -
     printf "%s" "$SOURCE_MTIME" > /tmp/ros2-mbt-source-mtime
+    (cd /tmp/ros2-mbt && moon update >/dev/null)
 
     runner_ip=$(ip -4 route get 239.255.0.1 | awk '\''
       {for (i = 1; i <= NF; i++) if ($i == "src") {print $(i + 1); exit}}

@@ -1,0 +1,46 @@
+// Generated file, DON'T EDIT IT
+package "OJII3/ros2-mbt/bridge"
+
+import {
+  "OJII3/moq-mbt/native_transport",
+  "OJII3/moq-mbt/protocol",
+  "OJII3/ros2-mbt/errors",
+}
+
+// Values
+pub fn build_trust(Bool, Array[String], Array[String], Bool) -> Result[@native_transport.Trust, @errors.RosError]
+
+pub fn parse_relay_endpoint(String) -> Result[(String, Int32), @errors.RosError]
+
+pub fn ros_topic_for_track(String) -> Result[String, @errors.RosError]
+
+pub async fn run_bridge(BridgeConfig) -> Result[Unit, @errors.RosError]
+
+pub fn track_name_for_topic(String, String) -> Result[@protocol.TrackName, @errors.RosError]
+
+pub fn validate_bridge_mappings(String, Array[String], Array[String]) -> Result[Array[String], @errors.RosError]
+
+pub fn validate_namespace(String) -> Result[Unit, @errors.RosError]
+
+// Errors
+
+// Types and methods
+pub(all) struct BridgeConfig {
+  relay_host : String
+  relay_port : Int32
+  path : String
+  namespace_field : String
+  ros_topics : Array[String]
+  moq_tracks : Array[String]
+  all_topics : Bool
+  all_tracks : Bool
+  discovery_ms : Int32
+  trust : @native_transport.Trust
+}
+pub fn BridgeConfig::from_relay(String) -> Result[Self, @errors.RosError]
+pub fn BridgeConfig::new(String, Int32) -> Self
+pub async fn BridgeConfig::run(Self) -> Result[Unit, @errors.RosError]
+
+// Type aliases
+
+// Traits

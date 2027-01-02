@@ -9,18 +9,21 @@ verify: fmt-check check test prove
 fmt-check:
     moon fmt --check
 
-check:
+deps:
+    moon update
+
+check: deps
     moon check
 
 # Debug native linking needs the pinned toolchain:
 # https://github.com/moonbitlang/moonbit-docs/issues/1322
-test:
+test: deps
     moon test --target native
 
-test-release:
+test-release: deps
     moon test --target native --release
 
-bench:
+bench: deps
     moon bench --target native --release
 
 test-typesupport:
@@ -35,7 +38,7 @@ build-rmw prefix="build/rmw-ament":
 interop-rmw:
     nix develop .#ros2 --command bash scripts/ros2_rmw_interop.sh
 
-prove:
+prove: deps
     moon prove
 
 interop-cli:

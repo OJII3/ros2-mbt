@@ -17,3 +17,7 @@ description = "A small DDS/RTPS compatibility layer for MoonBit and ROS 2"
 options(
   warnings: "+all@all-missing_doc",
 )
+
+import {
+  "OJII3/moq-mbt@0.15.0",
+}
