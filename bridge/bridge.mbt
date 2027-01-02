@@ -8,14 +8,9 @@ const BRIDGE_NODE_NAME : String = "ros2-mbt-bridge"
 const BRIDGE_MAX_NOTICES_PER_ITERATION : Int32 = 64
 
 ///|
-/// Maximum time one blocking transport poll may hold the async event loop
-/// while connecting or waiting for the peer SETUP.
 const BRIDGE_CONNECT_SLICE_MS : Int32 = 10
 
 ///|
-/// Per-stage bound for the non-blocking QUIC close performed after a session
-/// ends. A stalled close takes at most twice this value before the connection
-/// is force-closed or abandoned.
 const BRIDGE_CLOSE_TIMEOUT_MS : UInt64 = 100UL
 
 ///|
@@ -131,9 +126,6 @@ fn transport_status_is_permanent(status : Int32) -> Bool {
 }
 
 ///|
-/// Whether a connection-level error message describes a permanent
-/// configuration or TLS/certificate failure rather than a transient transport
-/// failure.
 fn connection_error_is_permanent(message : String) -> Bool {
   message.contains("certificate") ||
   message.contains("TLS") ||
@@ -181,9 +173,6 @@ fn session_end_is_terminal(end : @session.SessionEnd) -> Bool {
 }
 
 ///|
-/// Classify a MoQ client failure as terminal or retryable. Permanent
-/// configuration, protocol, and TLS/certificate failures stop reconnecting;
-/// timeouts and transient transport/session endings are retried.
 fn client_error_is_terminal(error : BridgeClientError) -> Bool {
   match error {
     InvalidSetup(_) => true
@@ -225,9 +214,6 @@ fn connection_abandon_close(connection : @native_transport.Connection) -> Unit {
 }
 
 ///|
-/// Cancellable wrapper around a native MoQ session. The handshake polls the
-/// transport in bounded slices with async suspension points, and closing polls
-/// the non-blocking QUIC close path instead of waiting synchronously.
 priv struct BridgeClient {
   connection : @native_transport.Connection
   pump : @native_transport.QuicSessionPump[@native_transport.Connection]
@@ -427,9 +413,6 @@ fn BridgeClient::next_notice(
 }
 
 ///|
-/// Connect with a cancellable handshake. Each transport poll is bounded by
-/// `BRIDGE_CONNECT_SLICE_MS` and followed by an async pause so cancellation is
-/// observed promptly even while the peer is slow or unreachable.
 async fn BridgeClient::connect(
   host : String,
   port : Int32,
@@ -565,8 +548,6 @@ async fn BridgeClient::connect(
 }
 
 ///|
-/// Non-blocking, bounded close. Polls the QUIC close path in small async
-/// slices instead of blocking the event loop for up to two close timeouts.
 async fn BridgeClient::close(self : BridgeClient) -> Unit {
   self.pump.begin_close(error_code=0)
   let started = @native_transport.monotonic_now_ms()
@@ -846,11 +827,6 @@ fn moq_operations_blocked(operations : @driver.SessionOperations?) -> Bool {
 }
 
 ///|
-/// Decide how a command interacts with the MoQ backpressure contract. Core
-/// commands that explicitly handle `Skipped` are skipped and retried by the
-/// core; operations whose loss would drop a cancel, abort, response, or
-/// in-flight send are retained in the driver and replayed after backpressure
-/// clears.
 fn moq_gate(command : @bridge_core.BridgeCommand, blocked : Bool) -> MoqGate {
   match command {
     AllocateTrackAlias(_, _)
@@ -1242,9 +1218,6 @@ fn flush_deferred_commands(
 }
 
 ///|
-/// Apply `AbandonCommand` entries from a new command batch before flushing
-/// deferred commands, so a command the core abandoned (timeout, retirement, or
-/// rejection notice) cannot be issued from the stale deferred queue.
 fn abandon_deferred_in_commands(
   handles : DriverHandles,
   commands : Array[@bridge_core.BridgeCommand],
@@ -1260,8 +1233,6 @@ fn abandon_deferred_in_commands(
 }
 
 ///|
-/// Flush older deferred MoQ commands before dispatching new ones so retained
-/// cancels, aborts, and responses keep their order relative to fresh commands.
 fn dispatch_step(
   core : @bridge_core.BridgeCore,
   participant : @runtime.DdsParticipant,
@@ -1763,9 +1734,6 @@ fn snapshot_has_endpoint(
 }
 
 ///|
-/// Whether every explicit static ROS topic and MoQ track has a matching DDS
-/// endpoint in the snapshot. Static topics need a publisher; static tracks
-/// accept a publication or a subscription.
 fn required_static_endpoints_present(
   ros_topics : Array[String],
   moq_tracks : Array[String],
@@ -1789,9 +1757,6 @@ fn required_static_endpoints_present(
 }
 
 ///|
-/// Wait up to `timeout_ms` for explicit static endpoints to appear in DDS
-/// discovery, returning the latest snapshot. Returns immediately when no static
-/// endpoints are configured or they are already present.
 async fn wait_for_static_endpoints(
   participant : @runtime.DdsParticipant,
   ros_topics : Array[String],

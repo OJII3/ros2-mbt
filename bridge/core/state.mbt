@@ -70,7 +70,6 @@ priv enum PendingCommand {
     @protocol.TrackName,
     @session.InboundRequest,
   )
-  // (slot, track_name, track, request, attempts)
   PeerPublisherAccept(
     Int32,
     String,
@@ -95,17 +94,13 @@ priv enum PendingCommand {
     @session.StreamId,
     UInt64,
   )
-  // (request_id, topic, attempts)
   CancelRequest(@session.RequestId, String?, Int32)
-  // (index, track_name, request, generation, attempts)
   AcceptReusedPublication(Int32, String, @session.InboundRequest, UInt64, Int32)
-  // (request, error, attempts)
   RejectPublication(
     @session.InboundRequest,
     @protocol.RequestErrorMessage,
     Int32,
   )
-  // (request_id, update, effective_forwarding, attempts)
   AcceptSubscriptionUpdate(UInt64, @session.InboundRequestUpdate, Bool, Int32)
   // (slot, generation)
   PollSubscription(Int32, UInt64)
@@ -193,9 +188,6 @@ pub fn BridgeCore::setup_complete(self : BridgeCore) -> Bool {
 }
 
 ///|
-/// Whether a ROS-to-MoQ publisher can currently send queued payloads. Queues
-/// for publishers without an accepted publication and request stream cannot
-/// be drained by `DrainTick` and do not block shutdown.
 fn ros_to_moq_is_sendable(publisher : RosToMoqState) -> Bool {
   !publisher.terminal &&
   !publisher.rejected &&
@@ -857,8 +849,6 @@ fn BridgeCore::in_flight_has_token(
 }
 
 ///|
-/// Total bytes currently held in queues, in-flight Object streams, and pending
-/// command payloads across both directions.
 fn BridgeCore::buffered_payload_bytes(self : BridgeCore) -> Int64 {
   let mut total = 0L
   for publisher in self.ros_to_moq {
@@ -892,7 +882,6 @@ fn BridgeCore::buffered_payload_bytes(self : BridgeCore) -> Int64 {
 }
 
 ///|
-/// Total number of payloads currently held across both directions.
 fn BridgeCore::buffered_payload_count(self : BridgeCore) -> Int64 {
   let mut total = 0L
   for publisher in self.ros_to_moq {

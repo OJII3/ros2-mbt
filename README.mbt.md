@@ -229,27 +229,9 @@ Object opens time out after 10 s, abort the stuck stream, and requeue the
 payload. ROS-to-MoQ queues use the same 64-payload and 4 MiB limits, dropping
 the oldest payloads on enqueue (front-restore paths trim the newest from the
 back), dropping an oversized incoming payload by itself, and logging overflow
-once per topic until the queue drains. Both directions also share a global
-budget of 4096 queued payloads and 64 MiB of payload bytes
-(`BRIDGE_GLOBAL_PAYLOAD_LIMIT` and `BRIDGE_GLOBAL_BYTE_LIMIT`); a payload that
-would exceed the global budget is dropped and logged once per topic until the
-queue drains.
-The driver waits on DDS change notifications and the earliest core or MoQ
-deadline, polling MoQ at least every 10 ms.
-While the MoQ session reports output backpressure, the driver issues no new MoQ
-operations. Operations whose loss would drop work (publish requests, cancels,
-aborts, publication/subscription responses, object sends, and writer releases)
-are retained in order and replayed after backpressure clears; operations that
-the core already retries on `Skipped` report `Skipped` instead. If the core
-abandons a pending command (for example on slot retirement, a command timeout,
-or session reset), its `AbandonCommand` removes the matching retained command
-so stale work is not issued. MoQ session errors are classified through the
-core's `MoqFailure::from_session_error` for both session operations and driver
-`SessionError` failures: fatal session errors trigger a reconnect, permanent
-request rejections disable that topic, and other errors are retried per topic.
-In addition to failure results, permanent rejections received as local publish
-or subscribe notices mark that topic rejected and stop retrying it; the bridge
-logs the rejection and clears that topic's queued payloads.
+once per topic until the queue drains. The driver waits on DDS change
+notifications and the earliest core or MoQ deadline, polling MoQ at least every
+10 ms.
 
 Passing `--topic` disables automatic ROS-to-MoQ discovery for that bridge and
 uses only the explicit topic list; passing `--track` likewise disables automatic
@@ -314,20 +296,11 @@ participant stays alive. Setup runs once; DDS subscriptions, publishers, and
 queues are preserved across MoQ reconnects, and only MoQ-side state is reset
 before reconnecting. Reconnects use only the exponential backoff; there is no
 extra discovery delay. Terminal failures (invalid configuration, invalid client
-setup, unsupported ALPN, permanent TLS/certificate errors including msquic
-TLS/certificate and handshake/ALPN/protocol status codes, a peer close during
+setup, unsupported ALPN, permanent TLS/certificate errors, a peer close during
 the handshake, and DDS endpoint errors) are returned immediately without
-reconnecting, with the relay endpoint and underlying error in the message. The
-MoQ handshake polls the transport in
-10 ms slices with async suspension points, so cancellation interrupts it
-promptly instead of waiting for the 10 s handshake timeout. Closing uses the
-non-blocking QUIC close path with a 100 ms per-stage bound (at most about 200 ms)
-under cancellation protection. Cancellation drains queued payloads for up to
-500 ms and then closes the connection, returning `Ok(())`. At shutdown the core
-logs and clears any unsent ROS-to-MoQ payloads for publishers without an active
-MoQ stream, with the topic name and payload count; the driver dispatches those
-`Log` commands and logs MoQ client errors, `Fail`/`FailSession` commands, and
-dispatch errors instead of ignoring them. Spawn it in an
+reconnecting, with the relay endpoint and underlying error in the message.
+Cancellation drains queued payloads for up to 500 ms and then closes the
+connection, returning `Ok(())`. Spawn it in an
 `@async.with_task_group` to run it alongside other application tasks.
 
 ## Library usage
@@ -480,19 +453,14 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
   ROS publication or subscription on `"/" + track` within the same bounded wait.
   The bridge does not implement MoQ FETCH. It
   reconnects a dropped MoQ session with exponential backoff while preserving
-  ROS endpoints and queues; setup is not rerun and reconnect has no extra
-  discovery delay. Terminal configuration, setup, TLS/certificate, unsupported
-  ALPN, and DDS errors stop the bridge instead of reconnecting. Shutdown drain
-  only waits for ROS-to-MoQ publishers with an active MoQ publication stream;
-  the core logs and clears queued payloads for unconnected publishers with the
-  topic name and count, and dispatch errors during the drain are logged. Each
-  ROS-to-MoQ topic and MoQ-to-ROS track keeps at most 64 queued payloads and
-  4 MiB, dropping the
+  ROS endpoints and queues; setup is not rerun. Each ROS-to-MoQ topic and
+  MoQ-to-ROS track keeps at most 64 queued payloads and 4 MiB, dropping the
   oldest on normal enqueue and trimming the newest from the back when restoring
   requeued payloads; an incoming payload larger than the byte limit is dropped
-  by itself. Across both directions, queued payloads are also bounded to 4096
-  payloads and 64 MiB total; payloads that would exceed the global budget are
-  dropped. Up to 16 ROS-to-MoQ objects may be in flight at once (one per
+  by itself. Across both directions, queued, in-flight, and pending payloads
+  are also bounded to 4096 payloads and 64 MiB total; payloads that would
+  exceed the global budget are dropped. Up to 16 ROS-to-MoQ objects may be in
+  flight at once (one per
   publisher). A failed MoQ Object open, send, or finish is retried per
   topic without ending the session, and an in-flight Object or pending open
   that makes no progress for 10 s is aborted and its payload requeued. QoS

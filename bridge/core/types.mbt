@@ -141,7 +141,6 @@ pub(all) enum MoqFailureClass {
 }
 
 ///|
-/// What the bridge should do after a MoQ operation fails.
 pub(all) enum MoqFailureDisposition {
   /// Retry the operation for the affected topic after a short delay.
   RetryableTopic
@@ -159,7 +158,6 @@ pub(all) struct MoqFailure {
 }
 
 ///|
-/// Map a failure class to the bridge's retry/session/rejection policy.
 pub fn MoqFailureClass::disposition(
   self : MoqFailureClass,
 ) -> MoqFailureDisposition {
@@ -171,7 +169,6 @@ pub fn MoqFailureClass::disposition(
 }
 
 ///|
-/// The bridge's retry/session/rejection policy for this failure.
 pub fn MoqFailure::disposition(self : MoqFailure) -> MoqFailureDisposition {
   self.class.disposition()
 }
