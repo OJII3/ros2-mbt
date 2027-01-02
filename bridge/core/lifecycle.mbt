@@ -147,6 +147,10 @@ fn BridgeCore::reset_publication(
     publisher.request_stream is None &&
     publisher.republish_after_ms > 0L
   publisher.publish_accepted = false
+  match publisher.request_stream {
+    Some(stream) => self.forget_pending_terminal_stream(stream)
+    None => ()
+  }
   publisher.request_stream = None
   publisher.forwarding_enabled = true
   remove_publish_requests_for_index(self, index)
@@ -566,6 +570,7 @@ fn BridgeCore::reset_session(
   }
   for index in 0..<self.moq_to_ros.length() {
     let entry = self.moq_to_ros[index]
+    entry.request_stream = None
     if entry.dynamic {
       if entry.active {
         out.push(ClosePublisher(index))
@@ -589,6 +594,8 @@ fn BridgeCore::reset_session(
   self.subscribe_tracks_active = false
   self.subscribe_tracks_failure_reported = false
   self.subscribe_tracks_retry_after_ms = 0L
+  self.subscribe_tracks_request_id = None
+  self.subscribe_tracks_stream = None
   self.session_backpressured = false
   self.session_failed = false
   self.next_topic_scan_ms = 0L

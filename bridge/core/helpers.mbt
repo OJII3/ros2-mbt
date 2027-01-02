@@ -480,6 +480,18 @@ fn remove_local_subscribe_request(
 }
 
 ///|
+fn remove_local_subscribe_requests_for_index(
+  state : BridgeCore,
+  target : Int32,
+) -> Unit {
+  for (request_id, mapped) in state.local_subscribe_requests.to_array() {
+    if mapped == target {
+      remove_local_subscribe_request(state, request_id)
+    }
+  }
+}
+
+///|
 fn local_subscribe_requests_has_index(
   state : BridgeCore,
   target : Int32,

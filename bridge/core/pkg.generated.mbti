@@ -125,7 +125,7 @@ pub(all) enum BridgeInput {
   TrackAliasResult(Int64, UInt64, MoqResult[@session.TrackAlias])
   PublishTrackResult(Int64, UInt64, MoqResult[@session.RequestId])
   SubscribeTrackResult(Int64, UInt64, MoqResult[@session.RequestId])
-  SubscribeTracksResult(Int64, UInt64, MoqResult[Unit])
+  SubscribeTracksResult(Int64, UInt64, MoqResult[@session.RequestId])
   ObjectGroupOpened(Int64, UInt64, MoqResult[@session.ObjectStreamToken])
   ObjectSendResult(Int64, UInt64, MoqObjectSendOutcome)
   RequestCancelResult(UInt64, MoqResult[Unit])

@@ -987,7 +987,7 @@ fn execute_command(
           )
         }
         SubscribeTracks(command_id, _) => {
-          let result : @bridge_core.MoqResult[Unit] = Skipped
+          let result : @bridge_core.MoqResult[@session.RequestId] = Skipped
           return Ok(
             core.handle(SubscribeTracksResult(@async.now(), command_id, result)),
           )
@@ -1157,9 +1157,9 @@ fn execute_command(
         Ok(value) => value
         Err(error) => return Err(error)
       }
-      let result : @bridge_core.MoqResult[Unit] = match
+      let result : @bridge_core.MoqResult[@session.RequestId] = match
         ops.subscribe_tracks(track_namespace) {
-        Ok(_) => Completed(())
+        Ok(request_id) => Completed(request_id)
         Err(error) => Failed(moq_failure(error))
       }
       Ok(core.handle(SubscribeTracksResult(@async.now(), command_id, result)))

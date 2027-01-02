@@ -22,6 +22,7 @@ priv struct MoqToRosState {
   mut active : Bool
   dynamic : Bool
   queue : Array[Bytes]
+  mut request_stream : @session.StreamId?
   mut retry_after_ms : Int64
   mut subscribe_after_ms : Int64
   mut failure_reported : Bool
@@ -166,6 +167,8 @@ struct BridgeCore {
   mut subscribe_tracks_active : Bool
   mut subscribe_tracks_failure_reported : Bool
   mut subscribe_tracks_retry_after_ms : Int64
+  mut subscribe_tracks_request_id : UInt64?
+  mut subscribe_tracks_stream : @session.StreamId?
   mut ros_to_moq_capacity_reported : Bool
   mut session_backpressured : Bool
   mut session_failed : Bool
@@ -227,6 +230,8 @@ pub fn BridgeCore::new(config : BridgeCoreConfig) -> BridgeCore {
     subscribe_tracks_active: false,
     subscribe_tracks_failure_reported: false,
     subscribe_tracks_retry_after_ms: 0L,
+    subscribe_tracks_request_id: None,
+    subscribe_tracks_stream: None,
     ros_to_moq_capacity_reported: false,
     session_backpressured: false,
     session_failed: false,

@@ -857,6 +857,7 @@ fn BridgeCore::on_dds_publisher_result(
               active: true,
               dynamic,
               queue: [],
+              request_stream: None,
               retry_after_ms: 0L,
               subscribe_after_ms: 0L,
               failure_reported: false,

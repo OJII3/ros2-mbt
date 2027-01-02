@@ -70,6 +70,7 @@ fn add_moq_entry(core : BridgeCore, track_name : String) -> Unit {
     active: true,
     dynamic: false,
     queue: [],
+    request_stream: None,
     retry_after_ms: 0L,
     subscribe_after_ms: 0L,
     failure_reported: false,
@@ -90,6 +91,7 @@ fn ready_ros_core() -> BridgeCore {
   })
   add_ros_publisher(core, "/chatter")
   core.ros_to_moq[0].request_stream = Some(StreamId(5L))
+  add_publish_request(core, 11UL, 0)
   core
 }
 
@@ -894,7 +896,7 @@ test "subscribe-tracks retries, establishes, and reacts to rejection notices" {
     }
   }
   let completed = core.handle(
-    SubscribeTracksResult(5100L, retry_id, Completed(())),
+    SubscribeTracksResult(5100L, retry_id, Completed(RequestId(1UL))),
   )
   assert_eq(completed.length(), 0)
   assert_true(core.subscribe_tracks_active)
@@ -920,6 +922,17 @@ test "subscribe-tracks retries, establishes, and reacts to rejection notices" {
   assert_eq(core.handle(Tick(7000L)).length(), 0)
   let retry2 = core.handle(Tick(12000L))
   assert_eq(retry2.length(), 1)
+  let retry2_id = match retry2[0] {
+    SubscribeTracks(command_id, _) => command_id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  let completed2 = core.handle(
+    SubscribeTracksResult(12000L, retry2_id, Completed(RequestId(2UL))),
+  )
+  assert_eq(completed2.length(), 0)
   let established_notice : @session.SessionNotice = SubscribeTracks(
     LocalSubscribeTracksEstablishedNotice(RequestId(2UL)),
   )
@@ -1861,6 +1874,319 @@ test "oversized MoQ-to-ROS payload logs each drop when the queue is empty" {
     _ => assert_true(false)
   }
   assert_eq(core.moq_to_ros[0].queue.length(), 0)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "StreamDroppedNotice resets publish request stream and cancels request" {
+  let core = ready_ros_core()
+  let publisher = core.ros_to_moq[0]
+  let notice : @session.SessionNotice = Stream(
+    StreamDroppedNotice(StreamId(5L), EventQueueCount),
+  )
+  let commands = core.handle(MoqNotice(1000L, notice, None))
+  assert_eq(commands.length(), 1)
+  match commands[0] {
+    CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 11UL)
+    _ => assert_true(false)
+  }
+  assert_eq(core.publish_requests.get(11UL), None)
+  assert_true(!publisher.publish_accepted)
+  assert_eq(publisher.request_stream, None)
+  assert_eq(publisher.republish_after_ms, 1000L + BRIDGE_RETRY_DELAY_MS)
+  assert_eq(core.pending_terminal_streams.get(5L), None)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "StreamDroppedNotice resets local subscription request stream and cancels request" {
+  let core = BridgeCore::new(test_core_config())
+  add_moq_entry(core, "cmd")
+  let entry = core.moq_to_ros[0]
+  add_local_subscribe_request(core, 22UL, 0)
+  entry.request_stream = Some(StreamId(8L))
+  let notice : @session.SessionNotice = Stream(
+    StreamDroppedNotice(StreamId(8L), EventQueueCount),
+  )
+  let commands = core.handle(MoqNotice(1000L, notice, None))
+  assert_eq(commands.length(), 1)
+  match commands[0] {
+    CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 22UL)
+    _ => assert_true(false)
+  }
+  assert_eq(core.local_subscribe_requests.get(22UL), None)
+  assert_eq(entry.request_stream, None)
+  assert_eq(entry.subscribe_after_ms, 1000L + BRIDGE_TOPIC_RETRY_MS)
+  assert_eq(core.pending_terminal_streams.get(8L), None)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "StreamDroppedNotice resets subscribe-tracks request stream and cancels request" {
+  let core = BridgeCore::new({
+    namespace_field: "ros2",
+    ros_topics: [],
+    moq_tracks: [],
+    all_topics: false,
+    all_tracks: true,
+  })
+  ignore(core.handle(Start(0L, empty_snapshot())))
+  let tick = core.handle(Tick(0L))
+  let command_id = match tick[0] {
+    SubscribeTracks(id, _) => id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  ignore(
+    core.handle(
+      SubscribeTracksResult(10L, command_id, Completed(RequestId(42UL))),
+    ),
+  )
+  ignore(
+    core.handle(MoqStreamOpened(20L, Request(RequestId(42UL)), StreamId(9L))),
+  )
+  let notice : @session.SessionNotice = Stream(
+    StreamDroppedNotice(StreamId(9L), EventQueueCount),
+  )
+  let commands = core.handle(MoqNotice(1000L, notice, None))
+  assert_eq(commands.length(), 1)
+  match commands[0] {
+    CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 42UL)
+    _ => assert_true(false)
+  }
+  assert_true(!core.subscribe_tracks_active)
+  assert_eq(core.subscribe_tracks_request_id, None)
+  assert_eq(core.subscribe_tracks_stream, None)
+  assert_eq(core.subscribe_tracks_retry_after_ms, 1000L + BRIDGE_TOPIC_RETRY_MS)
+  assert_eq(core.pending_terminal_streams.get(9L), None)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "Sent completion on subscribe-tracks request stream keeps it open" {
+  let core = BridgeCore::new({
+    namespace_field: "ros2",
+    ros_topics: [],
+    moq_tracks: [],
+    all_topics: false,
+    all_tracks: true,
+  })
+  ignore(core.handle(Start(0L, empty_snapshot())))
+  let tick = core.handle(Tick(0L))
+  let command_id = match tick[0] {
+    SubscribeTracks(id, _) => id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  ignore(
+    core.handle(
+      SubscribeTracksResult(10L, command_id, Completed(RequestId(42UL))),
+    ),
+  )
+  ignore(
+    core.handle(MoqStreamOpened(20L, Request(RequestId(42UL)), StreamId(9L))),
+  )
+  let notice : @session.SessionNotice = Stream(
+    StreamSendFinishedNotice(StreamId(9L), Sent),
+  )
+  let commands = core.handle(MoqNotice(1000L, notice, None))
+  assert_eq(commands.length(), 0)
+  assert_true(core.subscribe_tracks_active)
+  assert_eq(core.subscribe_tracks_request_id, Some(42UL))
+  assert_eq(core.subscribe_tracks_stream, Some(StreamId(9L)))
+  assert_eq(core.subscribe_tracks_retry_after_ms, 0L)
+  assert_eq(core.pending_terminal_streams.get(9L), None)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "stale subscribe-tracks established and rejected notices are ignored" {
+  let core = BridgeCore::new({
+    namespace_field: "ros2",
+    ros_topics: [],
+    moq_tracks: [],
+    all_topics: false,
+    all_tracks: true,
+  })
+  ignore(core.handle(Start(0L, empty_snapshot())))
+  let tick = core.handle(Tick(0L))
+  let command_id = match tick[0] {
+    SubscribeTracks(id, _) => id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  ignore(
+    core.handle(
+      SubscribeTracksResult(10L, command_id, Completed(RequestId(42UL))),
+    ),
+  )
+  let stale_rejected_notice : @session.SessionNotice = SubscribeTracks(
+    LocalSubscribeTracksRejectedNotice(
+      RequestId(99UL),
+      @protocol.RequestErrorMessage::excessive_load(),
+    ),
+  )
+  let stale_rejected = core.handle(MoqNotice(20L, stale_rejected_notice, None))
+  assert_eq(stale_rejected.length(), 0)
+  assert_true(core.subscribe_tracks_active)
+  assert_eq(core.subscribe_tracks_request_id, Some(42UL))
+  assert_eq(core.subscribe_tracks_retry_after_ms, 0L)
+  let rejected_notice : @session.SessionNotice = SubscribeTracks(
+    LocalSubscribeTracksRejectedNotice(
+      RequestId(42UL),
+      @protocol.RequestErrorMessage::does_not_exist(),
+    ),
+  )
+  let rejected = core.handle(MoqNotice(30L, rejected_notice, None))
+  assert_eq(rejected.length(), 1)
+  assert_true(!core.subscribe_tracks_active)
+  assert_eq(core.subscribe_tracks_request_id, None)
+  assert_eq(core.subscribe_tracks_retry_after_ms, 30L + BRIDGE_TOPIC_RETRY_MS)
+  let stale_established_notice : @session.SessionNotice = SubscribeTracks(
+    LocalSubscribeTracksEstablishedNotice(RequestId(42UL)),
+  )
+  let stale_established = core.handle(
+    MoqNotice(40L, stale_established_notice, None),
+  )
+  assert_eq(stale_established.length(), 0)
+  assert_true(!core.subscribe_tracks_active)
+  assert_eq(core.subscribe_tracks_retry_after_ms, 30L + BRIDGE_TOPIC_RETRY_MS)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "SessionReset clears local subscription request streams and subscribe-tracks tracking" {
+  let core = BridgeCore::new({
+    namespace_field: "ros2",
+    ros_topics: [],
+    moq_tracks: [],
+    all_topics: false,
+    all_tracks: true,
+  })
+  add_ros_publisher(core, "/chatter")
+  core.ros_to_moq[0].request_stream = Some(StreamId(5L))
+  add_publish_request(core, 11UL, 0)
+  add_moq_entry(core, "cmd")
+  let entry = core.moq_to_ros[0]
+  add_local_subscribe_request(core, 22UL, 0)
+  entry.request_stream = Some(StreamId(8L))
+  core.subscribe_tracks_request_id = Some(42UL)
+  core.subscribe_tracks_stream = Some(StreamId(9L))
+  core.subscribe_tracks_active = true
+  assert_true(assert_invariants(core))
+  ignore(core.handle(SessionReset(100L)))
+  assert_eq(core.ros_to_moq[0].request_stream, None)
+  assert_eq(core.publish_requests.get(11UL), None)
+  assert_eq(entry.request_stream, None)
+  assert_eq(core.local_subscribe_requests.get(22UL), None)
+  assert_eq(core.subscribe_tracks_request_id, None)
+  assert_eq(core.subscribe_tracks_stream, None)
+  assert_true(!core.subscribe_tracks_active)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "Sent object stream completion followed by Reset aborts and requeues in-flight object" {
+  let core = ready_ros_core()
+  let publisher = core.ros_to_moq[0]
+  core.add_in_flight({
+    publisher_index: 0,
+    generation: 0UL,
+    token: ObjectStreamToken(9UL),
+    payload: b"payload",
+    object_stream: Some(StreamId(6L)),
+    deadline_ms: 100L + BRIDGE_OBJECT_TIMEOUT_MS,
+  })
+  core.credit_payloads(1, 7L)
+  let sent_notice : @session.SessionNotice = Stream(
+    StreamSendFinishedNotice(StreamId(6L), Sent),
+  )
+  let sent = core.handle(MoqNotice(100L, sent_notice, None))
+  assert_eq(sent.length(), 0)
+  assert_eq(core.in_flight.length(), 1)
+  let reset_notice : @session.SessionNotice = Stream(
+    StreamSendFinishedNotice(StreamId(6L), Reset),
+  )
+  let reset = core.handle(MoqNotice(200L, reset_notice, None))
+  assert_eq(reset.length(), 1)
+  match reset[0] {
+    AbortInFlightObject(token, reset_code) => {
+      assert_eq(token.to_uint64(), 9UL)
+      assert_eq(reset_code, @protocol.stream_reset_cancelled)
+    }
+    _ => assert_true(false)
+  }
+  assert_eq(core.in_flight.length(), 0)
+  assert_eq(publisher.queue.length(), 1)
+  assert_eq(publisher.queue[0], b"payload")
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "local subscription pending open with another attached stream aborts only the duplicate" {
+  let core = BridgeCore::new(test_core_config())
+  add_moq_entry(core, "cmd")
+  let entry = core.moq_to_ros[0]
+  add_local_subscribe_request(core, 22UL, 0)
+  entry.request_stream = Some(StreamId(8L))
+  let terminal : @session.SessionNotice = Stream(
+    StreamSendFinishedNotice(StreamId(9L), Reset),
+  )
+  let terminal_commands = core.handle(MoqNotice(100L, terminal, None))
+  assert_eq(terminal_commands.length(), 0)
+  assert_eq(core.pending_terminal_streams.get(9L), Some(true))
+  let opened = core.handle(
+    MoqStreamOpened(200L, Request(RequestId(22UL)), StreamId(9L)),
+  )
+  assert_eq(opened.length(), 1)
+  match opened[0] {
+    AbortUnusedObjectStream(stream, reset_code) => {
+      assert_eq(stream, StreamId(9L))
+      assert_eq(reset_code, @protocol.stream_reset_cancelled)
+    }
+    _ => assert_true(false)
+  }
+  assert_eq(core.pending_terminal_streams.get(9L), None)
+  assert_eq(core.local_subscribe_requests.get(22UL), Some(0))
+  assert_eq(entry.request_stream, Some(StreamId(8L)))
+  assert_eq(entry.subscribe_after_ms, 0L)
+  assert_eq(core.pending_commands.to_array().length(), 0)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "publish pending open with another attached stream aborts only the duplicate" {
+  let core = ready_ros_core()
+  let publisher = core.ros_to_moq[0]
+  let terminal : @session.SessionNotice = Stream(
+    StreamSendFinishedNotice(StreamId(7L), Reset),
+  )
+  let terminal_commands = core.handle(MoqNotice(100L, terminal, None))
+  assert_eq(terminal_commands.length(), 0)
+  assert_eq(core.pending_terminal_streams.get(7L), Some(true))
+  let opened = core.handle(
+    MoqStreamOpened(200L, Request(RequestId(11UL)), StreamId(7L)),
+  )
+  assert_eq(opened.length(), 1)
+  match opened[0] {
+    AbortUnusedObjectStream(stream, reset_code) => {
+      assert_eq(stream, StreamId(7L))
+      assert_eq(reset_code, @protocol.stream_reset_cancelled)
+    }
+    _ => assert_true(false)
+  }
+  assert_eq(core.pending_terminal_streams.get(7L), None)
+  assert_eq(core.publish_requests.get(11UL), Some(0))
+  assert_eq(publisher.request_stream, Some(StreamId(5L)))
+  assert_true(publisher.publish_accepted)
+  assert_eq(publisher.republish_after_ms, 0L)
+  assert_eq(core.pending_commands.to_array().length(), 0)
   assert_true(assert_invariants(core))
 }
 
@@ -3223,6 +3549,19 @@ test "rejected subscribe requests are logged and retried without clearing queues
     all_tracks: true,
   })
   ignore(tracks_core.handle(Start(0L, empty_snapshot())))
+  let tracks_tick = tracks_core.handle(Tick(0L))
+  let tracks_command_id = match tracks_tick[0] {
+    SubscribeTracks(command_id, _) => command_id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  ignore(
+    tracks_core.handle(
+      SubscribeTracksResult(0L, tracks_command_id, Completed(RequestId(1UL))),
+    ),
+  )
   let tracks_notice : @session.SessionNotice = SubscribeTracks(
     LocalSubscribeTracksRejectedNotice(
       RequestId(1UL),
@@ -4331,6 +4670,7 @@ test "incremental indexes and payload counters match full scans" {
   let publisher = core.ros_to_moq[0]
   publisher.publish_accepted = true
   publisher.request_stream = Some(StreamId(5L))
+  add_publish_request(core, 11UL, 0)
   push_ros_queue(core, 0, b"one")
   push_ros_queue(core, 0, b"two")
   core.credit_payloads(2, 6L)
@@ -4966,5 +5306,429 @@ test "topic and track slot indexes track store, retire, and peer end" {
   assert_eq(ended.length(), 1)
   assert_eq(find_moq_to_ros_index(core, "cmd"), None)
   assert_eq(core.moq_to_ros_track_slots.get("cmd"), None)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "Sent request-stream completion keeps publication open after stream opens" {
+  let core = ready_ros_core()
+  let publisher = core.ros_to_moq[0]
+  add_publish_request(core, 11UL, 0)
+  let notice : @session.SessionNotice = Stream(
+    StreamSendFinishedNotice(StreamId(5L), Sent),
+  )
+  let commands = core.handle(MoqNotice(1000L, notice, None))
+  assert_eq(commands.length(), 0)
+  assert_eq(publisher.request_stream, Some(StreamId(5L)))
+  assert_true(publisher.publish_accepted)
+  assert_eq(core.publish_requests.get(11UL), Some(0))
+  assert_eq(publisher.republish_after_ms, 0L)
+  assert_eq(core.pending_terminal_streams.get(5L), None)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "Sent request-stream completion before open does not remember pending terminal" {
+  let core = ready_ros_core()
+  let publisher = core.ros_to_moq[0]
+  publisher.request_stream = None
+  publisher.publish_accepted = false
+  add_publish_request(core, 11UL, 0)
+  let notice : @session.SessionNotice = Stream(
+    StreamSendFinishedNotice(StreamId(5L), Sent),
+  )
+  let commands = core.handle(MoqNotice(1000L, notice, None))
+  assert_eq(commands.length(), 0)
+  assert_eq(core.pending_terminal_streams.get(5L), None)
+  let opened = core.handle(
+    MoqStreamOpened(1100L, Request(RequestId(11UL)), StreamId(5L)),
+  )
+  assert_eq(opened.length(), 0)
+  assert_eq(publisher.request_stream, Some(StreamId(5L)))
+  assert_eq(publisher.republish_after_ms, 0L)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "Sent local subscription request stream keeps subscription open" {
+  let core = BridgeCore::new(test_core_config())
+  add_moq_entry(core, "cmd")
+  let entry = core.moq_to_ros[0]
+  add_local_subscribe_request(core, 22UL, 0)
+  entry.request_stream = Some(StreamId(8L))
+  let notice : @session.SessionNotice = Stream(
+    StreamSendFinishedNotice(StreamId(8L), Sent),
+  )
+  let commands = core.handle(MoqNotice(1000L, notice, None))
+  assert_eq(commands.length(), 0)
+  assert_eq(core.local_subscribe_requests.get(22UL), Some(0))
+  assert_eq(entry.request_stream, Some(StreamId(8L)))
+  assert_eq(entry.subscribe_after_ms, 0L)
+  assert_eq(core.pending_terminal_streams.get(8L), None)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "local subscription request stream opens without abort and records stream" {
+  let core = BridgeCore::new(test_core_config())
+  add_moq_entry(core, "cmd")
+  let entry = core.moq_to_ros[0]
+  add_local_subscribe_request(core, 22UL, 0)
+  let opened = core.handle(
+    MoqStreamOpened(10L, Request(RequestId(22UL)), StreamId(8L)),
+  )
+  assert_eq(opened.length(), 0)
+  assert_eq(entry.request_stream, Some(StreamId(8L)))
+  assert_eq(core.local_subscribe_requests.get(22UL), Some(0))
+  assert_eq(core.pending_commands.to_array().length(), 0)
+  assert_true(assert_invariants(core))
+  let duplicate = core.handle(
+    MoqStreamOpened(20L, Request(RequestId(22UL)), StreamId(9L)),
+  )
+  assert_eq(duplicate.length(), 1)
+  match duplicate[0] {
+    AbortUnusedObjectStream(stream, reset_code) => {
+      assert_eq(stream, StreamId(9L))
+      assert_eq(reset_code, @protocol.stream_reset_cancelled)
+    }
+    _ => assert_true(false)
+  }
+  assert_eq(entry.request_stream, Some(StreamId(8L)))
+  assert_eq(core.pending_commands.to_array().length(), 0)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "local subscription pending terminal open reschedules subscription" {
+  let core = BridgeCore::new(test_core_config())
+  add_moq_entry(core, "cmd")
+  let entry = core.moq_to_ros[0]
+  add_local_subscribe_request(core, 22UL, 0)
+  let terminal : @session.SessionNotice = Stream(
+    StreamSendFinishedNotice(StreamId(8L), Reset),
+  )
+  ignore(core.handle(MoqNotice(100L, terminal, None)))
+  assert_eq(core.pending_terminal_streams.get(8L), Some(true))
+  let opened = core.handle(
+    MoqStreamOpened(200L, Request(RequestId(22UL)), StreamId(8L)),
+  )
+  assert_eq(opened.length(), 1)
+  match opened[0] {
+    CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 22UL)
+    _ => assert_true(false)
+  }
+  assert_eq(core.pending_terminal_streams.get(8L), None)
+  assert_eq(core.local_subscribe_requests.get(22UL), None)
+  assert_eq(entry.request_stream, None)
+  assert_eq(entry.subscribe_after_ms, 200L + BRIDGE_TOPIC_RETRY_MS)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "LocalSubscriptionEndedNotice resets local publish request without disturbing subscriptions" {
+  let core = ready_ros_core()
+  let publisher = core.ros_to_moq[0]
+  add_publish_request(core, 11UL, 0)
+  add_moq_entry(core, "cmd")
+  let entry = core.moq_to_ros[0]
+  add_local_subscribe_request(core, 22UL, 0)
+  entry.request_stream = Some(StreamId(8L))
+  let notice : @session.SessionNotice = Subscribe(
+    LocalSubscriptionEndedNotice(
+      RequestId(11UL),
+      StreamId(5L),
+      @protocol.TrackName::from_utf8_field("ros2", "chatter"),
+    ),
+  )
+  let commands = core.handle(MoqNotice(1000L, notice, None))
+  assert_eq(commands.length(), 0)
+  assert_eq(core.publish_requests.get(11UL), None)
+  assert_true(!publish_requests_has_index(core, 0))
+  assert_true(!publisher.publish_accepted)
+  assert_eq(publisher.request_stream, None)
+  assert_eq(publisher.republish_after_ms, 1000L + BRIDGE_TOPIC_RETRY_MS)
+  assert_eq(core.local_subscribe_requests.get(22UL), Some(0))
+  assert_eq(entry.request_stream, Some(StreamId(8L)))
+  assert_eq(entry.subscribe_after_ms, 0L)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "LocalSubscriptionEndedNotice reschedules a local subscription" {
+  let core = BridgeCore::new(test_core_config())
+  add_moq_entry(core, "cmd")
+  let entry = core.moq_to_ros[0]
+  add_local_subscribe_request(core, 22UL, 0)
+  entry.request_stream = Some(StreamId(8L))
+  let notice : @session.SessionNotice = Subscribe(
+    LocalSubscriptionEndedNotice(
+      RequestId(22UL),
+      StreamId(8L),
+      @protocol.TrackName::from_utf8_field("ros2", "cmd"),
+    ),
+  )
+  let commands = core.handle(MoqNotice(1000L, notice, None))
+  assert_eq(commands.length(), 0)
+  assert_eq(core.local_subscribe_requests.get(22UL), None)
+  assert_eq(entry.request_stream, None)
+  assert_eq(entry.subscribe_after_ms, 1000L + BRIDGE_TOPIC_RETRY_MS)
+  assert_true(entry.active)
+  assert_true(assert_invariants(core))
+  let retry = core.handle(Tick(1000L + BRIDGE_TOPIC_RETRY_MS))
+  let mut resubscribed = false
+  for command in retry {
+    match command {
+      SubscribeTrack(_, 0, _, _) => resubscribed = true
+      _ => ()
+    }
+  }
+  assert_true(resubscribed)
+}
+
+///|
+test "PublishDoneNotice reschedules local subscription and Tick resubscribes" {
+  let core = BridgeCore::new({
+    namespace_field: "ros2",
+    ros_topics: [],
+    moq_tracks: [],
+    all_topics: false,
+    all_tracks: false,
+  })
+  add_moq_entry(core, "cmd")
+  let entry = core.moq_to_ros[0]
+  add_local_subscribe_request(core, 22UL, 0)
+  entry.request_stream = Some(StreamId(8L))
+  let done = @protocol.PublishDoneMessage::{
+    code: 0UL,
+    stream_count: 1UL,
+    reason: b"",
+  }
+  let notice : @session.SessionNotice = Publish(
+    PublishDoneNotice(RequestId(22UL), done),
+  )
+  let commands = core.handle(MoqNotice(1000L, notice, None))
+  assert_eq(commands.length(), 0)
+  assert_eq(core.local_subscribe_requests.get(22UL), None)
+  assert_eq(entry.request_stream, None)
+  assert_eq(entry.subscribe_after_ms, 1000L + BRIDGE_RETRY_DELAY_MS)
+  assert_true(assert_invariants(core))
+  let retry = core.handle(Tick(1000L + BRIDGE_RETRY_DELAY_MS))
+  assert_eq(retry.length(), 1)
+  assert_true(retry[0] is SubscribeTrack(_, 0, _, _))
+}
+
+///|
+test "PublishDoneNotice resets local publish request" {
+  let core = ready_ros_core()
+  let publisher = core.ros_to_moq[0]
+  add_publish_request(core, 11UL, 0)
+  let done = @protocol.PublishDoneMessage::{
+    code: 0UL,
+    stream_count: 1UL,
+    reason: b"",
+  }
+  let notice : @session.SessionNotice = Publish(
+    PublishDoneNotice(RequestId(11UL), done),
+  )
+  let commands = core.handle(MoqNotice(1000L, notice, None))
+  assert_eq(commands.length(), 0)
+  assert_eq(core.publish_requests.get(11UL), None)
+  assert_true(!publisher.publish_accepted)
+  assert_eq(publisher.request_stream, None)
+  assert_eq(publisher.republish_after_ms, 1000L + BRIDGE_RETRY_DELAY_MS)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "Reset request stream resets publication once without pending terminal" {
+  let core = ready_ros_core()
+  let publisher = core.ros_to_moq[0]
+  add_publish_request(core, 11UL, 0)
+  let notice : @session.SessionNotice = Stream(
+    StreamSendFinishedNotice(StreamId(5L), Reset),
+  )
+  let commands = core.handle(MoqNotice(1000L, notice, None))
+  assert_eq(commands.length(), 1)
+  match commands[0] {
+    CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 11UL)
+    _ => assert_true(false)
+  }
+  assert_eq(core.publish_requests.get(11UL), None)
+  assert_true(!publisher.publish_accepted)
+  assert_eq(publisher.request_stream, None)
+  assert_eq(publisher.republish_after_ms, 1000L + BRIDGE_RETRY_DELAY_MS)
+  assert_eq(core.pending_terminal_streams.get(5L), None)
+  assert_eq(core.pending_terminal_stream_order.length(), 0)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "Sent object stream completion keeps in-flight object until ObjectStreamSendFinished" {
+  let core = ready_ros_core()
+  core.add_in_flight({
+    publisher_index: 0,
+    generation: 0UL,
+    token: ObjectStreamToken(9UL),
+    payload: b"payload",
+    object_stream: Some(StreamId(6L)),
+    deadline_ms: 100L + BRIDGE_OBJECT_TIMEOUT_MS,
+  })
+  core.credit_payloads(1, 7L)
+  let sent_notice : @session.SessionNotice = Stream(
+    StreamSendFinishedNotice(StreamId(6L), Sent),
+  )
+  let sent = core.handle(MoqNotice(100L, sent_notice, None))
+  assert_eq(sent.length(), 0)
+  assert_eq(core.in_flight.length(), 1)
+  assert_eq(core.pending_terminal_streams.get(6L), None)
+  assert_true(assert_invariants(core))
+  let finished_notice : @session.SessionNotice = Stream(
+    ObjectStreamSendFinishedNotice(StreamId(6L)),
+  )
+  let finished = core.handle(MoqNotice(110L, finished_notice, None))
+  assert_eq(finished.length(), 1)
+  match finished[0] {
+    ReleaseObjectWriter(token) => assert_eq(token.to_uint64(), 9UL)
+    _ => assert_true(false)
+  }
+  assert_eq(core.in_flight.length(), 0)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "subscribe-tracks request stream opens without abort and Reset reschedules" {
+  let core = BridgeCore::new({
+    namespace_field: "ros2",
+    ros_topics: [],
+    moq_tracks: [],
+    all_topics: false,
+    all_tracks: true,
+  })
+  ignore(core.handle(Start(0L, empty_snapshot())))
+  let tick = core.handle(Tick(0L))
+  let command_id = match tick[0] {
+    SubscribeTracks(id, _) => id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  let completed = core.handle(
+    SubscribeTracksResult(10L, command_id, Completed(RequestId(42UL))),
+  )
+  assert_eq(completed.length(), 0)
+  assert_eq(core.subscribe_tracks_request_id, Some(42UL))
+  assert_eq(core.subscribe_tracks_stream, None)
+  assert_true(core.subscribe_tracks_active)
+  let opened = core.handle(
+    MoqStreamOpened(20L, Request(RequestId(42UL)), StreamId(9L)),
+  )
+  assert_eq(opened.length(), 0)
+  assert_eq(core.subscribe_tracks_stream, Some(StreamId(9L)))
+  assert_true(core.subscribe_tracks_active)
+  assert_eq(core.pending_commands.to_array().length(), 0)
+  assert_true(assert_invariants(core))
+  let duplicate = core.handle(
+    MoqStreamOpened(30L, Request(RequestId(42UL)), StreamId(10L)),
+  )
+  assert_eq(duplicate.length(), 1)
+  match duplicate[0] {
+    AbortUnusedObjectStream(stream, reset_code) => {
+      assert_eq(stream, StreamId(10L))
+      assert_eq(reset_code, @protocol.stream_reset_cancelled)
+    }
+    _ => assert_true(false)
+  }
+  assert_eq(core.subscribe_tracks_stream, Some(StreamId(9L)))
+  assert_eq(core.pending_commands.to_array().length(), 0)
+  let reset_notice : @session.SessionNotice = Stream(
+    StreamSendFinishedNotice(StreamId(9L), Reset),
+  )
+  let reset = core.handle(MoqNotice(1000L, reset_notice, None))
+  assert_eq(reset.length(), 1)
+  match reset[0] {
+    CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 42UL)
+    _ => assert_true(false)
+  }
+  assert_true(!core.subscribe_tracks_active)
+  assert_eq(core.subscribe_tracks_request_id, None)
+  assert_eq(core.subscribe_tracks_stream, None)
+  assert_eq(core.subscribe_tracks_retry_after_ms, 1000L + BRIDGE_TOPIC_RETRY_MS)
+  assert_eq(core.pending_terminal_streams.get(9L), None)
+  assert_true(assert_invariants(core))
+  let retry = core.handle(Tick(1000L + BRIDGE_TOPIC_RETRY_MS))
+  assert_true(retry[0] is SubscribeTracks(_, _))
+}
+
+///|
+test "subscribe-tracks pending terminal open clears tracking and reschedules" {
+  let core = BridgeCore::new({
+    namespace_field: "ros2",
+    ros_topics: [],
+    moq_tracks: [],
+    all_topics: false,
+    all_tracks: true,
+  })
+  ignore(core.handle(Start(0L, empty_snapshot())))
+  let tick = core.handle(Tick(0L))
+  let command_id = match tick[0] {
+    SubscribeTracks(id, _) => id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  ignore(
+    core.handle(
+      SubscribeTracksResult(10L, command_id, Completed(RequestId(42UL))),
+    ),
+  )
+  let terminal : @session.SessionNotice = Stream(
+    StreamSendFinishedNotice(StreamId(9L), Reset),
+  )
+  ignore(core.handle(MoqNotice(100L, terminal, None)))
+  assert_eq(core.pending_terminal_streams.get(9L), Some(true))
+  let opened = core.handle(
+    MoqStreamOpened(200L, Request(RequestId(42UL)), StreamId(9L)),
+  )
+  assert_eq(opened.length(), 1)
+  match opened[0] {
+    CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 42UL)
+    _ => assert_true(false)
+  }
+  assert_eq(core.pending_terminal_streams.get(9L), None)
+  assert_eq(core.subscribe_tracks_request_id, None)
+  assert_eq(core.subscribe_tracks_stream, None)
+  assert_true(!core.subscribe_tracks_active)
+  assert_eq(core.subscribe_tracks_retry_after_ms, 200L + BRIDGE_TOPIC_RETRY_MS)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "unknown request stream remains aborted and cancelled" {
+  let core = BridgeCore::new({
+    namespace_field: "ros2",
+    ros_topics: [],
+    moq_tracks: [],
+    all_topics: false,
+    all_tracks: true,
+  })
+  ignore(core.handle(Start(0L, empty_snapshot())))
+  core.subscribe_tracks_request_id = Some(42UL)
+  let unknown = core.handle(
+    MoqStreamOpened(10L, Request(RequestId(99UL)), StreamId(8L)),
+  )
+  assert_eq(unknown.length(), 2)
+  match unknown[0] {
+    AbortUnusedObjectStream(stream, reset_code) => {
+      assert_eq(stream, StreamId(8L))
+      assert_eq(reset_code, @protocol.stream_reset_cancelled)
+    }
+    _ => assert_true(false)
+  }
+  match unknown[1] {
+    CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 99UL)
+    _ => assert_true(false)
+  }
   assert_true(assert_invariants(core))
 }
