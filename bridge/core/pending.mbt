@@ -1063,5 +1063,35 @@ pub fn BridgeCore::invariant_violations(self : BridgeCore) -> Array[String] {
       )
     }
   }
+  for index in 0..<self.ros_to_moq.length() {
+    let publisher = self.ros_to_moq[index]
+    if publisher.request_stream is Some(_) &&
+      !publish_requests_has_index(self, index) {
+      violations.push(
+        "publisher request stream without publish request: " + index.to_string(),
+      )
+    }
+  }
+  for index in 0..<self.moq_to_ros.length() {
+    let entry = self.moq_to_ros[index]
+    if entry.request_stream is Some(_) {
+      if !local_subscribe_requests_has_index(self, index) {
+        violations.push(
+          "MoQ-to-ROS request stream without local subscribe request: " +
+          index.to_string(),
+        )
+      }
+      if !entry.active || entry.dynamic {
+        violations.push(
+          "MoQ-to-ROS request stream on inactive or dynamic slot: " +
+          index.to_string(),
+        )
+      }
+    }
+  }
+  if self.subscribe_tracks_stream is Some(_) &&
+    self.subscribe_tracks_request_id is None {
+    violations.push("subscribe-tracks stream without request id")
+  }
   violations
 }

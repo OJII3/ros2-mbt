@@ -220,16 +220,67 @@ fn BridgeCore::handle_stream_terminal(
   now : Int64,
   out : Array[BridgeCommand],
 ) -> Unit {
-  let mut is_request_stream = false
+  let mut matched_request = false
   for index in 0..<self.ros_to_moq.length() {
     let publisher = self.ros_to_moq[index]
     match publisher.request_stream {
       Some(value) if value == stream => {
-        is_request_stream = true
+        matched_request = true
+        let request_id = publish_request_for_index(self, index)
+        let topic = publisher.topic
         self.reset_publication(index, now, BRIDGE_RETRY_DELAY_MS, false, out)
+        if reset {
+          match request_id {
+            Some(id) =>
+              self.emit_cancel_request(now, RequestId(id), Some(topic), out)
+            None => ()
+          }
+        }
       }
       _ => ()
     }
+  }
+  for index in 0..<self.moq_to_ros.length() {
+    let entry = self.moq_to_ros[index]
+    match entry.request_stream {
+      Some(value) if value == stream => {
+        matched_request = true
+        let request_ids : Array[UInt64] = []
+        for (request_id, mapped) in self.local_subscribe_requests.to_array() {
+          if mapped == index {
+            request_ids.push(request_id)
+          }
+        }
+        remove_local_subscribe_requests_for_index(self, index)
+        entry.request_stream = None
+        if entry.active && !entry.dynamic {
+          entry.subscribe_after_ms = now + BRIDGE_TOPIC_RETRY_MS
+        }
+        if reset {
+          for request_id in request_ids {
+            self.emit_cancel_request(now, RequestId(request_id), None, out)
+          }
+        }
+      }
+      _ => ()
+    }
+  }
+  match self.subscribe_tracks_stream {
+    Some(value) if value == stream => {
+      matched_request = true
+      let request_id = self.subscribe_tracks_request_id
+      self.subscribe_tracks_request_id = None
+      self.subscribe_tracks_stream = None
+      self.subscribe_tracks_active = false
+      self.subscribe_tracks_retry_after_ms = now + BRIDGE_TOPIC_RETRY_MS
+      if reset {
+        match request_id {
+          Some(id) => self.emit_cancel_request(now, RequestId(id), None, out)
+          None => ()
+        }
+      }
+    }
+    _ => ()
   }
   let mut matched_object = false
   let mut index = 0
@@ -260,7 +311,7 @@ fn BridgeCore::handle_stream_terminal(
     }
     index += 1
   }
-  if !is_request_stream && !matched_object {
+  if !matched_request && !matched_object {
     self.remember_pending_terminal_stream(stream)
   }
 }
@@ -293,15 +344,27 @@ fn BridgeCore::handle_opened_stream(
               self.emit_cancel_request(now, request_id, None, out)
             } else if self.pending_terminal_streams.get(stream.to_int64())
               is Some(_) {
-              self.forget_pending_terminal_stream(stream)
-              self.reset_publication(
-                index,
-                now,
-                BRIDGE_RETRY_DELAY_MS,
-                false,
-                out,
-              )
-              self.emit_cancel_request(now, request_id, None, out)
+              match publisher.request_stream {
+                Some(existing) if existing != stream => {
+                  self.forget_pending_terminal_stream(stream)
+                  out.push(
+                    AbortUnusedObjectStream(
+                      stream, @protocol.stream_reset_cancelled,
+                    ),
+                  )
+                }
+                _ => {
+                  self.forget_pending_terminal_stream(stream)
+                  self.reset_publication(
+                    index,
+                    now,
+                    BRIDGE_RETRY_DELAY_MS,
+                    false,
+                    out,
+                  )
+                  self.emit_cancel_request(now, request_id, None, out)
+                }
+              }
             } else if publisher.request_stream is None {
               publisher.request_stream = Some(stream)
             } else {
@@ -312,12 +375,106 @@ fn BridgeCore::handle_opened_stream(
               )
             }
           }
-        None => {
-          out.push(
-            AbortUnusedObjectStream(stream, @protocol.stream_reset_cancelled),
-          )
-          self.emit_cancel_request(now, request_id, None, out)
-        }
+        None =>
+          match self.local_subscribe_requests.get(request_id.to_uint64()) {
+            Some(index) =>
+              if index < 0 || index >= self.moq_to_ros.length() {
+                remove_local_subscribe_request(self, request_id.to_uint64())
+                out.push(
+                  AbortUnusedObjectStream(
+                    stream, @protocol.stream_reset_cancelled,
+                  ),
+                )
+                self.emit_cancel_request(now, request_id, None, out)
+              } else {
+                let entry = self.moq_to_ros[index]
+                if !entry.active || entry.dynamic {
+                  remove_local_subscribe_request(self, request_id.to_uint64())
+                  out.push(
+                    AbortUnusedObjectStream(
+                      stream, @protocol.stream_reset_cancelled,
+                    ),
+                  )
+                  self.emit_cancel_request(now, request_id, None, out)
+                } else if self.pending_terminal_streams.get(stream.to_int64())
+                  is Some(_) {
+                  match entry.request_stream {
+                    Some(existing) if existing != stream => {
+                      self.forget_pending_terminal_stream(stream)
+                      out.push(
+                        AbortUnusedObjectStream(
+                          stream, @protocol.stream_reset_cancelled,
+                        ),
+                      )
+                    }
+                    _ => {
+                      self.forget_pending_terminal_stream(stream)
+                      remove_local_subscribe_request(
+                        self,
+                        request_id.to_uint64(),
+                      )
+                      match entry.request_stream {
+                        Some(existing) =>
+                          self.forget_pending_terminal_stream(existing)
+                        None => ()
+                      }
+                      entry.request_stream = None
+                      entry.subscribe_after_ms = now + BRIDGE_TOPIC_RETRY_MS
+                      self.emit_cancel_request(now, request_id, None, out)
+                    }
+                  }
+                } else if entry.request_stream is None {
+                  entry.request_stream = Some(stream)
+                } else {
+                  out.push(
+                    AbortUnusedObjectStream(
+                      stream, @protocol.stream_reset_cancelled,
+                    ),
+                  )
+                }
+              }
+            None =>
+              if self.subscribe_tracks_request_id ==
+                Some(request_id.to_uint64()) {
+                if self.pending_terminal_streams.get(stream.to_int64())
+                  is Some(_) {
+                  match self.subscribe_tracks_stream {
+                    Some(existing) if existing != stream => {
+                      self.forget_pending_terminal_stream(stream)
+                      out.push(
+                        AbortUnusedObjectStream(
+                          stream, @protocol.stream_reset_cancelled,
+                        ),
+                      )
+                    }
+                    _ => {
+                      self.forget_pending_terminal_stream(stream)
+                      self.subscribe_tracks_request_id = None
+                      self.subscribe_tracks_stream = None
+                      self.subscribe_tracks_active = false
+                      self.subscribe_tracks_retry_after_ms = now +
+                        BRIDGE_TOPIC_RETRY_MS
+                      self.emit_cancel_request(now, request_id, None, out)
+                    }
+                  }
+                } else if self.subscribe_tracks_stream is None {
+                  self.subscribe_tracks_stream = Some(stream)
+                } else {
+                  out.push(
+                    AbortUnusedObjectStream(
+                      stream, @protocol.stream_reset_cancelled,
+                    ),
+                  )
+                }
+              } else {
+                out.push(
+                  AbortUnusedObjectStream(
+                    stream, @protocol.stream_reset_cancelled,
+                  ),
+                )
+                self.emit_cancel_request(now, request_id, None, out)
+              }
+          }
       }
     Object(token) => {
       let mut matched = false

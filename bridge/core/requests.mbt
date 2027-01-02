@@ -155,6 +155,11 @@ fn BridgeCore::handle_bridge_notice(
           )
           if index >= 0 && index < self.moq_to_ros.length() {
             let entry = self.moq_to_ros[index]
+            match entry.request_stream {
+              Some(stream) => self.forget_pending_terminal_stream(stream)
+              None => ()
+            }
+            entry.request_stream = None
             if !entry.dynamic && entry.active {
               entry.subscribe_after_ms = now + BRIDGE_TOPIC_RETRY_MS
             }
@@ -163,35 +168,59 @@ fn BridgeCore::handle_bridge_notice(
         None => ()
       }
     }
-    Subscribe(LocalSubscriptionEndedNotice(request_id, _, _)) => {
+    Subscribe(LocalSubscriptionEndedNotice(request_id, stream, _)) => {
+      self.forget_pending_terminal_stream(stream)
       let request_id = request_id.to_uint64()
-      match self.local_subscribe_requests.get(request_id) {
-        Some(index) => {
-          remove_local_subscribe_request(self, request_id)
-          if index >= 0 && index < self.moq_to_ros.length() {
-            let entry = self.moq_to_ros[index]
-            if entry.active && !entry.dynamic {
-              entry.subscribe_after_ms = now + BRIDGE_TOPIC_RETRY_MS
-            }
+      match self.publish_requests.get(request_id) {
+        Some(index) =>
+          if index >= 0 && index < self.ros_to_moq.length() {
+            self.reset_publication(index, now, BRIDGE_TOPIC_RETRY_MS, true, out)
+          } else {
+            remove_publish_request(self, request_id)
           }
-        }
-        None => remove_local_subscribe_request(self, request_id)
+        None =>
+          match self.local_subscribe_requests.get(request_id) {
+            Some(index) => {
+              remove_local_subscribe_request(self, request_id)
+              if index >= 0 && index < self.moq_to_ros.length() {
+                let entry = self.moq_to_ros[index]
+                match entry.request_stream {
+                  Some(existing) =>
+                    self.forget_pending_terminal_stream(existing)
+                  None => ()
+                }
+                entry.request_stream = None
+                if entry.active && !entry.dynamic {
+                  entry.subscribe_after_ms = now + BRIDGE_TOPIC_RETRY_MS
+                }
+              }
+            }
+            None => remove_local_subscribe_request(self, request_id)
+          }
       }
     }
-    SubscribeTracks(LocalSubscribeTracksEstablishedNotice(_)) => {
-      self.subscribe_tracks_active = true
-      self.subscribe_tracks_retry_after_ms = 0L
-      self.subscribe_tracks_failure_reported = false
-    }
-    SubscribeTracks(LocalSubscribeTracksRejectedNotice(_, error)) => {
-      out.push(
-        Log(
-          "bridge: MoQ subscribe-tracks request was rejected: \{error.to_repr()}",
-        ),
-      )
-      self.subscribe_tracks_active = false
-      self.subscribe_tracks_retry_after_ms = now + BRIDGE_TOPIC_RETRY_MS
-    }
+    SubscribeTracks(LocalSubscribeTracksEstablishedNotice(request_id)) =>
+      if self.subscribe_tracks_request_id == Some(request_id.to_uint64()) {
+        self.subscribe_tracks_active = true
+        self.subscribe_tracks_retry_after_ms = 0L
+        self.subscribe_tracks_failure_reported = false
+      }
+    SubscribeTracks(LocalSubscribeTracksRejectedNotice(request_id, error)) =>
+      if self.subscribe_tracks_request_id == Some(request_id.to_uint64()) {
+        out.push(
+          Log(
+            "bridge: MoQ subscribe-tracks request was rejected: \{error.to_repr()}",
+          ),
+        )
+        match self.subscribe_tracks_stream {
+          Some(stream) => self.forget_pending_terminal_stream(stream)
+          None => ()
+        }
+        self.subscribe_tracks_request_id = None
+        self.subscribe_tracks_stream = None
+        self.subscribe_tracks_active = false
+        self.subscribe_tracks_retry_after_ms = now + BRIDGE_TOPIC_RETRY_MS
+      }
     Publish(PeerPublicationRequestedNotice(request, track, _, _)) =>
       self.handle_publication_requested(now, request, track, snapshot, out)
     Publish(PeerPublicationEndedNotice(request)) => {
@@ -254,8 +283,9 @@ fn BridgeCore::handle_bridge_notice(
       }
     Stream(ObjectStreamSendFinishedNotice(stream)) =>
       self.handle_stream_terminal(stream, false, now, out)
-    Stream(StreamSendFinishedNotice(stream, completion)) =>
-      self.handle_stream_terminal(stream, completion is Reset, now, out)
+    Stream(StreamSendFinishedNotice(_, Sent)) => ()
+    Stream(StreamSendFinishedNotice(stream, Reset)) =>
+      self.handle_stream_terminal(stream, true, now, out)
     Stream(StreamDroppedNotice(stream, _)) =>
       self.handle_stream_terminal(stream, true, now, out)
     Publish(PublishDoneNotice(request_id, _)) =>
@@ -270,7 +300,24 @@ fn BridgeCore::handle_bridge_notice(
               out,
             )
           }
-        None => ()
+        None =>
+          match self.local_subscribe_requests.get(request_id.to_uint64()) {
+            Some(index) => {
+              remove_local_subscribe_request(self, request_id.to_uint64())
+              if index >= 0 && index < self.moq_to_ros.length() {
+                let entry = self.moq_to_ros[index]
+                match entry.request_stream {
+                  Some(stream) => self.forget_pending_terminal_stream(stream)
+                  None => ()
+                }
+                entry.request_stream = None
+                if entry.active && !entry.dynamic {
+                  entry.subscribe_after_ms = now + BRIDGE_RETRY_DELAY_MS
+                }
+              }
+            }
+            None => ()
+          }
       }
     Lifecycle(SessionEndedNotice(end)) => {
       let error = @errors.RosError::io("MoQ session ended: \{end.to_repr()}")
@@ -497,7 +544,7 @@ fn BridgeCore::on_subscribe_tracks_result(
   self : BridgeCore,
   now_ms : Int64,
   command_id : UInt64,
-  result : MoqResult[Unit],
+  result : MoqResult[@session.RequestId],
   out : Array[BridgeCommand],
 ) -> Unit {
   let pending = match self.take_pending(command_id) {
@@ -507,7 +554,9 @@ fn BridgeCore::on_subscribe_tracks_result(
   match pending {
     SubscribeTracks =>
       match result {
-        Completed(_) => {
+        Completed(request_id) => {
+          self.subscribe_tracks_request_id = Some(request_id.to_uint64())
+          self.subscribe_tracks_stream = None
           self.subscribe_tracks_active = true
           self.subscribe_tracks_retry_after_ms = 0L
           self.subscribe_tracks_failure_reported = false
@@ -701,6 +750,7 @@ fn BridgeCore::on_publication_accept_result(
               active: true,
               dynamic: true,
               queue: [],
+              request_stream: None,
               retry_after_ms: 0L,
               subscribe_after_ms: 0L,
               failure_reported: false,
