@@ -160,8 +160,10 @@ async fn run_bridge_command(
   }
   let raw_topics = matches.values.get("topic").unwrap_or([])
   let moq_tracks = matches.values.get("track").unwrap_or([])
-  let all_topics = !flag_enabled(matches, "no-all-topics")
-  let all_tracks = !flag_enabled(matches, "no-all-tracks")
+  let all_topics = !flag_enabled(matches, "no-all-topics") &&
+    raw_topics.is_empty()
+  let all_tracks = !flag_enabled(matches, "no-all-tracks") &&
+    moq_tracks.is_empty()
   let ros_topics = match
     @bridge.validate_bridge_mappings(namespace_value, raw_topics, moq_tracks) {
     Ok(value) => value
@@ -173,7 +175,7 @@ async fn run_bridge_command(
     !all_tracks {
     return Err(
       @errors.RosError::invalid_argument(
-        "bridge requires at least one of --topic, --track, or enabled automatic discovery",
+        "bridge requires at least one of --topic, --track, or an enabled automatic direction",
       ),
     )
   }

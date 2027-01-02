@@ -213,14 +213,18 @@ Automatic discovery works in both directions:
   from an existing ROS publication or subscription on that topic; otherwise the
   publication is rejected with `DOES_NOT_EXIST`.
 
-Use `--no-all-topics` or `--no-all-tracks` to disable either automatic
-direction. Static `--topic` and `--track` entries add explicit mappings and
-require the ROS publisher or a ROS publication/subscription to exist at startup;
-at least one automatic direction or static mapping must remain enabled. To avoid
-bidirectional echo loops, automatic topic discovery skips topics that already
-have an active MoQ-to-ROS mapping for the same track, and automatic track
-discovery rejects MoQ publications whose ROS topic is already bridged
-ROS-to-MoQ; same-topic bidirectional automatic bridging is therefore skipped.
+Passing `--topic` disables automatic ROS-to-MoQ discovery for that bridge and
+uses only the explicit topic list; passing `--track` likewise disables automatic
+MoQ-to-ROS discovery. The direction without explicit entries stays automatic.
+Use `--no-all-topics` or `--no-all-tracks` to disable a direction entirely
+without providing explicit entries; at least one automatic direction or static
+mapping must remain enabled. Static `--topic` requires the ROS publisher to
+exist at startup, and static `--track` requires a matching ROS publication or
+subscription at startup. To avoid bidirectional echo loops, automatic topic
+discovery skips topics that already have an active MoQ-to-ROS mapping for the
+same track, and automatic track discovery rejects MoQ publications whose ROS
+topic is already bridged ROS-to-MoQ; same-topic bidirectional automatic bridging
+is therefore skipped.
 
 TLS trust rules match moq-mbt, but the bridge has its own flag names: the
 default is system roots; `--tls-fingerprint HEX` (repeatable) and
