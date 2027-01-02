@@ -137,7 +137,7 @@ pub(all) enum MoqFailureClass {
   ObjectStreamNotReady
   Other
   SessionFatal
-  PermanentRejection
+  LocalPayload
 }
 
 ///|
@@ -146,8 +146,10 @@ pub(all) enum MoqFailureDisposition {
   RetryableTopic
   /// The MoQ session cannot continue; emit FailSession so the driver reconnects.
   SessionFatal
-  /// The peer permanently rejected this track or request; stop retrying it and log.
-  PermanentRejection
+  /// The payload or operation failed locally (encoding, buffer limit, misuse).
+  /// Drop only that payload/operation, log once per episode, and keep the topic
+  /// forwarding.
+  DropPayload
 }
 
 ///|
@@ -163,7 +165,7 @@ pub fn MoqFailureClass::disposition(
 ) -> MoqFailureDisposition {
   match self {
     SessionFatal => SessionFatal
-    PermanentRejection => PermanentRejection
+    LocalPayload => DropPayload
     SubscriptionNotAccepted | ObjectStreamNotReady | Other => RetryableTopic
   }
 }
@@ -175,9 +177,10 @@ pub fn MoqFailure::disposition(self : MoqFailure) -> MoqFailureDisposition {
 
 ///|
 /// Build a MoqFailure from a moq-mbt SessionError, mapping connection-closing
-/// session errors and local misuse to SessionFatal or PermanentRejection and
-/// transient per-topic conditions to Other (retryable). The driver can use this
-/// for `@driver.SessionOperationError::Session(error)` values.
+/// session errors to SessionFatal, local encoding/buffer/misuse errors to
+/// LocalPayload, and transient or rejected per-topic conditions to Other
+/// (retryable). The driver can use this for
+/// `@driver.SessionOperationError::Session(error)` values.
 pub fn MoqFailure::from_session_error(
   error : @session.SessionError,
 ) -> MoqFailure {
@@ -189,19 +192,62 @@ pub fn MoqFailure::from_session_error(
     | SessionClosed
     | SessionDraining
     | HandshakeNotComplete => SessionFatal
+    Encoding(_) | BufferLimitExceeded => LocalPayload
     RequestUpdatePending => Other
     Track(_) => Other
-    Encoding(_) | BufferLimitExceeded => PermanentRejection
     _ =>
       match error.disposition() {
         ConnectionClose(_) => SessionFatal
-        RequestRejected => PermanentRejection
-        LocalMisuse => PermanentRejection
-        EncodeFailure => PermanentRejection
+        LocalMisuse | EncodeFailure => LocalPayload
         _ => Other
       }
   }
   { class, message: error.message(), }
+}
+
+///|
+/// Whether a msquic transport status describes a permanent TLS, certificate,
+/// ALPN/version negotiation, or protocol failure. msquic encodes TLS alerts and
+/// certificate errors at or above `TLS_ERROR_BASE` (200000000); below that the
+/// POSIX errno values differ between Linux and macOS. Timeouts, connection
+/// refusal, unreachable peers, idle closes, and internal/aborted failures stay
+/// retryable.
+pub fn transport_status_is_permanent(status : Int32) -> Bool {
+  if status >= 200000000 {
+    return true
+  }
+  match @async.platform {
+    Linux =>
+      status == 126 ||
+      status == 103 ||
+      status == 92 ||
+      status == 93 ||
+      status == 71
+    MacOS =>
+      status == 126 ||
+      status == 53 ||
+      status == 42 ||
+      status == 43 ||
+      status == 100
+    _ => false
+  }
+}
+
+///|
+/// Whether a MoQ session end is terminal (a permanent transport/TLS failure)
+/// rather than a retryable close. Local and peer closes are retryable; a
+/// transport failure is terminal only when its backend status is permanent.
+pub fn session_end_is_terminal(end : @session.SessionEnd) -> Bool {
+  match end {
+    Local(_, _) | Peer(_) => false
+    Transport(failure) =>
+      match failure {
+        Backend(code) => transport_status_is_permanent(code.to_int())
+        Closed | Unavailable | QueueOverflow | Internal => false
+        @session.TransportFailure::.. => false
+      }
+    @session.SessionEnd::.. => false
+  }
 }
 
 ///|
@@ -218,7 +264,7 @@ pub(all) enum MoqResult[T] {
 pub(all) enum MoqObjectSendOutcome {
   Sent
   SendFailed(MoqFailureClass, String)
-  FinishFailed(String)
+  FinishFailed(MoqFailureClass, String)
 }
 
 ///|
