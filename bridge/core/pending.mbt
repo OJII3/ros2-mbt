@@ -361,44 +361,6 @@ fn BridgeCore::forget_expired_open_command(
 }
 
 ///|
-fn BridgeCore::remember_pending_terminal_stream(
-  self : BridgeCore,
-  stream : @session.StreamId,
-) -> Unit {
-  let key = stream.to_int64()
-  if self.pending_terminal_streams.get(key) is Some(_) {
-    return
-  }
-  while self.pending_terminal_stream_order.length() >=
-        BRIDGE_MAX_PENDING_TERMINAL_STREAMS &&
-        !self.pending_terminal_stream_order.is_empty() {
-    let oldest = self.pending_terminal_stream_order.remove(0)
-    self.pending_terminal_streams.remove(oldest)
-  }
-  self.pending_terminal_streams.set(key, true)
-  self.pending_terminal_stream_order.push(key)
-}
-
-///|
-fn BridgeCore::forget_pending_terminal_stream(
-  self : BridgeCore,
-  stream : @session.StreamId,
-) -> Unit {
-  let key = stream.to_int64()
-  if self.pending_terminal_streams.get(key) is Some(_) {
-    self.pending_terminal_streams.remove(key)
-    let mut index = 0
-    while index < self.pending_terminal_stream_order.length() {
-      if self.pending_terminal_stream_order[index] == key {
-        ignore(self.pending_terminal_stream_order.remove(index))
-        break
-      }
-      index += 1
-    }
-  }
-}
-
-///|
 fn BridgeCore::clear_pending_for_moq_to_ros_slot(
   self : BridgeCore,
   slot : Int32,
@@ -786,32 +748,6 @@ fn BridgeCore::expired_order_matches(self : BridgeCore) -> Bool {
 }
 
 ///|
-fn BridgeCore::terminal_order_matches(self : BridgeCore) -> Bool {
-  if self.pending_terminal_stream_order.length() !=
-    self.pending_terminal_streams.to_array().length() {
-    return false
-  }
-  for key in self.pending_terminal_stream_order {
-    if self.pending_terminal_streams.get(key) is None {
-      return false
-    }
-  }
-  for (key, _) in self.pending_terminal_streams.to_array() {
-    let mut found = false
-    for candidate in self.pending_terminal_stream_order {
-      if candidate == key {
-        found = true
-        break
-      }
-    }
-    if !found {
-      return false
-    }
-  }
-  true
-}
-
-///|
 /// Compare the incremental pending-command indexes, payload counters, bounded
 /// tracking orders, and request-slot indexes against full scans of the state.
 /// Returns one message per inconsistency; an empty array means the state is
@@ -1027,9 +963,6 @@ pub fn BridgeCore::invariant_violations(self : BridgeCore) -> Array[String] {
   }
   if !self.expired_order_matches() {
     violations.push("expired open command FIFO order mismatch")
-  }
-  if !self.terminal_order_matches() {
-    violations.push("pending terminal stream FIFO order mismatch")
   }
   let expected_publish_requests : Map[Int32, Int32] = Map([])
   for (_, index) in self.publish_requests.to_array() {

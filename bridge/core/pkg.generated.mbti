@@ -23,8 +23,6 @@ pub const BRIDGE_MAX_IN_FLIGHT : Int32 = 16
 
 pub const BRIDGE_MAX_MOQ_TO_ROS : Int32 = 1024
 
-pub const BRIDGE_MAX_PENDING_TERMINAL_STREAMS : Int32 = 1024
-
 pub const BRIDGE_MAX_ROS_TO_MOQ : Int32 = 1024
 
 pub const BRIDGE_MAX_SAMPLES_PER_PUBLISHER : Int32 = 16
@@ -121,6 +119,7 @@ pub(all) enum BridgeInput {
   SubscriptionPolled(UInt64, Result[Array[Bytes], @errors.RosError])
   MoqNotice(Int64, @session.SessionNotice, DdsGraphSnapshot?)
   MoqStreamOpened(Int64, @session.StreamPurpose, @session.StreamId)
+  MoqStreamTerminal(Int64, @session.StreamId, @session.StreamPurpose?, Bool)
   MoqStatus(Bool, Bool)
   TrackAliasResult(Int64, UInt64, MoqResult[@session.TrackAlias])
   PublishTrackResult(Int64, UInt64, MoqResult[@session.RequestId])

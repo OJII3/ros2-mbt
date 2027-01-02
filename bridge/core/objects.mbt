@@ -213,106 +213,279 @@ fn BridgeCore::abort_in_flight_for_publisher(
 }
 
 ///|
-fn BridgeCore::handle_stream_terminal(
+const BRIDGE_MAX_TERMINAL_REQUEST_IDS : Int32 = 1024
+
+///|
+fn BridgeCore::remember_terminal_request(
   self : BridgeCore,
-  stream : @session.StreamId,
+  request_id : UInt64,
+) -> Unit {
+  if self.terminal_request_ids.get(request_id) is Some(_) {
+    return
+  }
+  while self.terminal_request_order.length() >= BRIDGE_MAX_TERMINAL_REQUEST_IDS &&
+        !self.terminal_request_order.is_empty() {
+    let oldest = self.terminal_request_order.remove(0)
+    self.terminal_request_ids.remove(oldest)
+  }
+  self.terminal_request_ids.set(request_id, true)
+  self.terminal_request_order.push(request_id)
+}
+
+///|
+fn BridgeCore::consume_terminal_request(
+  self : BridgeCore,
+  request_id : UInt64,
+) -> Bool {
+  if self.terminal_request_ids.get(request_id) is Some(_) {
+    self.terminal_request_ids.remove(request_id)
+    let mut index = 0
+    while index < self.terminal_request_order.length() {
+      if self.terminal_request_order[index] == request_id {
+        ignore(self.terminal_request_order.remove(index))
+        break
+      }
+      index += 1
+    }
+    true
+  } else {
+    false
+  }
+}
+
+///|
+fn BridgeCore::emit_late_opened_cancel(
+  self : BridgeCore,
+  now : Int64,
+  request_id : @session.RequestId,
+  out : Array[BridgeCommand],
+) -> Unit {
+  if !self.consume_terminal_request(request_id.to_uint64()) {
+    self.emit_cancel_request(now, request_id, None, out)
+  }
+}
+
+///|
+fn BridgeCore::reset_publish_request_stream(
+  self : BridgeCore,
+  index : Int32,
+  request_id : UInt64?,
   reset : Bool,
   now : Int64,
   out : Array[BridgeCommand],
 ) -> Unit {
-  let mut matched_request = false
-  for index in 0..<self.ros_to_moq.length() {
-    let publisher = self.ros_to_moq[index]
-    match publisher.request_stream {
-      Some(value) if value == stream => {
-        matched_request = true
-        let request_id = publish_request_for_index(self, index)
-        let topic = publisher.topic
-        self.reset_publication(index, now, BRIDGE_RETRY_DELAY_MS, false, out)
-        if reset {
-          match request_id {
-            Some(id) =>
-              self.emit_cancel_request(now, RequestId(id), Some(topic), out)
-            None => ()
-          }
-        }
-      }
-      _ => ()
+  if index < 0 || index >= self.ros_to_moq.length() {
+    return
+  }
+  let topic = self.ros_to_moq[index].topic
+  self.reset_publication(index, now, BRIDGE_RETRY_DELAY_MS, false, out)
+  match request_id {
+    Some(id) => self.remember_terminal_request(id)
+    None => ()
+  }
+  if reset {
+    match request_id {
+      Some(id) => self.emit_cancel_request(now, RequestId(id), Some(topic), out)
+      None => ()
     }
   }
-  for index in 0..<self.moq_to_ros.length() {
+}
+
+///|
+fn BridgeCore::reset_local_subscribe_request_stream(
+  self : BridgeCore,
+  index : Int32,
+  reset : Bool,
+  now : Int64,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let request_ids : Array[UInt64] = []
+  for (request_id, mapped) in self.local_subscribe_requests.to_array() {
+    if mapped == index {
+      request_ids.push(request_id)
+    }
+  }
+  remove_local_subscribe_requests_for_index(self, index)
+  for request_id in request_ids {
+    self.remember_terminal_request(request_id)
+  }
+  if index >= 0 && index < self.moq_to_ros.length() {
     let entry = self.moq_to_ros[index]
-    match entry.request_stream {
-      Some(value) if value == stream => {
-        matched_request = true
-        let request_ids : Array[UInt64] = []
-        for (request_id, mapped) in self.local_subscribe_requests.to_array() {
-          if mapped == index {
-            request_ids.push(request_id)
-          }
-        }
-        remove_local_subscribe_requests_for_index(self, index)
-        entry.request_stream = None
-        if entry.active && !entry.dynamic {
-          entry.subscribe_after_ms = now + BRIDGE_TOPIC_RETRY_MS
-        }
-        if reset {
-          for request_id in request_ids {
-            self.emit_cancel_request(now, RequestId(request_id), None, out)
-          }
-        }
-      }
-      _ => ()
+    entry.request_stream = None
+    if entry.active && !entry.dynamic {
+      entry.subscribe_after_ms = now + BRIDGE_TOPIC_RETRY_MS
     }
   }
-  match self.subscribe_tracks_stream {
-    Some(value) if value == stream => {
-      matched_request = true
-      let request_id = self.subscribe_tracks_request_id
-      self.subscribe_tracks_request_id = None
-      self.subscribe_tracks_stream = None
-      self.subscribe_tracks_active = false
-      self.subscribe_tracks_retry_after_ms = now + BRIDGE_TOPIC_RETRY_MS
-      if reset {
-        match request_id {
-          Some(id) => self.emit_cancel_request(now, RequestId(id), None, out)
-          None => ()
+  if reset {
+    for request_id in request_ids {
+      self.emit_cancel_request(now, RequestId(request_id), None, out)
+    }
+  }
+}
+
+///|
+fn BridgeCore::reset_subscribe_tracks_request_stream(
+  self : BridgeCore,
+  request_id : UInt64?,
+  reset : Bool,
+  now : Int64,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let request_id = match request_id {
+    Some(id) => Some(id)
+    None => self.subscribe_tracks_request_id
+  }
+  match request_id {
+    Some(id) => self.remember_terminal_request(id)
+    None => ()
+  }
+  self.subscribe_tracks_request_id = None
+  self.subscribe_tracks_stream = None
+  self.subscribe_tracks_active = false
+  self.subscribe_tracks_retry_after_ms = now + BRIDGE_TOPIC_RETRY_MS
+  if reset {
+    match request_id {
+      Some(id) => self.emit_cancel_request(now, RequestId(id), None, out)
+      None => ()
+    }
+  }
+}
+
+///|
+fn BridgeCore::finish_in_flight_object(
+  self : BridgeCore,
+  index : Int32,
+  reset : Bool,
+  out : Array[BridgeCommand],
+) -> Unit {
+  let in_flight = self.in_flight[index]
+  if reset {
+    out.push(
+      AbortInFlightObject(in_flight.token, @protocol.stream_reset_cancelled),
+    )
+    self.requeue_if_active(in_flight, out)
+    self.remove_pending_send_for_token(in_flight.token, out)
+  } else {
+    out.push(ReleaseObjectWriter(in_flight.token))
+    self.remove_pending_send_for_token(in_flight.token, out)
+  }
+  self.debit_payloads(1, in_flight.payload.length().to_int64())
+  ignore(self.remove_in_flight_at(index))
+  self.maybe_reset_ros_to_moq_drop_reported(in_flight.publisher_index)
+}
+
+///|
+fn BridgeCore::handle_stream_terminal(
+  self : BridgeCore,
+  stream : @session.StreamId,
+  purpose : @session.StreamPurpose?,
+  reset : Bool,
+  now : Int64,
+  out : Array[BridgeCommand],
+) -> Unit {
+  match purpose {
+    Some(Request(request_id)) => {
+      let id = request_id.to_uint64()
+      match self.publish_requests.get(id) {
+        Some(index) =>
+          if index >= 0 && index < self.ros_to_moq.length() {
+            match self.ros_to_moq[index].request_stream {
+              Some(existing) if existing != stream => ()
+              _ =>
+                self.reset_publish_request_stream(
+                  index,
+                  Some(id),
+                  reset,
+                  now,
+                  out,
+                )
+            }
+          }
+        None =>
+          match self.local_subscribe_requests.get(id) {
+            Some(index) =>
+              if index >= 0 && index < self.moq_to_ros.length() {
+                match self.moq_to_ros[index].request_stream {
+                  Some(existing) if existing != stream => ()
+                  _ =>
+                    self.reset_local_subscribe_request_stream(
+                      index, reset, now, out,
+                    )
+                }
+              }
+            None =>
+              if self.subscribe_tracks_request_id == Some(id) {
+                match self.subscribe_tracks_stream {
+                  Some(existing) if existing != stream => ()
+                  _ =>
+                    self.reset_subscribe_tracks_request_stream(
+                      Some(id),
+                      reset,
+                      now,
+                      out,
+                    )
+                }
+              }
+          }
+      }
+    }
+    Some(Object(token)) => {
+      let mut index = 0
+      while index < self.in_flight.length() {
+        let in_flight = self.in_flight[index]
+        if in_flight.token == token {
+          match in_flight.object_stream {
+            Some(existing) if existing != stream => ()
+            _ => self.finish_in_flight_object(index, reset, out)
+          }
+          break
         }
+        index += 1
+      }
+    }
+    Some(Control) | Some(FetchData(_)) => ()
+    None => {
+      for index in 0..<self.ros_to_moq.length() {
+        let publisher = self.ros_to_moq[index]
+        match publisher.request_stream {
+          Some(value) if value == stream =>
+            self.reset_publish_request_stream(
+              index,
+              publish_request_for_index(self, index),
+              reset,
+              now,
+              out,
+            )
+          _ => ()
+        }
+      }
+      for index in 0..<self.moq_to_ros.length() {
+        let entry = self.moq_to_ros[index]
+        match entry.request_stream {
+          Some(value) if value == stream =>
+            self.reset_local_subscribe_request_stream(index, reset, now, out)
+          _ => ()
+        }
+      }
+      match self.subscribe_tracks_stream {
+        Some(value) if value == stream =>
+          self.reset_subscribe_tracks_request_stream(None, reset, now, out)
+        _ => ()
+      }
+      let mut index = 0
+      while index < self.in_flight.length() {
+        let in_flight = self.in_flight[index]
+        match in_flight.object_stream {
+          Some(value) if value == stream => {
+            self.finish_in_flight_object(index, reset, out)
+            break
+          }
+          _ => ()
+        }
+        index += 1
       }
     }
     _ => ()
-  }
-  let mut matched_object = false
-  let mut index = 0
-  while index < self.in_flight.length() {
-    let in_flight = self.in_flight[index]
-    match in_flight.object_stream {
-      Some(value) if value == stream => {
-        matched_object = true
-        if reset {
-          out.push(
-            AbortInFlightObject(
-              in_flight.token,
-              @protocol.stream_reset_cancelled,
-            ),
-          )
-          self.requeue_if_active(in_flight, out)
-          self.remove_pending_send_for_token(in_flight.token, out)
-        } else {
-          out.push(ReleaseObjectWriter(in_flight.token))
-          self.remove_pending_send_for_token(in_flight.token, out)
-        }
-        self.debit_payloads(1, in_flight.payload.length().to_int64())
-        ignore(self.remove_in_flight_at(index))
-        self.maybe_reset_ros_to_moq_drop_reported(in_flight.publisher_index)
-        break
-      }
-      _ => ()
-    }
-    index += 1
-  }
-  if !matched_request && !matched_object {
-    self.remember_pending_terminal_stream(stream)
   }
 }
 
@@ -332,7 +505,7 @@ fn BridgeCore::handle_opened_stream(
             out.push(
               AbortUnusedObjectStream(stream, @protocol.stream_reset_cancelled),
             )
-            self.emit_cancel_request(now, request_id, None, out)
+            self.emit_late_opened_cancel(now, request_id, out)
           } else {
             let publisher = self.ros_to_moq[index]
             if publisher.terminal {
@@ -341,30 +514,7 @@ fn BridgeCore::handle_opened_stream(
                   stream, @protocol.stream_reset_cancelled,
                 ),
               )
-              self.emit_cancel_request(now, request_id, None, out)
-            } else if self.pending_terminal_streams.get(stream.to_int64())
-              is Some(_) {
-              match publisher.request_stream {
-                Some(existing) if existing != stream => {
-                  self.forget_pending_terminal_stream(stream)
-                  out.push(
-                    AbortUnusedObjectStream(
-                      stream, @protocol.stream_reset_cancelled,
-                    ),
-                  )
-                }
-                _ => {
-                  self.forget_pending_terminal_stream(stream)
-                  self.reset_publication(
-                    index,
-                    now,
-                    BRIDGE_RETRY_DELAY_MS,
-                    false,
-                    out,
-                  )
-                  self.emit_cancel_request(now, request_id, None, out)
-                }
-              }
+              self.emit_late_opened_cancel(now, request_id, out)
             } else if publisher.request_stream is None {
               publisher.request_stream = Some(stream)
             } else {
@@ -385,7 +535,7 @@ fn BridgeCore::handle_opened_stream(
                     stream, @protocol.stream_reset_cancelled,
                   ),
                 )
-                self.emit_cancel_request(now, request_id, None, out)
+                self.emit_late_opened_cancel(now, request_id, out)
               } else {
                 let entry = self.moq_to_ros[index]
                 if !entry.active || entry.dynamic {
@@ -395,34 +545,7 @@ fn BridgeCore::handle_opened_stream(
                       stream, @protocol.stream_reset_cancelled,
                     ),
                   )
-                  self.emit_cancel_request(now, request_id, None, out)
-                } else if self.pending_terminal_streams.get(stream.to_int64())
-                  is Some(_) {
-                  match entry.request_stream {
-                    Some(existing) if existing != stream => {
-                      self.forget_pending_terminal_stream(stream)
-                      out.push(
-                        AbortUnusedObjectStream(
-                          stream, @protocol.stream_reset_cancelled,
-                        ),
-                      )
-                    }
-                    _ => {
-                      self.forget_pending_terminal_stream(stream)
-                      remove_local_subscribe_request(
-                        self,
-                        request_id.to_uint64(),
-                      )
-                      match entry.request_stream {
-                        Some(existing) =>
-                          self.forget_pending_terminal_stream(existing)
-                        None => ()
-                      }
-                      entry.request_stream = None
-                      entry.subscribe_after_ms = now + BRIDGE_TOPIC_RETRY_MS
-                      self.emit_cancel_request(now, request_id, None, out)
-                    }
-                  }
+                  self.emit_late_opened_cancel(now, request_id, out)
                 } else if entry.request_stream is None {
                   entry.request_stream = Some(stream)
                 } else {
@@ -436,28 +559,7 @@ fn BridgeCore::handle_opened_stream(
             None =>
               if self.subscribe_tracks_request_id ==
                 Some(request_id.to_uint64()) {
-                if self.pending_terminal_streams.get(stream.to_int64())
-                  is Some(_) {
-                  match self.subscribe_tracks_stream {
-                    Some(existing) if existing != stream => {
-                      self.forget_pending_terminal_stream(stream)
-                      out.push(
-                        AbortUnusedObjectStream(
-                          stream, @protocol.stream_reset_cancelled,
-                        ),
-                      )
-                    }
-                    _ => {
-                      self.forget_pending_terminal_stream(stream)
-                      self.subscribe_tracks_request_id = None
-                      self.subscribe_tracks_stream = None
-                      self.subscribe_tracks_active = false
-                      self.subscribe_tracks_retry_after_ms = now +
-                        BRIDGE_TOPIC_RETRY_MS
-                      self.emit_cancel_request(now, request_id, None, out)
-                    }
-                  }
-                } else if self.subscribe_tracks_stream is None {
+                if self.subscribe_tracks_stream is None {
                   self.subscribe_tracks_stream = Some(stream)
                 } else {
                   out.push(
@@ -472,7 +574,7 @@ fn BridgeCore::handle_opened_stream(
                     stream, @protocol.stream_reset_cancelled,
                   ),
                 )
-                self.emit_cancel_request(now, request_id, None, out)
+                self.emit_late_opened_cancel(now, request_id, out)
               }
           }
       }
@@ -484,38 +586,20 @@ fn BridgeCore::handle_opened_stream(
         if in_flight.token == token {
           if in_flight.object_stream is None {
             matched = true
-            if self.pending_terminal_streams.get(stream.to_int64()) is Some(_) {
-              self.forget_pending_terminal_stream(stream)
-              out.push(
-                AbortInFlightObject(
-                  in_flight.token,
-                  @protocol.stream_reset_cancelled,
-                ),
-              )
-              self.requeue_if_active(in_flight, out)
-              self.remove_pending_send_for_token(in_flight.token, out)
-              self.remove_in_flight_for_publisher(
+            in_flight.object_stream = Some(stream)
+            in_flight.deadline_ms = now + BRIDGE_OBJECT_TIMEOUT_MS
+            let id = self.alloc_command_id()
+            self.register_pending_without_deadline(
+              id,
+              SendObject(
                 in_flight.publisher_index,
-                out,
-              )
-            } else {
-              in_flight.object_stream = Some(stream)
-              in_flight.deadline_ms = now + BRIDGE_OBJECT_TIMEOUT_MS
-              let id = self.alloc_command_id()
-              self.register_pending_without_deadline(
-                id,
-                SendObject(
-                  in_flight.publisher_index,
-                  in_flight.token,
-                  in_flight.payload,
-                  stream,
-                  in_flight.generation,
-                ),
-              )
-              out.push(
-                SendObject(id, in_flight.token, stream, in_flight.payload),
-              )
-            }
+                in_flight.token,
+                in_flight.payload,
+                stream,
+                in_flight.generation,
+              ),
+            )
+            out.push(SendObject(id, in_flight.token, stream, in_flight.payload))
           }
           break
         }

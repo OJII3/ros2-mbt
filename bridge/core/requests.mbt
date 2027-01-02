@@ -155,10 +155,6 @@ fn BridgeCore::handle_bridge_notice(
           )
           if index >= 0 && index < self.moq_to_ros.length() {
             let entry = self.moq_to_ros[index]
-            match entry.request_stream {
-              Some(stream) => self.forget_pending_terminal_stream(stream)
-              None => ()
-            }
             entry.request_stream = None
             if !entry.dynamic && entry.active {
               entry.subscribe_after_ms = now + BRIDGE_TOPIC_RETRY_MS
@@ -168,8 +164,7 @@ fn BridgeCore::handle_bridge_notice(
         None => ()
       }
     }
-    Subscribe(LocalSubscriptionEndedNotice(request_id, stream, _)) => {
-      self.forget_pending_terminal_stream(stream)
+    Subscribe(LocalSubscriptionEndedNotice(request_id, _stream, _)) => {
       let request_id = request_id.to_uint64()
       match self.publish_requests.get(request_id) {
         Some(index) =>
@@ -184,11 +179,6 @@ fn BridgeCore::handle_bridge_notice(
               remove_local_subscribe_request(self, request_id)
               if index >= 0 && index < self.moq_to_ros.length() {
                 let entry = self.moq_to_ros[index]
-                match entry.request_stream {
-                  Some(existing) =>
-                    self.forget_pending_terminal_stream(existing)
-                  None => ()
-                }
                 entry.request_stream = None
                 if entry.active && !entry.dynamic {
                   entry.subscribe_after_ms = now + BRIDGE_TOPIC_RETRY_MS
@@ -212,10 +202,6 @@ fn BridgeCore::handle_bridge_notice(
             "bridge: MoQ subscribe-tracks request was rejected: \{error.to_repr()}",
           ),
         )
-        match self.subscribe_tracks_stream {
-          Some(stream) => self.forget_pending_terminal_stream(stream)
-          None => ()
-        }
         self.subscribe_tracks_request_id = None
         self.subscribe_tracks_stream = None
         self.subscribe_tracks_active = false
@@ -282,12 +268,12 @@ fn BridgeCore::handle_bridge_notice(
         self.enqueue_moq_to_ros(request_id.to_uint64(), datagram.payload, out)
       }
     Stream(ObjectStreamSendFinishedNotice(stream)) =>
-      self.handle_stream_terminal(stream, false, now, out)
+      self.handle_stream_terminal(stream, None, false, now, out)
     Stream(StreamSendFinishedNotice(_, Sent)) => ()
     Stream(StreamSendFinishedNotice(stream, Reset)) =>
-      self.handle_stream_terminal(stream, true, now, out)
+      self.handle_stream_terminal(stream, None, true, now, out)
     Stream(StreamDroppedNotice(stream, _)) =>
-      self.handle_stream_terminal(stream, true, now, out)
+      self.handle_stream_terminal(stream, None, true, now, out)
     Publish(PublishDoneNotice(request_id, _)) =>
       match self.publish_requests.get(request_id.to_uint64()) {
         Some(index) =>
@@ -306,10 +292,6 @@ fn BridgeCore::handle_bridge_notice(
               remove_local_subscribe_request(self, request_id.to_uint64())
               if index >= 0 && index < self.moq_to_ros.length() {
                 let entry = self.moq_to_ros[index]
-                match entry.request_stream {
-                  Some(stream) => self.forget_pending_terminal_stream(stream)
-                  None => ()
-                }
                 entry.request_stream = None
                 if entry.active && !entry.dynamic {
                   entry.subscribe_after_ms = now + BRIDGE_RETRY_DELAY_MS
@@ -321,7 +303,7 @@ fn BridgeCore::handle_bridge_notice(
       }
     Lifecycle(SessionEndedNotice(end)) => {
       let error = @errors.RosError::io("MoQ session ended: \{end.to_repr()}")
-      if session_end_is_terminal(end) {
+      if @native_transport.session_end_is_terminal(end) {
         out.push(Fail(error))
       } else {
         out.push(FailSession(error))

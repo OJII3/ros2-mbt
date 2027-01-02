@@ -464,10 +464,14 @@ test "publish flow allocates alias, publishes track, and sends one object" {
   let sent = core.handle(ObjectSendResult(310L, send_id, Sent))
   assert_eq(sent.length(), 0)
   assert_eq(core.in_flight.length(), 1)
-  let finished_notice : @session.SessionNotice = Stream(
-    ObjectStreamSendFinishedNotice(StreamId(6L)),
+  let finished = core.handle(
+    MoqStreamTerminal(
+      320L,
+      StreamId(6L),
+      Some(Object(ObjectStreamToken(9UL))),
+      false,
+    ),
   )
-  let finished = core.handle(MoqNotice(320L, finished_notice, None))
   assert_eq(finished.length(), 1)
   match finished[0] {
     ReleaseObjectWriter(token) => assert_eq(token.to_uint64(), 9UL)
@@ -1004,10 +1008,14 @@ test "stream terminal reset requeues in-flight payload and aborts writer" {
     object_stream: Some(StreamId(6L)),
     deadline_ms: 100L + BRIDGE_OBJECT_TIMEOUT_MS,
   })
-  let notice : @session.SessionNotice = Stream(
-    StreamSendFinishedNotice(StreamId(6L), Reset),
+  let commands = core.handle(
+    MoqStreamTerminal(
+      100L,
+      StreamId(6L),
+      Some(Object(ObjectStreamToken(9UL))),
+      true,
+    ),
   )
-  let commands = core.handle(MoqNotice(100L, notice, None))
   assert_eq(commands.length(), 1)
   match commands[0] {
     AbortInFlightObject(token, reset_code) => {
@@ -1035,10 +1043,14 @@ test "stream terminal completion releases writer without requeue" {
     object_stream: Some(StreamId(6L)),
     deadline_ms: 100L + BRIDGE_OBJECT_TIMEOUT_MS,
   })
-  let notice : @session.SessionNotice = Stream(
-    ObjectStreamSendFinishedNotice(StreamId(6L)),
+  let commands = core.handle(
+    MoqStreamTerminal(
+      100L,
+      StreamId(6L),
+      Some(Object(ObjectStreamToken(9UL))),
+      false,
+    ),
   )
-  let commands = core.handle(MoqNotice(100L, notice, None))
   assert_eq(commands.length(), 1)
   match commands[0] {
     ReleaseObjectWriter(token) => assert_eq(token.to_uint64(), 9UL)
@@ -1791,10 +1803,16 @@ test "ROS-to-MoQ byte overflow logs once per episode and resets when drained" {
   assert_true(core.ros_to_moq[0].drop_reported)
   ignore(core.handle(ObjectSendResult(100L, send_id, Sent)))
   assert_true(core.ros_to_moq[0].drop_reported)
-  let finished : @session.SessionNotice = Stream(
-    ObjectStreamSendFinishedNotice(StreamId(6L)),
+  ignore(
+    core.handle(
+      MoqStreamTerminal(
+        100L,
+        StreamId(6L),
+        Some(Object(ObjectStreamToken(9UL))),
+        false,
+      ),
+    ),
   )
-  ignore(core.handle(MoqNotice(100L, finished, None)))
   let second_tick = core.handle(Tick(200L))
   assert_eq(second_tick.length(), 1)
   let second_open_id = match second_tick[0] {
@@ -1825,10 +1843,16 @@ test "ROS-to-MoQ byte overflow logs once per episode and resets when drained" {
   }
   ignore(core.handle(ObjectSendResult(200L, second_send_id, Sent)))
   assert_true(core.ros_to_moq[0].drop_reported)
-  let second_finished : @session.SessionNotice = Stream(
-    ObjectStreamSendFinishedNotice(StreamId(7L)),
+  ignore(
+    core.handle(
+      MoqStreamTerminal(
+        200L,
+        StreamId(7L),
+        Some(Object(ObjectStreamToken(10UL))),
+        false,
+      ),
+    ),
   )
-  ignore(core.handle(MoqNotice(200L, second_finished, None)))
   assert_true(!core.ros_to_moq[0].drop_reported)
 }
 
@@ -1881,10 +1905,9 @@ test "oversized MoQ-to-ROS payload logs each drop when the queue is empty" {
 test "StreamDroppedNotice resets publish request stream and cancels request" {
   let core = ready_ros_core()
   let publisher = core.ros_to_moq[0]
-  let notice : @session.SessionNotice = Stream(
-    StreamDroppedNotice(StreamId(5L), EventQueueCount),
+  let commands = core.handle(
+    MoqStreamTerminal(1000L, StreamId(5L), Some(Request(RequestId(11UL))), true),
   )
-  let commands = core.handle(MoqNotice(1000L, notice, None))
   assert_eq(commands.length(), 1)
   match commands[0] {
     CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 11UL)
@@ -1894,7 +1917,6 @@ test "StreamDroppedNotice resets publish request stream and cancels request" {
   assert_true(!publisher.publish_accepted)
   assert_eq(publisher.request_stream, None)
   assert_eq(publisher.republish_after_ms, 1000L + BRIDGE_RETRY_DELAY_MS)
-  assert_eq(core.pending_terminal_streams.get(5L), None)
   assert_true(assert_invariants(core))
 }
 
@@ -1905,10 +1927,9 @@ test "StreamDroppedNotice resets local subscription request stream and cancels r
   let entry = core.moq_to_ros[0]
   add_local_subscribe_request(core, 22UL, 0)
   entry.request_stream = Some(StreamId(8L))
-  let notice : @session.SessionNotice = Stream(
-    StreamDroppedNotice(StreamId(8L), EventQueueCount),
+  let commands = core.handle(
+    MoqStreamTerminal(1000L, StreamId(8L), Some(Request(RequestId(22UL))), true),
   )
-  let commands = core.handle(MoqNotice(1000L, notice, None))
   assert_eq(commands.length(), 1)
   match commands[0] {
     CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 22UL)
@@ -1917,7 +1938,6 @@ test "StreamDroppedNotice resets local subscription request stream and cancels r
   assert_eq(core.local_subscribe_requests.get(22UL), None)
   assert_eq(entry.request_stream, None)
   assert_eq(entry.subscribe_after_ms, 1000L + BRIDGE_TOPIC_RETRY_MS)
-  assert_eq(core.pending_terminal_streams.get(8L), None)
   assert_true(assert_invariants(core))
 }
 
@@ -1947,10 +1967,9 @@ test "StreamDroppedNotice resets subscribe-tracks request stream and cancels req
   ignore(
     core.handle(MoqStreamOpened(20L, Request(RequestId(42UL)), StreamId(9L))),
   )
-  let notice : @session.SessionNotice = Stream(
-    StreamDroppedNotice(StreamId(9L), EventQueueCount),
+  let commands = core.handle(
+    MoqStreamTerminal(1000L, StreamId(9L), Some(Request(RequestId(42UL))), true),
   )
-  let commands = core.handle(MoqNotice(1000L, notice, None))
   assert_eq(commands.length(), 1)
   match commands[0] {
     CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 42UL)
@@ -1960,7 +1979,6 @@ test "StreamDroppedNotice resets subscribe-tracks request stream and cancels req
   assert_eq(core.subscribe_tracks_request_id, None)
   assert_eq(core.subscribe_tracks_stream, None)
   assert_eq(core.subscribe_tracks_retry_after_ms, 1000L + BRIDGE_TOPIC_RETRY_MS)
-  assert_eq(core.pending_terminal_streams.get(9L), None)
   assert_true(assert_invariants(core))
 }
 
@@ -1999,7 +2017,6 @@ test "Sent completion on subscribe-tracks request stream keeps it open" {
   assert_eq(core.subscribe_tracks_request_id, Some(42UL))
   assert_eq(core.subscribe_tracks_stream, Some(StreamId(9L)))
   assert_eq(core.subscribe_tracks_retry_after_ms, 0L)
-  assert_eq(core.pending_terminal_streams.get(9L), None)
   assert_true(assert_invariants(core))
 }
 
@@ -2110,10 +2127,14 @@ test "Sent object stream completion followed by Reset aborts and requeues in-fli
   let sent = core.handle(MoqNotice(100L, sent_notice, None))
   assert_eq(sent.length(), 0)
   assert_eq(core.in_flight.length(), 1)
-  let reset_notice : @session.SessionNotice = Stream(
-    StreamSendFinishedNotice(StreamId(6L), Reset),
+  let reset = core.handle(
+    MoqStreamTerminal(
+      200L,
+      StreamId(6L),
+      Some(Object(ObjectStreamToken(9UL))),
+      true,
+    ),
   )
-  let reset = core.handle(MoqNotice(200L, reset_notice, None))
   assert_eq(reset.length(), 1)
   match reset[0] {
     AbortInFlightObject(token, reset_code) => {
@@ -2129,18 +2150,22 @@ test "Sent object stream completion followed by Reset aborts and requeues in-fli
 }
 
 ///|
-test "local subscription pending open with another attached stream aborts only the duplicate" {
+test "purpose terminal before open resets local subscription and aborts late stream" {
   let core = BridgeCore::new(test_core_config())
   add_moq_entry(core, "cmd")
   let entry = core.moq_to_ros[0]
   add_local_subscribe_request(core, 22UL, 0)
-  entry.request_stream = Some(StreamId(8L))
-  let terminal : @session.SessionNotice = Stream(
-    StreamSendFinishedNotice(StreamId(9L), Reset),
+  let terminal_commands = core.handle(
+    MoqStreamTerminal(100L, StreamId(9L), Some(Request(RequestId(22UL))), true),
   )
-  let terminal_commands = core.handle(MoqNotice(100L, terminal, None))
-  assert_eq(terminal_commands.length(), 0)
-  assert_eq(core.pending_terminal_streams.get(9L), Some(true))
+  assert_eq(terminal_commands.length(), 1)
+  match terminal_commands[0] {
+    CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 22UL)
+    _ => assert_true(false)
+  }
+  assert_eq(core.local_subscribe_requests.get(22UL), None)
+  assert_eq(entry.request_stream, None)
+  assert_eq(entry.subscribe_after_ms, 100L + BRIDGE_TOPIC_RETRY_MS)
   let opened = core.handle(
     MoqStreamOpened(200L, Request(RequestId(22UL)), StreamId(9L)),
   )
@@ -2152,24 +2177,26 @@ test "local subscription pending open with another attached stream aborts only t
     }
     _ => assert_true(false)
   }
-  assert_eq(core.pending_terminal_streams.get(9L), None)
-  assert_eq(core.local_subscribe_requests.get(22UL), Some(0))
-  assert_eq(entry.request_stream, Some(StreamId(8L)))
-  assert_eq(entry.subscribe_after_ms, 0L)
-  assert_eq(core.pending_commands.to_array().length(), 0)
   assert_true(assert_invariants(core))
 }
 
 ///|
-test "publish pending open with another attached stream aborts only the duplicate" {
+test "purpose terminal before open resets publication and aborts late stream" {
   let core = ready_ros_core()
   let publisher = core.ros_to_moq[0]
-  let terminal : @session.SessionNotice = Stream(
-    StreamSendFinishedNotice(StreamId(7L), Reset),
+  publisher.request_stream = None
+  let terminal_commands = core.handle(
+    MoqStreamTerminal(100L, StreamId(7L), Some(Request(RequestId(11UL))), true),
   )
-  let terminal_commands = core.handle(MoqNotice(100L, terminal, None))
-  assert_eq(terminal_commands.length(), 0)
-  assert_eq(core.pending_terminal_streams.get(7L), Some(true))
+  assert_eq(terminal_commands.length(), 1)
+  match terminal_commands[0] {
+    CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 11UL)
+    _ => assert_true(false)
+  }
+  assert_eq(core.publish_requests.get(11UL), None)
+  assert_eq(publisher.request_stream, None)
+  assert_true(!publisher.publish_accepted)
+  assert_eq(publisher.republish_after_ms, 100L + BRIDGE_RETRY_DELAY_MS)
   let opened = core.handle(
     MoqStreamOpened(200L, Request(RequestId(11UL)), StreamId(7L)),
   )
@@ -2181,12 +2208,6 @@ test "publish pending open with another attached stream aborts only the duplicat
     }
     _ => assert_true(false)
   }
-  assert_eq(core.pending_terminal_streams.get(7L), None)
-  assert_eq(core.publish_requests.get(11UL), Some(0))
-  assert_eq(publisher.request_stream, Some(StreamId(5L)))
-  assert_true(publisher.publish_accepted)
-  assert_eq(publisher.republish_after_ms, 0L)
-  assert_eq(core.pending_commands.to_array().length(), 0)
   assert_true(assert_invariants(core))
 }
 
@@ -2738,6 +2759,107 @@ test "duplicate or unknown Request streams are aborted" {
 }
 
 ///|
+test "duplicate publish stream terminal leaves active stream untouched" {
+  let core = ready_ros_core()
+  let publisher = core.ros_to_moq[0]
+  let commands = core.handle(
+    MoqStreamTerminal(100L, StreamId(7L), Some(Request(RequestId(11UL))), true),
+  )
+  assert_eq(commands.length(), 0)
+  assert_eq(core.publish_requests.get(11UL), Some(0))
+  assert_eq(publisher.request_stream, Some(StreamId(5L)))
+  assert_true(publisher.publish_accepted)
+  assert_eq(publisher.republish_after_ms, 0L)
+  assert_eq(core.pending_commands.to_array().length(), 0)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "duplicate local subscription stream terminal leaves active stream untouched" {
+  let core = BridgeCore::new(test_core_config())
+  add_moq_entry(core, "cmd")
+  let entry = core.moq_to_ros[0]
+  add_local_subscribe_request(core, 22UL, 0)
+  entry.request_stream = Some(StreamId(8L))
+  let commands = core.handle(
+    MoqStreamTerminal(100L, StreamId(9L), Some(Request(RequestId(22UL))), true),
+  )
+  assert_eq(commands.length(), 0)
+  assert_eq(core.local_subscribe_requests.get(22UL), Some(0))
+  assert_eq(entry.request_stream, Some(StreamId(8L)))
+  assert_eq(entry.subscribe_after_ms, 0L)
+  assert_eq(core.pending_commands.to_array().length(), 0)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "duplicate subscribe-tracks stream terminal leaves active stream untouched" {
+  let core = BridgeCore::new({
+    namespace_field: "ros2",
+    ros_topics: [],
+    moq_tracks: [],
+    all_topics: false,
+    all_tracks: true,
+  })
+  ignore(core.handle(Start(0L, empty_snapshot())))
+  let tick = core.handle(Tick(0L))
+  let command_id = match tick[0] {
+    SubscribeTracks(id, _) => id
+    _ => {
+      assert_true(false)
+      0UL
+    }
+  }
+  ignore(
+    core.handle(
+      SubscribeTracksResult(10L, command_id, Completed(RequestId(42UL))),
+    ),
+  )
+  ignore(
+    core.handle(MoqStreamOpened(20L, Request(RequestId(42UL)), StreamId(9L))),
+  )
+  let commands = core.handle(
+    MoqStreamTerminal(100L, StreamId(10L), Some(Request(RequestId(42UL))), true),
+  )
+  assert_eq(commands.length(), 0)
+  assert_true(core.subscribe_tracks_active)
+  assert_eq(core.subscribe_tracks_request_id, Some(42UL))
+  assert_eq(core.subscribe_tracks_stream, Some(StreamId(9L)))
+  assert_eq(core.subscribe_tracks_retry_after_ms, 0L)
+  assert_eq(core.pending_commands.to_array().length(), 0)
+  assert_true(assert_invariants(core))
+}
+
+///|
+test "duplicate object stream terminal leaves active object stream untouched" {
+  let core = ready_ros_core()
+  core.add_in_flight({
+    publisher_index: 0,
+    generation: 0UL,
+    token: ObjectStreamToken(9UL),
+    payload: b"payload",
+    object_stream: Some(StreamId(6L)),
+    deadline_ms: 100L + BRIDGE_OBJECT_TIMEOUT_MS,
+  })
+  core.credit_payloads(1, 7L)
+  let commands = core.handle(
+    MoqStreamTerminal(
+      100L,
+      StreamId(7L),
+      Some(Object(ObjectStreamToken(9UL))),
+      true,
+    ),
+  )
+  assert_eq(commands.length(), 0)
+  assert_eq(core.in_flight.length(), 1)
+  assert_eq(core.in_flight[0].object_stream, Some(StreamId(6L)))
+  assert_eq(core.buffered_payload_count(), 1L)
+  assert_eq(core.buffered_payload_bytes(), 7L)
+  assert_eq(core.pending_commands.to_array().length(), 0)
+  assert_true(assert_invariants(core))
+}
+
+///|
 test "successful Object open extends the in-flight timeout deadline" {
   let core = ready_ros_core()
   push_ros_queue(core, 0, b"payload")
@@ -3260,10 +3382,16 @@ test "shutdown drain waits for sendable ROS-to-MoQ payloads" {
   }
   ignore(core.handle(ObjectSendResult(1000L, send_id, Sent)))
   assert_true(!core.is_drain_complete())
-  let notice : @session.SessionNotice = Stream(
-    ObjectStreamSendFinishedNotice(StreamId(6L)),
+  ignore(
+    core.handle(
+      MoqStreamTerminal(
+        1000L,
+        StreamId(6L),
+        Some(Object(ObjectStreamToken(9UL))),
+        false,
+      ),
+    ),
   )
-  ignore(core.handle(MoqNotice(1000L, notice, None)))
   assert_true(core.is_drain_complete())
   assert_true(core.drain_finished(1000L))
 }
@@ -3405,10 +3533,16 @@ test "drop_reported resets only after in-flight and pending sends finish" {
   }
   ignore(core.handle(ObjectSendResult(100L, send_id, Sent)))
   assert_true(publisher.drop_reported)
-  let finished : @session.SessionNotice = Stream(
-    ObjectStreamSendFinishedNotice(StreamId(6L)),
+  ignore(
+    core.handle(
+      MoqStreamTerminal(
+        100L,
+        StreamId(6L),
+        Some(Object(ObjectStreamToken(9UL))),
+        false,
+      ),
+    ),
   )
-  ignore(core.handle(MoqNotice(100L, finished, None)))
   assert_true(!publisher.drop_reported)
   let reset_core = ready_ros_core()
   let reset_publisher = reset_core.ros_to_moq[0]
@@ -3432,10 +3566,16 @@ test "drop_reported resets only after in-flight and pending sends finish" {
       MoqStreamOpened(100L, Object(ObjectStreamToken(9UL)), StreamId(6L)),
     ),
   )
-  let reset_notice : @session.SessionNotice = Stream(
-    StreamSendFinishedNotice(StreamId(6L), Reset),
+  ignore(
+    reset_core.handle(
+      MoqStreamTerminal(
+        100L,
+        StreamId(6L),
+        Some(Object(ObjectStreamToken(9UL))),
+        true,
+      ),
+    ),
   )
-  ignore(reset_core.handle(MoqNotice(100L, reset_notice, None)))
   assert_eq(reset_publisher.queue.length(), 1)
   assert_true(reset_publisher.drop_reported)
 }
@@ -4137,10 +4277,16 @@ test "drain discards ROS-to-MoQ queues that become unsendable after shutdown" {
   assert_eq(shutdown.length(), 0)
   assert_eq(publisher.queue.length(), 1)
   assert_true(!core.is_drain_complete())
-  let reset_notice : @session.SessionNotice = Stream(
-    StreamSendFinishedNotice(StreamId(5L), Reset),
+  ignore(
+    core.handle(
+      MoqStreamTerminal(
+        1000L,
+        StreamId(5L),
+        Some(Request(RequestId(11UL))),
+        true,
+      ),
+    ),
   )
-  ignore(core.handle(MoqNotice(1000L, reset_notice, None)))
   assert_true(publisher.request_stream is None)
   assert_true(core.is_drain_complete())
   let drain = core.handle(DrainTick(1001L))
@@ -4162,42 +4308,6 @@ test "drain discards ROS-to-MoQ queues that become unsendable after shutdown" {
 ///|
 fn assert_invariants(core : BridgeCore) -> Bool {
   core.invariant_violations().is_empty()
-}
-
-///|
-test "transport status and session end terminal classification" {
-  assert_true(transport_status_is_permanent(200000000))
-  assert_true(transport_status_is_permanent(200000001))
-  if @async.platform is Linux {
-    assert_true(transport_status_is_permanent(126))
-    assert_true(transport_status_is_permanent(103))
-    assert_true(transport_status_is_permanent(92))
-    assert_true(transport_status_is_permanent(93))
-    assert_true(transport_status_is_permanent(71))
-    assert_true(!transport_status_is_permanent(53))
-    assert_true(!transport_status_is_permanent(42))
-    assert_true(!transport_status_is_permanent(110))
-  } else if @async.platform is MacOS {
-    assert_true(transport_status_is_permanent(126))
-    assert_true(transport_status_is_permanent(53))
-    assert_true(transport_status_is_permanent(42))
-    assert_true(transport_status_is_permanent(43))
-    assert_true(transport_status_is_permanent(100))
-    assert_true(!transport_status_is_permanent(103))
-    assert_true(!transport_status_is_permanent(110))
-  }
-  let local_end : @session.SessionEnd = Local(0UL, b"")
-  assert_true(!session_end_is_terminal(local_end))
-  let peer : @session.SessionEnd = Peer(0UL)
-  assert_true(!session_end_is_terminal(peer))
-  let closed : @session.SessionEnd = Transport(Closed)
-  assert_true(!session_end_is_terminal(closed))
-  let retryable_backend : @session.SessionEnd = Transport(Backend(110L))
-  assert_true(!session_end_is_terminal(retryable_backend))
-  let permanent_backend : @session.SessionEnd = Transport(Backend(126L))
-  assert_true(session_end_is_terminal(permanent_backend))
-  let tls_backend : @session.SessionEnd = Transport(Backend(200000001L))
-  assert_true(session_end_is_terminal(tls_backend))
 }
 
 ///|
@@ -4636,28 +4746,6 @@ test "expired open commands evict FIFO and still handle recent late results" {
 }
 
 ///|
-test "pending terminal streams evict FIFO" {
-  let core = BridgeCore::new(test_core_config())
-  for index in 0..<BRIDGE_MAX_PENDING_TERMINAL_STREAMS {
-    core.remember_pending_terminal_stream(StreamId((index + 1).to_int64()))
-  }
-  let newest_key = BRIDGE_MAX_PENDING_TERMINAL_STREAMS.to_int64() + 1L
-  core.remember_pending_terminal_stream(StreamId(newest_key))
-  assert_eq(core.pending_terminal_streams.get(1L), None)
-  assert_true(core.pending_terminal_streams.get(2L) is Some(_))
-  assert_true(core.pending_terminal_streams.get(newest_key) is Some(_))
-  assert_eq(
-    core.pending_terminal_streams.to_array().length(),
-    BRIDGE_MAX_PENDING_TERMINAL_STREAMS,
-  )
-  assert_eq(
-    core.pending_terminal_stream_order.length(),
-    BRIDGE_MAX_PENDING_TERMINAL_STREAMS,
-  )
-  assert_true(assert_invariants(core))
-}
-
-///|
 test "incremental indexes and payload counters match full scans" {
   let core = BridgeCore::new({
     namespace_field: "ros2",
@@ -4703,10 +4791,16 @@ test "incremental indexes and payload counters match full scans" {
   assert_true(assert_invariants(core))
   ignore(core.handle(ObjectSendResult(30L, send_id, Sent)))
   assert_true(assert_invariants(core))
-  let finished : @session.SessionNotice = Stream(
-    ObjectStreamSendFinishedNotice(StreamId(6L)),
+  ignore(
+    core.handle(
+      MoqStreamTerminal(
+        40L,
+        StreamId(6L),
+        Some(Object(ObjectStreamToken(9UL))),
+        false,
+      ),
+    ),
   )
-  ignore(core.handle(MoqNotice(40L, finished, None)))
   assert_true(assert_invariants(core))
   assert_eq(core.buffered_payload_count(), 1L)
   assert_eq(core.buffered_payload_bytes(), 3L)
@@ -5323,7 +5417,6 @@ test "Sent request-stream completion keeps publication open after stream opens" 
   assert_true(publisher.publish_accepted)
   assert_eq(core.publish_requests.get(11UL), Some(0))
   assert_eq(publisher.republish_after_ms, 0L)
-  assert_eq(core.pending_terminal_streams.get(5L), None)
   assert_true(assert_invariants(core))
 }
 
@@ -5339,7 +5432,6 @@ test "Sent request-stream completion before open does not remember pending termi
   )
   let commands = core.handle(MoqNotice(1000L, notice, None))
   assert_eq(commands.length(), 0)
-  assert_eq(core.pending_terminal_streams.get(5L), None)
   let opened = core.handle(
     MoqStreamOpened(1100L, Request(RequestId(11UL)), StreamId(5L)),
   )
@@ -5364,7 +5456,6 @@ test "Sent local subscription request stream keeps subscription open" {
   assert_eq(core.local_subscribe_requests.get(22UL), Some(0))
   assert_eq(entry.request_stream, Some(StreamId(8L)))
   assert_eq(entry.subscribe_after_ms, 0L)
-  assert_eq(core.pending_terminal_streams.get(8L), None)
   assert_true(assert_invariants(core))
 }
 
@@ -5399,28 +5490,33 @@ test "local subscription request stream opens without abort and records stream" 
 }
 
 ///|
-test "local subscription pending terminal open reschedules subscription" {
+test "local subscription purpose terminal reschedules and late open aborts" {
   let core = BridgeCore::new(test_core_config())
   add_moq_entry(core, "cmd")
   let entry = core.moq_to_ros[0]
   add_local_subscribe_request(core, 22UL, 0)
-  let terminal : @session.SessionNotice = Stream(
-    StreamSendFinishedNotice(StreamId(8L), Reset),
+  let terminal_commands = core.handle(
+    MoqStreamTerminal(100L, StreamId(8L), Some(Request(RequestId(22UL))), true),
   )
-  ignore(core.handle(MoqNotice(100L, terminal, None)))
-  assert_eq(core.pending_terminal_streams.get(8L), Some(true))
+  assert_eq(terminal_commands.length(), 1)
+  match terminal_commands[0] {
+    CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 22UL)
+    _ => assert_true(false)
+  }
+  assert_eq(core.local_subscribe_requests.get(22UL), None)
+  assert_eq(entry.request_stream, None)
+  assert_eq(entry.subscribe_after_ms, 100L + BRIDGE_TOPIC_RETRY_MS)
   let opened = core.handle(
     MoqStreamOpened(200L, Request(RequestId(22UL)), StreamId(8L)),
   )
   assert_eq(opened.length(), 1)
   match opened[0] {
-    CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 22UL)
+    AbortUnusedObjectStream(stream, reset_code) => {
+      assert_eq(stream, StreamId(8L))
+      assert_eq(reset_code, @protocol.stream_reset_cancelled)
+    }
     _ => assert_true(false)
   }
-  assert_eq(core.pending_terminal_streams.get(8L), None)
-  assert_eq(core.local_subscribe_requests.get(22UL), None)
-  assert_eq(entry.request_stream, None)
-  assert_eq(entry.subscribe_after_ms, 200L + BRIDGE_TOPIC_RETRY_MS)
   assert_true(assert_invariants(core))
 }
 
@@ -5544,10 +5640,9 @@ test "Reset request stream resets publication once without pending terminal" {
   let core = ready_ros_core()
   let publisher = core.ros_to_moq[0]
   add_publish_request(core, 11UL, 0)
-  let notice : @session.SessionNotice = Stream(
-    StreamSendFinishedNotice(StreamId(5L), Reset),
+  let commands = core.handle(
+    MoqStreamTerminal(1000L, StreamId(5L), Some(Request(RequestId(11UL))), true),
   )
-  let commands = core.handle(MoqNotice(1000L, notice, None))
   assert_eq(commands.length(), 1)
   match commands[0] {
     CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 11UL)
@@ -5557,8 +5652,6 @@ test "Reset request stream resets publication once without pending terminal" {
   assert_true(!publisher.publish_accepted)
   assert_eq(publisher.request_stream, None)
   assert_eq(publisher.republish_after_ms, 1000L + BRIDGE_RETRY_DELAY_MS)
-  assert_eq(core.pending_terminal_streams.get(5L), None)
-  assert_eq(core.pending_terminal_stream_order.length(), 0)
   assert_true(assert_invariants(core))
 }
 
@@ -5580,12 +5673,15 @@ test "Sent object stream completion keeps in-flight object until ObjectStreamSen
   let sent = core.handle(MoqNotice(100L, sent_notice, None))
   assert_eq(sent.length(), 0)
   assert_eq(core.in_flight.length(), 1)
-  assert_eq(core.pending_terminal_streams.get(6L), None)
   assert_true(assert_invariants(core))
-  let finished_notice : @session.SessionNotice = Stream(
-    ObjectStreamSendFinishedNotice(StreamId(6L)),
+  let finished = core.handle(
+    MoqStreamTerminal(
+      110L,
+      StreamId(6L),
+      Some(Object(ObjectStreamToken(9UL))),
+      false,
+    ),
   )
-  let finished = core.handle(MoqNotice(110L, finished_notice, None))
   assert_eq(finished.length(), 1)
   match finished[0] {
     ReleaseObjectWriter(token) => assert_eq(token.to_uint64(), 9UL)
@@ -5641,10 +5737,9 @@ test "subscribe-tracks request stream opens without abort and Reset reschedules"
   }
   assert_eq(core.subscribe_tracks_stream, Some(StreamId(9L)))
   assert_eq(core.pending_commands.to_array().length(), 0)
-  let reset_notice : @session.SessionNotice = Stream(
-    StreamSendFinishedNotice(StreamId(9L), Reset),
+  let reset = core.handle(
+    MoqStreamTerminal(1000L, StreamId(9L), Some(Request(RequestId(42UL))), true),
   )
-  let reset = core.handle(MoqNotice(1000L, reset_notice, None))
   assert_eq(reset.length(), 1)
   match reset[0] {
     CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 42UL)
@@ -5654,14 +5749,13 @@ test "subscribe-tracks request stream opens without abort and Reset reschedules"
   assert_eq(core.subscribe_tracks_request_id, None)
   assert_eq(core.subscribe_tracks_stream, None)
   assert_eq(core.subscribe_tracks_retry_after_ms, 1000L + BRIDGE_TOPIC_RETRY_MS)
-  assert_eq(core.pending_terminal_streams.get(9L), None)
   assert_true(assert_invariants(core))
   let retry = core.handle(Tick(1000L + BRIDGE_TOPIC_RETRY_MS))
   assert_true(retry[0] is SubscribeTracks(_, _))
 }
 
 ///|
-test "subscribe-tracks pending terminal open clears tracking and reschedules" {
+test "subscribe-tracks purpose terminal reschedules and late open aborts" {
   let core = BridgeCore::new({
     namespace_field: "ros2",
     ros_topics: [],
@@ -5683,24 +5777,29 @@ test "subscribe-tracks pending terminal open clears tracking and reschedules" {
       SubscribeTracksResult(10L, command_id, Completed(RequestId(42UL))),
     ),
   )
-  let terminal : @session.SessionNotice = Stream(
-    StreamSendFinishedNotice(StreamId(9L), Reset),
+  let terminal_commands = core.handle(
+    MoqStreamTerminal(100L, StreamId(9L), Some(Request(RequestId(42UL))), true),
   )
-  ignore(core.handle(MoqNotice(100L, terminal, None)))
-  assert_eq(core.pending_terminal_streams.get(9L), Some(true))
+  assert_eq(terminal_commands.length(), 1)
+  match terminal_commands[0] {
+    CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 42UL)
+    _ => assert_true(false)
+  }
+  assert_eq(core.subscribe_tracks_request_id, None)
+  assert_eq(core.subscribe_tracks_stream, None)
+  assert_true(!core.subscribe_tracks_active)
+  assert_eq(core.subscribe_tracks_retry_after_ms, 100L + BRIDGE_TOPIC_RETRY_MS)
   let opened = core.handle(
     MoqStreamOpened(200L, Request(RequestId(42UL)), StreamId(9L)),
   )
   assert_eq(opened.length(), 1)
   match opened[0] {
-    CancelRequest(_, request_id) => assert_eq(request_id.to_uint64(), 42UL)
+    AbortUnusedObjectStream(stream, reset_code) => {
+      assert_eq(stream, StreamId(9L))
+      assert_eq(reset_code, @protocol.stream_reset_cancelled)
+    }
     _ => assert_true(false)
   }
-  assert_eq(core.pending_terminal_streams.get(9L), None)
-  assert_eq(core.subscribe_tracks_request_id, None)
-  assert_eq(core.subscribe_tracks_stream, None)
-  assert_true(!core.subscribe_tracks_active)
-  assert_eq(core.subscribe_tracks_retry_after_ms, 200L + BRIDGE_TOPIC_RETRY_MS)
   assert_true(assert_invariants(core))
 }
 

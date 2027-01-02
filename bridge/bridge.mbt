@@ -8,108 +8,9 @@ const BRIDGE_NODE_NAME : String = "ros2-mbt-bridge"
 const BRIDGE_MAX_NOTICES_PER_ITERATION : Int32 = 64
 
 ///|
-const BRIDGE_HANDSHAKE_POLL_SLEEP_MS : Int32 = 1
-
-///|
-const BRIDGE_CLOSE_POLL_SLEEP_MS : Int32 = 1
-
-///|
 /// Maximum time after the QUIC connection is established to receive the peer
 /// MoQ SETUP, independent of the QUIC handshake timeout.
 const BRIDGE_SETUP_TIMEOUT_MS : UInt64 = 10000UL
-
-///|
-/// Failure from the bridge's cancellable native MoQ client. The variants mirror
-/// moq-mbt's `NativeClientError` while the driver drives the handshake and close
-/// itself so cancellation can interrupt them.
-priv enum CancellableMoqClientError {
-  Connection(String)
-  ConnectSetup(String)
-  TransportClosed(Int32)
-  UnsupportedAlpn(String)
-  InvalidSetup(@session.SessionError)
-  Start(@driver.SessionOperationError)
-  DriverFailed(@driver.SessionDriverFailureReason)
-  SessionEnded(@session.SessionEnd)
-  PeerClosed(Int64)
-  ConnectTimeout
-  SetupTimeout
-}
-
-///|
-fn transport_error_message(error : @native_transport.TransportError) -> String {
-  match error {
-    TransportError(message) => message
-    ConnectionClosed => "connection closed"
-    ServerClosed => "server closed"
-    SendQueueFull => "send queue full"
-    SendTooLarge(length, limit) => "send too large (\{length} > \{limit})"
-    StreamLimitReached => "stream limit reached"
-    DatagramSendUnavailable => "datagram send unavailable"
-    DatagramTooLarge(length, limit) =>
-      "datagram too large (\{length} > \{limit})"
-    DatagramSendQueueFull => "datagram send queue full"
-    DatagramSendAllocationFailed => "datagram send allocation failed"
-    DatagramSendFailed(status) => "datagram send failed (status \{status})"
-  }
-}
-
-///|
-fn transport_failure_message(failure : @session.TransportFailure) -> String {
-  match failure {
-    Closed => "closed"
-    Unavailable => "unavailable"
-    QueueOverflow => "queue overflow"
-    Internal => "internal error"
-    Backend(code) => "backend status \{code}"
-    @session.TransportFailure::.. => "transport failure"
-  }
-}
-
-///|
-fn session_end_message(end : @session.SessionEnd) -> String {
-  match end {
-    Local(code, _reason) => "local close (code \{code})"
-    Peer(code) => "peer close (code \{code})"
-    Transport(failure) =>
-      "transport failure: " + transport_failure_message(failure)
-    @session.SessionEnd::.. => "unknown session end"
-  }
-}
-
-///|
-fn driver_failure_message(
-  reason : @driver.SessionDriverFailureReason,
-) -> String {
-  match reason {
-    SessionError(error) => "session error: " + error.message()
-    Transport(failure) =>
-      "transport failure: " + transport_failure_message(failure)
-    PendingOverflow => "pending queue overflow"
-    @driver.SessionDriverFailureReason::.. => "unknown driver failure"
-  }
-}
-
-///|
-fn CancellableMoqClientError::message(
-  self : CancellableMoqClientError,
-) -> String {
-  match self {
-    Connection(message) => "QUIC connection failed: " + message
-    ConnectSetup(message) => "QUIC connection setup failed: " + message
-    TransportClosed(status) => "QUIC transport failed (status \{status})"
-    UnsupportedAlpn(alpn) =>
-      "transport negotiated an unsupported MoQ ALPN: " + alpn
-    InvalidSetup(error) => "invalid client setup: " + error.message()
-    Start(error) => "could not start the session: " + error.message()
-    DriverFailed(reason) =>
-      "session driver failed: " + driver_failure_message(reason)
-    SessionEnded(end) => "session ended: " + session_end_message(end)
-    PeerClosed(code) => "connection closed by the peer (code \{code})"
-    ConnectTimeout => "timed out connecting to the QUIC relay"
-    SetupTimeout => "timed out waiting for the MoQ SETUP handshake"
-  }
-}
 
 ///|
 fn session_operation_error_is_terminal(
@@ -133,14 +34,16 @@ fn driver_failure_is_terminal(
       is SessionFatal
     PendingOverflow => true
     Transport(Backend(code)) =>
-      @bridge_core.transport_status_is_permanent(code.to_int())
+      @native_transport.transport_status_is_permanent(code.to_int())
     Transport(_) => false
     @driver.SessionDriverFailureReason::.. => true
   }
 }
 
 ///|
-fn client_error_is_terminal(error : CancellableMoqClientError) -> Bool {
+fn client_error_is_terminal(
+  error : @native_transport.NativeClientError,
+) -> Bool {
   match error {
     ConnectSetup(_) => true
     InvalidSetup(_) => true
@@ -148,17 +51,18 @@ fn client_error_is_terminal(error : CancellableMoqClientError) -> Bool {
     DriverFailed(reason) => driver_failure_is_terminal(reason)
     Connection(_) => false
     TransportClosed(status) =>
-      @bridge_core.transport_status_is_permanent(status)
+      @native_transport.transport_status_is_permanent(status)
     Start(error) => session_operation_error_is_terminal(error)
-    SessionEnded(end) => @bridge_core.session_end_is_terminal(end)
+    SessionEnded(end) => @native_transport.session_end_is_terminal(end)
     PeerClosed(_) => true
-    ConnectTimeout | SetupTimeout => false
+    ConnectTimeout | SetupTimeout | Timeout => false
+    @native_transport.NativeClientError::.. => false
   }
 }
 
 ///|
 fn client_error_to_ros(
-  error : CancellableMoqClientError,
+  error : @native_transport.NativeClientError,
   host : String,
   port : Int32,
 ) -> @errors.RosError {
@@ -172,506 +76,6 @@ fn client_error_to_ros(
     InvalidSetup(_) => @errors.RosError::protocol(message)
     UnsupportedAlpn(_) => @errors.RosError::unsupported(message)
     _ => @errors.RosError::io(message)
-  }
-}
-
-///|
-fn[C : @native_transport.NativeConnectionOps] connection_abandon_close(
-  connection : C,
-) -> Unit {
-  @native_transport.ConnectionOps::close_connection(connection, 0)
-  ignore(
-    @native_transport.ConnectionOps::poll_close_connection(
-      connection,
-      @native_transport.monotonic_now_ms(),
-      0UL,
-    ),
-  )
-  ignore(
-    @native_transport.ConnectionOps::poll_close_connection(
-      connection,
-      @native_transport.monotonic_now_ms(),
-      0UL,
-    ),
-  )
-}
-
-///|
-priv struct CancellableMoqClient[C] {
-  connection : C
-  pump : @native_transport.QuicSessionPump[C]
-  mut notices : Array[@session.SessionNotice]
-  mut opened : Array[(@session.StreamPurpose, @session.StreamId)]
-  clock : () -> UInt64
-  mut close_code : Int64?
-  mut session_end : @session.SessionEnd?
-}
-
-///|
-fn[C] CancellableMoqClient::record_notice(
-  self : CancellableMoqClient[C],
-  notice : @session.SessionNotice,
-) -> Unit {
-  match notice {
-    Lifecycle(SessionEndedNotice(end)) => self.session_end = Some(end)
-    _ => ()
-  }
-  self.notices.push(notice)
-}
-
-///|
-fn[C : @native_transport.ConnectionOps] CancellableMoqClient::drain(
-  self : CancellableMoqClient[C],
-) -> Unit {
-  for notice in self.pump.take_notices() {
-    self.record_notice(notice)
-  }
-  for entry in self.pump.take_opened_streams() {
-    self.opened.push(entry)
-  }
-}
-
-///|
-fn[C : @native_transport.ConnectionOps] CancellableMoqClient::operations(
-  self : CancellableMoqClient[C],
-) -> @driver.SessionOperations {
-  self.pump.operations()
-}
-
-///|
-fn[C] CancellableMoqClient::next_deadline_ms(
-  self : CancellableMoqClient[C],
-) -> UInt64? {
-  self.pump.next_deadline_ms()
-}
-
-///|
-fn[C : @native_transport.ConnectionOps] CancellableMoqClient::tick(
-  self : CancellableMoqClient[C],
-) -> Unit {
-  self.pump.tick()
-  self.drain()
-}
-
-///|
-fn[C : @native_transport.ConnectionOps] CancellableMoqClient::take_opened_streams(
-  self : CancellableMoqClient[C],
-) -> Array[(@session.StreamPurpose, @session.StreamId)] {
-  self.drain()
-  let opened = self.opened
-  self.opened = []
-  opened
-}
-
-///|
-priv enum BridgePumpOutcome {
-  BridgeProgressed
-  BridgeTimedOut
-  BridgeStillInputBackpressured
-}
-
-///|
-fn[C] CancellableMoqClient::driver_error(
-  self : CancellableMoqClient[C],
-) -> CancellableMoqClientError {
-  match self.pump.failure() {
-    Some(reason) => DriverFailed(reason)
-    None => Connection("driver failed")
-  }
-}
-
-///|
-fn[C : @native_transport.NativeConnectionOps] CancellableMoqClient::deliver_event(
-  self : CancellableMoqClient[C],
-  event : @native_transport.Event,
-) -> Result[Unit, CancellableMoqClientError] {
-  let result = self.pump.handle_transport_event(event)
-  self.drain()
-  match result {
-    DriverFailed => Err(self.driver_error())
-    Backpressure => {
-      let mut progress = true
-      while progress && self.pump.input_backpressured() {
-        progress = false
-        let notices = self.pump.take_notices()
-        if !notices.is_empty() {
-          progress = true
-        }
-        for notice in notices {
-          self.record_notice(notice)
-        }
-        let opened = self.pump.take_opened_streams()
-        if !opened.is_empty() {
-          progress = true
-        }
-        for entry in opened {
-          self.opened.push(entry)
-        }
-        self.pump.pump()
-      }
-      self.drain()
-      if self.pump.failed() {
-        Err(self.driver_error())
-      } else {
-        Ok(())
-      }
-    }
-    Accepted | Closed => Ok(())
-    @driver.DriverReceiveResult::.. =>
-      Err(Connection("unexpected driver receive result"))
-  }
-}
-
-///|
-fn[C : @native_transport.NativeConnectionOps] CancellableMoqClient::pump_once(
-  self : CancellableMoqClient[C],
-  timeout_ms : Int32,
-) -> Result[BridgePumpOutcome, CancellableMoqClientError] {
-  if self.pump.input_backpressured() {
-    self.pump.pump()
-    self.drain()
-    if self.pump.failed() {
-      return Err(self.driver_error())
-    }
-    if !self.notices.is_empty() || !self.opened.is_empty() {
-      return Ok(BridgeProgressed)
-    }
-    if self.pump.input_backpressured() {
-      return Ok(BridgeStillInputBackpressured)
-    }
-  }
-  let event = self.connection.next_event(timeout_ms) catch {
-    error => return Err(Connection(transport_error_message(error)))
-  }
-  match event {
-    Timeout => Ok(BridgeTimedOut)
-    PeerClosed(code) => {
-      self.close_code = Some(code)
-      match self.deliver_event(event) {
-        Ok(_) => Ok(BridgeProgressed)
-        Err(error) => Err(error)
-      }
-    }
-    LocalClosed(code) => {
-      self.close_code = Some(code)
-      match self.deliver_event(event) {
-        Ok(_) => Ok(BridgeProgressed)
-        Err(error) => Err(error)
-      }
-    }
-    _ =>
-      match self.deliver_event(event) {
-        Ok(_) => Ok(BridgeProgressed)
-        Err(error) => Err(error)
-      }
-  }
-}
-
-///|
-fn[C : @native_transport.NativeConnectionOps] CancellableMoqClient::next_notice(
-  self : CancellableMoqClient[C],
-  timeout_ms~ : Int32,
-) -> Result[
-  @native_transport.NativeClientWait[@session.SessionNotice],
-  CancellableMoqClientError,
-] {
-  let deadline : UInt64? = if timeout_ms < 0 {
-    None
-  } else {
-    Some((self.clock)() + timeout_ms.to_uint64())
-  }
-  while true {
-    self.drain()
-    if !self.notices.is_empty() {
-      let value = self.notices.remove(0)
-      return Ok(Value(value))
-    }
-    if self.pump.failed() {
-      return Err(self.driver_error())
-    }
-    if self.pump.is_closed() {
-      return Ok(Ended)
-    }
-    let wait : Int32 = match deadline {
-      None => -1
-      Some(end) => {
-        let now = (self.clock)()
-        if now >= end {
-          0
-        } else {
-          let remaining = end - now
-          if remaining > 2147483647UL {
-            2147483647
-          } else {
-            remaining.to_int()
-          }
-        }
-      }
-    }
-    match self.pump_once(wait) {
-      Ok(BridgeProgressed) => ()
-      Ok(BridgeTimedOut | BridgeStillInputBackpressured) => return Ok(Timeout)
-      Err(error) => return Err(error)
-    }
-  } nobreak {
-    Err(Connection("native client polling loop exited"))
-  }
-}
-
-///|
-priv enum HandshakeWaitDecision {
-  HandshakeWait
-  HandshakeTimedOut
-}
-
-///|
-/// Decide whether a handshake loop should keep waiting after a poll that made
-/// no progress. Already-ready progress is always processed before the deadline
-/// is consulted.
-fn bridge_handshake_wait_decision(
-  now_ms : UInt64,
-  deadline_ms : UInt64,
-  made_progress : Bool,
-) -> HandshakeWaitDecision {
-  if made_progress || now_ms < deadline_ms {
-    HandshakeWait
-  } else {
-    HandshakeTimedOut
-  }
-}
-
-///|
-async fn CancellableMoqClient::connect_cancellable(
-  host : String,
-  port : Int32,
-  setup : @protocol.Setup,
-  trust~ : @native_transport.Trust,
-) -> Result[
-  CancellableMoqClient[@native_transport.Connection],
-  CancellableMoqClientError,
-] {
-  let transport_config = @native_transport.TransportConfig::default()
-  let connection = @native_transport.Connection::connect_with_trust(
-    host,
-    port,
-    trust~,
-    config=transport_config,
-  ) catch {
-    error => return Err(ConnectSetup(transport_error_message(error)))
-  }
-  CancellableMoqClient::from_connection(
-    connection,
-    setup,
-    connect_timeout_ms=transport_config.handshake_timeout_ms.to_uint64(),
-    setup_timeout_ms=BRIDGE_SETUP_TIMEOUT_MS,
-    clock=fn() { @native_transport.monotonic_now_ms() },
-  )
-}
-
-///|
-/// Drive the QUIC connection handshake and MoQ SETUP exchange over any
-/// NativeConnectionOps connection. The connect deadline uses connect_timeout_ms;
-/// the MoQ SETUP deadline uses setup_timeout_ms and starts once the QUIC
-/// connection is established. Polling is non-blocking so the cooperative
-/// scheduler can run other tasks and cancellation is observed.
-async fn[C : @native_transport.NativeConnectionOps] CancellableMoqClient::from_connection(
-  connection : C,
-  setup : @protocol.Setup,
-  connect_timeout_ms~ : UInt64,
-  setup_timeout_ms~ : UInt64,
-  clock~ : () -> UInt64,
-) -> Result[CancellableMoqClient[C], CancellableMoqClientError] {
-  let mut handoff = false
-  defer (if !handoff { connection_abandon_close(connection) })
-  let connect_deadline = clock() + connect_timeout_ms
-  let mut connected = false
-  while !connected {
-    let event = connection.next_event(0) catch {
-      error => return Err(Connection(transport_error_message(error)))
-    }
-    let made_progress = match event {
-      Timeout => false
-      _ => true
-    }
-    // A ready event is progress and is processed before the deadline is
-    // consulted, but the deadline is enforced after processing it so a
-    // continuous stream of non-Connected events cannot extend the handshake.
-    match
-      bridge_handshake_wait_decision(clock(), connect_deadline, made_progress) {
-      HandshakeTimedOut => return Err(ConnectTimeout)
-      HandshakeWait => ()
-    }
-    match event {
-      Connected => connected = true
-      Timeout => @async.sleep(BRIDGE_HANDSHAKE_POLL_SLEEP_MS)
-      PeerClosed(code) => return Err(PeerClosed(code))
-      TransportClosed(status) => return Err(TransportClosed(status))
-      AllocationFailed => return Err(Connection("transport allocation failed"))
-      _ => if clock() >= connect_deadline { return Err(ConnectTimeout) }
-    }
-  }
-  let negotiated_version = connection.negotiated_version() catch {
-    error => return Err(Connection(transport_error_message(error)))
-  }
-  let version = match negotiated_version {
-    Some(value) => value
-    None => {
-      let negotiated = connection.negotiated_alpn() catch {
-        error => return Err(Connection(transport_error_message(error)))
-      }
-      return match negotiated {
-        Some(alpn) => Err(UnsupportedAlpn(@utf8.decode_lossy(alpn)))
-        None => Err(Connection("transport did not report a negotiated ALPN"))
-      }
-    }
-  }
-  let session = match
-    @session.Session::new(
-      Client,
-      version,
-      setup,
-      config=@session.SessionConfig::default(),
-    ) {
-    Ok(value) => value
-    Err(error) => return Err(InvalidSetup(error))
-  }
-  let pump = @native_transport.QuicSessionPump::new(
-    connection,
-    session,
-    driver_config=@driver.SessionDriverConfig::default(),
-    clock~,
-  )
-  let capability = connection.datagram_send_capability() catch {
-    error => return Err(Connection(transport_error_message(error)))
-  }
-  let capability_event = @native_transport.DatagramSendCapability::{
-    enabled: capability.enabled,
-    max_length: capability.max_length,
-  }
-  ignore(
-    pump.handle_transport_event(DatagramSendCapabilityChanged(capability_event)),
-  )
-  let operations = pump.operations()
-  match operations.start() {
-    Ok(_) => ()
-    Err(error) => return Err(Start(error))
-  }
-  let client = CancellableMoqClient::{
-    connection,
-    pump,
-    notices: [],
-    opened: [],
-    clock,
-    close_code: None,
-    session_end: None,
-  }
-  client.drain()
-  let early : Array[@session.SessionNotice] = []
-  let setup_deadline = clock() + setup_timeout_ms
-  let mut handshake_complete = false
-  while !handshake_complete {
-    match client.next_notice(timeout_ms=0) {
-      Ok(Value(notice)) => {
-        match bridge_handshake_wait_decision(clock(), setup_deadline, true) {
-          HandshakeTimedOut => return Err(SetupTimeout)
-          HandshakeWait => ()
-        }
-        match notice {
-          Control(HandshakeCompleteNotice(_)) => handshake_complete = true
-          Lifecycle(SessionEndedNotice(end)) => return Err(SessionEnded(end))
-          _ => {
-            early.push(notice)
-            if clock() >= setup_deadline {
-              return Err(SetupTimeout)
-            }
-          }
-        }
-      }
-      Ok(Timeout) =>
-        match bridge_handshake_wait_decision(clock(), setup_deadline, false) {
-          HandshakeTimedOut => return Err(SetupTimeout)
-          HandshakeWait => @async.sleep(BRIDGE_HANDSHAKE_POLL_SLEEP_MS)
-        }
-      Ok(Ended) => {
-        let code = match client.close_code {
-          Some(value) => value
-          None => 0L
-        }
-        return Err(PeerClosed(code))
-      }
-      Ok(@native_transport.NativeClientWait::..) =>
-        match bridge_handshake_wait_decision(clock(), setup_deadline, false) {
-          HandshakeTimedOut => return Err(SetupTimeout)
-          HandshakeWait => @async.sleep(BRIDGE_HANDSHAKE_POLL_SLEEP_MS)
-        }
-      Err(error) => return Err(error)
-    }
-  }
-  let remaining_notices = client.notices
-  client.notices = []
-  for notice in early {
-    client.notices.push(notice)
-  }
-  for notice in remaining_notices {
-    client.notices.push(notice)
-  }
-  handoff = true
-  Ok(client)
-}
-
-///|
-/// Graceful-shutdown grace period for a bounded close: half of the remaining
-/// shared budget so a stalled shutdown (bounded by twice the grace period in
-/// `poll_close`) still fits before the deadline. Returns zero when the
-/// deadline has already passed and only the forced fallback remains. A 1 ms
-/// remaining budget yields the minimum nonzero grace of 1 ms.
-fn bridge_close_grace_timeout_ms(remaining_ms : Int64) -> UInt64 {
-  if remaining_ms <= 0L {
-    0UL
-  } else {
-    let half = remaining_ms / 2L
-    if half < 1L {
-      1UL
-    } else {
-      half.reinterpret_as_uint64()
-    }
-  }
-}
-
-///|
-/// Close the connection without blocking the scheduler. Polls with a nonzero
-/// graceful timeout derived from the remaining budget and sleeps between
-/// polls until the connection is released or `deadline_ms` passes. Only after
-/// the deadline is a zero-timeout forced shutdown and abandon attempted, which
-/// `poll_close` completes in at most two polls.
-async fn[C : @native_transport.NativeConnectionOps] CancellableMoqClient::close_bounded(
-  self : CancellableMoqClient[C],
-  deadline_ms : Int64,
-) -> Unit {
-  self.pump.begin_close(error_code=0)
-  let grace_ms = bridge_close_grace_timeout_ms(deadline_ms - @async.now())
-  if grace_ms > 0UL {
-    let mut released = self.pump.poll_close(
-      @native_transport.monotonic_now_ms(),
-      grace_ms,
-    )
-    while !released && !bridge_shutdown_expired(@async.now(), deadline_ms) {
-      @async.sleep(BRIDGE_CLOSE_POLL_SLEEP_MS)
-      released = self.pump.poll_close(
-        @native_transport.monotonic_now_ms(),
-        grace_ms,
-      )
-    }
-    if released {
-      return
-    }
-  }
-  let mut attempts = 0
-  while attempts < 2 {
-    if self.pump.poll_close(@native_transport.monotonic_now_ms(), 0UL) {
-      break
-    }
-    attempts += 1
   }
 }
 
@@ -1385,6 +789,24 @@ fn notice_snapshot(
 }
 
 ///|
+fn bridge_core_input_for_notice(
+  client : @native_transport.NativeClient[@native_transport.Connection],
+  participant : @runtime.DdsParticipant,
+  now_ms : Int64,
+  notice : @session.SessionNotice,
+) -> @bridge_core.BridgeInput {
+  match notice {
+    Stream(ObjectStreamSendFinishedNotice(stream)) =>
+      MoqStreamTerminal(now_ms, stream, client.stream_purpose(stream), false)
+    Stream(StreamSendFinishedNotice(stream, Reset)) =>
+      MoqStreamTerminal(now_ms, stream, client.stream_purpose(stream), true)
+    Stream(StreamDroppedNotice(stream, _)) =>
+      MoqStreamTerminal(now_ms, stream, client.stream_purpose(stream), true)
+    _ => MoqNotice(now_ms, notice, notice_snapshot(participant, notice))
+  }
+}
+
+///|
 fn bridge_should_poll_dds(
   last_poll_version : UInt64?,
   current_version : UInt64,
@@ -1461,7 +883,9 @@ fn remaining_ms_until_deadline(
 }
 
 ///|
-fn[C] client_remaining_ms(client : CancellableMoqClient[C]) -> Int64? {
+fn client_remaining_ms(
+  client : @native_transport.NativeClient[@native_transport.Connection],
+) -> Int64? {
   remaining_ms_until_deadline(
     client.next_deadline_ms(),
     @native_transport.monotonic_now_ms(),
@@ -1488,6 +912,18 @@ fn bridge_shutdown_deadline_ms(now_ms : Int64) -> Int64 {
 ///|
 fn bridge_shutdown_expired(now_ms : Int64, deadline_ms : Int64) -> Bool {
   now_ms >= deadline_ms
+}
+
+///|
+/// Remaining close budget in milliseconds, clamped at zero for an expired
+/// shutdown deadline.
+fn bridge_close_timeout_ms(deadline_ms : Int64) -> UInt64 {
+  let remaining = deadline_ms - @async.now()
+  if remaining <= 0L {
+    0UL
+  } else {
+    remaining.reinterpret_as_uint64()
+  }
 }
 
 ///|
@@ -1525,7 +961,7 @@ async fn drain_bridge_on_shutdown(
   participant : @runtime.DdsParticipant,
   core : @bridge_core.BridgeCore,
   operations : @driver.SessionOperations,
-  client : CancellableMoqClient[@native_transport.Connection],
+  client : @native_transport.NativeClient[@native_transport.Connection],
   handles : DriverHandles,
   deadline_ms : Int64,
 ) -> Unit {
@@ -1556,12 +992,9 @@ async fn drain_bridge_on_shutdown(
       match client.next_notice(timeout_ms=0) {
         Ok(Value(notice)) => {
           notice_count += 1
+          let now_ms = @async.now()
           let commands = core.handle(
-            MoqNotice(
-              @async.now(),
-              notice,
-              notice_snapshot(participant, notice),
-            ),
+            bridge_core_input_for_notice(client, participant, now_ms, notice),
           )
           log_drain_result(
             dispatch_commands_in_order(
@@ -1670,11 +1103,12 @@ async fn run_bridge_session(
 ) -> BridgeSessionOutcome {
   let setup = bridge_setup(config)
   let client = match
-    CancellableMoqClient::connect_cancellable(
+    @native_transport.NativeClient::connect_async(
       config.relay_host,
       config.relay_port,
       setup,
       trust=config.trust,
+      setup_timeout_ms=Some(BRIDGE_SETUP_TIMEOUT_MS),
     ) {
     Ok(value) => value
     Err(error) => {
@@ -1699,7 +1133,10 @@ async fn run_bridge_session(
     Some(value) => value
     None => bridge_shutdown_deadline_ms(@async.now())
   }
-  @async.protect_from_cancel(async fn() { client.close_bounded(close_deadline) })
+  client.close_async(
+    error_code=0,
+    timeout_ms=bridge_close_timeout_ms(close_deadline),
+  )
   handles.clear_deferred()
   { established: true, result: outcome.result, }
 }
@@ -1709,7 +1146,7 @@ async fn run_bridge_session_loop(
   participant : @runtime.DdsParticipant,
   core : @bridge_core.BridgeCore,
   handles : DriverHandles,
-  client : CancellableMoqClient[@native_transport.Connection],
+  client : @native_transport.NativeClient[@native_transport.Connection],
 ) -> BridgeSessionLoopOutcome {
   let operations = client.operations()
   let mut last_poll_version : UInt64? = None
@@ -1721,12 +1158,9 @@ async fn run_bridge_session_loop(
       match client.next_notice(timeout_ms=0) {
         Ok(Value(notice)) => {
           notice_count += 1
+          let now_ms = @async.now()
           let commands = core.handle(
-            MoqNotice(
-              @async.now(),
-              notice,
-              notice_snapshot(participant, notice),
-            ),
+            bridge_core_input_for_notice(client, participant, now_ms, notice),
           )
           match
             dispatch_commands_in_order(
@@ -1748,9 +1182,10 @@ async fn run_bridge_session_loop(
         Ok(Ended) => {
           handles.close_writers()
           let ended_error = @errors.RosError::io("the MoQ session ended")
-          let result : Result[Unit, SessionFailure] = match client.session_end {
+          let result : Result[Unit, SessionFailure] = match
+            client.session_end() {
             Some(end) =>
-              if @bridge_core.session_end_is_terminal(end) {
+              if @native_transport.session_end_is_terminal(end) {
                 Err(Terminal(ended_error))
               } else {
                 Err(Retryable(ended_error))
