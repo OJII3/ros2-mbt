@@ -1871,11 +1871,10 @@ async fn run_bridge_session(
 }
 
 ///|
-/// Run the ROS 2 <-> MoQ bridge until its async task is cancelled, or until a
-/// session error ends the bridge when `reconnect` is false. ROS-to-MoQ samples
-/// are published as one Object per group; MoQ-to-ROS Objects and datagrams are
-/// forwarded as raw CDR payloads. Cancellation drains queued payloads for a
-/// bounded time and returns `Ok(())`.
+/// Run the ROS 2 <-> MoQ bridge until its async task is cancelled. ROS-to-MoQ
+/// samples are published as one Object per group; MoQ-to-ROS Objects and
+/// datagrams are forwarded as raw CDR payloads. Cancellation drains queued
+/// payloads for a bounded time and returns `Ok(())`.
 pub async fn BridgeConfig::run(
   self : BridgeConfig,
 ) -> Result[Unit, @errors.RosError] {
@@ -1883,11 +1882,10 @@ pub async fn BridgeConfig::run(
 }
 
 ///|
-/// Run the ROS 2 <-> MoQ bridge. With `reconnect` enabled (the default), a
-/// failed MoQ session is retried with exponential backoff while the DDS
-/// participant stays alive; with `reconnect` disabled, the session error is
-/// returned. Cancellation drains queued payloads for a bounded time and returns
-/// `Ok(())`. See `BridgeConfig::run` for the embedding contract.
+/// Run the ROS 2 <-> MoQ bridge. A failed MoQ session is retried with
+/// exponential backoff while the DDS participant stays alive. Cancellation
+/// drains queued payloads for a bounded time and returns `Ok(())`. See
+/// `BridgeConfig::run` for the embedding contract.
 pub async fn run_bridge(
   config : BridgeConfig,
 ) -> Result[Unit, @errors.RosError] {
@@ -1956,7 +1954,6 @@ pub async fn run_bridge(
     all_tracks: config.all_tracks,
     discovery_ms: config.discovery_ms,
     trust: config.trust,
-    reconnect: config.reconnect,
   }
   let mut result : Result[Unit, @errors.RosError] = Err(
     @errors.RosError::invalid_state("the bridge session did not run"),
@@ -1980,10 +1977,6 @@ pub async fn run_bridge(
           break
         }
         Err(error) => {
-          if !normalized_config.reconnect {
-            session_result = Err(error)
-            break
-          }
           eprintln(
             "bridge: MoQ session failed: " +
             error.to_string() +

@@ -269,13 +269,12 @@ async fn main {
 `BridgeConfig::from_relay("HOST:PORT")` is a shortcut for the same defaults, and
 the `BridgeConfig` fields are public for customization. `run_bridge` creates its
 own DDS participant from the same `ROS2_MBT_*` environment settings as the CLI
-and runs until its async task is cancelled. With `reconnect` enabled (the
-default), a failed MoQ session is retried with exponential backoff from 500 ms
-up to 30 s while the DDS participant stays alive; set `BridgeConfig::reconnect`
-to `false` to return the session error instead. Each reconnect attempt also
-waits `discovery_ms` before connecting, so the effective interval is the
-backoff plus the discovery delay. Cancellation drains queued payloads for up to
-500 ms and returns `Ok(())`. Spawn it in an
+and runs until its async task is cancelled. A failed MoQ session is retried
+with exponential backoff from 500 ms up to 30 s while the DDS participant
+stays alive. Each reconnect attempt also waits `discovery_ms` before
+connecting, so the effective interval is the backoff plus the discovery delay.
+Cancellation drains queued payloads for up to 500 ms and returns `Ok(())`.
+Spawn it in an
 `@async.with_task_group` to run it alongside other application tasks.
 
 ## Library usage
@@ -426,8 +425,8 @@ This is a DDS/RTPS compatibility layer, not a complete ROS 2 implementation.
   encode or decode ROS messages dynamically. `--topic` requires an existing ROS
   publisher at startup, and `--track` requires an existing ROS publication or
   subscription on `"/" + track`. The bridge does not implement MoQ FETCH. It
-  reconnects by default (`BridgeConfig::reconnect`); set it to `false` to end on
-  a dropped session. Each ROS-to-MoQ topic and MoQ-to-ROS track keeps at most
+  reconnects a dropped MoQ session with exponential backoff. Each ROS-to-MoQ
+  topic and MoQ-to-ROS track keeps at most
   64 queued payloads and drops the oldest on overflow, and up to 16
   ROS-to-MoQ objects may be in flight at once (one per publisher). QoS
   mirroring is partial: the bridge mirrors reliability, durability, history,

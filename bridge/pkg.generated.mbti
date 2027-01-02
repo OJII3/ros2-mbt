@@ -36,7 +36,6 @@ pub(all) struct BridgeConfig {
   all_tracks : Bool
   discovery_ms : Int32
   trust : @native_transport.Trust
-  reconnect : Bool
 }
 pub fn BridgeConfig::from_relay(String) -> Result[Self, @errors.RosError]
 pub fn BridgeConfig::new(String, Int32) -> Self

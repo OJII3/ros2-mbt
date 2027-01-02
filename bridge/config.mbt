@@ -1,7 +1,5 @@
 ///|
 /// Relay connection and ROS/MoQ mapping settings for `run_bridge`.
-/// `reconnect` controls whether a failed MoQ session is retried with
-/// exponential backoff while the DDS participant stays alive.
 pub(all) struct BridgeConfig {
   relay_host : String
   relay_port : Int32
@@ -13,13 +11,12 @@ pub(all) struct BridgeConfig {
   all_tracks : Bool
   discovery_ms : Int32
   trust : @native_transport.Trust
-  reconnect : Bool
 }
 
 ///|
 /// Create a bridge configuration with defaults: relay path `/interop`,
 /// namespace `ros2`, automatic discovery enabled in both directions, a 1000 ms
-/// discovery delay, system TLS roots, and reconnect enabled.
+/// discovery delay, and system TLS roots.
 pub fn BridgeConfig::new(
   relay_host : String,
   relay_port : Int32,
@@ -35,7 +32,6 @@ pub fn BridgeConfig::new(
     all_tracks: true,
     discovery_ms: 1000,
     trust: System,
-    reconnect: true,
   }
 }
 

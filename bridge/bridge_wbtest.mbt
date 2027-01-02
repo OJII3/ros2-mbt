@@ -133,7 +133,6 @@ test "BridgeConfig::new enables automatic discovery with defaults" {
   assert_eq(config.discovery_ms, 1000)
   assert_true(config.all_topics)
   assert_true(config.all_tracks)
-  assert_true(config.reconnect)
   assert_eq(config.ros_topics.length(), 0)
   assert_eq(config.moq_tracks.length(), 0)
 }

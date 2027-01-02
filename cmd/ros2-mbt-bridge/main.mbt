@@ -180,7 +180,6 @@ async fn run_bridge_command(
     all_tracks,
     discovery_ms,
     trust,
-    reconnect: true,
   })
 }
 
