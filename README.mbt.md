@@ -211,6 +211,29 @@ ros2-mbt-bridge --relay 127.0.0.1:4443 --namespace ros2 \
   --track robot/status --tls-fingerprint "$FP"
 ```
 
+Automatic discovery is available for both directions and can be combined with
+the static flags (at least one of `--topic`, `--track`, `--all-topics`, or
+`--all-tracks` is required):
+
+- `--all-topics` scans ROS publications after startup and then about once per
+  second, adding each newly discovered topic as a MoQ track with the same
+  namespace/track mapping. Discovery is add-only: topics that disappear are not
+  removed from the bridge. Topics whose publications advertise more than one
+  message type are skipped and reported once.
+- `--all-tracks` issues `SUBSCRIBE_TRACKS` for `--namespace`. Each MoQ
+  publication directly under that namespace (exactly one namespace field equal
+  to `--namespace`; tracks with nested namespace fields are rejected) is
+  mapped to ROS topic `"/" + track`, and its message type must be resolvable
+  from an existing ROS publication or subscription on that topic; otherwise the
+  publication is rejected with `DOES_NOT_EXIST`.
+
+Static `--topic` entries still require the ROS publisher to exist at startup,
+and static `--track` entries still require a matching ROS publication or
+subscription at startup. To avoid bidirectional echo loops, `--all-topics`
+skips topics that already have an active MoQ-to-ROS mapping for the same track,
+and `--all-tracks` rejects MoQ publications whose ROS topic is already bridged
+ROS-to-MoQ; same-topic bidirectional automatic bridging is therefore skipped.
+
 TLS trust rules match moq-mbt, but the bridge has its own flag names: the
 default is system roots; `--tls-fingerprint HEX` (repeatable) and
 `--tls-root PATH` (repeatable) are mutually exclusive; `--tls-system-roots` is

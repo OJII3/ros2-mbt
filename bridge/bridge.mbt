@@ -20,9 +20,20 @@ const BRIDGE_MAX_NOTICES_PER_ITERATION : Int32 = 64
 const BRIDGE_MAX_SAMPLES_PER_PUBLISHER : Int32 = 16
 
 ///|
+const BRIDGE_TOPIC_SCAN_INTERVAL_MS : Int64 = 1000L
+
+///|
+const BRIDGE_TOPIC_RETRY_MS : Int64 = 5000L
+
+///|
+const BRIDGE_MAX_MOQ_TO_ROS : Int32 = 1024
+
+///|
 priv struct RosToMoqState {
+  topic : String
   track : @protocol.TrackName
   subscription : @runtime.SubscriptionHandle
+  dynamic : Bool
   queue : Array[Bytes]
   mut request_stream : @session.StreamId?
   mut publish_accepted : Bool
@@ -33,8 +44,11 @@ priv struct RosToMoqState {
 
 ///|
 priv struct MoqToRosState {
+  track_name : String
   track : @protocol.TrackName
   publisher : @runtime.PublisherHandle
+  mut active : Bool
+  dynamic : Bool
 }
 
 ///|
@@ -54,6 +68,8 @@ priv struct BridgeState {
   mut in_flight : InFlightObject?
   pending_terminal_streams : Map[Int64, Bool]
   mut next_publisher : Int32
+  reported_conflicts : Map[String, Bool]
+  auto_topic_retry_after : Map[String, Int64]
 }
 
 ///|
@@ -84,6 +100,63 @@ fn normalize_topic(name : String) -> Result[String, @errors.RosError] {
     Err(message) => return Err(message)
   }
   Ok(ros_name.normalize().value())
+}
+
+///|
+fn track_matches_namespace(
+  track : @protocol.TrackName,
+  namespace_field : String,
+) -> Bool {
+  track.namespace_fields.length() == 1 &&
+  track.namespace_fields[0] == @utf8.encode(namespace_field)
+}
+
+///|
+fn track_namespace_for_field(
+  namespace_field : String,
+) -> @protocol.TrackNamespace {
+  { fields: [@utf8.encode(namespace_field)], }
+}
+
+///|
+fn has_ros_topic(state : BridgeState, topic : String) -> Bool {
+  for publisher in state.ros_to_moq {
+    if publisher.topic == topic {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn find_moq_to_ros_index(state : BridgeState, track_name : String) -> Int32? {
+  for index in 0..<state.moq_to_ros.length() {
+    let entry = state.moq_to_ros[index]
+    if entry.active && entry.track_name == track_name {
+      return Some(index)
+    }
+  }
+  None
+}
+
+///|
+fn find_inactive_moq_to_ros_index(state : BridgeState) -> Int32? {
+  for index in 0..<state.moq_to_ros.length() {
+    if !state.moq_to_ros[index].active {
+      return Some(index)
+    }
+  }
+  None
+}
+
+///|
+fn subscribe_requests_has_index(state : BridgeState, target : Int32) -> Bool {
+  for (_, mapped) in state.subscribe_requests.to_array() {
+    if mapped == target {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -519,22 +592,384 @@ fn publish_to_ros(
   }
   match state.subscribe_requests.get(request_id) {
     Some(index) =>
-      match state.moq_to_ros[index].publisher.publish(payload.exact_view()) {
-        Ok(_) => ()
-        Err(error) =>
-          eprintln(
-            "bridge: could not publish a MoQ Object to ROS: " +
-            error.to_string(),
-          )
+      if state.moq_to_ros[index].active {
+        match state.moq_to_ros[index].publisher.publish(payload.exact_view()) {
+          Ok(_) => ()
+          Err(error) =>
+            eprintln(
+              "bridge: could not publish a MoQ Object to ROS: " +
+              error.to_string(),
+            )
+        }
       }
     None => ()
   }
 }
 
 ///|
-fn handle_bridge_notice(
+fn reject_publication_with(
+  operations : @driver.SessionOperations,
+  request : @session.InboundRequest,
+  error : @protocol.RequestErrorMessage,
+) -> Unit {
+  match operations.reject_publication(request, error) {
+    Ok(_) => ()
+    Err(error) =>
+      eprintln(
+        "bridge: could not reject a MoQ publication request: " + error.message(),
+      )
+  }
+}
+
+///|
+fn reject_publication_request(
+  operations : @driver.SessionOperations,
+  request : @session.InboundRequest,
+) -> Unit {
+  reject_publication_with(
+    operations,
+    request,
+    @protocol.RequestErrorMessage::does_not_exist(),
+  )
+}
+
+///|
+fn discover_new_topics(
+  participant : @runtime.DdsParticipant,
   state : BridgeState,
   operations : @driver.SessionOperations,
+  config : BridgeConfig,
+  resources : BridgeResources,
+  now : Int64,
+) -> Unit {
+  let graph = participant.ros_discovery_graph()
+  let publications = graph.publications()
+  let types : Map[String, String] = Map([])
+  let conflicted : Map[String, Bool] = Map([])
+  for publication in publications {
+    let ros_name = match @ros.dds_topic_to_ros_name(publication.topic_name()) {
+      Ok(name) => name.normalize().value()
+      Err(_) => continue
+    }
+    match types.get(ros_name) {
+      None => types.set(ros_name, publication.type_name())
+      Some(existing) =>
+        if existing != publication.type_name() {
+          conflicted.set(ros_name, true)
+        }
+    }
+  }
+  for publication in publications {
+    if operations.backpressured() || operations.failed() {
+      break
+    }
+    let ros_name = match @ros.dds_topic_to_ros_name(publication.topic_name()) {
+      Ok(name) => name.normalize().value()
+      Err(_) => continue
+    }
+    if conflicted.get(ros_name) is Some(_) {
+      if state.reported_conflicts.get(ros_name) is None {
+        state.reported_conflicts.set(ros_name, true)
+        eprintln(
+          "bridge: skipping ROS topic with conflicting message types: " +
+          ros_name,
+        )
+      }
+      continue
+    }
+    if has_ros_topic(state, ros_name) {
+      continue
+    }
+    match state.auto_topic_retry_after.get(ros_name) {
+      Some(retry_after) => if now < retry_after { continue }
+      None => ()
+    }
+    let track = match track_name_for_topic(config.namespace_field, ros_name) {
+      Ok(value) => value
+      Err(error) => {
+        state.auto_topic_retry_after.set(ros_name, now + BRIDGE_TOPIC_RETRY_MS)
+        eprintln(
+          "bridge: skipping ROS topic " + ros_name + ": " + error.to_string(),
+        )
+        continue
+      }
+    }
+    let track_name = @utf8.decode_lossy(track.name)
+    if find_moq_to_ros_index(state, track_name) is Some(_) {
+      continue
+    }
+    let ros_topic = match
+      @ros.RosTopic::from_dds(
+        ros_name,
+        publication.topic_name(),
+        publication.type_name(),
+      ) {
+      Ok(value) => value
+      Err(error) => {
+        state.auto_topic_retry_after.set(ros_name, now + BRIDGE_TOPIC_RETRY_MS)
+        eprintln(
+          "bridge: skipping ROS topic " + ros_name + ": " + error.to_string(),
+        )
+        continue
+      }
+    }
+    let qos = match publication.qos() {
+      Ok(profile) => qos_from_sedp(profile)
+      Err(error) => {
+        state.auto_topic_retry_after.set(ros_name, now + BRIDGE_TOPIC_RETRY_MS)
+        eprintln(
+          "bridge: skipping ROS topic " + ros_name + ": " + error.to_string(),
+        )
+        continue
+      }
+    }
+    let type_hash = match publication.type_hash() {
+      Ok(Some(value)) => value
+      Ok(None) => ""
+      Err(error) => {
+        state.auto_topic_retry_after.set(ros_name, now + BRIDGE_TOPIC_RETRY_MS)
+        eprintln(
+          "bridge: skipping ROS topic " + ros_name + ": " + error.to_string(),
+        )
+        continue
+      }
+    }
+    let options = @rmw.SubscriptionOptions::new(
+      ros_topic.ros_name(),
+      ros_topic.type_identity().to_type_path(),
+      type_hash,
+      qos,
+    )
+    let subscription = match participant.create_subscription(options) {
+      Ok(value) => value
+      Err(error) => {
+        state.auto_topic_retry_after.set(ros_name, now + BRIDGE_TOPIC_RETRY_MS)
+        eprintln(
+          "bridge: skipping ROS topic " + ros_name + ": " + error.to_string(),
+        )
+        continue
+      }
+    }
+    let track_alias = match operations.allocate_track_alias() {
+      Ok(value) => value
+      Err(error) => {
+        ignore(subscription.close())
+        state.auto_topic_retry_after.set(ros_name, now + BRIDGE_TOPIC_RETRY_MS)
+        eprintln(
+          "bridge: skipping ROS topic " +
+          ros_name +
+          ": could not allocate a track alias: " +
+          error.message(),
+        )
+        continue
+      }
+    }
+    let request_id = match operations.publish_track(track, track_alias) {
+      Ok(value) => value
+      Err(error) => {
+        ignore(subscription.close())
+        state.auto_topic_retry_after.set(ros_name, now + BRIDGE_TOPIC_RETRY_MS)
+        eprintln(
+          "bridge: skipping ROS topic " +
+          ros_name +
+          ": could not publish a MoQ track: " +
+          error.message(),
+        )
+        continue
+      }
+    }
+    let index = state.ros_to_moq.length()
+    resources.subscriptions.push(subscription)
+    state.ros_to_moq.push({
+      topic: ros_name,
+      track,
+      subscription,
+      dynamic: true,
+      queue: [],
+      request_stream: None,
+      publish_accepted: false,
+      forwarding_enabled: true,
+      terminal: false,
+      retry_after_ms: 0L,
+    })
+    state.publish_requests[request_id.to_uint64()] = index
+    state.auto_topic_retry_after.remove(ros_name)
+  }
+}
+
+///|
+fn handle_publication_requested(
+  participant : @runtime.DdsParticipant,
+  state : BridgeState,
+  operations : @driver.SessionOperations,
+  config : BridgeConfig,
+  resources : BridgeResources,
+  request : @session.InboundRequest,
+  track : @protocol.TrackName,
+) -> Result[Unit, @errors.RosError] {
+  if !track_matches_namespace(track, config.namespace_field) {
+    reject_publication_request(operations, request)
+    return Ok(())
+  }
+  let track_name = @utf8.decode_lossy(track.name)
+  match find_moq_to_ros_index(state, track_name) {
+    Some(index) => {
+      match operations.accept_publication(request) {
+        Ok(_) =>
+          state.subscribe_requests[request.request_id().to_uint64()] = index
+        Err(error) =>
+          eprintln(
+            "bridge: could not accept a reused MoQ publication for " +
+            track_name +
+            ": " +
+            error.message(),
+          )
+      }
+      return Ok(())
+    }
+    None => ()
+  }
+  let ros_name = match ros_topic_for_track(track_name) {
+    Ok(value) => value
+    Err(error) => {
+      eprintln(
+        "bridge: skipping MoQ track " + track_name + ": " + error.to_string(),
+      )
+      reject_publication_request(operations, request)
+      return Ok(())
+    }
+  }
+  if has_ros_topic(state, ros_name) {
+    eprintln(
+      "bridge: skipping MoQ track " +
+      track_name +
+      ": ROS topic is already bridged ROS-to-MoQ",
+    )
+    reject_publication_request(operations, request)
+    return Ok(())
+  }
+  let endpoint = match discover_topic_endpoint(participant, ros_name) {
+    Ok(value) => value
+    Err(error) => {
+      eprintln(
+        "bridge: skipping MoQ track " + track_name + ": " + error.to_string(),
+      )
+      reject_publication_request(operations, request)
+      return Ok(())
+    }
+  }
+  let ros_topic = match
+    @ros.RosTopic::from_dds(
+      ros_name,
+      endpoint.topic_name(),
+      endpoint.type_name(),
+    ) {
+    Ok(value) => value
+    Err(error) => {
+      eprintln(
+        "bridge: skipping MoQ track " + track_name + ": " + error.to_string(),
+      )
+      reject_publication_request(operations, request)
+      return Ok(())
+    }
+  }
+  let type_hash = match endpoint.type_hash() {
+    Ok(Some(value)) => value
+    Ok(None) => ""
+    Err(error) => {
+      eprintln(
+        "bridge: skipping MoQ track " + track_name + ": " + error.to_string(),
+      )
+      reject_publication_request(operations, request)
+      return Ok(())
+    }
+  }
+  let qos = match endpoint.qos() {
+    Ok(profile) => qos_from_sedp(profile)
+    Err(error) => {
+      eprintln(
+        "bridge: skipping MoQ track " + track_name + ": " + error.to_string(),
+      )
+      reject_publication_request(operations, request)
+      return Ok(())
+    }
+  }
+  let slot = match find_inactive_moq_to_ros_index(state) {
+    Some(index) => Some(index)
+    None =>
+      if state.moq_to_ros.length() >= BRIDGE_MAX_MOQ_TO_ROS {
+        eprintln(
+          "bridge: skipping MoQ track " +
+          track_name +
+          ": too many MoQ-to-ROS publishers",
+        )
+        reject_publication_with(
+          operations,
+          request,
+          @protocol.RequestErrorMessage::excessive_load(),
+        )
+        return Ok(())
+      } else {
+        Some(state.moq_to_ros.length())
+      }
+  }
+  let options = @rmw.PublisherOptions::new(
+    ros_topic.ros_name(),
+    ros_topic.type_identity().to_type_path(),
+    type_hash,
+    qos,
+  )
+  let publisher = match participant.create_publisher(options) {
+    Ok(value) => value
+    Err(error) => {
+      eprintln(
+        "bridge: skipping MoQ track " + track_name + ": " + error.to_string(),
+      )
+      reject_publication_request(operations, request)
+      return Ok(())
+    }
+  }
+  match operations.accept_publication(request) {
+    Ok(_) => ()
+    Err(error) => {
+      ignore(publisher.close())
+      eprintln(
+        "bridge: could not accept a MoQ publication for " +
+        track_name +
+        ": " +
+        error.message(),
+      )
+      return Ok(())
+    }
+  }
+  let index = match slot {
+    Some(value) => value
+    None => return Ok(())
+  }
+  resources.publishers.push(publisher)
+  let entry = MoqToRosState::{
+    track_name,
+    track,
+    publisher,
+    active: true,
+    dynamic: true,
+  }
+  if index < state.moq_to_ros.length() {
+    state.moq_to_ros[index] = entry
+  } else {
+    state.moq_to_ros.push(entry)
+  }
+  state.subscribe_requests[request.request_id().to_uint64()] = index
+  Ok(())
+}
+
+///|
+fn handle_bridge_notice(
+  participant : @runtime.DdsParticipant,
+  state : BridgeState,
+  operations : @driver.SessionOperations,
+  config : BridgeConfig,
+  resources : BridgeResources,
   notice : @session.SessionNotice,
 ) -> Result[Unit, @errors.RosError] {
   match notice {
@@ -546,12 +981,31 @@ fn handle_bridge_notice(
           }
         None => ()
       }
-    Publish(LocalPublishRejectedNotice(_, error)) =>
-      return Err(
-        @errors.RosError::protocol(
-          "MoQ publish request was rejected: \{error.to_repr()}",
-        ),
-      )
+    Publish(LocalPublishRejectedNotice(request_id, error)) =>
+      match state.publish_requests.get(request_id.to_uint64()) {
+        Some(index) =>
+          if state.ros_to_moq[index].dynamic {
+            eprintln(
+              "bridge: auto-discovered publish rejected for " +
+              state.ros_to_moq[index].topic +
+              ": \{error.to_repr()}",
+            )
+            ignore(state.ros_to_moq[index].subscription.close())
+            mark_publisher_terminal(state, index)
+          } else {
+            return Err(
+              @errors.RosError::protocol(
+                "MoQ publish request was rejected: \{error.to_repr()}",
+              ),
+            )
+          }
+        None =>
+          return Err(
+            @errors.RosError::protocol(
+              "MoQ publish request was rejected: \{error.to_repr()}",
+            ),
+          )
+      }
     Subscribe(LocalSubscribeEstablishedNotice(_, _)) => ()
     Subscribe(LocalSubscribeRejectedNotice(_, error)) =>
       return Err(
@@ -559,6 +1013,35 @@ fn handle_bridge_notice(
           "MoQ subscribe request was rejected: \{error.to_repr()}",
         ),
       )
+    SubscribeTracks(LocalSubscribeTracksEstablishedNotice(_)) => ()
+    SubscribeTracks(LocalSubscribeTracksRejectedNotice(_, error)) =>
+      return Err(
+        @errors.RosError::protocol(
+          "MoQ subscribe-tracks request was rejected: \{error.to_repr()}",
+        ),
+      )
+    Publish(PeerPublicationRequestedNotice(request, track, _, _)) =>
+      match
+        handle_publication_requested(
+          participant, state, operations, config, resources, request, track,
+        ) {
+        Ok(_) => ()
+        Err(message) => return Err(message)
+      }
+    Publish(PeerPublicationEndedNotice(request)) => {
+      let request_id = request.request_id().to_uint64()
+      match state.subscribe_requests.get(request_id) {
+        Some(index) => {
+          state.subscribe_requests.remove(request_id)
+          let entry = state.moq_to_ros[index]
+          if entry.dynamic && !subscribe_requests_has_index(state, index) {
+            ignore(entry.publisher.close())
+            entry.active = false
+          }
+        }
+        None => state.subscribe_requests.remove(request_id)
+      }
+    }
     Subscribe(
       PeerSubscriptionUpdateRequestedNotice(update, _, effective_parameters),
     ) => {
@@ -626,6 +1109,9 @@ fn drain_ros_subscriptions(
 ) -> Result[Unit, @errors.RosError] {
   for index in 0..<state.ros_to_moq.length() {
     let publisher = state.ros_to_moq[index]
+    if publisher.terminal {
+      continue
+    }
     let mut drained = 0
     while drained < BRIDGE_MAX_SAMPLES_PER_PUBLISHER {
       let payload = match publisher.subscription.try_take() {
@@ -660,6 +1146,8 @@ async fn run_bridge_session(
     in_flight: None,
     pending_terminal_streams: {},
     next_publisher: 0,
+    reported_conflicts: {},
+    auto_topic_retry_after: {},
   }
   for index in 0..<config.ros_topics.length() {
     let ros_name = config.ros_topics[index]
@@ -704,8 +1192,10 @@ async fn run_bridge_session(
     }
     resources.subscriptions.push(subscription)
     state.ros_to_moq.push({
+      topic: ros_name,
       track,
       subscription,
+      dynamic: false,
       queue: [],
       request_stream: None,
       publish_accepted: false,
@@ -754,11 +1244,14 @@ async fn run_bridge_session(
     }
     resources.publishers.push(publisher)
     state.moq_to_ros.push({
+      track_name,
       track: @protocol.TrackName::from_utf8_field(
         config.namespace_field,
         track_name,
       ),
       publisher,
+      active: true,
+      dynamic: false,
     })
   }
   let setup = bridge_setup(config)
@@ -812,6 +1305,31 @@ async fn run_bridge_session(
     }
     state.subscribe_requests[request_id.to_uint64()] = index
   }
+  if config.all_tracks {
+    match
+      operations.subscribe_tracks(
+        track_namespace_for_field(config.namespace_field),
+      ) {
+      Ok(_) => ()
+      Err(error) =>
+        return Err(
+          session_operation_error(
+            "could not subscribe to MoQ tracks under the namespace", error,
+          ),
+        )
+    }
+  }
+  if config.all_topics {
+    discover_new_topics(
+      participant,
+      state,
+      operations,
+      config,
+      resources,
+      @async.now(),
+    )
+  }
+  let mut next_topic_scan_ms = @async.now() + BRIDGE_TOPIC_SCAN_INTERVAL_MS
   while true {
     client.tick()
     let mut notice_count = 0
@@ -819,7 +1337,10 @@ async fn run_bridge_session(
       match client.next_notice(timeout_ms=0) {
         Ok(Value(notice)) => {
           notice_count += 1
-          match handle_bridge_notice(state, operations, notice) {
+          match
+            handle_bridge_notice(
+              participant, state, operations, config, resources, notice,
+            ) {
             Ok(_) => ()
             Err(message) => return Err(message)
           }
@@ -832,10 +1353,6 @@ async fn run_bridge_session(
             @errors.RosError::io("the MoQ client failed: " + error.message()),
           )
       }
-    }
-    if notice_count >= BRIDGE_MAX_NOTICES_PER_ITERATION {
-      @async.sleep(1)
-      continue
     }
     for (purpose, stream) in client.take_opened_streams() {
       match handle_opened_stream(state, purpose, stream, @async.now()) {
@@ -851,6 +1368,15 @@ async fn run_bridge_session(
       Ok(_) => ()
       Err(message) => return Err(message)
     }
+    if config.all_topics {
+      let now = @async.now()
+      if now >= next_topic_scan_ms {
+        discover_new_topics(
+          participant, state, operations, config, resources, now,
+        )
+        next_topic_scan_ms = now + BRIDGE_TOPIC_SCAN_INTERVAL_MS
+      }
+    }
     @async.sleep(1)
   }
   Ok(())
@@ -863,10 +1389,13 @@ async fn run_bridge_session(
 pub async fn run_bridge(
   config : BridgeConfig,
 ) -> Result[Unit, @errors.RosError] {
-  if config.ros_topics.is_empty() && config.moq_tracks.is_empty() {
+  if config.ros_topics.is_empty() &&
+    config.moq_tracks.is_empty() &&
+    !config.all_topics &&
+    !config.all_tracks {
     return Err(
       @errors.RosError::invalid_argument(
-        "the bridge requires at least one ROS topic or MoQ track",
+        "the bridge requires at least one of --topic, --track, --all-topics, or --all-tracks",
       ),
     )
   }
@@ -921,6 +1450,8 @@ pub async fn run_bridge(
     namespace_field: config.namespace_field,
     ros_topics,
     moq_tracks: config.moq_tracks,
+    all_topics: config.all_topics,
+    all_tracks: config.all_tracks,
     discovery_ms: config.discovery_ms,
     trust: config.trust,
   }

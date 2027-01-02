@@ -120,3 +120,38 @@ test "discovered QoS mirrors reliability, durability, history, and depth" {
   assert_eq(qos.history(), KeepAll)
   assert_eq(qos.depth(), 7)
 }
+
+///|
+test "discovered publication tracks must use the configured namespace field" {
+  let track = @protocol.TrackName::from_utf8_field("ros2", "chatter")
+  assert_true(track_matches_namespace(track, "ros2"))
+  assert_true(!track_matches_namespace(track, "other"))
+  let nested = @protocol.TrackName::from_utf8_fields(
+    ["ros2", "extra"],
+    "chatter",
+  )
+  assert_true(!track_matches_namespace(nested, "ros2"))
+}
+
+///|
+test "namespace helper and empty discovery state helpers behave" {
+  let namespace_value = track_namespace_for_field("ros2")
+  assert_eq(namespace_value.fields.length(), 1)
+  assert_eq(namespace_value.fields[0], @utf8.encode("ros2"))
+  let state = BridgeState::{
+    ros_to_moq: [],
+    moq_to_ros: [],
+    publish_requests: {},
+    subscribe_requests: {},
+    in_flight: None,
+    pending_terminal_streams: {},
+    next_publisher: 0,
+    reported_conflicts: {},
+    auto_topic_retry_after: {},
+  }
+  assert_eq(find_moq_to_ros_index(state, "chatter"), None)
+  assert_eq(find_inactive_moq_to_ros_index(state), None)
+  assert_true(!subscribe_requests_has_index(state, 0))
+  state.subscribe_requests.set(1UL, 0)
+  assert_true(subscribe_requests_has_index(state, 0))
+}

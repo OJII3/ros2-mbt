@@ -7,6 +7,8 @@ pub(all) struct BridgeConfig {
   namespace_field : String
   ros_topics : Array[String]
   moq_tracks : Array[String]
+  all_topics : Bool
+  all_tracks : Bool
   discovery_ms : Int32
   trust : @native_transport.Trust
 }
