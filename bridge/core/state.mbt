@@ -133,8 +133,8 @@ struct BridgeCore {
   local_subscribe_request_slots : Map[Int32, Int32]
   in_flight : Array[InFlightObject]
   in_flight_publisher_counts : Map[Int32, Int32]
-  pending_terminal_streams : Map[Int64, Bool]
-  pending_terminal_stream_order : Array[Int64]
+  terminal_request_ids : Map[UInt64, Bool]
+  terminal_request_order : Array[UInt64]
   pending_commands : Map[UInt64, PendingCommand]
   pending_deadlines : Map[UInt64, Int64]
   expired_open_commands : Map[UInt64, Bool]
@@ -196,8 +196,8 @@ pub fn BridgeCore::new(config : BridgeCoreConfig) -> BridgeCore {
     local_subscribe_request_slots: {},
     in_flight: [],
     in_flight_publisher_counts: {},
-    pending_terminal_streams: {},
-    pending_terminal_stream_order: [],
+    terminal_request_ids: {},
+    terminal_request_order: [],
     pending_commands: {},
     pending_deadlines: {},
     expired_open_commands: {},
@@ -309,6 +309,10 @@ pub fn BridgeCore::handle(
     MoqStreamOpened(now_ms, purpose, stream) => {
       self.last_now_ms = now_ms
       self.handle_opened_stream(now_ms, purpose, stream, out)
+    }
+    MoqStreamTerminal(now_ms, stream, purpose, reset) => {
+      self.last_now_ms = now_ms
+      self.handle_stream_terminal(stream, purpose, reset, now_ms, out)
     }
     MoqStatus(backpressured, failed) => {
       self.session_backpressured = backpressured

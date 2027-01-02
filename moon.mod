@@ -19,5 +19,5 @@ options(
 )
 
 import {
-  "OJII3/moq-mbt@0.15.0",
+  "OJII3/moq-mbt@0.16.0",
 }

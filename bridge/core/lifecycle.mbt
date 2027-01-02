@@ -147,10 +147,6 @@ fn BridgeCore::reset_publication(
     publisher.request_stream is None &&
     publisher.republish_after_ms > 0L
   publisher.publish_accepted = false
-  match publisher.request_stream {
-    Some(stream) => self.forget_pending_terminal_stream(stream)
-    None => ()
-  }
   publisher.request_stream = None
   publisher.forwarding_enabled = true
   remove_publish_requests_for_index(self, index)
@@ -557,8 +553,8 @@ fn BridgeCore::reset_session(
   self.subscribe_request_slots.clear()
   self.local_subscribe_requests.clear()
   self.local_subscribe_request_slots.clear()
-  self.pending_terminal_streams.clear()
-  self.pending_terminal_stream_order.clear()
+  self.terminal_request_ids.clear()
+  self.terminal_request_order.clear()
   for publisher in self.ros_to_moq {
     publisher.request_stream = None
     publisher.publish_accepted = false
