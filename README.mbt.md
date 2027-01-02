@@ -238,6 +238,34 @@ namespace `ros2` and track `chatter`. A self-signed relay's leaf SHA-256 from
 testing. See moq-mbt's relay and browser sample documentation for the client
 API.
 
+### Embedding the bridge
+
+The `bridge` package is a normal library package; the CLI only parses flags and
+calls it. Applications can construct a configuration and await `run_bridge` (or
+`config.run()`) from their own async code:
+
+```moonbit nocheck
+///|
+import {
+  "OJII3/ros2-mbt/bridge",
+}
+
+///|
+async fn main {
+  let config = @bridge.BridgeConfig::new("127.0.0.1", 4443)
+  match @bridge.run_bridge(config) {
+    Ok(_) => ()
+    Err(error) => println(error.to_string())
+  }
+}
+```
+
+`BridgeConfig::from_relay("HOST:PORT")` is a shortcut for the same defaults, and
+the `BridgeConfig` fields are public for customization. `run_bridge` creates its
+own DDS participant from the same `ROS2_MBT_*` environment settings as the CLI
+and runs until the MoQ session ends or its async task is cancelled. Spawn it in
+an `@async.with_task_group` to run it alongside other application tasks.
+
 ## Library usage
 
 `transport.RosNode` groups publishers, subscriptions, and timers.

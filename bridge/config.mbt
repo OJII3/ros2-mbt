@@ -14,6 +14,41 @@ pub(all) struct BridgeConfig {
 }
 
 ///|
+/// Create a bridge configuration with defaults: relay path `/interop`,
+/// namespace `ros2`, automatic discovery enabled in both directions, a 1000 ms
+/// discovery delay, and system TLS roots.
+pub fn BridgeConfig::new(
+  relay_host : String,
+  relay_port : Int32,
+) -> BridgeConfig {
+  {
+    relay_host,
+    relay_port,
+    path: "/interop",
+    namespace_field: "ros2",
+    ros_topics: [],
+    moq_tracks: [],
+    all_topics: true,
+    all_tracks: true,
+    discovery_ms: 1000,
+    trust: System,
+  }
+}
+
+///|
+/// Create a bridge configuration from a `HOST:PORT` or `[IPv6]:PORT` relay
+/// endpoint, using the same defaults as `BridgeConfig::new`.
+pub fn BridgeConfig::from_relay(
+  endpoint : String,
+) -> Result[BridgeConfig, @errors.RosError] {
+  let (host, port) = match parse_relay_endpoint(endpoint) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok(BridgeConfig::new(host, port))
+}
+
+///|
 /// Validate the single MoQ namespace field used for every bridged track.
 /// Empty fields and the reserved fields `.` and `.session` are rejected.
 pub fn validate_namespace(

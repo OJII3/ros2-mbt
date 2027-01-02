@@ -122,6 +122,30 @@ test "discovered QoS mirrors reliability, durability, history, and depth" {
 }
 
 ///|
+
+///|
+test "BridgeConfig::new enables automatic discovery with defaults" {
+  let config = BridgeConfig::new("127.0.0.1", 4443)
+  assert_eq(config.relay_host, "127.0.0.1")
+  assert_eq(config.relay_port, 4443)
+  assert_eq(config.path, "/interop")
+  assert_eq(config.namespace_field, "ros2")
+  assert_eq(config.discovery_ms, 1000)
+  assert_true(config.all_topics)
+  assert_true(config.all_tracks)
+  assert_eq(config.ros_topics.length(), 0)
+  assert_eq(config.moq_tracks.length(), 0)
+}
+
+///|
+test "BridgeConfig::from_relay parses relay endpoints" {
+  let config = BridgeConfig::from_relay("[::1]:4443").unwrap()
+  assert_eq(config.relay_host, "::1")
+  assert_eq(config.relay_port, 4443)
+  assert_true(BridgeConfig::from_relay("missing-port") is Err(_))
+}
+
+///|
 test "discovered publication tracks must use the configured namespace field" {
   let track = @protocol.TrackName::from_utf8_field("ros2", "chatter")
   assert_true(track_matches_namespace(track, "ros2"))

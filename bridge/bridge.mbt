@@ -1385,7 +1385,18 @@ async fn run_bridge_session(
 ///|
 /// Run the ROS 2 <-> MoQ bridge until the MoQ session ends or an error occurs.
 /// ROS-to-MoQ samples are published as one Object per group; MoQ-to-ROS Objects
-/// and datagrams are forwarded as raw CDR payloads.
+/// and datagrams are forwarded as raw CDR payloads. The bridge owns its DDS
+/// participant, so callers can run it alongside other async tasks and stop it by
+/// cancelling the task that awaits it.
+pub async fn BridgeConfig::run(
+  self : BridgeConfig,
+) -> Result[Unit, @errors.RosError] {
+  run_bridge(self)
+}
+
+///|
+/// Run the ROS 2 <-> MoQ bridge until the MoQ session ends or an error occurs.
+/// See `BridgeConfig::run` for the embedding contract.
 pub async fn run_bridge(
   config : BridgeConfig,
 ) -> Result[Unit, @errors.RosError] {
