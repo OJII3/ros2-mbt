@@ -4,9 +4,26 @@
 pub const BRIDGE_QUEUE_LIMIT : Int32 = 64
 
 ///|
+/// Maximum total payload bytes buffered per bridge direction. Enqueueing drops
+/// the oldest payloads until both the payload count and this byte limit fit;
+/// a single payload larger than this limit is dropped.
+pub const BRIDGE_QUEUE_BYTE_LIMIT : Int32 = 4 * 1024 * 1024
+
+///|
 /// Delay before retrying a MoQ operation or re-opening an object stream, in
 /// milliseconds.
 pub const BRIDGE_RETRY_DELAY_MS : Int64 = 250L
+
+///|
+/// Maximum time an in-flight MoQ Object stream (or a pending OpenObject
+/// command) may stay open before the bridge aborts it and requeues its
+/// payload, in milliseconds.
+pub const BRIDGE_OBJECT_TIMEOUT_MS : Int64 = 10000L
+
+///|
+/// Maximum interval between MoQ session polls while the driver waits for DDS
+/// or core deadlines, in milliseconds.
+pub const BRIDGE_MOQ_POLL_INTERVAL_MS : Int64 = 10L
 
 ///|
 /// Rendezvous timeout passed to MoQ track subscriptions, in milliseconds.
@@ -126,7 +143,8 @@ pub(all) enum MoqObjectSendOutcome {
 /// that only acknowledge an operation or emit a log carry no `now_ms`.
 /// Drivers may deliver results later than the command; pending-command guards
 /// prevent duplicate work for the same topic or track while a result is
-/// outstanding.
+/// outstanding, and slot generations discard results for retired or reused
+/// slots.
 ///
 /// Tuple fields are positional and documented on each variant.
 pub(all) enum BridgeInput {
@@ -173,6 +191,9 @@ pub(all) enum BridgeInput {
   PollSubscriptions
   /// (now_ms)
   Tick(Int64)
+  /// (now_ms) Reset MoQ-side session state while keeping DDS endpoints and
+  /// queues; used before reconnecting a dropped MoQ session.
+  SessionReset(Int64)
   /// (now_ms)
   DrainTick(Int64)
   /// (now_ms)
@@ -190,6 +211,8 @@ pub(all) enum BridgeCommand {
   Log(String)
   /// (error)
   Fail(@errors.RosError)
+  /// (error) Retryable session failure; the driver reconnects with backoff.
+  FailSession(@errors.RosError)
   /// (command_id, slot, options)
   CreateSubscription(UInt64, Int32, @rmw.SubscriptionOptions)
   /// (slot)
