@@ -206,15 +206,17 @@ Automatic discovery works in both directions:
   namespace/track mapping. Topics that disappear from the ROS graph are retired
   and their subscriptions closed, and automatic ROS-to-MoQ subscriptions are
   capped at 1024. Topics whose publications advertise more than one message
-  type are skipped and reported once. When a MoQ subscriber leaves or a
-  publication request is rejected, the bridge schedules a fresh `PUBLISH`
-  request and keeps the ROS subscription alive.
+  type are skipped and reported once. When a MoQ subscriber leaves, a
+  publication request is rejected, or an Object open/send is rejected with
+  `SubscriptionNotAccepted`, the bridge schedules a fresh `PUBLISH` request
+  and keeps the ROS subscription alive.
 - MoQ to ROS issues `SUBSCRIBE_TRACKS` for `--namespace`. Each MoQ
   publication directly under that namespace (exactly one namespace field equal
   to `--namespace`; tracks with nested namespace fields are rejected) is
   mapped to ROS topic `"/" + track`, and its message type must be resolvable
   from an existing ROS publication or subscription on that topic; otherwise the
-  publication is rejected with `DOES_NOT_EXIST`. Inbound Objects and datagrams
+  publication is rejected with `DOES_NOT_EXIST` (or `EXCESSIVE_LOAD` when
+  the 1024-publisher cap is reached). Inbound Objects and datagrams
   are queued per track with a bounded queue of at most 64 payloads and 4 MiB
   (normal enqueue drops the oldest payloads on overflow, while requeue and
   front-restore paths trim the newest payloads from the back; drops are logged
@@ -222,11 +224,15 @@ Automatic discovery works in both directions:
   Rejected subscribe requests are logged and retried instead of ending the
   bridge.
 
-In both directions, a failed MoQ Object open, send, or finish is retried per
-topic after a short delay (requeueing the payload and logging once per failure
-episode) rather than ending the session. In-flight Object streams and pending
-Object opens time out after 10 s, abort the stuck stream, and requeue the
-payload. ROS-to-MoQ queues use the same 64-payload and 4 MiB limits, dropping
+In both directions, a retryable failed MoQ Object open, send, or finish is
+retried per topic after a short delay (requeueing the payload and logging once
+per failure episode); session-fatal failures end the session for reconnect. A
+local encoding or buffer failure drops only the offending payload or operation
+and keeps the topic forwarding.
+Rejected publish, subscribe, and subscribe-tracks requests are logged and
+retried after a short retry delay instead of permanently disabling a direction. In-flight
+Object streams and pending Object opens time out after 10 s, abort the stuck
+stream, and requeue the payload. ROS-to-MoQ queues use the same 64-payload and 4 MiB limits, dropping
 the oldest payloads on enqueue (front-restore paths trim the newest from the
 back), dropping an oversized incoming payload by itself, and logging overflow
 once per topic until the queue drains. The driver waits on DDS change
@@ -292,15 +298,20 @@ and runs until its async task is cancelled. The relay path must be non-empty and
 start with `/` or `?`. Retryable MoQ failures (handshake timeout, transient
 connection loss, post-connect session end, or temporary driver failures) are
 retried with exponential backoff from 500 ms up to 30 s while the DDS
-participant stays alive. Setup runs once; DDS subscriptions, publishers, and
-queues are preserved across MoQ reconnects, and only MoQ-side state is reset
-before reconnecting. Reconnects use only the exponential backoff; there is no
-extra discovery delay. Terminal failures (invalid configuration, invalid client
-setup, unsupported ALPN, permanent TLS/certificate errors, a peer close during
-the handshake, and DDS endpoint errors) are returned immediately without
-reconnecting, with the relay endpoint and underlying error in the message.
-Cancellation drains queued payloads for up to 500 ms and then closes the
-connection, returning `Ok(())`. Spawn it in an
+participant stays alive. The backoff resets after a successfully established
+MoQ session; failed connections keep incrementing it. Setup runs once; DDS
+subscriptions, publishers, and queues are preserved across MoQ reconnects, and
+only MoQ-side state is reset before reconnecting. Reconnects use only the
+exponential backoff; there is no extra discovery delay. Terminal failures
+(invalid configuration, a local connection setup failure, invalid client setup,
+unsupported ALPN, permanent TLS/certificate or platform-permanent transport
+errors, a peer close during the handshake, and DDS endpoint errors) are
+returned immediately without reconnecting, with the relay endpoint and
+underlying error in the message. QUIC connect and MoQ SETUP have separate
+timeouts (the transport handshake timeout and 10 s respectively). Cancellation
+drains queued payloads and closes the connection within one 500 ms budget,
+returning `Ok(())`; errors during the shutdown drain or DDS participant
+close are logged. Spawn it in an
 `@async.with_task_group` to run it alongside other application tasks.
 
 ## Library usage

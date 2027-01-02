@@ -185,18 +185,14 @@ test "bridge path validation requires non-empty path starting with / or ?" {
 
 ///|
 test "MoQ client errors separate terminal failures from retryable ones" {
+  assert_true(client_error_is_terminal(ConnectSetup("invalid host or port")))
   assert_true(client_error_is_terminal(UnsupportedAlpn("h3")))
   assert_true(client_error_is_terminal(InvalidSetup(HandshakeNotComplete)))
   assert_true(
-    client_error_is_terminal(
-      Connection(
-        "server certificate verification failed against configured roots (status 1, detail 2)",
-      ),
-    ),
-  )
-  assert_true(client_error_is_terminal(Connection("invalid host or port")))
-  assert_true(
     client_error_is_terminal(DriverFailed(SessionError(SessionClosed))),
+  )
+  assert_true(
+    !client_error_is_terminal(DriverFailed(SessionError(TrackNotPublished))),
   )
   assert_true(
     client_error_is_terminal(DriverFailed(Transport(Backend(200000298L)))),
@@ -204,15 +200,28 @@ test "MoQ client errors separate terminal failures from retryable ones" {
   assert_true(client_error_is_terminal(TransportClosed(126)))
   assert_true(client_error_is_terminal(TransportClosed(200000298)))
   assert_true(client_error_is_terminal(TransportClosed(200000513)))
-  assert_true(client_error_is_terminal(TransportClosed(103)))
-  assert_true(client_error_is_terminal(TransportClosed(53)))
-  assert_true(client_error_is_terminal(TransportClosed(92)))
-  assert_true(client_error_is_terminal(TransportClosed(42)))
-  assert_true(client_error_is_terminal(TransportClosed(71)))
+  match @async.platform {
+    Linux => {
+      assert_true(client_error_is_terminal(TransportClosed(103)))
+      assert_true(client_error_is_terminal(TransportClosed(92)))
+      assert_true(client_error_is_terminal(TransportClosed(93)))
+      assert_true(client_error_is_terminal(TransportClosed(71)))
+      assert_true(!client_error_is_terminal(TransportClosed(53)))
+    }
+    MacOS => {
+      assert_true(client_error_is_terminal(TransportClosed(53)))
+      assert_true(client_error_is_terminal(TransportClosed(42)))
+      assert_true(client_error_is_terminal(TransportClosed(43)))
+      assert_true(client_error_is_terminal(TransportClosed(100)))
+      assert_true(!client_error_is_terminal(TransportClosed(103)))
+    }
+    _ => ()
+  }
   assert_true(
     client_error_is_terminal(SessionEnded(Transport(Backend(200000298L)))),
   )
-  assert_true(!client_error_is_terminal(Timeout))
+  assert_true(!client_error_is_terminal(ConnectTimeout))
+  assert_true(!client_error_is_terminal(SetupTimeout))
   assert_true(client_error_is_terminal(PeerClosed(1L)))
   assert_true(!client_error_is_terminal(SessionEnded(Peer(1UL))))
   assert_true(!client_error_is_terminal(TransportClosed(110)))
@@ -220,6 +229,11 @@ test "MoQ client errors separate terminal failures from retryable ones" {
   assert_true(!client_error_is_terminal(TransportClosed(113)))
   assert_true(!client_error_is_terminal(TransportClosed(62)))
   assert_true(!client_error_is_terminal(DriverFailed(Transport(Backend(110L)))))
+  assert_true(
+    !client_error_is_terminal(
+      Connection("server certificate verification failed"),
+    ),
+  )
   assert_true(
     !client_error_is_terminal(Connection("QUIC transport failed (status 1)")),
   )
@@ -231,7 +245,13 @@ test "driver session errors use core MoQ failure classification" {
   let closed = moq_failure(Session(SessionClosed))
   assert_true(closed.disposition() is SessionFatal)
   let rejected = moq_failure(Session(TrackNotPublished))
-  assert_true(rejected.disposition() is PermanentRejection)
+  assert_true(rejected.class is Other)
+  assert_true(rejected.disposition() is RetryableTopic)
+  let encoding = moq_failure(
+    Session(Encoding(@protocol.EncodeError::new(MalformedOptions))),
+  )
+  assert_true(encoding.class is LocalPayload)
+  assert_true(encoding.disposition() is DropPayload)
   let not_ready = moq_failure(Session(ObjectStreamNotReady))
   assert_true(not_ready.class is ObjectStreamNotReady)
   let not_accepted = moq_failure(Session(SubscriptionNotAccepted))
@@ -241,7 +261,7 @@ test "driver session errors use core MoQ failure classification" {
   let driver_closed = moq_failure(Driver(SessionError(SessionClosed)))
   assert_true(driver_closed.disposition() is SessionFatal)
   let driver_rejected = moq_failure(Driver(SessionError(TrackNotPublished)))
-  assert_true(driver_rejected.disposition() is PermanentRejection)
+  assert_true(driver_rejected.class is Other)
   let driver_not_accepted = moq_failure(
     Driver(SessionError(SubscriptionNotAccepted)),
   )
@@ -379,4 +399,443 @@ test "static setup waits for explicit DDS endpoints only" {
   assert_true(
     all_static_endpoints_present(["/robot/status"], ["robot/status"], nested),
   )
+}
+
+///|
+test "iteration wait stays at the poll interval until the notice cap is reached" {
+  assert_eq(bridge_iteration_wait_ms(0, 10), 10)
+  assert_eq(
+    bridge_iteration_wait_ms(BRIDGE_MAX_NOTICES_PER_ITERATION - 1, 10),
+    10,
+  )
+  assert_eq(bridge_iteration_wait_ms(BRIDGE_MAX_NOTICES_PER_ITERATION, 10), 0)
+  assert_eq(
+    bridge_iteration_wait_ms(BRIDGE_MAX_NOTICES_PER_ITERATION + 1, 10),
+    0,
+  )
+}
+
+///|
+test "handshake deadline check processes ready progress before timing out" {
+  assert_true(
+    bridge_handshake_wait_decision(100UL, 200UL, false) is HandshakeWait,
+  )
+  assert_true(
+    bridge_handshake_wait_decision(200UL, 200UL, false) is HandshakeTimedOut,
+  )
+  assert_true(
+    bridge_handshake_wait_decision(250UL, 200UL, false) is HandshakeTimedOut,
+  )
+  assert_true(
+    bridge_handshake_wait_decision(250UL, 200UL, true) is HandshakeWait,
+  )
+}
+
+///|
+test "close grace timeout splits the remaining shutdown budget" {
+  assert_eq(bridge_close_grace_timeout_ms(0L), 0UL)
+  assert_eq(bridge_close_grace_timeout_ms(-5L), 0UL)
+  assert_eq(bridge_close_grace_timeout_ms(1L), 1UL)
+  assert_eq(bridge_close_grace_timeout_ms(2L), 1UL)
+  assert_eq(bridge_close_grace_timeout_ms(5L), 2UL)
+  assert_eq(bridge_close_grace_timeout_ms(500L), 250UL)
+  let grace = bridge_close_grace_timeout_ms(500L)
+  assert_true(grace * 2UL <= 500UL)
+}
+
+///|
+test "shutdown deadline is shared by drain and close" {
+  assert_eq(bridge_shutdown_deadline_ms(1000L), 1500L)
+  assert_true(!bridge_shutdown_expired(1499L, 1500L))
+  assert_true(bridge_shutdown_expired(1500L, 1500L))
+  assert_true(bridge_shutdown_expired(1501L, 1500L))
+}
+
+///|
+test "reconnect backoff resets only after an established session" {
+  assert_eq(
+    bridge_reconnect_after_failure(0, false),
+    (1, @bridge_core.BRIDGE_RECONNECT_MIN_MS),
+  )
+  let (next_attempt, delay) = bridge_reconnect_after_failure(2, false)
+  assert_eq(next_attempt, 3)
+  assert_true(delay > @bridge_core.BRIDGE_RECONNECT_MIN_MS)
+  let (reset_attempt, reset_delay) = bridge_reconnect_after_failure(5, true)
+  assert_eq(reset_attempt, 1)
+  assert_eq(reset_delay, @bridge_core.BRIDGE_RECONNECT_MIN_MS)
+}
+
+///|
+priv struct FakeConnection {
+  events : Array[@native_transport.Event]
+  mut negotiated_alpn : Bytes?
+  negotiated_version : @protocol.Version?
+  mut closed_code : Int64?
+  mut close_polls : Int32
+  mut close_polls_until_done : Int32
+  mut close_done : Bool
+  poll_timeouts : Array[UInt64]
+  sends : Array[(Int64, Bytes, Bool)]
+  mut next_open : Int64
+  close_observers : Array[() -> Unit]
+}
+
+///|
+fn FakeConnection::new() -> FakeConnection {
+  {
+    events: [],
+    negotiated_alpn: Some(b"moqt-22"),
+    negotiated_version: None,
+    closed_code: None,
+    close_polls: 0,
+    close_polls_until_done: 1,
+    close_done: false,
+    poll_timeouts: [],
+    sends: [],
+    next_open: 1L,
+    close_observers: [],
+  }
+}
+
+///|
+impl @native_transport.ConnectionOps for FakeConnection with fn stream_capacity(
+  _self,
+) {
+  true
+}
+
+///|
+impl @native_transport.ConnectionOps for FakeConnection with fn open_uni_stream(
+  self,
+) {
+  let id = self.next_open
+  self.next_open += 4L
+  id
+}
+
+///|
+impl @native_transport.ConnectionOps for FakeConnection with fn open_bidi_stream(
+  self,
+) {
+  let id = self.next_open
+  self.next_open += 4L
+  id
+}
+
+///|
+impl @native_transport.ConnectionOps for FakeConnection with fn send_bytes(
+  self,
+  stream,
+  bytes,
+  fin,
+) {
+  self.sends.push((stream, bytes, fin))
+}
+
+///|
+impl @native_transport.ConnectionOps for FakeConnection with fn send_datagram_bytes(
+  _self,
+  _bytes,
+) {
+  DatagramSendId(1L)
+}
+
+///|
+impl @native_transport.ConnectionOps for FakeConnection with fn abort_send_stream(
+  _self,
+  _stream,
+  _code,
+) {
+  ()
+}
+
+///|
+impl @native_transport.ConnectionOps for FakeConnection with fn stop_receiving_stream(
+  _self,
+  _stream,
+  _code,
+) {
+  ()
+}
+
+///|
+impl @native_transport.ConnectionOps for FakeConnection with fn close_connection(
+  self,
+  code,
+) {
+  if self.closed_code is None {
+    self.closed_code = Some(code)
+    for observer in self.close_observers {
+      observer()
+    }
+  }
+}
+
+///|
+impl @native_transport.ConnectionOps for FakeConnection with fn poll_close_connection(
+  self,
+  _now_ms,
+  timeout_ms,
+) {
+  self.poll_timeouts.push(timeout_ms)
+  self.close_polls += 1
+  if self.close_polls >= self.close_polls_until_done {
+    self.close_done = true
+  }
+  self.close_done
+}
+
+///|
+impl @native_transport.ConnectionOps for FakeConnection with fn on_close(
+  self,
+  observer,
+) {
+  self.close_observers.push(observer)
+}
+
+///|
+impl @native_transport.NativeConnectionOps for FakeConnection with fn next_event(
+  self,
+  _timeout_ms,
+) {
+  if self.events.is_empty() {
+    Timeout
+  } else {
+    self.events.remove(0)
+  }
+}
+
+///|
+impl @native_transport.NativeConnectionOps for FakeConnection with fn offered_version(
+  _self,
+) {
+  Draft22
+}
+
+///|
+impl @native_transport.NativeConnectionOps for FakeConnection with fn negotiated_alpn(
+  self,
+) {
+  self.negotiated_alpn
+}
+
+///|
+impl @native_transport.NativeConnectionOps for FakeConnection with fn negotiated_version(
+  self,
+) {
+  match self.negotiated_version {
+    Some(value) => Some(value)
+    None =>
+      match self.negotiated_alpn {
+        Some(alpn) => @protocol.version_from_alpn_bytes(alpn)
+        None => None
+      }
+  }
+}
+
+///|
+impl @native_transport.NativeConnectionOps for FakeConnection with fn datagram_send_capability(
+  _self,
+) {
+  { enabled: true, max_length: 1200, }
+}
+
+///|
+impl @native_transport.NativeConnectionOps for FakeConnection with fn close_connection_now(
+  self,
+  code,
+) {
+  if self.closed_code is None {
+    self.closed_code = Some(code)
+  }
+}
+
+///|
+fn fake_setup() -> @protocol.Setup {
+  { options: [], }
+}
+
+///|
+fn fake_peer_setup_events(connection : FakeConnection) -> Unit {
+  connection.events.push(Connected)
+  connection.events.push(StreamStarted(StreamId(11), Unidirectional))
+  connection.events.push(
+    StreamData(StreamId(11), @protocol.encode_setup(fake_setup()).unwrap()),
+  )
+}
+
+///|
+async test "fake connection handshake succeeds and bounded close releases it" {
+  let connection = FakeConnection::new()
+  fake_peer_setup_events(connection)
+  let client = match
+    CancellableMoqClient::from_connection(
+      connection,
+      fake_setup(),
+      connect_timeout_ms=1000UL,
+      setup_timeout_ms=1000UL,
+      clock=fn() { 0UL },
+    ) {
+    Ok(value) => value
+    Err(error) => fail("handshake failed: " + error.message())
+  }
+  assert_true(connection.closed_code is None)
+  client.close_bounded(@async.now() + 100L)
+  assert_true(connection.closed_code is Some(0L))
+  assert_true(connection.close_done)
+}
+
+///|
+async test "fake connection reports connect timeout separately from setup timeout" {
+  let no_connect = FakeConnection::new()
+  match
+    CancellableMoqClient::from_connection(
+      no_connect,
+      fake_setup(),
+      connect_timeout_ms=0UL,
+      setup_timeout_ms=1000UL,
+      clock=fn() { 0UL },
+    ) {
+    Err(ConnectTimeout) => ()
+    Ok(_) => fail("connect timeout was not reported")
+    Err(error) => fail("unexpected error: " + error.message())
+  }
+  assert_true(no_connect.closed_code is Some(0L))
+  let no_setup = FakeConnection::new()
+  no_setup.events.push(Connected)
+  match
+    CancellableMoqClient::from_connection(
+      no_setup,
+      fake_setup(),
+      connect_timeout_ms=1000UL,
+      setup_timeout_ms=0UL,
+      clock=fn() { 0UL },
+    ) {
+    Err(SetupTimeout) => ()
+    Ok(_) => fail("setup timeout was not reported")
+    Err(error) => fail("unexpected error: " + error.message())
+  }
+  assert_true(no_setup.closed_code is Some(0L))
+}
+
+///|
+async test "fake connection rejects an unsupported negotiated ALPN" {
+  let connection = FakeConnection::new()
+  connection.negotiated_alpn = Some(b"moqt-21")
+  connection.events.push(Connected)
+  match
+    CancellableMoqClient::from_connection(
+      connection,
+      fake_setup(),
+      connect_timeout_ms=1000UL,
+      setup_timeout_ms=1000UL,
+      clock=fn() { 0UL },
+    ) {
+    Err(UnsupportedAlpn(alpn)) => assert_eq(alpn, "moqt-21")
+    Ok(_) => fail("an unsupported ALPN was accepted")
+    Err(error) => fail("unexpected error: " + error.message())
+  }
+  assert_true(connection.closed_code is Some(0L))
+}
+
+///|
+async test "fake connection handshake cancellation abandons the connection" {
+  let connection = FakeConnection::new()
+  let result = @async.with_timeout_opt(10, async fn() {
+    CancellableMoqClient::from_connection(
+      connection,
+      fake_setup(),
+      connect_timeout_ms=100000UL,
+      setup_timeout_ms=100000UL,
+      clock=fn() { 0UL },
+    )
+  })
+  assert_true(result is None)
+  assert_true(connection.closed_code is Some(0L))
+}
+
+///|
+async test "fake connection handshake deadline stops a ready-event stream" {
+  let connection = FakeConnection::new()
+  for _ in 0..<5 {
+    connection.events.push(StreamStarted(StreamId(11), Unidirectional))
+  }
+  match
+    CancellableMoqClient::from_connection(
+      connection,
+      fake_setup(),
+      connect_timeout_ms=0UL,
+      setup_timeout_ms=1000UL,
+      clock=fn() { 0UL },
+    ) {
+    Err(ConnectTimeout) => ()
+    Ok(_) => fail("a ready-event stream passed the connect deadline")
+    Err(error) => fail("unexpected error: " + error.message())
+  }
+  assert_eq(connection.events.length(), 4)
+  assert_true(connection.closed_code is Some(0L))
+}
+
+///|
+async test "fake connection bounded close uses a nonzero graceful timeout" {
+  let connection = FakeConnection::new()
+  fake_peer_setup_events(connection)
+  let client = match
+    CancellableMoqClient::from_connection(
+      connection,
+      fake_setup(),
+      connect_timeout_ms=1000UL,
+      setup_timeout_ms=1000UL,
+      clock=fn() { 0UL },
+    ) {
+    Ok(value) => value
+    Err(error) => fail("handshake failed: " + error.message())
+  }
+  connection.close_polls_until_done = 3
+  client.close_bounded(@async.now() + 100L)
+  assert_eq(connection.close_polls, 3)
+  assert_eq(connection.poll_timeouts.length(), 3)
+  for timeout in connection.poll_timeouts {
+    assert_eq(timeout, 50UL)
+  }
+  assert_true(connection.close_done)
+}
+
+///|
+async test "fake connection bounded close forces only after the deadline" {
+  let connection = FakeConnection::new()
+  fake_peer_setup_events(connection)
+  let client = match
+    CancellableMoqClient::from_connection(
+      connection,
+      fake_setup(),
+      connect_timeout_ms=1000UL,
+      setup_timeout_ms=1000UL,
+      clock=fn() { 0UL },
+    ) {
+    Ok(value) => value
+    Err(error) => fail("handshake failed: " + error.message())
+  }
+  connection.close_polls_until_done = 1000
+  client.close_bounded(@async.now() - 1L)
+  assert_eq(connection.close_polls, 2)
+  assert_eq(connection.poll_timeouts.length(), 2)
+  assert_eq(connection.poll_timeouts[0], 0UL)
+  assert_eq(connection.poll_timeouts[1], 0UL)
+  assert_true(!connection.close_done)
+  let before = connection.poll_timeouts.length()
+  client.close_bounded(@async.now() + 5L)
+  let total = connection.poll_timeouts.length()
+  assert_true(total - before >= 3)
+  let grace = connection.poll_timeouts[before]
+  assert_true(grace > 0UL)
+  let mut index = before
+  while index < total - 2 {
+    assert_eq(connection.poll_timeouts[index], grace)
+    index += 1
+  }
+  assert_eq(connection.poll_timeouts[total - 2], 0UL)
+  assert_eq(connection.poll_timeouts[total - 1], 0UL)
+  assert_true(connection.close_polls < 100)
+  assert_true(!connection.close_done)
 }

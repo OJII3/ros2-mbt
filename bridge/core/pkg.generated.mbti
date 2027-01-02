@@ -57,7 +57,11 @@ pub fn reconnect_delay_ms(Int32, Int64, Int64) -> Int64
 
 pub fn ros_topic_for_track(String) -> Result[String, @errors.RosError]
 
+pub fn session_end_is_terminal(@session.SessionEnd) -> Bool
+
 pub fn track_name_for_topic(String, String) -> Result[@protocol.TrackName, @errors.RosError]
+
+pub fn transport_status_is_permanent(Int32) -> Bool
 
 pub fn validate_namespace(String) -> Result[Unit, @errors.RosError]
 
@@ -94,6 +98,8 @@ pub(all) enum BridgeCommand {
 type BridgeCore
 pub fn BridgeCore::drain_finished(Self, Int64) -> Bool
 pub fn BridgeCore::handle(Self, BridgeInput) -> Array[BridgeCommand]
+pub fn BridgeCore::has_queued_ros_samples(Self) -> Bool
+pub fn BridgeCore::invariant_violations(Self) -> Array[String]
 pub fn BridgeCore::is_drain_complete(Self) -> Bool
 pub fn BridgeCore::new(BridgeCoreConfig) -> Self
 pub fn BridgeCore::next_deadline_ms(Self, Int64) -> Int64?
@@ -159,20 +165,20 @@ pub(all) enum MoqFailureClass {
   ObjectStreamNotReady
   Other
   SessionFatal
-  PermanentRejection
+  LocalPayload
 }
 pub fn MoqFailureClass::disposition(Self) -> MoqFailureDisposition
 
 pub(all) enum MoqFailureDisposition {
   RetryableTopic
   SessionFatal
-  PermanentRejection
+  DropPayload
 }
 
 pub(all) enum MoqObjectSendOutcome {
   Sent
   SendFailed(MoqFailureClass, String)
-  FinishFailed(String)
+  FinishFailed(MoqFailureClass, String)
 }
 
 pub(all) enum MoqResult[T] {
