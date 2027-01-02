@@ -1,6 +1,6 @@
 name = "OJII3/ros2-mbt"
 
-version = "0.20.0"
+version = "0.20.1"
 
 readme = "README.md"
 
