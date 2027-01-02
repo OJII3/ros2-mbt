@@ -188,50 +188,38 @@ moon run --release --target native src/cmd/relay_server -- \
 FP=$(curl -fsS http://127.0.0.1:8080/certificate.sha256)
 ```
 
-Forward ROS topics to MoQ as raw CDR. Each ROS topic maps to one
-MoQ track in the configured namespace: `/chatter` becomes namespace `ros2`,
-track `chatter`; `/robot/status` becomes track `robot/status` (the namespace
-stays one field). Every sample is one MoQ Object in its own group:
+ROS 2 topics and MoQ tracks are bridged automatically by default. Each ROS
+topic maps to one MoQ track in the configured namespace: `/chatter` becomes
+namespace `ros2`, track `chatter`; `/robot/status` becomes track
+`robot/status` (the namespace stays one field). Every sample is one MoQ Object
+in its own group, and its payload is the serialized ROS message body (CDR),
+matching the MoQ-to-ROS direction and preserving exact field types and values.
 
 ```sh
-ros2-mbt-bridge --relay 127.0.0.1:4443 --namespace ros2 \
-  --topic /chatter --tls-fingerprint "$FP"
+ros2-mbt-bridge --relay 127.0.0.1:4443 --namespace ros2 --tls-fingerprint "$FP"
 ```
 
-The Object payload is the serialized ROS message body (CDR), matching the
-MoQ-to-ROS direction and preserving exact field types and values. Browser
-clients decode it with the topic's ROS schema.
+Automatic discovery works in both directions:
 
-Forward MoQ Objects and datagrams to ROS as raw CDR. The ROS topic is
-`"/" + track`; its type is discovered from an existing ROS publication or
-subscription on that topic after `--discovery-ms` (default 1000 ms):
-
-```sh
-ros2-mbt-bridge --relay 127.0.0.1:4443 --namespace ros2 \
-  --track robot/status --tls-fingerprint "$FP"
-```
-
-Automatic discovery is available for both directions and can be combined with
-the static flags (at least one of `--topic`, `--track`, `--all-topics`, or
-`--all-tracks` is required):
-
-- `--all-topics` scans ROS publications after startup and then about once per
+- ROS to MoQ scans ROS publications after startup and then about once per
   second, adding each newly discovered topic as a MoQ track with the same
   namespace/track mapping. Discovery is add-only: topics that disappear are not
   removed from the bridge. Topics whose publications advertise more than one
   message type are skipped and reported once.
-- `--all-tracks` issues `SUBSCRIBE_TRACKS` for `--namespace`. Each MoQ
+- MoQ to ROS issues `SUBSCRIBE_TRACKS` for `--namespace`. Each MoQ
   publication directly under that namespace (exactly one namespace field equal
   to `--namespace`; tracks with nested namespace fields are rejected) is
   mapped to ROS topic `"/" + track`, and its message type must be resolvable
   from an existing ROS publication or subscription on that topic; otherwise the
   publication is rejected with `DOES_NOT_EXIST`.
 
-Static `--topic` entries still require the ROS publisher to exist at startup,
-and static `--track` entries still require a matching ROS publication or
-subscription at startup. To avoid bidirectional echo loops, `--all-topics`
-skips topics that already have an active MoQ-to-ROS mapping for the same track,
-and `--all-tracks` rejects MoQ publications whose ROS topic is already bridged
+Use `--no-all-topics` or `--no-all-tracks` to disable either automatic
+direction. Static `--topic` and `--track` entries add explicit mappings and
+require the ROS publisher or a ROS publication/subscription to exist at startup;
+at least one automatic direction or static mapping must remain enabled. To avoid
+bidirectional echo loops, automatic topic discovery skips topics that already
+have an active MoQ-to-ROS mapping for the same track, and automatic track
+discovery rejects MoQ publications whose ROS topic is already bridged
 ROS-to-MoQ; same-topic bidirectional automatic bridging is therefore skipped.
 
 TLS trust rules match moq-mbt, but the bridge has its own flag names: the

@@ -1395,7 +1395,7 @@ pub async fn run_bridge(
     !config.all_tracks {
     return Err(
       @errors.RosError::invalid_argument(
-        "the bridge requires at least one of --topic, --track, --all-topics, or --all-tracks",
+        "the bridge requires at least one ROS topic, MoQ track, or enabled automatic discovery",
       ),
     )
   }

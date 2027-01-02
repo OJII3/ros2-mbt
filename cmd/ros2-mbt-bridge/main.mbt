@@ -109,12 +109,12 @@ fn bridge_command() -> @argparse.Command {
         about="Also use system trust roots with --tls-root.",
       ),
       FlagArg(
-        "all-topics",
-        about="Bridge all discovered ROS topics automatically.",
+        "no-all-topics",
+        about="Disable automatic ROS topic discovery (enabled by default).",
       ),
       FlagArg(
-        "all-tracks",
-        about="Bridge all MoQ tracks discovered under --namespace.",
+        "no-all-tracks",
+        about="Disable automatic MoQ track discovery under --namespace (enabled by default).",
       ),
     ],
   )
@@ -160,8 +160,8 @@ async fn run_bridge_command(
   }
   let raw_topics = matches.values.get("topic").unwrap_or([])
   let moq_tracks = matches.values.get("track").unwrap_or([])
-  let all_topics = flag_enabled(matches, "all-topics")
-  let all_tracks = flag_enabled(matches, "all-tracks")
+  let all_topics = !flag_enabled(matches, "no-all-topics")
+  let all_tracks = !flag_enabled(matches, "no-all-tracks")
   let ros_topics = match
     @bridge.validate_bridge_mappings(namespace_value, raw_topics, moq_tracks) {
     Ok(value) => value
@@ -173,7 +173,7 @@ async fn run_bridge_command(
     !all_tracks {
     return Err(
       @errors.RosError::invalid_argument(
-        "bridge requires at least one of --topic, --track, --all-topics, or --all-tracks",
+        "bridge requires at least one of --topic, --track, or enabled automatic discovery",
       ),
     )
   }
